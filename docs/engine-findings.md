@@ -137,6 +137,19 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
 
+### Beside a curve without a handle
+
+Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The pen makes such a curve in a corner, as in an arch. It stands still at that end and is infinitely bent there, and Open CASCADE refuses every edge beside it.
+
+- **A tiny other end is enough.** If the first try fails, the last 0.001 to 0.03 mm of the curve gets an even bend, on a copy in the helper process. That moves it by less than 0.00001 mm. Then it is tried again. What worked on the first try is as it was.
+- **Only a nudge isn't enough** for the curve's own edge. With a handle of 0.000001 mm, the edges beside it work, but the curve is still bent more tightly there than the fillet is round.
+- **Which amount works is a matter of luck.** On 120 rims of random outlines, each of four amounts did about 95, and one of them did 116. So they are tried in turn.
+- **It can't be done for all parts.** At first, every extrude was made with such an end. Then 4 of 8 random tapers came out broken, others took ten times as long, and volumes were measured up to 0.013% wrong. So a changed side becomes a free surface after the fillet, as Open CASCADE measures those piece by piece.
+- **With a taper** the curve only gets the nudge, as the bend doesn't fit a slanted side. The edges beside it work, and mostly not its own, where the corner is.
+- **Checked:** the rim of an arch, against a volume worked out by hand. 24 random rims also kept their volume in STEP, and could be cut, added to and rounded again. The names are those of an arch with handles.
+- **A bevel along a curve is often refused as uneven**, with handles too. That has nothing to do with this.
+- **A short handle doesn't help.** The curve's own edge does worse with one of 1 or 5 mm than with none. A smooth point does help, so that is what the message says.
+
 ## Shells
 
 Built for [issue 206](https://github.com/kdaquila/everydaycad/issues/206), in [shell.py](../engine/src/everydaycad/shell.py) and [blending.py](../engine/src/everydaycad/blending.py), with the same versions and in the same helper process as fillets.

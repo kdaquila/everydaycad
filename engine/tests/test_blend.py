@@ -7,8 +7,10 @@ from typing import IO, Any
 import pytest
 from build123d import Edge, GeomType, Vertex, export_step, import_step
 from dormant import dormant
+from nanocct import TopoDS
 from test_blend_names import rod
 from test_naming_trials import box
+from test_tapering import ARCH, CURVE, TURN, new_arch
 
 import everydaycad as ecad
 from everydaycad import helper
@@ -604,3 +606,114 @@ def test_a_small_bend_is_not_blamed_for_the_other_edges():
     together = NotBlended("failed", 0, 0, None)
     together.alone = True
     assert not together.is_hopeless(1)
+
+
+# Curves that end without a handle, as the pen makes them in a corner
+
+
+SHARP = 2 * tan(pi / 4) + 2 * tan(TURN / 2) + (pi / 2 - TURN)
+"""What the corners and curves of the arch take off when it gets smaller, for each
+square millimeter."""
+
+
+def rim(end: str) -> list[str]:
+    return [f"arch/{side} & arch/{end}" for side in ("l1", "l2", "s1", "s2", "l3")]
+
+
+def step_file(model: ecad.Model, folder: Any) -> float:
+    """The volume that comes back from a STEP file."""
+    [part] = rebuild(model.file).parts.values()
+    export_step(part.shape, folder / "arch.step")
+    back = import_step(folder / "arch.step")
+    assert back.is_valid
+    return volume(back)
+
+
+@pytest.mark.parametrize("radius", [0.5, dormant(1), 2])
+def test_the_rim_of_an_arch_without_handles(radius: float, tmp_path: Any):
+    model, part, _ = new_arch(10)
+    part.fillet(rim("top"), radius, name="Soft")
+    # Each layer is the arch, but moved in by as much as the round leaves out there.
+    lost = CORNER * radius**2 * (80 + 2 * CURVE)
+    lost -= (5 / 3 - pi / 2) * radius**3 * SHARP
+    assert size_of(model) == pytest.approx(ARCH * 10 - lost, abs=1e-3)
+    assert step_file(model, tmp_path) == pytest.approx(ARCH * 10 - lost, abs=1e-3)
+    # The names are those of an arch with handles.
+    usual, other, _ = new_arch(10, handle=5)
+    other.fillet(rim("top"), 0.5, name="Soft")
+    assert usual.problems == []
+    assert [it.name for it in part.faces] == [it.name for it in other.faces]
+
+
+@pytest.mark.parametrize("kind", ["fillet", "chamfer"])
+@pytest.mark.parametrize("edge", ["arch/p3", "arch/p5", "arch/bottom & arch/l2"])
+@pytest.mark.parametrize("taper", [0, dormant(-4), dormant(4)])
+def test_beside_a_curve_without_a_handle(
+    taper: float, edge: str, kind: str, tmp_path: Any
+):
+    model, part, step = new_arch(10)
+    if taper:
+        step.taper = taper
+    before = size_of(model)
+    getattr(part, kind)(edge, 2)
+    after = size_of(model)
+    assert before - 60 < after < before
+    # Beside a slanted side it is a bit less exact, also if the curve has handles.
+    assert step_file(model, tmp_path) == pytest.approx(after, rel=1e-5)
+
+
+@pytest.mark.dormant
+def test_the_curve_itself_with_a_taper():
+    model, part, step = new_arch(10)
+    step.taper = 4
+    before = size_of(model)
+    part.fillet("arch/bottom & arch/s1", 0.5)
+    # Both curves, as they run on into each other. The bottom is wider than the top,
+    # so more is taken away than from an upright side.
+    upright = CORNER * 0.5**2 * 2 * CURVE
+    assert upright < before - size_of(model) < 1.25 * upright
+
+
+def test_beside_a_curve_without_a_handle_with_a_taper():
+    model, part, step = new_arch(10)
+    step.taper = 4
+    before = size_of(model)
+    part.fillet("arch/p3", 2)
+    assert before - 1 < size_of(model) < before
+
+
+def test_a_curve_without_a_handle_that_gets_smaller():
+    model, part, step = new_arch(10)
+    step.end_size = 80
+    before = size_of(model)
+    part.fillet("arch/bottom & arch/l2", 0.5)
+    assert size_of(model) < before
+
+
+def test_where_a_curve_without_a_handle_leaves_no_room():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    tip = ecad.PathPoint(20, 40, ahead=(0, 12), behind=(0, -12), type="free")
+    corners: list[Any] = [(0, 0), (40, 0), (40, 20), tip, (0, 20)]
+    sketch.path(corners, closed=True)
+    part.extrude(sketch, 10, name="Arch")
+    part.chamfer("arch/bottom & arch/s1", 2)
+    where, message = problem(model)
+    assert where == "chamfer-1/groups/item 1/distance"
+    assert message == (
+        '"arch/bottom & arch/s1" can\'t be bevelled by 2 mm. Try another size, or '
+        "another edge. A curve ends here without a handle, or with a very short one, "
+        "so it bends sharply. Making that point smooth in the sketch may help."
+    )
+
+
+@pytest.mark.parametrize("is_backward", [False, True])
+def test_which_way_a_curve_goes_where_it_has_no_handle(is_backward: bool):
+    curve = Edge.make_bezier((0, 0), (0, 0), (8, 20), (20, 20))
+    line = Edge.make_line((0, 0), (-8, -21))
+    if is_backward:
+        curve = Edge(TopoDS.Edge(curve.wrapped.Reversed()))
+    assert 'into "next" with a small bend, of 0.95 degrees' in bend_after(
+        curve, [("next", line)]
+    )

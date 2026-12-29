@@ -23,14 +23,17 @@ from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
 from nanocct.BOPTools import BOPTools_AlgoTools3D
+from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Splitter
-from nanocct.gp import gp_Pnt, gp_Pnt2d
+from nanocct.BRepLProp import BRepLProp_CLProps
+from nanocct.GeomAbs import GeomAbs_CurveType
+from nanocct.gp import gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.IntTools import IntTools_Context
 from nanocct.NCollection import (
     NCollection_IndexedMap__TopoDS_Shape__TopTools_ShapeMapHasher as Numbered,
 )
 from nanocct.NCollection import NCollection_List
-from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
 from everydaycad.helper import Helper, TookTooLong
@@ -58,6 +61,13 @@ CERTAIN = {"smooth", "clash", "twice", "touching"}
 
 SAME = 1e-5  # mm
 SMOOTH, SLIGHT = 0.01, 15  # degrees
+SPLINES = {
+    GeomAbs_CurveType.GeomAbs_BezierCurve,
+    GeomAbs_CurveType.GeomAbs_BSplineCurve,
+}
+CRAWL = 0.15
+"""How much slower than usual a curve is at an end without a handle. With a handle, that
+is one twentieth of its length."""
 BUDGET = 4  # seconds to find out which edge it is
 PATIENCE = 3
 """Seconds that one may take, and a bit more for a large part. Nearly all take a few
@@ -125,14 +135,14 @@ def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
     easily missed, and leaves hardly any room for a fillet."""
     if edge.is_closed:
         return ""
-    ends = [(edge.position_at(at), edge.tangent_at(at)) for at in (0, 1)]
+    ends = [(edge.position_at(at), _way_at(edge, at)) for at in (0, 1)]
     for name, other in others:
         if other.is_same(edge) or other.is_closed:
             continue
         for (place, way), at in product(ends, (0, 1)):
             if (other.position_at(at) - place).length > SAME:
                 continue
-            bend = way.get_angle(other.tangent_at(at))
+            bend = way.get_angle(_way_at(other, at))
             bend = min(bend, 180 - bend) if _goes_on(edge, other, place) else 90
             if SMOOTH < bend < SLIGHT:
                 return (
@@ -142,12 +152,55 @@ def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
     return ""
 
 
+def sharp_end_after(edge: Edge, others: Iterable[Edge]) -> str:
+    """What to say if a curve without a handle ends at this edge, or is this edge. It
+    bends sharply there, which often leaves no room for a fillet."""
+    ends = [edge.position_at(end) for end in (0, 1)]
+    for curve, end in product((edge, *others), (0, 1)):
+        place = curve.position_at(end)
+        if min((place - it).length for it in ends) <= SAME and _crawls(curve, end):
+            return (
+                " A curve ends here without a handle, or with a very short one, so it "
+                "bends sharply. Making that point smooth in the sketch may help."
+            )
+    return ""
+
+
+def _crawls(edge: Edge, end: int) -> bool:
+    """Whether a curve is far slower at this end than on average, as one with a handle
+    is only if that is very short."""
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    if curve.GetType() not in SPLINES:
+        return False
+    is_last = bool(end) != _is_backward(edge)
+    t = curve.LastParameter() if is_last else curve.FirstParameter()
+    place, way = gp_Pnt(), gp_Vec()
+    curve.D1(t, place, way)
+    usual = edge.length / (curve.LastParameter() - curve.FirstParameter())
+    return way.Magnitude() < CRAWL * usual
+
+
+def _is_backward(edge: Edge) -> bool:
+    return edge.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+
+
+def _way_at(edge: Edge, end: int) -> Vector:
+    """Which way it goes at one end. Where a curve has no handle it stands still, so
+    `tangent_at` fails there."""
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    is_last = bool(end) != _is_backward(edge)
+    t = curve.LastParameter() if is_last else curve.FirstParameter()
+    found, way = BRepLProp_CLProps(curve, t, 2, 1e-9), gp_Dir()
+    found.Tangent(way)
+    return Vector(way) * (-1 if _is_backward(edge) else 1)
+
+
 def _goes_on(edge: Edge, other: Edge, place: Vector) -> bool:
     """Whether they leave this place in opposite ways, and not side by side."""
     ways = [
-        it.tangent_at(0)
+        _way_at(it, 0)
         if (it.position_at(0) - place).length <= SAME
-        else -it.tangent_at(1)
+        else -_way_at(it, 1)
         for it in (edge, other)
     ]
     return ways[0].dot(ways[1]) < 0
