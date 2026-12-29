@@ -34,6 +34,8 @@ npx everydaycad
 
 The first time, `npx` asks if it may install EverydayCAD: press Enter. Then it downloads about 240 MB, which can take a few minutes. Your browser opens by itself when it's ready. Leave the terminal open while you use the app, and press Ctrl+C in it to stop.
 
+If PowerShell says that running scripts is disabled on this system, type `npx.cmd` in place of `npx`, everywhere on this page.
+
 ## Your first part, in five minutes
 
 You make a tag for your keys: 50 x 20 mm, with round corners and a hole.
@@ -51,7 +53,7 @@ npx everydaycad .
 - Click **New sketch** at the top left, then **XY** in the small panel. You now look at the floor from above.
 - Click **Rectangle**. Click the yellow dot in the middle, then a spot to the lower right of it. Any size will do.
 - Click **Dimension**. Click a long side of the rectangle, then an empty spot beside it. Type `50` and press Enter.
-- Do the same with a short side, and type `20`.
+- Do the same with a short side, and type `20`. The rectangle may slide a bit. That's fine.
 - Click the green check mark in the panel.
 
 **2. Make it solid.** Click **Extrude**, type `3` and press Enter. That's how thick it is, in mm.
@@ -61,12 +63,12 @@ npx everydaycad .
 **4. Round the corners.**
 
 - Click **Zoom to fit**, the square with corners around it, above the view.
-- Click **Fillet / Chamfer**. Click the short upright edge at each of the four corners. Drag an empty spot to turn the view, and scroll to zoom. You can move the panel by its title if it's in the way.
-- Set **Radius** to `5` and press Enter.
+- Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: drag an empty spot to turn the view, and click it too. Scroll to zoom, and drag the panel by its title if it's in the way.
+- Double-click the number at **Radius**, type `5` and press Enter.
 
 **5. Save it.** Click **Save** at the top, type `Key tag` and press Enter. From now on, it saves by itself.
 
-That's your first part. All its steps are in the **Outline** on the right: double-click one to change it. Ctrl+Z takes back anything. **Export**, in the File menu, makes a file for other programs.
+That's your first part. All its steps are in the **Outline** on the right, where the hole is Sketch 2 and Extrude 2. Double-click one to change it. Ctrl+Z takes back anything. **Export**, in the File menu, makes a file for other programs.
 
 ## Let your agent work on it
 
@@ -114,7 +116,7 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 - The app starts with an empty draft. **It isn't on the disk until you click Save.**
 - To go back to an older version of a file, open the **History** tab at the bottom. The versions are in a hidden folder called `.everydaycad` beside your file.
 - To get the newest release: `npx everydaycad@latest`.
-- Python and the CAD libraries take about 570 MB. They are in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. **To uninstall, delete that folder.** Your parts aren't in it. uv keeps its own copies of the downloads, which `uv cache clean` removes, also those of other projects.
+- Python and the CAD libraries take about 570 MB. They are in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. **To uninstall, delete that folder.** Your parts aren't in it. uv keeps two things of its own, which your other projects may use too: copies of the downloads, which `uv cache clean` removes, and Python itself, which `uv python uninstall 3.13` removes.
 - An install that was cut off is noticed, and done again the next time.
 - It uses port 4870, or another one if that is taken.
 - Three settings, as environment variables: `EVERYDAYCAD_HOME` is another folder for Python and the CAD libraries, best an empty one. `EVERYDAYCAD_DOCUMENTS` is a folder to use in place of your Documents. `BROWSER=none` only prints the address.
@@ -128,9 +130,12 @@ git clone https://github.com/kdaquila/everydaycad
 cd everydaycad
 npm ci
 npm pack
+cd ..
 ```
 
-That makes `everydaycad-0.0.0.tgz` in the folder `everydaycad`. Now follow this page, and wherever it says `npx everydaycad`, put the path of that file in between. If you make `my-parts` beside the folder `everydaycad`, that is:
+If PowerShell says that running scripts is disabled, type `npm.cmd` in place of `npm`.
+
+That makes `everydaycad-0.0.0.tgz` in the folder `everydaycad`, and the last line takes you out of that folder again. Now follow this page from [Your first part](#your-first-part-in-five-minutes), and make `my-parts` right here. Wherever the page says `npx everydaycad`, type `npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad`. So these two are:
 
 ```
 npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad .
@@ -139,7 +144,7 @@ npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad python thicker.py
 
 Change it in what you paste to your agent as well.
 
-To update, run `git pull`, `npm ci` and `npm pack` in the folder `everydaycad`. **Then give the new file another name**, such as `everydaycad-2.tgz`, and use that in the commands. npx keeps what it installed from a file, and would go on with the old one if the name is the same.
+This way, `npx` asks each time if it may install the package. Press Enter. To update, run `git pull`, `npm ci` and `npm pack` in the folder `everydaycad`.
 
 ## Working on EverydayCAD itself
 
