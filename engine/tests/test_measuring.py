@@ -287,6 +287,23 @@ def test_a_hollow_part_with_a_side_from_a_conic():
     assert part.volume == close(floor + 19 * rim, rel=1e-4)
 
 
+def test_a_curve_that_was_cut_beside_a_conic():
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    point = ecad.PathPoint
+    ends = [point(0, 0, ahead=(0, 20)), point(30, 0, behind=(0, 20), type="free")]
+    outline.path(ends)
+    outline.path([(0, 0), (30, 0)])
+    outline.path([(15, -10), (15, 30)])
+    part.extrude(outline, 5, areas=[outline.area_at((20, 5))])
+    assert part.volume == close(900, rel=1e-8)
+    notch = part.add_sketch("Notch")
+    conic = notch.conic((17, 1), (23, 1), (20, 8), 0.95)
+    notch.path([conic.start, conic.end])
+    part.cut(notch)
+    assert part.volume == close(900 - 5 * notch.areas[0].size, rel=2e-8)
+
+
 def test_what_cant_be_measured_is_said_in_plain_words(monkeypatch: pytest.MonkeyPatch):
     def refuse(*_: object) -> None:
         raise RuntimeError("Convert_TorusToBSplineSurface")

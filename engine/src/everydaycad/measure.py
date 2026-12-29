@@ -30,14 +30,8 @@ SWEPT = {
     GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion,
     GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution,
 }
-SPLINES = {
-    GeomAbs_CurveType.GeomAbs_BSplineCurve,
-    GeomAbs_CurveType.GeomAbs_BezierCurve,
-}
-SPLINE_SURFACES = {
-    GeomAbs_SurfaceType.GeomAbs_BSplineSurface,
-    GeomAbs_SurfaceType.GeomAbs_BezierSurface,
-}
+SPLINE = GeomAbs_CurveType.GeomAbs_BSplineCurve
+SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
 NOT_MEASURED = (
     "One of its curved faces can't be measured exactly, so there is no volume or area. "
     "A slightly different size often helps."
@@ -297,14 +291,17 @@ def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
 
 def _hides_pieces(face: cad.Face) -> bool:
     """Whether it was extruded, turned or moved out from something with pieces.
-    Its edges don't tell, as a cut can swap them for others that are close to them."""
+    Its edges don't tell, as a cut can swap them for others that are close to them.
+
+    A Bézier curve is one piece, so that is right as it is. The converter even gets it
+    wrong where a cut left only a part of it."""
     surface: Adaptor3d_Surface = BRepAdaptor_Surface(face.wrapped)
     is_moved = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface
     while surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface:
         surface = surface.BasisSurface()
     if surface.GetType() in SWEPT:
-        return surface.BasisCurve().GetType() in SPLINES
-    return is_moved and surface.GetType() in SPLINE_SURFACES
+        return surface.BasisCurve().GetType() == SPLINE
+    return is_moved and surface.GetType() == SPLINE_SURFACE
 
 
 def _as_spline(face: cad.Face) -> TopoDS.TopoDS_Shape:
