@@ -1,4 +1,4 @@
-/** How the check on GitHub went, and how long its machines took. */
+/** How a run on GitHub went, and how long its machines took. */
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -29,15 +29,19 @@ export function written(time: number) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+/** What the tests on `main` may take, as text and in seconds. */
+export function budget() {
+  const text = readFileSync(path.join(root, "test-budget.json"), "utf8");
+  const { target, limit }: { target: string; limit: string } = JSON.parse(text);
+  return { target, limit, targetTime: seconds(target), limitTime: seconds(limit) };
+}
+
 /** Of each machine from start to end, with setting it up. Waiting for a machine doesn't count. */
 export function machinesOf(run: string) {
-  const budget: { target: string; limit: string } = JSON.parse(
-    readFileSync(path.join(root, "test-budget.json"), "utf8"),
-  );
   const place = `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`;
   const answer: { jobs: Job[] } = JSON.parse(gh("api", place));
   const machines = answer.jobs
-    .filter(({ name }) => name !== "result")
+    .filter(({ name }) => !name.endsWith("result")) // The last job, which asks for this.
     .map(({ name, conclusion, started_at, completed_at }) => ({
       name,
       passed: conclusion === "success",
@@ -48,9 +52,7 @@ export function machinesOf(run: string) {
   if (!slowest) throw new Error("GitHub names no machines.");
   return {
     machines,
-    slowest: `The slowest of ${machines.length} machines took ${written(slowest.time)} of ${budget.target} (${slowest.name})`,
-    isOverTarget: slowest.time > seconds(budget.target),
-    isOverLimit: slowest.time > seconds(budget.limit),
-    ...budget,
+    time: slowest.time,
+    slowest: `The slowest of ${machines.length} machines took ${written(slowest.time)} (${slowest.name})`,
   };
 }

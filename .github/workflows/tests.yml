@@ -1,0 +1,55 @@
+name: Tests
+
+# All tests that aren't dormant, on `main` after each merge. No run stops another, so that it is clear
+# which merge broke something. By hand on any branch: `gh workflow run tests.yml --ref <branch>`.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A fixed number of machines. More of them is no way to make room for slow tests. `vite.config.ts`
+  # says what each part has.
+  part:
+    name: ${{ matrix.part }} on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows, ubuntu]
+        part: [page, server, engine, package]
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 15 # More than `tools/check.ts` gives the tests, so that it can say what was slow.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npm run check -- ${{ matrix.part }}
+        env:
+          # The other disk of the Windows machines is several times slower.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      # Installs and starts a packed copy. It publishes nothing. On that other disk, as an install that
+      # it cuts off would be done too soon on this one.
+      - if: matrix.part == 'package' && !cancelled()
+        run: npm run check:package
+
+  # Fails if a part did, or if the slowest machine took too long.
+  tests-result:
+    needs: part
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/check-result.ts tests
+        env:
+          GH_TOKEN: ${{ github.token }}

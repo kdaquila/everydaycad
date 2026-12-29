@@ -1,6 +1,6 @@
 /**
  * Tries `npm run finish` on bad cases, in throwaway clones with a made-up GitHub:
- * `node --test tools/finish.test.ts`. By hand, after a change to it. Not part of the full check.
+ * `node --test tools/finish.test.ts`. By hand, after a change to it. GitHub doesn't run it.
  */
 
 import assert from "node:assert/strict";
@@ -40,10 +40,15 @@ child.execFileSync = (command, args, options) => {
     return "";
   }
   // Newest first, as GitHub does.
-  const runs = state.runs.toReversed().map((run, index) => ({ databaseId: index, attempt: 1, url: "https://run", ...run }));
+  const runs = state.runs.map((run, id) => ({ databaseId: id, id, attempt: 1, url: "https://run", run_attempt: 1, html_url: "https://run/runs/" + id, ...run })).toReversed();
   if (args[0] === "run") return JSON.stringify(runs.filter(({ commit }) => commit === args[args.indexOf("--commit") + 1]));
+  if (args[1].includes("/actions/runs?branch=main")) return JSON.stringify({ workflow_runs: runs.filter((run) => run.path) });
+  if (args[1].includes("/attempts/")) {
+    const [id, , attempt] = args[1].split("/").slice(5);
+    return JSON.stringify({ status: "completed", conclusion: runs.find((run) => run.id === Number(id)).earlier[attempt - 1] });
+  }
   if (args[1].includes("/actions/runs/")) {
-    const { minutes } = runs[Number(args[1].split("/")[5])];
+    const { minutes } = runs.find((run) => run.id === Number(args[1].split("/")[5]));
     const job = (name, minute) => ({ name, conclusion: "success", started_at: "2026-01-01T00:00:00Z", completed_at: \`2026-01-01T00:0\${minute}:30Z\` });
     return JSON.stringify({ jobs: [job("page on windows", minutes), job("page on ubuntu", 1), job("result", 9)] });
   }
@@ -88,10 +93,18 @@ function start() {
   const check = (conclusion: string, minutes = 2) =>
     runs.push({ commit: head(), status: conclusion ? "completed" : "queued", conclusion, minutes });
   const pass = () => check("success");
+  /** Says how a run on `main` went, or that it is still going. Gives its address. */
+  const onMain = (conclusion: string, more: object = {}) => {
+    const status = conclusion ? "completed" : "in_progress";
+    const workflow = { path: ".github/workflows/tests.yml", head_sha: "", minutes: 2 };
+    runs.push({ ...workflow, status, conclusion: conclusion || null, ...more });
+    return `https://run/runs/${runs.length - 1}`;
+  };
+  const text = { body: "Closes #3" };
   const finish = async (...args: string[]) => {
     const request = {
       title: "Something",
-      body: "Closes #3",
+      body: text.body,
       state: "OPEN",
       isDraft: false,
       baseRefName: "main",
@@ -106,15 +119,15 @@ function start() {
     writeFileSync(env.FAKE_GITHUB ?? "", JSON.stringify({ request, runs, closed: [] }));
     const all = ["--import", pathToFileURL(fake).href, "tools/finish.ts", ...args];
     const run = spawn(process.execPath, all, { cwd: clone, env });
-    let text = "";
-    run.stdout.on("data", (some) => (text += String(some)));
-    run.stderr.on("data", (some) => (text += String(some)));
+    let said = "";
+    run.stdout.on("data", (some) => (said += String(some)));
+    run.stderr.on("data", (some) => (said += String(some)));
     const [status] = await once(run, "close");
-    return { status, text };
+    return { status, text: said };
   };
   const main = () => git("ls-remote", "origin", "refs/heads/main").slice(0, 40);
 
-  const here = { clone, git, write, commit, head, check, pass, finish, main, env };
+  const here = { clone, git, write, commit, head, check, pass, onMain, text, finish, main, env };
   if (count > 1) {
     pass();
     return here;
@@ -163,8 +176,11 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.equal(look.status, 0, look.text);
     assert.match(look.text, /READY/);
     assert.equal(here.main(), before, "looking changes nothing");
+    const run = here.onMain("", { head_sha: here.head() });
     const land = await here.finish("7", "--land", here.head());
     assert.equal(land.status, 0, land.text);
+    assert.match(land.text, /Its tests run on `main` now[^]*gh run watch 1 /);
+    assert.ok(land.text.includes(run));
     assert.equal(here.main(), here.head());
     assert.match(land.text, /Issue 3 is closed[^]*LAST ONE/);
     assert.doesNotMatch(land.text, /Issue 4/, "one of another repository");
@@ -188,13 +204,82 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.equal(status, 0, text);
     assert.match(text, /started 4 times/);
     here.check("success", 4);
-    assert.match(
-      (await here.finish("7")).text,
-      /Over the target.* 4:30 of 4:00 \(page on windows\)/,
-    );
+    assert.match((await here.finish("7")).text, /took 4:30 \(page on windows\)/);
     here.check("failure");
     assert.match(await land(), /NOT READY[^]*last check failed/);
     assert.equal(here.main(), before);
+  });
+
+  void test("lands nothing while the tests on main fail, except what repairs them", async () => {
+    const here = start();
+    const before = here.main();
+    const older = here.onMain("failure");
+    here.onMain("success");
+    assert.equal((await here.finish("7")).status, 0, "an older failure is over");
+
+    const failed = here.onMain("failure");
+    // None of these say that it is fine again.
+    here.onMain("cancelled");
+    here.onMain("");
+    here.onMain("success", { path: ".github/workflows/dormant.yml" });
+    here.onMain("success", { path: ".github/workflows/caches.yml" });
+    for (const body of [
+      "Closes #3",
+      `Repairs main: ${older}`,
+      `See ${failed}`,
+      `Repairs main: ${failed}0`,
+    ]) {
+      here.text.body = body;
+      // oxlint-disable-next-line no-await-in-loop
+      const { status, text } = await here.finish("7", "--land", here.head());
+      assert.equal(status, 1, text);
+      assert.match(text, /NOT READY[^]*tests on `main` failed/);
+      assert.ok(text.includes(`Repairs main: ${failed}\n`), text);
+    }
+    assert.equal(here.main(), before);
+    assert.equal((await here.finish()).status, 0, "it may still be pushed");
+
+    here.onMain("", { head_sha: here.head() });
+    here.text.body = `Closes #3\r\n\r\nRepairs main: ${failed}\r\n`;
+    const { status, text } = await here.finish("7", "--land", here.head());
+    assert.equal(status, 0, text);
+    assert.match(text, /says that it repairs them/);
+    assert.equal(here.main(), here.head());
+  });
+
+  void test("knows that a failed run on main failed, also while it runs again", async () => {
+    const here = start();
+    here.onMain("success");
+    here.onMain("", { run_attempt: 2, earlier: ["failure"] });
+    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` failed/);
+    here.onMain("cancelled", { run_attempt: 3, earlier: ["failure", "cancelled"] });
+    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` failed/);
+    here.onMain("success", { run_attempt: 2, earlier: ["failure"] });
+    here.onMain("", { run_attempt: 2, earlier: ["success"] });
+    assert.equal((await here.finish("7")).status, 0);
+  });
+
+  void test("says when the dormant tests failed, and when main is slow", async () => {
+    const here = start();
+    const quiet = await here.finish("7");
+    assert.match(quiet.text, /haven't run to the end on `main` yet/);
+    assert.doesNotMatch(quiet.text, /dormant|typically/);
+    const dormant = { path: ".github/workflows/dormant.yml" };
+    here.onMain("success", dormant);
+    const night = here.onMain("failure", dormant);
+    here.onMain("", dormant);
+    for (const minutes of [9, 4, 1, 4]) here.onMain("success", { minutes });
+    const four = await here.finish("7");
+    assert.equal(four.status, 0, four.text);
+    assert.ok(four.text.includes(`dormant tests failed: ${night}`), four.text);
+    assert.doesNotMatch(four.text, /typically/, "four runs say too little");
+    here.onMain("success", { minutes: 5 });
+    here.onMain("cancelled", { minutes: 1 });
+    assert.match((await here.finish("7")).text, /typically take 4:30, over the 4:00/);
+    here.onMain("success", { minutes: 1 });
+    here.onMain("success", { minutes: 1 });
+    here.onMain("success", dormant);
+    assert.doesNotMatch((await here.finish("7")).text, /typically|dormant/);
   });
 
   void test("before a push, needs no check", async () => {

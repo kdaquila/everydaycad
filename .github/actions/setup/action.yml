@@ -1,0 +1,16 @@
+name: Set up
+description: Node, uv and the packages, for every workflow in the same way, or they wouldn't find each other's caches.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        cache: npm
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.13.9
+        cache-dependency-glob: engine/uv.lock
+    - run: npm ci
+      shell: bash
