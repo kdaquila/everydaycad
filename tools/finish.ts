@@ -3,10 +3,10 @@
  *
  * - `npm run finish` looks at the commit you are on, before it is pushed. Changes nothing.
  * - `npm run finish -- --text <file>` also looks for private things in the text of a pull request.
- * - `npm run finish -- 12` looks at pull request 12, and at its check on GitHub.
+ * - `npm run finish -- 12` looks at pull request 12, at its check, and at the tests on `main`.
  * - `npm run finish -- 12 --land <commit>` then puts exactly that commit on `main`, and closes the issues.
  *
- * `node --test tools/finish.test.ts` tries it on bad cases. The full check leaves those out.
+ * `node --test tools/finish.test.ts` tries it on bad cases. GitHub doesn't run those.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -16,13 +16,15 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
-import { gh, machinesOf } from "./machines.ts";
+import { budget, gh, machinesOf, written } from "./machines.ts";
 import { git } from "./turns.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const MAIN = "origin/main";
-/** Seconds that GitHub gets to notice that the commit is on `main`. */
+/** Seconds that GitHub gets to notice that the commit is on `main`, and to start its tests. */
 const PATIENCE = 30;
+/** So many runs of the tests on `main` say how long they typically take. */
+const TYPICAL = 5;
 
 interface Issue {
   number: number;
@@ -175,18 +177,96 @@ function checkOf(head: string) {
     return { problems: [`Its check isn't done yet: ${last.url}`], notes: [], result: "" };
   if (last.conclusion !== "success")
     return { problems: [`Its last check failed: ${last.url}`], notes: [], result: "" };
-  const { slowest, isOverTarget } = machinesOf(String(last.databaseId));
+  const { slowest } = machinesOf(String(last.databaseId));
   const tries = all.reduce((sum, { attempt }) => sum + attempt, 0);
   return {
     problems: [],
-    notes: [
-      ...(isOverTarget ? [`Over the target. ${slowest}.`] : []),
-      ...(tries > 1
+    notes:
+      tries > 1
         ? [`The check was started ${tries} times on this commit. Did it fail at first?`]
-        : []),
-    ],
+        : [],
     result: `Its check passed. ${slowest}. ${last.url}`,
   };
+}
+
+interface MainRun {
+  id: number;
+  path: string;
+  head_sha: string;
+  status: string;
+  conclusion: string | null;
+  run_attempt: number;
+  html_url: string;
+}
+
+/** The runs of one workflow on `main`, newest first. */
+function runsOnMain(workflow: string) {
+  // Not asked for by workflow, as GitHub gives an error for one that hasn't run yet.
+  const place = "repos/{owner}/{repo}/actions/runs?branch=main&per_page=100";
+  const answer: { workflow_runs: MainRun[] } = JSON.parse(gh("api", place));
+  return answer.workflow_runs.filter((run) => run.path === `.github/workflows/${workflow}`);
+}
+
+/** Whether a run passed. Undefined if it never got to the end. */
+function hasPassed(run: MainRun) {
+  // Starting a failed one again doesn't make it pass, until that is done.
+  for (let attempt = run.run_attempt; attempt > 0; attempt--) {
+    const place = `repos/{owner}/{repo}/actions/runs/${run.id}/attempts/${attempt}`;
+    const it: MainRun = attempt === run.run_attempt ? run : JSON.parse(gh("api", place));
+    if (it.status === "completed" && it.conclusion !== "cancelled")
+      return it.conclusion === "success";
+  }
+  return undefined;
+}
+
+/** How the tests on `main` went, which holds up everything but what repairs them. */
+function testsOnMain(body: string) {
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const tests = runsOnMain("tests.yml");
+  // All that failed since they last passed, newest first. After one bad merge, those that land right
+  // behind it fail too, and its repair may name any of them.
+  const failed: MainRun[] = [];
+  let isKnown = false;
+  for (const run of tests) {
+    const passed = hasPassed(run);
+    isKnown ||= passed !== undefined;
+    if (passed) break;
+    if (passed === false) failed.push(run);
+  }
+  const first = failed.at(-1);
+  if (!isKnown) notes.push("The tests haven't run to the end on `main` yet.");
+  if (first) {
+    const named = [...body.matchAll(/^\W*Repairs main:.*\/runs\/(\d+)/gim)].map(([, id]) => id);
+    if (failed.some(({ id }) => named.includes(String(id))))
+      notes.push(
+        `The tests on \`main\` failed, and this says that it repairs them: ${first.html_url}`,
+      );
+    else
+      problems.push(
+        `The tests on \`main\` fail since ${first.head_sha.slice(0, 7)}: ${first.html_url}\n  Until they pass, only what repairs them may land. If this does, give its text this line:\n  Repairs main: ${first.html_url}`,
+      );
+  }
+
+  const done = tests.filter((run) => run.status === "completed" && run.conclusion !== "cancelled");
+  const times = done
+    .slice(0, TYPICAL)
+    .map(({ id }) => machinesOf(String(id)).time)
+    .filter((time) => time > 0);
+  // oxlint-disable-next-line unicorn/no-array-sort -- The types used in this folder lack `toSorted`.
+  const typical = times.sort((a, b) => a - b)[Math.floor(TYPICAL / 2)] ?? 0;
+  const { target, targetTime } = budget();
+  if (times.length === TYPICAL && typical > targetTime)
+    notes.push(
+      `The tests on \`main\` typically take ${written(typical)}, over the ${target} they should. If no issue is open for that, open one.`,
+    );
+
+  const night = runsOnMain("dormant.yml").find((run) => hasPassed(run) !== undefined);
+  if (night && !hasPassed(night))
+    notes.push(
+      `The last run of the dormant tests failed: ${night.html_url}\n  If no issue is open for that, open one.`,
+    );
+  return { problems, notes };
 }
 
 /** Everything else that keeps a commit from `main`. */
@@ -198,11 +278,11 @@ function problemsOf(head: string) {
   if (!own) problems.push("This clone has no address of its own: git config --local user.email");
   const [name] = config("--local", "user.name");
   if (!name) problems.push("This clone has no name of its own: git config --local user.name");
-  const written = lines(git("log", "--format=%H %ae %ce %an %cn", `${MAIN}..${head}`));
-  if (!written.length) problems.push("There is nothing in it that `main` doesn't have.");
-  const commits = written.map((line) => line.slice(0, head.length));
+  const authors = lines(git("log", "--format=%H %ae %ce %an %cn", `${MAIN}..${head}`));
+  if (!authors.length) problems.push("There is nothing in it that `main` doesn't have.");
+  const commits = authors.map((line) => line.slice(0, head.length));
   for (const [index, commit] of commits.entries())
-    if (own && name && written[index] !== `${commit} ${own} ${own} ${name} ${name}`)
+    if (own && name && authors[index] !== `${commit} ${own} ${own} ${name} ${name}`)
       problems.push(`${commit.slice(0, 7)} has another name or address than this clone's own.`);
   for (const commit of lines(git("rev-list", "--min-parents=3", `${MAIN}..${head}`)))
     problems.push(`${commit.slice(0, 7)} merges more than one branch, which can't be searched.`);
@@ -252,14 +332,15 @@ function showForALook(head: string, more: string[]) {
 }
 
 /** Whether it may go to `main`, or before there is a pull request, whether it may be pushed. */
-function look(head: string, more: string[], isPushed: boolean) {
-  const check = isPushed ? checkOf(head) : { problems: [], notes: [], result: "" };
-  showForALook(head, check.notes);
-  const problems = [...more, ...check.problems, ...problemsOf(head)];
+function look(head: string, more: string[], request?: PullRequest) {
+  const check = request ? checkOf(head) : { problems: [], notes: [], result: "" };
+  const tests = request ? testsOnMain(request.body) : { problems: [], notes: [] };
+  showForALook(head, [...check.notes, ...tests.notes]);
+  const problems = [...more, ...check.problems, ...tests.problems, ...problemsOf(head)];
   if (problems.length) {
     console.log(["", `NOT READY: ${head}`, ...problems.map((one) => `- ${one}`)].join("\n"));
     process.exitCode = 1;
-  } else if (isPushed) console.log(`\nREADY: ${head}\n${check.result}`);
+  } else if (request) console.log(`\nREADY: ${head}\n${check.result}`);
   else console.log(`\nREADY TO PUSH: ${head}`);
   return !problems.length;
 }
@@ -324,6 +405,26 @@ async function closeIssues(number: string, issues: number[]) {
   }
 }
 
+/** Says how to wait for the tests of what has landed. */
+async function showTests(head: string) {
+  const end = Date.now() + PATIENCE * 1000;
+  const find = () => runsOnMain("tests.yml").find((run) => run.head_sha === head);
+  let run = find();
+  while (!run && Date.now() < end) {
+    // oxlint-disable-next-line no-await-in-loop
+    await sleep(2000);
+    run = find();
+  }
+  if (run)
+    console.log(
+      `Its tests run on \`main\` now: ${run.html_url}\nWait for them in the background, and if they fail, repair that before anything else:\ngh run watch ${run.id} --compact --exit-status --interval 30`,
+    );
+  else
+    console.log(
+      "GitHub hasn't started its tests on `main` yet. Look for them: gh run list --workflow tests.yml",
+    );
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { land: { type: "string" }, text: { type: "string" } },
@@ -342,7 +443,8 @@ if (number) {
     stop(`The pull request is at ${head} now, not at ${values.land}. Nothing was done.`);
   git("fetch", "--quiet", "origin", head);
   const isReady =
-    (values.land !== undefined && isIn(head, MAIN)) || look(head, problemsOfRequest(request), true);
+    (values.land !== undefined && isIn(head, MAIN)) ||
+    look(head, problemsOfRequest(request), request);
   console.log(issues.length ? `Closes ${issues.join(", ")}.` : "It closes no issue.");
   if (isReady && values.land === undefined)
     console.log(`\nTo put it on main: npm run finish -- ${number} --land ${head}`);
@@ -350,6 +452,7 @@ if (number) {
     // Not forced, so it is refused if `main` got something new in the meantime.
     if (!isIn(head, MAIN)) git("push", "origin", `${head}:refs/heads/main`);
     console.log(`\nOn main: ${head}`);
+    await showTests(head);
     await closeIssues(number, issues);
   }
 } else {
@@ -360,5 +463,5 @@ if (number) {
       ? [`There is something private in ${values.text}.`]
       : []),
   ];
-  look(git("rev-parse", "HEAD"), more, false);
+  look(git("rev-parse", "HEAD"), more);
 }

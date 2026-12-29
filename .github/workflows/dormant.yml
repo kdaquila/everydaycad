@@ -1,0 +1,32 @@
+name: Dormant
+
+# The tests that `tests.yml` leaves out, every night on `main`. All of them take about 4 minutes on
+# Windows. `npm run finish` says so if the last run failed.
+on:
+  schedule:
+    - cron: "17 9 * * *" # In UTC.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dormant:
+    name: dormant on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows, ubuntu]
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npm run dormant
+        timeout-minutes: 30 # Here, as GitHub calls a whole job that takes too long cancelled, not failed.
+        env:
+          # The other disk of the Windows machines is several times slower.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
