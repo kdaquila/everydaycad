@@ -6,7 +6,7 @@ from random import Random
 
 import pytest
 from build123d import export_step, import_step
-from dormant import dormant
+from dormant import only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part
@@ -390,6 +390,10 @@ def test_what_changed_in_words():
     assert "from 2 to 3 mm" in text
     assert "now has walls of 5 mm at plate/l1" in text
     assert "now puts its walls outward" in text
+    before = model.file.model_copy(deep=True)
+    shell.close_faces(plate.top)
+    [closed] = compare(before, model.file)
+    assert str(closed).endswith('Shell "Hollow" is closed now.')
 
 
 def test_what_is_made_can_be_saved_as_step(tmp_path_factory: pytest.TempPathFactory):
@@ -445,7 +449,7 @@ def area(corners: list[complex]) -> float:
     return sum(cross(corners[i - 1], it) for i, it in enumerate(corners)) / 2
 
 
-@pytest.mark.parametrize("seed", [1, *(dormant(it) for it in range(2, 41))])
+@pytest.mark.parametrize("seed", only_awake([1, 38], range(1, 41)))
 def test_random_outlines(seed: int):
     dice = Random(seed)
     count = dice.randint(3, 8)

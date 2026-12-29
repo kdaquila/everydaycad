@@ -21,7 +21,7 @@ export function LabelledRow({
         {children}
       </label>
       {problem && (
-        <p id={problemId} className="mt-1 ml-21.5 text-small text-error-text">
+        <p id={problemId} className="mt-1 ml-21.5 text-small wrap-anywhere text-error-text">
           {problem}
         </p>
       )}

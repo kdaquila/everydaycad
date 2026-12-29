@@ -646,6 +646,9 @@ class _Words:
                 if those
             ]
             return f"{_capital(thing)} {' and '.join(said)}."
+        if field == "open":
+            where = f"now open at {self._show(field, b)}" if b else "closed now"
+            return f"{_capital(thing)} is {where}."
         if field == "outward":
             way = "outward" if b else "inward"
             return f"{_capital(thing)} now puts its walls {way}."
