@@ -122,6 +122,7 @@ export function ListRow({
       className={cn(
         "group/row relative flex rounded-control hover:bg-raised",
         INDENT[depth],
+        tag && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
@@ -158,20 +159,24 @@ export function ListRow({
             <span
               className={cn(
                 "flex h-control items-center gap-2.5",
+                // In a narrow panel the tag is under the name, which would have no room beside it.
+                tag && "@max-[14rem]/row:mb-4.5",
                 isFlagged && Boolean(actions) && "group-hover/row:pr-16",
               )}
             >
               <Icon name={icon} />
-              <span className="truncate">{name}</span>
-              {tag && (
-                <span
-                  title={tag.meaning}
-                  className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted"
-                >
-                  <span aria-hidden="true">{tag.text}</span>
-                  <span className="sr-only">, {tag.meaning}</span>
-                </span>
-              )}
+              <span className="relative flex min-w-0 items-center gap-2.5">
+                <span className="truncate">{name}</span>
+                {tag && (
+                  <span
+                    title={tag.meaning}
+                    className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted @max-[14rem]/row:absolute @max-[14rem]/row:top-full @max-[14rem]/row:left-0"
+                  >
+                    <span aria-hidden="true">{tag.text}</span>
+                    <span className="sr-only">, {tag.meaning}</span>
+                  </span>
+                )}
+              </span>
               {marks?.map((mark) => (
                 <span
                   key={mark.icon}
