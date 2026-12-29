@@ -6631,9 +6631,9 @@ def _check_repeated(home: ft.EcadDocument, array: ft.Array) -> None:
         (at for at, it in enumerate(home.steps) if it.id == array.id), len(trial.steps)
     )
     trial.steps.insert(place, array)
-    here = f"steps/{array.id}"
+    here = f"documents/{home.id}/steps/{array.id}/"
     for problem in format.check_document(trial):
-        if problem.where.partition("/")[2].partition("/")[2].startswith(here):
+        if f"{problem.where}/".startswith(here):
             raise ValueError(problem.message)
 
 

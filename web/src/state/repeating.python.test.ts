@@ -8,6 +8,7 @@ import { expect, test } from "vite-plus/test";
 import type { Array1, EcadDocument, PartPlace, Sketch, Step } from "@/format";
 import type { Places } from "@/move/state";
 
+import { itemIds } from "./edits";
 import { closure, loosePoints, originalsOf, placedIn, renamedOn, spread } from "./repeating";
 
 const script = `
@@ -187,3 +188,34 @@ test("the page and the engine agree about what arrays repeat, and the names on c
   });
   expect(ours.loose).toEqual(["p3", "p5"]);
 }, 60_000);
+
+test("a new point doesn't get the id of one that an array goes by", () => {
+  const spots: Sketch = {
+    id: "spots",
+    name: "Spots",
+    kind: "sketch",
+    on: "XY",
+    points: [{ id: "p1", at: [0, 0] }],
+    shapes: [],
+    constraints: [],
+    dimensions: [],
+  };
+  const document: EcadDocument = {
+    id: "home",
+    name: "Home",
+    parts: [],
+    joints: [],
+    steps: [
+      spots,
+      array("row", {
+        parts: ["bolt"],
+        shape: { kind: "points", sketch: "spots", first: "p2" },
+        skip: ["p3"],
+      }),
+      { ...copy("bolt-2", "bolt", "row", 2), number: "p4" } as Step,
+    ],
+  };
+  const next = itemIds({ version: 1, variables: [], documents: [document] }, spots);
+
+  expect([next("p"), next("p")]).toEqual(["p5", "p6"]);
+});

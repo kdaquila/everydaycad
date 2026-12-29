@@ -81,6 +81,7 @@ def lay(shape: Shape, given: Given, formulas: Formulas, middle: Middle) -> list[
             places = _transform(shape, given, formulas)
         case PointsArray():
             first = given.points[shape.first]
+            _few(len(given.points), "shape/sketch")
             return [
                 Copy(id, moving(tuple(at - first)))
                 for id, at in given.points.items()

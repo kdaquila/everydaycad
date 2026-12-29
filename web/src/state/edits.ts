@@ -235,6 +235,19 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
         : text,
     );
   }
+  // The points that arrays and their copies go by.
+  for (const { steps } of file.documents) {
+    const arrays = new Set<string>();
+    for (const step of steps)
+      if (
+        step.kind === "array" &&
+        step.shape.kind === "points" &&
+        step.shape.sketch === sketch.id
+      ) {
+        arrays.add(step.id);
+        for (const point of [step.shape.first, ...(step.skip ?? [])]) take(String(point));
+      } else if (isArrayCopy(step) && arrays.has(step.array)) take(String(step.number));
+  }
   return taken;
 }
 

@@ -565,6 +565,45 @@ def test_a_copy_of_a_part_has_its_number_in_its_name():
     assert [part.name for part in row.parts_of(4)] == ["Peg 5"]
 
 
+def test_an_array_can_be_down_to_the_original():
+    model, part, hole = with_hole()
+    row = part.array_line(hole, "X", 10, count=1)
+    assert model.problems == []
+    row.count = 3
+    row.skip(2, 3)
+    assert model.problems == []
+    assert row.copies == []
+
+
+def test_a_new_point_never_takes_the_id_of_one_that_is_skipped():
+    _, part, hole = with_hole((-40, -20))
+    spots = part.add_sketch("Spots")
+    first, second, third = [spots.point((x, -20)) for x in (-40, -20, 0)]
+    row = part.array_points(hole, spots, first, skip=[third])
+    spots.remove_items(third)
+    new = spots.point((20, -20))
+    assert new not in {first, second, third}
+    assert row.copies == [second, new]
+
+
+def test_a_problem_in_another_array_is_not_in_the_way():
+    _, part, hole = with_hole()
+    rows = [part.array_line(hole, "Y", 10, count=2, name="R 1") for _ in range(11)]
+    other = next(it for it in rows if it.id.startswith(rows[0].id) and it != rows[0])
+    other.data.repeats = ["gone"]
+    rows[0].count = 3
+    assert rows[0].count == 3
+
+
+def test_there_is_a_limit_to_the_points(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("everydaycad.laying.MOST", 3)
+    model, part, hole = with_hole((-40, -20))
+    spots = part.add_sketch("Spots")
+    points = [spots.point((x, -20)) for x in (-40, -20, 0, 20)]
+    part.array_points(hole, spots, points[0])
+    assert "up to 3" in model.problems[0].message
+
+
 def test_an_original_that_goes_takes_only_its_own_copies_along():
     model, peg, ring = pegs()
     cap = model.add_part("Cap")

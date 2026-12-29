@@ -2590,6 +2590,7 @@ def item_ids(
                     taken.update(ITEM_IN_NAME.findall(text))
             if isinstance(item, Loft):
                 taken.update(loft_mentions(item, sketch.id))
+        taken.update(_copies_at(document, sketch.id))
 
     numbers: dict[str, count[int]] = {}
 
@@ -2598,6 +2599,19 @@ def item_ids(
         return next(id for n in after if (id := f"{prefix}{n}") not in taken)
 
     return next_id
+
+
+def _copies_at(document: EcadDocument, sketch: str) -> Iterator[str]:
+    """The points of a sketch that arrays and their copies go by."""
+    arrays: set[str] = set()
+    for step in document.steps:
+        if isinstance(step, Array) and repeating.sketch_of(step) == sketch:
+            assert isinstance(step.shape, PointsArray)
+            arrays.add(step.id)
+            yield step.shape.first
+            yield from (it for it in step.skip or () if isinstance(it, str))
+        elif isinstance(step, Insert) and step.array in arrays:
+            yield str(step.number)
 
 
 def _with_mentions(

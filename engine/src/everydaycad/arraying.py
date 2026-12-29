@@ -140,6 +140,8 @@ class Making:
     def _add_or_cut(
         self, part: NamedSolid, tool: Tool, items: list[Item]
     ) -> NamedSolid:
+        if not items:  # A count of 1, or all of them are skipped.
+            return part
         step = tool.step
         pieces: list[NamedSolid] = []
         for item in items:
