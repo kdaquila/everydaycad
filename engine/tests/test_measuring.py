@@ -294,6 +294,29 @@ def test_a_hollow_part_with_a_side_from_a_conic():
     assert part.volume == close(floor + 19 * rim, rel=1e-4)
 
 
+@pytest.mark.parametrize("handle", [20, 100, 300])
+def test_the_side_of_an_extruded_curve(handle: float):
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    point = ecad.PathPoint
+    ends = [
+        point(-20, 0, ahead=(0, handle), type="free"),
+        point(20, 0, behind=(0, handle), type="free"),
+    ]
+    outline.path(ends)
+    outline.path([(-20, 0), (20, 0)])
+    part.extrude(outline, 20, name="Arch")
+    whole = max(edge.length for edge in part.edges) * 20
+    assert part.face("arch/s1").area == close(whole, rel=1e-8)
+    # A slope from 2 high at one end to 18 at the other leaves half, as both sides of
+    # the arch are the same.
+    slope = part.add_sketch("Slope", on="XZ")
+    slope.path([(-20, 2), (20, 18), (20, 30), (-20, 30)], closed=True)
+    part.cut(slope, name="Slope")
+    assert part._model.problems == []
+    assert part.face("arch/s1").area == close(whole / 2, rel=1e-7)
+
+
 @pytest.mark.parametrize("rho", [0.05, 0.6, 0.8, 0.95, 0.99])
 def test_a_conic_with_an_end_size(rho: float):
     part = ecad.new("Test").add_part("Part")
