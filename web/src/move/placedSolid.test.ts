@@ -20,6 +20,14 @@ const edge: Edge = {
     [2, 2, 0],
     [3, 0, 0],
   ],
+  conic: {
+    points: [
+      [0, 0, 0],
+      [1, 2, 0],
+      [3, 0, 0],
+    ],
+    rho: 0.3,
+  },
 };
 const solid: Solid = {
   id: "part",
@@ -44,6 +52,13 @@ test("a curved edge moves with its part, and so do the points that shape it", ()
     [8, 2, 5],
     [10, 3, 5],
   ]);
+  const { points = [], rho } = placed?.conic ?? {};
+  expect(points.map((at) => at.map((value) => Math.round(value * 1e6) / 1e6))).toEqual([
+    [10, 0, 5],
+    [8, 1, 5],
+    [10, 3, 5],
+  ]);
+  expect(rho).toBe(0.3);
   expect([...(placed?.line ?? [])].map(Math.round)).toEqual([10, 0, 5, 10, 3, 5]);
   // What was drawn stays as it was.
   expect(edge.poles?.[1]).toEqual([1, 2, 0]);

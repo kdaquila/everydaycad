@@ -511,6 +511,21 @@ Unlike any other of its kind in the part. One that ends like (1 of 2) only count
 """
 
 
+class EdgeConic(BaseModel):
+    """
+    An edge that a sketch could draw as a conic curve, such as less than half of a circle or an ellipse.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    points: tuple[Place, Place, Place]
+    """
+    Its start, corner and end.
+    """
+    rho: float
+
+
 type FacePlaces = list[int]
 """
 Places in the part's list of faces, starting at 0.
@@ -785,7 +800,7 @@ class SketchPlace(BaseModel):
 
 class OutsideShape(BaseModel):
     """
-    Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
+    Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, the start, corner and end of a conic, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
     """
 
     model_config = ConfigDict(
@@ -795,6 +810,10 @@ class OutsideShape(BaseModel):
     radius: float | None = None
     """
     Of a circle, or part of one.
+    """
+    rho: float | None = None
+    """
+    Of a conic.
     """
 
 
@@ -1701,6 +1720,7 @@ class EdgeShape(BaseModel):
     """
     Of a curve that a sketch could draw as one: its ends, with its handles in between.
     """
+    conic: EdgeConic | None = None
     closed: bool
     """
     Whether it goes all the way round.

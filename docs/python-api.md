@@ -1025,7 +1025,7 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 ```
 
 - It takes the name of an edge, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
-- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
 - A `projected` constraint holds each shape to its edge, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
 
