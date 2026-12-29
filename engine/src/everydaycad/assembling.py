@@ -887,8 +887,9 @@ def sharing(
     """The places of a joint that leaves its two parts where they are: `parts` says
     where. It sits on its first place. The second one is put in the same spot, measured
     from what the joint has there, or from the origin. If the parts are to each other as
-    they were drawn, one place is enough. None if nothing on the second part points the
-    same way."""
+    they were drawn, one place is enough. The joint is at 0 there if it can be, and only
+    along the line that it turns around if not. None if nothing on the second part
+    points the same way."""
     if isinstance(joint, Relationship) or not joint.places:
         return None
     own, *others = joint.places
@@ -905,20 +906,34 @@ def sharing(
         place = JointPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
         frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
         bases.append((place, Frame(np.zeros(3), frame)))
-    if free_in(joint)[1] == "free" and not free_in(joint)[0]:
-        # It only holds a point, so no way has to be the same.
+    _, turns = free_in(joint)
+    if turns == "free":
+        # It only slides along its first place, so no way has to be the same.
         place, base = bases[0]
         offset = [round(float(it), 10) + 0 for it in (at - base.at) @ base.ways]
         apart = tuple(offset) if any(offset) else None
         return [own, place.model_copy(update={"offset": apart})]
-    for place, base in bases:
+    fitting = [
+        (place, base, ways)
+        for place, base in bases
+        if np.linalg.norm(cross(base.ways[:, 2], ways[:, 2])) <= SQUARE
+    ]
+    if turns in {"x", "y"}:
+        # Only the line that it turns around has to be the same.
+        line = ways[:, WAYS.index(turns)]
+        for place, base in bases:
+            z = base.ways[:, 2]
+            if abs(z @ line) > SQUARE:
+                continue
+            z = z if z @ ways[:, 2] >= 0 else -z
+            x = line if turns == "x" else cross(line, z)
+            fitting.append((place, base, np.column_stack([x, cross(z, x), z])))
+    for place, base, wanted in fitting:
         x, y, z = base.ways.T
-        if np.linalg.norm(cross(z, ways[:, 2])) > SQUARE:
-            continue
-        if turns_over := bool(z @ ways[:, 2] < 0):
+        if turns_over := bool(z @ wanted[:, 2] < 0):
             y = -y  # x stays, and z goes the other way too.
-        turn = math.degrees(math.atan2(ways[:, 0] @ y, ways[:, 0] @ x))
-        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ ways]
+        turn = math.degrees(math.atan2(wanted[:, 0] @ y, wanted[:, 0] @ x))
+        offset = [round(float(it), 10) + 0 for it in (at - base.at) @ wanted]
         return [
             own,
             place.model_copy(
@@ -983,6 +998,29 @@ def over(joint: Joint, frame: Frame) -> Frame:
     """A second place that is turned over. For what turns around x, that has to change
     which way x points."""
     ways = np.array([-1.0, -1, 1]) if free_in(joint)[1] == "x" else OVER
+    return Frame(frame.at, frame.ways * ways)
+
+
+def is_half_round(
+    joint: Joint,
+    seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
+    parts: Sequence[Placing],
+) -> bool:
+    """Whether a joint that turns around x or y is nearer to 0 with `half` on its second
+    place. Two faces that lie against each other are at 0 then, as for a turn around z,
+    and not at 180."""
+    if free_in(joint)[1] not in {"x", "y"}:
+        return False
+    a, b = (
+        np.array(part.way(frame_of(seat).ways[:, 2].tolist()))
+        for part, seat in zip(parts, seats, strict=True)
+    )
+    return float(a @ b) < -1e-6
+
+
+def half(joint: Joint, frame: Frame) -> Frame:
+    """A second place that is half a turn further around x or y."""
+    ways = np.array([-1.0, 1, -1]) if free_in(joint)[1] == "y" else OVER
     return Frame(frame.at, frame.ways * ways)
 
 

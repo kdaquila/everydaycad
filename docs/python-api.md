@@ -408,6 +408,8 @@ print(hinge.kind, hinge.turns)  # revolute x
 - **`slides`** has the directions of the first place that the second part can slide along, such as `"x"` or `"xy"`. **`turns`** is the one that it can turn around, or `"free"` for every way. What you leave out is held, so without both the joint is rigid. If you leave everything free, it raises `ValueError`.
 - **If what is free has a name,** the joint is of that `kind`, as if it was made with `add_revolute` or the like. It then has the same limits, `drive` and Motion Links. Any other is `custom`, which has none of these. `move` and `drag` work for all.
 - **The parts move as little as they can.** Along what is free, they stay where they are. Two flat faces are only turned against each other if that is nearer, and `flip` says it yourself. This is not like the other functions, which always bring the two places together, face to face.
+- **What turns around x or y is at 0** where its two z line up, or half a turn from there, whichever is nearer. So a lid that lies on a box is at 0, and `limits=(-30, 30)` leaves it there. The file has that as `reverse` or `turn` of the second place.
+- With `stay=True`, parts that are tilted around the line that they turn around can stay like that too. The angle isn't 0 then.
 - **`JointPlace` with two flat faces** is halfway between them: `ecad.JointPlace(("table/l1", "table/l3"))`. Its z goes the way that the first one faces. Every joint can take it.
 - `joint.slides` and `joint.turns` say what is free, and `joint.left` in how many ways the two parts can still slide and turn, with everything else that holds them.
 

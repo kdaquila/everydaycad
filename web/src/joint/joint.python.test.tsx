@@ -660,3 +660,46 @@ test("a flipped hinge that turns around another line leaves its parts where they
   );
   expect(after.turned?.angle).toBeCloseTo(before.turned!.angle);
 });
+
+test("a joint that turned every way isn't thrown over when it is held", async () => {
+  // The arm looks down in the file, so held as it says it would be upside down.
+  act(() => placeParts({ arm: { moved: [80, 0, 30], turned: { around: [1, 0, 0], angle: 180 } } }));
+  await answered();
+  await begin("ball");
+  await press("OK");
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  await press("Hold everything");
+  expect(useJoint.getState().look?.flips).toBe(true);
+  await press("OK");
+  expect(joints()).toMatchObject([{ kind: "rigid", places: [{}, { reverse: true }] }]);
+  expect(armAt()?.turned?.angle).toBeCloseTo(180);
+});
+
+test("a hinge around the red line is at 0 between two faces that meet, and opens again", async () => {
+  act(() => placeParts({ arm: { moved: [80, 0, 30], turned: { around: [1, 0, 0], angle: 180 } } }));
+  await answered();
+  await begin();
+  await press("Turn around x, the red line");
+  expect(useJoint.getState().look?.at?.angle).toBeCloseTo(0);
+  await press("OK");
+  expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
+  const before = openFile();
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  expect(useJoint.getState().draft).toMatchObject({ stays: false, flip: false, isHalf: true });
+  await press("OK");
+  expect(openFile()).toBe(before);
+});
+
+test("OK waits for the other face of Center", async () => {
+  await begin();
+  await press("Center second");
+  expect(askFor(useJoint.getState().draft!)).toMatch(/face opposite/);
+  await press("OK");
+  expect(joints()).toEqual([]);
+  await press("Pick first");
+  expect(askFor(useJoint.getState().draft!)).toBeUndefined();
+});

@@ -117,6 +117,7 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     at: reply.at,
     left: reply.left,
     flips: reply.flips,
+    halves: reply.halves,
     turns,
     slides,
     to,

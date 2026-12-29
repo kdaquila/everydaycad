@@ -37,6 +37,8 @@ export interface Choice extends Free {
   stays: boolean;
   /** Turns the second part over. */
   flip: boolean;
+  /** Its 0 is half a turn further, for what turns around x or y. The engine says so at first. */
+  isHalf: boolean;
   /** Whether the engine flips it if that is nearer, until someone presses Flip. */
   isNearest: boolean;
   /** In degrees, for a relationship that keeps an angle. It can be a formula. */
@@ -92,6 +94,8 @@ export interface Look {
   left?: WaysLeft;
   /** Whether the engine flipped it, as that is nearer. */
   flips?: boolean;
+  /** Whether it also put 0 half a turn further, as that is nearer. */
+  halves?: boolean;
   /** Its limits, with their formulas worked out. */
   turns?: JointRange;
   slides?: JointRange;

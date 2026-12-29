@@ -90,12 +90,21 @@ def turned_over(place: JointPlace, turns: Turns) -> JointPlace:
     else:
         fields = {
             "reverse": not place.reverse,
-            "turn": opposite(place.turn),
+            "turn": 180.0 if place.turn == 180 else opposite(place.turn),
             "offset": (x, opposite(y), opposite(z)),
         }
     if place.offset is None:
         del fields["offset"]
     return place.model_copy(update=fields)
+
+
+def half_round(place: JointPlace, turns: Turns) -> JointPlace:
+    """The same spot, half a turn further around x or y, so that z faces the opposite
+    way. Its line stays, so this only says where 0 is."""
+    if turns not in {"x", "y"}:
+        return place
+    place = turned_over(place, None)
+    return place if turns == "x" else turned_over(place, "x")
 
 
 def opposite(size: Size) -> Size:

@@ -12,7 +12,7 @@ import {
   freeIn,
   isAllFree,
   movesInWords,
-  turnedOver,
+  wayRound,
   type NamedKind,
   named,
   needsX,
@@ -43,6 +43,7 @@ export const FRESH: Choice = {
   sides: [undefined, undefined],
   stays: false,
   flip: false,
+  isHalf: false,
   isNearest: true,
   angle: "0",
   x: "0",
@@ -144,19 +145,17 @@ export function withFree(draft: Draft, free: Free): Partial<Draft> {
     slides,
     turns,
     onFace: false,
-    // An align holds the same way round as a joint does, and as far off. Nothing else here does.
-    ...((isSpecial ? !heldBy(draft) : isOtherLine(draft.turns, turns)) && NEAREST),
+    // An align holds the same way round as a joint does, and as far off, if it holds that at all.
+    ...(isOtherLine(isSpecial ? (heldBy(draft)?.turns ?? "free") : draft.turns, turns) && NEAREST),
     ...(draft.kind === "tangent" && { offset: "0" }),
     sides: [own, two],
     slot: isXNext ? "x" : slot === "x" && !needsX(free) ? 0 : slot,
   };
 }
 
-/** Whether another line to turn around makes being turned over something else. */
+/** Whether which way round it was says nothing any more. Held and around z, that is the same. */
 const isOtherLine = (before: Turns, now: Turns) =>
-  now !== before &&
-  now !== "free" &&
-  (now === "x" || before === "x" || (now !== undefined && before !== undefined));
+  now !== before && now !== "free" && [before, now].some((turns) => turns && turns !== "z");
 
 const rank = (side: Side | undefined) =>
   !side?.at || side.at.as === "spot" ? 2 : side.other || side.at.as === "flat" ? 0 : 1;
@@ -263,10 +262,12 @@ export function choiceOf(
   const other = another && tidyPlace(another);
   const free = freeIn(joint);
   const { x, y, offset, turn, reverse } = typedIn({ at: NOWHERE, ...own });
-  // Turned over, what turns around x is turned by 180, and anything else is reversed.
-  const isOver = other && isSame(other, turnedOver(bareOf(other), free.turns));
+  const round = [false, true].flatMap((flip) => [false, true].map((isHalf) => ({ flip, isHalf })));
+  const way = round.find(
+    ({ flip, isHalf }) => other && isSame(other, wayRound(bareOf(other), free.turns, flip, isHalf)),
+  );
   // Only parts that stay need more than something to be on.
-  const stays = !other || !(isOver || isSame(other, bareOf(other)));
+  const stays = !way;
   const isPicked = other && !(stays && other.at?.on === "origin");
   return {
     ...FRESH,
@@ -277,7 +278,7 @@ export function choiceOf(
       isPicked ? sideOf(second, other, isLine, lost[1]) : { part: second },
     ],
     stays,
-    flip: isOver === true,
+    ...way,
     isNearest: false,
     x,
     y,
@@ -359,7 +360,7 @@ export function jointOf(
   name: string,
 ): Joint | undefined {
   if (isRelated(draft.kind)) return relationshipOf(draft, id, name);
-  const { sides, stays, flip, isNearest, plain, before, reverse, slides, turns } = draft;
+  const { sides, stays, flip, isHalf, isNearest, plain, before, reverse, slides, turns } = draft;
   const ways = waysFor({ slides, turns });
   const [one, two] = sides;
   if (!one || !two) return undefined;
@@ -380,7 +381,7 @@ export function jointOf(
   const first = placeOf(one, { ...typedOf(draft), reverse });
   const bare = placeOf(two);
   // Which way round is nearer comes on top of this, once the engine has said it.
-  const second = bare && !stays && !isNearest && flip ? turnedOver(bare, turns) : bare;
+  const second = bare && !stays && !isNearest ? wayRound(bare, turns, flip, isHalf) : bare;
   if (!first || (!second && !stays)) return undefined;
   const places: JointPlaces = second ? [first, second] : [first];
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind has its own fields.
@@ -416,12 +417,13 @@ export const movesLimits = (draft: Draft) =>
   Object.keys(limitsOf(draft)).length > 0;
 
 /** Where it sits, without what doesn't make a difference in the file. */
-function placeIn({ sides, stays, flip, isNearest, x, y, offset, turn, reverse, plain }: Choice) {
+function placeIn(choice: Choice) {
+  const { sides, stays, flip, isHalf, isNearest, x, y, offset, turn, reverse, plain } = choice;
   const typed = [x, y, offset, turn].map((each) => each.trim());
   return [
     ...sides.map(bare),
     stays,
-    !stays && (isNearest ? "nearest" : flip),
+    !stays && (isNearest ? "nearest" : [flip, isHalf]),
     ...typed,
     reverse,
     plain,

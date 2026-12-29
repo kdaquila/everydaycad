@@ -21,6 +21,8 @@ from everydaycad.assembling import (
     Swing,
     at_zero,
     carried,
+    half,
+    is_half_round,
     is_nearer_over,
     is_nearer_reversed,
     over,
@@ -147,13 +149,17 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         raise _wrong("That joint has no place yet.")
     limits, rates, ties = _limits(message), _rates(message), _ties(message)
     flips: bool | None = None
+    halves: bool | None = None
     at = {it.id: Placing.of(it.place) for it in document.parts}
     both = [at[id] for id in joint.parts]
     is_related = isinstance(joint, Relationship)
     if message.nearest and not is_related and not message.stays:
         a, b = seats[joint.id]
         if flips := is_nearer_over(joint, (a, b), both):
-            seats[joint.id] = a, over(joint, b)
+            b = over(joint, b)
+        if halves := is_half_round(joint, (a, b), both):
+            b = half(joint, b)
+        seats[joint.id] = a, b
     elif message.nearest and joint.id in ties:
         tie = ties[joint.id]
         a, b = seats[joint.id]
@@ -208,6 +214,7 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         at=_at(swing) if swing else None,
         left=mt.WaysLeft(slides=left[0], turns=left[1]) if left else None,
         flips=flips,
+        halves=halves,
     )
     return reply, swing
 

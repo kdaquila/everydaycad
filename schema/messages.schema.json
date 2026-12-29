@@ -1988,6 +1988,10 @@
         "flips": {
           "type": "boolean",
           "description": "The answer to nearest: whether it was turned over. For a relationship that is reverse in the file. For a joint it is reverse in its second place, or a turn of 180 if it turns around x."
+        },
+        "halves": {
+          "type": "boolean",
+          "description": "The answer to nearest for a joint that turns around x or y: whether its second place is also half a turn further around that, so that it is nearer to 0. In the file that is reverse for x, and reverse with a turn of 180 for y."
         }
       }
     },

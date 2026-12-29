@@ -7,7 +7,16 @@ import { expect, test } from "vite-plus/test";
 
 import type { Joint, JointPlace } from "@/format";
 
-import { AXES, freeIn, isAllFree, movesInWords, named, needsX, turnedOver } from "./freeing";
+import {
+  AXES,
+  freeIn,
+  halfRound,
+  isAllFree,
+  movesInWords,
+  named,
+  needsX,
+  turnedOver,
+} from "./freeing";
 import type { Axis, Free, Turns } from "./freeing";
 
 const TURNS: Turns[] = [undefined, ...AXES, "free"];
@@ -19,18 +28,24 @@ const places: JointPlace[] = [
   { at: { kind: "center", on: "a/top" }, reverse: true, turn: 30, offset: [1, -2, 3] },
   { between: ["a/top", "a/bottom"], turn: -200, offset: ["gap", "gap * 2", 0] },
   { between: ["a/top", "a/bottom"], turn: "swing" },
+  { at: { kind: "center", on: "a/top" }, reverse: true, turn: 180 },
 ];
 
 const inPython = `
 import json, sys
 from everydaycad.format_types import JointPlace
-from everydaycad.freeing import is_all_free, named, turned_over
+from everydaycad.freeing import is_all_free, half_round, named, turned_over
 
 asked = json.load(sys.stdin)
 print(json.dumps({
     "named": [
         [named(it["slides"], it.get("turns")), is_all_free(it["slides"], it.get("turns"))]
         for it in asked["every"]
+    ],
+    "half": [
+        half_round(JointPlace.model_validate(place), turns or None)
+        .model_dump(mode="json", exclude_defaults=True)
+        for place in asked["places"] for turns in ("", "x", "y", "z", "free")
     ],
     "over": [
         turned_over(JointPlace.model_validate(place), turns or None)
@@ -54,7 +69,7 @@ test("names, and places that are turned over, are those of Python", () => {
     encoding: "utf8",
   });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It is what was just written.
-  const answer = JSON.parse(text) as { named: unknown[]; over: JointPlace[] };
+  const answer = JSON.parse(text) as Record<"over" | "half", JointPlace[]> & { named: unknown[] };
   expect(
     every.map((free) => {
       const found = named(free);
@@ -63,6 +78,8 @@ test("names, and places that are turned over, are those of Python", () => {
   ).toEqual(answer.named);
   const over = places.flatMap((place) => TURNS.map((turns) => turnedOver(place, turns)));
   expect(over.map(tidy)).toEqual(answer.over.map(tidy));
+  const half = places.flatMap((place) => TURNS.map((turns) => halfRound(place, turns)));
+  expect(half.map(tidy)).toEqual(answer.half.map(tidy));
 });
 
 test("what a kind leaves free is read back from what the file says", () => {

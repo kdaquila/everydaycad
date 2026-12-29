@@ -4,7 +4,7 @@ a name, in the solver, the file, Python, and the page's messages."""
 import itertools
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -24,6 +24,7 @@ from everydaycad.freeing import (
     Turns,
     axes_of,
     free_in,
+    half_round,
     is_all_free,
     named,
     turned_over,
@@ -32,6 +33,7 @@ from everydaycad.joints import Frame, matrix
 from everydaycad.versions import merge
 
 close = pytest.approx
+AROUND = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
 TURNS: tuple[Turns, ...] = (None, "x", "y", "z", "free")
 SLIDES = [
     "".join(it) for count in range(4) for it in itertools.combinations(WAYS, count)
@@ -179,6 +181,53 @@ def test_the_nearer_way_for_what_turns_around_x():
     joint.drive(angle=30)
     assert joint.angle == close(30)
     assert off(joint) == close(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("turns", ["x", "y", "z"])
+@pytest.mark.parametrize("tilt", [0, 20])
+def test_two_faces_that_meet_are_near_0(turns: Turns, tilt: float):
+    model, one, two = two_plates()
+    two.move((25, 7, 60))
+    if turns and tilt:
+        two.turn(tilt, around=AROUND[turns], about=(25, 7, 60))
+    on = flat(one, "top"), flat(two, "bottom")
+    joint = model.add_joint("J", one, two, on, turns=turns, limits=(-30, 30))
+    assert joint.angle is not None
+    assert abs(joint.angle) == close(tilt, abs=1e-6)
+    way = two._placing.way((0, 0, 1))
+    assert way[2] == close(1 if turns == "z" else math.cos(math.radians(tilt)))
+
+    model.file.documents[0].parts[1].place = PartPlace(moved=(25, 7, 60))
+    places = joint.data.places
+    assert places
+    places[1] = places[1].model_copy(update={"reverse": False, "turn": 0.0})
+    met = ask(Hand(model), "j", nearest=True)
+    turned = turned_over(places[1], turns) if met.flips else places[1]
+    if met.halves:
+        turned = half_round(turned, turns)
+    places[1] = turned
+    assert joint.angle == close(0, abs=1e-6), "The page is told the same."
+
+
+@pytest.mark.parametrize(
+    ("slides", "turns", "around"),
+    [("", "x", "X"), ("", "y", "Y"), ("x", "free", "Z"), ("z", "x", "X")],
+)
+def test_parts_can_stay_tilted_around_what_is_free(
+    slides: str, turns: Turns, around: Literal["X", "Y", "Z"]
+):
+    model, one, two = two_plates()
+    two.move((25, 7, 60))
+    two.turn(35, around=around)
+    if turns == "free":
+        two.turn(20, around="X")
+    before = two._placing
+    on = flat(one, "top"), flat(two, "bottom")
+    joint = model.add_joint("J", one, two, on, slides=slides, turns=turns, stay=True)
+    assert off(joint) == close(0, abs=1e-6)
+    now = two._placing
+    assert now.moved == close(before.moved, abs=1e-6)
+    assert now.way((1, 2, 3)) == close(before.way((1, 2, 3)), abs=1e-6)
 
 
 def test_a_custom_joint_is_easy_to_read_and_comes_back():

@@ -305,3 +305,12 @@ test("what the engine has against all of it is in the panel", async () => {
   await answered();
   expect(screen.getAllByText(TOO_FAR)).not.toHaveLength(0);
 });
+
+test("a corner on a face that is held becomes a joint the nearer way round", async () => {
+  await open({
+    kind: "align",
+    sides: [{ at: { kind: "corner", on: "base/corner" } }, { on: "lid/bottom" }],
+  });
+  await press("Hold every turn");
+  expect(useJoint.getState().draft).toMatchObject({ kind: "custom", isNearest: true });
+});

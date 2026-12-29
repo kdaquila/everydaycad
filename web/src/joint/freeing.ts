@@ -107,9 +107,25 @@ export function turnedOver(place: JointPlace, turns: Turns): JointPlace {
   return tidyPlace<JointPlace>({
     ...place,
     reverse: !reverse,
-    turn: opposite(turn),
+    turn: turn === 180 ? 180 : opposite(turn),
     ...(offset && { offset: [x, opposite(y), opposite(z)] }),
   });
+}
+
+/**
+ * The same spot, half a turn further around x or y, so that z faces the opposite way. Its line stays,
+ * so this only says where 0 is.
+ */
+export function halfRound(place: JointPlace, turns: Turns): JointPlace {
+  if (turns !== "x" && turns !== "y") return place;
+  const reversed = turnedOver(place, undefined);
+  return turns === "x" ? reversed : turnedOver(reversed, "x");
+}
+
+/** Both of these, as far as they are asked for. */
+export function wayRound(place: JointPlace, turns: Turns, isOver: boolean, isHalf: boolean) {
+  const next = isOver ? turnedOver(place, turns) : place;
+  return isHalf ? halfRound(next, turns) : next;
 }
 
 /** What the lines in the view look like, by the direction that they show. */

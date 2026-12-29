@@ -1584,17 +1584,27 @@ class Model:
         placings: Mapping[str, Placing],
     ) -> None:
         """Turn the second place of a new joint over, if it says so or that is nearer.
+        What turns around x or y also gets its 0 where that is nearer.
         `placings` is where the parts were before it."""
-        from everydaycad.assembling import is_nearer_over
+        from everydaycad.assembling import (
+            frame_of,
+            is_half_round,
+            is_nearer_over,
+            over,
+        )
 
         seats = self._seats_of(home, joint)
         places = joint.places or []
         if len(places) != 2:
             return
         parts = [placings[id] for id in joint.parts]
+        _, turns = freeing.free_in(joint)
+        a, b = map(frame_of, seats)
         if is_nearer_over(joint, seats, parts) if flip is None else flip:
-            _, turns = freeing.free_in(joint)
             places[1] = freeing.turned_over(places[1], turns)
+            b = over(joint, b)
+        if is_half_round(joint, (a, b), parts):
+            places[1] = freeing.half_round(places[1], turns)
 
     def _seats_of(
         self,

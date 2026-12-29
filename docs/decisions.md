@@ -150,7 +150,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball are presets that set the switches, and the name follows from the switches. What has no name is Custom.
   - With everything free a joint would do nothing, so OK is off and says why.
   - Center is a way to pick a place, halfway between two flat faces, for any joint. Angle, Tangent and Edge on a face are in the same tool, under Special, as they aren't about slides and turns.
-  - A new joint starts with everything held. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later.
+  - A new joint starts with everything held. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later. What turns around x or y also gets its 0 where that is nearer, so limits such as -30 to 30 don't throw a lid over that lies on its box.
   - A switch says whether parts move into place or stay where they are.
 - How a joint is written: there is one way for each. What has a name is saved under that name, also if it turns or slides along another axis than z. Then `z_is` and `x_is` say which directions of its places those are. Only what has no name is `custom`, with a list of what is free.
   - `z_is` is in the joint, and not worked into its places, as a place that was picked has to stay as it was picked: the panel shows it again, and the switches keep their colors.

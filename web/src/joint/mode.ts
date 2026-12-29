@@ -46,7 +46,7 @@ import {
   withoutPlace,
   withPick,
 } from "./choice";
-import { FREE, type Free, freeIn, needsX, turnedOver } from "./freeing";
+import { FREE, type Free, freeIn, needsX, wayRound } from "./freeing";
 import { askWhen, isLooked, jointNow } from "./look";
 import {
   askForRelated,
@@ -63,6 +63,7 @@ import {
   isJointing,
   joinedPlaces,
   type Kind,
+  type Look,
   type Side,
   useJoint,
   type Way,
@@ -255,7 +256,9 @@ export const isFlipped = ({ flip, isNearest }: Draft) =>
 
 export function flipOver() {
   const { draft } = get();
-  if (draft) change({ flip: !isFlipped(draft), isNearest: false });
+  if (!draft) return;
+  const isHalf = draft.isNearest ? (get().look?.halves ?? false) : draft.isHalf;
+  change({ flip: !isFlipped(draft), isHalf, isNearest: false });
 }
 
 /** Takes out what was picked. The next click is for that. */
@@ -307,13 +310,22 @@ function limitsProblem(draft: Draft, way: Way) {
 
 const NOTHING_HELD = "With everything free, a joint does nothing. Hold at least one way to move.";
 
+const PICK_OPPOSITE = "Pick the face opposite, or click another row to leave it out.";
+/** Center was pressed, and the other face isn't there yet. */
+const isHalfwayOpen = ({ slot, sides: [one, two] }: Draft) => {
+  const side = slot === 2 ? one : slot === 3 ? two : undefined;
+  return side?.at !== undefined && !side.other;
+};
+
 /** What is still to be picked, in a few words. */
 export function askFor(draft: Draft) {
   const { sides, stays, plain, kind } = draft;
   const [one, two] = sides;
   if (sides.some((side) => side && lostIn(side).length)) return "Pick again what is gone.";
-  if (isRelated(kind)) return askForRelated(draft);
+  if (isRelated(kind))
+    return draft.onFace && isHalfwayOpen(draft) ? PICK_OPPOSITE : askForRelated(draft);
   if (holdsNothing(draft)) return NOTHING_HELD;
+  if (isHalfwayOpen(draft)) return PICK_OPPOSITE;
   if (plain && kind === "revolute" && stays && !one?.at) return undefined;
   if (!one?.at) return "Pick a place on the first part: a face, an edge, a hole or a corner.";
   if (!two) return stays ? "Pick the second part." : "Pick a place on the second part.";
@@ -387,12 +399,12 @@ function leaveOn(id: string) {
   select(made);
 }
 
-/** What says in the file that a joint is turned over. */
-function overIn(joint: Joint): Partial<Joint> {
-  if (isRelationship(joint)) return { reverse: true };
+/** What says in the file which way round the engine put a joint. */
+function roundIn(joint: Joint, { flips = false, halves = false }: Look): Partial<Joint> {
+  if (isRelationship(joint)) return flips ? { reverse: true } : {};
   const [first, second] = joint.places ?? [];
   if (!first || !second) return {};
-  return { places: [first, turnedOver(second, freeIn(joint).turns)] };
+  return { places: [first, wayRound(second, freeIn(joint).turns, flips, halves)] };
 }
 
 /** If the engine is still at it, it is done as soon as that has an answer. */
@@ -420,7 +432,7 @@ export function finishJoint() {
   }
   const [first, second] = look.sits ?? [];
   const sits = first && { places: second ? [first, second] : [first] };
-  const flipped = draft.isNearest && look.flips && overIn(joint);
+  const flipped = draft.isNearest && (look.flips || look.halves) && roundIn(joint, look);
   const places = joinedPlaces(get()) ?? {};
   cancelJoint(); // First, or it would follow its own change.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
