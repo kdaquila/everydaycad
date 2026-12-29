@@ -105,11 +105,17 @@ def combine_parts(
     for number, other in enumerate(others):
         keep_going()
         try:
-            now = _use(operation, now, other, keep_lines=keep_lines)
+            now = _use(operation, now, other, part, keep_lines=keep_lines)
         except NotCombined as error:
             raise NotCombined(number, str(error)) from error
         except RuntimeError as error:  # Open CASCADE's
             raise NotCombined(number, _unsure(other)) from error
+    if operation == "intersect":
+        solids = [put(it.solid, it.place) for it in others]
+        if not any(does_something(operation, part, [it]) for it in solids):
+            names = " and ".join(it.name for it in others)
+            message = f"The part is all inside {names}, so this changes nothing."
+            raise NotCombined(0, message)
     # Only now, as one can touch the part by way of a later one.
     if operation == "join" and has_loose_piece(now, part):
         loose = [_is_loose(now, other) for other in others]
@@ -123,8 +129,15 @@ def combine_parts(
 
 
 def _use(
-    operation: Operation, part: NamedSolid, other: Other, *, keep_lines: bool
+    operation: Operation,
+    part: NamedSolid,
+    other: Other,
+    first: NamedSolid,
+    *,
+    keep_lines: bool,
 ) -> NamedSolid:
+    """`first` is the part before any of them. What another one did already isn't
+    nothing."""
     solid = put(other.solid, other.place)
     changed = combine(
         operation, part, [solid], keep_lines=keep_lines and operation == "join"
@@ -138,14 +151,12 @@ def _use(
         raise NotCombined(0, f"{other.name} cuts the whole part away.")
     if not _is_sound(changed) or not adds_up(operation, part, [solid], changed):
         raise NotCombined(0, _unsure(other))
-    if not does_something(operation, part, [solid]):
+    if operation != "intersect" and not does_something(operation, first, [solid]):
         message = {
             "join": f"{other.name} is all inside the part, so joining it changes "
             "nothing.",
             "cut": f"{other.name} doesn't reach into the part, so there is nothing to "
             "cut.",
-            "intersect": f"The part is all inside {other.name}, so this changes "
-            "nothing.",
         }
         raise NotCombined(0, message[operation])
     return changed

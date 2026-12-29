@@ -970,7 +970,9 @@ print(round(peg.volume, 3))  # 1005.31
 - A part that is used up has no solid, and its joints, rigid groups, notes and material are off. `joined.remove()` brings all of it back, where it is on the whole then.
 - `keep=True` keeps the used parts too. Then `joined.called(rod.top)` is what a face is called on `base`, and `joined.place_again()` uses the parts where they are now.
 - `joined.use([pin])` takes other parts instead. `model.combines` finds a step again.
-- What would leave nothing, change nothing or give loose pieces is in `model.problems`, and the parts stay as they were.
+- What would leave nothing or change nothing, or a join that doesn't touch, is in `model.problems`, and the solids stay as they were. Until you fix or remove the step, the others still count as used up.
+- A cut or an intersect can leave a part in several pieces, as with any other cut.
+- If you switch `keep` later, what was built on those faces follows.
 
 ## Rounding and bevelling edges
 

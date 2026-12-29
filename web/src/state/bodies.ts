@@ -1,16 +1,23 @@
 import type { EcadDocument, Joint, RigidGroup } from "@/format";
 
-import { usedUp } from "./combining";
+import { usedUp, wholeOf } from "./combining";
 
 /* What stays still, and what rigid groups make one. `format.py` has the same rules. */
 
 /** The parts that are said to stay when joints move the others, or else the first one. */
 export function groundedIn(document: EcadDocument): string[] {
-  const used = usedUp(document);
-  const parts = document.parts.filter(({ id }) => !used.has(id));
+  const { parts } = document;
   const chosen = parts.flatMap(({ id, grounded }) => (grounded ? [id] : []));
   const [first] = parts;
-  return chosen.length || !first || first.grounded === false ? chosen : [first.id];
+  if (!chosen.length && first && first.grounded !== false) chosen.push(first.id);
+  if (!usedUp(document).size) return chosen;
+  // What a combine used up holds the part that it is in now, unless that says no.
+  const no = new Set(parts.flatMap(({ id, grounded }) => (grounded === false ? [id] : [])));
+  const wholes = chosen.flatMap((id) => {
+    const whole = wholeOf(document, id);
+    return whole === id || !no.has(whole) ? [whole] : [];
+  });
+  return parts.flatMap(({ id }) => (wholes.includes(id) ? [id] : []));
 }
 
 /** For every part, the first one of all that rigid groups hold together with it. */

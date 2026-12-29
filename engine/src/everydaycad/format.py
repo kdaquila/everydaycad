@@ -823,12 +823,22 @@ def used_up(document: EcadDocument, gone: Collection[str] = ()) -> dict[str, Com
     return found
 
 
-def within(document: EcadDocument, gone: Collection[str] = ()) -> dict[str, set[str]]:
-    """For each part, the parts whose faces can be on it: its own, and those of all that
-    combines brought into it. `gone` are steps that don't count."""
+def whole_of(part: str, used: Mapping[str, Combine]) -> str:
+    """The part that this one is a piece of by now, which is itself if nothing used it
+    up. `used` is what `used_up` gives."""
+    seen: set[str] = set()  # A file by hand could go around in a circle.
+    while part in used and part not in seen:
+        seen.add(part)
+        part = used[part].part
+    return part
+
+
+def within(document: EcadDocument) -> dict[str, set[str]]:
+    """For each part, the parts whose faces can be on it by their own names: itself, and
+    all that combines have used up for it."""
     found = {part.id: {part.id} for part in document.parts}
     for step in document.steps:
-        if isinstance(step, Combine) and step.id not in gone and step.part in found:
+        if isinstance(step, Combine) and not step.keep and step.part in found:
             for part in combined(step):
                 found[step.part] |= found.get(part, set())
     return found
@@ -1453,12 +1463,14 @@ def _check_joint(
             if key not in GEOMETRY:
                 continue
             yield from _check_name(document, text, where)
+            # What is inside of `from(...)` is on another part.
+            outer = steps_used(key, re.sub(r"/from\(.*?(?= & |$)", "/from", text))
             for id in steps_used(key, text):
                 step = steps.get(id)
                 if step is None:
                     near = instead(id, [it for it in steps if steps[it].part in own])
                     yield Problem(where, f'There is no step "{id}". {near}')
-                elif builds(step) and step.part not in on_own:
+                elif builds(step) and id in outer and step.part not in on_own:
                     message = f'"{text}" is on part "{step.part}". This side of the'
                     names = '" or "'.join(own)
                     message += f' {called} is part "{names}". Pick something on that.'
@@ -1609,12 +1621,21 @@ def _check_limits(joint: Joint, here: str) -> Iterator[Problem]:
 
 def grounded(document: EcadDocument) -> list[str]:
     """The parts that stay where they are when joints move the others."""
+    parts = document.parts
+    chosen = [part.id for part in parts if part.grounded]
+    if not chosen and parts and parts[0].grounded is not False:
+        chosen = [parts[0].id]
     used = used_up(document)
-    there = [part for part in document.parts if part.id not in used]
-    chosen = [part.id for part in there if part.grounded]
-    if chosen or not there or there[0].grounded is False:
+    if not used:
         return chosen
-    return [there[0].id]
+    # What a combine used up holds the part that it is in now, unless that says no.
+    no = {part.id for part in parts if part.grounded is False}
+    found = {
+        whole_of(id, used)
+        for id in chosen
+        if whole_of(id, used) == id or whole_of(id, used) not in no
+    }
+    return [part.id for part in parts if part.id in found]
 
 
 def bodies(document: EcadDocument) -> dict[str, str]:

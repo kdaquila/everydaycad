@@ -49,9 +49,9 @@ def compare(name, do, **asked):
 def remove(thing, **asked):
     compare(f"without {thing.id}", lambda: thing.remove("remove"), remove=asked)
 
-def undo():
+def undo(count=1):
     global model, home
-    model = ecad.Model(format.parse(json.dumps(cases[-1]["before"]))[0], memory=model._memory)
+    model = ecad.Model(format.parse(json.dumps(cases[-count]["before"]))[0], memory=model._memory)
     home = next(iter(model.documents.values()))
 
 part = lambda id: model.parts[id]
@@ -66,6 +66,20 @@ compare("a cut that keeps", cut, add=["Second", "base", ["peg", "lid"], "cut", T
 compare("an intersect", intersect, add=["Third", "base", ["peg"], "intersect"])
 part("base").fillet("pin-plate/l1 & pin-plate/top", 0.5, name="Soft")
 part("base").move((0, 0, 30))
+data = now()
+[here] = data["documents"]
+here["notes"] = [
+    dict(id=f"note-{id}", text="Look", spot=dict(kind="face", part=id, on="pin-plate/top"))
+    for id in ("base", "pin")
+]
+here["steps"].append(dict(
+    id="late", name="Late", kind="sketch", part="base", on="peg-plate/top",
+    points=[], shapes=[], constraints=[], dimensions=[],
+))
+rest = json.dumps(here["joints"][0]).replace("base-plate/top", "pin-plate/l1").replace("pin-plate/top", "lid-plate/top")
+here["joints"].append({**json.loads(rest), "id": "lid-on", "name": "Lid on", "parts": ["base", "lid"]})
+model = ecad.Model(format.parse(json.dumps(data))[0], memory=model._memory)
+home = next(iter(model.documents.values()))
 rules = dict(
     file=now(),
     used={id: step.id for id, step in format.used_up(home.data).items()},
@@ -74,7 +88,8 @@ rules = dict(
     staying=sorted(format.staying(home.data)),
 )
 compare("kept after all", lambda: setattr(model.combines["third"], "keep", True), change=["third", {"keep": True}])
-undo()
+compare("used up again", lambda: setattr(model.combines["third"], "keep", False), change=["third", {"keep": False}])
+undo(2)
 compare("others", lambda: model.combines["third"].use(part("lid")), change=["third", {"others": ["lid"]}])
 undo()
 remove(model.combines["third"], steps=["third"])
@@ -162,7 +177,7 @@ test("the page and the Python API combine the same", () => {
     copies: [string, string][];
     copied: EcadFile;
   } = JSON.parse(output);
-  expect(cases.length).toBe(10);
+  expect(cases.length).toBe(11);
   for (const each of cases) {
     const { name, after } = each;
     expect({ name, file: inShort(same(each)) }).toEqual({ name, file: inShort(after) });

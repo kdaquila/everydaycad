@@ -53,6 +53,7 @@ from everydaycad import (
 )
 from everydaycad import format_types as ft
 from everydaycad.apart import change_texts
+from everydaycad.brought import let_names_follow
 from everydaycad.closest import closest, instead, is_typo, quoted
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
@@ -2871,7 +2872,10 @@ class Part:
             self._part.grounded = True
         else:  # The first one is grounded unless something says that it isn't.
             is_said = any(it.grounded for it in others)
-            self._part.grounded = False if is_first and not is_said else None
+            used = format.used_up(self._home).items()
+            is_whole = any(step.part == self.id for _, step in used)
+            is_first = is_first and not is_said
+            self._part.grounded = False if is_first or is_whole else None
 
     @property
     def _placing(self) -> Placing:
@@ -2965,7 +2969,8 @@ class Part:
         """Refuse one that is only a piece of another part now."""
         if by := self.used_by:
             message = f'Part "{self.id}" is used up by "{by.id}", so it is a piece of '
-            raise ValueError(f'{message}part "{by.data.part}" now. Use that one.')
+            message += f'part "{by.data.part}" now. Use that one, or remove '
+            raise ValueError(f'{message}"{by.id}" first.')
 
     # Copies in other documents
 
@@ -5942,9 +5947,18 @@ class Combine(Step[ft.Combine]):
         found = _others(part, others)
         self._model._keep_places(self._home)
         chosen = [now.get(it.id) or _other_part(part, it) for it in found]
-        were = removing.whereabouts(self._home)
-        self.data.others = chosen
-        removing.bring_back(self._home, were)
+        self._change({"others": chosen})
+
+    def _change(self, chosen: dict[str, object]) -> None:
+        """Change it, with the names of what it brought and the places of what it no
+        longer uses up."""
+        home, file = self._home, self._model.file
+        were, was = removing.whereabouts(home), self.data.model_copy()
+        for field, value in chosen.items():
+            setattr(self.data, field, value)
+        steps = format.all_steps(home, format.homes_of(file))
+        let_names_follow(home, was, self.data, steps)
+        removing.bring_back(home, were)
 
     def place_again(self) -> None:
         """Use the parts where they are now. Only for parts that are kept, as others
@@ -5963,17 +5977,14 @@ class Combine(Step[ft.Combine]):
     @property
     def keep(self) -> bool:
         """Whether the parts that it uses stay parts of their own too. That changes what
-        their faces are called on this part, so what was built on those has to be picked
-        again."""
+        their faces are called on this part. Later steps, joints and notes follow."""
         return self.data.keep
 
     @keep.setter
     def keep(self, keep: bool) -> None:
         self._check_here()
         self._model._keep_places(self._home)
-        were = removing.whereabouts(self._home)
-        self.data.keep = _yes(keep)
-        removing.bring_back(self._home, were)
+        self._change({"keep": _yes(keep)})
 
     @property
     def keep_lines(self) -> bool:

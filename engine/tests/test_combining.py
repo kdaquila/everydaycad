@@ -352,3 +352,71 @@ def test_only_what_is_there_is_exported(model: ecad.Model, tmp_path: Any):
     path = model.export(tmp_path / "all.step")
     assert import_step(str(path)).volume == close(4320)
     assert model.overlaps() == []
+
+
+def test_what_was_built_on_it_follows_when_it_is_kept_after_all(model: ecad.Model):
+    a, peg = model.parts["box"], model.parts["peg"]
+    arm = box(model, "Arm", (30, 4, 4))
+    peg.move((3, 0, 5))
+    step = a.combine(peg)
+    top = a.add_sketch("Dimple outline", on="peg-slab/top")
+    top.circle(1, at=(13, 10))
+    a.cut(top, 2, name="Dimple")
+    a.fillet("peg-slab/l1 & peg-slab/top", 0.5, name="Soft")
+    note = a.add_note("Look", "peg-slab/top")
+    model.add_rigid("Pin", a, arm, ("peg-slab/top", "arm-slab/bottom"))
+    text, volume, at = format.to_text(model.file), a.volume, arm.moved
+    for _ in range(2):
+        step.keep = True
+        assert model.problems == []
+        assert (a.volume, arm.moved) == (close(volume), close(at))
+        assert note.on.name == "combine-1/from(peg-slab/top)"
+        step.keep = False
+        assert format.to_text(model.file) == text
+    step.keep = True
+    peg.move((50, 0, 0))
+    assert arm.moved == close(at)  # It is on the box, not on the peg.
+    assert model.problems == []
+    # The peg's own face isn't on the box.
+    with pytest.raises(ValueError, match="is on part"):
+        model.add_rigid("Two", a, arm, (peg.face("peg-slab/top"), "arm-slab/top"))
+
+
+def test_what_was_built_on_a_part_is_flagged_when_it_is_left_out(model: ecad.Model):
+    a, peg = model.parts["box"], model.parts["peg"]
+    pin = box(model, "Pin", (4, 4, 40), at=(2, 2))
+    step = a.combine([peg, pin])
+    for name, on in ("On peg", "peg-slab/top"), ("On pin", "pin-slab/top"):
+        a.add_sketch(name, on=on).circle(1, at=(4, 4))
+    step.use(peg)
+    [problem] = model.problems
+    assert "on-pin" in problem.where
+
+
+def test_several_parts_count_together(model: ecad.Model):
+    a, peg = model.parts["box"], model.parts["peg"]
+    around = box(model, "Around", (60, 60, 60), at=(-20, -20))
+    inside = box(model, "Inside", (2, 2, 20), at=(9, 9))
+    for others in ([around, peg], [peg, around]):
+        step = a.combine(others, "intersect")
+        assert (model.problems, a.volume) == ([], close(160))
+        step.remove()
+    for others in ([peg, inside], [inside, peg]):
+        for operation, volume in ("cut", 3840), ("join", 4320):
+            step = a.combine(others, cast(Combining, operation))
+            assert (model.problems, a.volume) == ([], close(volume))
+            step.remove()
+    a.combine(around, "intersect")
+    assert "changes nothing" in said(model)[0]
+
+
+def test_what_was_grounded_holds_the_whole(model: ecad.Model):
+    a, peg = model.parts["box"], model.parts["peg"]
+    last = box(model, "Last", (4, 4, 4))
+    peg.grounded = True
+    step = last.combine(peg)
+    assert (a.grounded, last.grounded) == (False, True)
+    last.grounded = False
+    assert not last.grounded
+    step.remove()
+    assert peg.grounded

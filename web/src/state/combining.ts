@@ -31,11 +31,12 @@ export function usedUp(document: EcadDocument, gone?: ReadonlySet<string>): Used
   return found;
 }
 
-/** For each part, those whose faces can be on it: its own, and all that combines brought into it. */
-export function within({ parts, steps }: EcadDocument, gone?: ReadonlySet<string>) {
+/** For each part, those whose faces can be on it by their own names: itself, and all that combines have
+ * used up for it. */
+export function within({ parts, steps }: EcadDocument) {
   const found = new Map(parts.map(({ id }) => [id, new Set([id])]));
   for (const step of steps) {
-    const own = isCombine(step) && !gone?.has(step.id) ? found.get(step.part) : undefined;
+    const own = isCombine(step) && !step.keep ? found.get(step.part) : undefined;
     if (own) for (const part of combinedIn(step)) found.get(part)?.forEach((id) => own.add(id));
   }
   return found;

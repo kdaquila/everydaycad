@@ -30,7 +30,8 @@ import type {
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
 
-import { bringBack } from "./combining";
+import { namesAfter } from "./brought";
+import { bringBack, usedUp } from "./combining";
 import { allSteps, calledOnCopies, freePartName, homesOf, insertsOf, isOnCopy } from "./copies";
 
 /*
@@ -1023,6 +1024,33 @@ export const addCombine = (
 ): EcadFile =>
   addStep(file, documentId, combineFrom({ id: newId(file, "step", name), name }, chosen));
 
+/** Changes the names of what a combine brought, after it was changed or taken out. */
+export function letNamesFollow(
+  document: EcadDocument,
+  was: Combine,
+  now: Combine | undefined,
+  order = document.steps.map(({ id }) => id),
+): EcadDocument {
+  const { own, follow, inStep } = namesAfter(document, was, now);
+  const change = <Data>(data: Data, by: (name: string) => string) =>
+    mapText(data, (text, field) => {
+      const name = GEOMETRY.has(field) ? by(text) : text;
+      return name === text ? text : inOrder(name, order);
+    });
+  const place = document.steps.findIndex(({ id }) => id === was.id);
+  const { notes } = document;
+  return {
+    ...document,
+    steps: document.steps.map((step, index) => (index > place ? change(step, inStep) : step)),
+    joints: document.joints.map((joint) =>
+      joint.parts.some((part) => own.has(part)) ? joint : change(joint, follow),
+    ),
+    ...(notes && {
+      notes: notes.map((note) => (own.has(note.spot.part) ? note : change(note, follow))),
+    }),
+  };
+}
+
 /** Changes everything that was chosen. The places in the file have to be where the parts are, as
  * those that aren't used up any more are put where they are now. */
 export function changeCombine(file: EcadFile, id: string, chosen: Combined): EcadFile {
@@ -1036,7 +1064,15 @@ export function changeCombine(file: EcadFile, id: string, chosen: Combined): Eca
   });
   return {
     ...next,
-    documents: next.documents.map((document, index) => bringBack(file.documents[index]!, document)),
+    documents: next.documents.map((document, index) => {
+      const before = file.documents[index]!;
+      if (document === before) return document;
+      const [was, now] = [before, document].map(({ steps }) => steps.find((it) => it.id === id));
+      if (was?.kind !== "combine" || now?.kind !== "combine") return document;
+      const { steps, joints, notes } = letNamesFollow(before, was, now, allSteps(file, before));
+      const renamed = steps.map((step) => (step.id === id ? now : step));
+      return bringBack(before, { ...document, steps: renamed, joints, ...(notes && { notes }) });
+    }),
   };
 }
 
@@ -1263,7 +1299,8 @@ export const setGrounded = (file: EcadFile, documentId: string, ids: string[], i
       const { grounded: _, ...rest } = part;
       if (isOn) return { ...rest, grounded: true };
       // The first one stays unless something says that it doesn't.
-      return index === 0 && !isSaid ? { ...rest, grounded: false } : rest;
+      const isWhole = [...usedUp(document).values()].some((step) => step.part === part.id);
+      return (index === 0 && !isSaid) || isWhole ? { ...rest, grounded: false } : rest;
     });
     return { ...document, parts };
   });

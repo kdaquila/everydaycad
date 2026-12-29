@@ -4,16 +4,15 @@
 Keep this free of the CAD libraries.
 """
 
-from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from everydaycad import format
+from everydaycad.brought import leaning_on, let_names_follow
 from everydaycad.format_types import (
-    Chamfer,
+    Combine,
     EcadDocument,
     EcadFile,
-    Fillet,
     Joint,
     MotionLink,
     Sketch,
@@ -57,7 +56,8 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
         if format.makes_part(step)
     }
     uses = {step.id: format.uses(step) for step in document.steps}
-    on_part = _on_part(document)
+    combines = [it for it in document.steps if isinstance(it, Combine)]
+    leaning = {step.id: leaning_on(document, step) for step in combines}
     before = -1
     while before != len(found):  # Once is enough if they are in a working order.
         before = len(found)
@@ -66,31 +66,9 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
             made_by = {makes.get(id) for id in own} if format.builds(step) else set()
             if made_by & found or uses[step.id] & found:
                 found.add(step.id)
-        if on_part:
-            there = _on_part(document, found)
-            found |= {
-                step.id
-                for step in document.steps
-                if isinstance(step, (Fillet, Chamfer))
-                and uses[step.id] & on_part[step.part] - there[step.part]
-            }
-    return found
-
-
-def _on_part(
-    document: EcadDocument, gone: Collection[str] = ()
-) -> defaultdict[str, set[str]]:
-    """The steps whose faces are on each part. Edges of what a combine brought are named
-    without it, so this is what tells that a fillet there needs the combine. Empty if
-    there is none."""
-    found: defaultdict[str, set[str]] = defaultdict(set)
-    if not any(map(format.combined, document.steps)):
-        return found
-    steps: defaultdict[str, set[str]] = defaultdict(set)
-    for step in document.steps:
-        steps[step.part or ""].add(step.id)
-    for part, others in format.within(document, gone).items():
-        found[part] = set[str]().union(*(steps[id] for id in others))
+        for id, others in leaning.items():
+            if id in found:
+                found |= others
     return found
 
 
@@ -175,6 +153,9 @@ def carry_out(
     for step in document.steps:
         if step.id in removal.freed and isinstance(step, (Sketch, *format.MARKERS)):
             step.part = None
+    for step in document.steps:
+        if step.id in gone and isinstance(step, Combine):
+            let_names_follow(document, step, None)
     document.steps[:] = [step for step in document.steps if step.id not in gone]
     parts, joints = set(removal.parts), set(removal.joints)
     document.parts[:] = [part for part in document.parts if part.id not in parts]
