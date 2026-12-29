@@ -1448,5 +1448,5 @@ STL and glTF are as fine as you ask for. A hole of 6 mm gets 24 sides with coars
 | A number, such as `0.05` | That many mm | 15° |
 
 - `model.exported_triangles` is how many triangles the last export made.
-- Large parts with curves get many triangles with fine. If a file gets too big, use normal.
+- Large parts with curves get many triangles with fine. A round ring 400 mm across took about 20 seconds, and less than one with normal. If it takes too long or the file gets too big, use normal.
 - Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
