@@ -5987,13 +5987,18 @@ class _Blend[T: ft.Fillet | ft.Chamfer](Step[T]):
 
     def side(self, edge: "Edged") -> str:
         """The name of the new face where this edge was."""
+        from everydaycad.shapes import pieces_in
+
         name = _one_edge(self._home, edge)
         steps = [step.id for step in self._home.steps]
         meeting = name.partition("[")[0].split(" & ")
         if point := _point_between(self._home, meeting):
             meeting = [point]
         meeting.sort(key=lambda each: format.age(each, steps))
-        return f"{self.id}/side({'+'.join(meeting)})"
+        side = f"{self.id}/side({'+'.join(meeting)})"
+        # Two edges between the same faces make two of these, each beside its own piece.
+        pieces = pieces_in(name)
+        return f"{side}[near {', '.join(pieces)}]" if pieces else side
 
     def remove_edges(self, edges: "Edged | Iterable[Edged]") -> None:
         """Leave these edges as they were."""
