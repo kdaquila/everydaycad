@@ -12,8 +12,8 @@ Heights are along the way the sketch faces, whichever way the extrude goes.
 import cmath
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import override
 
@@ -42,6 +42,7 @@ from nanocct.gp import (
     gp_Pnt,
     gp_Pnt2d,
     gp_Vec,
+    gp_Vec2d,
 )
 from nanocct.NCollection import (
     NCollection_Array1,
@@ -54,7 +55,7 @@ from nanocct.TopLoc import TopLoc_Location
 from everydaycad.areas import Outline, Run, SketchAreas
 from everydaycad.flat import Bent, Bow, Flat, Round, Straight, dot
 from everydaycad.format import LEDGE, TIP, tagged
-from everydaycad.moved import Corner, MovingLoop, Plan, Stretch
+from everydaycad.moved import TINY, Corner, MovingLoop, Plan, Stretch
 from everydaycad.naming import NamedSolid
 
 EXACT = 1e-7  # mm, what Open CASCADE takes to be the same place
@@ -91,6 +92,20 @@ class Section:
     @property
     def is_straight(self) -> bool:
         return self.out_low == self.out_high
+
+    @property
+    def goes_through(self) -> bool:
+        """Whether it goes from wider than the sketch to narrower, or the other way."""
+        return self.out_low * self.out_high < 0
+
+    def halves(self) -> "tuple[Section, Section]":
+        """What is on each side of where it is as wide as the sketch."""
+        part = self.out_low / (self.out_low - self.out_high)
+        middle = _between(self.low, self.high, part)
+        return (
+            replace(self, high=middle, out_high=0),
+            replace(self, low=middle, out_low=0),
+        )
 
     @property
     def length(self) -> float:
@@ -176,6 +191,13 @@ class _Builder:
         for section in sections:
             low = section.out_low, section.size_low
             high = section.out_high, section.size_high
+            if section.goes_through:
+                for below, above in zip(toward(low), toward(high), strict=True):
+                    if below is above:
+                        self._sides(below, section)
+                    elif isinstance(below, _MovedLoop) and below.other is above:
+                        self._sides_through(below, below.other, section)
+                continue
             for loop in toward(low, high):
                 self._sides(loop, section)
         for section, after in pairwise(sections):
@@ -215,20 +237,28 @@ class _Builder:
         outs = sorted(
             {out for it in self._sections for out in (it.out_low, it.out_high)}
         )
-        shared = 0 if plan.goes_through else 2 * FINE
-        drawn = drawn or [_Drawn(shared) for _ in plan.wider]
-
-        def made(loops: Sequence[MovingLoop], outs: Sequence[float]) -> list[_Loop]:
-            return [
-                _MovedLoop(self._plane, *it, outs)
-                for it in zip(loops, drawn, strict=True)
-            ]
-
-        as_drawn = made(plan.drawn, outs if plan.goes_through else [0])
-        wider = narrower = as_drawn
-        if not plan.goes_through:
-            wider = made(plan.wider, [it for it in outs if it > 0] + [0])
-            narrower = made(plan.narrower, [it for it in outs if it < 0] + [0])
+        goes_through = any(it.goes_through for it in self._sections)
+        as_drawn: list[_Loop] = []
+        wider: list[_Loop] = []
+        narrower: list[_Loop] = []
+        for index, (as_is, wide, narrow) in enumerate(
+            zip(plan.drawn, plan.wider, plan.narrower, strict=True)
+        ):
+            is_one = wide is narrow
+            shared = drawn[index] if drawn else _Drawn(0 if is_one else 2 * FINE)
+            if is_one:
+                one = _MovedLoop(self._plane, as_is, shared, outs)
+                loops = one, one, one
+            else:
+                loops = (
+                    _MovedLoop(self._plane, as_is, shared, [0]),
+                    _MovedLoop(self._plane, wide, shared, [0, *_above_0(outs)]),
+                    _MovedLoop(self._plane, narrow, shared, [*_below_0(outs), 0]),
+                )
+                if goes_through:
+                    loops[1].other, loops[2].other = loops[2], loops[1]
+            for found, loop in zip((as_drawn, wider, narrower), loops, strict=True):
+                found.append(loop)
 
         def toward(*outs: float) -> list[_Loop]:
             if not any(outs):
@@ -266,51 +296,103 @@ class _Builder:
         self._faces.append((face, names))
 
     def _sides(self, loop: "_Loop", section: Section) -> None:
-        low = loop.level(section.low, section.out_low, section.size_low)
-        high = loop.level(section.high, section.out_high, section.size_high)
-        rising = loop.rising(section)
-        for index, stretch in enumerate(loop.stretches):
-            run = stretch.run
-            surface = loop.surface(index, section)
+        part = _Part(loop, section, loop.rising(section))
+        for index in range(len(loop.stretches)):
+            if not loop.is_left_out(index, section):
+                self._side([(part, index)], section)
+        self._name_rising(part)
+
+    def _sides_through(
+        self, below: "_MovedLoop", above: "_MovedLoop", section: Section
+    ) -> None:
+        """The same for a section that goes from wider than the sketch to narrower, or
+        the other way. A corner that opens on one side of the sketch closes on the
+        other, so the straight bits end there. The other faces go all the way."""
+        parts = [
+            _Part(loop, half, loop.rising(half))
+            for loop, half in zip((below, above), section.halves(), strict=True)
+        ]
+        for at, other_at, rise in below.rising_through(above, section):
+            parts[0].rising[at] = parts[1].rising[other_at] = rise
+        there: dict[int, list[tuple[_Part, int]]] = {}
+        for part in parts:
+            for index, stretch in enumerate(part.loop.stretches):
+                if not stretch.is_extra:
+                    there.setdefault(stretch.number, []).append((part, index))
+                elif not part.loop.is_left_out(index, part.section):
+                    self._side([(part, index)], part.section)
+            self._name_rising(part, only_whole=True)
+        for both in there.values():
+            self._side(both, section)
+
+    def _side(self, parts: "list[tuple[_Part, int]]", section: Section) -> None:
+        """One face, from the lowest part of it to the highest."""
+        (first, bottom), (last, top) = parts[0], parts[-1]
+        loop, stretch = first.loop, first.loop.stretches[bottom]
+        run = stretch.run
+        surface = loop.surface(bottom, section)
+        low = loop.level(section.low, section.out_low, section.size_low)[bottom]
+        high = last.loop.level(section.high, section.out_high, section.size_high)[top]
+        for edge, is_high in ((low, False), (high, True)):
+            if edge:
+                there = loop.across(bottom, section, is_high=is_high)
+                self._lay(edge, surface, there)
+        starts: list[TopoDS.TopoDS_Edge] = []
+        ends: list[TopoDS.TopoDS_Edge] = []
+        up = 0.0  # how far up the face this part starts
+        for part, index in parts:
+            rising = part.rising
             start, end = rising[index], rising[(index + 1) % len(rising)]
             if run.is_backward:
                 start, end = end, start
-            for edge, is_high in ((low[index], False), (high[index], True)):
-                if edge:
-                    there = loop.across(index, section, is_high=is_high)
-                    self._lay(edge, surface, there)
             sides = [
-                loop.on(it, index, at, section) for at, it in enumerate((start, end))
+                part.loop.on(it, index, at, part.section)
+                for at, it in enumerate((start, end))
             ]
+            if up:
+                sides = [_moved_up(it, up) for it in sides]
             if start.edge.IsSame(end.edge):  # a circle, that closes on itself
                 self._lay(start.edge, surface, sides[1], sides[0])
+                starts.append(start.edge)
+                ends.append(end.edge)
             else:
-                self._lay(start.edge, surface, sides[0])
-                self._lay(end.edge, surface, sides[1])
-            names = [f"{self._step}/{tagged(id, section.tag)}" for id in run.ids]
-            if stretch.is_extra:
-                names = [
-                    f"{self._step}/{tagged(TIP, tagged(id, section.tag))}"
-                    for id in run.ids
-                ]
-            elif not section.tag:
-                for at, id in [*enumerate(run.ids)][::-1]:
-                    if id in self._called:
-                        names.insert(at + 1, f"{self._step}/{self._called[id]}")
-            way = [
-                (edge, along)
-                for edge, along in (
-                    (low[index], True),
-                    (end.edge, True),
-                    (high[index], False),
-                    (start.edge, False),
-                )
-                if edge
+                for rise, side, edges in zip(
+                    (start, end), sides, (starts, ends), strict=True
+                ):
+                    if not (edges and edges[-1].IsSame(rise.edge)):
+                        self._lay(rise.edge, surface, side)
+                        edges.append(rise.edge)
+            up += part.section.length
+        names = [f"{self._step}/{tagged(id, section.tag)}" for id in run.ids]
+        if stretch.is_extra:
+            names = [
+                f"{self._step}/{tagged(TIP, tagged(id, section.tag))}" for id in run.ids
             ]
-            self._face(surface, [way], names, is_forward=not run.is_backward)
+        elif not section.tag:
+            for at, id in [*enumerate(run.ids)][::-1]:
+                if id in self._called:
+                    names.insert(at + 1, f"{self._step}/{self._called[id]}")
+        way = [
+            (edge, along)
+            for edge, along in (
+                (low, True),
+                *((it, True) for it in ends),
+                (high, False),
+                *((it, False) for it in reversed(starts)),
+            )
+            if edge
+        ]
+        self._face(surface, [way], names, is_forward=not run.is_backward)
 
-        for corner, made in zip(loop.corners, rising, strict=False):
-            if not corner.is_drawn:
+    def _name_rising(self, part: "_Part", *, only_whole: bool = False) -> None:
+        """Name the edges at the corners. With `only_whole`, not where a straight bit is
+        in between: its other half has the name then, and no two edges can have it."""
+        loop, section = part.loop, part.section
+        for corner, made in zip(loop.corners, part.rising, strict=False):
+            beside = corner.before, corner.after
+            if not corner.is_drawn or (
+                only_whole and any(it.is_extra for it in beside)
+            ):
                 continue
             sides = {*corner.before.run.ids, *corner.after.run.ids}
             for point, ending in self._areas.names.get(corner.after.run.start, ()):
@@ -344,6 +426,15 @@ class _Rise:
     beside: tuple[Geom2d_Curve, Geom2d_Curve] | None = None
     """Where a bent one is on the surface of the stretch before it, and on that of the
     one after it. The others go straight up both."""
+
+
+@dataclass(frozen=True)
+class _Part:
+    """All the sides of an outline in one section, or in half of one."""
+
+    loop: "_Loop"
+    section: Section
+    rising: list[_Rise]
 
 
 class _Drawn:
@@ -384,6 +475,10 @@ class _Loop(ABC):
     ) -> list[TopoDS.TopoDS_Edge | None]:
         """The outline at one height, each edge going the way its shape does. None for
         the straight bits that have no length there."""
+
+    def is_left_out(self, index: int, section: Section) -> bool:
+        """Whether a stretch is nowhere long enough in this section to have a side."""
+        return False
 
     @abstractmethod
     def rising(self, section: Section) -> list[_Rise]:
@@ -444,11 +539,11 @@ class _MovedLoop(_Loop):
         self._corners: dict[tuple[float, float], list[TopoDS.TopoDS_Vertex]] = {}
         self._levels: dict[tuple[float, float], list[TopoDS.TopoDS_Edge | None]] = {}
         self._splines: dict[tuple[int, float], Geom_BSplineCurve] = {}
-        self._knots = {
-            index: self._spread(index, outs)
-            for index, stretch in enumerate(moving.stretches)
-            if isinstance(stretch.run.shape, Bent | Bow)
-        }
+        self._knots: dict[int, list[float]] = {}
+        self._outs = outs
+        self.other: _MovedLoop | None = None
+        """The same outline going the other way, if some section goes from one to the
+        other. Curves have the same knots in both then."""
 
     def along(self, index: int, t: float) -> float:
         """The same place on an edge or surface that Open CASCADE has."""
@@ -470,7 +565,7 @@ class _MovedLoop(_Loop):
             count = len(self.moving.stretches)
             edges: list[TopoDS.TopoDS_Edge | None] = []
             for index, stretch in enumerate(self.moving.stretches):
-                if stretch.is_extra and not out:
+                if self.moving.is_left_out(index, out):
                     edges.append(None)
                     continue
                 shared = height, stretch.number
@@ -519,7 +614,12 @@ class _MovedLoop(_Loop):
         key = height, out
         if key not in self._corners:
             found: list[TopoDS.TopoDS_Vertex] = []
+            joined: dict[int, TopoDS.TopoDS_Vertex] = {}
             for index, stretch in enumerate(self.moving.stretches):
+                is_joined = self._is_joined(index, out)
+                if is_joined and stretch.run.start in joined:
+                    found.append(joined[stretch.run.start])
+                    continue
                 drawn = height, stretch.run.start
                 if not out and drawn in self._drawn.corners:
                     found.append(self._drawn.corners[drawn])
@@ -536,14 +636,31 @@ class _MovedLoop(_Loop):
                     isinstance(it.run.shape, Bent | Bow) for it in self._beside(index)
                 ):
                     reach += FINE
+                if is_joined and out:
+                    reach += 2 * TINY
                 if not out:
                     reach += self._drawn.loose
                 self._builder.MakeVertex(vertex, _point(self.place(at, height)), reach)
                 if not out:
                     self._drawn.corners[drawn] = vertex
+                if is_joined:
+                    joined[stretch.run.start] = vertex
                 found.append(vertex)
             self._corners[key] = found
         return self._corners[key]
+
+    def _is_joined(self, index: int, *outs: float) -> bool:
+        """Whether the start of a stretch is one place with that of another, as the
+        straight bit between them isn't there yet."""
+        return not self.moving.is_circle and any(
+            all(self.moving.is_left_out(it, out) for out in outs)
+            for it in (index - 1, index)
+        )
+
+    @override
+    def is_left_out(self, index: int, section: Section) -> bool:
+        outs = section.out_low, section.out_high
+        return all(self.moving.is_left_out(index, out) for out in outs)
 
     def _beside(self, index: int) -> tuple[Stretch, Stretch]:
         return self.moving.stretches[index - 1], self.moving.stretches[index]
@@ -553,12 +670,22 @@ class _MovedLoop(_Loop):
         backward = self.moving.stretches[index].run.is_backward
         return self.moving.ends(out)[index][0 if first != backward else 1]
 
+    def _loose_beside(self, index: int) -> float:
+        """How far off a straight edge can be, as the side of a curve is a spline."""
+        shapes = (it.run.shape for it in self._beside(index))
+        return 2 * FINE if any(isinstance(it, Bent | Bow) for it in shapes) else EXACT
+
     @override
     def rising(self, section: Section) -> list[_Rise]:
         low = self._corners_at(section.low, section.out_low)
         high = self._corners_at(section.high, section.out_high)
         found: list[_Rise] = []
+        joined: dict[int, _Rise] = {}
         for index, stretch in enumerate(self.moving.stretches):
+            is_joined = self._is_joined(index, section.out_low, section.out_high)
+            if is_joined and stretch.run.start in joined:
+                found.append(joined[stretch.run.start])
+                continue
             if self.moving.is_circle:
                 t = self.moving.ends(section.out_low)[index][0]
                 goes_straight = True
@@ -572,18 +699,51 @@ class _MovedLoop(_Loop):
             else:
                 t = self._end(index, section.out_high, first=True)
                 end = self.place(stretch.at(t, section.out_high), section.high)
+            if is_joined:
+                goes_straight = True
             if goes_straight or all(
                 isinstance(it.run.shape, Straight) for it in self._beside(index)
             ):
                 line = Geom_Line(_point(start), gp_Dir(*(end - start)))
                 size = (end - start).length
-                found.append(_Rise(self._edge(line, low[index], high[index], 0, size)))
+                loose = 3 * TINY if is_joined else self._loose_beside(index)
+                edge = self._edge(line, low[index], high[index], 0, size, loose)
+                found.append(_Rise(edge))
+                if is_joined:
+                    joined[stretch.run.start] = found[-1]
             else:
                 curve, beside = self._bent_rise(index, section)
                 size = section.length
                 edge = self._edge(curve, low[index], high[index], 0, size, 2 * FINE)
                 found.append(_Rise(edge, beside))
         return found
+
+    def rising_through(
+        self, above: "_MovedLoop", section: Section
+    ) -> Iterator[tuple[int, int, _Rise]]:
+        """The edges that go straight all the way, when the outline goes on as the one
+        `above`. Also where they are in both."""
+        low = self._corners_at(section.low, section.out_low)
+        high = above._corners_at(section.high, section.out_high)
+        for index, stretch in enumerate(self.stretches):
+            if any(it.is_extra for it in self._beside(index)):
+                continue
+            there = self._place_of(index, above)
+            if any(it.is_extra for it in above._beside(there)):
+                continue
+            if not self.corners[index].is_smooth and not all(
+                isinstance(it.run.shape, Straight) for it in self._beside(index)
+            ):
+                continue
+            t = self._end(index, section.out_low, first=True)
+            start = self.place(stretch.at(t, section.out_low), section.low)
+            t = above._end(there, section.out_high, first=True)
+            end = self.place(stretch.at(t, section.out_high), section.high)
+            line = Geom_Line(_point(start), gp_Dir(*(end - start)))
+            size = (end - start).length
+            loose = self._loose_beside(index)
+            edge = self._edge(line, low[index], high[there], 0, size, loose)
+            yield index, there, _Rise(edge)
 
     def _bent_rise(
         self, index: int, section: Section
@@ -674,10 +834,31 @@ class _MovedLoop(_Loop):
 
     # Curves that are moved aren't curves of the same kind any more
 
-    def _spread(self, index: int, outs: Sequence[float]) -> list[float]:
+    def _place_of(self, index: int, other: "_MovedLoop") -> int:
+        """Where the same curve is in the other outline."""
+        number = self.stretches[index].number
+        places = enumerate(other.stretches)
+        return next(at for at, it in places if it.number == number and not it.is_extra)
+
+    def _knots_of(self, index: int) -> list[float]:
+        if index not in self._knots:
+            users: list[tuple[_MovedLoop, int]] = [(self, index)]
+            if self.other:
+                users.append((self.other, self._place_of(index, self.other)))
+            ends = [
+                loop.moving.ends(out)[at] for loop, at in users for out in loop._outs
+            ]
+            outs = [out for loop, _ in users for out in loop._outs]
+            knots = self._spread(index, ends, outs)
+            for loop, at in users:
+                loop._knots[at] = knots
+        return self._knots[index]
+
+    def _spread(
+        self, index: int, ends: Sequence[tuple[float, float]], outs: Sequence[float]
+    ) -> list[float]:
         """Places along a curve that are close enough together, at any of these outs."""
         stretch = self.moving.stretches[index]
-        ends = [self.moving.ends(out)[index] for out in outs]
         low, high = min(it[0] for it in ends), max(it[1] for it in ends)
         knots = [_between(low, high, n / 8) for n in range(9)]
         while True:
@@ -698,7 +879,7 @@ class _MovedLoop(_Loop):
     def _spline(self, index: int, out: float) -> Geom_BSplineCurve:
         key = index, out
         if key not in self._splines:
-            self._splines[key] = self._through(index, self._knots[index], out)
+            self._splines[key] = self._through(index, self._knots_of(index), out)
         return self._splines[key]
 
     def _through(self, index: int, knots: list[float], out: float) -> Geom_BSplineCurve:
@@ -1099,6 +1280,21 @@ def _turned_round(way: _Way) -> _Way:
 
 def _level(height: float) -> Geom2d_Line:
     return Geom2d_Line(gp_Pnt2d(0, height), gp_Dir2d(1, 0))
+
+
+def _moved_up(curve: Geom2d_Curve, up: float) -> Geom2d_Curve:
+    moved = curve.Copy()
+    assert isinstance(moved, Geom2d_Curve)
+    moved.Translate(gp_Vec2d(0, up))
+    return moved
+
+
+def _above_0(outs: Sequence[float]) -> list[float]:
+    return [out for out in outs if out > 0]
+
+
+def _below_0(outs: Sequence[float]) -> list[float]:
+    return [out for out in outs if out < 0]
 
 
 def _upright(at: float) -> Geom2d_Line:

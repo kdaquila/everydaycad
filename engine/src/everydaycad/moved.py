@@ -4,10 +4,8 @@
 is the other way round, and is below 0 here. Lines stay parallel, and arcs and circles
 keep their center. Corners stay corners: what meets there goes on until it meets again.
 
-Where a corner opens, the two sides have to go on for a bit. There are two ways. In the
-first, a curve goes on along itself, and an arc along its circle. If that doesn't work,
-both go on straight. Only that works at the end of a curve that has no handle there, as
-the curve is infinitely bent in that place.
+Where a corner opens, both sides go on straight until they meet. What a curve or an arc
+goes on with there is a stretch of its own, that isn't in the outline as it is drawn.
 
 The outline has to keep every line it has, and can't run into itself. Otherwise this
 says how far it can go. This is all flat, and doesn't use the CAD libraries.
@@ -16,7 +14,7 @@ says how far it can go. This is all flat, and doesn't use the CAD libraries.
 import cmath
 import math
 from bisect import bisect, insort
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import combinations, pairwise, product
@@ -44,7 +42,7 @@ SHARPEST = math.radians(179)  # how much an outline can turn round in one corner
 STILL = 1e-6  # mm. A handle that is shorter than this doesn't point anywhere.
 CLOSE = 1e-3  # mm around a corner where the two that meet there may touch
 PIECES = 16  # of a curve, to see what it runs into
-TINY = 1e-6  # mm. The straight bit beside a curve is there from this length on.
+TINY = 1e-5  # mm. A straight bit beside a curve that is shorter than this is left out.
 OPENS = 1e-4  # radians. Less than this, and it doesn't matter how a side goes on.
 FIRST = 0.02  # of a curve, how far a corner at an end without a handle is moved first
 MOST_STEPS = 1000  # to follow a corner, before it counts as lost
@@ -195,10 +193,10 @@ class Stretch:
 
     def is_sound(self, t0: float, t1: float, by: float) -> bool:
         """Whether there is something left of it, and it doesn't fold over."""
+        if self.is_extra:  # It has no length yet where the outline has hardly moved.
+            return t1 - t0 > -STILL
         if t1 <= t0:
             return False
-        if self.is_extra:
-            return t1 - t0 > TINY
         match shape := self.run.shape:
             case Straight():
                 return abs(shape.end - shape.start) * (t1 - t0) > LEAST
@@ -286,8 +284,9 @@ def _straight_bit(stretch: Stretch, end: int) -> Stretch:
 class MovingLoop:
     """One closed outline: the outside of an area, or a hole in it.
 
-    `only` is 1 if its sides go on straight, and it only moves out, and -1 for in. If it
-    is 0, they go on along themselves. That works both ways, but needs all the handles.
+    `only` is 1 if it only moves out, and -1 for in, as other corners open each way. If
+    it is 0, it has no straight bits. That is for an outline as it is drawn, and works
+    both ways if it never needs any.
     """
 
     def __init__(self, outline: Outline, only: Literal[-1, 0, 1] = 0) -> None:
@@ -497,6 +496,12 @@ class MovingLoop:
             found.append(start + (place - start) * part)
         return found[0], found[1]
 
+    def is_left_out(self, index: int, by: float) -> bool:
+        """Whether this is a straight bit that is too short to be there yet. Both its
+        ends are one place then."""
+        low, high = self.ends(by)[index]
+        return self.stretches[index].is_extra and high - low < TINY
+
     def shapes(self, by: float) -> list[list[Flat]]:
         """What it is made of now, for each stretch, in order along the outline."""
         return [
@@ -612,22 +617,17 @@ type Loops = list[MovingLoop]
 
 @dataclass(frozen=True)
 class Plan:
-    """The outlines, moved in one of the two ways."""
+    """The outlines, with the straight bits that they need to move each way."""
 
     drawn: Loops
     wider: Loops
     narrower: Loops
-    """All the same ones, unless the sides go on straight."""
+    """One that needs none is the same in all three."""
 
     def toward(self, by: float) -> Loops:
         if not by:
             return self.drawn
         return self.narrower if by < 0 else self.wider
-
-    @property
-    def goes_through(self) -> bool:
-        """Whether one section can go from wider than the sketch to narrower."""
-        return self.wider is self.narrower
 
 
 class Moving:
@@ -639,64 +639,31 @@ class Moving:
         corners = [run.start for run in self.runs]
         if len(corners) != len(set(corners)):
             raise CantMove("Its outline touches itself in one point.")
-        self._plans: list[Plan] = []
-        drawn, wider, narrower = (
-            [MovingLoop(outline, only) for outline in self._outlines]
-            for only in (0, 1, -1)
-        )
-        if not any(any(it.bare) for loop in drawn for it in loop.stretches):
-            self._plans.append(Plan(drawn, drawn, drawn))
-        if any(loop.differs for loop in (*wider, *narrower)):
-            self._plans.append(Plan(drawn, wider, narrower))
-        self._fine: dict[tuple[int, float], bool] = {}
+        self.plan = Plan([], [], [])
+        for outline in self._outlines:
+            drawn = MovingLoop(outline)
+            wider, narrower = MovingLoop(outline, 1), MovingLoop(outline, -1)
+            if not (wider.differs or narrower.differs):
+                wider = narrower = drawn
+            self.plan.drawn.append(drawn)
+            self.plan.wider.append(wider)
+            self.plan.narrower.append(narrower)
         self._checked: dict[float, CantMove | None] = {}
 
     def check(self, by: float) -> None:
         """Raises `CantMove` unless the outline can be moved this far, and any less."""
         if by not in self._checked:
-            self._checked[by] = None
-            if not any(self._fits(plan, by) for plan in self._plans):
-                errors = [self._error(plan.toward(by), by) for plan in self._plans]
-                self._checked[by] = max(errors, key=lambda it: it.works)
+            self._checked[by] = None if self._fits(by) else self._error(by)
         if error := self._checked[by]:
             raise error
 
-    def plan(self, spans: Iterable[Ends]) -> Plan:
-        """One way that works for all of these sections, by how far out they are."""
-        spans = [*spans]
-        for plan in self._plans:
-            if all(self._fits(plan, by) for span in spans for by in span) and (
-                plan.goes_through or all(low * high >= 0 for low, high in spans)
-            ):
-                return plan
-        if all(low * high >= 0 for low, high in spans):
-            # Wider in one way, and narrower in the other.
-            bys = [by for span in spans for by in span]
-            wider, narrower = (
-                [
-                    plan
-                    for plan in self._plans
-                    if all(self._fits(plan, by) for by in bys if by * way > 0)
-                ]
-                for way in (1, -1)
-            )
-            if wider and narrower:
-                return Plan(wider[0].drawn, wider[0].wider, narrower[0].narrower)
-        raise CantMove(
-            "This outline can't go from wider than the sketch to narrower in one go"
-        )
+    def _fits(self, by: float) -> bool:
+        loops = self.plan.toward(by)
+        # Halfway too, as two sides could pass right through each other.
+        return not by or (self._is_fine(loops, by / 2) and self._is_fine(loops, by))
 
-    def _fits(self, plan: Plan, by: float) -> bool:
-        key = self._plans.index(plan), by
-        if key not in self._fine:
-            loops = plan.toward(by)
-            # Halfway too, as two sides could pass right through each other.
-            self._fine[key] = not by or (
-                self._is_fine(loops, by / 2) and self._is_fine(loops, by)
-            )
-        return self._fine[key]
-
-    def _error(self, loops: Loops, by: float) -> CantMove:
+    def _error(self, by: float) -> CantMove:
+        loops = self.plan.toward(by)
         fine, wrong = 0.0, by
         for _ in range(24):
             middle = (fine + wrong) / 2
@@ -708,8 +675,7 @@ class Moving:
 
     def points(self, by: float) -> list[complex]:
         """What the outside lies between."""
-        fits = [plan for plan in self._plans if self._fits(plan, by)]
-        shapes = (fits or self._plans)[0].toward(by)[0].shapes(by)
+        shapes = self.plan.toward(by)[0].shapes(by)
         return [it for flats in shapes for flat in flats for it in flat.hull(0, 1)]
 
     def _is_fine(self, loops: Loops, by: float) -> bool:
