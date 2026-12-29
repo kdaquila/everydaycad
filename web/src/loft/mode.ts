@@ -13,7 +13,6 @@ import { isSame } from "@/isSame";
 import { whyNotBesideJoint } from "@/joint/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
-import { isNoting, useNotes } from "@/notes/state";
 import { isAfter, isInFile } from "@/plane/bases";
 import { type Base, isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -53,7 +52,6 @@ function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isDrilling()) return whyNotBesideHole();
@@ -559,7 +557,6 @@ const stopFor = (isBusy: () => boolean) => () => {
 useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
 useSketch.subscribe(stopFor(isSketching));
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
 usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));
 useBlend.subscribe(stopFor(isBlending));

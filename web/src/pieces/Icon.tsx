@@ -337,12 +337,6 @@ const drawings = {
       <circle {...f} cx="4" cy="4" r="2" />
     </>
   ),
-  note: (
-    <>
-      <path d="M3 4h14v9H9l-4 4v-4H3z" />
-      <path {...f} d="M6.5 7.5h7M6.5 10h4" />
-    </>
-  ),
   play: <path {...f} d="M6 4l10 6-10 6z" />,
   stop: <path {...f} d="M5 5h10v10H5z" />,
   previous: <path d="M15 4l-8 6 8 6zM5 4v12" />,

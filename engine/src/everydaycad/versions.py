@@ -393,13 +393,7 @@ def _new_problems(model: Model, *sides: EcadFile) -> list[str]:
             p for side in sides for p in Model(side, folder=model._beside).problems
         ]
         problems = [problem for problem in problems if problem not in known]
-    # A note that has lost its spot is worth knowing, but builds nothing.
-    return [
-        str(problem)
-        if "/notes/" in problem.where
-        else f"Can't be built together. {problem}"
-        for problem in problems
-    ]
+    return [f"Can't be built together. {problem}" for problem in problems]
 
 
 guard_all(__name__)

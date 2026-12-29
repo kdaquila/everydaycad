@@ -92,7 +92,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - First the part is turned around a line through 0, 0, 0 of the document, and then moved. `angle` is in degrees. `around` is the direction of that line. When it points at you, the part turns counter-clockwise.
   - These are always plain numbers, never formulas.
   - Steps always build the part where it was drawn. So its place changes no shape and no name, and nothing is built again. Sketches, and extrudes that go up to a face, also use every part as it was drawn.
-  - All that looks at the finished model uses the place: the view, measuring, overlaps, cuts, pictures and exports. The spot of a note is written as drawn, and comes along with its part.
+  - All that looks at the finished model uses the place: the view, measuring, overlaps, cuts, pictures and exports.
   - When two versions are combined, the whole place is one value. If joints hold parts together, and each version moved some of them, all those places are one choice.
   - A version from before places can't open a file that has one. Other files stay as they were.
 - **An extrude can go both ways** from its sketch. `distance` is how far it goes forward, and `back` how far the other way: `{ "kind": "distance", "distance": 5, "back": 5 }`.
@@ -125,10 +125,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A version from before shells can't open a file that has one.
 - **A combine uses whole parts on another one**: `{ "id": "combine-1", "name": "Combine 1", "kind": "combine", "part": "base", "operation": "join", "others": [{ "part": "peg", "place": { "moved": [10, 0, 5] } }] }`. A `join` makes them one, a `cut` takes the others out of `part`, and an `intersect` keeps only what is in all of them.
   - `place` is where the other part is, seen from `part` as it was drawn. It is written down when they are combined, and doesn't follow when a part or a joint moves later. Left out, both are where they were drawn.
-  - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints and notes that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
+  - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
   - With `"keep": true`, they stay parts of their own too, and nothing is off.
   - A part can be used up only once, and no step after that can build on it. Build on `part` instead.
-  - Faces keep their names, such as `peg/top`. With `keep` there are two of each, so those on `part` are `combine-1/from(peg/top)`. Whoever changes `keep` has to change those names as well, in later steps, joints and notes, as the app and Python do.
+  - Faces keep their names, such as `peg/top`. With `keep` there are two of each, so those on `part` are `combine-1/from(peg/top)`. Whoever changes `keep` has to change those names as well, in later steps and joints, as the app and Python do.
   - `"keep_lines": true` keeps the lines where a join meets the part, between flush faces.
   - If nothing would be left, nothing would change, or a join doesn't touch, it is a problem at that part, such as `others/item 1/part`, and the step isn't built.
   - A version from before combines can't open a file that has one. Other files stay as they were.
@@ -288,13 +288,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Without `areas`, it takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
   - Lines on top of each other count as one. In `around` only the first one in the sketch is named, and the side has the names of all of them.
   - An area with a loose line floating inside can't be used, as that may be a hole that was meant to be closed. Loose ends that stick out of an outline are ignored.
-- **Notes pinned to a spot** are in a document's `notes`, which is left out when there are none. They build nothing.
-  - `{ "id": "rounder-here", "text": "Rounder here", "by": "Claude", "spot": { ... } }`. Without `by`, the person in the app wrote it. `"done": true` means it has been dealt with. It stays until someone deletes it.
-  - `spot` says which `part`, which `kind` (`face`, `edge` or `corner`), and what it is `on`, by its name: `{ "part": "base", "kind": "face", "on": "base/top", "measured_from": "base/top & base-hole/o1", "offset": [-4, 0, 0], "facing": [0, 0, 1] }`.
-  - `offset` is how far the exact spot is from `measured_from`: the corner, or the center of the full circle, that was nearest when it was pinned. So a note beside a hole stays beside that hole when the part gets longer. On a face it is x, y and z in the document, and on an edge how far along. Without it, the note is about all of the face or edge.
-  - `facing` is which way the face was facing then, or for a round face, which way its axis pointed. If the face leans over or turns, `offset` turns along with it. If it could have turned in more than one way, the note has lost its spot.
-  - If one of its names no longer fits exactly one thing, or the face doesn't reach that far any more, the note has lost its spot. That is a problem until it is pinned again or done. It is never moved to a guess.
-  - A version from before notes can't open a file that has one. Files without any stay as they were.
+- **`notes` in a document is gone.** Before release 0.1, it had notes that were pinned to a spot on a part. A file that has some still opens, without them. All else in it stays, also each `note` on a step or variable.
+  - The app and Python say which ones were left out. Opening changes nothing on the disk. The first save that changes something writes the file without them, and the version before that is in the history with them.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 
@@ -418,7 +413,7 @@ That is all for a new field that can be left out, a new kind of something, a new
 `npm run generate` stops and says so when it can't work out what a change means:
 
 - **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension that is there already can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
-- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release. Until release 0.1 is out, something can also go without a new number, if older files still open and people are told what is left out. `left_out` there does that for `links`.
+- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release. Until release 0.1 is out, something can also go without a new number, if older files still open and people are told what is left out. `left_out` there does that for `links` and `notes`.
 
 Nothing notices a change that is in neither the schema nor those lists, such as a new way to name a face. If older versions can't use a file with that, give it a line in `BY_HAND` as well, under any name with a colon in it, such as `"names: seam"`.
 

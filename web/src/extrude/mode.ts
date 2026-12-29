@@ -17,7 +17,6 @@ import { fits } from "@/model/fits";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
-import { isNoting, useNotes } from "@/notes/state";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
@@ -77,7 +76,6 @@ function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
@@ -637,9 +635,6 @@ useSketch.subscribe(() => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelExtrude();
-});
-useNotes.subscribe(() => {
-  if (isNoting()) cancelExtrude();
 });
 usePickAgain.subscribe(({ where }) => {
   if (where) cancelExtrude();

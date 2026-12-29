@@ -1,4 +1,5 @@
-"""Files from before release 0.1 can have Motion Links. They open without them."""
+"""Files from before release 0.1 can have Motion Links, and notes that are pinned to a
+spot. They open without them."""
 
 import json
 from pathlib import Path
@@ -17,6 +18,20 @@ LINK = {
     "moves": ["turn", "turn"],
     "ratio": "teeth / 40",
     "reverse": True,
+}
+NOTE = {
+    "id": "rounder-here",
+    "text": "Rounder here",
+    "spot": {
+        "part": "base",
+        "kind": "face",
+        "on": "base-plate/top",
+        "measured_from": "base-plate/p1 & base-plate/top",
+        "offset": [5, 5, 0],
+        "facing": [0, 0, 1],
+    },
+    "by": "Claude",
+    "done": True,
 }
 
 
@@ -38,8 +53,16 @@ def machine() -> ecad.Model:
 
 def with_links(*links: object, model: ecad.Model | None = None) -> bytes:
     """What an older EverydayCAD saved."""
+    return older(model, links=list(links))
+
+
+def with_notes(*notes: object, model: ecad.Model | None = None) -> bytes:
+    return older(model, notes=list(notes))
+
+
+def older(model: ecad.Model | None = None, **lists: list[object]) -> bytes:
     data = json.loads(format.to_text((model or machine()).file))
-    data["documents"][0]["links"] = list(links)
+    data["documents"][0].update(lists)
     return json.dumps(data, indent=2).encode()
 
 
@@ -189,5 +212,84 @@ def test_the_page_is_told_once(tmp_path: Path):
         while (news := await hear(ws))["kind"] != "changed":
             pass
         assert '"Again" is left out' in news["left_out"]
+
+    run(tmp_path, test)
+
+
+def test_notes_are_left_out_and_nothing_else(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    now = machine()
+    # These notes stay.
+    now.parts["base"].note = now.steps["base-plate"].data.note = "Birch"
+    now.set_variable("teeth", 20, note="Of the small one")
+    old = with_notes(NOTE, model=now)
+    path.write_bytes(old)
+    with pytest.warns(UserWarning, match="Rounder here") as told:
+        model = ecad.open(path)
+    assert [str(it.message) for it in told] == [
+        "old.ecad.json: EverydayCAD has no notes pinned to a spot any more, so the "
+        'note "Rounder here" is left out. Nothing else is different.'
+    ]
+    assert format.to_text(model.file) == format.to_text(now.file)
+    assert path.read_bytes() == old
+    model.set_variable("teeth", 30)
+    model.save()
+    assert b'"notes"' not in path.read_bytes()
+    assert format.left_out(path.read_bytes()) == ""
+    # The version from before still has it.
+    with pytest.warns(UserWarning, match="Rounder here"):
+        ecad.history(path)[-1].open()
+
+
+def test_a_file_with_both_is_told_about_once():
+    both = older(links=[LINK], notes=[NOTE, {**NOTE, "text": "A" * 40}])
+    assert format.left_out(both) == (
+        'EverydayCAD has no Motion Links any more, so "Gears" is left out. All parts '
+        "stay where they are, and the joints still work. They just don't move each "
+        "other by a set amount. It also has no notes pinned to a spot any more, so the "
+        f'notes "Rounder here" and "{"A" * 27}..." are left out.'
+    )
+    file, problems = format.parse(both)
+    assert problems == []
+    assert format.to_text(file) == format.to_text(machine().file)
+
+
+@pytest.mark.parametrize("notes", [["Look"], [{"id": "look", "text": "Look"}]])
+def test_other_things_called_notes_are_a_mistake(notes: list[object]):
+    assert format.left_out(with_notes(*notes)) == ""
+    with pytest.raises(FormatError, match="notes"):
+        format.parse(with_notes(*notes))
+
+
+def test_no_notes_at_all_is_nothing_to_tell():
+    assert format.left_out(with_notes()) == ""
+    assert format.parse(with_notes())[1] == []
+
+
+def test_notes_never_stop_two_versions_from_being_combined(tmp_path: Path):
+    ours, theirs = tmp_path / "ours.ecad.json", tmp_path / "theirs.ecad.json"
+    ours.write_bytes(with_notes(NOTE))
+    changed = machine()
+    changed.set_variable("teeth", 30)
+    theirs.write_bytes(with_notes({**NOTE, "text": "Sharper"}, model=changed))
+    base = tmp_path / "base.ecad.json"
+    base.write_bytes(with_notes(NOTE))
+    combined = ecad.combine(ours, theirs, base=base)
+    assert combined.conflicts == []
+    assert [it.partition(":")[0] for it in combined.warnings if "spot" in it] == [
+        "ours.ecad.json",
+        "theirs.ecad.json",
+    ]
+
+
+def test_the_page_is_told_about_notes(tmp_path: Path):
+    path = tmp_path / "box.ecad.json"
+    path.write_bytes(with_notes(NOTE))
+
+    async def test(browser: Browser):
+        ws = await browser.connect()
+        opened = await ask(ws, kind="open", name=path.name)
+        assert '"Rounder here" is left out' in opened["left_out"]
+        assert "notes" not in opened["file"]["documents"][0]
 
     run(tmp_path, test)

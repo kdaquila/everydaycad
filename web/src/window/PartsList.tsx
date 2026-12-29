@@ -665,7 +665,7 @@ function namesIn(document: EcadDocument) {
   ]);
 }
 
-/** The part, step, joint or note that a problem is about, without the field in it. */
+/** The part, step or joint that a problem is about, without the field in it. */
 function thingOf({ where }: Problem) {
   const path = where.split("/");
   return path.slice(0, path[0] === "parts" ? 2 : 4).join("/");
@@ -706,8 +706,6 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
     ...(document?.joints.map(({ id }) => `documents/${document.id}/joints/${id}`) ?? []),
     ...(document?.rigid_groups?.map(({ id }) => `documents/${document.id}/rigid_groups/${id}`) ??
       []),
-    // The list of notes shows these.
-    ...(document?.notes?.map(({ id }) => `documents/${document.id}/notes/${id}`) ?? []),
   ]);
   const others: Problem[] = [];
   const elsewhere = new Map<EcadDocument, Problem[]>();

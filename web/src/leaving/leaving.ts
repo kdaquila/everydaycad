@@ -29,8 +29,6 @@ import { useInsert } from "@/inserting/state";
 import { cancelBringing, finishBringing, whyNotBring } from "@/sketch/bringing/bringing";
 import { isBringing, useBringing } from "@/sketch/bringing/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
-import { cancelNote, finishNote, hasNewInNote, whyNotFinish as whyNotNoted } from "@/notes/mode";
-import { useNotes } from "@/notes/state";
 import { cancelPlacing, finishPlacing, isChanged, whyNotPlaced } from "@/plane/mode";
 import { CALLED, usePlane } from "@/plane/state";
 import { afterAdding } from "@/sketch/adding";
@@ -138,9 +136,6 @@ export function unfinished(): Unfinished | undefined {
       finish: finishPlacing,
       drop: cancelPlacing,
     };
-  const { draft: note } = useNotes.getState();
-  if (note && hasNewInNote())
-    return { what: "note", whyNot: whyNotNoted(note), finish: finishNote, drop: cancelNote };
   const { draft: imported } = useImport.getState();
   if (imported && isTouched(imported))
     return {

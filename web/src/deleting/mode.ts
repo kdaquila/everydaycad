@@ -10,7 +10,6 @@ import { whyNotBesideJoint } from "@/joint/state";
 import { compareBuilds, stepOf } from "@/model/effects";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isNoting } from "@/notes/state";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -55,7 +54,6 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isNoting()) return "Finish the note first.";
   if (whyNotBesideSection()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
@@ -83,11 +81,11 @@ export function startDeleting(things = useSelection.getState().selected) {
   hover(null);
   const wanted = asked(things);
   const planned = plan(document, wanted);
-  const { dependents, joints, groups, notes, back } = planned.removal;
+  const { dependents, joints, groups, back } = planned.removal;
   const others = joints.length > wanted.joints.length || groups.length > wanted.groups.length;
   const isShown =
     others ||
-    [dependents, notes, planned.copies].some(({ length }) => length > 0) ||
+    [dependents, planned.copies].some(({ length }) => length > 0) ||
     // Whoever takes a combine out expects that, but not whoever takes out the part that it made.
     (back.length > 0 && wanted.parts.length > 0);
   put({ documentId: document.id, asked: wanted, ...planned, withDependents: true, isShown });

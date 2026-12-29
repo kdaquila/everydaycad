@@ -7,9 +7,9 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { usePreview } from "@/model/preview";
+import { useLastClick } from "@/model/lastClick";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
-import { useNotes } from "@/notes/state";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -182,7 +182,7 @@ function open(file: EcadFile, parts: Solid[]) {
 beforeEach(() => {
   Element.prototype.setPointerCapture = () => {};
   useQuick.setState(useQuick.getInitialState(), true);
-  useNotes.setState(useNotes.getInitialState(), true);
+  useLastClick.setState(useLastClick.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   usePreview.setState({ preview: undefined });
   useWindow.setState(startingWindow(1366));

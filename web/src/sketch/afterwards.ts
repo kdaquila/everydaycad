@@ -89,12 +89,10 @@ function inWords(
   );
   const away = names(moved.filter((id) => !sketches.has(id) && isNews(id)));
   const other = names(reshaped);
-  const notes = broken.filter(({ where }) => where.includes("/notes/")).length;
   return [
     away.length && `${listed(away)} moved.`,
     other.length && `${listed(other)} changed shape.`,
     lost.length && `${listed(lost)} ${lost.length === 1 ? "needs" : "need"} a look.`,
-    notes && (notes === 1 ? "A note lost its spot." : `${notes} notes lost their spot.`),
   ]
     .filter(Boolean)
     .join(" ");

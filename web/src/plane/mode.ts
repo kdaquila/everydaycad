@@ -10,7 +10,6 @@ import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isNoting } from "@/notes/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
@@ -76,7 +75,6 @@ const FIELDS = ["towardX", "towardY", "x", "y", "offset", "angle", "turn"] as co
 export function whyNotPlace() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (isPlacing()) return whyNotBesidePlacing();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();

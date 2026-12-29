@@ -135,13 +135,6 @@ test("what was named already isn't named again, and a name inside another one do
   expect(notice()).toBe("");
 });
 
-test("a note that lost its spot is told", () => {
-  edit(1);
-  const where = "documents/document-1/notes/n1/spot";
-  built(solids(0, { revision: "b", problems: [{ where, message: "Gone." }] }));
-  expect(notice()).toBe("Deleted a point. A note lost its spot.");
-});
-
 test("a sketch that is tied to something that moved counts as moved", () => {
   const other = (x: number): SketchShape => ({ ...shape, id: "tilt", points: { p1: [x, 0] } });
   built(solids(0, { planes: [], sketches: [shape, other(0)] }));

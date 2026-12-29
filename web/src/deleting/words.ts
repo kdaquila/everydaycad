@@ -60,7 +60,7 @@ export function inWords(
   documents: EcadDocument[] = [document],
 ) {
   const { asked, removal, copies, withDependents, effects } = deletion;
-  const { dependents, freed, joints, groups, notes } = removal;
+  const { dependents, freed, joints, groups } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = isAskedOne(deletion);
   const freedJoints = joints.filter((id) => !asked.joints.includes(id)).length;
@@ -70,7 +70,6 @@ export function inWords(
     freedJoints > 0 && count(freedJoints, "joint"),
     groups.length > asked.groups.length &&
       count(groups.length - asked.groups.length, "rigid group"),
-    notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));
   const others = withDependents ? copies.flatMap((each) => each.removal.parts).length : 0;
   const goes =

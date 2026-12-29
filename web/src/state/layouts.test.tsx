@@ -72,9 +72,12 @@ test("a layout is saved, picked, updated, renamed, deleted and brought back from
   expect(now().open).toMatchObject({ under: true, left: false });
   expect(now().sizes).toEqual({ right: 400 });
 
-  act(() => showPanel("notes"));
+  act(() => showPanel("history"));
   await choose(/^Update Materials/);
-  expect(useLayouts.getState().saved[0]).toMatchObject({ open: { bottom: true }, front: "notes" });
+  expect(useLayouts.getState().saved[0]).toMatchObject({
+    open: { bottom: true },
+    front: "history",
+  });
 
   await choose(/^Rename Materials/);
   const field = await screen.findByLabelText("Name");
@@ -110,7 +113,7 @@ test("Model can't be updated, renamed or deleted, and its name is taken", async 
 test("the app opens with the arrangement that was left, saved or not", () => {
   saveLayout("Mine");
   rearrange();
-  choosePanel("right", "notes");
+  choosePanel("right", "history");
   const { shows, tabs, front, open, sizes } = now();
   const left = { shows, tabs, front, open, sizes };
 
@@ -241,7 +244,7 @@ const everywhere = () => [...Object.values(now().shows), ...now().tabs];
 
 test("a layout remembers which panel is where, and which tab is in front", () => {
   choosePanel("under", "history");
-  showPanel("notes");
+  showPanel("material");
   saveLayout("Mine");
   expect(hasChanged()).toBe(false);
   showPanel("variables");
@@ -250,22 +253,22 @@ test("a layout remembers which panel is where, and which tab is in front", () =>
   showLayout("Model");
   expect(now()).toMatchObject({
     shows: { left: "tools", right: "outline", under: "material" },
-    tabs: ["variables", "notes", "history"],
+    tabs: ["variables", "history"],
     front: "variables",
   });
   restoreLayouts();
   showLayout("Mine");
   expect(now().shows.under).toBe("history");
-  expect(now().tabs).toEqual(["variables", "notes", "material"]);
-  expect(now().front).toBe("notes");
+  expect(now().tabs).toEqual(["variables", "material"]);
+  expect(now().front).toBe("material");
 });
 
 test("which tab is in front only counts as a change while it can be seen", () => {
-  showPanel("notes");
-  hidePanel("notes");
+  showPanel("history");
+  hidePanel("history");
   expect(hasChanged()).toBe(false);
   restoreLayouts();
-  expect(now().front).toBe("notes"); // But it is kept.
+  expect(now().front).toBe("history"); // But it is kept.
 });
 
 const before = { tools: true, model: true, material: true, notes: false, history: false };
@@ -288,7 +291,7 @@ test("an arrangement and layouts from before panels could change places are carr
   expect(now()).toMatchObject({
     open: { left: false, right: true, under: true, bottom: true },
     sizes: { left: 200, right: 400, under: 300, bottom: 260 },
-    front: "notes",
+    front: "history",
   });
   expect(everywhere()).toEqual([...PANELS]);
   showLayout("Old");
@@ -310,7 +313,50 @@ test("every panel is in one place, whatever was kept", () => {
     localStorage.setItem(LAST, JSON.stringify(kept));
     restoreLayouts();
     expect(everywhere().toSorted()).toEqual(all);
-    expect(now().tabs).toHaveLength(3);
+    expect(now().tabs).toHaveLength(2);
     expect(now().tabs).toContain(now().front);
   }
+});
+
+test("a layout from when there was a panel for notes opens well without it", () => {
+  const { sizes, open } = { sizes: { bottom: 300 }, open: startingWindow(1366).open };
+  const inFront = {
+    shows: { left: "tools", right: "outline", under: "material" },
+    tabs: ["variables", "notes", "history"],
+    front: "notes",
+    open: { ...open, bottom: true },
+    sizes,
+  };
+  const atSide = {
+    shows: { left: "tools", right: "notes", under: "history" },
+    tabs: ["variables", "outline", "material"],
+    front: "material",
+    open: { ...open, under: true },
+    sizes,
+  };
+  localStorage.setItem(LAST, JSON.stringify({ picked: "Side", ...inFront }));
+  localStorage.setItem(SAVED, JSON.stringify([{ name: "Side", ...atSide }]));
+  restoreLayouts();
+  render(<App />);
+  expect(now()).toMatchObject({ ...inFront, tabs: ["variables", "history"], front: "variables" });
+  expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
+    "Variables",
+    "History",
+  ]);
+
+  // The side that had it shows what is usually there, and all else is as it was.
+  act(() => showLayout("Side"));
+  expect(now()).toMatchObject({
+    ...atSide,
+    shows: { ...atSide.shows, right: "outline" },
+    tabs: ["variables", "material"],
+  });
+  expect(everywhere().toSorted()).toEqual(PANELS.toSorted());
+
+  // Before panels could change places, it could be the only one that was open at the bottom.
+  const alone = { ...before, notes: true, variables: false };
+  localStorage.setItem(LAST, JSON.stringify({ picked: "Model", open: alone, sizes: {} }));
+  act(restoreLayouts);
+  expect(now().open).toEqual({ left: true, right: true, under: true, bottom: false });
+  expect(now().front).toBe("variables");
 });

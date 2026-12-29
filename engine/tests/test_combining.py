@@ -133,7 +133,6 @@ def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     a, peg = model.parts["box"], model.parts["peg"]
     arm = box(model, "Arm", (4, 30, 4), at=(8, 8))
     peg.material, peg.note = "brass", "Turned"
-    peg.add_note("Look", "peg-slab/top")
     arm.move((0, 0, 30))
     pin = model.add_revolute("Pin", peg, arm, on=peg.edge("peg-slab/l1 & peg-slab/top"))
     model.add_rigid_group("Both", [a, peg])
@@ -142,7 +141,6 @@ def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     assert arm.moved == (0, 0, 0)  # where the pin had put it
     arm.move((5, 5, 5))  # Nothing holds it now.
     assert arm.moved == close((5, 5, 5))
-    assert [it.id for it in a.notes.values()] == []
     for refused in (
         lambda: peg.move((1, 0, 0)),
         lambda: model.add_rigid_group("More", [peg, arm]),
@@ -157,7 +155,7 @@ def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     gone = step.remove()
     assert gone.back == ["peg"]
     assert model.joints["pin"].id == pin.id
-    assert (peg.material, peg.note, len(peg.notes)) == ("brass", "Turned", 1)
+    assert (peg.material, peg.note) == ("brass", "Turned")
 
 
 def test_a_joint_can_sit_on_what_came_along(model: ecad.Model):
@@ -363,14 +361,14 @@ def test_what_was_built_on_it_follows_when_it_is_kept_after_all(model: ecad.Mode
     top.circle(1, at=(13, 10))
     a.cut(top, 2, name="Dimple")
     a.fillet("peg-slab/l1 & peg-slab/top", 0.5, name="Soft")
-    note = a.add_note("Look", "peg-slab/top")
+    axis = a.add_axis("Edge", "peg-slab/l3 & peg-slab/top")
     model.add_rigid("Pin", a, arm, ("peg-slab/top", "arm-slab/bottom"))
     text, volume, at = format.to_text(model.file), a.volume, arm.moved
     for _ in range(2):
         step.keep = True
         assert model.problems == []
         assert (a.volume, arm.moved) == (close(volume), close(at))
-        assert note.on.name == "combine-1/from(peg-slab/top)"
+        assert "combine-1/from(" in axis.data.model_dump_json()
         step.keep = False
         assert format.to_text(model.file) == text
     step.keep = True

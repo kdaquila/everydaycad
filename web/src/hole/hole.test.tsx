@@ -8,8 +8,8 @@ import { solidForTest } from "@/model/solidForTest";
 import type { EcadFile, Extrude, Part, Position } from "@/format";
 import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
+import { useLastClick } from "@/model/lastClick";
 import { select, useSelection } from "@/model/selection";
-import { useNotes } from "@/notes/state";
 import { isMoving } from "@/move/state";
 import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
@@ -124,7 +124,7 @@ function click(at: Position, more: { ctrlKey?: boolean } = {}) {
 
 beforeEach(() => {
   useHole.setState(useHole.getInitialState(), true);
-  useNotes.setState(useNotes.getInitialState(), true);
+  useLastClick.setState(useLastClick.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   usePreview.setState({ preview: undefined });
   useWindow.setState(startingWindow(1366));

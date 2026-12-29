@@ -595,11 +595,6 @@
           "items": { "$ref": "#/$defs/LoftShape" },
           "description": "Which corners meet in every loft whose outlines were found, also if nothing could be made of that. Left out if there are none."
         },
-        "notes": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/NotePlace" },
-          "description": "Where the notes are now. One whose spot is gone isn't here."
-        },
         "placed": {
           "type": "array",
           "items": { "$ref": "#/$defs/PlacedPart" },
@@ -730,15 +725,6 @@
             "around": { "$ref": "#/$defs/Place" }
           }
         }
-      }
-    },
-    "NotePlace": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "at"],
-      "properties": {
-        "id": { "type": "string" },
-        "at": { "$ref": "#/$defs/Place" }
       }
     },
     "PartShape": {

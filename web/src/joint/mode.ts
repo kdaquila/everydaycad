@@ -12,7 +12,6 @@ import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { isSame } from "@/isSame";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isNoting } from "@/notes/state";
 import { isInFile, isLine, pickOf } from "@/plane/bases";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import type { Taken } from "@/plane/state";
@@ -88,7 +87,6 @@ function whyNotNow() {
   if (isJointing()) return "Finish this joint first.";
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isPlacing()) return whyNotBesidePlacing();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();

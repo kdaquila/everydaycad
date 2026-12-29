@@ -404,8 +404,6 @@ class _Merge:
         """
         for side, other in (SIDES, SIDES[::-1]):
             for cell in self.changed[side] & self.cells[side].keys():
-                if cell[2:3] == ("notes",):
-                    continue
                 strings = format.strings({cell[-1]: self.cells[side][cell]})
                 for _, key, text in strings:
                     if key not in format.GEOMETRY:
@@ -671,7 +669,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name not in {"rigid_groups", "notes"}:
+                if order or name != "rigid_groups":
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 
@@ -727,12 +725,7 @@ def _on_originals(file: Snapshot, document: Key, text: str) -> Iterator[Key]:
 
 
 def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
-    """The things in the same file that a field uses.
-
-    A note only loses its place without them, so it never stands in the way.
-    """
-    if cell[2:3] == ("notes",):
-        return
+    """The things in the same file that a field uses."""
     document = cell[:2]
     for _, key, text in format.strings({cell[-1]: value}):
         found: list[Key] = []

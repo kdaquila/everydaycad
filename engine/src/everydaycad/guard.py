@@ -57,7 +57,7 @@ WORDS = {
     "Pair": "two flat things, such as (slot_left, slot_right)",
     "JointPlace": "JointPlace(at, z=..., offset=(0, 0, 5))",
     "Edged": 'an edge, or its name, such as "plate/l1 & plate/top"',
-    "Measurable": "a part, face, edge, corner, note or point",
+    "Measurable": "a part, face, edge, corner or point",
     "Around": '"X", "Y", "Z" or a direction, such as (1, 1, 0)',
     "Place3": "three numbers, such as (10, 5, 0)",
     "AreaName": 'an area from sketch.area_at((x, y)), or a list such as ["l1", "-l2"]',
@@ -188,8 +188,8 @@ IN_DATA = {
 """What people look for and only the data has."""
 CHANGES = {
     "name": ["rename"],
-    "on": ["put_on", "pin"],
-    "at": ["place", "pin"],
+    "on": ["put_on"],
+    "at": ["place"],
     "sizes": ["resize"],
     "edges": ["add_edges"],
     "opened": ["open_faces", "close_faces"],

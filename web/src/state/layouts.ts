@@ -54,9 +54,9 @@ const byPlace = (old: Record<string, unknown>) =>
 function fromBefore(kept: Record<string, unknown>) {
   const wasOpen = isObject(kept.open) ? kept.open : {};
   const sizes = isObject(kept.sizes) ? kept.sizes : {};
-  // Notes and History were in the column on the right, so that had to be open to see them.
+  // History was in the column on the right, so that had to be open to see them.
   const isColumnOpen = wasOpen.model !== false;
-  const front = (["variables", "notes", "history"] as const).find(
+  const front = (["variables", "history"] as const).find(
     (name) => wasOpen[name] === true && (name === "variables" || isColumnOpen),
   );
   return {

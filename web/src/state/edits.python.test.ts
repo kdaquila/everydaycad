@@ -181,7 +181,6 @@ const newIds: edits.NewId[] = (
     ["steps/arm-outline/points/p1", "p8"],
     ["steps/arm-outline/shapes/l2", "l8"],
     ["steps/base-hole-outline/shapes/o1", "o7"],
-    ["notes/rounder-here-please-by", "note-2"],
   ] as const
 ).map(([where, id]) => ({ where: ["documents", "two-plates", ...where.split("/")], id }));
 
@@ -194,28 +193,8 @@ const copiedIds: edits.NewId[] = [
   { where: ["documents", "works", "steps", "base-2"], id: "copy" },
 ];
 
-/** The example with two notes. */
-const noted = edits.addNote(
-  edits.addNote(plates, "two-plates", {
-    text: "Rounder here, please: by hand",
-    spot: {
-      part: "base",
-      kind: "face",
-      on: "base/top",
-      measured_from: "base/top & base-hole/o1",
-      offset: [-4, 0, 0],
-      facing: [0, 0, 1],
-    },
-  }),
-  "two-plates",
-  {
-    text: "Rounder here, please: again",
-    spot: { part: "base", kind: "corner", on: "base/l1 & base/l2 & base/top" },
-  },
-);
-
-/** The example with the two notes, and a plane of the base that the arm uses. */
-const withLid = edits.addMarker(noted, "two-plates", {
+/** The example with a plane of the base that the arm uses. */
+const withLid = edits.addMarker(plates, "two-plates", {
   kind: "plane",
   name: "Lid",
   part: "base",
@@ -1288,51 +1267,6 @@ model.add_plane("Tilt", on="base/top", toward_x="length / 12")
 model.add_sketch("Pin", on="tilt/plane")
 model.documents["two-plates"].duplicate()`,
   ],
-  "notes on a face and a corner": [
-    noted,
-    `
-base = model.parts["base"]
-base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
-base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")`,
-  ],
-  "a note that was changed, moved and done": [
-    edits.changeNote(
-      edits.changeNote(noted, "two-plates", "rounder-here-please-by", {
-        text: "Flatter",
-        spot: { part: "base", kind: "face", on: "base/l4" },
-      }),
-      "two-plates",
-      "rounder-here-please-again",
-      { done: true },
-    ),
-    `
-base = model.parts["base"]
-note = base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
-note.text = "Flatter"
-note.pin("base/l4")
-base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top").done = True`,
-  ],
-  "a note that was opened again, and one that was deleted": [
-    edits.removeNote(
-      edits.changeNote(
-        edits.changeNote(noted, "two-plates", "rounder-here-please-by", { done: true }),
-        "two-plates",
-        "rounder-here-please-by",
-        { done: false },
-      ),
-      "two-plates",
-      "rounder-here-please-again",
-    ),
-    'model.parts["base"].add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))',
-  ],
-  "no notes any more": [
-    edits.removeNote(
-      edits.removeNote(noted, "two-plates", "rounder-here-please-by"),
-      "two-plates",
-      "rounder-here-please-again",
-    ),
-    "",
-  ],
   "a material and a color": [
     edits.changeLook(
       edits.changeLook(plates, ["base", "arm"], { material: "cast iron", color: undefined }),
@@ -1367,23 +1301,12 @@ model.parts["arm"].turn(30, about=(0, 0, 0))
 model.parts["arm"].move((0, 0, 3))
 model.parts["base"].put_back()`,
   ],
-  "new ids for a note and what it is on": [
-    edits.changeIds(noted, newIds),
+  "new ids for a bit of everything": [
+    edits.changeIds(plates, newIds),
     `
 from everydaycad import apart
-base = model.parts["base"]
-base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
-base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
 ids = ${JSON.stringify(newIds)}
 apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
-  ],
-  "a copied document with notes": [
-    edits.duplicateDocument(noted, "two-plates"),
-    `
-base = model.parts["base"]
-base.add_note("Rounder here, please: by hand", "base/top", (46, 20, 4))
-base.add_note("Rounder here, please: again", "base/l1 & base/l2 & base/top")
-model.documents["two-plates"].duplicate()`,
   ],
   "a new joint, another name for one, and one that is deleted": [
     carryOut(

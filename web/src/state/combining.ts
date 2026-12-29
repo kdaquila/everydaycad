@@ -3,7 +3,7 @@ import { andThen, isNear, type Placing, placingOf, undone, writtenOf } from "@/m
 
 /*
  * Whole parts that are used on another one. Unless they are kept, they are used up by that: they have
- * no solid of their own any more, and their joints, rigid groups, notes and materials rest. All of it
+ * no solid of their own any more, and their joints, rigid groups and materials rest. All of it
  * stays in the file, so it is back without the step. `format.py` and `removing.py` have the same rules.
  */
 

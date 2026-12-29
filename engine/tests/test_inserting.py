@@ -8,7 +8,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad import format
 from everydaycad.apart import rename
-from everydaycad.format_types import Insert
+from everydaycad.format_types import AlongAxis, Insert
 from everydaycad.memory import Memory
 from everydaycad.merge import merge
 from everydaycad.rebuild import rebuild
@@ -344,7 +344,7 @@ def test_names_within_names_follow_other_ids_too(model: ecad.Model):
     names = [face.name for face in copy.faces]
     [corner] = [it for it in names if it.startswith("bar-2/round/")]
     copy.add_sketch("On it", on="bar-2/bar-plate/top")
-    note = copy.add_note("Here", on=corner)
+    copy.add_axis("Here", corner)
     rename(
         model.file,
         {
@@ -355,10 +355,10 @@ def test_names_within_names_follow_other_ids_too(model: ecad.Model):
     )
     again = ecad.Model(model.file)
     assert again.problems == []
-    assert note.data.spot.on == corner.replace("round/", "rounded/").replace(
-        "p3", "p93"
-    )
-    assert note.data.spot.on in {it.name for it in again.parts["bar-2"].faces}
+    place = model.axes["here"].data.place
+    assert isinstance(place, AlongAxis)
+    assert place.on == corner.replace("round/", "rounded/").replace("p3", "p93")
+    assert place.on in {it.name for it in again.parts["bar-2"].faces}
 
 
 def test_an_id_that_a_copy_still_mentions_is_not_used_again(model: ecad.Model):

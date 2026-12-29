@@ -8,8 +8,6 @@ import type {
   Joint,
   Material,
   RigidGroup,
-  Note,
-  NoteSpot,
   Loft,
   Shell,
   Sketch,
@@ -536,26 +534,6 @@ export const renameRigidGroup = (id: string, typed: string) =>
 
 export const setGrounded = (parts: string[], isOn: boolean) =>
   changeSettled((file, id) => edits.setGrounded(file, id, parts, isOn));
-
-// Notes
-
-export const noteIn = (document: EcadDocument | undefined, id: string | undefined) =>
-  document?.notes?.find((note) => note.id === id);
-
-/** Adds a note to the document that is shown, and gives back its id. */
-export function addNote(text: string, spot: NoteSpot) {
-  const document = currentDocument();
-  if (!document) return undefined;
-  change((file) => edits.addNote(file, document.id, { text, spot }));
-  return currentDocument()?.notes?.at(-1)?.id;
-}
-
-/** Changes a note of the document that is shown. */
-export const changeNote = (id: string, next: Partial<Pick<Note, "text" | "spot" | "done">>) =>
-  change((file) => edits.changeNote(file, currentDocument()?.id ?? "", id, next));
-
-export const removeNote = (id: string) =>
-  change((file) => edits.removeNote(file, currentDocument()?.id ?? "", id));
 
 // Materials
 

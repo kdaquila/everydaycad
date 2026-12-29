@@ -2,7 +2,6 @@ import { type ComponentType, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { MaterialPanel } from "@/material/MaterialPanel";
-import { NotesPanel, useNotesTitle } from "@/notes/NotesPanel";
 import type { IconName } from "@/pieces/Icon";
 import { PANELS, type PanelName } from "@/state/window";
 
@@ -18,15 +17,8 @@ export const panels: Record<PanelName, { title: string; icon: IconName; Content:
     outline: { title: "Outline", icon: "part", Content: OutlinePanel },
     material: { title: "Material", icon: "materials", Content: MaterialPanel },
     variables: { title: "Variables", icon: "dimension", Content: VariablesPanel },
-    notes: { title: "Notes", icon: "note", Content: NotesPanel },
     history: { title: "History", icon: "history", Content: HistoryPanel },
   };
-
-/** The title of any panel, with what there is to know without opening it. */
-export function useTitleOf() {
-  const notes = useNotesTitle();
-  return (name: PanelName) => (name === "notes" ? notes : panels[name].title);
-}
 
 /**
  * Every panel is drawn once, in an element of its own that moves to where the panel is. So what was

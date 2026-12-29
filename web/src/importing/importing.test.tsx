@@ -5,7 +5,7 @@ import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import { editExtrude } from "@/extrude/mode";
-import type { EcadFile } from "@/format";
+import type { EcadFile, Sketch } from "@/format";
 import { stay, useLeaving } from "@/leaving/leaving";
 import { showDocument } from "@/leaving/moves";
 import { describe as say } from "@/model/names";
@@ -178,22 +178,31 @@ test("one that is left for later keeps the name that it can't find", async () =>
   expect(said()).toBe("Updated 1 part, 1 part new, 1 not in it any more.");
 });
 
-const withNote: EcadFile = {
+const onTop = {
+  id: "up",
+  name: "Up",
+  kind: "sketch",
+  part: "motor",
+  on: "motor/flat z 4",
+  points: [],
+  shapes: [],
+  constraints: [],
+  dimensions: [],
+} as const satisfies Sketch;
+const withSketch: EcadFile = {
   ...file,
   documents: file.documents.map((document) =>
     document.id === "d"
       ? {
           ...document,
-          notes: [
-            { id: "n", text: "Up", spot: { part: "motor", kind: "face", on: "motor/flat z 4" } },
-          ],
+          steps: [...document.steps, onTop],
         }
       : document,
   ),
 };
 
 test("a name that would mean another face is lost instead", async () => {
-  openForTest(withNote);
+  openForTest(withSketch);
   answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
   elsewhere = { "motor/flat z 4": "motor/flat z 4 at 1 1 4 size 9" };
   await put("kit.step");
@@ -205,15 +214,13 @@ test("a name that would mean another face is lost instead", async () => {
     steps: [{ step: "motor", before: "Motor", now: "Motor", names: ["motor/flat z 4"] }],
   });
   await press("OK");
-  expect(currentDocument()?.notes?.[0]).toMatchObject({
-    spot: { on: "motor/flat z 4 at 1 1 4 size 9" },
-  });
+  expect(steps()[2]).toMatchObject({ on: "motor/flat z 4 at 1 1 4 size 9" });
   act(() => void undo());
-  expect(openFile()).toEqual(withNote);
+  expect(openFile()).toEqual(withSketch);
 });
 
 test("a comparison that failed is tried again with the file", async () => {
-  openForTest(withNote);
+  openForTest(withSketch);
   answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Arm")] };
   const { fetch: usual } = globalThis;
   let isDown = true;

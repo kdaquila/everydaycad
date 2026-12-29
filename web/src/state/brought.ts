@@ -82,8 +82,8 @@ export function unwrapped(name: string, step: string, { made }: Makers) {
   return found + name.slice(at);
 }
 
-/** How to change the names after a combine was changed or taken out, for later steps and for joints
- * and notes. `document` is from before. */
+/** How to change the names after a combine was changed or taken out, for later steps and for
+ * joints. `document` is from before. */
 export function namesAfter(document: EcadDocument, was: Combine, now: Combine | undefined) {
   const there = now ? combinedIn(now) : [];
   const [still, gone] = [true, false].map((isThere) =>
@@ -92,7 +92,7 @@ export function namesAfter(document: EcadDocument, was: Combine, now: Combine | 
   const [lost, kept] = [gone, still].map((ids = []) => makersOf(document, was.id, ids));
   const back = makersOf(document, was.id, there);
   const inside = within(document);
-  /** Joints and notes of these parts mean their own faces. */
+  /** Joints of these parts mean their own faces. */
   const own = new Set(still?.flatMap((id) => [...(inside.get(id) ?? [])]));
   const follow = (name: string) => {
     if (!now) return name;
