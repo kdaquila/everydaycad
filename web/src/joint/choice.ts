@@ -213,7 +213,7 @@ function sideOf(
 }
 
 /** What a joint in the file says about where it stops. */
-export const limitsIn = (joint: Joint): Partial<Record<Way, Limits>> =>
+const limitsIn = (joint: Joint): Partial<Record<Way, Limits>> =>
   isRelationship(joint) || joint.kind === "custom"
     ? {}
     : {

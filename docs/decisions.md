@@ -178,7 +178,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Dragging a mechanism changes the file. Parts stay where they are left, and one undo takes back the whole drag.
 - The first part of an assembly is grounded, unless that is changed.
 - Sketches and "up to face" use parts as they were drawn, so moving a part never changes a shape. A new sketch on a moved part shows that part back where it was drawn, and the app says so.
-- Blender and Godot get a ready-made motion in the glTF file. Grabbing parts of a loop there is left out.
+- Grabbing parts of a loop in Blender or Godot is left out.
 - Contacts that open are for later.
 
 ## Import and export

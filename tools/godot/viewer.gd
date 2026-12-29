@@ -4,7 +4,6 @@ extends Node3D
 
 const Hinge := preload("res://hinge.gd")
 const HELP := "Drag a part to swing it. Drag the background to look around. Scroll to zoom."
-const PLAYS := " Space plays the motion, and the slider at the bottom moves it."
 const EMPTY := "Drop a .glb from EverydayCAD here."
 
 var model: Node3D
@@ -13,8 +12,6 @@ var held: Hinge
 var grabbed: Vector3  ## Where the held part was grabbed, in its own space.
 var camera := Camera3D.new()
 var label := Label.new()
-var player: AnimationPlayer  ## Has the motion in the file, if there is one.
-var slider := HSlider.new()  ## How far that is, in percent.
 var turn := Vector2(-25, -35)  ## The camera's, in degrees: around, then up and down.
 var distance := 1.8
 
@@ -27,12 +24,6 @@ func _ready() -> void:
 	label.position = Vector2(20, 16)
 	label.add_theme_color_override("font_color", Color(0.2, 0.22, 0.25))
 	add_child(label)
-	slider.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 24)
-	slider.step = 0.1
-	slider.focus_mode = Control.FOCUS_NONE
-	slider.hide()
-	slider.value_changed.connect(show_at)
-	add_child(slider)
 	get_window().files_dropped.connect(func(files: PackedStringArray) -> void: open(files[0]))
 	_place_camera()
 	label.text = EMPTY
@@ -65,54 +56,8 @@ func open(path: String) -> bool:
 		if extras.has("hinge"):
 			hinges.append(Hinge.new(part, extras["hinge"]))
 	get_window().title = path.get_file()
-	_find_motion(scene)
-	label.text = _help()
+	label.text = HELP
 	return true
-
-
-func _find_motion(scene: Node) -> void:
-	player = null
-	for found: AnimationPlayer in scene.find_children("*", "AnimationPlayer", true, false):
-		player = found
-	slider.visible = player != null
-	slider.set_value_no_signal(0)
-	if player == null:
-		return
-	player.assigned_animation = player.get_animation_list()[0]
-	# What ends where it starts goes round and round. Anything else goes to and fro.
-	var motion := player.get_animation(player.assigned_animation)
-	motion.loop_mode = Animation.LOOP_LINEAR if _is_round(motion) else Animation.LOOP_PINGPONG
-
-
-## Whether every part ends where it starts. A gear that is linked to a wheel may not.
-func _is_round(motion: Animation) -> bool:
-	for track in motion.get_track_count():
-		var first: Variant = motion.track_get_key_value(track, 0)
-		var last: Variant = motion.track_get_key_value(track, motion.track_get_key_count(track) - 1)
-		if first is Quaternion:
-			if first.angle_to(last) > 0.001:
-				return false
-		elif first.distance_to(last) > 0.00001:
-			return false
-	return true
-
-
-## Bring the parts to this many percent of the motion.
-func show_at(percent: float) -> void:
-	player.pause()
-	# At its very end, one that goes round would be at its start again.
-	var end := player.current_animation_length - 0.00001
-	player.seek(minf(player.current_animation_length * percent / 100, end), true)
-	label.text = "%s: %.0f %%" % [player.assigned_animation, percent]
-
-
-func _process(_delta: float) -> void:
-	if player and player.is_playing():
-		slider.set_value_no_signal(player.current_animation_position / player.current_animation_length * 100)
-
-
-func _help() -> String:
-	return EMPTY if model == null else HELP + PLAYS if player else HELP
 
 
 ## Center the model and make it 1 m across, so that light and clicks work at any size.
@@ -145,16 +90,11 @@ func _make_solid(part: MeshInstance3D) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.keycode == KEY_SPACE and player:
-		if player.is_playing():
-			player.pause()
-		else:
-			player.play()
-	elif event is InputEventMouseButton:
+	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				held = null
-				label.text = _help()
+				label.text = HELP if model else EMPTY
 				if event.pressed:
 					_grab(event.position)
 			MOUSE_BUTTON_WHEEL_UP:
@@ -179,9 +119,6 @@ func _grab(mouse: Vector2) -> void:
 	var hit := _hit(mouse)
 	if hit:
 		held = hit["hinge"]
-		if player:
-			player.pause()
-		held.look()
 		grabbed = held.part.to_local(hit["position"])
 
 

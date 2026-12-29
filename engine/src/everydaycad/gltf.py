@@ -7,9 +7,8 @@ The other parts keep the document's origin. A part that was moved has the mesh t
 drawn, and its node puts it in its place.
 
 A node can only sit under one other, so some of the joints of a loop are left over. They
-are listed in `extras`. A ready-made motion is an ordinary animation, worked out in
-`baking.py`, that moves the parts of a loop together.
-What glTF has no place for goes in `extras`, described in `docs/blender-and-godot.md`.
+are listed in `extras`, as is all that glTF has no place for. It is described in
+`docs/blender-and-godot.md`.
 
 This is our own writer because build123d's leaves every part at the document's origin
 and has no room for the hinges.
@@ -34,8 +33,7 @@ from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
 from everydaycad.assembling import Assembly, Limits, Seats, seat_of
-from everydaycad.baking import Baked, Course, bake
-from everydaycad.format import ImpossibleMotion, Problem, bodies, in_words
+from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
 from everydaycad.freeing import free_in
 from everydaycad.looks import Look, dressed, linear_color, look_of
@@ -61,15 +59,14 @@ def to_glb(
     seats: Seats,
     limits: Limits,
     assemblies: Mapping[str, Assembly],
-    course: Course | None = None,
 ) -> bytes:
     """The whole file, with the solid of each part by the part's id.
 
     A part without a solid is left out. Every size has to be one that works out, and
     every joint has to hold. `assemblies` are by the document's id, and can have joints
-    that the file leaves out. `course` is the motion that goes along.
+    that the file leaves out.
     """
-    return _Writer(solids, seats, limits, assemblies, course).write(file)
+    return _Writer(solids, seats, limits, assemblies).write(file)
 
 
 @dataclass(frozen=True)
@@ -91,14 +88,11 @@ class _Writer:
         seats: Seats,
         limits: Limits,
         assemblies: Mapping[str, Assembly],
-        course: Course | None,
     ) -> None:
         self._solids = solids
         self._seats = seats
         self._limits = limits
         self._assemblies = assemblies
-        self._course = course
-        self._animations: list[Json] = []
         self._data = bytearray()
         self._views: list[Json] = []
         self._accessors: list[Json] = []
@@ -122,8 +116,6 @@ class _Writer:
             "bufferViews": self._views,
             "buffers": [{"byteLength": len(self._data)}],
         }
-        if self._animations:
-            gltf["animations"] = self._animations
         text = json.dumps(gltf, separators=(",", ":")).encode()
         text += b" " * (-len(text) % 4)
         size = 28 + len(text) + len(self._data)
@@ -148,17 +140,10 @@ class _Writer:
             id: (seat.origin.X, seat.origin.Y, seat.origin.Z)
             for id, seat in seats.items()
         }
-        own = [part.id for part in home.parts if part.id in self._solids]
-
-        def seen(places: Mapping[str, Placing]) -> dict[str, Placing]:
-            """Where each node is on the one that it sits under."""
-            at = {id: moving(pivots.get(id, ORIGIN)).then(places[id]) for id in own}
-            return {
-                id: at[id].then(at[hangs[id].holder].undone) if id in hangs else at[id]
-                for id in own
-            }
-
-        placings = seen(assembly.placings)
+        placings = {
+            id: moving(pivots.get(id, ORIGIN)).then(placing)
+            for id, placing in assembly.placings.items()
+        }
         loops = self._loops(home, hangs, pivots, assembly)
         nodes: dict[str, int] = {}
         for place, plain in enumerate(home.parts):
@@ -168,6 +153,8 @@ class _Writer:
             pivot = np.array(pivots.get(part.id, ORIGIN))
             hang = hangs.get(part.id)
             placing = placings[part.id]
+            if hang:
+                placing = placing.then(placings[hang.holder].undone)
             extras: Json = {"part": part.id}
             if part.material:
                 extras["material"] = part.material
@@ -186,7 +173,8 @@ class _Writer:
                 "extras": extras,
             }
             if placing.turned:
-                node["rotation"] = _rotation(placing)
+                w, *axis = placing.turn
+                node["rotation"] = [*_y_up(np.array(axis)).tolist(), w]
             self._nodes.append(node)
         for joint in home.joints:
             for id in joint.parts:
@@ -197,67 +185,7 @@ class _Writer:
             if hang.joint is None and {id, hang.holder} <= nodes.keys():
                 holder = self._nodes[nodes[hang.holder]]
                 holder.setdefault("children", []).append(nodes[id])
-        course = self._course
-        if course and any(it.id == course.joint for it in assembly.document.joints):
-            sizes = {id: self._reach_of(id, pivots.get(id, ORIGIN)) for id in own}
-            limits = self._limits.get(course.joint, {})
-            self._animate(bake(assembly, course, limits, seen, sizes), nodes)
         return [node for id, node in nodes.items() if id not in hangs]
-
-    def _reach_of(self, part: str, pivot: tuple[float, float, float]) -> float:
-        """How far a part reaches from its node's origin, or a bit more."""
-        box = self._solids[part].shape.bounding_box()
-        far = np.maximum(
-            np.abs(np.array([*box.min]) - pivot), np.abs(np.array([*box.max]) - pivot)
-        )
-        return float(np.linalg.norm(far))
-
-    def _animate(self, baked: Baked, nodes: Mapping[str, int]) -> None:
-        """Every node that moves goes from key to key, all of them at the same times."""
-        course = baked.course
-        if not baked.places:
-            message = f'None of these parts move in the motion "{course.name}".'
-            raise ImpossibleMotion(message)
-        times = np.array(baked.shares) * course.seconds
-        time = self._add(times.astype(np.float32), "SCALAR", FLOATS)
-        self._accessors[time] |= {"min": [0], "max": [float(np.float32(times[-1]))]}
-        samplers: list[Json] = []
-        channels: list[Json] = []
-        for part, places in baked.places.items():
-            spots = _meters(np.array([_steady(it) for it in places]))
-            turns = np.array([_rotation(it) for it in places])
-            # The same turn can be written in two ways. The nearer one to the last key.
-            flips = np.sign((turns[1:] * turns[:-1]).sum(axis=1))
-            turns[1:] *= np.cumprod(flips)[:, None]
-            for path, values, kind, least in (
-                ("translation", spots, "VEC3", 1e-9),
-                ("rotation", turns, "VEC4", 1e-8),
-            ):
-                if np.ptp(values, axis=0).max() <= least:
-                    continue
-                added = self._add(values.astype(np.float32), kind, FLOATS)
-                channels.append(
-                    {
-                        "sampler": len(samplers),
-                        "target": {"node": nodes[part], "path": path},
-                    }
-                )
-                samplers.append(
-                    {"input": time, "output": added, "interpolation": "LINEAR"}
-                )
-        self._animations.append(
-            {
-                "name": course.name,
-                "samplers": samplers,
-                "channels": channels,
-                "extras": {
-                    "joint": course.joint,
-                    "moves": "turn" if course.what == "angle" else "slide",
-                    "from": course.start,
-                    "to": course.end,
-                },
-            }
-        )
 
     def _loops(
         self,
@@ -396,18 +324,18 @@ class _Writer:
         items: NDArray[np.float32] | NDArray[np.uint32],
         kind: str,
         number: int,
-        use: int | None = None,
+        use: int,
     ) -> int:
         """Store a list of numbers. Each takes 4 bytes, so all of them stay aligned."""
         data = items.tobytes()
-        view = {
-            "buffer": 0,
-            "byteOffset": len(self._data),
-            "byteLength": len(data),
-        }
-        if use is not None:
-            view["target"] = use
-        self._views.append(view)
+        self._views.append(
+            {
+                "buffer": 0,
+                "byteOffset": len(self._data),
+                "byteLength": len(data),
+                "target": use,
+            }
+        )
         self._data += data
         self._accessors.append(
             {
@@ -422,12 +350,6 @@ class _Writer:
 
 def _turns(joint: Joint) -> bool:
     return not isinstance(joint, Relationship) and free_in(joint)[1] is not None
-
-
-def _rotation(placing: Placing) -> list[float]:
-    """As glTF has it, with the cosine last."""
-    w, *axis = placing.turn
-    return [*_y_up(np.array(axis)).tolist(), w]
 
 
 def _steady(placing: Placing) -> tuple[float, float, float]:

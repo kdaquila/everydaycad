@@ -31,7 +31,7 @@ def test_the_python_api_examples(
     moving, mirroring, projecting, checking, *others = others
     combining, *others = others
     rounding, hollowing, planes, markers, importing, *others = others
-    updating, drawing, exporting, animating = others
+    updating, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -71,7 +71,6 @@ def test_the_python_api_examples(
     run(mirroring)
     run(projecting)
     run(exporting)
-    run(animating)
     for name, wide in (("motor", 40), ("motor v2", 50)):
         export_step(Pos(0, 0, 20) * Box(wide, wide, 40), f"{name}.step")
     run(importing + updating)

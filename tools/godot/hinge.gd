@@ -20,20 +20,6 @@ func _init(node: Node3D, data: Dictionary) -> void:
 	_built = node.basis
 
 
-## Something else can have turned it since, such as the motion in the file.
-func look() -> void:
-	var turn := Quaternion((_built.inverse() * part.basis).orthonormalized())
-	var now := 2 * atan2(Vector3(turn.x, turn.y, turn.z).dot(axis), turn.w)
-	for each: float in [now, now + TAU, now - TAU]:
-		if each >= low - 0.001 and each <= high + 0.001 and absf(each - angle) < absf(now - angle):
-			now = each
-	if now < low - 0.001:
-		now += TAU
-	elif now > high + 0.001:
-		now -= TAU
-	angle = clampf(now, low, high)
-
-
 func turn_to(value: float) -> void:
 	angle = clampf(value, low, high)
 	part.basis = _built * Basis(axis, angle)

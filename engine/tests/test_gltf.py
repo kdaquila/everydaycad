@@ -14,6 +14,7 @@ from everydaycad.format_types import Revolute, Size
 
 EXAMPLE = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
 UP = (0, 0, 1)
+EXAMPLES = Path(__file__).parents[2] / "examples"
 
 type Json = dict[str, Any]
 
@@ -226,6 +227,79 @@ def test_the_hinges_of_a_loop_do_not_swing_by_themselves(tmp_path: Path):
     assert glb.children("a") == ["b", "c"]
     assert glb.children("c") == ["d"]
     assert glb.box("b") == ([20, 0, -10], [30, 2, 0])
+
+
+def in_scene(glb: Glb, part: str) -> np.ndarray:
+    """Where a part's node is, by the rules of glTF alone."""
+    found = np.eye(4)
+    at: str | None = part
+    while at is not None:
+        node = glb.parts[at]
+        x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+        own = np.eye(4)
+        own[:3, :3] = [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+        ]
+        own[:3, 3] = node["translation"]
+        found = own @ found
+        at = next((id for id in glb.parts if at in glb.children(id)), None)
+    return found
+
+
+def loops(glb: Glb) -> dict[str, list[Json]]:
+    every = {id: node["extras"].get("loops") for id, node in glb.parts.items()}
+    return {id: found for id, found in every.items() if found}
+
+
+def test_a_loop_can_be_put_together_elsewhere(tmp_path: Path):
+    """Each part turns about its own origin, and the joint left over is named."""
+    model = ecad.open(EXAMPLES / "four-bar.ecad.json")
+    main = model.joints["main-pin"]
+    main.drive(angle=50)
+    glb = Glb(model.export(tmp_path / "bar.glb"))
+    assert "animations" not in glb.json
+    [(on, [loop])] = loops(glb).items()
+    joint = model.joints[loop["id"]]
+    other = loop["other"]
+    assert (loop["name"], loop["kind"]) == (joint.name, "revolute")
+    assert {on, other} == set(joint.data.parts)
+
+    def spots(glb: Glb) -> list[np.ndarray]:
+        return [
+            in_scene(glb, id) @ [*loop[key], 1]
+            for id, key in ((on, "at"), (other, "other_at"))
+        ]
+
+    assert np.allclose(*spots(glb), atol=1e-7)
+    axis = in_scene(glb, on)[:3, :3] @ loop["axis"]
+    assert np.allclose(np.abs(axis), (0, 1, 0), atol=1e-6)
+
+    # In another pose only the turns are different, and the loop still closes there.
+    main.drive(angle=110)
+    after = Glb(model.export(tmp_path / "after.glb"))
+    for id, node in glb.parts.items():
+        assert after.parts[id]["translation"] == pytest.approx(node["translation"])
+    assert after.parts["crank"]["rotation"] != glb.parts["crank"]["rotation"]
+    assert np.allclose(*spots(after), atol=1e-7)
+
+
+def test_a_loop_with_a_slide_in_it(tmp_path: Path):
+    model, [base, crank, rod, piston] = plates("A", "B", "C", "D")
+    model.add_slider("S", base, piston, model.add_ucs("Along", z="X"))
+    model.add_revolute("P", base, crank, at=(20, 0, 0), direction=UP)
+    model.add_revolute("Q", crank, rod, at=(30, 10, 0), direction=UP, limits=(-60, 45))
+    model.add_revolute("R", rod, piston, at=(60, 0, 0), direction=UP)
+    glb = Glb(model.export(tmp_path / "a.glb"))
+    # A slide doesn't turn, so its part keeps the document's origin.
+    assert glb.parts["d"]["translation"] == [0, 0, 0]
+    [(on, [loop])] = loops(glb).items()
+    assert (on, loop["name"], loop["other"]) == ("c", "Q", "b")
+    assert (loop["min"], loop["max"]) == (-60, 45)
+    # Both seen from the hinge that each part hangs by.
+    assert loop["at"] == pytest.approx([-0.03, 0, -0.01])
+    assert loop["other_at"] == pytest.approx([0.01, 0, -0.01])
 
 
 def test_a_hinge_whose_first_part_turns(tmp_path: Path):

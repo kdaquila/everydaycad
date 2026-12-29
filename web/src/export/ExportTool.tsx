@@ -13,8 +13,6 @@ import {
   partsFor,
   whyNotReady,
 } from "./mode";
-import { whyNoMotion } from "./motion";
-import { MotionFields } from "./MotionFields";
 import { type Fineness, type Format, useExport } from "./state";
 
 const FORMATS: [Format, string, string][] = [
@@ -71,7 +69,7 @@ export function ExportTool() {
   return (
     <ToolPanel
       title="Export"
-      whyNotOk={whyNotReady(draft, parts) ?? whyNoMotion(document)}
+      whyNotOk={whyNotReady(draft, parts)}
       onOk={() => void finishExport()}
       onCancel={cancelExport}
       keepsFocus
@@ -127,7 +125,6 @@ export function ExportTool() {
           </p>
         </div>
       )}
-      {format === "glb" && <MotionFields document={document} />}
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
         {isBusy && <p className="text-muted">Making the file…</p>}

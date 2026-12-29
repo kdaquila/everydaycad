@@ -25,15 +25,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
-from everydaycad.format import (
-    FormatError,
-    ImpossibleMotion,
-    Problem,
-    Stuck,
-    in_words,
-    parse,
-)
-from everydaycad.formulas import FormulaError
+from everydaycad.format import FormatError, Problem, in_words, parse
 from everydaycad.imports import ImportFiles, NotImported, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.joints import Tie
@@ -808,7 +800,7 @@ class _Desk:
         return Answer(question.asker, measured)
 
     def _export(self, job: Export) -> Answer:
-        from everydaycad.api import BuildError, Model, Motion
+        from everydaycad.api import BuildError, Model
         from everydaycad.exporting import export
         from everydaycad.memory import Memory
 
@@ -819,28 +811,13 @@ class _Desk:
             model = Model(file, memory=self._memory, folder=self._imports.beside)
             known = model.parts
             parts = [known[id] for id in ask.parts]
-            motion = None
-            if it := ask.motion:
-                span = it.start, it.end
-                motion = Motion(
-                    model.joints[it.joint],
-                    angle=span if it.moves == "turn" else None,
-                    distance=span if it.moves == "slide" else None,
-                    seconds=2 if it.seconds is None else it.seconds,
-                )
-            made = export(
-                model, ask.format, parts, fineness=ask.fineness, motion=motion
-            )
+            made = export(model, ask.format, parts, fineness=ask.fineness)
         except BuildError as error:
             about = error.about or "Nothing was exported."
             return Answer(job.asker, not_exported(ask.id, about, error.problems))
         except FormatError as error:
             about = "Nothing was exported, because something in the file isn't right."
             return Answer(job.asker, not_exported(ask.id, about, error.problems))
-        except (Stuck, FormulaError, ImpossibleMotion) as error:
-            return Answer(
-                job.asker, not_exported(ask.id, f"Nothing was exported. {error}")
-            )
         except Exception as error:
             log.exception("Something went wrong while exporting.")
             about = f"Nothing was exported, because something went wrong: {error}"
