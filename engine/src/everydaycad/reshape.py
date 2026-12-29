@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from everydaycad import bending
 from everydaycad.copying import points_of
 from everydaycad.flat import Bent, Bow, Side, handle_of, point_of
+from everydaycad.format import LEAST_RHO
 from everydaycad.format_types import (
     Arc,
     Circle,
@@ -31,8 +32,6 @@ if TYPE_CHECKING:
     from everydaycad.areas import SketchAreas
 
 type Places = Mapping[str, Spot]
-
-LEAST_RHO = 0.01
 
 FITS_HALF = {
     "horizontal",
@@ -87,9 +86,11 @@ def split(
     id: str,
     at: Spot,
     new_id: Callable[[Sketch, str], str],
+    rho: float = 0,
 ) -> tuple[Sketch, str, str]:
     """Add a point to a line, arc or curve, as near as it gets to `at`. The first half
-    keeps the id. Gives back the ids of the point and the second half too."""
+    keeps the id. Gives back the ids of the point and the second half too. `rho` is what
+    that of a conic comes to."""
     old = sketch
     sketch = without_polygon(sketch.model_copy(deep=True), id)
     index, shape = next(
@@ -113,7 +114,7 @@ def split(
     elif isinstance(shape, Conic):
         there = _complex(places)
         a, corner, b = (there[it] for it in (shape.start, shape.corner, shape.end))
-        whole = Bow(a, corner, b, shape.rho / (1 - shape.rho))
+        whole = Bow(a, corner, b, rho / (1 - rho))
         t = whole.nearest(complex(*at))
         here = whole.at(t)
         is_end = min(abs(here - whole.at(end)) for end in (0, 1)) < 1e-6

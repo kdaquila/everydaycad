@@ -273,7 +273,7 @@ def test_two_curves_that_are_in_place_already_can_be_tied(sketch: Sketch):
     other = sketch.conic((-10, 0), (0, 20), (-10, 20), 0.6)
     assert not sketch.loose
 
-    def fullness() -> list[float]:
+    def fullness() -> list[ft.Size]:
         return [it.rho for it in sketch.data.shapes if isinstance(it, ft.Conic)]
 
     sketch.symmetric(one.conic_id, other.conic_id, about="y-axis")

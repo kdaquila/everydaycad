@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from everydaycad.equations import Numbers, Places, make, one_thread
+from everydaycad.format_types import Curve
 from everydaycad.paths import JUMP, LEAP, TINY, spot
 from everydaycad.relations import (
     Gap,
@@ -79,14 +80,25 @@ class Body:
         ]
         """Drawings that aren't in this piece, and can be moved along by it."""
         self._rules = self._find_rules()
+        mine_too = {*points}
+        turning = frozenset(
+            shape.id
+            for shape in motion.sketch.shapes
+            if isinstance(shape, Curve) and {at[shape.start], at[shape.end]} <= mine_too
+        )
         self._equations, self._source = make(
-            [rule for _, rule in self._rules], motion.layout, motion.start, share=False
+            [rule for _, rule in self._rules],
+            motion.layout,
+            motion.start,
+            share=False,
+            turning=turning,
         )
         self._xs = np.array(points, dtype=np.intp)
         count = motion.layout.count
         mine = np.zeros(count, dtype=np.bool_)
         mine[self._xs] = mine[self._xs + 1] = mine[list(radii)] = True
         self._can = self._equations.unknown < self._equations.count
+        self._can[motion.layout.turn] = False
         start = motion.coordinates
         self._from = np.stack([start[self._xs], start[self._xs + 1]])
         self.is_round = len(self._xs) == 1
@@ -200,6 +212,7 @@ class Body:
         x, y = self._from - np.array(self.center)[:, None]
         change[self._xs] = shift[0] - angle * y
         change[self._xs + 1] = shift[1] + angle * x
+        change[self._motion.layout.turn] = angle
         return change
 
     def _ways(self, *, is_pinned: bool) -> Iterator[_Way]:
@@ -386,6 +399,7 @@ class Body:
         at = (self._motion.coordinates if others is None else others).copy()
         at[self._xs] = self.center[0] + shift[0] + cos * x - sin * y
         at[self._xs + 1] = self.center[1] + shift[1] + sin * x + cos * y
+        at[self._motion.layout.turn] = angle
         return at
 
     def _settle(self, at: Numbers, way: _Way, weakest: float) -> tuple[Numbers, Spot]:

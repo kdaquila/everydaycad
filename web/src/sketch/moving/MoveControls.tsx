@@ -4,7 +4,6 @@ import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Position, Sketch } from "@/format";
-import { changeSketch } from "@/state/file";
 import { clamp, EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
@@ -25,6 +24,7 @@ import { useView } from "@/view/view";
 import { withPoints } from "./pieces";
 import {
   askToTurn,
+  bendBy,
   rhoChange,
   canShowTurn,
   forgetTurn,
@@ -56,6 +56,8 @@ const STEP = 15; // degrees that the round handle snaps to
 
 type Fields = Typed & { rho?: string };
 const NOTHING: Fields = { x: "", y: "", turn: "", rho: "" };
+const ABOUT_RHO =
+  "How far the curve goes towards its corner. Less than 0.5 is part of an ellipse, 0.5 a parabola, and more a hyperbola. A variable or formula works too.";
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
 /** The box around these in the view, in pixels. */
@@ -162,12 +164,11 @@ function MoveBox(props: {
     event.preventDefault();
     const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
     const bend = typed.rho?.trim();
-    const withBend = bend && only ? rhoChange(only, bend) : undefined;
+    const withBend = bend && only ? await rhoChange(only, bend) : undefined;
     if (bend && !withBend) return;
     if (!clean.x && !clean.y && !clean.turn) {
       if (!withBend) return;
-      changeSketch(sketch.id, withBend);
-      setTyped(NOTHING);
+      if (await bendBy(sketch, withBend)) setTyped(NOTHING);
       return;
     }
     if (!(await shiftBy(sketch, items, clean, withBend))) return;
@@ -212,14 +213,16 @@ function MoveBox(props: {
         </label>
       )}
       {rho !== undefined && (
-        <label className="flex items-center gap-1">
-          Rho{" "}
-          {field(
-            "rho",
-            "How far the curve goes towards its corner, from 0.01 to 0.99",
-            inShort(rho),
-          )}
-        </label>
+        <Tip name="Rho" help={ABOUT_RHO} side="bottom">
+          <label className="flex items-center gap-1">
+            Rho{" "}
+            {field(
+              "rho",
+              "How far the curve goes towards its corner, from 0.01 to 0.99",
+              typeof rho === "number" ? inShort(rho) : rho,
+            )}
+          </label>
+        </Tip>
       )}
       {/* Enter needs a button to press. */}
       <button type="submit" hidden aria-label="Move" />

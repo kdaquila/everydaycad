@@ -79,6 +79,7 @@ from everydaycad.message_types import (
     Rattle,
     Renamed,
     RenameFile,
+    Reshape,
     Save,
     SaveDraft,
     ServerMessage,
@@ -493,6 +494,7 @@ class Server:
                 return None
             case (
                 Look()
+                | Reshape()
                 | Grab()
                 | Pull()
                 | Shift()

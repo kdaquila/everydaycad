@@ -10,6 +10,9 @@ import { sketchIn } from "@/state/file";
 
 import { ORIGIN_PLANES, type Plane, planeOf } from "./plane";
 
+/** The rho of a parabola. */
+const PARABOLA = 0.5;
+
 /** The last file that the engine built, and its sketches as they came out. */
 export interface Built {
   file: EcadFile | null;
@@ -122,5 +125,18 @@ function workOut(sketch: Sketch, built: Built) {
       return [[shape.id, solved !== undefined && isSame ? solved : shape.radius]];
     }),
   );
-  return { points, radii };
+  const formulas = new Map(
+    last?.source.shapes.map((shape) => [shape.id, shape.kind === "conic" && shape.rho]),
+  );
+  const rhos = new Map(
+    sketch.shapes.flatMap((shape) => {
+      if (shape.kind !== "conic") return [];
+      if (typeof shape.rho === "number") return [[shape.id, shape.rho]];
+      // A new formula is only worked out once the engine has answered. Until then it keeps its shape.
+      const before = formulas.get(shape.id);
+      const old = typeof before === "number" ? before : PARABOLA;
+      return [[shape.id, last?.at.rhos?.[shape.id] ?? old]];
+    }),
+  );
+  return { points, radii, rhos };
 }

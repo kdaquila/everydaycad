@@ -7366,8 +7366,10 @@ def _made_picture(**fields: Any) -> ft.Picture:
     return _make(ft.Picture, **fields)
 
 
-def _check_rho(rho: float) -> None:
-    if not 0.01 <= rho <= 0.99:
+def _check_rho(rho: Size, model: Model) -> None:
+    is_text = isinstance(rho, str)
+    value = Formulas(model.file.variables).number(rho) if is_text else float(rho)
+    if not 0.01 <= value <= 0.99:
         raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
 
 
@@ -7801,7 +7803,12 @@ class Sketch(Step[ft.Sketch]):
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
-            self._as_shown(place), place.points, id, spot, self._new_id_in
+            self._as_shown(place),
+            place.points,
+            id,
+            spot,
+            self._new_id_in,
+            place.rhos.get(id, 0),
         )
         from everydaycad.areas import find_areas
         from everydaycad.flat import read_shapes
@@ -7811,6 +7818,7 @@ class Sketch(Step[ft.Sketch]):
         now = Place(
             {it.id: it.at for it in new.points} | {**place.points},
             {**place.radii, second: place.radii.get(id, 0)},
+            place.rhos,
         )
         try:
             areas = find_areas(self.data, place), find_areas(new, now)
@@ -7884,6 +7892,7 @@ class Sketch(Step[ft.Sketch]):
             self._check_own(id)
         new = bending.set_type(self._as_shown(place), _complex(place), point, type)
         new = keep_mirrored(new, _complex(place), lead)
+        place = self._bring_along(new, place)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
 
@@ -7903,7 +7912,23 @@ class Sketch(Step[ft.Sketch]):
         way = complex(*self._spot(to))
         new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
         new = keep_mirrored(new, _complex(place), leading(new, id, end))
-        return self._edit(new, place, [id], None)
+        return self._edit(new, self._bring_along(new, place), [id], None)
+
+    def _bring_along(self, new: ft.Sketch, place: "Place") -> "Place":
+        """Where everything goes once curves have the shapes that they have in `new`.
+        They stay where they are, and what is tied to them comes along. If that can't
+        be, it is all left to where the sketch is solved."""
+        from everydaycad.motion import checked, written_down
+        from everydaycad.relations import SketchError, inside
+        from everydaycad.solver import follow
+
+        here, variables = inside(place), self._model.file.variables
+        before = written_down(self._as_shown(place), here)
+        try:
+            ready = checked(written_down(new, here), variables, self._outside())
+            return follow(ready, Formulas(variables), before)
+        except SketchError:
+            return place
 
     def _check_own(self, id: str) -> None:
         from everydaycad.projecting import edge_of
@@ -7913,18 +7938,28 @@ class Sketch(Step[ft.Sketch]):
             message = f"{id} is projected from {edge}, so it has the shape of that."
             raise SketchError(f"{message} Take out that constraint first.")
 
-    def set_rho(self, conic: str, rho: float) -> Edited:
+    def set_rho(self, conic: str, rho: Size) -> Edited:
         """Make a conic curve go further towards its corner, or less far. `rho` is from
-        0.01 to 0.99, as in `conic`."""
-        shape, place = self.shape(conic), self._motion().start
+        0.01 to 0.99, or a formula, as in `conic`."""
+        from everydaycad.relations import SketchError, drawn
+
+        shape = self.shape(conic)
         if not isinstance(shape, ft.Conic):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
-        _check_rho(rho)
+        _check_rho(rho, self._model)
         new = bending.with_shape(
-            self.data, shape.model_copy(update={"rho": float(rho)})
+            self.data,
+            shape.model_copy(
+                update={"rho": rho if isinstance(rho, str) else float(rho)}
+            ),
         )
+        try:
+            place = self._motion().start
+        except SketchError:  # This may be what puts it right.
+            new = keep_mirrored(new, _complex(drawn(self.data)), [shape.id])
+            return self._edit(new, None, [shape.id], None)
         new = keep_mirrored(new, _complex(place), [shape.id])
-        return self._edit(new, place, [shape.id], None)
+        return self._edit(new, self._bring_along(new, place), [shape.id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
         """Make these lines, arcs, circles and curves only guide others, or not any more
@@ -7950,9 +7985,11 @@ class Sketch(Step[ft.Sketch]):
         return self._edit(reshape.remove(now, gone), place, [], None)
 
     def _as_shown(self, place: "Place") -> ft.Sketch:
-        """With the handles that mirrored curves have there, which can be other ones
-        than were written."""
-        return keep_mirrored(self.data, _complex(place))
+        """With the handles that curves have there, which can be other ones than were
+        written: those that are mirrored, or in line with something that moved."""
+        from everydaycad.flat import lined_up
+
+        return keep_mirrored(lined_up(self.data, place), _complex(place))
 
     def _edit(
         self,
@@ -8125,7 +8162,8 @@ class Sketch(Step[ft.Sketch]):
         return Lookup("constraint", rules, {}, "Use a method such as tangent to add.")
 
     def coincident(self, a: str, b: str) -> str:
-        """Hold two points together, a point on a line or circle, or two lines in line.
+        """Hold two points together, a point on a line, circle or curve, or two lines in
+        line. A point on a curve can slide along it, but not past its ends.
         For two circles or arcs, their centers. For an edge that goes through the
         sketch, the place where it does."""
         rounds = {
@@ -8150,7 +8188,19 @@ class Sketch(Step[ft.Sketch]):
         return self._level_on_purpose("vertical", items)
 
     def tangent(self, a: str, b: str) -> str:
-        """Let a circle or arc touch a line, or another circle or arc."""
+        """Let a circle or arc touch a line, or another circle or arc. A line, circle or
+        arc can touch a curve or conic anywhere along its length.
+
+        Where the two meet at a point, they go on smoothly from each other there. That
+        is how a conic joins anything. The end of a curve does it with
+        `set_point_type(point, "smooth")`, and then its handle follows."""
+        from everydaycad.relations import SketchError
+
+        if point := bending.joined_at(self.data, a, b):
+            raise SketchError(
+                f"{a} and {b} meet at {point}, where the handle of a curve can follow. "
+                f'Use set_point_type("{point}", "smooth").'
+            )
         return self._tie_on_purpose("tangent", a, b)
 
     def equal(self, a: str, b: str) -> str:
@@ -8749,15 +8799,15 @@ class Sketch(Step[ft.Sketch]):
         start: tuple[Size, Size] | str,
         end: tuple[Size, Size] | str,
         corner: tuple[Size, Size] | str,
-        rho: float = 0.5,
+        rho: Size = 0.5,
     ) -> Conic:
         """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
 
         It leaves both of them towards `corner`, so it goes on smoothly from a line that
         points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
         measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
-        parabola and more a hyperbola. The id of a corner that is already there does for
-        any of the three points too.
+        parabola and more a hyperbola. It can be a formula with variables. The id of a
+        corner that is already there does for any of the three points too.
         """
         given = (start, end, corner)
         places = self._spots(*given)
@@ -8768,7 +8818,7 @@ class Sketch(Step[ft.Sketch]):
         if abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < 1e-9 * long**2:
             message = "The corner is in line with both ends, so there is no curve."
             raise ValueError(f"{message} Move it to one side.")
-        _check_rho(rho)
+        _check_rho(rho, self._model)
         self._settle(*given)
         ids = [self._joined(*pair) for pair in zip(given, places, strict=True)]
         id = self._new_id("k")

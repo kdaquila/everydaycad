@@ -220,9 +220,6 @@ function put({ id, cut, moves, lost: needs }: Piece) {
   if (isSelected(id)) selectItems([]);
   putTrimmed(cut.sketch, cut.picks);
   const what = `a piece of the ${NAMES[shape.kind]}${lost ? `, with ${lost}` : ""}`;
-  const free = cut.not_held
-    ? " Where it met the curve, the new end is loose, as nothing can be held to a curve yet."
-    : "";
   const along = moves?.length ? ` ${moves.join(", ")} moved along.` : "";
-  say(`Deleted ${what}. Ctrl+Z brings it back.${along}${needs ? ` ${needs}` : ""}${free}`);
+  say(`Deleted ${what}. Ctrl+Z brings it back.${along}${needs ? ` ${needs}` : ""}`);
 }

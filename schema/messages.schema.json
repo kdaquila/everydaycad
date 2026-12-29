@@ -20,6 +20,7 @@
         { "$ref": "#/$defs/NameVersion" },
         { "$ref": "#/$defs/ShowVersion" },
         { "$ref": "#/$defs/Look" },
+        { "$ref": "#/$defs/Reshape" },
         { "$ref": "#/$defs/Grab" },
         { "$ref": "#/$defs/Pull" },
         { "$ref": "#/$defs/Shift" },
@@ -63,6 +64,7 @@
         { "$ref": "#/$defs/VersionNamed" },
         { "$ref": "#/$defs/Pictures" },
         { "$ref": "#/$defs/Looked" },
+        { "$ref": "#/$defs/Reshaped" },
         { "$ref": "#/$defs/Grabbed" },
         { "$ref": "#/$defs/Pulled" },
         { "$ref": "#/$defs/Shifted" },
@@ -972,6 +974,13 @@
           },
           "description": "The same for the size of each circle."
         },
+        "rhos": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "What the rho of each conic comes to, which can be a formula. Left out if there are none."
+        },
         "areas": {
           "type": "array",
           "items": { "$ref": "#/$defs/AreaShape" },
@@ -1370,6 +1379,13 @@
           "additionalProperties": {
             "type": "number"
           }
+        },
+        "rhos": {
+          "type": "object",
+          "description": "What the rho of each conic comes to, which can be a formula. Left out if there are none.",
+          "additionalProperties": {
+            "type": "number"
+          }
         }
       }
     },
@@ -1428,6 +1444,33 @@
           },
           "description": "Constraints and dimensions of the sketch that aren't saved yet, to find out whether they add anything."
         }
+      }
+    },
+    "Reshape": {
+      "type": "object",
+      "description": "Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "before"],
+      "properties": {
+        "kind": { "const": "reshape" },
+        "id": { "type": "integer" },
+        "sketch": { "$ref": "#/$defs/SketchContent" },
+        "variables": { "$ref": "#/$defs/Variables" },
+        "outside": { "$ref": "#/$defs/Outside" },
+        "before": {
+          "$ref": "#/$defs/SketchContent",
+          "description": "The sketch as it was answered last, with the shapes that the curves had."
+        }
+      }
+    },
+    "Reshaped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "place"],
+      "properties": {
+        "kind": { "const": "reshaped" },
+        "reply_to": { "type": "integer" },
+        "place": { "$ref": "#/$defs/SketchPlace" }
       }
     },
     "Looked": {
@@ -1997,7 +2040,7 @@
     "TrimCut": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["piece", "sketch", "picks", "not_held"],
+      "required": ["piece", "sketch", "picks"],
       "properties": {
         "piece": {
           "type": "array",
@@ -2011,10 +2054,6 @@
         "picks": {
           "$ref": "#/$defs/AreaPicks",
           "description": "The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take."
-        },
-        "not_held": {
-          "type": "integer",
-          "description": "How many of the new ends aren't held to what they were cut against, as that is a curve."
         }
       }
     },

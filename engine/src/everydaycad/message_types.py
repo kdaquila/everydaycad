@@ -777,6 +777,10 @@ class SketchPlace(BaseModel):
     """
     Of circles and arcs.
     """
+    rhos: dict[str, float] | None = None
+    """
+    What the rho of each conic comes to, which can be a formula. Left out if there are none.
+    """
 
 
 class OutsideShape(BaseModel):
@@ -817,6 +821,34 @@ class Look(BaseModel):
     """
     Constraints and dimensions of the sketch that aren't saved yet, to find out whether they add anything.
     """
+
+
+class Reshape(BaseModel):
+    """
+    Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["reshape"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    before: SketchContent
+    """
+    The sketch as it was answered last, with the shapes that the curves had.
+    """
+
+
+class Reshaped(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["reshaped"]
+    reply_to: int
+    place: SketchPlace
 
 
 class Looked(BaseModel):
@@ -1221,10 +1253,6 @@ class TrimCut(BaseModel):
     """
     The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
     """
-    not_held: int
-    """
-    How many of the new ends aren't held to what they were cut against, as that is a curve.
-    """
 
 
 type JointedDocument = dict[str, Any]
@@ -1609,6 +1637,10 @@ class SketchShape(BaseModel):
     radii: dict[str, float]
     """
     The same for the size of each circle.
+    """
+    rhos: dict[str, float] | None = None
+    """
+    What the rho of each conic comes to, which can be a formula. Left out if there are none.
     """
     areas: list[AreaShape] | None = None
     """
@@ -2125,6 +2157,7 @@ type PageMessage = (
     | NameVersion
     | ShowVersion
     | Look
+    | Reshape
     | Grab
     | Pull
     | Shift
@@ -2266,6 +2299,7 @@ type ServerMessage = (
     | VersionNamed
     | Pictures
     | Looked
+    | Reshaped
     | Grabbed
     | Pulled
     | Shifted

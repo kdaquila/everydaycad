@@ -2,12 +2,15 @@ import type { EcadFile, Position, Sketch } from "@/format";
 import { BOTH_FIXED, isAxis, isFixed, whyNotAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { edgeCalled, isOutside } from "@/sketch/outside";
+import { partnerOf, typeOf } from "@/sketch/handles";
 import type { Constraint } from "@/sketch/rules";
+import { whyNotType } from "@/sketch/tools/editing/reshape";
 import { newItemId } from "@/state/edits";
 
 /* What each constraint can hold, and which one comes out of what is picked. */
 
-export type Kind = "point" | "line" | "round";
+/** A "curve" is one with handles, or a conic. */
+export type Kind = "point" | "line" | "round" | "curve";
 
 /** Something picked for a constraint. */
 export interface Pick {
@@ -30,10 +33,13 @@ export type ToolId =
 type WithoutId<Each> = Each extends unknown ? Omit<Each, "id"> : never;
 export type NewRule = WithoutId<Constraint>;
 
-/** What the picks so far come to: finished, or why not, or nothing if there is more to pick. */
-export type Outcome = { rules: NewRule[] } | { problem: string } | undefined;
+/**
+ * What the picks so far come to: finished, or why not, or nothing if there is more to pick. A curve
+ * goes on smoothly from another thing by the type of the point they share, so that takes no constraint.
+ */
+export type Outcome = { rules: NewRule[] } | { problem: string } | { smooth: string } | undefined;
 
-/** What an id is to a constraint. Curves can't be held by one yet. */
+/** What an id is to a constraint. */
 export function kindOf(sketch: Sketch, id: string): Kind | undefined {
   if (id === "origin" || sketch.points.some((point) => point.id === id)) return "point";
   if (isAxis(id)) return "line";
@@ -45,7 +51,8 @@ export function kindOf(sketch: Sketch, id: string): Kind | undefined {
   }
   const shape = sketch.shapes.find((each) => each.id === id);
   if (shape?.kind === "line") return "line";
-  return shape?.kind === "circle" || shape?.kind === "arc" ? "round" : undefined;
+  if (!shape) return undefined;
+  return shape.kind === "circle" || shape.kind === "arc" ? "round" : "curve";
 }
 
 export const pickOf = (sketch: Sketch, id: string): Pick | undefined => {
@@ -76,6 +83,8 @@ function coincident(sketch: Sketch, picks: Pick[]): Outcome {
       return { problem: "The middle of a line goes with a point. Press Esc to start over." };
     return { rules: [pair("coincident", a.id, b.id)] };
   }
+  if (a.kind === "curve" || b.kind === "curve")
+    return { problem: "Only a point can be put on a curve. To let them touch, use Tangent." };
   if (a.kind === "round" && b.kind === "round") {
     const centers = [centerOf(sketch, a.id), centerOf(sketch, b.id)];
     // The engine knows the centers of round edges, but they have no name.
@@ -126,6 +135,47 @@ function chain(kind: "equal" | "parallel" | "perpendicular" | "tangent", picks: 
   return { rules: rest.map(({ id }) => ({ kind, items: [first.id, id] })) };
 }
 
+/** The points where both of these end. */
+export function sharedEnds(sketch: Sketch, a: string, b: string) {
+  const [one, other] = [a, b].map((id) => {
+    const shape = sketch.shapes.find((each) => each.id === id);
+    return shape && shape.kind !== "circle" ? [shape.start, shape.end] : [];
+  });
+  return one!.filter((point) => other!.includes(point));
+}
+
+/** The point where a curve and one other thing meet, and nothing else does. As `joined_at` in Python. */
+function joinedAt(sketch: Sketch, a: string, b: string) {
+  for (const [id, other] of [
+    [a, b],
+    [b, a],
+  ]) {
+    const shape = sketch.shapes.find((each) => each.id === id);
+    if (shape?.kind !== "curve") continue;
+    for (const side of ["start", "end"] as const)
+      if (partnerOf(sketch, { shape, side })?.shape.id === other) return shape[side];
+  }
+  return undefined;
+}
+
+function tangent(sketch: Sketch, picks: Pick[]): Outcome {
+  const [a, b] = picks;
+  if (!a || !b) return undefined;
+  const point = joinedAt(sketch, a.id, b.id);
+  if (point !== undefined) {
+    const type = typeOf(sketch, point);
+    if (type !== "corner" && type !== "free")
+      return { problem: "These go on smoothly from each other already." };
+    const problem = whyNotType(sketch, point, "smooth");
+    return problem ? { problem } : { smooth: point };
+  }
+  if (a.kind === "curve" && b.kind === "curve" && !sharedEnds(sketch, a.id, b.id).length)
+    return {
+      problem: "Two curves can only be tangent where they meet. Join their ends first.",
+    };
+  return chain("tangent", picks);
+}
+
 function symmetric(picks: Pick[]): Outcome {
   const [a, b, about] = picks;
   return a && b && about
@@ -167,16 +217,19 @@ function regular(sketch: Sketch, [pick]: Pick[]): Outcome {
   return { rules: [{ kind: "polygon", items }] };
 }
 
+const EVERY: Kind[] = ["point", "line", "round", "curve"];
+
 /** Which kinds can be picked next, or none if these can't go together. */
 export function wanted(tool: ToolId, picks: Pick[]): Kind[] {
   const [first, second] = picks;
   switch (tool) {
     case "coincident":
-      return ["point", "line", "round"];
+      if (first?.kind === "curve") return ["point"];
+      return first && first.kind !== "point" ? ["point", "line", "round"] : EVERY;
     case "level":
       return first ? ["point"] : ["line", "point"];
     case "tangent":
-      return first?.kind === "line" ? ["round"] : first ? ["line", "round"] : ["round", "line"];
+      return first?.kind === "line" ? ["round", "curve"] : ["round", "line", "curve"];
     case "equal":
       return first ? [first.kind] : ["line", "round"];
     case "parallel":
@@ -216,6 +269,8 @@ export function outcomeOf(tool: ToolId, sketch: Sketch, picks: Pick[]): Outcome 
       return symmetric(picks);
     case "regular":
       return regular(sketch, picks);
+    case "tangent":
+      return tangent(sketch, picks);
     default:
       return chain(tool, picks);
   }
