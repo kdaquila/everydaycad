@@ -39,6 +39,7 @@ def test_every_script_has_a_test():
         "hammer.py",
         "knob.py",
         "scissors.py",
+        "vent_cover.py",
         "walker.py",
     }
 
@@ -76,6 +77,29 @@ def test_the_knob(
     ]
     names = {path.name for path in tmp_path.iterdir() if path.is_file()}
     assert names == {"knob.ecad.json", "knob.png", "knob-inside.png", "knob.stl"}
+
+
+@pytest.mark.dormant  # `test_arrays.py` has all that it does, one by one.
+def test_the_vent_cover(
+    play: Callable[[str, Path], None],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    play("vent_cover.py", tmp_path)
+    assert capsys.readouterr().out.splitlines() == [
+        "Vents: 15",
+        "Parts: Cover, Bolt, Bolt 2, Bolt 3, Bolt 4, Bolt 5, Bolt 6",
+        "Top of the hole of copy 3: holes/3(hole/o1) & plate/top",
+    ]
+    made = ecad.open(tmp_path / "vent-cover.ecad.json")
+    example = ecad.open(SCRIPTS.parent / "vent-cover.ecad.json")
+    assert example.problems == []
+    assert format.to_text(example.file) == format.to_text(made.file)
+    # The holes and the bolts go by the same number.
+    made.set_variable("bolts", 8)
+    assert made.problems == []
+    assert len(made.parts) == 9
+    assert made.overlaps() == []
 
 
 @pytest.mark.dormant  # `test_joints.py` has a four-bar that is awake.

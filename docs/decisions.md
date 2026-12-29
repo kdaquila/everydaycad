@@ -147,7 +147,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
   - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
   - The used parts can be kept too, as with a tool that cuts several others.
-- One Pattern tool for rows, circles and paths. Mirror is separate.
+- One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
 - Plane, Axis and Point work from what you click.
 
 ## Assemblies
