@@ -334,21 +334,18 @@ def test_removing_a_dimension_keeps_the_size():
     assert model.parts["plate"].size == (500, 40, 8)
 
 
-def test_notes_on_parts_and_dimensions(tmp_path: Path):
+def test_descriptions_of_parts(tmp_path: Path):
     model = plate()
-    base = model.add_part("Other", note="Bought")
-    assert base.note == "Bought"
-    model.parts["plate"].note = "Birch"
-    sketch = model.sketches["outline"]
-    sketch.set_dimension("d2", 40, note="Fits the tray")
-    sketch.set_dimension("d2", 41)
+    base = model.add_part("Other", description="Bought")
+    assert base.description == "Bought"
+    model.parts["plate"].description = "Birch"
     model.save(tmp_path / "noted.ecad.json")
     again = ecad.open(tmp_path / "noted.ecad.json")
-    assert again.parts["plate"].note == "Birch"
-    dimension = again.sketches["outline"].data.dimensions[1]
-    assert (dimension.value, dimension.note) == (41, "Fits the tray")
-    again.parts["plate"].note = None
-    assert again.parts["plate"].note is None
+    assert again.parts["plate"].description == "Birch"
+    for nothing in (None, ""):
+        again.parts["plate"].description = "Oak"
+        again.parts["plate"].description = nothing
+        assert again.parts["plate"].description is None
 
 
 @pytest.mark.parametrize(

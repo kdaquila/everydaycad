@@ -264,7 +264,7 @@ test("✗ also takes back what was drawn before the agent's change, and only tha
   act(() => openCube([drawing("old")]));
   await user.dblClick(screen.getByText("old"));
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  agentChanges((now) => ({ ...now, note: "Agent" }));
+  agentChanges((now) => ({ ...now, description: "Agent" }));
 
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -273,7 +273,7 @@ test("✗ also takes back what was drawn before the agent's change, and only tha
   const { before, after } = apply.mock.calls[0]![0];
   expect(before.documents[0]?.steps).toEqual([{ ...drawing("old"), shapes: [] }]);
   expect(after.documents[0]?.steps).toEqual([drawing("old")]);
-  expect(sketch()?.note).toBe("Agent");
+  expect(sketch()?.description).toBe("Agent");
 });
 
 /** Your own drawing, an agent's change, and then ✗, which only the server can finish. */
@@ -284,7 +284,7 @@ async function cancelAfterAgent() {
   act(() => openCube([drawing("old")]));
   await user.dblClick(screen.getByText("old"));
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  agentChanges((now) => ({ ...now, note: "Agent" }));
+  agentChanges((now) => ({ ...now, description: "Agent" }));
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(apply).toHaveBeenCalledOnce();
   expect(footer("Undoing your changes to old…")).not.toBeNull();
@@ -295,7 +295,7 @@ const clashWith = (by: OpenClash["by"], id = "old"): OpenClash => ({
   mine: [],
   theirs: [],
   file: openFile()!,
-  base: withSketch(openFile()!, id, (now) => ({ ...now, note: "Theirs" })),
+  base: withSketch(openFile()!, id, (now) => ({ ...now, description: "Theirs" })),
   by,
   isUndoable: false,
 });
@@ -390,17 +390,17 @@ test("✗ keeps what someone did that nobody knows the name of", async () => {
 test("✗ doesn't bring back what an agent did and the person undid", async () => {
   act(() => openCube([drawing("old")]));
   await user.dblClick(screen.getByText("old"));
-  agentChanges((now) => ({ ...now, note: "Agent" }));
+  agentChanges((now) => ({ ...now, description: "Agent" }));
   act(() => void undo());
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(sketch()).toEqual(drawing("old"));
 
   await user.dblClick(screen.getByText("old"));
-  agentChanges((now) => ({ ...now, note: "Agent" }));
+  agentChanges((now) => ({ ...now, description: "Agent" }));
   act(() => void undo());
   act(redo);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()?.note).toBe("Agent");
+  expect(sketch()?.description).toBe("Agent");
 });
 
 test("leaving out what is the default doesn't count as a change by someone else", async () => {

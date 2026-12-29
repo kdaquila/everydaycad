@@ -287,7 +287,7 @@ test("only one tool at a time asks for the mouse", () => {
   press("Escape");
 
   act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "a", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "a", value: "", description: "" } }));
   start();
   expect(said()).toBe("Finish the new variable first.");
 });

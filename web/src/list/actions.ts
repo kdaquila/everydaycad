@@ -170,15 +170,15 @@ export const whyNotRename = () =>
   whyNotNow() ??
   (selectedRow() ? undefined : "Select one step, group, part or joint in the list first.");
 
-/** Makes the name of a row ready to change, where it can be seen. */
-export function startRename(key = selectedRow()?.key) {
+/** Makes the name and description of a row ready to change, where they can be seen. */
+export function startRename(key = selectedRow()?.key, isDescribing = false) {
   if (key === undefined) return;
   showPanel("outline");
   setFolded(parentsOf(rowsNow(), key), false);
-  set({ renaming: key, cursor: key });
+  set({ renaming: key, isDescribing, cursor: key });
 }
 
-export const stopRename = () => set({ renaming: undefined });
+export const stopRename = () => set({ renaming: undefined, isDescribing: false });
 
 /** Keeps a group folded, and what the keyboard is at, under its new name. */
 export function renameGroup(part: string, name: string, steps: Step[], typed: string) {

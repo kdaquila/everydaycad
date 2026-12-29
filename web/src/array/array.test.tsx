@@ -77,7 +77,7 @@ const row: Array1 = {
   kind: "array",
   part: "plate",
   repeats: ["peg"],
-  note: "By the rail",
+  description: "By the rail",
   shape: { kind: "line", count: 4, axis: "X", distance: "gap" },
   skip: [3],
 };

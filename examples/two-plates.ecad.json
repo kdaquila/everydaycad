@@ -2,7 +2,7 @@
   "version": 1,
   "variables": [
     { "name": "length", "value": 60 },
-    { "name": "pin", "value": 6, "note": "Loose fit for an M5 bolt" }
+    { "name": "pin", "value": 6, "description": "Loose fit for an M5 bolt" }
   ],
   "documents": [
     {

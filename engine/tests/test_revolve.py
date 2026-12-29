@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from build123d import Vertex, import_step
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad import format
@@ -659,7 +660,7 @@ def test_a_curve_that_ends_on_the_axis_without_a_handle(angle: float | None):
     assert knob.face(step.side("s1"))
 
 
-@pytest.mark.parametrize("angle", [None, 90, 181, 300, 359])
+@pytest.mark.parametrize("angle", [None, dormant(90), 181, dormant(300), 359])
 @pytest.mark.parametrize("shape", ["lens", "dome", "ball"])
 def test_an_arc_that_ends_on_the_axis_is_the_same_as_step(
     shape: str, angle: float | None, tmp_path: Path

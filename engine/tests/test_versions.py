@@ -111,7 +111,7 @@ def rename_length(raw: Json) -> None:
 
 
 def drop_note(raw: Json) -> None:
-    raw["variables"][1].pop("note")
+    raw["variables"][1].pop("description")
 
 
 def rename_base(raw: Json) -> None:
@@ -119,7 +119,7 @@ def rename_base(raw: Json) -> None:
 
 
 def note_part(raw: Json) -> None:
-    raw["documents"][0]["parts"][0]["note"] = "Birch"
+    raw["documents"][0]["parts"][0]["description"] = "Birch"
 
 
 def part_look(**fields: str) -> Edit:
@@ -175,7 +175,7 @@ def move_points(raw: Json) -> None:
         (variable("wall", 3), ["Added variable wall, 3."]),
         (
             drop_note,
-            ['Removed note "Loose fit for an M5 bolt" from variable pin.'],
+            ['Removed description "Loose fit for an M5 bolt" from variable pin.'],
         ),
         (rename_length, ["Variable length renamed to reach."]),
         (
@@ -195,7 +195,10 @@ def move_points(raw: Json) -> None:
             field("arm", "areas", [{"around": ["l1", "l2"]}]),
             ['Areas of extrude "Arm" changed from the whole sketch to (l1, l2).'],
         ),
-        (field("arm", "note", "Thin"), ['Added note "Thin" to extrude "Arm".']),
+        (
+            field("arm", "description", "Thin"),
+            ['Added description "Thin" to extrude "Arm".'],
+        ),
         (
             dimension("arm-outline", 1, 80),
             [
@@ -252,16 +255,9 @@ def move_points(raw: Json) -> None:
                 'Added extrude "boss", which adds to part base, 2 mm.',
             ],
         ),
-        (note_part, ['Added note "Birch" to part "Base".']),
+        (note_part, ['Added description "Birch" to part "Base".']),
         (part_look(material="wood"), ['Part "Base" is now made of wood.']),
         (part_look(color="#c0392b"), ['Added color #c0392b to part "Base".']),
-        (
-            inside("dimensions", note="Fits"),
-            [
-                'Added note "Fits" to dimension d2 (distance, l2) in sketch '
-                '"Arm outline".'
-            ],
-        ),
         (
             inside("shapes", name="felt seat"),
             ['Line l2 in sketch "Arm outline" is now called "felt seat".'],
@@ -465,14 +461,14 @@ def test_changes_to_different_things_are_combined():
     assert [s.id for s in file.documents[0].steps][-2:] == ["a-outline", "b-outline"]
 
 
-def test_notes_names_and_ways_to_extrude_are_combined():
+def test_descriptions_names_and_ways_to_extrude_are_combined():
     ours = [
         note_part,
         inside("shapes", name="felt seat"),
         both_extent("length / 10", "pin"),
     ]
     theirs = [
-        inside("dimensions", note="Fits"),
+        field("arm", "description", "Fits"),
         field("arm", "keep_lines", True),
         variable("length", 90),
     ]
@@ -1190,7 +1186,7 @@ def test_versions_are_only_kept_beside_their_own_file(hinge: Path):
     share = hinge.with_name("share")
     share.mkdir()
     model = ecad.open(hinge)
-    model.file.variables[1].note = None
+    model.file.variables[1].description = None
     clean = model.save(share / "clean.ecad.json")
     for path in (share / kept.FOLDER).iterdir():
         assert "Loose fit" not in path.read_text(encoding="utf-8")

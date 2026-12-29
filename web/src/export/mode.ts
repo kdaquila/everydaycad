@@ -161,7 +161,7 @@ export async function finishExport() {
   const made = await useServer.getState().exportParts({
     format,
     parts: [only.id, ...others.map(({ id }) => id)],
-    ...(format === "stl" && { fineness }),
+    ...(format !== "step" && { fineness: fineness[format] }),
   });
   // Closing the panel meanwhile means that nobody wants it any more.
   if (get().draft !== busy) return;

@@ -32,7 +32,8 @@ from nanocct.XCAFDoc import (
 
 import everydaycad as ecad
 from everydaycad.api import Part
-from everydaycad.stl import FINENESS, Fineness, is_closed
+from everydaycad.meshing import FINENESS, Fineness
+from everydaycad.stl import is_closed
 
 EXAMPLE = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
 
@@ -349,11 +350,13 @@ def test_step_keeps_any_name(tmp_path: Path, name: str):
 
 
 def test_what_is_wrong_with_the_question(made: ecad.Model, tmp_path: Path):
-    with pytest.raises(ValueError, match="Only STL has a fineness"):
+    with pytest.raises(ValueError, match="STEP has no fineness"):
         made.export(tmp_path / "a.step", fineness="fine")
     for wrong in ("finest", 0, -1, math.inf, True):
         with pytest.raises(ValueError, match='"coarse", "normal", "fine", or a number'):
             made.export(tmp_path / "a.stl", fineness=wrong)  # pyrefly: ignore
+        with pytest.raises(ValueError, match='"coarse", "normal", "fine", or a number'):
+            made.export(tmp_path / "a.glb", fineness=wrong)  # pyrefly: ignore
     with pytest.raises(ValueError, match="nothing to export"):
         ecad.new("Empty").export(tmp_path / "a.step")
     assert list(tmp_path.iterdir()) == []

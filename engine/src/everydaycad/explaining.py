@@ -349,6 +349,11 @@ def meant_field(spot: Spot) -> str | None:
 
 
 def _field(spot: Spot, around: Mapping[str, object]) -> str:
+    if spot.field == "note" and any(
+        "description" in it.model_fields for it in spot.inside
+    ):
+        once = ", and there can be only one" if "description" in around else ""
+        return f'That is called "description" now{once}.'
     if near := meant_field(spot):
         return f'Did you mean "{near}"?'
     fields = {
@@ -488,7 +493,7 @@ def not_json(error: ValueError) -> str:
     if not error.msg.startswith(("Expecting", "Extra data")):
         pass  # That is inside a text, where any of these can be.
     elif rest.startswith(("//", "/*", "#")):
-        why = 'JSON has no comments. Take it out, or put it in a "note" field'
+        why = 'JSON has no comments. Take it out, or put it in a "description" field'
     elif rest.startswith("'"):
         why = "text goes in double quotes, not single ones"
     elif found := re.match(r"(True|False|None)\b", rest):

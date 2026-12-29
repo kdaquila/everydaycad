@@ -27,7 +27,7 @@ import everydaycad as ecad
 # Sizes are in mm. Each is a number, or a formula in text.
 model = ecad.new("Two plates")
 model.set_variable("length", 60)
-model.set_variable("pin", 6, note="Loose fit for an M5 bolt")
+model.set_variable("pin", 6, description="Loose fit for an M5 bolt")
 
 base = model.add_part("Base")
 outline = base.add_sketch("Base outline")
@@ -68,7 +68,7 @@ Before the change, the file it saves is [two-plates.ecad.json](../examples/two-p
 You and the person in the app work on the same file. `save()` changes the file you opened, and every version of it is kept in its history. So don't save numbered copies.
 
 - Say who you are and what you did: `model.save(by="Claude", note="Longer base")`. The app shows that, with an Undo button. Always use the same name. Scripts that don't give one all count as the same.
-- **A file from before release 0.1 can have Motion Links**, which EverydayCAD doesn't have any more. `ecad.open` gives a warning that names them, and opens the file without them. All parts stay where they are. The same goes for notes that were pinned to a spot.
+- **A file from before release 0.1 can have Motion Links**, which EverydayCAD doesn't have any more. `ecad.open` gives a warning that names them, and opens the file without them. All parts stay where they are. The same goes for notes that were pinned to a spot, and for notes on dimensions. Any other `note` in such a file is a `description` now, with the same words.
 - The app shows that a script is working on the file, from `ecad.open` until the script ends. With `ecad.open(path, by="Claude")` it says who. It is only a hint for the person, and nothing waits for it.
 - **What others changed since you opened the file stays.** It is in the file and in your model afterwards, and a warning says what it was. Read it: two changes can each be fine and still not go together, and the warning also says when something can't be built any more, or when both changed the steps of one part.
 - **If you both changed the same thing, `save()` raises `ConflictError` and saves nothing.** It shows both values:
@@ -244,7 +244,7 @@ print(pulley.volume)  # 22491.709005
 - `revolve(sketch, around)` goes all the way round, and `revolve(sketch, around, 90)` by an angle. That can be a formula too. The first one makes the part, and later ones add to it, or cut it with `cut=True`.
 - `around` is anything straight in the plane of the sketch: `sketch.line_name("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
 - It turns by the right-hand rule: with your right thumb along the axis, it goes the way your fingers curl. `reverse=True` turns it the opposite way, and `both_ways=True` half of the angle each way.
-- `areas`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `areas`, `keep_lines`, `name` and `description` are as in `extrude`.
 - `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
 - `cut.resize(120)` changes how far it goes, `cut.resize()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
 
@@ -280,7 +280,7 @@ print(spring.volume)  # 1579.136315
 - Sharp turns are cut at an angle, as in a picture frame, or go round the outside with `round_corners=True`. Next to a curve only the second one works. Bends and turns that the outline has no room for are refused, and `model.problems` says where.
 - `Helix(around, pitch, turns)` is for coils and threads. `around` is an axis, as for `revolve`, and the outline is beside it, in one plane with it. `height=40` in place of `turns` says how far it goes in all. The outline's own size comes on top of that. `left_handed=True` turns it the other way, and `reverse=True` lets it go against the way the axis points. Every number can be a formula.
 - A thread can start below the part and end above it. A ridge that is added needs its foot a little inside the part, as it only touches otherwise.
-- `areas`, `cut`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `areas`, `cut`, `keep_lines`, `name` and `description` are as in `extrude`.
 - `grip.start` is the end where the sketch is, and `grip.end` the other one. A closed path has neither. `grip.side("o1", along="route/l2")` is what the circle made along that line, and `grip.side("o1", along="route/l1", to="route/l2")` is its rounded turn between the two. Along a helix each line makes four faces for every turn, with one name for all, so nothing can go on one of them. The ends and the edges can be used.
 - `grip.follow(path)` changes the path. What was in it before keeps the names of its faces. `grip.round_corners` can be set too, and `model.sweeps` finds them all.
 - A coil of up to about 50 turns takes a second or two. Cutting it into something takes longer, up to 20 seconds for 50 turns.
@@ -314,7 +314,7 @@ print(spike.volume)  # 13500.0
 - All outlines need as many holes, and each hole goes all the way through. There can be none if it ends in a point.
 - Corners meet the corners nearest to them. `body.meeting()` says which do. If it comes out twisted, say which two meet, and the rest goes by that: `matches=[("foot/p1", "neck/p3")]`. A place on a line or circle has how far along it is, from 0 to 1: `("belly/o1", 0.25)`. A circle starts at the right, and goes counter-clockwise. `body.match([...])` does it later, and `body.match(None)` leaves it to EverydayCAD again.
 - What would run through itself is refused, and `model.problems` says so. Often the order is wrong, or a smooth one has too little room, and a straight one works.
-- `cut`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `cut`, `keep_lines`, `name` and `description` are as in `extrude`.
 - `body.start` and `body.end` are the flat ends. `body.side("l1", foot)` is the side at a line of an outline. In a straight one, an outline in the middle has two there, so say where it goes: `side("o1", belly, to=neck)`.
 - `body.go_through([neck, belly, foot])` changes the outlines or their order. Those that were in it before keep the names of their faces, as long as the same ones are next to each other. `body.sections` has them, `body.smooth` can be set, and `model.lofts` finds them all.
 
@@ -326,7 +326,7 @@ print(spike.volume)  # 13500.0
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.places` says where each point is now, by its id. `sketch.data.points` only has where they were when the sketch was last drawn or moved.
 - `sketch.arc(...)` gives back `arc_id`, `start`, `end`, `center` and `radius_id`. `sketch.polygon(...)` gives back `lines`, `center` and `size_id`, and `sketch.slot(...)` gives back `right_line`, `left_line`, `start_arc`, `end_arc` and `width_id`. `sketch.conic(...)` gives back `conic_id`, `start`, `end` and `corner`, and `sketch.set_rho(conic_id, 0.6)` changes how far it goes.
-- Everything you add takes a `note`, and so do `set_variable` and `set_dimension`, where `note=""` takes it away. `note` on a part, a step or a joint reads or changes it, and `model.variable_notes` has those of the variables.
+- Parts, steps and joints take a `description` when you add them, and so does `set_variable`, where `description=""` takes it away and leaving it out keeps the one that is there. The person sees it when they hover over the thing in the outline. `description` on a part, a step or a joint reads or changes it, such as `part.description = "Goes under the shelf"`, and `model.variable_descriptions` has those of the variables. Dimensions have none. The `note` of `save` is something else: it says what you did.
 - `model.rename_variable("length", "width")` changes every formula that uses it too. `model.remove_variable("length")` is refused while something uses it, and says what.
 - `part.steps` has what a part is made of, in order, and `step.part` is the part a step is in.
 - `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
@@ -564,6 +564,104 @@ print(roller.moved)  # (0.0, 0.0, -24.0)
 - They work together with joints and limits. `move`, `drag` and `drive` go where all of them let the parts go.
 - One that contradicts others is in `model.problems`, and holds nothing until one of them is changed. That is always the newest of those. So is one that lost a face.
 
+### Where a joint is, for other programs
+
+`joint.where` has the place, the directions and the limits of a joint in plain numbers, with the parts where they are now. That is for a program that moves the parts itself, such as a simulation. Reading it changes nothing.
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Desk")
+model.set_variable("open", 110)
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+desk, drawer, lid = block("Desk", 100, 60, 40), block("Drawer", 80, 50, 10), block("Lid", 100, 60, 3)
+lid.move((0, 0, 40))
+way = model.add_ucs("Way", z="Y", reverse=True)  # Out of the front.
+model.add_slider("Rail", desk, drawer, way, slide_limits=(0, 45))
+model.add_joint("Hinge", desk, lid, ("desk/l3 & desk/top", "lid/l3 & lid/bottom"), turns="z", limits=("-open", 0))
+model.joints["Rail"].drive(distance=30)
+
+for joint in model.joints.values():
+    first, second = joint.parts
+    where = joint.where
+    if where is None:
+        print(joint.name, "has a problem:", joint.problem)
+        continue
+    print(joint.name, joint.kind, first.id, second.id, where.at)
+    print(where.axis, joint.angle, where.limits)
+    print(where.slides, joint.distance, where.slide_limits)
+# Rail slider desk drawer (0.0, -30.0, 0.0)
+# None None None
+# ((0.0, -1.0, 0.0),) 30.0 (0.0, 45.0)
+# Hinge revolute desk lid (50.0, 60.0, 40.0)
+# (1.0, 0.0, 0.0) 0.0 (-110.0, 0.0)
+# () None None
+```
+
+Everything is in mm and degrees, and in the directions of the document.
+
+| | What it is |
+| --- | --- |
+| `at` | The point it sits at. It is on the second part, and also on the first one unless the joint has slid. |
+| `axis` | The direction that the second part turns around, or None if it can't turn. A ball turns every way around `at`, so it has None too, and `joint.turns` is `"free"`. |
+| `slides` | The directions that the second part can slide along. There are none for a hinge, one for a joint with a `distance`, and up to three for others. |
+| `limits`, `slide_limits` | From where to where `joint.angle` and `joint.distance` go, with formulas worked out. None if nothing stops it. A slide that only stops one way has None at the other end. |
+| `first`, `second` | The place of the joint on each part, with `at`, `x`, `y` and `z`. It moves along with its part. |
+
+- **Which way is positive:** everything says how the second part of `joint.parts` moves, seen from the first one. A larger angle turns it by the right-hand rule, so counterclockwise if `axis` points at you. A larger distance moves it along the one direction in `slides`. If the second part is the one that stays, the first one moves the opposite way.
+- **To move it yourself:** turn the second part around the line through `at` along `axis`, by as much as the angle grows. Then move it along `slides` by as much as the distance grows. Those directions stay with the first part, so turn them along if that turns.
+- **Starting at 0:** at angle 0, `x`, `y` and `z` of both places point the same way. At distance 0, both are in the same spot. In a pin-slot, `slides` is the way of the slot, and `at` is the pin.
+- **With a problem,** `where` is None, and `joint.problem` says what is wrong. The same goes for:
+  - a joint that others hold outside its limits
+  - one that is off because a combine used up its part
+  - one with a broken step in its parts, or in a part that hangs together with them, as the joint could be elsewhere without that step
+- **If one joint has a problem,** the others still have a `where`. It is where they are now, with that joint holding nothing. So look at `model.problems` before you rely on the whole.
+- If something is wrong with the file as a whole, such as two joints with the same id, both raise `BuildError`.
+- `dataclasses.asdict(where)` turns it into plain dictionaries and numbers, for `json.dump`.
+- A joint inside a [rigid group](#rigid-groups-several-parts-as-one) has its place too, but its parts can't move.
+- `joint.where` is how it is at that moment. Read it again after something moved.
+
+A relationship has `where` and `problem` too. It has no axis or angle of its own to drive, so its `where` says what has to stay true of its two sides:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Shelf")
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+shelf, box = block("Shelf", 100, 60, 10), block("Box", 20, 20, 15)
+model.add_align("On it", shelf, box, (shelf.face("shelf/top"), box.face("box/bottom")))
+where = model.relationships["On it"].where
+print(where.holds, where.first.way, where.second.way)  # flush (0.0, 0.0, 1.0) (0.0, 0.0, 1.0)
+```
+
+| `holds` | What stays true of `first` and `second` |
+| --- | --- |
+| `flush` | Two flat things are in one plane. Both `way` are the same. |
+| `in-line` | Two lines are on one line, and go the same way. |
+| `point` | Two points are in one spot. |
+| `point-on-line`, `point-on-flat` | The point is on the other one. |
+| `line-on-flat` | The line lies in the flat one, so both `way` are 90 degrees apart. |
+| `parallel` | Both `way` are the same. Where they are doesn't matter. |
+| `leaning` | Both `way` are `angle` degrees apart. Where they are doesn't matter. Between a face and a line, this isn't the angle that you gave `add_angle`, as that counts from the face and not from the way that it faces. |
+| `touching` | Two lines run along each other, either way round, `apart` mm from each other. |
+
+- Each side has a `kind`: `flat`, `line`, `point`, or `way` if only its direction counts. `at` is a point of it. `way` is where something flat faces, or where a line goes, and None for a point. Flat things and lines count as endless.
+- The offset, `reverse` and the radius of what touches are in there already. So `at` can be beside the face that was picked, and `way` can be the opposite of how that faces.
+
 ## Documents and the name of the file
 
 Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part).
@@ -596,7 +694,7 @@ print(model.rename_file("Shoe box"))  # Shoe box.ecad.json
 - `add_document(name)` adds an empty one. A document has `parts`, `steps`, `rename(name)`, `duplicate(name)` and `remove()`, which takes out all that is in it. The last one can't go.
 - In a copy, everything has ids of its own, and names stay. So look for a name in `parts` or `steps` of the document, as `model.parts["Box"]` can't tell the two apart.
 - `picture` and `export` take every document, all in the same place. For one of them, pass `parts=second.parts.values()`.
-- `model.joints` and `document.joints` find a [joint](#joints) again. It has `kind`, `parts`, `note`, `rename(name)` and `remove()`, which leaves the parts where they are.
+- `model.joints` and `document.joints` find a [joint](#joints) again. It has `kind`, `parts`, `description`, `rename(name)` and `remove()`, which leaves the parts where they are.
 - `model.rename_file("Shoe box")` renames the file itself. Its history goes along, and the app and other scripts that have it open follow. It saves nothing: changes you haven't saved stay in your model.
 
 ## Copies of a part
@@ -682,7 +780,7 @@ print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
   - Copies that joints hold together go in only one group that moves, and in none if one of them goes with what stays.
   - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one. With True, the copies also get their joints to the frame. If those are somewhere else than the original ones, nothing in the group can turn any more. So name the group instead.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints, relationships and rigid groups come along.
+- Limits, materials and descriptions of parts, steps, joints, relationships and rigid groups come along.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 
@@ -1072,7 +1170,7 @@ A plane leans in one direction or two. A sketch on it leans along, and so does w
 import everydaycad as ecad
 
 model = ecad.new("Pins")
-model.set_variable("tilt", 5, note="Lean of the tuning pins, in degrees")
+model.set_variable("tilt", 5, description="Lean of the tuning pins, in degrees")
 
 block = model.add_part("Block")
 outline = block.add_sketch("Block outline")
@@ -1333,15 +1431,22 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 
 **STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
-**STL** is as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
+**STL** has only triangles:
+
+- An STL file can't say what its units are. If another program asks, it is mm.
+- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+
+### How fine the triangles are
+
+STL and glTF are as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
 
 | `fineness` | At most this far off | At most this much turn between triangles |
 |---|---|---|
 | `"coarse"` | 0.5 mm | 30° |
-| `"normal"`, if you don't say | 0.1 mm | 15° |
-| `"fine"` | 0.01 mm | 5° |
+| `"normal"`, for STL if you don't say | 0.1 mm | 15° |
+| `"fine"`, for glTF if you don't say | 0.01 mm | 5° |
 | A number, such as `0.05` | That many mm | 15° |
 
+- `model.exported_triangles` is how many triangles the last export made.
+- Large parts with curves get many triangles with fine. A round ring 400 mm across took about 20 seconds, and less than one with normal. If it takes too long or the file gets too big, use normal.
 - Curves smaller than about 0.2 mm can turn more than that, as triangles don't get any smaller.
-- An STL file can't say what its units are. If another program asks, it is mm.
-- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.

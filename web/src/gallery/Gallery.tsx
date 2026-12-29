@@ -135,7 +135,12 @@ export function Gallery() {
           />
         </State>
         <State name="Empty">
-          <TextField label="Note" value="" placeholder="Add a note" onChange={nothing} />
+          <TextField
+            label="Description"
+            value=""
+            placeholder="Add a description"
+            onChange={nothing}
+          />
         </State>
       </Piece>
       <Piece name="ListRow">

@@ -10,7 +10,10 @@ import { groupKey, jointKey, partKey, rigidGroupKey, stepKey } from "./rows";
 
 interface ListState {
   folded: ReadonlySet<string>;
+  /** The row whose name and description can be typed. */
   renaming?: string;
+  /** Whether that starts in the description. */
+  isDescribing?: boolean;
   /** The row that was used last, where the arrow keys go on from. */
   cursor?: string;
   /** The row whose menu is open, and where. */

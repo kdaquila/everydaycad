@@ -385,7 +385,7 @@ class _Words:
                 return "yes" if value else "no"
             case _, int() | float():
                 return f"{_number(value)}{unit}"
-            case _, str() if field in {*format.SIZES, "note"}:
+            case _, str() if field in {*format.SIZES, "description"}:
                 return json.dumps(value, ensure_ascii=False)
             case _:
                 return str(value)

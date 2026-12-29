@@ -278,12 +278,12 @@ def test_saving_keeps_it_and_other_files_stay_as_they_were(
 ):
     before = format.to_text(model.file)
     assert "insert" not in before
-    model.insert_part("bar", document="machine", note="The left one.")
+    model.insert_part("bar", document="machine", description="The left one.")
     model.save(tmp_path / "bars.ecad.json")
     again = ecad.open(tmp_path / "bars.ecad.json")
     assert again.problems == []
     assert again.parts["bar-2"].volume == pytest.approx(model.parts["bar"].volume)
-    assert again.inserts["bar-2"].note == "The left one."
+    assert again.parts["bar-2"].description == "The left one."
 
 
 def test_building_again_only_does_what_changed(model: ecad.Model):

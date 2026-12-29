@@ -16,7 +16,7 @@ from everydaycad.format_types import EcadDocument, EcadFile
 from everydaycad.looks import dressed, look_of
 
 if TYPE_CHECKING:
-    from everydaycad.stl import Fineness
+    from everydaycad.meshing import Fineness
 
 type Kind = Literal["step", "stl", "glb"]
 KINDS: Mapping[str, Kind] = {
@@ -32,7 +32,7 @@ class Exported:
     data: bytes
     parts: int
     triangles: int | None = None
-    """Only for STL."""
+    """None for STEP, which has exact curves."""
 
 
 def export(
@@ -53,18 +53,17 @@ def export(
     if kind == "stl":
         return _stl(parts, fineness)
     if kind == "glb":
-        return _glb(model, parts, is_all=is_all)
+        return _glb(model, parts, fineness, is_all=is_all)
     return _step(parts, name)
 
 
 def _checked(fineness: "Fineness | float | None", kind: Kind) -> "Fineness | float":
-    from everydaycad.stl import FINENESS
+    from everydaycad.meshing import FINENESS
 
     if fineness is None:
-        return "normal"
-    if kind != "stl":
-        what = "keeps exact curves" if kind == "step" else "is always fine"
-        raise ValueError(f"Only STL has a fineness. This {what}.")
+        return "fine" if kind == "glb" else "normal"
+    if kind == "step":
+        raise ValueError("STEP has no fineness, as it keeps exact curves.")
     if fineness in FINENESS:
         return fineness
     is_number = isinstance(fineness, int | float) and not isinstance(fineness, bool)
@@ -145,7 +144,13 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
     return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))
 
 
-def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
+def _glb(
+    model: Model,
+    parts: Sequence[Part],
+    fineness: "Fineness | float",
+    *,
+    is_all: bool,
+) -> Exported:
     from everydaycad.gltf import to_glb
 
     ids = {part.id for part in parts}
@@ -165,9 +170,8 @@ def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
         raise BuildError(problems)
     solids = {id: solid for id, solid in built.parts.items() if id in ids}
     assemblies = {home.id: model._assembly(home) for home in model.file.documents}
-    return Exported(
-        to_glb(file, solids, built.joints, built.limits, assemblies), len(parts)
-    )
+    data, triangles = to_glb(file, solids, built.joints, assemblies, fineness)
+    return Exported(data, len(parts), triangles)
 
 
 def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:

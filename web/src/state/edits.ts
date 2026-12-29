@@ -215,7 +215,7 @@ function pickItemId(taken: Set<string>, prefix: string) {
 }
 
 /** Fields of a sketch that hold what someone typed, or the name of a file. */
-const WORDS_IN_SKETCH = new Set(["name", "note", "drawing"]);
+const WORDS_IN_SKETCH = new Set(["name", "description", "drawing"]);
 
 /** Every id in this sketch, and those still mentioned after what had them was deleted. */
 function takenItemIds(file: EcadFile, sketch: Sketch) {
@@ -774,13 +774,13 @@ export const changeInsert = (file: EcadFile, id: string, original: string): Ecad
 export type Repeated = Pick<Array1, "part" | "repeats" | "parts" | "shape" | "skip">;
 
 const arrayFrom = (
-  { id, name, note, group }: Pick<Array1, "id" | "name" | "note" | "group">,
+  { id, name, description, group }: Pick<Array1, "id" | "name" | "description" | "group">,
   { part, repeats, parts, shape, skip }: Repeated,
 ): Array1 => ({
   id,
   name,
   kind: "array",
-  ...(note !== undefined && { note }),
+  ...(description !== undefined && { description }),
   ...(part !== undefined && { part }),
   ...(group !== undefined && { group }),
   ...(repeats && { repeats }),
@@ -987,7 +987,7 @@ const kindOf = (push: Push) => ("axis" in push ? "revolve" : "path" in push ? "s
 
 /** The file leaves out what makes no difference, like the Python API does. */
 function solidFrom(
-  step: Pick<Extrude, "id" | "name" | "note" | "sketch">,
+  step: Pick<Extrude, "id" | "name" | "description" | "sketch">,
   { areas, keep_lines, ...push }: Push,
 ): FromSketch {
   const more = {
@@ -1094,8 +1094,9 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
     const step = steps[index];
     if (!isFromSketch(step) || step.kind !== kindOf(push)) return steps;
     const { areas: _a, keep_lines: _k, ...same } = step;
-    const { id: own, name, note, sketch, part, group } = same;
-    const rest = { id: own, name, ...(note && { note }), ...(group && { group }), sketch, part };
+    const { id: own, name, description, sketch, part, group } = same;
+    const words = { name, ...(description && { description }) };
+    const rest = { id: own, ...words, ...(group && { group }), sketch, part };
     return steps.with(index, solidFrom(rest, push));
   });
 
@@ -1147,7 +1148,7 @@ export interface Lofted extends Pick<Loft, "part" | "operation" | "keep_lines"> 
 
 /** The file leaves out what makes no difference, like the Python API does. */
 function loftFrom(
-  step: Pick<Loft, "id" | "name" | "note" | "group">,
+  step: Pick<Loft, "id" | "name" | "description" | "group">,
   { part, operation, sections, smooth, matches, keep_lines }: Lofted,
 ): Loft {
   const [first, second, ...others] = sections;
@@ -1198,8 +1199,11 @@ export function loftPart(
 export const changeLoft = (file: EcadFile, id: string, lofted: Lofted): EcadFile =>
   changeSome(file, [id], (step) => {
     if (step.kind !== "loft") return step;
-    const { name, note, group } = step;
-    return loftFrom({ id, name, ...(note && { note }), ...(group && { group }) }, lofted);
+    const { name, description, group } = step;
+    return loftFrom(
+      { id, name, ...(description && { description }), ...(group && { group }) },
+      lofted,
+    );
   });
 
 // Combines
@@ -1209,7 +1213,7 @@ export type Combined = Pick<Combine, "part" | "operation" | "others" | "keep" | 
 
 /** The file leaves out what makes no difference, like the Python API does. */
 const combineFrom = (
-  step: Pick<Combine, "id" | "name" | "note" | "group">,
+  step: Pick<Combine, "id" | "name" | "description" | "group">,
   { keep, keep_lines, ...chosen }: Combined,
 ): Combine => ({
   ...step,
@@ -1257,8 +1261,8 @@ export function changeCombine(file: EcadFile, id: string, chosen: Combined): Eca
     const index = steps.findIndex((step) => step.id === id);
     const step = steps[index];
     if (step?.kind !== "combine") return steps;
-    const { name, note, group } = step;
-    const same = { id, name, ...(note && { note }), ...(group && { group }) };
+    const { name, description, group } = step;
+    const same = { id, name, ...(description && { description }), ...(group && { group }) };
     return steps.with(index, combineFrom(same, chosen));
   });
   return {
@@ -1492,16 +1496,42 @@ const changeSome = (file: EcadFile, ids: string[], change: (step: Step) => Step)
       : steps,
   );
 
-export const renameStep = (file: EcadFile, id: string, name: string): EcadFile =>
-  changeSome(file, [id], (step) => ({ ...step, name }));
+/**
+ * Another name and description. An empty name keeps the old one, and so does leaving out the
+ * description. An empty description takes it away.
+ */
+function reword<Thing extends { name: string; description?: string }>(
+  thing: Thing,
+  name: string,
+  description?: string,
+): Thing {
+  const next: Thing = { ...thing, name: name || thing.name };
+  if (description) next.description = description;
+  else if (description === "") delete next.description;
+  return next;
+}
 
-export const renamePart = (file: EcadFile, id: string, name: string): EcadFile => ({
+export const renameStep = (
+  file: EcadFile,
+  id: string,
+  name: string,
+  description?: string,
+): EcadFile => changeSome(file, [id], (step) => reword(step, name, description));
+
+export const renamePart = (
+  file: EcadFile,
+  id: string,
+  name: string,
+  description?: string,
+): EcadFile => ({
   ...file,
   documents: file.documents.map((document) =>
     document.parts.some((part) => part.id === id)
       ? {
           ...document,
-          parts: document.parts.map((part) => (part.id === id ? { ...part, name } : part)),
+          parts: document.parts.map((part) =>
+            part.id === id ? reword(part, name, description) : part,
+          ),
         }
       : document,
   ),
@@ -1540,9 +1570,15 @@ export const putJoint = (file: EcadFile, documentId: string, joint: Joint): Ecad
       : [...joints, joint],
   );
 
-export const renameJoint = (file: EcadFile, documentId: string, id: string, name: string) =>
+export const renameJoint = (
+  file: EcadFile,
+  documentId: string,
+  id: string,
+  name: string,
+  description?: string,
+) =>
   changeJoints(file, documentId, (joints) =>
-    joints.map((joint) => (joint.id === id ? { ...joint, name } : joint)),
+    joints.map((joint) => (joint.id === id ? reword(joint, name, description) : joint)),
   );
 
 const changeDocument = (
@@ -1565,10 +1601,18 @@ export const putRigidGroup = (file: EcadFile, documentId: string, group: RigidGr
     return { ...document, rigid_groups: next };
   });
 
-export const renameRigidGroup = (file: EcadFile, documentId: string, id: string, name: string) =>
+export const renameRigidGroup = (
+  file: EcadFile,
+  documentId: string,
+  id: string,
+  name: string,
+  description?: string,
+) =>
   changeDocument(file, documentId, (document) => ({
     ...document,
-    rigid_groups: document.rigid_groups?.map((each) => (each.id === id ? { ...each, name } : each)),
+    rigid_groups: document.rigid_groups?.map((each) =>
+      each.id === id ? reword(each, name, description) : each,
+    ),
   }));
 
 /** Says whether these parts stay when joints move the others, as `Part.grounded` does in Python. */
@@ -1721,10 +1765,10 @@ export function nameProblem(variables: Variable[], typed: string, current?: Vari
 export const valueProblem = (typed: string) =>
   typed.trim() ? undefined : "Type a number or a formula.";
 
-/** The file leaves out a note that says nothing. */
+/** The file leaves out a description that says nothing. */
 function tidy(variable: Variable): Variable {
-  const { note, ...rest } = variable;
-  return note ? variable : rest;
+  const { description, ...rest } = variable;
+  return description ? variable : rest;
 }
 
 export const addVariable = (file: EcadFile, variable: Variable): EcadFile => ({

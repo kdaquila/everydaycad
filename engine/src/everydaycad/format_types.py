@@ -72,7 +72,7 @@ class Variable(BaseModel):
     )
     name: Annotated[str, Field(pattern="^[A-Za-z_][A-Za-z0-9_]*$")]
     value: Size
-    note: str | None = None
+    description: str | None = None
 
 
 class Turn(BaseModel):
@@ -592,7 +592,6 @@ class Dimension(BaseModel):
     """
     Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place.
     """
-    note: str | None = None
 
 
 class Width(BaseModel):
@@ -822,7 +821,7 @@ class Fillet(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["fillet"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     groups: Annotated[list[FilletGroup], Field(min_length=1)]
@@ -851,7 +850,7 @@ class Chamfer(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["chamfer"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     groups: Annotated[list[ChamferGroup], Field(min_length=1)]
@@ -880,7 +879,7 @@ class Shell(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["shell"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     thickness: Size
@@ -912,7 +911,7 @@ class Import(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["import"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     file: Annotated[
@@ -1150,7 +1149,7 @@ class RigidGroup(BaseModel):
     )
     id: Id
     name: Annotated[str, Field(min_length=1)]
-    note: str | None = None
+    description: str | None = None
     parts: list[Id]
     """
     Two or more, in any order.
@@ -1231,7 +1230,7 @@ class UcsStep(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["ucs"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     group: StepGroup | None = None
     place: UcsPlace
@@ -1360,7 +1359,7 @@ class Insert(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["insert"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     original: Id
@@ -1418,7 +1417,7 @@ class CustomJoint(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["custom"]
-    note: str | None = None
+    description: str | None = None
     parts: tuple[Id, Id]
     places: JointPlaces
     slides: Annotated[
@@ -1444,7 +1443,7 @@ class OtherJoint(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["rigid", "slider", "cylindrical", "pin-slot", "planar", "ball"]
-    note: str | None = None
+    description: str | None = None
     parts: tuple[Id, Id]
     places: JointPlaces
     z_is: Literal["x", "y", "z"] = "z"
@@ -1476,7 +1475,7 @@ class Revolute(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["revolute"]
-    note: str | None = None
+    description: str | None = None
     parts: tuple[Id, Id]
     places: JointPlaces | None = None
     z_is: Literal["x", "y", "z"] = "z"
@@ -1508,7 +1507,7 @@ class Relationship(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["align", "angle", "center", "tangent"]
-    note: str | None = None
+    description: str | None = None
     parts: tuple[Id, Id]
     sides: tuple[RelationshipSide, RelationshipSide]
     """
@@ -1548,7 +1547,7 @@ class Part(BaseModel):
     """
     Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.
     """
-    note: str | None = None
+    description: str | None = None
 
 
 class Sketch(BaseModel):
@@ -1562,7 +1561,7 @@ class Sketch(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["sketch"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     group: StepGroup | None = None
     on: Literal["XY", "XZ", "YZ"] | GeometryName
@@ -1587,7 +1586,7 @@ class PlaneStep(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["plane"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     group: StepGroup | None = None
     place: PlanePlace
@@ -1604,7 +1603,7 @@ class AxisStep(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["axis"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     group: StepGroup | None = None
     place: AxisPlace
@@ -1621,7 +1620,7 @@ class PointStep(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["point"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     group: StepGroup | None = None
     place: PointPlace
@@ -1638,7 +1637,7 @@ class Extrude(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["extrude"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     operation: Literal["add", "cut", "new"]
@@ -1688,7 +1687,7 @@ class Revolve(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["revolve"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     operation: Literal["add", "cut", "new"]
@@ -1738,7 +1737,7 @@ class Array(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["array"]
-    note: str | None = None
+    description: str | None = None
     part: Id | None = None
     """
     The part whose steps it repeats. Left out to repeat whole parts.
@@ -1770,7 +1769,7 @@ class Combine(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["combine"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     operation: Literal["join", "cut", "intersect"]
@@ -1807,7 +1806,7 @@ class Sweep(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["sweep"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     operation: Literal["add", "cut", "new"]
@@ -1837,7 +1836,7 @@ class Loft(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     kind: Literal["loft"]
-    note: str | None = None
+    description: str | None = None
     part: Id
     group: StepGroup | None = None
     operation: Literal["add", "cut", "new"]

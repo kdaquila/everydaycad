@@ -15,7 +15,7 @@ import { usedUp } from "@/state/combining";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 
-import { openerOf } from "./actions";
+import { openerOf, startRename } from "./actions";
 import { jointKey, partKey, partThing, rigidGroupKey, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
@@ -71,10 +71,13 @@ export function RowMenu() {
   const editor = group ? () => editRigidGroup(group.id) : joint && (() => editJoint(joint.id));
   const open = step ? openerOf(step) : editor;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
-  const made = document.parts.find(({ id }) => key === partKey(id))?.id;
+  const part = document.parts.find(({ id }) => key === partKey(id));
+  const made = part?.id;
+  // A group of steps is only a name.
+  const described = step || joint || group || part;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);
   const canPutBack = document.parts.some(
-    (part) => isMoved(part) && key === partKey(part.id) && !usedUp(document).has(part.id),
+    (each) => isMoved(each) && key === partKey(each.id) && !usedUp(document).has(each.id),
   );
   const isFolded = folded.has(key);
   return (
@@ -89,6 +92,14 @@ export function RowMenu() {
         {open && <MenuAction icon="dimension" name="Edit" shortcut="Enter" onClick={open} />}
         {insert && <GoToOriginal original={insert.original} />}
         <CommandAction id="rename" />
+        {described && (
+          <MenuAction
+            icon="describe"
+            name={described.description?.trim() ? "Edit description" : "Add description"}
+            help="Says what it is. It shows when you hover over the name."
+            onClick={() => startRename(key, true)}
+          />
+        )}
         {row.canFold && (
           <MenuAction
             icon={isFolded ? "down" : "up"}

@@ -64,7 +64,7 @@ const thin: Shell = {
   name: "Thin",
   kind: "shell",
   part: "plate",
-  note: "For the lid",
+  description: "For the lid",
   thickness: "wall * 2",
   open: [TOP],
   walls: [{ faces: [BOTTOM], thickness: 3 }],

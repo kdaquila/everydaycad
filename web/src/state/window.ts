@@ -42,7 +42,7 @@ export type Place = (typeof PLACES)[number];
 export interface VariableDraft {
   name: string;
   value: string;
-  note: string;
+  description: string;
 }
 
 /** In pixels: how large each place is when it opens for the first time, and at least. */
@@ -219,7 +219,7 @@ export function startVariable() {
     say(problem);
     return;
   }
-  set({ draft: get().draft ?? { name: "", value: "", note: "" } });
+  set({ draft: get().draft ?? { name: "", value: "", description: "" } });
 }
 
 export const whyNotFinish = ({ name, value }: VariableDraft) =>
@@ -228,7 +228,7 @@ export const whyNotFinish = ({ name, value }: VariableDraft) =>
 /** Whether a tool panel holds something that would be lost. */
 export function hasDraft() {
   const { draft } = get();
-  return Boolean(draft && (draft.name || draft.value || draft.note));
+  return Boolean(draft && (draft.name || draft.value || draft.description));
 }
 
 export const cancelTool = () => set({ draft: undefined });
@@ -241,7 +241,11 @@ export function finishTool() {
     say(problem);
     return;
   }
-  addVariable({ name: draft.name.trim(), value: toSize(draft.value), note: draft.note.trim() });
+  addVariable({
+    name: draft.name.trim(),
+    value: toSize(draft.value),
+    description: draft.description.trim(),
+  });
   set({ draft: undefined, notice: "" });
   showPanel("variables");
 }

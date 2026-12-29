@@ -1,5 +1,5 @@
-"""Files from before release 0.1 can have Motion Links, and notes that are pinned to a
-spot. They open without them."""
+"""Files from before release 0.1 can have Motion Links, notes that are pinned to a spot,
+and notes on dimensions. They open without them. All other notes are descriptions."""
 
 import json
 from pathlib import Path
@@ -153,7 +153,7 @@ def test_other_files_are_not_mistaken_for_one():
     said = format.left_out(with_links(*many))
     assert '"G0", "G1", "G2", "G3" and 3 more are left out' in said
     named = machine()
-    named.joints["Pin"].note = '"links"'
+    named.joints["Pin"].description = '"links"'
     assert format.left_out(format.to_text(named.file)) == ""
 
 
@@ -219,9 +219,9 @@ def test_the_page_is_told_once(tmp_path: Path):
 def test_notes_are_left_out_and_nothing_else(tmp_path: Path):
     path = tmp_path / "old.ecad.json"
     now = machine()
-    # These notes stay.
-    now.parts["base"].note = now.steps["base-plate"].data.note = "Birch"
-    now.set_variable("teeth", 20, note="Of the small one")
+    # These stay.
+    now.parts["base"].description = now.steps["base-plate"].description = "Birch"
+    now.set_variable("teeth", 20, description="Of the small one")
     old = with_notes(NOTE, model=now)
     path.write_bytes(old)
     with pytest.warns(UserWarning, match="Rounder here") as told:
@@ -294,3 +294,99 @@ def test_the_page_is_told_about_notes(tmp_path: Path):
         assert "notes" not in opened["file"]["documents"][0]
 
     run(tmp_path, test)
+
+
+def described() -> ecad.Model:
+    """Something of every kind that can have a description, with one."""
+    model = machine()
+    model.set_variable("teeth", 20, description="Of the small one")
+    pair = [model.parts["small"], model.add_part("Key")]
+    model.add_rigid_group("Pair", pair, description="Glued")
+    model.parts["base"].description = "Birch"
+    model.steps["base-outline"].description = "base-plate/l1 (w1) & teeth"
+    model.steps["base-plate"].description = "Cut\nfrom one sheet"
+    model.joints["Pin"].description = "Oil it"
+    return model
+
+
+def with_old_notes(model: ecad.Model, *on_dimensions: str) -> bytes:
+    """What an older EverydayCAD saved, with these notes on dimensions of the base."""
+    text = format.to_text(model.file).replace('"description": ', '"note": ')
+    data = json.loads(text)
+    [sketch] = [
+        it for it in data["documents"][0]["steps"] if it["id"] == "base-outline"
+    ]
+    for dimension, note in zip(sketch["dimensions"], on_dimensions, strict=False):
+        dimension["note"] = note
+    return json.dumps(data).encode()
+
+
+def test_every_old_note_becomes_the_description(
+    tmp_path: Path, recwarn: pytest.WarningsRecorder
+):
+    path = tmp_path / "old.ecad.json"
+    old = with_old_notes(described())
+    assert old.count(b'"note"') == 6
+    path.write_bytes(old)
+    model = ecad.open(path)
+    assert format.to_text(model.file) == format.to_text(described().file)
+    assert not recwarn.list
+    assert path.read_bytes() == old
+    model.set_variable("teeth", 30)
+    model.save(note="Bigger")
+    assert b'"note"' not in path.read_bytes()
+    first, *_, last = [*reversed(ecad.history(path))]
+    assert first.open().parts["base"].description == "Birch"
+    # Only what changed is told, and not that all notes are called something else.
+    assert last.changes == ["Variable teeth changed from 20 to 30."]
+
+
+def test_a_note_on_a_dimension_is_left_out_and_said(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    path.write_bytes(with_old_notes(described(), "Fits\nthe tray", " "))
+    with pytest.warns(UserWarning) as told:
+        model = ecad.open(path)
+    assert [str(it.message) for it in told] == [
+        'old.ecad.json: Dimensions have no notes any more, so the note "Fits the tray" '
+        'is left out. It was in "Base outline". To say what a size is, give it a '
+        "variable, which can have a description. All else in the file is still there."
+    ]
+    assert format.to_text(model.file) == format.to_text(described().file)
+    both = json.loads(with_old_notes(described(), "Wide", "High"))
+    both["documents"][0]["links"] = [LINK]
+    said = format.left_out(json.dumps(both))
+    assert said.startswith("EverydayCAD has no Motion Links any more")
+    assert '"Wide" and "High" are left out. They were in "Base outline".' in said
+    assert not said.endswith("still there.")
+
+
+def test_an_older_version_is_combined_by_its_descriptions(tmp_path: Path):
+    ours, theirs = tmp_path / "ours.ecad.json", tmp_path / "theirs.ecad.json"
+    base = tmp_path / "base.ecad.json"
+    base.write_bytes(with_old_notes(described()))
+    changed = described()
+    changed.parts["base"].description = "Oak"
+    ours.write_bytes(format.to_text(changed.file).encode())
+    changed = described()
+    changed.joints["Pin"].description = "Grease it"
+    theirs.write_bytes(with_old_notes(changed))
+    combined = ecad.combine(ours, theirs, base=base)
+    assert (combined.conflicts, combined.warnings) == ([], [])
+    assert combined.model.parts["base"].description == "Oak"
+    assert combined.model.joints["Pin"].description == "Grease it"
+
+
+@pytest.mark.parametrize(
+    ("more", "said"),
+    [
+        ({"note": 3}, 'That is called "description" now.'),
+        ({"note": "Oak", "description": "Birch"}, "and there can be only one."),
+    ],
+)
+def test_a_note_that_cannot_be_carried_over_is_a_mistake(
+    more: dict[str, object], said: str
+):
+    data = json.loads(format.to_text(machine().file))
+    data["documents"][0]["parts"][0].update(more)
+    with pytest.raises(FormatError, match=f"parts/base/note.*{said}"):
+        format.parse(json.dumps(data))

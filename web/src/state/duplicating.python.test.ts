@@ -23,7 +23,13 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import JointPlace
 from everydaycad.drawing import draw_plane
+from everydaycad.rebuild import Memory
 from everydaycad.worker import _tie
+
+memory = Memory()  # so that parts that are alike in several of these are only built once
+
+def new(name):
+    return ecad.Model(ecad.new(name).file, memory=memory)
 
 def bar(model, name, at=0, document="rail"):
     part = model.add_part(name, document=document)
@@ -68,13 +74,13 @@ def compare_alone(*args, **more):
     global model
     was = format.to_text(model.file)
     compare(*args, **more)
-    model = ecad.Model(format.parse(was)[0], memory=model._memory)
+    model = ecad.Model(format.parse(was)[0], memory=memory)
 
-model = ecad.new("Rail")
+model = new("Rail")
 model.add_document("Library")
 model.set_variable("reach", 60)
 frame, hammer = bar(model, "Frame"), bar(model, "Hammer", 20)
-hammer.material, hammer.note = "wood", "Along the grain"
+hammer.material, hammer.description = "wood", "Along the grain"
 frame.turn(35, around=(1, 2, 0))
 frame.move((3, 4, 5))
 jack = model.insert_part(bar(model, "Bar", 0, "library"), document="rail", name="Jack")
@@ -92,7 +98,7 @@ compare("where they are", ["hammer", "jack"], (0, 0, 0))
 compare("those that are alike", ["hammer", "hammer-2", "jack"], (0, 200, 0))
 
 for on, is_first in (("frame", True), ("arm", False)):
-    model = ecad.new("Rail")
+    model = new("Rail")
     frame, arm = bar(model, "Frame"), bar(model, "Arm")
     pair = (frame, arm) if is_first else (arm, frame)
     pin = model.add_revolute("Pin", *pair, rim(model.parts[on]), limits=(-9, 60))
@@ -100,18 +106,18 @@ for on, is_first in (("frame", True), ("arm", False)):
     compare(f"one place on the {on}", ["arm"], (1, 2, 12))
 
 for way in ((0, 0, 1), (0, -1, 0), (1, 0, 0)):
-    model = ecad.new("Rail")
+    model = new("Rail")
     frame, arm = bar(model, "Frame"), bar(model, "Arm")
     model.add_revolute("Pin", frame, arm, at=(5, 5, 0), direction=way)
     compare(f"a line in numbers, {way}", ["arm"], (1, 2, 12))
 
-model = ecad.new("Rail")
+model = new("Rail")
 frame, arm = bar(model, "Frame"), bar(model, "Arm")
 halfway = JointPlace(("frame-plate/l1", "frame-plate/l3"), offset=(0, 0, 2))
 model.add_joint("Rail", frame, arm, (halfway, "arm-plate/top"), slides="xz")
 compare_alone("a custom joint between two faces", ["arm"], (1, 2, 30), outside=True)
 
-model = ecad.new("Rail")
+model = new("Rail")
 frame = bar(model, "Frame")
 plane = frame.add_plane("Above", on="frame-plate/top", offset=3)
 sketch = frame.add_sketch("Both", on=plane)
@@ -120,7 +126,7 @@ arm = model.add_part("Arm")
 arm.extrude(sketch, 4, name="Arm")
 compare("a sketch on another part", ["arm"], (0, 0, 20))
 
-model = ecad.new("Rail")
+model = new("Rail")
 model.set_variable("reach", 5)
 frame, arm, post = bar(model, "Frame"), bar(model, "Arm"), bar(model, "Post", 40)
 frame.grounded = post.grounded = True
@@ -132,20 +138,20 @@ model.add_revolute("Down", arm, post, at=("reach", "reach - 1", 0), direction=(0
 compare("places on the copied part", ["arm"], (3, 0, 30), outside=True)
 compare("grounded ones", ["frame", "post"], (0, 0, 60), outside=False)
 
-model = ecad.new("Rail")
+model = new("Rail")
 table, slab, peg = bar(model, "Table"), bar(model, "Slab"), bar(model, "Peg")
 table.turn(90, around=(0, 0, 1))
 tip = slab.add_point("Tip", on="slab-plate/top")
 model.add_align("Flat", table, slab, ("table-plate/top", "slab-plate/bottom"), offset="2 * 3")
 model.add_angle("Way", slab, table, ("slab-plate/l1", "table-plate/l1"), 90, reverse=True)
-model.add_center("Line", slab, peg, (rim(slab), rim(peg)), note="Snug")
+model.add_center("Line", slab, peg, (rim(slab), rim(peg)), description="Snug")
 model.add_align("Spot", peg, slab, ("peg-plate/bottom", tip))
 model.add_align("Tips", table, peg, (table.add_point("Tip", on="table-plate/top"), peg.add_point("Tip", on="peg-plate/top")))
 compare("relationships that slide along", ["slab", "peg"], (0, 60, 0))
 compare("relationships that would pull it back", ["slab"], (0, 7, 30))
 compare("along the line of one", ["peg"], (0, 0, 30))
 
-model = ecad.new("Rail")
+model = new("Rail")
 sun, planet = pins = [model.add_part(name) for name in ("Sun", "Planet")]
 for number, pin in enumerate(pins):
     outline = pin.add_sketch(f"{pin.name} outline")
@@ -159,14 +165,14 @@ tilt.angle = 40
 compare("around another one, and one with a problem", ["planet"], (-10, 10, 0))
 compare("where it is, with the one that has a problem", ["planet"], (0, 0, 0))
 
-model = ecad.new("Rail")
+model = new("Rail")
 frame, base, shaft, gear, blade, key = (
     bar(model, name, 20 * at)
     for at, name in enumerate(("Frame", "Base", "Shaft", "Gear", "Blade", "Key"))
 )
 model.add_rigid("Inside", shaft, gear, "shaft-plate/top")
 model.add_rigid_group("Stand", [frame, base])
-model.add_rigid_group("Rotor", [shaft, gear, blade], note="Pressed on")
+model.add_rigid_group("Rotor", [shaft, gear, blade], description="Pressed on")
 turning = model.add_revolute("Turning", base, shaft, at=(5, 45, 0), direction=(0, 0, 1))
 model.add_revolute("Hub", blade, key, at=(5, 85, 0), direction=(0, 0, 1))
 turning.drive(angle=20)

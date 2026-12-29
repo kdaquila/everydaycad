@@ -42,9 +42,8 @@ function withExtras(): EcadFile {
   const [sketch, extrude] = document?.steps ?? [];
   if (!document?.parts[0] || sketch?.kind !== "sketch" || extrude?.kind !== "extrude")
     throw new Error("The example has changed.");
-  document.parts[0].note = "Birch, along the length";
+  document.parts[0].description = "Birch, along the length";
   if (sketch.shapes[0]) sketch.shapes[0].name = "length";
-  if (sketch.dimensions[0]) sketch.dimensions[0].note = "The length of the tray";
   extrude.extent = { kind: "distance", distance: 4, back: "length / 30" };
   extrude.keep_lines = true;
   return file;
@@ -55,10 +54,9 @@ const onPlates = (part: string) => ({
 });
 const extrasInPython = `
 base = model.parts["base"]
-base.note = "Birch, along the length"
+base.description = "Birch, along the length"
 sketch = model.sketches["base-outline"]
 sketch.rename_shape("l1", "length")
-sketch.set_dimension("d1", "length", note="The length of the tray")
 model.extrudes["base"].data.extent.back = "length / 30"
 model.extrudes["base"].data.keep_lines = True`;
 
@@ -795,20 +793,20 @@ apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
     `${workedInPython}\nmodel.parts["base"].remove("keep")`,
   ],
   "a new variable": [
-    edits.addVariable(plates, { name: "gap", value: "length / 3", note: "Air" }),
-    'model.set_variable("gap", "length / 3", note="Air")',
+    edits.addVariable(plates, { name: "gap", value: "length / 3", description: "Air" }),
+    'model.set_variable("gap", "length / 3", description="Air")',
   ],
-  "a variable without a note": [
-    edits.addVariable(plates, { name: "gap", value: 2, note: "" }),
+  "a variable without a description": [
+    edits.addVariable(plates, { name: "gap", value: 2, description: "" }),
     'model.set_variable("gap", 2)',
   ],
-  "another value, keeping the note": [
+  "another value, keeping the description": [
     edits.changeVariable(plates, pin, { value: edits.toSize("7.0") }),
     'model.set_variable("pin", 7.0)',
   ],
-  "another note": [
-    edits.changeVariable(plates, length, { note: "Of the base" }),
-    'model.set_variable("length", 60, note="Of the base")',
+  "another description": [
+    edits.changeVariable(plates, length, { description: "Of the base" }),
+    'model.set_variable("length", 60, description="Of the base")',
   ],
   ...Object.fromEntries(
     ["Café Straße №5", "ＡＢ ſ İ x²", "Foo™ K", "日本", "--"].map((name) => [
@@ -1395,11 +1393,12 @@ model.add_slider("Drawer", base, arm, ("base/top", "arm/top")).rename("Rail")`,
   ],
   "a rigid group, with another name and a copy": [
     edits.duplicateDocument(
-      edits.renameRigidGroup(grouped, "two-plates", "handle", "Grip"),
+      edits.renameRigidGroup(grouped, "two-plates", "handle", "Grip", "Glued"),
       "two-plates",
     ),
     `${groupedInPython}
 handle.rename("Grip")
+handle.description = "Glued"
 model.documents["two-plates"].duplicate()`,
   ],
   "a rigid group with other parts": [
@@ -1473,9 +1472,9 @@ model.documents["two-plates"].remove()`,
 model.set_variable("gap", 2)
 model.remove_variable("gap")`,
   ],
-  "a variable without its note": [
-    edits.changeVariable(plates, pin, { note: "" }),
-    'model.set_variable("pin", 6, note="")',
+  "a variable without its description": [
+    edits.changeVariable(plates, pin, { description: "" }),
+    'model.set_variable("pin", 6, description="")',
   ],
   "a cut that adds to another part": [
     edits.changeExtrude(plates, "base-hole", {
@@ -1736,6 +1735,31 @@ add_copy(sketch.data, ["l1", "l2", "l3", "l4"], (100, 0), sketch._new_id)`,
   "a part with what needs it": [
     removed({ parts: ["base"] }, true),
     `${sharedInPython}\nmodel.parts["base"].remove("remove")`,
+  ],
+  "descriptions of a step, a part and a joint, and one that is taken away": [
+    edits.renamePart(
+      edits.renamePart(
+        edits.renameJoint(
+          edits.renameStep(plates, "base", "Slab", "Cut from one sheet"),
+          "two-plates",
+          "pin",
+          "",
+          "Oil it",
+        ),
+        "base",
+        "",
+        "Birch",
+      ),
+      "base",
+      "",
+      "",
+    ),
+    `
+model.steps["base"].rename("Slab")
+model.steps["base"].description = "Cut from one sheet"
+model.joints["pin"].description = "Oil it"
+model.parts["base"].description = "Birch"
+model.parts["base"].description = ""`,
   ],
   "other names for a step and a part, and a group": [
     edits.groupSteps(

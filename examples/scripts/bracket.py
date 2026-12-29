@@ -14,10 +14,10 @@ folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 # Sizes go by variables, so that one change moves all that belongs together.
 model = ecad.new("Bracket")
 model.set_variable("width", 40)
-model.set_variable("height", 80, note="Against the wall")
-model.set_variable("depth", 60, note="Under the shelf")
+model.set_variable("height", 80, description="Against the wall")
+model.set_variable("depth", 60, description="Under the shelf")
 model.set_variable("thickness", 4)
-model.set_variable("screw", 5, note="Loose fit for a 4.5 mm screw")
+model.set_variable("screw", 5, description="Loose fit for a 4.5 mm screw")
 
 # Its side, as an L. A path goes from point to point, and the sizes come after it.
 bracket = model.add_part("Bracket", material="steel")

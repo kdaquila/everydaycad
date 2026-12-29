@@ -290,7 +290,7 @@ def _drawn_apart(
             for document in (*before, ours, theirs)
             for item in document.steps
             for _, key, text in format.strings(item.model_dump(mode="json"))
-            if key not in {"name", "note", "drawing"}
+            if key not in {"name", "description", "drawing"}
             for name in format.ITEM_IN_NAME.findall(text)
         }
         for path in mine:
@@ -360,7 +360,7 @@ def _met_by_chance(
 
 def _drawn(item: InSketch) -> dict[str, object]:
     """What makes it the same thing. One line has one name, and one size."""
-    aside = {"id", "name", "construction", "drawing", "value", "note"}
+    aside = {"id", "name", "construction", "drawing", "value"}
     return item.model_dump(exclude=aside)
 
 

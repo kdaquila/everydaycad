@@ -511,7 +511,7 @@
         },
         "fineness": {
           "enum": ["coarse", "normal", "fine"],
-          "description": "Only for stl. Normal if left out."
+          "description": "Only for stl and glb. If left out, stl is normal and glb is fine."
         }
       }
     },
@@ -533,7 +533,7 @@
       "properties": {
         "kind": { "const": "exported" },
         "reply_to": { "type": "integer" },
-        "triangles": { "type": "integer", "description": "Only for stl." }
+        "triangles": { "type": "integer", "description": "Only for stl and glb." }
       }
     },
     "NotExported": {
