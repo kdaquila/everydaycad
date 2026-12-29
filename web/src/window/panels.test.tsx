@@ -42,12 +42,12 @@ async function change(from: string, to: string) {
 }
 
 test("the name of a panel is a menu that swaps it with a tab at the bottom", async () => {
-  expect(tabs()).toEqual(["Variables", "Notes", "History"]);
-  await change("Material", "Notes");
+  expect(tabs()).toEqual(["Variables", "History"]);
+  await change("Material", "History");
 
-  expect(tabs()).toEqual(["Variables", "Material", "History"]);
+  expect(tabs()).toEqual(["Variables", "Material"]);
   expect(frontTab()).toBe("Variables");
-  expect(placeAt("under").getByText("No notes yet")).toBeDefined();
+  expect(placeAt("under").getByText(/^Looking it up/)).toBeDefined();
   expect(placeAt("bottom").getByText("No part selected")).toBeDefined();
   expect(now().open).toMatchObject({ under: true, bottom: false }); // Choosing one unfolds it.
 });
@@ -61,7 +61,7 @@ test("what takes the place of the front tab is in front, and sides swap with eac
   await change("Outline", "Variables");
   expect(now().shows).toEqual({ left: "outline", right: "variables", under: "material" });
   expect(placeAt("left").getByRole("button", { name: /^Current document/ })).toBeDefined();
-  expect(tabs()).toEqual(["Tools", "Notes", "History"]);
+  expect(tabs()).toEqual(["Tools", "History"]);
 });
 
 test("any swaps leave every panel in one place, and drawn once", () => {
@@ -96,17 +96,17 @@ test("arrow keys go through the tabs, and Enter unfolds them", async () => {
   const [variables] = screen.getAllByRole("tab");
   act(() => variables!.focus());
   await user.keyboard("{ArrowRight}");
-  expect(frontTab()).toBe("Notes");
-  expect(document.activeElement?.textContent).toBe("Notes");
+  expect(frontTab()).toBe("History");
+  expect(document.activeElement?.textContent).toBe("History");
   expect(now().open.bottom).toBe(false);
 
   await user.keyboard("{Enter}");
   expect(now().open.bottom).toBe(true);
-  const shown = screen.getByRole("tabpanel", { name: "Notes" });
-  expect(shown.textContent).toContain("No notes yet");
+  const shown = screen.getByRole("tabpanel", { name: "History" });
+  expect(shown.textContent).toContain("Looking it up");
   expect(screen.getAllByRole("tabpanel")).toEqual([shown]);
 
-  await user.keyboard("{End}");
+  await user.keyboard("{Home}{End}");
   expect(frontTab()).toBe("History");
   await user.keyboard("{ArrowRight}");
   expect(frontTab()).toBe("Variables");
@@ -133,9 +133,9 @@ test("a panel is opened wherever it is, with its tab in front", () => {
   act(() => {
     choosePanel("under", "outline");
     choosePanel("left", "history");
-    choosePanel("right", "notes");
+    choosePanel("right", "variables");
   });
-  expect(now().tabs).toEqual(["variables", "material", "tools"]);
+  expect(now().tabs).toEqual(["material", "tools"]);
   act(() => {
     for (const place of ["left", "right", "under", "bottom"] as const) setPlace(place, false);
   });
@@ -145,7 +145,7 @@ test("a panel is opened wherever it is, with its tab in front", () => {
   act(() => runCommand(commandOf("history")));
   expect(now().open).toEqual({ left: true, right: false, under: false, bottom: true });
   act(() => startRename("document-1"));
-  expect(isShown("outline")).toBe(true); // It is under Notes now, so that opens too.
+  expect(isShown("outline")).toBe(true); // It is under Variables now, so that opens too.
 
   // Behind another tab, the command brings it to the front. In front, it folds.
   act(() => showPanel("tools"));

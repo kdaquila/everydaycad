@@ -19,7 +19,6 @@ import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, useSelection } from "@/model/selection";
 import { numberFor, partsWith } from "@/move/mode";
 import { isMoving, useMove } from "@/move/state";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane } from "@/plane/state";
 import { isQuick, useQuick } from "@/quick/state";
 import { isSectioning, useSection } from "@/section/state";
@@ -264,7 +263,6 @@ useSketch.subscribe((now, before) => {
   if (now.isPicking || now.open?.id !== before.open?.id) cancelDuplicate();
 });
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));

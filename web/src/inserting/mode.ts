@@ -16,7 +16,6 @@ import { isImporting, useImport } from "@/importing/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { isMoving, useMove } from "@/move/state";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -53,7 +52,6 @@ export function whyNotNow() {
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isNoting()) return "Finish the note first.";
   if (isDeleting()) return whyNotBesideDeleting();
   if (isSectioning()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
@@ -211,7 +209,6 @@ useSketch.subscribe((now, before) => {
   if (now.isPicking || now.open?.id !== before.open?.id) cancelInsert();
 });
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));

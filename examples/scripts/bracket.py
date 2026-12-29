@@ -70,7 +70,6 @@ print("Size:", bracket.size)
 print("Weight in steel:", round(bracket.volume * 0.00785), "g")
 print("Steps:", ", ".join(step.name for step in bracket.steps.values()))
 
-bracket.add_note("Is this enough for a 20 kg shelf?", plate.side("shelf"), by="Agent")
 model.save(folder / "bracket.ecad.json", by="Agent", note="First version")
 model.picture(folder / "bracket.png")
 model.export(folder / "bracket.step")

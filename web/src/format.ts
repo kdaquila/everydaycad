@@ -165,10 +165,6 @@ export interface EcadDocument {
    * Parts that are held together as one. Left out when there are none.
    */
   rigid_groups?: RigidGroup[];
-  /**
-   * Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
-   */
-  notes?: Note[];
 }
 /**
  * One solid thing. Steps build it.
@@ -1152,7 +1148,7 @@ export interface Insert {
   original: Id;
 }
 /**
- * Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups, notes and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
+ * Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
  */
 export interface Combine {
   id: Id;
@@ -1391,46 +1387,4 @@ export interface RigidGroup {
    * Two or more, in any order.
    */
   parts: Id[];
-}
-/**
- * Something to say about one spot, such as "rounder here".
- */
-export interface Note {
-  id: Id;
-  text: string;
-  spot: NoteSpot;
-  /**
-   * Who wrote it, such as the name of an agent. Left out for the person in the app.
-   */
-  by?: string;
-  /**
-   * It has been dealt with. It is kept until someone deletes it, and nobody minds any more if its spot is gone.
-   */
-  done?: boolean;
-}
-/**
- * A face, edge or corner of a finished part, and where on it. If its names no longer fit exactly one thing, the note is flagged and has to be pinned again.
- */
-export interface NoteSpot {
-  part: Id;
-  kind: "face" | "edge" | "corner";
-  on: GeometryName;
-  /**
-   * What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset and facing when all of the face or edge is meant, and for a corner.
-   */
-  measured_from?: GeometryName;
-  /**
-   * How far the spot is from measured_from. On a face, x, y and z in the document, as it was when it was pinned. On an edge, one number: how far along it.
-   *
-   * @minItems 1
-   * @maxItems 3
-   */
-  offset?: [number] | [number, number] | [number, number, number];
-  /**
-   * Which way the face was facing when it was pinned, or the way the axis of a round face pointed. If the face turns, offset turns along with it. Only a face has it.
-   *
-   * @minItems 3
-   * @maxItems 3
-   */
-  facing?: [number, number, number];
 }

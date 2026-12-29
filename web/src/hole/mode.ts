@@ -12,7 +12,7 @@ import { whyNotBesideJoint } from "@/joint/state";
 import { shownParts } from "@/model/open";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
-import { isNoting, useNotes } from "@/notes/state";
+import { useLastClick } from "@/model/lastClick";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -63,7 +63,6 @@ export function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
@@ -81,7 +80,7 @@ export const whyNotHole = () =>
 /** The spot that was clicked last, if its face is still selected. */
 export function spotClicked(): Aimed | undefined {
   const { selected } = useSelection.getState();
-  const { clicked } = useNotes.getState();
+  const { clicked } = useLastClick.getState();
   const [thing, ...others] = selected;
   if (!thing || others.length || !clicked || !isSame(thing, clicked.spotted.thing))
     return undefined;
@@ -310,9 +309,6 @@ useSketch.subscribe(() => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelHole();
-});
-useNotes.subscribe(() => {
-  if (isNoting()) cancelHole();
 });
 useAreas.subscribe(({ picking }) => {
   if (picking) cancelHole();

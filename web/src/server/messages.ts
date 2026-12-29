@@ -976,10 +976,6 @@ export interface Shapes {
    */
   lofts?: LoftShape[];
   /**
-   * Where the notes are now. One whose spot is gone isn't here.
-   */
-  notes?: NotePlace[];
-  /**
    * The parts that joints put somewhere else than the file says, such as after a size changed. Left out if there are none.
    */
   placed?: PlacedPart[];
@@ -1240,10 +1236,6 @@ export interface MeetingPlace {
    * How far along that it is, from 0 to 1. Left out for a point.
    */
   along?: number;
-}
-export interface NotePlace {
-  id: string;
-  at: Place;
 }
 export interface PlacedPart {
   id: string;

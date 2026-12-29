@@ -5,7 +5,6 @@ import type { EcadDocument, EcadFile, Extrude } from "@/format";
 import { spotClicked, whyNotNow } from "@/hole/mode";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
-import { isNoting, useNotes } from "@/notes/state";
 import { shownParts } from "@/model/open";
 import { drawnPlanes, isInFile } from "@/plane/bases";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -275,6 +274,5 @@ const stopFor = (isBusy: () => boolean) => () => {
 useWindow.subscribe(stopFor(() => Boolean(useWindow.getState().draft)));
 useSketch.subscribe(stopFor(isSketching));
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
 usePickAgain.subscribe(stopFor(() => Boolean(usePickAgain.getState().where)));

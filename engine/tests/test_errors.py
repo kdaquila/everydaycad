@@ -55,10 +55,6 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         lambda model, part, sketch: sketch.circle((10, 10), 5),
         ["diameter and at are the wrong way round", "circle(diameter, at)"],
     ),
-    (
-        lambda model, part, sketch: part.add_note("plate/top", "Glue this"),
-        ["text and on are the wrong way round"],
-    ),
     # The wrong kind of thing
     (
         lambda model, part, sketch: model.add_revolute("A", "Plate", part, (0, 0)),
@@ -437,10 +433,7 @@ def test_errors_that_were_there_before_still_fit():
 
 
 def test_every_method_that_a_message_names_is_there():
-    note = plate()[1].add_note("Glue this", "plate/top")
     for thing, attribute, method in (
-        (note, "on", "pin"),
-        (note, "at", "pin"),
         (plate()[0].add_axis("A", "X"), "axis", "place"),
         (plate()[2], "on", "put_on"),
     ):

@@ -1,4 +1,3 @@
-import { useNotes } from "@/notes/state";
 import { NumberField, TextField } from "@/pieces/fields";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { usePlane } from "@/plane/state";
@@ -16,7 +15,6 @@ export function VariableTool() {
   const draft = useWindow((state) => state.draft);
   const isPlane = usePlane((state) => state.draft !== undefined);
   const isSketch = useSketch(({ isPicking, open }) => isPicking || open !== undefined);
-  const isNote = useNotes((state) => state.draft !== undefined);
   if (!draft) return null;
   const type = (typed: Partial<VariableDraft>) =>
     useWindow.setState({ draft: { ...draft, ...typed } });
@@ -26,7 +24,7 @@ export function VariableTool() {
       whyNotOk={whyNotFinish(draft)}
       onOk={finishTool}
       onCancel={cancelTool}
-      isSecond={isSketch || isPlane || isNote}
+      isSecond={isSketch || isPlane}
     >
       <TextField
         label="Name"

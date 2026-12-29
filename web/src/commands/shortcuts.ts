@@ -34,8 +34,6 @@ import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAg
 import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
 import { escapePlacing, finishPlacing } from "@/plane/mode";
-import { escapeNote, finishNote, saveWords, selectNote } from "@/notes/mode";
-import { isNoting } from "@/notes/state";
 import { useLeaving } from "@/leaving/leaving";
 import { escapeMove } from "@/move/mode";
 import { isMoving } from "@/move/state";
@@ -138,17 +136,13 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeQuick() ||
         escapeJoint() ||
         escapeRigidGroup() ||
-        escapeNote() ||
         escapePlacing() ||
         escapeSection() ||
         escapeMove() ||
         onEscape()
       )
     ) {
-      if (!useWindow.getState().draft) {
-        select(null);
-        selectNote(undefined);
-      }
+      if (!useWindow.getState().draft) select(null);
       escape();
     }
   }
@@ -164,7 +158,6 @@ export function onKeyDown(event: KeyboardEvent) {
     isJointing() ||
     isGrouping() ||
     isPlacing() ||
-    isNoting() ||
     isSectioning() ||
     isPickingAgain();
   // Inside a tool panel, Enter reaches its OK button by itself.
@@ -188,7 +181,6 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isQuick()) finishQuick();
     else if (isJointing()) finishJoint();
     else if (isGrouping()) finishRigidGroup();
-    else if (isNoting()) finishNote();
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();
     else if (isMoving()) escapeMove();
@@ -210,12 +202,6 @@ export function onKeyDown(event: KeyboardEvent) {
   // Space presses the button that has the focus.
   if (key === "Space" && isOnButton) return;
   event.preventDefault();
-  if (command.id === "save") {
-    finishField();
-    const problem = saveWords();
-    runCommand(command);
-    if (problem) say(problem);
-    return;
-  }
+  if (command.id === "save") finishField();
   runCommand(command);
 }

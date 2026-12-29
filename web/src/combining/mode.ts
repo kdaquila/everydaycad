@@ -7,7 +7,6 @@ import { isSame } from "@/isSame";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { partsWith } from "@/move/mode";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
@@ -269,6 +268,5 @@ const stopFor = (isBusy: () => boolean) => () => {
 useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
 useSketch.subscribe(stopFor(isSketching));
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
 usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));

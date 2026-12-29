@@ -71,9 +71,6 @@ const file: EcadFile = {
         { id: "pair", name: "Pair", parts: ["peg", "pin"] },
         { id: "all", name: "All", parts: ["base", "peg", "pin"] },
       ],
-      notes: [
-        { id: "n", text: "Oil it", spot: { part: "peg", kind: "face", on: "peg-plate/top" } },
-      ],
     },
   ],
 };
@@ -171,7 +168,7 @@ test("it says what becomes of what is about the parts that are used up", async (
   await pick("base", "peg");
   const says = within(await screen.findByRole("region", { name: "What happens to them" }));
   expect(says.getByText(/Peg is no part of its own after this/)).not.toBeNull();
-  for (const name of ["Hinge", "Pair", "1 note"]) expect(says.getByText(name)).not.toBeNull();
+  for (const name of ["Hinge", "Pair"]) expect(says.getByText(name)).not.toBeNull();
   expect(says.getByText("All goes on with the other parts.")).not.toBeNull();
   expect(says.getByText("Peg gets the material and color of Base.")).not.toBeNull();
   await tick("Keep the used parts too");

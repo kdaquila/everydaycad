@@ -13,7 +13,6 @@ import { shownParts } from "@/model/open";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { drawnPlanes, madePlanes } from "@/plane/bases";
-import { isNoting } from "@/notes/state";
 import { whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import type { Solid } from "@/server/shapes";
@@ -96,7 +95,6 @@ export const whyNotStart = () =>
   files.whyNoDocument() ??
   (get().open ? "Finish the sketch first." : undefined) ??
   whyNotBesidePlacing() ??
-  (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude() ??
   whyNotBesideBlend() ??
   whyNotBesideShell() ??

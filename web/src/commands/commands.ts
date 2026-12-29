@@ -44,8 +44,6 @@ import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
 import { startBrowsing } from "@/leaving/browsing";
-import { isNoting } from "@/notes/state";
-import { startNote, whyNotNote } from "@/notes/mode";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
@@ -690,18 +688,6 @@ const list = [
     isOn: () => useQuick.getState().draft?.kind === "coil",
     whyNot: whyNotQuick,
     run: () => startQuick("coil"),
-  },
-  {
-    id: "note",
-    name: "Note",
-    menu: "Create",
-    icon: "note",
-    keys: ["T"],
-    help: "Pins a note to a spot on a part, for yourself or an agent.",
-    startsGroup: true,
-    isOn: isNoting,
-    whyNot: whyNotNote,
-    run: startNote,
   },
 
   {

@@ -60,8 +60,6 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
-    Note,
-    NoteSpot,
     OtherJoint,
     OutlinePlace,
     OutlineSection,
@@ -94,7 +92,7 @@ from everydaycad.format_types import (
 from everydaycad.freeing import is_all_free, named
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "group", "note"]
+type Kind = Literal["document", "part", "step", "joint", "group"]
 
 HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
@@ -191,27 +189,45 @@ def left_out(text: str | bytes) -> str:
     takes in everything, or can't read the file, as it says that itself.
 
     Before release 0.1 there were Motion Links, which tied how one joint moves to how
-    another one does. Only the file that is opened has them. The next save writes it
-    without them."""
+    another one does, and notes that were pinned to a spot on a part. Only the file that
+    is opened has them. The next save writes it without them."""
     try:
         if isinstance(text, bytes):
             text = text.decode(json.detect_encoding(text))
-        if '"links"' not in text:
+        if '"links"' not in text and '"notes"' not in text:
             return ""  # That is quick, and nearly always so.
         data: object = json.loads(text)
     except (ValueError, RecursionError):
         return ""
-    links = _take_out_links(data) if isinstance(data, dict) else []
-    if not links:
-        return ""
-    names = [f'"{_called(it)}"' for it in links]
+    links, notes = _take_out(data) if isinstance(data, dict) else ([], [])
+    said: list[str] = []
+    if links:
+        said.append(
+            "EverydayCAD has no Motion Links any more, so "
+            f"{_are_left_out([_called(it) for it in links])}. All parts stay where "
+            "they are, and the joints still work. They just don't move each other by a "
+            "set amount."
+        )
+    if notes:
+        words = [" ".join(str(_get(it, "text")).split()) for it in notes]
+        short = [it if len(it) <= 30 else f"{it[:27]}..." for it in words]
+        also = "It also has" if links else "EverydayCAD has"
+        what = "note" if len(notes) == 1 else "notes"
+        said.append(
+            f"{also} no notes pinned to a spot any more, so the {what} "
+            f"{_are_left_out(short)}."
+        )
+        if not links:
+            said.append("All else in the file is still there.")
+    return " ".join(said)
+
+
+def _are_left_out(called: Sequence[object]) -> str:
+    names = [f'"{it}"' for it in called]
     *most, last = names if len(names) < 6 else [*names[:4], f"{len(names) - 4} more"]
-    listed = f"{', '.join(most)} and {last} are" if most else f"{last} is"
-    return (
-        f"EverydayCAD has no Motion Links any more, so {listed} left out. All parts "
-        "stay where they are, and the joints still work. They just don't move each "
-        "other by a set amount."
-    )
+    if not most:
+        return f"{last} is left out"
+    return f"{', '.join(most)} and {last} are left out"
 
 
 def reread(file: EcadFile) -> EcadFile:
@@ -231,23 +247,25 @@ def _read_text(text: str | bytes) -> EcadFile:
     if not isinstance(data, dict):
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
     data = upgrade(data)
-    _take_out_links(data)
+    _take_out(data)
     file = _fit_schema(data)
     file.needs = None  # Only for opening it. `to_text` works it out again.
     return file
 
 
-def _take_out_links(data: Json) -> list[object]:
-    """See `left_out`. Anything else called `links` stays, and is a mistake that the
-    schema finds."""
-    found: list[object] = []
+def _take_out(data: Json) -> tuple[list[object], list[object]]:
+    """The links and the notes, see `left_out`. Anything else by those names stays, and
+    is a mistake that the schema finds."""
+    links: list[object] = []
+    notes: list[object] = []
     for document in _list(data, "documents"):
         if not isinstance(document, dict):
             continue
-        links = document.get("links")
-        if isinstance(links, list) and all(_get(it, "joints") for it in links):
-            found += document.pop("links")
-    return found
+        for name, has, found in (("links", "joints", links), ("notes", "spot", notes)):
+            there = document.get(name)
+            if isinstance(there, list) and all(_get(it, has) for it in there):
+                found += document.pop(name)
+    return links, notes
 
 
 def write(
@@ -483,11 +501,6 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
         for group in _list(document, "rigid_groups"):
             where = ("documents", home, "rigid_groups", str(_get(group, "id")))
             places[where] = f"{before}rigid group {_called(group)}"
-        for note in _list(document, "notes"):
-            where = ("documents", home, "notes", str(_get(note, "id")))
-            text = str(_get(note, "text"))
-            short = text if len(text) <= 30 else f"{text[:27]}..."
-            places[where] = f'{before}note "{short}"'
 
     def place(where: str) -> str:
         path = tuple(where.split("/"))
@@ -555,7 +568,6 @@ GEOMETRY = {
     "open",
     "items",
     "about",
-    "measured_from",
     "between",
     "through",
     "axis",
@@ -619,7 +631,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "group", "note")
+        for kind in ("document", "part", "step", "joint", "group")
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -655,7 +667,7 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | Note]:
+) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup]:
     for document in file.documents:
         match kind:
             case "document":
@@ -668,8 +680,6 @@ def _things(
                 yield from document.joints
             case "group":
                 yield from document.rigid_groups or []
-            case "note":
-                yield from document.notes or []
 
 
 def steps_used(key: str, text: str) -> list[str]:
@@ -1393,9 +1403,6 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         elif isinstance(step, Shell):
             yield from _check_shell(document, step, here)
 
-    for note in document.notes or []:
-        yield from _check_note(document, note, path)
-
     for part in document.parts:
         if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
             yield wrong
@@ -2071,38 +2078,6 @@ def _check_shell(document: EcadDocument, step: Shell, here: str) -> Iterator[Pro
             seen.add(name)
 
 
-def wrong_spot(spot: NoteSpot) -> str | None:
-    """What is wrong with how a spot is written down, if anything."""
-    given = [
-        name
-        for name in ("measured_from", "offset", "facing")
-        if getattr(spot, name) is not None
-    ]
-    if not given:
-        return None  # All of it is meant.
-    if spot.kind == "corner":
-        return f"A corner is a spot by itself. Leave out {', '.join(given)}."
-    needed = ["measured_from", "offset"] + ["facing"] * (spot.kind == "face")
-    if given != needed:
-        return f"On {spot.kind}s, {', '.join(needed)} only work together."
-    count = 3 if spot.kind == "face" else 1
-    if len(spot.offset or []) != count:
-        return f"On {spot.kind}s, offset takes {count} number{'s' * (count > 1)}."
-    return None
-
-
-def _check_note(document: EcadDocument, note: Note, path: str) -> Iterator[Problem]:
-    """Not whether its spot is still there. That only makes it a note without a place,
-    and never something that two sides have to choose about."""
-    here = f"{path}/notes/{note.id}/spot"
-    spot = note.spot
-    for where, key, text in strings(spot.model_dump(warnings=False), here):
-        if key in GEOMETRY:
-            yield from _check_name(document, text, where)
-    if message := wrong_spot(spot):
-        yield Problem(here, message)
-
-
 def _check_name(document: EcadDocument, text: str, where: str) -> Iterator[Problem]:
     """The file only refers to lines by their ids."""
     try:
@@ -2306,8 +2281,7 @@ def _fits(found: Sequence[str], option: str) -> bool:
 
 
 def new_id(file: EcadFile, kind: Kind, name: str) -> str:
-    """Make a permanent id from a name. Notes have none, so theirs is the start of what
-    they say."""
+    """Make a permanent id from a name."""
     return new_ids(file, kind)(name)
 
 
@@ -2319,19 +2293,19 @@ def new_copy_id(file: EcadFile, name: str) -> str:
 
 def new_copy_ids(file: EcadFile) -> Callable[[str], str]:
     """The same for many at a time."""
-    return _handing_out(_taken_ids(file, "part") | _taken_ids(file, "step"), "part")
+    return _handing_out(_taken_ids(file, "part") | _taken_ids(file, "step"))
 
 
 def new_ids(file: EcadFile, kind: Kind) -> Callable[[str], str]:
     """Hands out permanent ids for things with these names. It looks through the file
     only once, so use it for many at a time, while nothing else changes."""
-    return _handing_out(_taken_ids(file, kind), kind)
+    return _handing_out(_taken_ids(file, kind))
 
 
-def _handing_out(taken: set[str], kind: Kind) -> Callable[[str], str]:
+def _handing_out(taken: set[str]) -> Callable[[str], str]:
 
     def next_id(name: str) -> str:
-        id = _next_id(taken, kind, name)
+        id = _next_id(taken, name)
         taken.add(id)
         return id
 
@@ -2354,11 +2328,11 @@ def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     return taken
 
 
-def _next_id(taken: set[str], kind: Kind, name: str) -> str:
+def _next_id(taken: set[str], name: str) -> str:
     folded = unicodedata.normalize("NFKD", name.casefold())
     plain = folded.encode("ascii", "ignore").decode()
     words = re.findall("[a-z0-9]+", plain)
-    slug = "-".join(words[:4] if kind == "note" else words) or "item"
+    slug = "-".join(words) or "item"
     names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
     return next(id for id in names if id not in taken)
 
@@ -2380,7 +2354,7 @@ def item_ids(
     for _, key, text in strings(sketch.model_dump(warnings=False)):
         if key not in {"name", "note", "drawing"}:
             taken.update(ITEM_IN_NAME.findall(text))
-    # Areas, notes and face names elsewhere can still mention a line that was deleted.
+    # Areas and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:
         for item in _with_mentions(document):
             is_ours = isinstance(item, FROM_SKETCH) and item.sketch == sketch.id
@@ -2401,14 +2375,13 @@ def item_ids(
 
 def _with_mentions(
     document: EcadDocument,
-) -> Iterator[Step | Joint | RigidGroup | Note]:
+) -> Iterator[Step | Joint | RigidGroup]:
     yield from document.steps
     yield from document.joints
     yield from document.rigid_groups or []
-    yield from document.notes or []
 
 
-def _mentions(thing: Step | Joint | RigidGroup | Note) -> Iterator[tuple[str, str]]:
+def _mentions(thing: Step | Joint | RigidGroup) -> Iterator[tuple[str, str]]:
     """Every text in it that can hold the id of something else, with its field.
 
     Making an id goes through the whole file, and a script makes hundreds. Sketches and

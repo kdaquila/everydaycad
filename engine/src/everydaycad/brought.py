@@ -134,10 +134,7 @@ def let_names_follow(
             inside = format.within(document)
             own = set[str]().union(*(inside.get(id, set()) for id in still))
             joints = [it for it in document.joints if own.isdisjoint(it.parts)]
-            notes = [it for it in document.notes or [] if it.spot.part not in own]
-            things = (*later, *joints, *notes)
-            change(things, lambda name: wrapped(name, was.id, made, before))
+            change((*later, *joints), lambda name: wrapped(name, was.id, made, before))
     if now and not now.keep:
         made, _ = makers(document, now, there)
-        things = (*later, *document.joints, *(document.notes or []))
-        change(things, lambda name: unwrapped(name, now.id, made))
+        change((*later, *document.joints), lambda name: unwrapped(name, now.id, made))

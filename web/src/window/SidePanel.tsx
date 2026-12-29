@@ -12,13 +12,12 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { choosePanel, PANELS, type Side, useWindow } from "@/state/window";
 
 import { FoldButton } from "./FoldButton";
-import { panels, useTitleOf } from "./panels";
+import { panels } from "./panels";
 import { usePlace } from "./usePlace";
 
 /** The name of the panel at a side. Click it to show another one there. */
 function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
   const shown = useWindow((state) => state.shows[side]);
-  const titleOf = useTitleOf();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -28,7 +27,7 @@ function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
         )}
       >
         <span className={isSideways ? "[writing-mode:vertical-rl]" : "truncate"}>
-          {titleOf(shown)}
+          {panels[shown].title}
         </span>
         <Icon name="down" />
       </DropdownMenuTrigger>
@@ -38,7 +37,7 @@ function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
           <MenuAction
             key={name}
             icon={panels[name].icon}
-            name={titleOf(name)}
+            name={panels[name].title}
             isOn={name === shown}
             onClick={() => choosePanel(side, name)}
           />

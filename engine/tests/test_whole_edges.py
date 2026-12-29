@@ -1,7 +1,7 @@
 """An edge that the seam of a round face splits is one edge, and names in files from
 before that still mean the same."""
 
-from math import cos, pi, sin
+from math import pi
 from pathlib import Path
 
 import numpy as np
@@ -13,9 +13,7 @@ import everydaycad as ecad
 from everydaycad.api import Part
 from everydaycad.drawing import draw
 from everydaycad.format import parse, to_text
-from everydaycad.format_types import NoteSpot
-from everydaycad.shapes import NameLost, find_corner, find_edge, find_shapes
-from everydaycad.spots import find_spot, make_spot
+from everydaycad.shapes import NameLost, find_edge, find_shapes
 
 RIM = "house/l4 & hole/o1"
 FLOOR = "disc/o1 & slot/bottom"
@@ -168,33 +166,6 @@ def test_a_name_that_only_counts_says_why_it_cannot_be_used():
     part.fillet(name, 1, name="Soft")
     [problem] = model.problems
     assert "only counts edges that nothing tells apart" in problem.message
-
-
-def test_notes_in_older_files_stay_where_they_were():
-    model, part = slotted(0)
-    solid = model.rebuild().parts[part.id]
-    assert tuple(find_corner(FLOOR, [solid])) == pytest.approx((20, 0, 5))
-    measured = part._drawn()
-
-    def place(turn: float) -> tuple[float, float, float]:
-        return 20 * cos(turn), 20 * sin(turn), 5
-
-    # Both were measured from where the pieces met.
-    older = {"part": "disc", "kind": "edge", "measured_from": FLOOR, "offset": [2]}
-    for side, turn in (("l1", -0.1), ("l3", 0.1)):
-        spot = NoteSpot.model_validate({**older, "on": f"{FLOOR}[near slot/{side}]"})
-        thing, at = find_spot(spot, measured)
-        assert thing.name == FLOOR
-        assert at == pytest.approx(place(turn), abs=1e-3)
-    on_face = {**older, "kind": "face", "on": "slot/bottom", "facing": [0, 0, 1]}
-    spot = NoteSpot.model_validate({**on_face, "offset": [-0.5, 0.2, 0]})
-    assert find_spot(spot, measured)[1] == pytest.approx((19.5, 0.2, 5))
-
-    # New ones are measured from a real corner.
-    new = make_spot("disc", part.edge(FLOOR), place(0.1), measured)
-    assert new.on == FLOOR
-    assert new.measured_from == f"{FLOOR} & slot/l3"
-    assert find_spot(new, measured)[1] == pytest.approx(place(0.1), abs=2e-3)
 
 
 def test_the_rim_of_a_hole_in_an_imported_part(holed: str, tmp_path: Path):

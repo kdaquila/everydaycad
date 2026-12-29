@@ -75,31 +75,6 @@ class Variable(BaseModel):
     note: str | None = None
 
 
-class NoteSpot(BaseModel):
-    """
-    A face, edge or corner of a finished part, and where on it. If its names no longer fit exactly one thing, the note is flagged and has to be pinned again.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    part: Id
-    kind: Literal["face", "edge", "corner"]
-    on: GeometryName
-    measured_from: GeometryName | None = None
-    """
-    What was nearest when it was pinned: a corner of the face or edge, or a full circle around the face, which counts from its center. The spot keeps its distance to that when sizes change. Left out together with offset and facing when all of the face or edge is meant, and for a corner.
-    """
-    offset: Annotated[list[float] | None, Field(max_length=3, min_length=1)] = None
-    """
-    How far the spot is from measured_from. On a face, x, y and z in the document, as it was when it was pinned. On an edge, one number: how far along it.
-    """
-    facing: tuple[float, float, float] | None = None
-    """
-    Which way the face was facing when it was pinned, or the way the axis of a round face pointed. If the face turns, offset turns along with it. Only a face has it.
-    """
-
-
 class Turn(BaseModel):
     """
     One turn around a line through 0, 0, 0 of the document. Any way that a part can be turned is one such turn. Left out if the part is only moved.
@@ -1062,27 +1037,6 @@ class Limits(BaseModel):
     max: Size | None = None
 
 
-class Note(BaseModel):
-    """
-    Something to say about one spot, such as "rounder here".
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: Id
-    text: Annotated[str, Field(min_length=1)]
-    spot: NoteSpot
-    by: Annotated[str | None, Field(min_length=1)] = None
-    """
-    Who wrote it, such as the name of an agent. Left out for the person in the app.
-    """
-    done: bool = False
-    """
-    It has been dealt with. It is kept until someone deletes it, and nobody minds any more if its spot is gone.
-    """
-
-
 class PartPlace(BaseModel):
     """
     Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. If the joints don't fit there, such as after a size changed, the parts are put together starting from here. Left out for a part that is where it was drawn.
@@ -1606,7 +1560,7 @@ One thing that a loft goes through.
 
 class Combine(BaseModel):
     """
-    Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups, notes and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
+    Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
     """
 
     model_config = ConfigDict(
@@ -1746,10 +1700,6 @@ class EcadDocument(BaseModel):
     rigid_groups: list[RigidGroup] | None = None
     """
     Parts that are held together as one. Left out when there are none.
-    """
-    notes: list[Note] | None = None
-    """
-    Remarks pinned to spots on the parts, for people and agents. They build nothing. Left out when there are none.
     """
 
 

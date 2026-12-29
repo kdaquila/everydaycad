@@ -33,7 +33,6 @@ def play(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, Path], None]:
 def test_every_script_has_a_test():
     names = {path.name for path in SCRIPTS.glob("*.py")}
     assert names == {
-        "answer_a_note.py",
         "bracket.py",
         "change_a_file.py",
         "four_bar.py",
@@ -77,20 +76,6 @@ def test_the_knob(
     ]
     names = {path.name for path in tmp_path.iterdir() if path.is_file()}
     assert names == {"knob.ecad.json", "knob.png", "knob-inside.png", "knob.stl"}
-
-
-def test_answering_notes(
-    play: Callable[[str, Path], None],
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-):
-    play("answer_a_note.py", tmp_path)
-    assert "Rounded by 15.0 mm" in capsys.readouterr().out
-    corner, cable = ecad.open(tmp_path / "shelf.ecad.json").notes.values()
-    assert (corner.done, corner.on.name) == (True, "round-corner/side(board/p2)")
-    assert (cable.done, cable.problem) == (False, None)
-    assert cable.text.endswith("How wide is the plug that has to go through?")
-    assert len([*tmp_path.glob("*.png")]) == 3
 
 
 @pytest.mark.dormant  # `test_joints.py` has a four-bar that is awake.
@@ -225,7 +210,6 @@ def test_a_file_that_someone_has_open(
         await asyncio.to_thread(play, "change_a_file.py", path)
         said = capsys.readouterr().out
         assert "They changed: Variable height changed from 80 to 90 mm." in said
-        assert "Open note on Bracket: Is this enough for a 20 kg shelf?" in said
         assert "Newest version: Thicker, with a rib by" in said
         if is_same_thing:
             assert "Both changed variables/thickness/value" in said
@@ -240,6 +224,5 @@ def test_a_file_that_someone_has_open(
         assert values["height"] == 90
         assert values[change[0]] == change[1]
         assert "Rib" in [step["name"] for step in file["documents"][0]["steps"]]
-        assert file["documents"][0]["notes"][0]["done"]
 
     run(tmp_path, test)

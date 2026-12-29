@@ -17,7 +17,7 @@ import { useDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
 import { editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
-import type { EcadFile, Note, Sketch } from "@/format";
+import type { EcadFile, Sketch } from "@/format";
 import { editImport, putImport } from "@/importing/mode";
 import { useImport } from "@/importing/state";
 import { useDuplicate } from "@/duplicating/state";
@@ -30,8 +30,6 @@ import { useGrouping } from "@/grouping/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { useMove } from "@/move/state";
-import { editNote, type } from "@/notes/mode";
-import { useNotes } from "@/notes/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { useQuick } from "@/quick/state";
@@ -56,11 +54,6 @@ const sketch: Sketch = {
   shapes: [{ id: "o1", kind: "circle", center: "p1", radius: 5 }],
   constraints: [],
   dimensions: [],
-};
-const note: Note = {
-  id: "n",
-  text: "Look",
-  spot: { part: "plate", kind: "face", on: "plate/top" },
 };
 const file: EcadFile = {
   version: 1,
@@ -159,7 +152,6 @@ const file: EcadFile = {
         },
       ],
       rigid_groups: [{ id: "frame", name: "Frame", parts: ["plate", "motor"] }],
-      notes: [note],
     },
     {
       id: "e",
@@ -176,7 +168,6 @@ const LOST = "documents/d/steps/drawn/on";
 
 beforeEach(() => {
   usePlane.setState(usePlane.getInitialState(), true);
-  useNotes.setState(useNotes.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
@@ -243,7 +234,6 @@ const starts = {
   "a loft": run("loft"),
   "a joint": run("joint"),
   "a rigid group": run("rigidGroup"),
-  "a note": run("note"),
   "a variable": run("newVariable"),
   "a section": run("section"),
   "an export": run("export"),
@@ -265,7 +255,6 @@ const starts = {
   "changing a UCS": () => editPlaced("frame"),
   "changing a joint": () => editJoint("held"),
   "changing a rigid group": () => editRigidGroup("frame"),
-  "changing a note": () => editNote("n"),
   "picking a lost face again": () => startPickAgain(LOST),
   "deleting a step": () => startDeleting([{ kind: "step", part: "", name: "drawn" }]),
 };
@@ -292,10 +281,6 @@ const open = {
   "a rigid group": starts["changing a rigid group"],
   "a sketch": starts["changing a sketch"],
   "a section": openSection,
-  "a note": () => {
-    editNote("n");
-    type("Not saved yet");
-  },
   "deleting a step": starts["deleting a step"],
 };
 const now = () => ({
@@ -314,7 +299,6 @@ const now = () => ({
   insert: useInsert.getState().draft,
   duplicate: useDuplicate.getState().draft,
   areas: useAreas.getState().picking,
-  note: useNotes.getState().draft,
   sketch: useSketch.getState().open?.id,
   section: useSection.getState().isOpen,
   move: useMove.getState().isOn,

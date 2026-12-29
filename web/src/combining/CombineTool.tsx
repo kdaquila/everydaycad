@@ -114,14 +114,12 @@ function Others({ draft, document }: { draft: Draft; document: EcadDocument }) {
   );
 }
 
-const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
-
 /** What becomes of all that is about the parts that go into the other one. */
 function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const file = useServer((state) => state.file);
   if (!file || draft.keep || !draft.others.length) return null;
   const rests: Resting = restingWith(draft, file, document);
-  const { joints, groups, smaller, notes, repainted } = rests;
+  const { joints, groups, smaller, repainted } = rests;
   const things = [
     ...joints.map((name) => ({ icon: "joint" as const, name })),
     ...groups.map((name) => ({ icon: "rigidGroup" as const, name })),
@@ -138,7 +136,7 @@ function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }
         {listed(used)} {isOne ? "is no part of its own" : "are no parts of their own"} after this.
         Deleting this step brings {isOne ? "it" : "them"} back.
       </p>
-      {things.length + notes.length > 0 && (
+      {things.length > 0 && (
         <>
           <h3 className="text-muted">Off until then</h3>
           <ul>
@@ -147,11 +145,6 @@ function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }
                 <Icon name={icon} /> <span className="min-w-0 wrap-anywhere">{name}</span>
               </li>
             ))}
-            {notes.length > 0 && (
-              <li className="flex gap-2 py-0.5">
-                <Icon name="note" /> {count(notes.length, "note")}
-              </li>
-            )}
           </ul>
         </>
       )}

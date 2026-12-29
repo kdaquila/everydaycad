@@ -70,10 +70,6 @@ hollow.set_walls("pin-plate/l3", 2)
 part("base").move((0, 0, 30))
 data = now()
 [here] = data["documents"]
-here["notes"] = [
-    dict(id=f"note-{id}", text="Look", spot=dict(kind="face", part=id, on="pin-plate/top"))
-    for id in ("base", "pin")
-]
 here["steps"].append(dict(
     id="late", name="Late", kind="sketch", part="base", on="peg-plate/top",
     points=[], shapes=[], constraints=[], dimensions=[],

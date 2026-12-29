@@ -140,15 +140,14 @@ def test_a_revolve_that_makes_the_part_is_needed_by_what_changes_it():
     assert model.steps["knob"].group == "Turning"
 
 
-def test_joints_and_notes_go_with_a_part():
+def test_joints_go_with_a_part():
     model = two_parts()
     base, arm = model.parts["base"], model.parts["arm"]
     model.add_revolute("Hinge", base, arm, at=(0, 0, 0), direction=(0, 0, 1))
-    note = arm.add_note("Too thin", on="arm-block/top")
-    with pytest.raises(ValueError, match=f'joint "hinge", note "{note.id}"'):
+    with pytest.raises(ValueError, match='joint "hinge"'):
         arm.remove()
     gone = arm.remove(dependents="remove")
-    assert (gone.joints, gone.notes) == (["hinge"], [note.id])
+    assert gone.joints == ["hinge"]
     assert gone.steps == ["arm-outline", "arm-block"]
     parse(to_text(model.file))
 

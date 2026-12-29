@@ -1,7 +1,6 @@
 """Parts that aren't where they were drawn: everything that looks at them goes by where
 they are, and nothing that builds them does."""
 
-import json
 import math
 from multiprocessing import Pipe
 from pathlib import Path
@@ -127,20 +126,6 @@ def test_exact_after_any_turn(box: Part):
         x, y, z = placing.point(drawn[corner.name])
         exact = corner.exact
         assert math.dist((x, y, z), (exact.X, exact.Y, exact.Z)) < 1e-9
-
-
-def test_notes_come_along(model: Model, box: Part):
-    note = box.add_note("rounder", "body/top", (30, 10, 10))
-    box.turn(90, "X", about=(0, 0, 0))
-    box.move((0, 0, 7))
-    assert note.at == (30, -10, 17) and note.view == (0, -1, 0)
-    assert note.on.name == "body/top"
-    before = note.data.spot.model_copy()
-    note.pin("body/top", (30, -10, 17))
-    assert note.data.spot == before  # so it doesn't matter when it is pinned
-    with pytest.raises(ValueError, match=r"is \(30.0, -10.0, 17.0\)"):
-        note.pin("body/top", (30, 5, 17))
-    assert not model.problems
 
 
 def test_a_picture_shows_it_in_its_place(model: Model, box: Part, tmp_path: Path):
@@ -348,7 +333,6 @@ def test_the_page_gets_the_part_as_drawn_and_measures_it_in_place():
     def tried(z: float) -> tuple[bytes, float | None]:
         model = ecad.open(PLATES)
         model.joints["Pin"].remove()
-        model.parts["arm"].add_note("here", "arm/top")
         model.parts["arm"].move((0, 0, z))
         build = Build("a.ecad.json", "r", format.to_text(model.file).encode())
         desk = _Desk(Pipe()[0])
@@ -366,8 +350,6 @@ def test_the_page_gets_the_part_as_drawn_and_measures_it_in_place():
     drawn, before = tried(0)
     moved, after = tried(25)
     assert drawn == moved
-    size = int.from_bytes(drawn[:4], "little")
-    assert json.loads(drawn[4 : 4 + size])["notes"]
     assert before is not None and after == close(before + 25)
 
 

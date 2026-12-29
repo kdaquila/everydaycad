@@ -460,7 +460,6 @@ def pack(
     problems: Iterable[Problem],
     sketches: Sequence[mt.SketchShape] = (),
     planes: Sequence[mt.PlaneShape] = (),
-    notes: Sequence[mt.NotePlace] = (),
     axes: Sequence[mt.AxisShape] = (),
     points: Sequence[mt.PointShape] = (),
     ucs: Sequence[mt.PlaneShape] = (),
@@ -482,7 +481,6 @@ def pack(
         points=list(points) or None,
         ucs=list(ucs) or None,
         lofts=list(lofts) or None,
-        notes=list(notes) or None,
         placed=list(placed) or None,
         joints=list(joints) or None,
         problems=to_messages(problems),
@@ -691,7 +689,6 @@ class _Desk:
         )
         from everydaycad.placing import Placing
         from everydaycad.rebuild import Outdated
-        from everydaycad.spots import find_notes
 
         drawings: dict[str, Drawing] = {}
         placings: dict[str, Placing] = {}
@@ -700,7 +697,6 @@ class _Desk:
         axes: list[mt.AxisShape] = []
         points: list[mt.PointShape] = []
         ucs: list[mt.PlaneShape] = []
-        notes: list[mt.NotePlace] = []
         placed: list[mt.PlacedPart] = []
         joints: list[mt.JointSeat] = []
         lofts: list[mt.LoftShape] = []
@@ -749,13 +745,6 @@ class _Desk:
                     log.exception("Something went wrong while drawing a part.")
                     message = f"This part can't be drawn: {error}"
                     problems.append(Problem(f"parts/{id}", message))
-            drawn = {id: drawing.measured for id, drawing in drawings.items()}
-            for document in file.documents:
-                found, lost = find_notes(document, drawn.get, problems)
-                notes += [mt.NotePlace(id=id, at=at) for id, at in found.items()]
-                # A note that is written wrong says so already.
-                known = {problem.where for problem in problems}
-                problems += [it for it in lost if it.where not in known]
             problems = in_words(file, problems)
         except Outdated:
             raise
@@ -771,7 +760,6 @@ class _Desk:
             problems,
             sketches,
             planes,
-            notes,
             axes,
             points,
             ucs,

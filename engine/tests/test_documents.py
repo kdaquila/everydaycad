@@ -347,7 +347,6 @@ def counterbored() -> tuple[ecad.Model, Extrude]:
 def test_widths_follow_a_renamed_variable_and_a_copied_document():
     model, hole = counterbored()
     part = model.parts["box"]
-    part.add_note("Deep enough?", hole.ledge("w1"))
     floor = part.add_sketch("On the ledge", on=hole.ledge("w1"))
     floor.point((5, 7))
     volume = part.volume
@@ -362,9 +361,6 @@ def test_widths_follow_a_renamed_variable_and_a_copied_document():
     copy = model.documents["box"].duplicate()
     assert copy.parts["Box"].volume == volume
     assert model.sketches["on-the-ledge-2"].on == "hole-2/ledge(w1)"
-    assert [note.data.spot.on for note in copy.parts["Box"].notes.values()] == [
-        "hole-2/ledge(w1)"
-    ]
     assert model.problems == []
 
 

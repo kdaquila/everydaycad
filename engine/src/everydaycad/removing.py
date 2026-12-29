@@ -36,8 +36,6 @@ class Removal:
     groups: list[str]
     """The rigid groups that have fewer than two parts left. They go too. Others only
     lose the parts that go."""
-    notes: list[str]
-    """Those on the parts that go. They go too."""
     back: list[str]
     """The parts that a combine had used up, and that are parts of their own again if
     all of this goes."""
@@ -98,7 +96,6 @@ def plan(
             for it in document.rigid_groups or []
             if not {*parts}.isdisjoint(it.parts) and len({*it.parts} - {*parts}) < 2
         ],
-        notes=[it.id for it in document.notes or [] if it.spot.part in parts],
         back=[
             it
             for it in format.used_up(document)
@@ -155,9 +152,6 @@ def carry_out(
         for group in groups:
             group.parts = [id for id in group.parts if id not in parts]
         document.rigid_groups = groups or None
-    if document.notes:
-        notes = set(removal.notes)
-        document.notes = [it for it in document.notes if it.id not in notes] or None
     bring_back(document, were)
 
 
@@ -181,12 +175,10 @@ def named(document: EcadDocument, removal: Removal) -> list[str]:
     """What else is affected, for a message, such as `step "hole"`."""
     joints = [it for it in document.joints if it.id in removal.joints]
     groups = [it for it in document.rigid_groups or [] if it.id in removal.groups]
-    notes = [it for it in document.notes or [] if it.id in removal.notes]
     return [
         *(f'step "{id}"' for id in removal.dependents),
         *(f'{word(joint)} "{joint.id}"' for joint in joints),
         *(f'rigid group "{group.id}"' for group in groups),
-        *(f'note "{note.id}"' for note in notes),
     ]
 
 
