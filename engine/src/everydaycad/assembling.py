@@ -874,9 +874,9 @@ def _kind_of(joint: Joint) -> Kind:
         return joint.kind
     called = dict(zip(axes_of(joint), WAYS, strict=True))
     slides = "".join(sorted(called[way] for way in joint.slides or ()))
-    if joint.turns is None:
+    if joint.turns_around is None:
         return free_of(slides, "held")
-    return free_of(slides, "free" if joint.turns == "free" else "around z")
+    return free_of(slides, "free" if joint.turns_around == "free" else "around z")
 
 
 def sharing(

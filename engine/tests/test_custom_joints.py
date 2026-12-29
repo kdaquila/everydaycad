@@ -55,7 +55,7 @@ def written(slides: str, turns: Turns) -> dict[str, Any]:
     if slides:
         found["slides"] = [*slides]
     if turns:
-        found["turns"] = turns
+        found["turns_around"] = turns
     return found
 
 
@@ -274,14 +274,18 @@ def test_limits_go_with_a_name():
 
 
 WRONG: list[tuple[dict[str, Any], str, str]] = [
-    ({"kind": "custom", "turns": "x"}, "", 'kind "revolute" and z_is "x"'),
+    ({"kind": "custom", "turns_around": "x"}, "", 'kind "revolute" and z_is "x"'),
     (
-        {"kind": "custom", "turns": "z", "slides": ["y"]},
+        {"kind": "custom", "turns_around": "z", "slides": ["y"]},
         "",
         'kind "pin-slot" and x_is "y"',
     ),
     ({"kind": "custom"}, "", 'kind "rigid"'),
-    ({"kind": "custom", "turns": "free", "slides": [*"xyz"]}, "", "holds nothing"),
+    (
+        {"kind": "custom", "turns_around": "free", "slides": [*"xyz"]},
+        "",
+        "holds nothing",
+    ),
     ({"kind": "custom", "slides": [*"xxy"]}, "/slides", "twice"),
     ({"kind": "rigid", "z_is": "x"}, "/z_is", "Leave it out"),
     ({"kind": "slider", "x_is": "y"}, "/x_is", "Only a pin-slot"),
@@ -360,7 +364,10 @@ def test_what_changed_is_said_in_words():
     joint = model.add_joint("Float", one, two, on, slides="xy")
     said = [str(it) for it in compare(before, model.file)]
     assert any("which slides along x and y" in it for it in said)
-    changes: list[dict[str, Any]] = [{"slides": ["z"], "turns": "x"}, {"slides": None}]
+    changes: list[dict[str, Any]] = [
+        {"slides": ["z"], "turns_around": "x"},
+        {"slides": None},
+    ]
     for change in changes:
         now = model.file.model_copy(deep=True)
         it = now.documents[0].joints[0]
@@ -389,13 +396,13 @@ def test_what_both_sides_free_is_asked_about():
         return file
 
     file, [conflict] = merge(
-        model.file, changed(slides=["x", "z"]), changed(turns="free")
+        model.file, changed(slides=["x", "z"]), changed(turns_around="free")
     )
     assert file is None
     file, left = merge(
         model.file,
         changed(slides=["x", "z"]),
-        changed(turns="free"),
+        changed(turns_around="free"),
         {conflict.key: "theirs"},
     )
     assert left == []

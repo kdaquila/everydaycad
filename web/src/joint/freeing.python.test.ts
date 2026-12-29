@@ -91,7 +91,7 @@ test("what a kind leaves free is read back from what the file says", () => {
     const joint = (
       found
         ? { ...both, kind: found.kind, z_is: found.z, ...(found.x !== "x" && { x_is: found.x }) }
-        : { ...both, kind: "custom", slides, turns }
+        : { ...both, kind: "custom", slides, turns_around: turns }
     ) as Joint;
     if ("sides" in joint) throw new Error("It has places.");
     expect(freeIn(joint)).toEqual(free);

@@ -2146,7 +2146,7 @@
           "minItems": 1,
           "maxItems": 3
         },
-        "turns": {
+        "turns_around": {
           "type": "string",
           "enum": ["x", "y", "z", "free"],
           "description": "The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn."

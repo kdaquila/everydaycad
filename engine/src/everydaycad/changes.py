@@ -501,7 +501,8 @@ class _Words:
                 if places := fields.get("places"):
                     text += f", {self._show('places', places)}"
                 if fields["kind"] == "custom":
-                    text += f", which {_moves(fields.get('slides'), fields['turns'])}"
+                    free = fields.get("slides"), fields.get("turns_around")
+                    text += f", which {_moves(*free)}"
                 for field in ("z_is", "x_is"):
                     if way := fields.get(field):
                         text += f", with {way} as its {field[0]}"
@@ -654,7 +655,7 @@ class _Words:
         if field == "slides":
             now = f"now {_moves(b, None)}" if b else "no longer slides"
             return f"{_capital(thing)} {now}."
-        if field == "turns":
+        if field == "turns_around":
             now = f"now {_moves(None, b)}" if b else "no longer turns"
             return f"{_capital(thing)} {now}."
         if field in {"z_is", "x_is"}:

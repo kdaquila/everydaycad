@@ -69,7 +69,9 @@ def is_all_free(slides: Collection[str], turns: Turns) -> bool:
 def free_in(joint: Joint) -> tuple[tuple[Way, ...], Turns]:
     """What a joint slides along and turns around, in the directions of its places."""
     if isinstance(joint, CustomJoint):
-        return tuple(way for way in WAYS if way in (joint.slides or ())), joint.turns
+        return tuple(
+            way for way in WAYS if way in (joint.slides or ())
+        ), joint.turns_around
     if isinstance(joint, Relationship):
         raise TypeError("A relationship has no directions.")
     slides, turns = FREE[joint.kind]
@@ -117,7 +119,7 @@ def axes_of(joint: Joint) -> tuple[Way, Way, Way]:
     z: Way = "z"
     x: Way | None = None
     if isinstance(joint, CustomJoint):
-        z = joint.turns if joint.turns in WAYS else "z"
+        z = joint.turns_around if joint.turns_around in WAYS else "z"
     elif not isinstance(joint, Relationship):
         z = joint.z_is
         if not isinstance(joint, Revolute) and joint.kind == "pin-slot":

@@ -1203,7 +1203,7 @@ class Model:
         if found is None:
             model = ft.CustomJoint
             free = [way for way in freeing.WAYS if way in along]
-            more |= {"slides": free or None, "turns": turns}
+            more |= {"slides": free or None, "turns_around": turns}
         elif kind == "revolute":
             model = ft.Revolute
             more["z_is"] = found.z_is

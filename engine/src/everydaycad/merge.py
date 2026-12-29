@@ -56,7 +56,7 @@ TOGETHER = {
     "links": {"joints", "moves", "ratio", "reverse"},
     "joints": {
         *("kind", "parts", "sides", "reverse", "offset", "angle"),
-        *("slides", "turns", "z_is", "x_is"),
+        *("slides", "turns_around", "z_is", "x_is"),
     },
     "shapes": {"start", "end", "center", "corner"},
 }

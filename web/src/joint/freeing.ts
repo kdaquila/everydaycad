@@ -68,7 +68,7 @@ function axesOf(joint: Seated): Pick<Named, "z" | "x"> {
 /** What a joint slides along and turns around, in the directions of its places. */
 export function freeIn(joint: Seated): Free {
   if (joint.kind === "custom") {
-    const { slides = [], turns } = joint;
+    const { slides = [], turns_around: turns } = joint;
     return { slides: AXES.filter((axis) => slides.some((each) => each === axis)), turns };
   }
   const { z, x } = axesOf(joint);

@@ -502,7 +502,16 @@ class _Bench:
 
 
 type AnyPlace = PlanePlace | AxisPlace | PointPlace | UcsPlace | JointPlace
-JOINT_FIELDS = ("parts", "places", "at", "direction", "z_is", "x_is", "slides", "turns")
+JOINT_FIELDS = (
+    "parts",
+    "places",
+    "at",
+    "direction",
+    "z_is",
+    "x_is",
+    "slides",
+    "turns_around",
+)
 """Where something wrong with a joint leaves it without a place."""
 
 type Wanted = Literal[

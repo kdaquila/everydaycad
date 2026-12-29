@@ -344,7 +344,11 @@ function waysFor(free: Free) {
   const found = named(free);
   if (!found) {
     const { slides, turns } = free;
-    return { kind: "custom" as const, ...(slides.length && { slides }), ...(turns && { turns }) };
+    return {
+      kind: "custom" as const,
+      ...(slides.length && { slides }),
+      ...(turns && { turns_around: turns }),
+    };
   }
   const { kind, z, x } = found;
   return { kind, ...(z !== "z" && { z_is: z }), ...(x !== "x" && { x_is: x }) };

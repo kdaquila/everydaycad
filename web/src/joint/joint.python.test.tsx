@@ -339,7 +339,7 @@ test("the switches say what a joint is, and the kinds set the switches", async (
   await press("Free x");
   await press("OK");
   expect(joints()).toMatchObject([{ kind: "custom", slides: ["x", "z"], name: "Joint 1" }]);
-  expect(joints()[0]).not.toHaveProperty("turns");
+  expect(joints()[0]).not.toHaveProperty("turns_around");
   // What can slide stays where it is. Only y is brought together.
   expect(armAt()?.moved).toEqual([80, 10, 0]);
   screen.getByText("Custom · Base and Arm");

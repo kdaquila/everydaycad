@@ -191,7 +191,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - The parts turn around z and slide along it. In a `pin-slot`, they slide along x of the first place. An angle is how far x of the second place is turned from x of the first, and a distance how far the second is along from the first.
   - A place can have `between` in place of `at`, with two flat things: `{ "between": ["block/l1", "block/l3"] }`. It is halfway between their middles, and z goes the way that the first one faces.
   - **`z_is`** is for a joint that goes by another direction of its places than z. With `"z_is": "x"`, a `revolute` turns around the x of its places. A `pin-slot` also has `x_is`, the direction that it slides along. Left out, they are z and x.
-  - **`custom`** is for what none of the other kinds does. `slides` lists the directions of the first place that the second part can slide along, and `turns` is the one it can turn around, or `free` for every way. What is left out is held:
+  - **`custom`** is for what none of the other kinds does. `slides` lists the directions of the first place that the second part can slide along, and `turns_around` is the one it can turn around, or `free` for every way. What is left out is held:
 
     ```json
     {

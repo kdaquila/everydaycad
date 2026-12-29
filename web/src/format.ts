@@ -1142,7 +1142,7 @@ export interface CustomJoint {
   /**
    * The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn.
    */
-  turns?: "x" | "y" | "z" | "free";
+  turns_around?: "x" | "y" | "z" | "free";
 }
 /**
  * Says one thing about how two parts are to each other, and leaves them free to move in every other way. A few of them can do what one joint does. align puts two things on one another: flat ones in one plane, straight or round ones on one line, points in one spot, or a line or a point on something flat. angle keeps an angle between two directions. center puts something halfway between two flat things, or two round things on one line. tangent lets a round face touch a flat or another round one.

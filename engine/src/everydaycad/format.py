@@ -1396,14 +1396,14 @@ def _check_custom(joint: CustomJoint, here: str) -> Iterator[Problem]:
     slides = joint.slides or ()
     for way in _repeated(slides):
         yield Problem(f"{here}/slides", f"{way} is in it twice. Keep one.")
-    if is_all_free(slides, joint.turns):
+    if is_all_free(slides, joint.turns_around):
         yield Problem(here, "This leaves everything free, so it holds nothing.")
-    elif it := named(slides, joint.turns):
+    elif it := named(slides, joint.turns_around):
         more = [f'kind "{it.kind}"']
         more += [f'z_is "{it.z_is}"'] if it.z_is != "z" else []
         more += [f'x_is "{it.x_is}"'] if it.x_is != "x" else []
         message = f"This has a name: {it.kind}. Write it with {' and '.join(more)},"
-        yield Problem(here, f"{message} and without slides and turns.")
+        yield Problem(here, f"{message} and without slides and turns_around.")
 
 
 def _check_ways(joint: Revolute | OtherJoint, here: str) -> Iterator[Problem]:

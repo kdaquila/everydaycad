@@ -1207,7 +1207,7 @@ class CustomJoint(BaseModel):
     """
     The directions of the first place along which the second can slide. Left out, it can't slide.
     """
-    turns: Literal["x", "y", "z", "free"] | None = None
+    turns_around: Literal["x", "y", "z", "free"] | None = None
     """
     The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn.
     """

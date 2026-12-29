@@ -93,7 +93,7 @@ test.each<[string, Joint]>([
   ],
   [
     "a custom one that turns every way",
-    { ...both, kind: "custom", places: [top("a"), top("b")], slides: ["y"], turns: "free" },
+    { ...both, kind: "custom", places: [top("a"), top("b")], slides: ["y"], turns_around: "free" },
   ],
   ["a hinge in numbers", { ...both, kind: "revolute", at: [1, 2, 3], direction: [0, 0, 1] }],
 ])("%s is read and written without a change", (_, joint) => {
