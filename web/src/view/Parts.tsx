@@ -26,7 +26,7 @@ import { useSketch } from "@/sketch/state";
 import { useCurrentDocument } from "@/state/file";
 
 import { edgePieces } from "./edgePieces";
-import { BEHIND, Edges } from "./Edges";
+import { BEHIND, Edges, ON_LINES } from "./Edges";
 import { isDark, type Look, lookOf } from "./looks";
 import { Outline } from "./Outline";
 import { linear, realMaterial } from "./realMaterial";
@@ -286,7 +286,7 @@ const Body = memo(function Body(part: BodyProps) {
     () =>
       showsBehind
         ? makeAllMaterials(surface, true, "edges", index).map((each) =>
-            Object.assign(each, { depthFunc: GreaterDepth }),
+            Object.assign(each, { depthFunc: GreaterDepth, ...ON_LINES }),
           )
         : [],
     [surface, showsBehind, index],
