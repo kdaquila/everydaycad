@@ -2,6 +2,8 @@
 /**
  * `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. It can
  * also be one file, or nothing for the EverydayCAD folder in Documents.
+ *
+ * `npx everydaycad python my_part.py` runs a script with the Python that the app runs on.
  */
 
 import { spawn } from "node:child_process";
@@ -18,14 +20,6 @@ function stop(why: unknown): never {
   console.error(why instanceof Error ? why.message : why);
   process.exit(1);
 }
-
-let start: Start;
-try {
-  start = whatToOpen(process.argv[2], "", "npx everydaycad");
-} catch (error) {
-  stop(error);
-}
-const { folder } = start;
 
 const stopping = new AbortController();
 let askedAt = 0;
@@ -53,8 +47,31 @@ function openBrowser(address: string) {
   browser.unref();
 }
 
-async function run() {
-  const python = await installPython(path.join(inPackage, "engine"), userFolder(), stopping.signal);
+const findPython = () =>
+  installPython(path.join(inPackage, "engine"), userFolder(), stopping.signal);
+
+/** Everything after the word `python` is for Python itself. Gives its exit code. */
+async function runPython(args: string[]): Promise<number> {
+  const python = await findPython();
+  try {
+    if (stopping.signal.aborted) return 1;
+    const script = spawn(python.command, args, { stdio: "inherit" });
+    // Ctrl+C reaches the script by itself, and it may want to finish something first.
+    for (const signal of ["SIGTERM", "SIGHUP"] as const)
+      process.on(signal, () => script.kill(signal));
+    python.removeOthers().catch(() => {}); // The next start tries again.
+    return await new Promise((resolve, reject) => {
+      script.on("error", reject);
+      script.on("exit", (code) => resolve(code ?? 1));
+    });
+  } finally {
+    python.release();
+  }
+}
+
+async function openApp(start: Start) {
+  const { folder } = start;
+  const python = await findPython();
   try {
     const server = await keepPythonRunning(
       // -I keeps Python from picking up modules that happen to be in the way.
@@ -96,9 +113,12 @@ async function run() {
   }
 }
 
+const [typed, ...others] = process.argv.slice(2);
+let code = 0;
 try {
-  await run();
+  if (typed === "python") code = await runPython(others);
+  else await openApp(whatToOpen(typed, "", "npx everydaycad"));
 } catch (error) {
   if (!stopping.signal.aborted) stop(error);
 }
-process.exit();
+process.exit(code);
