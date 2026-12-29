@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -13,7 +13,7 @@ const user = userEvent.setup();
 beforeEach(() => {
   openForTest();
   useWindow.setState(startingWindow(1366));
-  useView.setState({ shading: "edges", light: "studio", xray: false });
+  useView.setState({ shading: "edges", light: "studio", edgeOpacity: 1, xray: false });
   render(<ViewBar />);
 });
 afterEach(cleanup);
@@ -43,6 +43,8 @@ test("the options work with only the keyboard, stay open and never change the mo
   expect(document.activeElement).toBe(show.getByRole("checkbox", { name: "Axes" }));
   await user.keyboard(" ");
   await user.tab();
+  expect(document.activeElement).toBe(within(options).getByRole("slider"));
+  await user.tab();
   expect(document.activeElement).toBe(lights.getByRole("radio", { name: "Studio" }));
   await user.keyboard("{ArrowDown}");
 
@@ -55,3 +57,19 @@ test("the options work with only the keyboard, stay open and never change the mo
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "View options" }));
 });
+
+test.each(["edges", "wireframe"] as const)(
+  "the edge opacity goes from 10% to 100%, and leaves %s on",
+  async (shading) => {
+    useView.setState({ shading });
+    await user.click(screen.getByRole("button", { name: "View options" }));
+    const group = within(await screen.findByRole("group", { name: "Shaded with edges" }));
+    const slider = group.getByRole("slider", { name: "Edge opacity" });
+    expect(slider).toMatchObject({ value: "100", min: "10", max: "100" });
+
+    fireEvent.change(slider, { target: { value: "30" } });
+
+    expect(slider.getAttribute("aria-valuetext")).toBe("30%");
+    expect(useView.getState()).toMatchObject({ shading, edgeOpacity: 0.3 });
+  },
+);

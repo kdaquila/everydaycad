@@ -17,6 +17,8 @@ export interface View {
   /** With "materials" you see what the parts are made of, in the light that was picked. */
   shading: "wireframe" | "shaded" | "edges" | "materials";
   light: Light;
+  /** How strong the lines of "edges" are, up to 1. */
+  edgeOpacity: number;
   /** Whether you can see and click through the parts. */
   xray: boolean;
 }
@@ -28,6 +30,7 @@ export const useView = create<View>(() => ({
   aspect: 1,
   shading: "edges",
   light: "studio",
+  edgeOpacity: 1,
   xray: false,
 }));
 const { getState: get, setState: set } = useView;
