@@ -79,7 +79,6 @@ def test_dragging_leaves_what_is_free_and_stops_where_it_is_held():
     flat = Frame(np.zeros(3), np.eye(3))
     table = Mechanism(2, [Link("on", "flush", 0, 1, flat, flat)], {0})
     pose = table.pose([DRAWN] * 2)
-    table = table.tied(pose)
     start = np.array([10.0, 0, 0])
     spot = Spot(start - table.middle(1))
     drag = Drag(table, pose, 1, spot)
@@ -256,28 +255,19 @@ def test_an_angle_between_faces_is_the_one_that_was_asked_for(asked: int, turned
     assert up == pytest.approx(math.cos(math.radians(turned)), abs=1e-6)
 
 
-def test_a_motion_link_and_a_relationship_work_together():
-    model = ecad.new("Gears")
+def test_a_hinge_and_a_relationship_work_together():
+    model = ecad.new("Wheel")
     base = plate(model, "Base", 6)
-    wheels = [plate(model, name, 6, (20, 20)) for name in ("One", "Two")]
-    joints = [
-        model.add_revolute(
-            f"Pin {wheel.id}",
-            base,
-            wheel,
-            (base.face("base/top"), wheel.face(f"{wheel.id}/bottom")),
-        )
-        for wheel in wheels
-    ]
-    model.add_motion_link("Gear", *joints, ratio=-2)
-    one = wheels[0]
+    one = plate(model, "One", 6, (20, 20))
+    pin = model.add_revolute(
+        "Pin", base, one, (base.face("base/top"), one.face("one/bottom"))
+    )
     sides = base.face("base/l2"), one.face("one/l2")
     angle = model.add_angle("Held", base, one, sides, 30)
     assert angle.left == (0, 0)
     angle.angle = 40
-    first, second = (joint.angle for joint in joints)
-    assert first is not None
-    assert second == close(-2 * first, abs=1e-4)
+    assert angle.left == (0, 0)
+    assert abs(pin.angle or 0) == close(40, abs=1e-4)
 
 
 REFUSED: dict[str, Callable[[ecad.Model, ecad.Part, ecad.Part], object]] = {

@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from dormant import dormant
 from test_dragging import Hand, places
 from test_gltf import Glb
 
@@ -187,40 +186,6 @@ def test_a_joint_inside_a_group_waits():
     with pytest.raises(ValueError, match=r'rigid group "Frame".*Nothing was added'):
         model.add_revolute("New", shaft, gear, at=(0, 0, 0), direction=(0, 0, 1))
     assert len(model.joints) == count
-
-
-def test_a_motion_link_on_a_joint_inside_a_group_says_why_it_rests():
-    model = machine()
-    base, shaft, gear = those(model, "Base", "Shaft", "Gear")
-    model.add_revolute("Axle", base, gear, at=(120, 0, 0), direction=(0, 0, 1))
-    pin, axle = model.joints["Pin"], model.joints["Axle"]
-    model.add_motion_link("Gears", pin, axle, 2)
-    group = model.add_rigid_group("Frame", [base, shaft])
-    [problem] = model.problems
-    assert problem.where.endswith("/links/gears")
-    assert '"Frame"' in problem.message
-    axle.drive(angle=40)
-    group.remove()
-    assert not model.problems
-
-
-@pytest.mark.parametrize("ratio", [50, dormant(-200)])
-def test_a_gear_on_a_shaft_keeps_up_at_a_high_ratio(ratio: float):
-    """With a rigid joint in place of the group it falls behind here."""
-    model = machine()
-    base, shaft, gear, key = those(model, "Base", "Shaft", "Gear", "Key")
-    model.add_revolute("Axle", base, gear, at=(120, 0, 0), direction=(0, 0, 1))
-    pin, axle = model.joints["Pin"], model.joints["Axle"]
-    model.add_motion_link("Gears", pin, axle, ratio)
-    model.add_rigid_group("Wheel", [gear, key])
-    was = apart(gear, key)
-    for angle in range(5, 65, 5):
-        turn = math.radians(angle)
-        goal = (60 + 10 * math.cos(turn), 10 * math.sin(turn), 0)
-        spot = shaft._placing.point((70, 0, 0))
-        assert shaft.drag(spot, goal) < 0.1
-    assert axle.angle == close(ratio * (pin.angle or 0), abs=0.1)
-    assert apart(gear, key) == close(was, abs=1e-6)
 
 
 def test_a_relationship_works_on_a_group():

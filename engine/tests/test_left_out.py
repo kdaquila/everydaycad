@@ -1,0 +1,146 @@
+"""Files from before release 0.1 can have Motion Links. They open without them."""
+
+import json
+from pathlib import Path
+
+import pytest
+from test_server import Browser, ask, hear, run, with_width
+
+import everydaycad as ecad
+from everydaycad import format
+from everydaycad.format import FormatError
+
+LINK = {
+    "id": "gears",
+    "name": "Gears",
+    "joints": ["pin", "axle"],
+    "moves": ["turn", "turn"],
+    "ratio": "teeth / 40",
+    "reverse": True,
+}
+
+
+def machine() -> ecad.Model:
+    """Two arms on a base, each on a hinge, and one of them turned."""
+    model = ecad.new("Machine")
+    model.set_variable("teeth", 20)
+    for at, name in enumerate(("Base", "Small", "Big")):
+        part = model.add_part(name)
+        sketch = part.add_sketch(f"{name} outline")
+        sketch.rectangle(20, 10, at=(60 * at, 0))
+        part.extrude(sketch, 3, name=f"{name} plate")
+    base, small, big = model.parts.values()
+    model.add_revolute("Pin", base, small, at=(60, 0, 0), direction=(0, 0, 1))
+    model.add_revolute("Axle", base, big, at=(120, 0, 0), direction=(0, 0, 1))
+    model.joints["Pin"].drive(angle=30)
+    return model
+
+
+def with_links(*links: object, model: ecad.Model | None = None) -> bytes:
+    """What an older EverydayCAD saved."""
+    data = json.loads(format.to_text((model or machine()).file))
+    data["documents"][0]["links"] = list(links)
+    return json.dumps(data, indent=2).encode()
+
+
+def test_a_script_is_told_and_the_parts_stay(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    path.write_bytes(with_links(LINK))
+    with pytest.warns(UserWarning, match=r'old\.ecad\.json.*"Gears" is left') as told:
+        model = ecad.open(path)
+    assert [it.filename for it in told] == [__file__]
+    assert model.problems == []
+    now = machine()
+    for id, part in model.parts.items():
+        assert (part.moved, part.turned) == (now.parts[id].moved, now.parts[id].turned)
+    model.joints["Pin"].drive(angle=70)  # It turns, and turns nothing else.
+    assert model.joints["Axle"].angle == pytest.approx(0)
+    assert "teeth" in model.variables
+
+
+def test_saving_drops_them_and_the_history_keeps_them(
+    tmp_path: Path, recwarn: pytest.WarningsRecorder
+):
+    path = tmp_path / "old.ecad.json"
+    old = with_links(LINK)
+    path.write_bytes(old)
+    model = ecad.open(path)
+    assert path.read_bytes() == old  # Opening it changes nothing.
+    model.set_variable("teeth", 30)
+    model.save()
+    assert b'"links"' not in path.read_bytes()
+    recwarn.clear()
+    ecad.open(path)
+    assert not recwarn.list
+    first = ecad.history(path)[-1]
+    with pytest.warns(UserWarning, match="Motion Links"):
+        back = first.open()
+    assert back.variables["teeth"] == 20
+    back.save()
+    assert b'"links"' not in path.read_bytes()
+
+
+def test_other_files_are_not_mistaken_for_one():
+    assert format.left_out(format.to_text(machine().file)) == ""
+    assert format.left_out(with_links()) == ""
+    assert format.parse(with_links())[1] == []
+    many = [{**LINK, "id": f"g{at}", "name": f"G{at}"} for at in range(7)]
+    said = format.left_out(with_links(*many))
+    assert '"G0", "G1", "G2", "G3" and 3 more are left out' in said
+    named = machine()
+    named.joints["Pin"].note = '"links"'
+    assert format.left_out(format.to_text(named.file)) == ""
+
+
+@pytest.mark.parametrize("links", [["gears"], [{"id": "gears"}], [LINK, 3]])
+def test_something_else_by_that_name_is_a_mistake(links: list[object]):
+    with pytest.raises(FormatError, match="links"):
+        format.parse(with_links(*links))
+
+
+def test_a_file_for_a_later_release_is_refused_first():
+    data = json.loads(with_links(LINK))
+    data["needs"] = "99.0"
+    with pytest.raises(format.TooNew):
+        format.parse(json.dumps(data))
+
+
+def test_combining_says_which_file_had_them(tmp_path: Path):
+    ours, theirs = tmp_path / "ours.ecad.json", tmp_path / "theirs.ecad.json"
+    ours.write_bytes(with_links())
+    changed = machine()
+    changed.set_variable("teeth", 30)
+    theirs.write_bytes(with_links(LINK, model=changed))
+    combined = ecad.combine(ours, theirs, base=ours)
+    [warning] = [it for it in combined.warnings if "Motion Link" in it]
+    assert warning.startswith("theirs.ecad.json: ")
+
+
+def test_the_page_is_told_once(tmp_path: Path):
+    path = tmp_path / "box.ecad.json"
+    path.write_bytes(with_links(LINK))
+
+    async def test(browser: Browser):
+        ws = await browser.connect()
+        opened = await ask(ws, kind="open", name=path.name)
+        assert '"Gears" is left out' in opened["left_out"]
+        assert "links" not in opened["file"]["documents"][0]
+        # A page that comes back to the same file knows already.
+        again = await ask(ws, kind="open", name=path.name, revision=opened["revision"])
+        assert "left_out" not in again
+        file = with_width(opened["file"], 30)
+        saved = await ask(
+            ws, kind="save", name=path.name, file=file, base=opened["file"]
+        )
+        assert saved["kind"] == "saved"
+        assert "left_out" not in await ask(ws, kind="open", name=path.name)
+        listed = await ask(ws, kind="list_versions", name=path.name, count=9)
+        first = listed["versions"][-1]["id"]
+        old = await ask(ws, kind="get_version", name=path.name, version=first)
+        assert '"Gears" is left out' in old["left_out"]
+        path.write_bytes(with_links({**LINK, "name": "Again"}))
+        while (news := await hear(ws))["kind"] != "changed":
+            pass
+        assert '"Again" is left out' in news["left_out"]
+
+    run(tmp_path, test)

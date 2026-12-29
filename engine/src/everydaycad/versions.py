@@ -7,7 +7,7 @@ from pathlib import Path
 
 from everydaycad import changes, disk, format, saving
 from everydaycad.apart import in_words, set_apart
-from everydaycad.api import Model
+from everydaycad.api import Model, say_left_out
 from everydaycad.changes import Change
 from everydaycad.format_types import EcadFile
 from everydaycad.guard import guard_all
@@ -97,7 +97,9 @@ class PastVersion:
         That is one more change on top, so everything after it stays in the history. If
         the file was deleted, say where to save it.
         """
-        file = self._read()
+        data = self._data()
+        file = format.parse(data)[0]
+        say_left_out(self.path, data)
         if not self.path.exists():
             return Model(file, folder=self.path.parent)
         model = Model(file, look(self.path))
@@ -123,6 +125,7 @@ class PastVersion:
         file, conflicts = merge([self._read()], before[0]._read(), now, choose)
         if file is None:
             raise ConflictError(conflicts)
+        say_left_out(self.path, seen.data)
         model = Model(file, seen)
         model.path = self.path
         return model
@@ -160,12 +163,15 @@ class PastVersion:
         raise MissingVersion("This version isn't in the history any more.")
 
     def _read(self) -> EcadFile:
+        return format.parse(self._data())[0]
+
+    def _data(self) -> bytes:
         home = Home(self.path.parent)
         with home.locked():
             data = home.contents(self._find(home).sha256)
         if data is None:
             raise MissingVersion("What this version held isn't there any more.")
-        return format.parse(data)[0]
+        return data
 
 
 def history(path: str | Path) -> list[PastVersion]:
@@ -261,6 +267,9 @@ def combine(
     a, renamed = set_apart(starts, a, b)
     file, conflicts = merge(starts, a, b, choose)
     warnings = [*in_words(renamed), *_left_out(history, mine, other)]
+    for seen in (mine, other):
+        if gone := format.left_out(seen.data):
+            warnings.append(f"{seen.path.name}: {gone}")
     model = None
     if file:
         model = Model(file, mine)

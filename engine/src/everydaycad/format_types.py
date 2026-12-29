@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type Id = Annotated[str, Field(pattern="^[a-z0-9]+(-[a-z0-9]+)*$")]
 """
-A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or links in the file share one, but a part and a step can.
+A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or rigid groups in the file share one, but a part and a step can.
 """
 
 
@@ -1015,35 +1015,6 @@ class RigidGroup(BaseModel):
     """
 
 
-class MotionLink(BaseModel):
-    """
-    Ties the movement of one joint to that of another, such as two gears, a rack and its pinion, or a screw and its nut. It ties how far they move, counted from where the parts are in the file, and not where they are. So the parts fit it wherever they are, and nothing has to count full turns.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    note: str | None = None
-    joints: tuple[Id, Id]
-    """
-    The two joints. For a screw, it can be the same cylindrical joint twice.
-    """
-    moves: tuple[Literal["turn", "slide"], Literal["turn", "slide"]]
-    """
-    What each of them does in this link. turn is the angle of a revolute, cylindrical, pin-slot or planar joint, and slide the distance of a slider, cylindrical or pin-slot.
-    """
-    ratio: Size
-    """
-    Between two turns, or two slides: how far the second goes while the first goes 1. A gear with 20 teeth that drives one with 40 has 20 / 40. Between a turn and a slide, whichever is first: how far the slide goes, in mm, in one full turn. It can't be 0. Less than 0 is the same as reverse.
-    """
-    reverse: bool = False
-    """
-    True if the second goes down when the first goes up, as two gears do whose joints point the same way.
-    """
-
-
 class Limits(BaseModel):
     """
     Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. A slide can have only one of the two. A turn needs both, as it would come round to the other side. From one to the other a full turn or more, it never stops.
@@ -1665,10 +1636,6 @@ class EcadDocument(BaseModel):
     rigid_groups: list[RigidGroup] | None = None
     """
     Parts that are held together as one. Left out when there are none.
-    """
-    links: list[MotionLink] | None = None
-    """
-    Joints that move together, such as two gears. Left out when there are none.
     """
     notes: list[Note] | None = None
     """

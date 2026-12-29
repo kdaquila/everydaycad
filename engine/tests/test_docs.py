@@ -24,7 +24,7 @@ def test_the_python_api_examples(
     examples = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
     first, second, areas, turned, swept, *others = examples
     placing, joining, freeing, *others = others
-    grouping, linking, relating, *others = others
+    grouping, relating, *others = others
     documents, *others = others
     copying, duplicating, *others = others
     holding, sizes, *others = others
@@ -54,7 +54,6 @@ def test_the_python_api_examples(
     run(joining)
     run(freeing)
     run(grouping)
-    run(linking)
     run(duplicating)
     run(relating)
     run(combining)

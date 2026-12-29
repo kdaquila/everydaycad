@@ -381,18 +381,6 @@ class JointTie(BaseModel):
     """
 
 
-class LinkRate(BaseModel):
-    """
-    The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: str
-    rate: float
-
-
 class JointRange(BaseModel):
     """
     The limits of a joint, with its formulas worked out. One that is left out doesn't stop it.
@@ -700,6 +688,10 @@ class VersionContents(BaseModel):
     kind: Literal["version_contents"]
     reply_to: int
     file: Content
+    left_out: str | None = None
+    """
+    What that version has that EverydayCAD doesn't have any more, in words. The contents come without it.
+    """
 
 
 class NameVersion(BaseModel):
@@ -1263,7 +1255,7 @@ class WaysLeft(BaseModel):
 
 class DriveJoint(BaseModel):
     """
-    Turn or slide the joint of the last meet_joint or try_link, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
+    Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
     """
 
     model_config = ConfigDict(
@@ -1274,10 +1266,6 @@ class DriveJoint(BaseModel):
     to: JointValues
     """
     Without limits, an angle can go on past a full turn. What is left out stays.
-    """
-    is_play: bool | None = None
-    """
-    Only to look at. The first one that isn't goes on from where the joint was before.
     """
 
 
@@ -1361,6 +1349,10 @@ class Opened(BaseModel):
     news: News | None = None
     """
     What changed since the revision that the page sent.
+    """
+    left_out: str | None = None
+    """
+    What the file has that EverydayCAD doesn't have any more, in words. The contents come without it. Not told again for the revision that the page sent.
     """
 
 
@@ -1459,6 +1451,10 @@ class Changed(BaseModel):
     news: News | None = None
     """
     What is different from what the page last knew.
+    """
+    left_out: str | None = None
+    """
+    What the file has that EverydayCAD doesn't have any more, in words. The contents come without it.
     """
 
 
@@ -1900,7 +1896,6 @@ class LookJoints(BaseModel):
     id: int
     document: JointedDocument
     seats: list[JointSeat]
-    links: list[LinkRate] | None = None
 
 
 class MeetJoint(BaseModel):
@@ -1915,7 +1910,6 @@ class MeetJoint(BaseModel):
     id: int
     document: JointedDocument
     seats: list[JointSeat]
-    links: list[LinkRate] | None = None
     joint: str
     stays: bool
     """
@@ -1971,22 +1965,6 @@ class JointMet(BaseModel):
     """
 
 
-class TryLink(BaseModel):
-    """
-    Ask what is wrong with a Motion Link that was just made or changed, and open its first joint for drive_joint. The document has that link already, and its parts where the view has them. The reply is joint_met or failed.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    kind: Literal["try_link"]
-    id: int
-    document: JointedDocument
-    seats: list[JointSeat]
-    links: list[LinkRate]
-    link: str
-
-
 class JointDriven(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2019,7 +1997,6 @@ class HoldPart(BaseModel):
     id: int
     document: JointedDocument
     seats: list[JointSeat]
-    links: list[LinkRate] | None = None
     part: str
     at: Place
     """
@@ -2076,7 +2053,6 @@ type PageMessage = (
     | Trim
     | LookJoints
     | MeetJoint
-    | TryLink
     | DriveJoint
     | HoldPart
     | PullPart
@@ -2133,10 +2109,6 @@ class Shapes(BaseModel):
     joints: list[JointSeat] | None = None
     """
     Where every joint sits whose places were found. The others hold nothing. Left out if there are none.
-    """
-    links: list[LinkRate] | None = None
-    """
-    Every Motion Link that has nothing wrong with it. Left out if there are none.
     """
     problems: Problems
     """

@@ -14,7 +14,6 @@ from everydaycad.format_types import (
     EcadDocument,
     EcadFile,
     Joint,
-    MotionLink,
     Sketch,
 )
 from everydaycad.placing import Placing, in_wholes
@@ -37,8 +36,6 @@ class Removal:
     groups: list[str]
     """The rigid groups that have fewer than two parts left. They go too. Others only
     lose the parts that go."""
-    links: list[str]
-    """The Motion Links of the joints that go. They go too."""
     notes: list[str]
     """Those on the parts that go. They go too."""
     back: list[str]
@@ -90,19 +87,17 @@ def plan(
     def those(ids: set[str]) -> list[str]:
         return [step.id for step in document.steps if step.id in ids]
 
-    joints = [it.id for it in document.joints if set(it.parts) & set(parts)]
     return Removal(
         parts=[part.id for part in document.parts if part.id in parts],
         steps=those(asked),
         dependents=those(going - asked),
         freed=those(freed),
-        joints=joints,
+        joints=[it.id for it in document.joints if set(it.parts) & set(parts)],
         groups=[
             it.id
             for it in document.rigid_groups or []
             if not {*parts}.isdisjoint(it.parts) and len({*it.parts} - {*parts}) < 2
         ],
-        links=[it.id for it in links_of(document, joints)],
         notes=[it.id for it in document.notes or [] if it.spot.part in parts],
         back=[
             it
@@ -110,11 +105,6 @@ def plan(
             if it not in parts and it not in format.used_up(document, going)
         ],
     )
-
-
-def links_of(document: EcadDocument, joints: Collection[str]) -> list[MotionLink]:
-    """The Motion Links that can't be there without these joints."""
-    return [it for it in document.links or [] if not {*it.joints}.isdisjoint(joints)]
 
 
 def copies(
@@ -165,9 +155,6 @@ def carry_out(
         for group in groups:
             group.parts = [id for id in group.parts if id not in parts]
         document.rigid_groups = groups or None
-    if document.links:
-        links = set(removal.links)
-        document.links = [it for it in document.links if it.id not in links] or None
     if document.notes:
         notes = set(removal.notes)
         document.notes = [it for it in document.notes if it.id not in notes] or None
@@ -194,13 +181,11 @@ def named(document: EcadDocument, removal: Removal) -> list[str]:
     """What else is affected, for a message, such as `step "hole"`."""
     joints = [it for it in document.joints if it.id in removal.joints]
     groups = [it for it in document.rigid_groups or [] if it.id in removal.groups]
-    links = [it for it in document.links or [] if it.id in removal.links]
     notes = [it for it in document.notes or [] if it.id in removal.notes]
     return [
         *(f'step "{id}"' for id in removal.dependents),
         *(f'{word(joint)} "{joint.id}"' for joint in joints),
         *(f'rigid group "{group.id}"' for group in groups),
-        *(f'link "{link.id}"' for link in links),
         *(f'note "{note.id}"' for note in notes),
     ]
 

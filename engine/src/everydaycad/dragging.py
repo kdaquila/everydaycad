@@ -17,7 +17,6 @@ Where a joint is at its limit, the step goes along that instead of into it. Each
 looks anew at which stops the pull presses against, so the next one can leave them.
 """
 
-import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -36,7 +35,6 @@ from everydaycad.joints import (
     Mechanism,
     Pose,
     Stops,
-    Value,
     cross,
     give_way,
     least_square,
@@ -225,11 +223,6 @@ class Drag:
         self._going: Array | None = None
         """The last step, as a direction."""
         self._freedoms = 0
-        self._screws = mechanism.screws(part)
-        self._slid = {
-            it: mechanism.value(pose, it, "distance") for it, _, _ in self._screws
-        }
-        """Where each screw would be if only pulling had moved it."""
         self._begin(trail)
 
     def _begin(self, trail: Trail | None) -> None:
@@ -298,48 +291,10 @@ class Drag:
         near as it gets."""
         until = time.perf_counter() + budget
         for _ in range(STEPS):
-            if not self._step() and not self._screw():
+            if not self._step():
                 return True
             if time.perf_counter() > until:
                 break
-        return False
-
-    def _screw(self) -> bool:
-        """Whether whole turns bring a screw closer. The spot that is held has to go
-        round first, so from step to step it would never get further along.
-
-        How far someone screwed it by going round doesn't count as being off, or it
-        would jump back after each turn."""
-        for number, sign, pitch in self._screws:
-            left = self._left(self.pose)
-            at, turn = self.pose.at[self.part], self.pose.turn[self.part]
-            axis = self.mechanism.axis(self.pose, number) * sign
-            size = self.mechanism.size_of(self.part)
-            along = self.goal.ways(at, turn, size)[:, :3] @ axis
-            if along @ along < 1e-3:  # It is seen from the end.
-                continue
-            slid = self.mechanism.value(self.pose, number, "distance")
-            by_hand = sign * (slid - self._slid.setdefault(number, slid))
-            off = float(left @ along / (along @ along)) + by_hand
-            turns = sign * round(off / pitch)
-            now = self.mechanism.value(self.pose, number, "angle")
-            for _ in range(2):
-                if not turns:
-                    break
-                goal: dict[Value, float] = {"angle": now + turns * math.tau}
-                there, share = self.mechanism.reach(
-                    self.pose, number, goal, {"angle": now}
-                )
-                if share == 1:
-                    if (
-                        self.left(there)
-                        > float(np.linalg.norm(left)) - self.goal.nearly
-                    ):
-                        break
-                    self.pose = there
-                    self._slid[number] += sign * turns * pitch
-                    return True
-                turns = math.trunc(turns * share)  # As far as something stops it.
         return False
 
     def _step(self, against: Sequence[int] | None = None) -> bool:
@@ -358,9 +313,7 @@ class Drag:
             rows = rows - (rows @ both) @ both.T
             rows = np.concatenate([rows, self._whole(self._shut).T])
         ways = self.goal.ways(
-            self.pose.at[self.part],
-            self.pose.turn[self.part],
-            self.mechanism.size_of(self.part),
+            self.pose.at[self.part], self.pose.turn[self.part], self.mechanism.size
         )
         stops = self.mechanism.stops(self.pose)
         if against is None:
@@ -426,7 +379,7 @@ class Drag:
         each -= (both + both.transpose(0, 2, 1)) / 2
         whole = np.zeros((mechanism.count, 3, 3))
         np.add.at(whole, parts, each)
-        return whole[mechanism.moving] / mechanism.turn_sizes[:, None, None] ** 2
+        return whole[mechanism.moving] / mechanism.size**2
 
     def _stiff_step(
         self,
@@ -471,7 +424,7 @@ class Drag:
             turned = way.reshape(-1, 6)[:, 3:]
             if np.einsum("pi,pij,pj->", turned, stiff, turned) >= 0:
                 continue  # This is as near as it gets.
-            most = (np.abs(turned).max(axis=1) / self.mechanism.turn_sizes).max()
+            most = np.abs(turned).max() / self.mechanism.size
             step = way * (TURN / 4 / max(most, 1e-12))
             if stops.ahead(step, ()):
                 continue
@@ -564,7 +517,7 @@ class Carry:
             places[self.part] += share * by
             part_turn = multiply(quaternions(share * angle * around), turns[self.part])
             turns[self.part] = part_turn / np.linalg.norm(part_turn)
-        return Pose(places, turns, now.angles), share >= 1
+        return Pose(places, turns), share >= 1
 
     def off(self, goal: Placing) -> float:
         """How far it still is, in mm."""
