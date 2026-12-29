@@ -1,6 +1,6 @@
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
-import { say } from "@/state/window";
+import { say, sayExactly } from "@/state/window";
 
 import { isOnlyCounted, type Picked, useSelection } from "./selection";
 
@@ -13,7 +13,7 @@ import { isOnlyCounted, type Picked, useSelection } from "./selection";
 export async function copyText(text: string, said = text) {
   try {
     await navigator.clipboard.writeText(text);
-    say(`Copied ${said}.`);
+    sayExactly(`Copied ${said}.`);
   } catch {
     say("The browser didn't allow copying.");
   }

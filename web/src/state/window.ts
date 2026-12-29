@@ -85,6 +85,8 @@ interface WindowState extends Arrangement {
   draft: VariableDraft | undefined;
   /** Says what just happened, or why nothing did. */
   notice: string;
+  /** A notice to show letter for letter, with the engine's names as they are. */
+  exactNotice?: string;
   /** Names what the mouse is over in the view. */
   hovered: string;
   showGrid: boolean;
@@ -128,6 +130,8 @@ useServer.subscribe((now, before) => {
 });
 
 export const say = (notice: string) => set({ notice });
+/** For what has the engine's names in it on purpose, such as one that was copied. */
+export const sayExactly = (notice: string) => set({ notice, exactNotice: notice });
 whenRefused(say);
 
 export const setPlace = (place: Place, open: boolean) =>
