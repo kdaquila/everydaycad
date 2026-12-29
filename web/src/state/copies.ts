@@ -1,10 +1,10 @@
-import type { EcadDocument, EcadFile, Insert, Part } from "@/format";
+import type { EcadDocument, EcadFile, Insert, Part, Step } from "@/format";
 
-import { combinedIn } from "./combining";
+import { combinedIn, within } from "./combining";
 
 /*
- * Parts that are copies of a part in another document of the same file. `format.py` has the same
- * functions for the Python API. What is on a copy has the copy's own step in front of what the
+ * Parts that are copies of another part of the same file, in this document or in another one.
+ * `format.py` has the same functions for the Python API. What is on a copy has the copy's own step in front of what the
  * original calls it, such as `crank-2/crank-bar/top`.
  */
 
@@ -19,50 +19,21 @@ export const insertsOf = ({ steps }: EcadDocument): Insert[] =>
 export const insertOf = (document: EcadDocument | undefined, part: string | undefined) =>
   document && insertsOf(document).find((step) => step.part === part);
 
-/** Every document that this one can't be built without, by way of others too. */
-export function allNeeded(file: EcadFile, document: EcadDocument): Set<EcadDocument> {
-  const homes = homesOf(file);
-  const found = new Set<EcadDocument>();
-  const waiting = [document];
-  for (let next = waiting.pop(); next; next = waiting.pop())
-    for (const { original } of insertsOf(next)) {
-      const home = homes.get(original);
-      if (!home || found.has(home)) continue;
-      found.add(home);
-      waiting.push(home);
-    }
-  return found;
+/** Bar and 2 for "Bar 2", and Bar and 1 for "Bar". */
+export function splitName(name: string): [base: string, number: number] {
+  const [, base, number] = /^(.*[^ ]) +([0-9]{1,6})$/s.exec(name) ?? [];
+  return base === undefined ? [name, 1] : [base, Number(number)];
 }
 
-/** Why this document can't have a copy of a part of `home`, if it can't. */
-export function whyNotFrom(file: EcadFile, document: EcadDocument, home: EcadDocument) {
-  if (home.id === document.id)
-    return `That part is in "${document.name}" itself. Insert a part from another document.`;
-  const needs = (from: EcadDocument) =>
-    [...allNeeded(file, from)].some(({ id }) => id === document.id);
-  if (!needs(home)) return undefined;
-  const homes = homesOf(file);
-  const direct = new Set(insertsOf(home).map(({ original }) => homes.get(original)));
-  if (![...direct].some((each) => each?.id === document.id)) {
-    const between = file.documents.find((each) => direct.has(each) && needs(each))?.name;
-    return (
-      `"${home.name}" has a part from "${between}", which can't be built without ` +
-      `"${document.name}". So "${document.name}" can't have a part from "${home.name}", as ` +
-      "neither could be built first."
-    );
-  }
-  return (
-    `"${home.name}" already has a part from "${document.name}" in it. Two documents can't each ` +
-    "have a part of the other, as neither could be built first."
-  );
-}
-
-/** This name, or with a number after it if a part of the document has it already. */
+/** This name, or the next one after it if a part of the document has it already: Bar 2 for Bar, and
+ * Bar 3 for Bar 2. */
 export function freePartName({ parts }: EcadDocument, name: string) {
   const taken = new Set(parts.map((part) => part.name));
-  let free = name;
-  for (let number = 2; taken.has(free); number++) free = `${name} ${number}`;
-  return free;
+  if (!taken.has(name)) return name;
+  const [base, own] = splitName(name);
+  let number = own + 1;
+  while (taken.has(`${base} ${number}`)) number++;
+  return `${base} ${number}`;
 }
 
 /** These parts, with all copies of them, and copies of those. */
@@ -153,7 +124,7 @@ export function onOriginal(
 }
 
 /** Every step in front of a name, as in `crank-2/crank-bar/`. */
-const MAKER = /(?<![a-z0-9/-])(?:[a-z0-9-]+\/)+/g;
+export const MAKER = /(?<![a-z0-9/-])(?:[a-z0-9-]+\/)+/g;
 
 /** The steps in front of each name in this one, with those of originals: `crank-2/crank-bar`. */
 export const makersIn = (name: string) =>
@@ -166,16 +137,30 @@ export const isOnCopy = (name: string) => makersIn(name).some((steps) => steps.i
  * All steps that made something in a document, in order, as they are called there: after the step of
  * a copy come those of the original.
  */
-export function allSteps(
-  file: EcadFile,
-  document: EcadDocument,
-  homes = homesOf(file),
-  within: EcadDocument[] = [],
-): string[] {
-  return document.steps.flatMap((step) => {
-    const home = step.kind === "insert" ? homes.get(step.original) : undefined;
-    if (!home || home === document || within.includes(home)) return [step.id];
-    const others = allSteps(file, home, homes, [...within, document]);
-    return [step.id, ...others.map((id) => `${step.id}/${id}`)];
-  });
+export function allSteps(file: EcadFile, document: EcadDocument, homes = homesOf(file)): string[] {
+  const pieces = new Map<EcadDocument, ReturnType<typeof within>>();
+  const known = new Map<string, string[]>();
+  const named = (steps: Step[], copied: string[]): string[] =>
+    steps.flatMap((step) =>
+      step.kind === "insert"
+        ? [step.id, ...behind(step.original, copied).map((id) => `${step.id}/${id}`)]
+        : [step.id],
+    );
+  /** The steps that made a part, as they are called there. */
+  function behind(original: string, copied: string[]): string[] {
+    const home = homes.get(original);
+    if (!home || copied.includes(original)) return [];
+    const before = known.get(original);
+    if (before) return before;
+    if (!pieces.has(home)) pieces.set(home, within(home));
+    const parts = pieces.get(home)!.get(original);
+    const own = home.steps.filter((step) => makesShape(step) && parts?.has(step.part ?? ""));
+    const found = named(own, [...copied, original]);
+    known.set(original, found);
+    return found;
+  }
+  return named(document.steps, []);
 }
+
+const NO_SHAPE = new Set<Step["kind"]>(["sketch", "plane", "axis", "point", "ucs"]);
+const makesShape = ({ kind }: Step) => !NO_SHAPE.has(kind);

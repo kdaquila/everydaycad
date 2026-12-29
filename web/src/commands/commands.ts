@@ -925,7 +925,7 @@ const list = [
     name: "Insert part…",
     menu: "Assemble",
     icon: "part",
-    help: "Puts copies of a part from another document in this one. They follow the original.",
+    help: "Puts copies of a part of this document or another one in here. They follow the original.",
     isOn: isInserting,
     whyNot: whyNotInsert,
     run: startInserting,

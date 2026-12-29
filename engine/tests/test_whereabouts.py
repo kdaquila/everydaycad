@@ -264,6 +264,61 @@ def test_a_broken_step_behind_a_joint_is_a_problem():
     assert there(apart)  # Nothing about this one is wrong.
 
 
+@pytest.mark.parametrize("is_late", [False, True])
+def test_joints_on_copies_in_the_same_document(is_late: bool):
+    """A copy has the shape of its original after all steps of that, which can come later
+    in the list. So a broken one there counts for the joints of the copy."""
+    model = ecad.new("Row")
+    model.set_variable("deep", 10)
+    base, original = plate(model, "Base"), plate(model, "Block")
+    copy = model.insert_part(original, name="Copy")
+    last = model.insert_part(copy, name="Last")
+    notch = original.add_sketch("Notch", on="block/top")
+    notch.rectangle(30, 80, at=(0, -20))
+    original.cut(notch, "deep", name="Notch")
+    home = model.file.documents[0]
+    if is_late:
+        home.steps.sort(key=lambda step: step.kind != "insert")
+    assert model.problems == []
+
+    top, bottom = copy.called("block/top"), copy.called("block/bottom")
+    first = model.add_revolute("First", base, copy, ("base/top", bottom))
+    second = model.add_revolute("Second", copy, last, (top, last.called(bottom)))
+    other = model.add_part("Other")
+    outline = other.add_sketch("Other outline")
+    outline.rectangle(10, 10)
+    other.extrude(outline, 5, name="Other")
+    # This one is on neither of its parts, and only goes by the copy.
+    spot = model.add_ucs("Spot", copy.face(top))
+    by_spot = model.add_revolute("By spot", base, other, spot)
+    assert there(by_spot).at == (45, 20, 10)
+
+    for joint in (first, second):
+        where, moves = there(joint), joint.parts[1]
+        assert where.first.at == close(where.second.at)
+        before = moves._placing
+        joint.drive(angle=(joint.angle or 0) + 30)
+        assert_same(moves._placing, before.then(by_the_numbers(where, 30, 0)))
+
+    model.file.variables[0].name = "gone"
+    for joint in (first, second, by_spot):
+        assert "Notch" in (joint.problem or "")
+        assert joint.where is None
+
+
+def test_a_joint_on_copies_that_go_in_a_circle_has_a_problem():
+    model = ecad.new("Row")
+    base, block = plate(model, "Base"), plate(model, "Block")
+    one, two = model.insert_part(block, name="One"), model.insert_part(block)
+    joint = model.add_revolute("Pin", base, one, ("base/top", one.called("block/top")))
+    apart = model.add_revolute("Apart", base, block, ("base/bottom", "block/top"))
+    model.inserts[one.id].data.original = two.id
+    model.inserts[two.id].data.original = one.id
+    assert joint.problem
+    assert joint.where is None
+    assert there(apart)
+
+
 def test_an_id_that_is_there_twice_is_an_error():
     model, one, two = two_plates()
     on = rim(one, 1, "top"), rim(two, 1)

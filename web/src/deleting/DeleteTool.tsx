@@ -11,7 +11,7 @@ import { useCurrentDocument } from "@/state/file";
 
 import { cancelDeleting, finishDeleting, setWithDependents } from "./mode";
 import { type Deletion, useDeleting } from "./state";
-import { isAskedOne, partsBack, whatGoes } from "./words";
+import { freedBy, isAskedOne, partsBack, whatGoes } from "./words";
 
 function Things({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -101,8 +101,12 @@ function Choice({
   );
 }
 
-/** The copies in other documents, with what else goes along there. */
-function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: EcadDocument[] }) {
+/** The copies, with what else goes along with them. */
+function Copies({
+  copies,
+  documentId: here,
+  documents,
+}: Pick<Deletion, "copies" | "documentId"> & { documents: EcadDocument[] }) {
   const lines = copies.flatMap(({ documentId, removal }) => {
     const home = documents.find(({ id }) => id === documentId);
     const parts = home?.parts.filter(({ id }) => removal.parts.includes(id)) ?? [];
@@ -117,14 +121,15 @@ function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: E
     ];
   });
   if (!lines.length) return null;
+  const isAway = copies.every(({ documentId }) => documentId !== here);
   return (
-    <Things title="Copies in other documents">
+    <Things title={isAway ? "Copies in other documents" : "Copies"}>
       {lines.map(({ id, name, icon, home }) => (
         <li key={`${icon} ${id}`} className="flex gap-2 py-0.5">
           <Icon name={icon} />
           <span className="min-w-0 wrap-anywhere">
             {name}
-            <span className="text-small text-muted"> in {home?.name}</span>
+            {home?.id !== here && <span className="text-small text-muted"> in {home?.name}</span>}
           </span>
         </li>
       ))}
@@ -176,6 +181,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     ) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   const back = partsBack(deletion, document);
+  const freed = freedBy(deletion);
   return (
     <div
       ref={body}
@@ -187,7 +193,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           {removal.dependents.length > 0 && (
             <Things title={needs}>{lines(removal.dependents)}</Things>
           )}
-          <Copies copies={copies} documents={documents} />
+          <Copies copies={copies} documentId={deletion.documentId} documents={documents} />
           <fieldset aria-label={`What to do with what needs ${it}`} className="-mx-2">
             <Choice
               isOn={withDependents}
@@ -266,9 +272,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           ))}
         </Things>
       )}
-      {removal.freed.length > 0 && (
-        <Things title="Stays, as other parts use it">{lines(removal.freed)}</Things>
-      )}
+      {freed.length > 0 && <Things title="Stays, as other parts use it">{lines(freed)}</Things>}
       {!effects && (
         <p className="text-small text-muted">{unknown ?? "Checking what else this changes…"}</p>
       )}

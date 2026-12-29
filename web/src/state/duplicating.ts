@@ -22,7 +22,7 @@ import type { JointSeat } from "@/server/messages";
 
 import { bodiesIn, groundedIn, stayingIn } from "./bodies";
 import { awake, usedUp } from "./combining";
-import { allSteps, homesOf } from "./copies";
+import { allSteps, homesOf, splitName } from "./copies";
 import {
   GEOMETRY,
   inOrder,
@@ -40,8 +40,8 @@ import {
 
 /*
  * Copies of some parts of a document, together with the joints and groups between them. A part that is itself a
- * copy of one in another document becomes one more copy of that one. Any other part gets steps of its
- * own. `duplicating.py` does the same for the Python API, and a test compares the two.
+ * copy of another one becomes one more copy of that one. Any other part gets steps of its own, and
+ * doesn't follow the part that it was made from. `duplicating.py` does the same for the Python API, and a test compares the two.
  */
 
 type Triple = [number, number, number];
@@ -273,11 +273,6 @@ const KINDS: Kind[] = ["part", "joint", "rigid_group"];
 type Names = Record<Kind, Map<string, string>>;
 
 const namesOf = (things: { name: string }[]) => new Set(things.map(({ name }) => name));
-
-function splitName(name: string): [base: string, number: number] {
-  const [, base, number] = /^(.*[^ ]) +([0-9]{1,6})$/s.exec(name) ?? [];
-  return base === undefined ? [name, 1] : [base, Number(number)];
-}
 
 /**
  * What the copies are called. All get the same number, so that Hammer 2 is on Shank 2, also if there

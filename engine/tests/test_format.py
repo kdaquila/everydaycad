@@ -502,7 +502,7 @@ def test_skipping_the_second_check_gives_the_same_text(path: Path):
 
 
 def test_ids_look_at_every_field_that_can_mention_one():
-    """`_mentions` goes past most fields of a sketch and an extrude to be fast. A new
+    """`mentions` goes past most fields of a sketch and an extrude to be fast. A new
     field that can hold the id of something else has to be added there."""
     can_mention = format.GEOMETRY | {"part", "sketch", "around"}
 
@@ -533,7 +533,7 @@ def test_ids_look_at_every_field_that_can_mention_one():
         }
     )
     for thing in (extrude, sketch):
-        assert {*format._mentions(thing)} == fields(thing.model_dump())
+        assert {*format.mentions(thing)} == fields(thing.model_dump())
     known = {
         Extrude: {"part", "sketch", "extent", "areas", "about"},
         Sketch: {"part", "on", "points", "shapes", "constraints", "dimensions"},

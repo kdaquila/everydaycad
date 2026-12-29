@@ -1,4 +1,6 @@
-"""Parts that are copies of a part in another document."""
+"""Parts that are copies of a part in another document.
+
+Those in the same document are in `test_linked_copies.py`."""
 
 import json
 from pathlib import Path
@@ -122,36 +124,35 @@ def test_copies_can_be_joined(model: ecad.Model):
     assert model.problems == []
 
 
-def test_documents_can_not_each_have_a_part_of_the_other(model: ecad.Model):
+def test_documents_can_each_have_a_part_of_the_other(model: ecad.Model):
     plate = add_bar(model, "machine", "Plate")
-    model.insert_part("bar", document="machine")
-    with pytest.raises(ValueError, match='"Machine" already has a part from "Bars"'):
-        model.insert_part(plate, document="bars")
-    with pytest.raises(ValueError, match="from another document"):
-        model.insert_part("bar", document="bars")
-    # By way of a third one, it is the same.
-    model.add_document("Works")
-    model.insert_part(plate, document="works", name="Last")
-    with pytest.raises(ValueError, match='"Works" has a part from "Machine", which'):
-        model.insert_part("last", document="bars")
+    first = model.insert_part("bar", document="machine")
+    second = model.insert_part(plate, document="bars")
+    # By way of a copy too: only what a copy itself needs counts.
+    third = model.insert_part(first, document="bars")
+    assert model.problems == []
+    model.set_variable("length", 55)
+    for part in (first, second, third):
+        assert part.size == pytest.approx((55, 10, 5))
+    with pytest.raises(ValueError, match="as neither could be built first"):
+        model.inserts[first.id].original = third
+    assert model.problems == []
 
 
 def test_a_file_that_goes_in_circles_opens_and_says_so(model: ecad.Model):
-    add_bar(model, "machine", "Plate")
-    model.insert_part("bar", document="machine")
+    plate = add_bar(model, "machine", "Plate")
+    first = model.insert_part("bar", document="machine")
+    second = model.insert_part(first, document="bars")
     data = json.loads(format.to_text(model.file))
-    data["documents"][0]["parts"].append({"id": "bad", "name": "Bad"})
-    data["documents"][0]["steps"].append(
-        {"id": "bad", "name": "Bad", "kind": "insert", "part": "bad"}
-        | {"original": "plate"}
-    )
+    data["documents"][1]["steps"][-1]["original"] = second.id
     file, problems = format.parse(json.dumps(data))
     assert [it.where for it in problems] == [
-        "documents/bars/steps/bad/original",
+        "documents/bars/steps/bar-3/original",
         "documents/machine/steps/bar-2/original",
     ]
+    assert '"Bar" in "Machine" is a copy of "Bar 2"' in problems[0].message
     built = rebuild(file)
-    assert set(built.parts) == {"bar", "plate"}
+    assert set(built.parts) == {"bar", plate.id}
     assert built.problems == problems
 
 
@@ -387,18 +388,20 @@ def test_deleting_an_original_while_someone_inserts_it_is_a_choice(model: ecad.M
         assert sum(len(home.parts) for home in merged.documents) == parts
 
 
-def test_two_versions_that_insert_each_other_are_a_choice(model: ecad.Model):
+def test_two_versions_that_go_in_circles_together_are_a_choice(model: ecad.Model):
     add_bar(model, "machine", "Plate")
+    left = model.insert_part("bar", document="machine", name="Left")
+    right = model.insert_part("plate", document="machine", name="Right")
     ours, theirs = copied(model), copied(model)
-    ours.insert_part("bar", document="machine")
-    theirs.insert_part("plate", document="bars")
+    ours.inserts[left.id].original = right.id
+    theirs.inserts[right.id].original = left.id
     merged, conflicts = merge(model.file, ours.file, theirs.file)
     assert merged is None
     assert "neither could be built first" in "".join(conflicts[0].why)
     sides = {conflict.key: "ours" for conflict in conflicts}
-    merged, left = merge(model.file, ours.file, theirs.file, sides)  # type: ignore[arg-type]
+    merged, left_open = merge(model.file, ours.file, theirs.file, sides)  # type: ignore[arg-type]
     assert merged is not None
-    assert left == []
+    assert left_open == []
     assert format.check(merged) == []
 
 

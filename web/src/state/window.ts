@@ -15,7 +15,14 @@ import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 
 import { toSize, valueProblem } from "./edits";
-import { addVariable, deleteDocument, deleteVariable, nameProblem, openFile } from "./file";
+import {
+  addVariable,
+  deleteDocument,
+  deleteVariable,
+  nameProblem,
+  openFile,
+  whenRefused,
+} from "./file";
 import { planCopies } from "./removing";
 
 /** What a panel can show. Each of these is in exactly one place. */
@@ -119,6 +126,7 @@ useServer.subscribe((now, before) => {
 });
 
 export const say = (notice: string) => set({ notice });
+whenRefused(say);
 
 export const setPlace = (place: Place, open: boolean) =>
   set({ open: { ...get().open, [place]: open }, ...(open && { opened: place }) });

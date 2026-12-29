@@ -664,7 +664,7 @@ print(where.holds, where.first.way, where.second.way)  # flush (0.0, 0.0, 1.0) (
 
 ## Documents and the name of the file
 
-Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part-from-another-document).
+Most files have one document. The app shows each as a tab, and parts in different documents have nothing to do with each other, except for [copies](#copies-of-a-part).
 
 ```python
 import everydaycad as ecad
@@ -697,9 +697,9 @@ print(model.rename_file("Shoe box"))  # Shoe box.ecad.json
 - `model.joints` and `document.joints` find a [joint](#joints) again. It has `kind`, `parts`, `note`, `rename(name)` and `remove()`, which leaves the parts where they are.
 - `model.rename_file("Shoe box")` renames the file itself. Its history goes along, and the app and other scripts that have it open follow. It saves nothing: changes you haven't saved stay in your model.
 
-## Copies of a part from another document
+## Copies of a part
 
-Draw a part once, and use it as often as you like in another document:
+Draw a part once, and use it as often as you like, in the same document or another one:
 
 ```python
 import everydaycad as ecad
@@ -726,12 +726,16 @@ hole.circle(6)
 front.cut(hole)
 print(front.volume < wheel.volume, back.volume == wheel.volume)  # True True
 print([part.name for part in wheel.copies])  # ['Front wheel', 'Back wheel']
+
+# The original can be in the same document too, and be a copy itself.
+spare = model.insert_part(back, name="Spare wheel", document=cart)
+print(spare.volume == wheel.volume)  # True
 ```
 
 - Each copy has a name, a place and joints of its own. Its color and material are the original's until you give it others.
 - **`copy.called(name)`** says what the copy calls a face, edge or corner of the original: `front.called(disc.top)` is `front-wheel/disc/top`. Joints and steps on a copy need those names. `front.faces` has them too.
 - `copy.original` is the part it is a copy of, and `part.copies` has the copies of a part. For a part that isn't a copy, `original` is `None`. To make it a copy of another part, set `original` of its step: `copy.steps["Front wheel"].original = other`.
-- Two documents can't each have a part of the other, as neither could be built first. The error says which one is in the way.
+- **An original can't need its own copy,** as neither could be built first. That happens if you build on the copy and make that part of the original, such as `wheel.combine(front)`. `model.problems` says which step it is. The other way around is fine: `front.combine(wheel)`. For a copy that doesn't follow, use [`duplicate_parts`](#more-of-the-same-mechanism).
 - When you remove a part that has copies, those are in the way. The error names them.
 - `picture` and `export` take every document, so pass the parts you want to see: `model.picture("cart.png", parts=cart.parts.values())`.
 
@@ -767,7 +771,7 @@ print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
 ```
 
 - **What it gives back** has `parts`, `steps`, `joints`, `relationships` and `rigid_groups`. In each, the copy is under the id or name of the original.
-- **A part that is a copy from another document** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, draw them in a document of their own and use `insert_part`.
+- **A part that is a copy itself** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, use `insert_part`.
 - **A joint to a part that isn't copied** is made for the copy too if it leads to what is grounded, such as the rail here. It sits as much farther along that part. What only hangs on the copied parts stays with the originals. `outside=True` takes every such joint along, `outside=False` none, and `outside=["Key hinge"]` only those.
 - **Relationships** come along in the same way, but they never change. So one to a part that isn't copied is made for the copy only if it still holds there. An angle always does. An align with a face does if the copy goes along the face, one on a line if it goes along the line, and a tangent if the two still touch. One that would pull the copy back, or has a problem already, is left out, and `made.left_out` says which and why. If you name it in `outside`, that is an error.
 - **A rigid group** whose parts are all copied gets a copy, such as Rotor 2. If only some of its parts are copied, it depends on what the group hangs on without them:
