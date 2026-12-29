@@ -3912,33 +3912,16 @@ class Part(_Repeats["AnyStep"]):
         model, home = self._model, self._home
         model._check_original(self)
         on = _name(home, across)
-        model._keep_places(home)
         made = model.insert_part(
             self, document=home.id, name=name, description=description
         )
         step = made._insert
         assert step is not None
-        step.across = on
         try:
-            _check_repeated(home, step)
-            built = model.rebuild()
-            if (flip := built.flips.get(step.id)) is None:
-                here = f"documents/{home.id}/steps/{step.id}"
-                found = (it for it in built.problems if it.where.startswith(here))
-                wrong = next(found, None) or next(iter(built.problems))
-                raise ValueError(wrong.message)
+            _mirror_image(model, home, step, self.id, on)
         except ValueError:
             made.remove()
             raise
-        # The copy is flipped where the original was drawn, and has the place that puts
-        # it on the other side of where that is now.
-        places = {part.id: Placing.of(part.place) for part in home.parts}
-        places |= in_wholes(home, places)
-        maker = on.partition("/")[0]
-        owner = next((it.part for it in home.steps if it.id == maker), None)
-        at = places.get(owner or "", DRAWN)
-        there = at.undone.then(flip).then(at)
-        made._part.place = flip.then(places[self.id]).then(there).written()
         return made
 
     @override
@@ -6687,12 +6670,57 @@ class Insert(Step[ft.Insert]):
             raise ValueError(f"{message}array, or skip this copy and insert another.")
         if wrong := why_not_copy(self._model.file, self.id, part.id):
             raise ValueError(wrong)
-        self.data.original = part.id
+        if self.data.across is None:
+            self.data.original = part.id
+        else:
+            _mirror_image(self._model, self._home, self.data, part.id, self.data.across)
 
     @property
     def across(self) -> str | None:
-        """What it is mirrored across, for a copy that `Part.mirrored_copy` made."""
+        """What it is mirrored across, for a copy that `Part.mirrored_copy` made. Set it
+        to mirror across another face, plane or UCS. That puts it on the other side of
+        that, as things are now."""
         return self.data.across
+
+    @across.setter
+    def across(self, across: "Flat") -> None:
+        self._check_here()
+        if self.data.across is None:
+            message = "This copy isn't mirrored. Make one that is with mirrored_copy on"
+            raise ValueError(f"{message} the original.")
+        on = _name(self._home, across)
+        _mirror_image(self._model, self._home, self.data, self.data.original, on)
+
+
+def _mirror_image(
+    model: Model, home: ft.EcadDocument, step: ft.Insert, original: str, across: str
+) -> None:
+    """Make a copy the mirror image of a part, on the other side of `across` as things
+    are now. Changes nothing if that can't be."""
+    was = step.original, step.across
+    model._keep_places(home)
+    step.original, step.across = original, across
+    try:
+        _check_repeated(home, step)
+        built = model.rebuild()
+        if (flip := built.flips.get(step.id)) is None:
+            here = f"documents/{home.id}/steps/{step.id}"
+            found = (it for it in built.problems if it.where.startswith(here))
+            wrong = next(found, None) or next(iter(built.problems))
+            raise ValueError(wrong.message)
+    except ValueError:
+        step.original, step.across = was
+        raise
+    # It is flipped where the original was drawn, and has the place that puts it on the
+    # other side of where that is now.
+    places = {part.id: Placing.of(part.place) for part in home.parts}
+    places |= in_wholes(home, places)
+    maker = across.partition("/")[0]
+    owner = next((it.part for it in home.steps if it.id == maker), None)
+    at = places.get(owner or "", DRAWN)
+    there = at.undone.then(flip).then(at)
+    [part] = [it for it in home.parts if it.id == step.part]
+    part.place = flip.then(places[original]).then(there).written()
 
 
 def _skips(copies: "Iterable[int | str]") -> list[int | str] | None:

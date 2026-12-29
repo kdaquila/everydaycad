@@ -6,6 +6,7 @@ import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { useHole } from "@/hole/state";
 import { useLoft } from "@/loft/state";
+import { useMirroring } from "@/mirror/state";
 import { usePlane } from "@/plane/state";
 import { useQuick } from "@/quick/state";
 import { useShell } from "@/shell/state";
@@ -42,6 +43,7 @@ const STORES = [
   useExtrude,
   useBlend,
   useArray,
+  useMirroring,
   useLoft,
   useShell,
   useHole,
@@ -73,6 +75,7 @@ export function useAtWork() {
     useExtrude(({ draft }) => idsIn(draft)),
     useBlend(({ draft }) => idsIn(draft)),
     useArray(({ draft }) => idsIn(draft)),
+    useMirroring(({ draft }) => idsIn(draft)),
     useLoft(({ draft }) => idsIn(draft)),
     useShell(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
@@ -111,14 +114,17 @@ export function hiddenTwins(
   const homes = homesOf(file);
   const isBuiltOn = (part: string) =>
     document.steps.some((step) => step.part === part && builds(step) && step.kind !== "insert");
-  /** The part at the start of the line. */
+  /** The part at the start of the line. A mirror image is somewhere else than its original, but copies
+   * of it are inside each other. */
   const firstOf = (part: string) => {
-    let first = part;
+    let [first, flips] = [part, ""];
     for (const seen = new Set<string>(); !seen.has(first);) {
       seen.add(first);
-      first = insertOf(homes.get(first), first)?.original ?? first;
+      const insert = insertOf(homes.get(first), first);
+      if (insert?.across !== undefined) flips += ` across ${insert.across}`;
+      first = insert?.original ?? first;
     }
-    return first;
+    return first + flips;
   };
   const families = new Map<string, string[]>();
   // The copies in an array are next to each other, also where they were drawn.

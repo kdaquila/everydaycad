@@ -2,7 +2,7 @@ import type { EcadDocument, Loft } from "@/format";
 import { useServer } from "@/server/store";
 import { onOriginal } from "@/state/copies";
 import { drawnIn, isMarker, makesSolid } from "@/state/edits";
-import { offArrays } from "@/state/repeating";
+import { isMirror, offArrays } from "@/state/repeating";
 
 import type { Picked } from "./selection";
 
@@ -51,15 +51,16 @@ function onOther(name: string): string {
   return onOther(name.slice(0, start.index) + name.slice(from, end - 1) + name.slice(end));
 }
 
-/** What to add for something on copies that arrays made. */
+/** What to add for something on copies that arrays and mirrors made. */
 const onCopies = (
   copies: ReturnType<typeof offArrays>["copies"],
   document: EcadDocument | undefined,
 ) =>
   copies
     .map(({ array, copy }) => {
-      const name = document?.steps.find(({ id }) => id === array)?.name ?? array;
-      return `, copy ${copy} of ${name}`;
+      const step = document?.steps.find(({ id }) => id === array);
+      const name = step?.name ?? array;
+      return isMirror(step) ? `, other side of ${name}` : `, copy ${copy} of ${name}`;
     })
     .join("");
 

@@ -8,8 +8,8 @@ A name on a copy says which copy it is, and then what the original calls it:
 `row/3(peg/top)`. For an edge, that goes for each of its faces that is on what is
 repeated: `row/3(peg/l1) & plate/top`.
 
-A mirror goes by the same rules, as an array with one copy, number 2. It repeats steps of
-a part, or else all that the part is by then.
+A mirror goes by the same rules, as an array with one copy, number 2. It repeats steps
+of a part, or else all that the part is by then.
 """
 
 import re
@@ -36,7 +36,7 @@ from everydaycad.placing import Placing
 REPEATABLE = (Extrude, Revolve, Sweep, Loft, Array, Mirror)
 
 MIRRORED = "2"
-"""Which copy the other side of a mirror is. The original is number 1, as in an array."""
+"""Which copy the other side of a mirror is. The original is number 1."""
 
 type Repeating = Array | Mirror
 

@@ -1,4 +1,4 @@
-"""Mirrors: the other side is in its place, keeps its names, and follows the original."""
+"""Mirrors: the other side is in its place, keeps its names, and follows along."""
 
 from math import pi
 from pathlib import Path
@@ -253,6 +253,49 @@ def test_a_mirrored_copy_lies_across_where_things_are_now(across: str):
         want = flip.point(spot(right, name))
         assert spot(left, f"left/{name}") == pytest.approx(want, abs=1e-6)
     assert left.volume == pytest.approx(BRACKET)
+
+
+def test_changing_what_a_copy_is_mirrored_across():
+    model, right = bracket()
+    right.place(moved=(7, 0, 0))
+    left = right.mirrored_copy("YZ", name="Left")
+    step = model.inserts["left"]
+    step.across = "base/l2"
+    box = model.rebuild().parts["left"].shape.bounding_box()
+    [face] = [
+        it
+        for it, own in model.rebuild().parts["bracket"].names.items()
+        if "base/l2" in own
+    ]
+    edge = face.center().X
+    x = Placing.of(left._part.place).point((box.max.X, 0, 0))[0]
+    assert x == pytest.approx(2 * edge - 0 + 7)
+    before = left._part.place
+    with pytest.raises(ValueError, match="isn't flat"):
+        step.across = "hole/o1"
+    assert (step.across, left._part.place) == ("base/l2", before)
+    plain = model.insert_part(right, name="Plain")
+    with pytest.raises(ValueError, match="isn't mirrored"):
+        model.inserts["plain"].across = "YZ"
+    assert plain.volume == pytest.approx(BRACKET)
+
+
+def test_copies_of_a_mirrored_copy_stay_flipped():
+    model, right = bracket()
+    left = right.mirrored_copy("YZ", name="Left")
+    home = next(iter(model.documents.values()))
+    home.duplicate_parts([left], (0, 50, 0))
+    [again] = [it for it in model.inserts.values() if it.id not in ("left",)]
+    assert again.across == "YZ"
+    box = model.rebuild().parts[again.data.part].shape.bounding_box()
+    assert pytest.approx((-30, 0)) == (box.min.X, box.max.X)
+    assert model.problems == []
+
+
+def test_a_wrong_name_for_what_it_goes_across():
+    _, right = bracket()
+    with pytest.raises(TypeError, match='"YZ"'):
+        right.mirror(axis="X")  # pyrefly: ignore
 
 
 def test_building_and_joining_on_a_mirrored_copy():

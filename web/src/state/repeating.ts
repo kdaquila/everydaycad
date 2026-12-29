@@ -1,4 +1,14 @@
-import type { Array1, EcadDocument, EcadFile, Insert, PartPlace, Sketch, Step } from "@/format";
+import type {
+  Array1,
+  Combine,
+  EcadDocument,
+  EcadFile,
+  Insert,
+  Mirror,
+  PartPlace,
+  Sketch,
+  Step,
+} from "@/format";
 import { isSame } from "@/isSame";
 import { andThen, type Placing, placingOf, undone, writtenOf } from "@/move/placing";
 import type { Places } from "@/move/state";
@@ -10,13 +20,28 @@ import type { SyncedCopies } from "@/server/messages";
  * An array repeats steps of a part, or whole parts. Another array can be among those, and then all that
  * it makes is repeated too. A name on a copy says which copy it is, and then what the original calls
  * it: `row/3(peg/top)`. `repeating.py` has the same rules for the engine.
+ *
+ * A mirror goes by the same rules, as an array with one copy, number 2. It repeats steps of a part, or
+ * else all that the part is by then.
  */
 
 export type ArrayStep = Array1;
 export type ArrayShape = ArrayStep["shape"];
 export type CopyNumber = number | string;
 
-const REPEATABLE = new Set<Step["kind"]>(["extrude", "revolve", "sweep", "loft", "array"]);
+const REPEATABLE = new Set<Step["kind"]>([
+  "extrude",
+  "revolve",
+  "sweep",
+  "loft",
+  "array",
+  "mirror",
+]);
+
+/** Which copy the other side of a mirror is. The original is number 1, as in an array. */
+export const MIRRORED = "2";
+
+export type Repeating = ArrayStep | Mirror;
 
 /** What an array calls something on a copy, without its own id: `3(peg/top)`. */
 export const COPY = /^([0-9]+|[a-z]+[0-9]+)\((.+\/.+)\)$/s;
@@ -25,6 +50,20 @@ export const COPY = /^([0-9]+|[a-z]+[0-9]+)\((.+\/.+)\)$/s;
 export const onRepeat = (array: string, copy: string, name: string) => `${array}/${copy}(${name})`;
 
 export const isArray = (step: Step | undefined): step is ArrayStep => step?.kind === "array";
+
+export const isMirror = (step: Step | undefined): step is Mirror => step?.kind === "mirror";
+
+/** Whether this repeats other steps. */
+export const isRepeating = (step: Step | undefined): step is Repeating =>
+  isArray(step) || isMirror(step);
+
+/** Whether this mirrors a whole part, and joins the two halves. */
+export const isOfWhole = (step: Step | undefined): step is Mirror =>
+  isMirror(step) && !step.repeats;
+
+/** The part that is a mirror image of another one, if this step makes one. */
+export const isMirrorImage = (step: Step | undefined): step is Insert & { across: string } =>
+  step?.kind === "insert" && step.across !== undefined;
 
 /** Whether this repeats whole parts. Its copies then are parts of their own. */
 export const isOfParts = (step: Step | undefined): step is ArrayStep =>
@@ -36,14 +75,39 @@ const NO_SHAPE = new Set<Step["kind"]>(["sketch", "plane", "axis", "point", "ucs
  * own. */
 export const builds = (step: Step) => !NO_SHAPE.has(step.kind) && !isOfParts(step);
 
-/** The steps that an array repeats, with those that the arrays in it repeat, and those arrays. */
-export function closure(steps: Step[], array: Pick<ArrayStep, "repeats">): Set<string> {
+/** The steps that a part is made of where this mirrors it, also those of parts that combines have used
+ * up for it. */
+function allOf(steps: Step[], mirror: Mirror): Set<string> {
+  const found = new Map<string, Set<string>>();
+  for (const step of steps) {
+    if (step.id === mirror.id) break;
+    if (step.part === undefined) continue;
+    const own = found.get(step.part) ?? new Set();
+    found.set(step.part, own.add(step.id));
+    for (const { part } of usedUpBy(step)) {
+      for (const id of found.get(part) ?? []) own.add(id);
+      found.delete(part);
+    }
+  }
+  return found.get(mirror.part) ?? new Set();
+}
+
+const usedUpBy = (step: Step): Combine["others"][number][] =>
+  step.kind === "combine" && !step.keep ? step.others : [];
+
+/** The steps that an array or a mirror repeats, with those that the arrays in it repeat, and those
+ * arrays. */
+export function closure(
+  steps: Step[],
+  array: Mirror | { repeats?: string[] },
+): Set<string> {
+  if ("kind" in array && !array.repeats) return allOf(steps, array);
   const byId = new Map(steps.map((step) => [step.id, step]));
   const found = new Set<string>(array.repeats);
   // It gets longer on the way.
   for (const id of found) {
     const step = byId.get(id);
-    if (isArray(step)) for (const other of step.repeats ?? []) found.add(other);
+    if (isRepeating(step)) for (const other of step.repeats ?? []) found.add(other);
   }
   return found;
 }
@@ -77,14 +141,23 @@ export function firstPart(steps: Step[], array: ArrayStep): string | undefined {
   return now.parts[0];
 }
 
-/** Why this can't be repeated along with other steps of its part, in the words of a panel. */
-export function whyNotRepeated(step: Step | undefined): string | undefined {
+/** Why this can't be repeated or mirrored along with other steps of its part, in the words of a
+ * panel. */
+export function whyNotRepeated(
+  step: Step | undefined,
+  by: Repeating["kind"] = "array",
+): string | undefined {
+  const isByMirror = by === "mirror";
   if (step?.kind === "fillet" || step?.kind === "chamfer")
-    return `A ${step.kind} can't be repeated. Add it after the array. On the original, it goes on every copy.`;
+    return isByMirror
+      ? `A ${step.kind} can't be mirrored by itself. On the original, it goes on the other side too.`
+      : `A ${step.kind} can't be repeated. Add it after the array. On the original, it goes on every copy.`;
   if (!step || !REPEATABLE.has(step.kind))
-    return "An array repeats what adds to a part or cuts it, and other arrays.";
+    return `${isByMirror ? "A mirror" : "An array"} repeats what adds to a part or cuts it, and arrays and mirrors of that.`;
+  if (isOfWhole(step))
+    return `That makes the other half of the whole part, so it can't be ${isByMirror ? "mirrored" : "repeated"} by itself.`;
   if ("operation" in step && step.operation === "new")
-    return "This makes the part itself. Pick the whole part to repeat that.";
+    return `This makes the part itself. Pick the whole part to ${isByMirror ? "mirror" : "repeat"} that.`;
   return undefined;
 }
 
@@ -244,7 +317,8 @@ export function renamedOn(
     found += text.slice(at, start);
     AROUND.lastIndex = after;
     const around = AROUND.exec(text);
-    const isOn = inside.has(step[0].slice(0, -1));
+    // After the step of a copied part come those of its original.
+    const isOn = inside.has(step[0].split("/")[0]!);
     if (!isOn && around) {
       const from = after + around[0].length;
       const end = endOf(text, from);

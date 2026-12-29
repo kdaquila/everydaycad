@@ -14,7 +14,17 @@ import {
   stepsNamedIn,
   textsIn,
 } from "./edits";
-import { type ArrayStep, builds, isArray, isArrayCopy, placedIn, withSkip } from "./repeating";
+import {
+  type ArrayStep,
+  builds,
+  isArray,
+  isArrayCopy,
+  isMirror,
+  isOfWhole,
+  isRepeating,
+  placedIn,
+  withSkip,
+} from "./repeating";
 
 /*
  * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
@@ -58,14 +68,14 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
 
 /** Whether nothing is left that it repeats. */
 const isEmpty = (
-  { repeats, parts }: Pick<ArrayStep, "repeats" | "parts">,
+  { repeats, parts }: { repeats?: string[]; parts?: string[] },
   gone: ReadonlySet<string>,
   goneParts: ReadonlySet<string>,
 ) => (repeats ?? []).every((id) => gone.has(id)) && (parts ?? []).every((id) => goneParts.has(id));
 
-/** What it can't do without. An array can do without some of what it repeats. */
+/** What it can't do without. An array or a mirror can do without some of what it repeats. */
 function usesFully(step: Step): ReadonlySet<string> {
-  if (!isArray(step)) return usesOfStep(step);
+  if (!isRepeating(step)) return usesOfStep(step);
   const { repeats: _repeats, ...rest } = step;
   const uses = new Set(usesOfStep(step));
   for (const id of step.repeats ?? []) if (!usesOfStep(rest).has(id)) uses.delete(id);
@@ -91,7 +101,8 @@ export function needing(
     before = found.size;
     for (const step of steps) {
       const isLost = builds(step) && ![step.part, ...combinedIn(step)].every(isMade);
-      const isBare = isArray(step) && isEmpty(step, found, parts);
+      // A mirror of a whole part has all of it, and goes along with that.
+      const isBare = isRepeating(step) && !isOfWhole(step) && isEmpty(step, found, parts);
       if (isLost || isBare || [...uses.get(step.id)!].some((id) => found.has(id)))
         found.add(step.id);
     }
@@ -316,7 +327,12 @@ function leftOut(steps: Step[], gone: ReadonlySet<string>, all: Part[], going: s
   const stay = new Set(without(all, going).map(idOf));
   const copies = steps.filter(isArrayCopy).filter(({ id }) => gone.has(id));
   return steps.map((step) => {
-    if (!isArray(step) || gone.has(step.id)) return step;
+    if (gone.has(step.id)) return step;
+    if (isMirror(step)) {
+      const repeats = some((step.repeats ?? []).filter((id) => !gone.has(id)));
+      return repeats && repeats.length !== step.repeats?.length ? { ...step, repeats } : step;
+    }
+    if (!isArray(step)) return step;
     const skipped = copies.flatMap(({ array, number, original }) =>
       array === step.id && number !== undefined && stay.has(original) ? [number] : [],
     );

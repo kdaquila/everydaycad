@@ -16,8 +16,10 @@ import { useServer } from "@/server/store";
 import { editSketch } from "@/sketch/mode";
 import { editImport } from "@/importing/mode";
 import { editInsert } from "@/inserting/mode";
+import { editMirror } from "@/mirror/mode";
 import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
+import { isMirrorImage } from "@/state/repeating";
 import { say, showPanel } from "@/state/window";
 
 import {
@@ -125,6 +127,7 @@ export function openerOf(step: Step) {
   if (kind === "shell") return () => editShell(id);
   if (kind === "array") return () => editArray(id);
   if (kind === "import") return () => editImport(id);
+  if (kind === "mirror" || isMirrorImage(step)) return () => editMirror(id);
   if (kind === "insert") return () => editInsert(id);
   if (kind === "combine") return () => editCombine(id);
   return isFromSketch(step) ? () => editExtrude(id) : undefined;

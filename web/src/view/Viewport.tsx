@@ -26,6 +26,8 @@ import { useSection } from "@/section/state";
 import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
 import { useAimed as useAimedArray } from "@/array/pick";
+import { MirrorView } from "@/mirror/MirrorView";
+import { useAimedPlane } from "@/mirror/state";
 import { useAimedPath } from "@/sweep/pickPath";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
@@ -64,6 +66,7 @@ export function Viewport() {
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
   const isOverPath = useAimedPath((state) => state.aimed.length > 0);
   const isOverArray = useAimedArray(({ aimed }) => Object.keys(aimed).length > 0);
+  const isOverMirror = useAimedPlane((state) => state.aimed !== undefined);
   const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverStartOfQuick = useQuick((state) => state.aimed !== undefined);
@@ -89,6 +92,7 @@ export function Viewport() {
           isOverAxis ||
           isOverPath ||
           isOverArray ||
+          isOverMirror ||
           isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
@@ -110,6 +114,7 @@ export function Viewport() {
           <BlendView />
           <ShellView />
           <ArrayView />
+          <MirrorView />
           <LoftView />
           <HoleView />
           <QuickView />

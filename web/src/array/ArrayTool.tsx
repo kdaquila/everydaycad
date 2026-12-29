@@ -34,9 +34,9 @@ import {
 import { aimAt } from "./pick";
 import { type Draft, useArray } from "./state";
 
-const row = "grid grid-cols-[78px_minmax(0,1fr)] gap-2";
+export const row = "grid grid-cols-[78px_minmax(0,1fr)] gap-2";
 const part = "h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent";
-const picker =
+export const picker =
   "min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent";
 
 const OF: [Draft["of"], string][] = [
@@ -45,7 +45,7 @@ const OF: [Draft["of"], string][] = [
 ];
 
 /** A few choices side by side. */
-function Choices<Value extends string>({
+export function Choices<Value extends string>({
   label,
   value,
   options,
@@ -73,7 +73,7 @@ function Choices<Value extends string>({
   );
 }
 
-const Problem = ({ children }: { children: ReactNode }) => (
+export const Problem = ({ children }: { children: ReactNode }) => (
   <p className="text-small wrap-anywhere text-error-text">{children}</p>
 );
 

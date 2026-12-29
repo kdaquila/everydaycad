@@ -9,6 +9,8 @@ import { isLofting } from "@/loft/state";
 import { escapeArray, finishArray } from "@/array/mode";
 import { escapeShell, finishShell } from "@/shell/mode";
 import { isArraying } from "@/array/state";
+import { escapeMirror, finishMirror } from "@/mirror/mode";
+import { isMirroring } from "@/mirror/state";
 import { isShelling } from "@/shell/state";
 import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
@@ -133,6 +135,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeBlend() ||
         escapeShell() ||
         escapeArray() ||
+        escapeMirror() ||
         escapeLoft() ||
         escapeCombine() ||
         escapeHole() ||
@@ -155,6 +158,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isBlending() ||
     isShelling() ||
     isArraying() ||
+    isMirroring() ||
     isLofting() ||
     isCombining() ||
     isDrilling() ||
@@ -180,6 +184,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isBlending()) finishBlend();
     else if (isShelling()) finishShell();
     else if (isArraying()) finishArray();
+    else if (isMirroring()) finishMirror();
     else if (isLofting()) finishLoft();
     else if (isCombining()) finishCombine();
     else if (isDrilling()) finishHole();

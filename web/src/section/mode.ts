@@ -4,6 +4,7 @@ import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state"
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
+import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
@@ -64,6 +65,7 @@ function whyNotOpen() {
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
     whyNotBesideArray() ??
+    whyNotBesideMirror() ??
     whyNotBesideLoft() ??
     whyNotBesideCombine() ??
     whyNotBesideHole() ??
@@ -356,6 +358,7 @@ useBlend.subscribe(closeFor(isBlending));
 useLoft.subscribe(closeFor(isLofting));
 useShell.subscribe(closeFor(isShelling));
 useArray.subscribe(closeFor(isArraying));
+useMirroring.subscribe(closeFor(isMirroring));
 useCombine.subscribe(closeFor(isCombining));
 useHole.subscribe(closeFor(isDrilling));
 useQuick.subscribe(closeFor(isQuick));

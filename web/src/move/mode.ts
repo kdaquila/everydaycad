@@ -5,6 +5,7 @@ import { usedUp } from "@/state/combining";
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
+import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
@@ -78,6 +79,7 @@ function whyNotNow() {
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
     whyNotBesideArray() ??
+    whyNotBesideMirror() ??
     whyNotBesideLoft() ??
     whyNotBesideCombine() ??
     whyNotBesideHole() ??
@@ -476,6 +478,7 @@ useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));
 useShell.subscribe(stopFor(isShelling));
 useArray.subscribe(stopFor(isArraying));
+useMirroring.subscribe(stopFor(isMirroring));
 useCombine.subscribe(stopFor(isCombining));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));

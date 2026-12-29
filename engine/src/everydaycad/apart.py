@@ -30,7 +30,7 @@ DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 JOB = {
     *("part", "parts", "original", "sketch", "around", "edges"),
     *("repeats", "array", "first"),
-    *("faces", "open"),
+    *("faces", "open", "across"),
 }
 
 
