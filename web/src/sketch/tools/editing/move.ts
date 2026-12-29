@@ -1,4 +1,5 @@
-import type { Position, Sketch } from "@/format";
+import type { Conic, Position, Sketch } from "@/format";
+import { isSame } from "@/isSame";
 import type { SketchPlace } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
@@ -14,7 +15,7 @@ import { setHandle, setRho, settle, tiedTo, writeDown } from "./reshape";
 
 /** What the mouse has hold of. */
 export type Hold =
-  /** A curve's handle, which no constraint can hold. So that never leaves the page. */
+  /** A curve's handle. */
   | { kind: "handle"; curve: string; side: Side }
   /** The top of a conic, which says how far that goes towards its corner. */
   | { kind: "bulge"; conic: string }
@@ -93,18 +94,7 @@ export function startDrag(
   show: (sketch: Sketch, moves: string[]) => void,
   refuse: (why: Refusal) => void,
 ): Drag {
-  if (hold.kind === "handle" || hold.kind === "bulge")
-    return {
-      pull: ({ at, exact }) =>
-        show(
-          hold.kind === "handle"
-            ? withPull(sketch, hold, at)
-            : withBulge(sketch, hold.conic, exact),
-          [],
-        ),
-      finish: () => undefined,
-      stop: () => {},
-    };
+  if (hold.kind === "handle" || hold.kind === "bulge") return reshape(sketch, hold, show, refuse);
 
   if (hold.kind === "copy") return startCopy(sketch, hold.items, from, show);
 
@@ -182,7 +172,129 @@ export function startDrag(
   };
 }
 
-/** How far a conic goes towards its corner isn't held by anything, so this stays here too. */
+export const reshapedIn = (before: Sketch, after: Sketch) => {
+  const old = new Map(before.shapes.map((each) => [each.id, each]));
+  return after.shapes.flatMap((each) =>
+    (each.kind === "curve" || each.kind === "conic") && !isSame(each, old.get(each.id))
+      ? [each.id]
+      : [],
+  );
+};
+
+/**
+ * Brings along what is tied to the curves that were just given another shape, while these stay
+ * where they are if they can. `before` has every place as it was shown. Gives back why not if that
+ * can't be, and what moved.
+ */
+export async function bringAlong(
+  before: Sketch,
+  after: Sketch,
+): Promise<{ sketch: Sketch; moves: string[] } | string> {
+  const curves = reshapedIn(before, after);
+  if (!hasTies(after, curves)) return { sketch: after, moves: [] };
+  const found = await useServer
+    .getState()
+    .askSketch("reshape", { ...aboutSketch(after), before: { ...before } });
+  if (typeof found === "string") return found;
+  const sketch = withPlaces(after, found.place, curves);
+  const was = new Map(before.points.map(({ id, at }) => [id, at]));
+  const radii = new Map(
+    before.shapes.flatMap((each) => (each.kind === "circle" ? [[each.id, each.radius]] : [])),
+  );
+  const moves = [
+    ...sketch.points.flatMap(({ id, at }) => (isSame(at, was.get(id)) ? [] : [id])),
+    ...sketch.shapes.flatMap((each) =>
+      each.kind === "circle" && each.radius !== radii.get(each.id) ? [each.id] : [],
+    ),
+  ];
+  return { sketch, moves };
+}
+
+/** Whether a constraint holds something to one of these curves. */
+export const hasTies = (sketch: Sketch, curves: string[]) =>
+  sketch.constraints.some(
+    ({ kind, items }) =>
+      (kind === "coincident" || kind === "tangent") && items.some((id) => curves.includes(id)),
+  );
+
+/** With all of it written down where it is shown, so that what comes along starts from there. */
+export const asSolved = (sketch: Sketch) =>
+  writeDown(
+    sketch,
+    solvedIn(sketch),
+    new Set([...sketch.points, ...sketch.shapes].map(({ id }) => id)),
+  );
+
+const CANT_BEND = "This can't bend that far, because of what is tied to it.";
+
+/**
+ * Drags a handle, or the top of a conic. Without ties that never leaves the page, as no constraint
+ * holds the shape of a curve.
+ */
+function reshape(
+  sketch: Sketch,
+  hold: Hold & { kind: "handle" | "bulge" },
+  show: (sketch: Sketch, moves: string[]) => void,
+  refuse: (why: Refusal) => void,
+): Drag {
+  const conic = hold.kind === "bulge" && sketch.shapes.find(({ id }) => id === hold.conic);
+  if (conic && conic.kind === "conic" && typeof conic.rho === "string") {
+    const reason = `The rho of this curve is ${conic.rho}. Change that, or type a number for it.`;
+    return {
+      pull: () => refuse({ kind: "failed", reason }),
+      finish: () => undefined,
+      stop: () => {},
+    };
+  }
+  const change = (now: Sketch, { at, exact }: Target) =>
+    hold.kind === "handle" ? withPull(now, hold, at) : withBulge(now, hold.conic, exact);
+
+  /** As it was shown last. Each step goes on from there, so nothing jumps. */
+  let last: Sketch | undefined;
+  const moves = new Set<string>();
+  let wanted: Target | undefined;
+  let work: Promise<void> | undefined;
+  const state = { isOver: false };
+
+  async function follow() {
+    while (wanted && !state.isOver) {
+      const target = wanted;
+      wanted = undefined;
+      last ??= asSolved(sketch);
+      const started = performance.now();
+      const found = await bringAlong(last, change(last, target));
+      notePull(performance.now() - started);
+      if (state.isOver) return;
+      if (typeof found === "string") {
+        refuse({ kind: "failed", reason: CANT_BEND });
+        continue;
+      }
+      last = found.sketch;
+      for (const id of found.moves) moves.add(id);
+      show(last, [...moves]);
+    }
+  }
+
+  return {
+    pull(to) {
+      if (state.isOver) return;
+      const next = change(sketch, to);
+      if (!hasTies(sketch, reshapedIn(sketch, next))) {
+        show(next, []);
+        return;
+      }
+      wanted = to;
+      work ??= follow().finally(() => {
+        work = undefined;
+      });
+    },
+    finish: () => work,
+    stop() {
+      state.isOver = true;
+    },
+  };
+}
+
 function withBulge(sketch: Sketch, id: string, at: Position) {
   const { points } = solvedIn(sketch);
   const shape = sketch.shapes.find((each) => each.id === id);
@@ -191,7 +303,7 @@ function withBulge(sketch: Sketch, id: string, at: Position) {
 }
 
 /** The sketch with this rho, also for what mirrors it. */
-export const withRho = (sketch: Sketch, id: string, rho: number) =>
+export const withRho = (sketch: Sketch, id: string, rho: Conic["rho"]) =>
   keepMirrored(setRho(asShown(sketch), id, rho), solvedIn(sketch).points, [id]);
 
 function withPull(sketch: Sketch, hold: Hold & { kind: "handle" }, at: Position) {

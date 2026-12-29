@@ -89,6 +89,7 @@ export interface OpenClash extends Clash {
 /** What the engine answers about a sketch, or about parts with joints, by the kind of question. */
 const REPLIES = {
   look: "looked",
+  reshape: "reshaped",
   grab: "grabbed",
   pull: "pulled",
   shift: "shifted",

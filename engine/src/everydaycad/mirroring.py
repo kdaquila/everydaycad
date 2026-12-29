@@ -20,6 +20,7 @@ from everydaycad.format_types import (
     Line,
     PairConstraint,
     Shape,
+    Size,
     Sketch,
     SymmetryConstraint,
 )
@@ -213,7 +214,7 @@ def _is_image(
                 return dict(pairs)
             return None
         case Conic(), Conic():
-            if abs(shape.rho - other.rho) > 1e-6:
+            if not _is_same_rho(shape.rho, other.rho):
                 return None
             for ends in ((other.start, other.end), (other.end, other.start)):
                 points = shape.start, shape.end, shape.corner
@@ -223,6 +224,12 @@ def _is_image(
             return None
         case _:
             return None
+
+
+def _is_same_rho(a: Size, b: Size) -> bool:
+    if isinstance(a, str) or isinstance(b, str):
+        return a == b
+    return abs(a - b) <= 1e-6
 
 
 def _held_on(sketch: Sketch, about: str) -> set[str]:

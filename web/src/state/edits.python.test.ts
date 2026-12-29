@@ -1561,6 +1561,35 @@ cut.put_in(model.parts["arm"])`,
       0.3,
     ).join()}))`,
   ],
+  "a conic that goes by a variable in two": [
+    withConic(
+      (sketch, places, file) =>
+        reshape.split(
+          { ...file, variables: [{ name: "fullness", value: 0.7 }] },
+          reshape.setRho(sketch, "k1", "fullness"),
+          places,
+          "k1",
+          0.3,
+          new Map([["k1", 0.7]]),
+        )!.sketch,
+    ),
+    `${conicInPython}model.set_variable("fullness", 0.7)
+model.sketches["base-outline"].set_rho("k1", "fullness")
+model.sketches["base-outline"].split("k1", (${conicAt(
+      [
+        [0, 0],
+        [3, 12],
+        [16, 0],
+      ],
+      0.7,
+      0.3,
+    ).join()}))
+model.remove_variable("fullness")`,
+  ],
+  "a conic with a formula for rho": [
+    withConic((sketch) => reshape.setRho(sketch, "k1", "0.2 * 2")),
+    `${conicInPython}model.sketches["base-outline"].set_rho("k1", "0.2 * 2")`,
+  ],
   "a conic with another rho": [
     withConic((sketch) => reshape.setRho(sketch, "k1", 0.35)),
     `${conicInPython}model.sketches["base-outline"].set_rho("k1", 0.35)`,

@@ -4,7 +4,7 @@ Dragging is in `motion`, because planegcs is too slow for that on big sketches.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -19,7 +19,7 @@ from everydaycad.equations import (
     one_thread,
     solve_square,
 )
-from everydaycad.format_types import Arc, Sketch
+from everydaycad.format_types import Arc, Conic, Curve, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import (
     ACROSS,
@@ -27,18 +27,22 @@ from everydaycad.relations import (
     Apart,
     Beside,
     CirclesTouch,
+    CurveTouches,
     Gap,
     Held,
     LineTouches,
     Middle,
     Mirrored,
     OnCircle,
+    OnCurve,
     Place,
     Radius,
     Relation,
+    RunsOn,
     SameLength,
     SameRadius,
     Segment,
+    Shape,
     SketchError,
     Spot,
     Turned,
@@ -46,7 +50,9 @@ from everydaycad.relations import (
     drawn,
     ids_in,
     is_fixed,
+    points_of,
     relations,
+    rhos_of,
     segments,
     settled,
 )
@@ -57,6 +63,7 @@ __all__ = [
     "SketchError",
     "SolvedSketch",
     "check",
+    "follow",
     "solve",
 ]
 
@@ -65,6 +72,12 @@ MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
 TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
+NEAR_BY = 0.5  # mm, how far things can go in one step of a drag without a second look
+LEVER = 4  # or how many times as far as the curve itself
+HALVINGS = 3  # of the way, to find out whether something jumps
+FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
+
+CurveRule = OnCurve | CurveTouches | RunsOn
 
 type Rules = list[tuple[str, Relation]]
 type SolvedSketch = Place
@@ -87,7 +100,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     Nothing turns over or changes sides on the way. Raises `SketchError`, which names
     what clashes.
     """
-    start = drawn(sketch)
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
     _check_drawings(sketch, formulas, start)
     try:
         return _solve_from(sketch, formulas, start)
@@ -101,7 +114,12 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
         try:
             return _solve_from(sketch, formulas, turned)
         except SketchError:
-            ids = _find_chain(rules, error.clashing)
+            about_curves = {id for id, rule in rules if isinstance(rule, CurveRule)}
+            ids: list[str] = (
+                []
+                if about_curves.intersection(error.clashing)
+                else _find_chain(rules, error.clashing)
+            )
             if not ids:
                 raise error from None
             message = f"These can't all be true at once: {', '.join(ids)}."
@@ -179,7 +197,8 @@ def _is_same_way(a: float, b: float) -> bool:
 
 def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
     """The first line that each of these is about, turned square about the point it
-    shares with the other line, or else its middle. None if there is nothing to turn."""
+    shares with the other line, or else its middle. A point goes to the middle of its
+    curve. None if there is nothing to turn."""
     points = dict(start.points)
     for id, rule in rules:
         match rule:
@@ -187,6 +206,12 @@ def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
                 lines = [b, a]
             case Gap(_, a, b):
                 lines = [(a, b)]
+            case OnCurve(point, curve) if id in clashing and not is_fixed(point):
+                from everydaycad.tracks import middle_of  # which needs `flat.py`
+
+                # Right beside an end, nothing says which way it should slide.
+                points[point] = middle_of(curve, points)
+                continue
             case _:
                 continue
         free = [it for it in lines if not (is_fixed(it[0]) or is_fixed(it[1]))]
@@ -207,8 +232,11 @@ def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketc
         return solved
     flipped: SketchError | None = None
     clash: SketchError | None = None
+    has_curves = any(isinstance(rule, CurveRule) for _, rule in rules)
     try:
+        # It leaves out what is about curves. So it can only say what clashes with that.
         found = _Checker(sketch, rules, start).solve()
+        found = None if has_curves else found
     except SketchError as error:
         # It also says so of points that meet on the line they are mirrored in.
         if not any(isinstance(rule, Mirrored) for _, rule in rules):
@@ -281,19 +309,175 @@ def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
     return _Checker(sketch, rules, solved).check()
 
 
-def _touch_up(sketch: Sketch, rules: Rules, start: Place) -> Place | None:
-    """Solve a sketch that is all but solved already, as most are. Else None."""
+@one_thread
+def follow(sketch: Sketch, formulas: Formulas, before: Sketch) -> SolvedSketch:
+    """Solve a sketch in which curves just got another shape, as while a handle is
+    dragged. What is tied to them comes along, and they only move if they have to.
+
+    `before` is the last answer, with the shapes that the curves had then. Raises
+    `SketchError` if something would have to jump, as a line does that touched a hollow
+    that is gone."""
+    old = {shape.id: shape for shape in before.shapes}
+    bent = [
+        shape
+        for shape in sketch.shapes
+        if isinstance(shape, Curve | Conic) and shape != old.get(shape.id)
+    ]
+    was = rhos_of(before, formulas)
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
+    bends = max((_bend(old.get(it.id), it, was, start) for it in bent), default=0)
+    fine = max(NEAR_BY, LEVER * bends)
+
+    def keep_up(now: Place, part: float) -> Place | None:
+        shapes = [
+            _part_way(old.get(it.id), it, part, was, start.rhos) if it in bent else it
+            for it in sketch.shapes
+        ]
+        between = sketch.model_copy(update={"shapes": shapes})
+        return _keep_up(between, formulas, now, bent)
+
+    def go(now: Place, first: float, last: float, halvings: int) -> Place:
+        next = keep_up(now, last)
+        whole = _how_far(now, next) if next else math.inf
+        if next and whole < fine:
+            return next
+        if not halvings:
+            raise SketchError(CANT_FOLLOW)
+        # The far end of a line can go a long way too, but then each half of the way
+        # takes it about half as far. A jump is all in one of them.
+        middle = (first + last) / 2
+        half = keep_up(now, middle)
+        there = keep_up(half, last) if half else None
+        if next and half and there:
+            most = max(_how_far(now, half), _how_far(half, there))
+            if most < 0.75 * whole:
+                return there
+        return go(go(now, first, middle, halvings - 1), middle, last, halvings - 1)
+
+    return go(start, 0, 1, HALVINGS)
+
+
+CANT_FOLLOW = "What is tied to this can't follow it that far."
+
+
+def _bend(
+    old: Shape | None, new: Curve | Conic, was: Mapping[str, float], now: Place
+) -> float:
+    """About how far the middle of a curve goes when it gets another shape, in mm."""
+    if isinstance(new, Conic):
+        ends = (np.array(now.points[new.start]) + now.points[new.end]) / 2
+        height = math.dist(ends, now.points[new.corner])
+        return height * abs(now.rhos[new.id] - was.get(new.id, now.rhos[new.id]))
+    if not isinstance(old, Curve):
+        return 0
+    handles = (
+        (old.start_handle, new.start_handle),
+        (old.end_handle, new.end_handle),
+    )
+    nothing = 0.0, 0.0  # as good as none
+    return 0.4 * sum(math.dist(a or nothing, b or nothing) for a, b in handles)
+
+
+def _keep_up(
+    sketch: Sketch, formulas: Formulas, start: Place, bent: Sequence[Curve | Conic]
+) -> Place | None:
+    start = replace(start, rhos=rhos_of(sketch, formulas))
+    firm = {id for shape in bent for id in points_of(shape) if id in start.points}
+    rules = _linked(relations(sketch, formulas, start), firm, centers(sketch))
+    solved = _touch_up(sketch, rules, start, firm, math.inf)
+    if (
+        not solved
+        or _find_shrunk(sketch, start, solved)
+        or _find_flips(sketch, start, solved)
+    ):
+        return None
+    return solved
+
+
+def _linked(rules: Rules, points: Collection[str], centers: Mapping[str, str]) -> Rules:
+    """Those that have to do with these points, also by way of others. The rest is met
+    already, and leaving it out is a lot quicker."""
+    left = []
+    for name, rule in rules:
+        ids = {it for it in ids_in(rule) if not is_fixed(it)}
+        left.append((name, rule, ids | {centers[it] for it in ids if it in centers}))
+    reached, size = set(points), 0
+    while len(reached) > size:
+        size = len(reached)
+        for *_, ids in left:
+            if ids & reached:
+                reached |= ids
+    return [(name, rule) for name, rule, ids in left if ids & reached]
+
+
+def _how_far(a: Place, b: Place) -> float:
+    """The most that anything moves from one to the other, in mm."""
+    return max(
+        *(math.dist(at, b.points[id]) for id, at in a.points.items()),
+        *(abs(size - b.radii[id]) for id, size in a.radii.items()),
+        0,
+    )
+
+
+def _part_way(
+    old: Shape | None,
+    new: Curve | Conic,
+    part: float,
+    was: Mapping[str, float],
+    now: Mapping[str, float],
+) -> Curve | Conic:
+    """A curve on its way from one shape to another."""
+    if part == 1:
+        return new
+
+    def mix(a: float, b: float) -> float:
+        return a + (b - a) * part
+
+    if isinstance(new, Conic):
+        rho = mix(was.get(new.id, now[new.id]), now[new.id])
+        return new.model_copy(update={"rho": rho})
+    if not isinstance(old, Curve):
+        return new
+    nothing = 0.0, 0.0
+    handles = {
+        name: (
+            mix(*(it[0] for it in (a or nothing, b or nothing))),
+            mix(*(it[1] for it in (a or nothing, b or nothing))),
+        )
+        for name, a, b in (
+            ("start_handle", old.start_handle, new.start_handle),
+            ("end_handle", old.end_handle, new.end_handle),
+        )
+        if a or b
+    }
+    return new.model_copy(update=handles)
+
+
+def _touch_up(
+    sketch: Sketch,
+    rules: Rules,
+    start: Place,
+    firm: Collection[str] = (),
+    far: float = BARELY,
+) -> Place | None:
+    """Solve a sketch that is all but solved already, as most are. Else None. That is if
+    something moves further than `far`. What is `firm` moves last."""
     layout = Layout(start, centers(sketch))
     equations, _ = make([rule for _, rule in rules], layout, start)
     unknowns = np.zeros(equations.count)
     before = layout.coordinates(start)
-    for _ in range(6):
-        if np.abs(equations.coordinates(unknowns) - before).max() > BARELY:
+    ease = np.ones(equations.count + 1)
+    for id in firm:
+        ease[equations.unknown[layout.items[id]]] = FIRM
+    ease = ease[:-1]
+    for _ in range(12 if firm else 6):
+        if np.abs(equations.coordinates(unknowns) - before).max() > far:
             return None
         errors, slopes = equations.both(unknowns)
         if np.abs(errors).max(initial=0) < MET / 100:
             break
-        unknowns -= np.linalg.lstsq(slopes, errors, rcond=1e-7)[0]
+        step = np.linalg.lstsq(slopes * ease, errors, rcond=1e-7)[0]
+        unknowns -= step * ease
     if np.abs(equations.errors(unknowns)).max(initial=0) > MET:
         return None
     found = equations.coordinates(unknowns)
@@ -416,6 +600,7 @@ class _Checker:
             return Place(
                 {id: points[id] for id in start.points},
                 {id: radii.get(id, radius) for id, radius in start.radii.items()},
+                start.rhos,
             )
         if ids := self._named(self._gcs.diagnose().conflicting):
             message = f"These can't all be true at once: {', '.join(ids)}."
@@ -504,6 +689,8 @@ class _Checker:
                 return [gcs.tangent_line_circle(self._line(line), circles[circle])]
             case CirclesTouch(a, b, _):
                 return [gcs.tangent_circle_circle(circles[a], circles[b])]
+            case OnCurve() | CurveTouches() | RunsOn():
+                return []  # See `tracks.py`.
 
 
 @dataclass

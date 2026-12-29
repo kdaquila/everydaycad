@@ -607,8 +607,10 @@ ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
 COILED = {"pitch", "height"}
 PERCENT = {"end_size"}
-COUNTS = {"turns", "count"}
+COUNTS = {"turns", "count", "rho"}
 """Plain numbers, like percents."""
+LEAST_RHO = 0.01
+"""How near the rho of a conic can get to 0, and to 1."""
 SIZES = {
     *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
     "thickness",
@@ -672,9 +674,9 @@ NAMES = {letter: f"a {name}" for name, letter in LETTERS.items()} | {"a": "an ar
 FITS = {
     "horizontal": "l pp",
     "vertical": "l pp",
-    "coincident": "pp pl pa pc ps ll",
+    "coincident": "pp pl pa pc ps pk ll",
     "midpoint": "pl",
-    "tangent": "la lc ls aa ac as cc cs ss",
+    "tangent": "la lc ls lk aa ac as ak cc cs ck ss sk kk",
     "equal": "ll aa ac cc",
     "parallel": "ll",
     "perpendicular": "ll",
@@ -2433,6 +2435,13 @@ def _check_sketch(
             yield Problem(here, "This line starts and ends at the same point.")
         elif shape.kind == "circle":
             yield from _above_zero(shape.radius, f"{here}/radius")
+        elif (
+            shape.kind == "conic"
+            and not isinstance(shape.rho, str)
+            and not LEAST_RHO <= shape.rho <= 1 - LEAST_RHO
+        ):
+            message = f"rho has to be from 0.01 to 0.99, not {shape.rho}."
+            yield Problem(f"{here}/rho", message)
     projected = (it.items[0] for it in sketch.constraints if it.kind == "projected")
     twice = set(_repeated(projected))
     for constraint in sketch.constraints:

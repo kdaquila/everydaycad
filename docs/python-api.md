@@ -138,7 +138,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - `arc(start, end, radius)` goes counter-clockwise, so swap the ends to bend it the other way. `long=True` goes the long way round.
   - `polygon(sides, side=..., at=...)` or `polygon(sides, across=..., at=...)` is placed by its center, with its bottom level. `side` is how long each side is. `across` is the distance between opposite sides, so it needs an even number of them: a hexagon for a 13 mm wrench is `polygon(6, across=13)`.
   - `slot(start, end, width)` goes from the center of one round end to the center of the other.
-  - `conic(start, end, corner, rho)` is part of an ellipse, parabola or hyperbola. It leaves both ends towards the corner, so it goes on smoothly from lines that point there. `rho` says how far it goes towards the corner, from 0.01 to 0.99: less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola. With a corner of 90 degrees, as far from both ends, `math.sqrt(2) - 1` is a quarter of a circle. It is a plain number, not a formula.
+  - `conic(start, end, corner, rho)` is part of an ellipse, parabola or hyperbola. It leaves both ends towards the corner, so it goes on smoothly from lines that point there. `rho` says how far it goes towards the corner, from 0.01 to 0.99: less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola. With a corner of 90 degrees, as far from both ends, `math.sqrt(2) - 1` is a quarter of a circle. It can be a variable or formula, and `set_rho` changes it later.
   - `point(at)` is a point to build on, and gives back its id.
 - `path(points)` draws lines and curves from point to point, like the pen in the app: `leaf = sketch.path([(0, 0), ecad.PathPoint(30, 20, ahead=(0, 10)), (0, 40)], closed=True)`. `(x, y)` is a corner, and `PathPoint` bends the line through it. `closed=True` goes on to the first point again. `construction=True` makes guide lines.
   - `ahead` is the handle of the curve that leaves the point, measured from the point, and `behind` the one of the curve that arrives. With the type `"symmetric"`, which is the default, `ahead` is enough.
@@ -146,7 +146,7 @@ The same as data: `both.files`, `both.started_from`, `both.ours`, `both.theirs`,
   - The id of a corner that is already there works as a point too, such as `leaf.points[0]`. It does for the points of `arc` and `conic` as well, and what is drawn from it is joined to it.
   - A point with a formula in it is held there by dimensions, and follows. One with only numbers is loose, until you add constraints and sizes.
 - `trim("l1", at=(38, 0))` deletes the piece of a line, arc, circle, curve or conic that is nearest to `at`, between the places where something crosses or touches it. It's what a second click and Delete do in the app.
-  - Each new end stays on what it was cut against, and nothing else moves. An end that was cut against a curve is left loose, as nothing can be held to a curve yet.
+  - Each new end stays on what it was cut against, and nothing else moves. That goes for curves and conics too.
   - What is left keeps its id, and a circle becomes an arc. A piece out of the middle leaves two, and the second one gets a new id. If solids are only built on that one, it keeps the id instead, unless a plane leans from the line.
   - What is left of a projected edge stays on its line or circle, and follows that. Its ends don't follow the ends of the edge any more.
   - It gives back what is left in `shapes`, the new `ends`, the `constraints` that hold them, and `lost`: the constraints and dimensions that aren't true any more, such as the length. A plane that leans from the line counts from its start. If that goes, the plane moves to the new start with all that is on it, and is listed in `moved`. So is anything that goes by the middle of the line, such as a point or a UCS, as the middle is somewhere else now. What used an end point that went with the piece has lost its place, and is in `model.problems`.
@@ -898,8 +898,10 @@ except ecad.SketchError as error:
 sketch.remove_constraint(level)
 ```
 
-- `coincident(a, b)` holds two points together, a point on a line or circle, or two lines in line. With two circles or arcs it is their centers.
+- `coincident(a, b)` holds two points together, a point on a line, circle, arc, curve or conic, or two lines in line. With two circles or arcs it is their centers. On a curve or conic, a point never goes past the ends.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
+  - `tangent` also lets a line, circle or arc touch a curve or conic somewhere along its length, wherever that is nearest.
+  - Where a conic meets another conic, a line or an arc at an end, `tangent` makes them go on smoothly from each other. The end of a curve does that with `set_point_type(point, "smooth")`, and `tangent` says so.
 - `symmetric(a, b, about)` mirrors two points, lines, circles, arcs, curves or conics across a line. The second of two curves gets the shape of the first, and after that each follows the other. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners don't work yet.
 - `"x-axis"` and `"y-axis"` are the sketch's own axes, as lines without ends: `sketch.parallel("l1", "x-axis")`, `sketch.symmetric("o1", "o2", about="y-axis")`. They never move, so at least one of the other things has to be in the sketch.
@@ -1049,7 +1051,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can only be held by its points, mirror another one, or follow a projected edge.
+Everything between points, lines, arcs and circles can be solved, and so can points, lines, arcs and circles on a curve or conic. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can't have dimensions of its own, so give those to its points. It can mirror another one, or follow a projected edge.
 
 ## Faces
 

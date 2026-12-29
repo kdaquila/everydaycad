@@ -2,8 +2,9 @@ import type { Position, Sketch } from "@/format";
 
 import { AXES, isAxis } from "./axes";
 import { solvedIn } from "./built";
-import { conicAt, endsOf } from "./conic";
+import { conicAt, endsOf, rhoOf } from "./conic";
 import { handleAt } from "./handles";
+import { linesOf } from "./lines";
 import { edgeCalled, isOutside } from "./outside";
 
 /** Where something is that a constraint or dimension holds. */
@@ -17,6 +18,8 @@ export interface Where {
   /** The id of the point it is around, if that has one. */
   center?: string;
   isArc?: boolean;
+  /** For a curve or conic: places close together along it. */
+  along?: Position[];
 }
 
 export type Find = (id: string) => Where | undefined;
@@ -28,7 +31,8 @@ export const middle = ([ax, ay]: Position, [bx, by]: Position): Position => [
 
 /** Where each thing is that a constraint or dimension of this sketch can hold. */
 export function finder(sketch: Sketch): Find {
-  const { points, radii } = solvedIn(sketch);
+  const { points, radii, rhos } = solvedIn(sketch);
+  const alongOf = (id: string) => linesOf(sketch).find((line) => line.id === id)?.points;
   return (id) => {
     if (id === "origin") return { at: [0, 0] };
     if (isAxis(id)) return { at: [0, 0], ends: [[0, 0], AXES[id].way], isEndless: true };
@@ -56,12 +60,15 @@ export function finder(sketch: Sketch): Find {
     if (shape.kind === "line") return { at: [x, y], ends: [a, b] };
     if (shape.kind === "conic") {
       const ends = endsOf(points, shape);
-      return ends && { at: conicAt(ends, shape.rho, 0.5) };
+      return ends && { at: conicAt(ends, rhoOf(shape, { rhos }), 0.5), along: alongOf(id) };
     }
     const [out, back] = (["start", "end"] as const).map((side) =>
       handleAt(sketch, points, { shape, side }),
     );
     // Halfway along the curve.
-    return { at: [x + (out![0] + back![0]) * 0.375, y + (out![1] + back![1]) * 0.375] };
+    return {
+      at: [x + (out![0] + back![0]) * 0.375, y + (out![1] + back![1]) * 0.375],
+      along: alongOf(id),
+    };
   };
 }

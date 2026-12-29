@@ -177,6 +177,7 @@ def draw_sketch(
         ],
         points=solved.points if solved else {},
         radii=solved.radii if solved else {},
+        rhos=(solved.rhos if solved else {}) or None,
         areas=_areas(result) if result else None,
         outside={
             name: mt.OutsideShape(points=list(fixed.points), radius=fixed.radius)

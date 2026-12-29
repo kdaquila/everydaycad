@@ -494,9 +494,9 @@ class Conic(BaseModel):
     start: ItemId
     end: ItemId
     corner: ItemId
-    rho: Annotated[float, Field(ge=0.01, le=0.99)]
+    rho: Size
     """
-    How far it goes towards its corner, from halfway between its ends. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola.
+    How far it goes towards its corner, from halfway between its ends: a plain number from 0.01 to 0.99, or a formula. Less than 0.5 is an ellipse, 0.5 a parabola and more a hyperbola.
     """
     construction: bool = False
     """

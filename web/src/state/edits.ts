@@ -74,6 +74,7 @@ export const SIZES = new Set([
   "pitch",
   "height",
   "turns",
+  "rho",
   "count",
   "by",
   "depth",
