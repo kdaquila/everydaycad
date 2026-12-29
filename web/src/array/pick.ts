@@ -126,12 +126,13 @@ const NOT_STRAIGHT = {
 
 function axisUnder(lens: Lens, x: number, y: number): Taken | Picked | null {
   const id = useArray.getState().draft?.id;
-  const drawn =
-    lineUnder({ id, kind: "axis" }, lens, x, y, (on) => !isAfter({ on }, id)) ??
-    originUnder(lens, x, y);
+  const drawn = lineUnder({ id, kind: "axis" }, lens, x, y, (on) => !isAfter({ on }, id));
   if (drawn) return drawn;
   const { xray, shading } = useView.getState();
-  return pick(openedUp(solidsToPick()), lens, x, y, xray || shading === "wireframe", false);
+  const thing = pick(openedUp(solidsToPick()), lens, x, y, xray || shading === "wireframe", false);
+  // An axis of the origin is often right inside something round, and hidden by it.
+  const isGood = thing !== null && typeof axisOf(thing) === "object";
+  return isGood ? thing : (originUnder(lens, x, y) ?? thing);
 }
 
 /** What it means as an axis, or why it can't be one. */

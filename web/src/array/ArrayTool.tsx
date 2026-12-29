@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { EcadDocument } from "@/format";
-import { describe } from "@/model/names";
+import { describe, describeEdge } from "@/model/names";
 import { hover } from "@/model/selection";
 import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -9,7 +9,7 @@ import { Outcome } from "@/pieces/picked";
 import { iconOf } from "@/pieces/stepIcon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
+import { isLine, itemIn, nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { sketchIn, useCurrentDocument } from "@/state/file";
@@ -153,6 +153,12 @@ function What({
   );
 }
 
+/** What to call something straight or round. */
+const called = (on: string, document: EcadDocument) =>
+  !on.includes("/") || itemIn(on, document) || !isLine(on)
+    ? nameOf({ as: "round", on }, document)
+    : describeEdge(on, document);
+
 /** What it goes along or around. */
 function AxisRow({
   draft,
@@ -187,7 +193,7 @@ function AxisRow({
               ? "Click an edge or an axis"
               : "Click a round face or an axis"
             : axis
-              ? nameOf({ as: "straight", on: axis }, document)
+              ? called(axis, document)
               : isOptional
                 ? "Nothing, only move"
                 : "Pick an axis"}
