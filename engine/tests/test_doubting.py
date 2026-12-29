@@ -27,15 +27,21 @@ def free(x: float, y: float, **handles: tuple[float, float]) -> ecad.PathPoint:
     return ecad.PathPoint(x, y, type="free", **handles)
 
 
-# Each has a taper with which Open CASCADE gets the cut wrong by itself.
-# 18 mm3 too little is taken away.
+# Each has a taper with which Open CASCADE gets the cut wrong by itself. That comes from
+# the very short handles. They have as few curves as they can, as each takes time.
+# 93 mm3 too little is taken away.
 LOOSE = [
-    free(25.24, -3.93, ahead=(4.55, 3.67), behind=(-0.02, -0.04)),
-    free(-0.32, 19.76, ahead=(-7.08, -4.89)),
-    (-22.59, 8.83),
-    (-2.97, -16.37),
+    free(20.8, -1.3, ahead=(0.3, 3.3), behind=(-0.03, -0.02)),
+    (-13.7, 12.9),
+    (-18.7, -15),
 ]
-# 354 mm3 too much.
+# Nothing at all, and it said that the cut misses the part.
+LOST = [
+    free(24.6, 5.4, ahead=(-1.2, 1.5), behind=(-0.04, -0.02)),
+    (-18.4, 9.9),
+    (-25.1, -11.5),
+]
+# 354 mm3 too much. Nothing smaller was found that does this, so only one test has it.
 WIDE = [
     (29.15, 3.08),
     free(18.56, 19.87, ahead=(-1.83, 2.73), behind=(2.5, -0.03)),
@@ -44,21 +50,10 @@ WIDE = [
     free(-8.7, -17.35, ahead=(2.68, -0.26), behind=(-5.73, 4.44)),
     free(17.99, -19.34, ahead=(3.81, 0.6), behind=(0.65, -8.75)),
 ]
-# Nothing at all, and it said that the cut misses the part.
-LOST = [
-    free(17.7412, -1.9484, ahead=(4.2455, 4.1046)),
-    free(3.9478, 15.8431, ahead=(-0.0326, 0.0081), behind=(6.4407, 4.2079)),
-    (-22.2174, 15.9864),
-    free(-13.3893, -7.598, ahead=(1.8238, -2.8002)),
-    free(0.8746, -17.1799, ahead=(2.5293, -0.1555), behind=(-0.2958, -0.2305)),
-]
-
-
 # How big they are by themselves, pushed 8 mm with those tapers and measured. Working
 # this out in each test takes most of its time.
-LOOSE_SIZE = 8100.982
-WIDE_SIZE = 14399.425
-LOST_SIZE = 7606.734
+LOOSE_SIZE = 4982.657
+LOST_SIZE = 4490.757
 
 
 def plate(wide: float = 80) -> tuple[ecad.Model, Part]:
@@ -97,7 +92,7 @@ def test_from_a_sketch_above_the_plate():
     _, part = plate()
     above = part.add_plane("Above", "plate/top", offset=5)
     part.cut(outline(part, LOOSE, above), 5 + HIGH + 2, taper=-9, reverse=True)
-    want = 13843.647 - 4910.053  # by itself, 13 and 5 mm long
+    want = 8698.869 - 2979.366  # by itself, 13 and 5 mm long
     assert size(part) == pytest.approx(FULL - want, abs=0.05)
 
 
@@ -112,9 +107,9 @@ def test_copies_of_such_a_cut():
 
 def test_the_mirror_image_of_such_a_cut():
     _, part = plate(160)
-    cut = part.cut(outline(part, WIDE, "plate/top"), taper=-4.87)
+    cut = part.cut(outline(part, LOST, "plate/top"), taper=-8)
     part.mirror(part.add_plane("Middle", "YZ", offset=40), [cut])
-    want = 2 * (FULL - WIDE_SIZE)
+    want = 2 * (FULL - LOST_SIZE)
     assert size(part) == pytest.approx(want, abs=0.1)
 
 
@@ -124,12 +119,12 @@ def test_beside_blocks_that_are_higher_and_lower():
         block = part.add_sketch("Block", on=side)
         block.rectangle(8, 8, at=(30, 30))
         part.extrude(block, 6)
-    part.cut(outline(part, LOST, "plate/top"), taper=-3.2)
+    part.cut(outline(part, LOST, "plate/top"), taper=-8)
     want = FULL - LOST_SIZE + 2 * 8 * 8 * 6
     assert size(part) == pytest.approx(want, abs=0.05)
 
 
-@pytest.mark.parametrize(("points", "taper"), [(WIDE, -4.87), (LOST, -3.2)])
+@pytest.mark.parametrize(("points", "taper"), [(WIDE, -4.87), (LOST, -8)])
 def test_a_wrong_overlap_is_never_given(points: Any, taper: float):
     model, part = plate()
     tool = model.add_part("Tool")
@@ -146,7 +141,7 @@ def test_a_picture_is_never_cut_open_wrongly(tmp_path: Path):
     """This one showed nearly twice of what is left."""
     model, _ = plate()
     tool = model.add_part("Tool")
-    tool.extrude(outline(tool, LOST, "XY"), HIGH + 6, taper=-3.2)
+    tool.extrude(outline(tool, LOST, "XY"), HIGH + 6, taper=-8)
     with pytest.raises(RuntimeError, match="Move the cut a little"):
         model.picture(tmp_path / "open.png", parts=[tool], cut={"z": HIGH})
 
@@ -154,7 +149,7 @@ def test_a_picture_is_never_cut_open_wrongly(tmp_path: Path):
 @pytest.mark.parametrize("up_to", ["next", "plate/bottom"])
 def test_a_lost_cut_up_to_something_gives_the_real_reason(up_to: Any):
     model, part = plate()
-    part.cut(outline(part, LOST, "plate/top"), up_to=up_to, taper=-3.2)
+    part.cut(outline(part, LOST, "plate/top"), up_to=up_to, taper=-8)
     [problem] = model.problems
     assert "can't work out where the slanted sides" in problem.message
 
@@ -163,8 +158,8 @@ def test_a_doubtful_result_that_is_right_is_kept():
     """What is added can't stop where the part ends. But Open CASCADE got this right."""
     _, part = plate()
     sketch = outline(part, LOOSE, "plate/top")
-    part.extrude(sketch, HIGH + 3, taper=-9.4, reverse=True)
-    want = 11539.265 - 8130.827  # by itself, 11 and 8 mm long
+    part.extrude(sketch, HIGH + 3, taper=-2.5, reverse=True)
+    want = 1793.27  # by itself, the last 3 of its 11 mm
     assert size(part) == pytest.approx(FULL + want, abs=0.05)
 
 
@@ -175,7 +170,7 @@ def test_where_it_cannot_be_put_right_it_says_so():
     front = part.add_sketch("Front", on="XZ")
     front.path([(-40, 0), (40, 0), (40, 8.5), (-40, 8)], closed=True)
     part.extrude(front, 40, back=40)
-    part.cut(outline(part, LOOSE, "XY"), taper=-6)
+    part.cut(outline(part, LOST, "XY"), taper=-3)
     [problem] = model.problems
     assert problem.message == (
         "Open CASCADE can't work out where the slanted sides of this meet the part. "
