@@ -48,7 +48,7 @@ godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to
 
 It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y in the file.
 
-- **One node per part**, with the part's name. A part with a joint sits under the part it is joined to, whatever the kind of joint, so it goes where that goes. If it can swing on a hinge, its origin is on the hinge, so turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
+- **One node per part**, with the part's name. A part with a joint sits under the part it is joined to, whatever the kind of joint, so it goes where that goes. If that joint can turn, its origin is on the joint. So for a part that can swing on a hinge, turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
 - **A part that was [moved](python-api.md#moving-parts)** has its mesh as it was drawn, and its node says how far it is moved and turned. So a node can have a rotation from the start. Turn it on from there, and don't replace it.
 - **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and both programs change some of them.
 - **`extras.hinge`**, on a part that can swing by itself, along with what sits under it:
@@ -59,6 +59,15 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `fixed`, `moving` | The ids of the part that holds it, and of the part itself |
   | `axis` | Which way the hinge points, in the file's own directions, for the parts as they were drawn. Positive angles turn by the right-hand rule. |
   | `min`, `max` | In degrees from where the part is in the file, also if it was turned about its hinge before. Both are missing if it turns freely. |
+
+- **`extras.loops`**, a list on a part where a loop closes, as in a linkage. A node can only sit under one other, so some joints of a loop have no node that hangs by them. Those are here. Without them a program can't know that the parts hold on to each other there:
+
+  | Field | What it is |
+  | --- | --- |
+  | `id`, `name`, `kind` | The joint's, such as `revolute` or `slider`. It can also be a [relationship](python-api.md#relationships-one-thing-at-a-time). |
+  | `other` | The id of the part at the other side |
+  | `at`, `other_at` | Where the joint is on this node and on the node of the other part, in meters, each in that node's own space. Relationships don't have these. |
+  | `axis`, `min`, `max` | Only for a hinge, and the same as in `extras.hinge`, for this part |
 
 - **Materials** use only what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for clear acrylic. There are no textures.
   - One that comes from the part's material has its name, such as `brass`, and the same name in `extras.material`. Parts with the same material and color share it.
@@ -75,4 +84,4 @@ Parts that aren't made yet are left out. The parts of every document in the file
 
 A [rigid group](python-api.md#rigid-groups-several-parts-as-one) needs nothing extra: its parts hang under one of them, so they turn along with it.
 
-**Not in the file yet:** Motion Links, so gears turn one by one there. The `.ecad.json` file has them under [`links`](file-format.md). Nor is there anything about how anything but a hinge moves. The parts are in the right places, but a slider, a ball joint, a [custom joint](python-api.md#free-what-you-want) or a [relationship](python-api.md#relationships-one-thing-at-a-time) has no `extras`. A hinge in a loop, as in a linkage, or one whose parts also have a relationship, has none either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.
+**Not in the file yet:** Motion Links, so gears turn one by one there. The `.ecad.json` file has them under [`links`](file-format.md). Nor is there anything about how anything but a hinge moves. The parts are in the right places, but a slider, a ball joint, a [custom joint](python-api.md#free-what-you-want) or a [relationship](python-api.md#relationships-one-thing-at-a-time) has no such `extras`, unless it closes a loop. A hinge in a loop, as in a linkage, or one whose parts also have a relationship, has no `extras.hinge` either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.

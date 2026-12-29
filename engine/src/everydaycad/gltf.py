@@ -2,9 +2,13 @@
 
 Each part is one named node, in meters with Y up. A part sits under the one that it is
 joined to, so it goes where that goes. If it can swing on a hinge, its origin is on the
-hinge, so turning the node swings the part. The other parts keep the document's origin.
-A part that was moved has the mesh that was drawn, and its node puts it in its place.
-What glTF has no place for goes in `extras`, described in `docs/blender-and-godot.md`.
+hinge, so turning the node swings the part. The same goes for other joints that turn.
+The other parts keep the document's origin. A part that was moved has the mesh that was
+drawn, and its node puts it in its place.
+
+A node can only sit under one other, so some of the joints of a loop are left over. They
+are listed in `extras`, as is all that glTF has no place for. It is described in
+`docs/blender-and-godot.md`.
 
 This is our own writer because build123d's leaves every part at the document's origin
 and has no room for the hinges.
@@ -30,7 +34,8 @@ from numpy.typing import NDArray
 from everydaycad.api import BuildError
 from everydaycad.assembling import Assembly, Limits, Seats, seat_of
 from everydaycad.format import Problem, bodies, in_words
-from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
+from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
+from everydaycad.freeing import free_in
 from everydaycad.looks import Look, dressed, linear_color, look_of
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
@@ -129,7 +134,7 @@ class _Writer:
         seats = {
             id: self._seats[hang.joint.id][hang.joint.parts.index(id)]
             for id, hang in hangs.items()
-            if hang.swings and hang.joint
+            if hang.joint and _turns(hang.joint)
         }
         pivots: dict[str, tuple[float, float, float]] = {
             id: (seat.origin.X, seat.origin.Y, seat.origin.Z)
@@ -139,6 +144,7 @@ class _Writer:
             id: moving(pivots.get(id, ORIGIN)).then(placing)
             for id, placing in assembly.placings.items()
         }
+        loops = self._loops(home, hangs, pivots, assembly)
         nodes: dict[str, int] = {}
         for place, plain in enumerate(home.parts):
             if plain.id not in self._solids:
@@ -157,6 +163,8 @@ class _Writer:
                 extras["hinge"] = self._hinge(
                     hang.joint, hang.holder, part.id, seat, assembly
                 )
+            if part.id in loops:
+                extras["loops"] = loops[part.id]
             nodes[part.id] = len(self._nodes)
             node: Json = {
                 "name": part.name,
@@ -179,28 +187,65 @@ class _Writer:
                 holder.setdefault("children", []).append(nodes[id])
         return [node for id, node in nodes.items() if id not in hangs]
 
+    def _loops(
+        self,
+        home: EcadDocument,
+        hangs: Mapping[str, _Hang],
+        pivots: Mapping[str, tuple[float, float, float]],
+        assembly: Assembly,
+    ) -> dict[str, list[Json]]:
+        """The joints that no part hangs by, as both of their parts hang on something
+        already. They are listed on the second part, or the first if that one stays."""
+        body = bodies(home)
+        used = {hang.joint.id for hang in hangs.values() if hang.joint}
+        found: dict[str, list[Json]] = {}
+        for joint in home.joints:
+            a, b = joint.parts
+            if joint.id in used or body[a] == body[b] or {a, b} <= assembly.staying:
+                continue
+            on, other = (a, b) if b in assembly.staying else (b, a)
+            loop: Json = {
+                "id": joint.id,
+                "name": joint.name,
+                "kind": joint.kind,
+                "other": other,
+            }
+            if not isinstance(joint, Relationship):
+                seats = dict(zip(joint.parts, self._seats[joint.id], strict=True))
+                for key, id in (("at", on), ("other_at", other)):
+                    spot = np.array([*seats[id].origin]) - pivots.get(id, ORIGIN)
+                    loop[key] = _meters(spot.round(10)).tolist()
+                if joint.kind == "revolute":
+                    loop |= self._swing(joint, on, seats[on], assembly)
+            found.setdefault(on, []).append(loop)
+        return found
+
     def _hinge(
         self, joint: Joint, holder: str, part: str, seat: Plane, assembly: Assembly
     ) -> Json:
-        """`seat` is where the hinge is on the part, as that was drawn."""
-        axis = seat_of(joint, seat).ways[:, 2]
-        if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
-            axis = 0 - axis
-        hinge: Json = {
+        return {
             "id": joint.id,
             "name": joint.name,
             "fixed": holder,
             "moving": part,
-            "axis": _y_up(axis).tolist(),
+            **self._swing(joint, part, seat, assembly),
         }
+
+    def _swing(self, joint: Joint, part: str, seat: Plane, assembly: Assembly) -> Json:
+        """Which way a hinge points, and how far the part can turn from where it is.
+        `seat` is where the hinge is on the part, as that was drawn."""
+        axis = seat_of(joint, seat).ways[:, 2]
+        if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
+            axis = 0 - axis
+        swing: Json = {"axis": _y_up(axis).tolist()}
         if limits := self._limits.get(joint.id, {}).get("angle"):
             # A node turns on from where the part is now.
             least, most = limits
             now = round(assembly.value(joint.id, "angle") or 0, 9)
             turns = (now, now + 360, now - 360)
             now = next((it for it in turns if least <= it <= most), now)
-            hinge["min"], hinge["max"] = least - now, most - now
-        return hinge
+            swing["min"], swing["max"] = least - now, most - now
+        return swing
 
     def _mesh(self, part: Part, place: int, pivot: Array) -> int:
         """One mesh for the part, and which of its triangles belong to which face.
@@ -301,6 +346,10 @@ class _Writer:
             }
         )
         return len(self._accessors) - 1
+
+
+def _turns(joint: Joint) -> bool:
+    return not isinstance(joint, Relationship) and free_in(joint)[1] is not None
 
 
 def _steady(placing: Placing) -> tuple[float, float, float]:

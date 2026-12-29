@@ -1,3 +1,4 @@
+import { whyNotWhileCustomizing } from "@/customizing/state";
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining, whyNotBesideCombine } from "@/combining/state";
@@ -1214,8 +1215,12 @@ export function commandOf(id: CommandId): Command {
   return command;
 }
 
+/** Why a command can't be used right now, if it can't. */
+export const whyNotRun = (command: Command) =>
+  whyNotWhileCustomizing(command.id) ?? command.whyNot?.();
+
 export function runCommand(command: Command) {
-  const reason = command.whyNot?.();
+  const reason = whyNotRun(command);
   say(reason ?? "");
   if (!reason) command.run();
 }

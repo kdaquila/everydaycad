@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { isObject, read, write } from "./kept";
 import {
   type Arrangement,
   PANELS,
@@ -42,9 +43,6 @@ interface LayoutsState {
 }
 
 const LARGEST = 10_000;
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 /** The panels that each had a place of their own at first, by the place that they are in now. */
 const BEFORE = { left: "tools", right: "model", under: "material", bottom: "variables" } as const;
@@ -116,24 +114,6 @@ function layoutsFrom(kept: unknown): Layout[] {
     layouts.push({ name, ...arrangementFrom(each) });
   }
   return layouts;
-}
-
-/** Nothing if there is nothing, if it is damaged, or if the browser doesn't let us keep things. */
-function read(key: string): unknown {
-  try {
-    return JSON.parse(localStorage.getItem(key) ?? "null");
-  } catch {
-    return null;
-  }
-}
-
-function write(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export const useLayouts = create<LayoutsState>(() => ({
