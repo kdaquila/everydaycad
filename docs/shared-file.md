@@ -56,7 +56,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 - Each save has an id, which the history keeps. When the connection drops before the reply, the page sends the save again, and the server sees that it is already in. Without that, a change that an agent has since undone would come back.
 - The server says which release it is from. If the page is from another one, as it was open before an update, it saves what it still has, takes in nothing, and asks to be loaded again.
 - A page works in one folder for as long as it is open. Its address has an id for that folder, `?folder=`, and so has all that it asks the server. Another folder is another address: the page saves everything first, and then loads again. Only a draft that is saved in another folder goes there without loading. So two tabs can work in two folders, and nothing is ever saved in the wrong one, also not when the server is started again for another folder.
-- The server only knows an id if a person chose that folder, by starting the app with it or in the app's own window. `folders.json`, beside the installed Python, keeps the last 200, so a page finds its folder again after a restart.
+- The server only knows an id if a person chose that folder, by starting the app with it or in the app's own window. `folders.json`, in the EverydayCAD folder of the user (`%LOCALAPPDATA%\EverydayCAD` on Windows, `~/.local/share/everydaycad` on Linux), keeps the last 200, so a page finds its folder again after a restart.
 - If the folder of a page is gone, the server hangs up on it. The page keeps what isn't saved, says so, and tries to connect until the folder is back. Then it saves.
 - Nothing is saved during a drag.
 

@@ -1,6 +1,6 @@
 # EverydayCAD: a guide for AI agents
 
-EverydayCAD is a CAD app with a Python API. You build and change parts with Python scripts. A person works on the same `.ecad.json` file in the app, maybe right now. This page is all you need to start. The details are in [docs/python-api.md](https://github.com/kdaquila/everydaycad/blob/main/docs/python-api.md): search it for the word you need. `help(ecad.Part.fillet)` works too, as do `ecad.Model` and `ecad.Sketch`.
+EverydayCAD is a CAD app with a Python API. You build and change parts with Python scripts. A person works on the same `.ecad.json` file in the app, maybe right now. This page is all you need to start. The details are in `docs/python-api.md` in the clone, and [on GitHub](https://github.com/kdaquila/everydaycad/blob/main/docs/python-api.md): search it for the word you need. `help(ecad.Part.fillet)` works too, as do `ecad.Model` and `ecad.Sketch`.
 
 Run a script with the engine in the person's clone of the repo, from any folder. The first time also installs what it needs, which can take a few minutes.
 

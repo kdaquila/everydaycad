@@ -14,7 +14,7 @@ It is for making things as a hobby. It has no 2D drawings, sheet metal or simula
 
 ## Install
 
-EverydayCAD is for people who code: you clone this repo, and start the app from there. You need [Git](https://git-scm.com), [Node](https://nodejs.org) 26 or newer, and [uv](https://docs.astral.sh/uv/), which gets Python and the CAD libraries. On Windows, this installs them. Skip what you have, and open a **new** terminal afterwards:
+EverydayCAD is for people who code: you clone this repo, and start the app from there. You need [Git](https://git-scm.com), [Node](https://nodejs.org) 26 or newer, and [uv](https://docs.astral.sh/uv/), which gets Python and the CAD libraries. On Windows, open PowerShell and paste these. Skip what you have, and open a **new** PowerShell afterwards:
 
 ```powershell
 winget install --exact --id Git.Git
@@ -41,7 +41,7 @@ If PowerShell says that running scripts is disabled on this system, type `npm.cm
 
 You make a tag for your keys: 50 x 20 mm, with round corners and a hole.
 
-**Start.** Make a folder for your parts beside the repo, and start the app on it. If it's still running from before, press Ctrl+C first.
+**Start.** Make a folder for your parts beside the repo, and start the app on it. Do this in the folder of the repo. If the app is still running from before, press Ctrl+C first.
 
 ```
 mkdir ../my-parts
@@ -117,12 +117,12 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 - To go back to an older version of a file, open the **History** tab at the bottom. The versions are in a hidden folder called `.everydaycad` beside your file.
 - **To update,** stop the app, then run `git pull` and `npm ci` in the repo.
 - If the first start was cut off and the app doesn't start after that, delete the folder `engine/.venv` and start it again.
-- **To uninstall,** delete the repo, and the small folder with the list of folders that you opened: `%LOCALAPPDATA%\EverydayCAD` on Windows, `~/.local/share/everydaycad` on Linux. uv keeps two things of its own, which your other projects may use too: copies of the downloads, which `uv cache clean` removes, and Python itself, which `uv python uninstall 3.13` removes.
+- The repo takes about 900 MB with what it downloads. **To uninstall,** delete it, and the small folder with the list of folders that you opened: `%LOCALAPPDATA%\EverydayCAD` on Windows, `~/.local/share/everydaycad` on Linux. uv keeps two things of its own, which your other projects may use too: copies of the downloads, which `uv cache clean` removes, and Python itself, which `uv python uninstall 3.13` removes.
 - Two settings, as environment variables: `EVERYDAYCAD_DOCUMENTS` is a folder to use in place of your Documents. `BROWSER=none` only prints the address.
 
 ## Working on EverydayCAD itself
 
-- `npm start` runs the page from its source, so a change to it shows up right away. After a change to the Python code, start it again. `npm run dev` does the same with the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
+- `npm start` runs the page from its source, so a change to it shows up right away. After a change to the Python code, start it again. `npm run dev` does the same without opening the browser, with the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - GitHub runs a quick check for each pull request: format, lint, types and build. `npm run check -- package` does the same on a computer. After each merge, GitHub runs the tests on `main`, on Windows and Linux. `npm run check` runs all of that on a computer except `npm run check:package`, and `npm run check -- page` one part of the tests (`page`, `server` or `engine`).
 - `npm run dormant` runs the tests that are left out there, because those should take no more than 4 minutes. GitHub runs them every night. `npm run dormant -- saving` runs those of one area. [CLAUDE.md](CLAUDE.md) has the rules for the time that tests may take.
 - `npm run finish` says whether the current commit may be pushed: it needs the newest `main`, and nothing private in it. With the number of a pull request, it also asks GitHub for its check and for the tests on `main`, and can merge it.
