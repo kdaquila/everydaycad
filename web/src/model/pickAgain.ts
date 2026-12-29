@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
+import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
@@ -81,6 +82,10 @@ export function startPickAgain(where: string) {
   }
   if (isShelling()) {
     say(whyNotBesideShell() ?? "");
+    return;
+  }
+  if (isArraying()) {
+    say(whyNotBesideArray() ?? "");
     return;
   }
   if (whyNotBesideCombine()) {

@@ -15,6 +15,7 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
+import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
@@ -53,6 +54,7 @@ function whyNotNow() {
   return (
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideArray() ??
     whyNotBesideLoft() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()
@@ -378,6 +380,9 @@ useLoft.subscribe(() => {
 });
 useShell.subscribe(() => {
   if (isShelling()) cancelBlend();
+});
+useArray.subscribe(() => {
+  if (isArraying()) cancelBlend();
 });
 usePickAgain.subscribe(({ where }) => {
   if (where) cancelBlend();

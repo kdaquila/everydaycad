@@ -11,6 +11,7 @@ import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
+import { useOnCopies } from "./copies";
 import { NAMES, SIZE_NAMES, sizeProblem, TOOL, usedGroups, whyNotKind } from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
@@ -130,6 +131,7 @@ export function BlendTool() {
   const document = useCurrentDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
+  const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
   if (!draft || !document) return null;
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
@@ -166,6 +168,11 @@ export function BlendTool() {
       >
         + Another size
       </button>
+      {copied > 0 && (
+        <p className="text-small text-muted">
+          {`Also goes on ${copied} ${copied === 1 ? "edge" : "edges"} of copies, as the original leads.`}
+        </p>
+      )}
       <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );

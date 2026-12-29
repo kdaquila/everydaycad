@@ -1,5 +1,6 @@
 import type {
   Area,
+  Array1,
   AxisStep,
   Chamfer,
   Combine,
@@ -41,6 +42,7 @@ import {
   MAKER,
   splitName,
 } from "./copies";
+import { isArrayCopy, placedIn } from "./repeating";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -72,12 +74,15 @@ export const SIZES = new Set([
   "height",
   "turns",
   "rho",
+  "count",
+  "by",
   "depth",
   "out",
   "diameter",
 ]);
 export const PARTS = new Set(["part", "parts"]);
-export const STEPS = new Set(["sketch"]);
+/** Those with the id of a step, and nothing else. */
+export const STEPS = new Set(["sketch", "repeats", "array"]);
 /** Fields that can name a face or edge, or what another step made. */
 export const GEOMETRY = new Set([
   "on",
@@ -230,6 +235,19 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
         ? take(text)
         : text,
     );
+  }
+  // The points that arrays and their copies go by.
+  for (const { steps } of file.documents) {
+    const arrays = new Set<string>();
+    for (const step of steps)
+      if (
+        step.kind === "array" &&
+        step.shape.kind === "points" &&
+        step.shape.sketch === sketch.id
+      ) {
+        arrays.add(step.id);
+        for (const point of [step.shape.first, ...(step.skip ?? [])]) take(String(point));
+      } else if (isArrayCopy(step) && arrays.has(step.array)) take(String(step.number));
   }
   return taken;
 }
@@ -401,6 +419,8 @@ export function drawnIn({ steps }: Pick<EcadDocument, "steps">) {
     const step = byId.get(id);
     if (isFromSketch(step)) return step.sketch;
     if (step?.kind === "sketch") return id; // As in row/l1.
+    // `row/p4(peg/top)` is on the copy at a point.
+    if (step?.kind === "array") return step.shape.kind === "points" ? step.shape.sketch : undefined;
     if (step?.kind !== "loft") return undefined;
     const outline = /^\(([a-z]+\d+)[-)]/.exec(after)?.[1];
     return outlinesOf(step).find((each) => each.id === outline)?.sketch;
@@ -756,9 +776,43 @@ export function addInsert(
   return addStep(added, documentId, { id, name, kind: "insert", part: id, original });
 }
 
-/** Makes it a copy of another part. */
+/** Makes it a copy of another part. A copy in an array goes by that. */
 export const changeInsert = (file: EcadFile, id: string, original: string): EcadFile =>
-  changeSome(file, [id], (step) => (step.kind === "insert" ? { ...step, original } : step));
+  changeSome(file, [id], (step) =>
+    step.kind === "insert" && !isArrayCopy(step) ? { ...step, original } : step,
+  );
+
+// Arrays
+
+/** All there is to choose about an array. */
+export type Repeated = Pick<Array1, "part" | "repeats" | "parts" | "shape" | "skip">;
+
+const arrayFrom = (
+  { id, name, description, group }: Pick<Array1, "id" | "name" | "description" | "group">,
+  { part, repeats, parts, shape, skip }: Repeated,
+): Array1 => ({
+  id,
+  name,
+  kind: "array",
+  ...(description !== undefined && { description }),
+  ...(part !== undefined && { part }),
+  ...(group !== undefined && { group }),
+  ...(repeats && { repeats }),
+  ...(parts && { parts }),
+  shape,
+  ...(skip && { skip }),
+});
+
+/** Adds an array. The engine then says which copies of whole parts there have to be. */
+export const addArray = (
+  file: EcadFile,
+  documentId: string,
+  { name, ...chosen }: { name: string } & Repeated,
+): EcadFile =>
+  addStep(file, documentId, arrayFrom({ id: newId(file, "step", name), name }, chosen));
+
+export const changeArray = (file: EcadFile, id: string, chosen: Repeated): EcadFile =>
+  changeSome(file, [id], (step) => (step.kind === "array" ? arrayFrom(step, chosen) : step));
 
 // Imports
 
@@ -1085,10 +1139,11 @@ export function newWidthId(file: EcadFile, document: EcadDocument, others: strin
   return pickItemId(taken, prefix);
 }
 
-/** The parts of a step that the names of its faces mention. */
+/** The parts of a step that the names of its faces mention, and the pieces of the curve of an array. */
 function tagsOf(step: Step): { id: string }[] {
   if (step.kind === "extrude") return step.widths ?? [];
   if (step.kind === "loft") return step.sections;
+  if (step.kind === "array") return step.shape.kind === "curve" ? step.shape.path : [];
   return step.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
 }
 
@@ -1366,7 +1421,11 @@ export const followAreas = (
 export type Remade = { split: [string, string]; cut?: Cut } | { joined: [string, string] };
 
 const piecesOf = (step: Step | undefined) =>
-  step?.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
+  step?.kind === "sweep" && step.path.kind === "along"
+    ? step.path.items
+    : step?.kind === "array" && step.shape.kind === "curve"
+      ? step.shape.path
+      : [];
 
 /** The new point between two halves, and how much of the length the first one has. */
 interface Cut {
@@ -1408,7 +1467,7 @@ export const followMatches = (
     }),
   );
 
-/** Lets sweeps go on along lines of a sketch that were split or joined. `Sketch.split` does the same. */
+/** Lets sweeps and arrays go on along lines of a sketch that were split or joined. `Sketch.split` does the same. */
 export function followPaths(file: EcadFile, sketch: string, remade: Remade): EcadFile {
   const [a, b] = "split" in remade ? remade.split : remade.joined;
   const [first, second] = [`${sketch}/${a}`, `${sketch}/${b}`];
@@ -1431,11 +1490,14 @@ export function followPaths(file: EcadFile, sketch: string, remade: Remade): Eca
             ? items.filter(({ on }) => on !== second)
             : items.map((item) => (item.on === second ? { ...item, on: first } : item));
       const [start, ...others] = now;
-      next = changeSome(next, [id], (step) =>
-        step.kind === "sweep" && step.path.kind === "along" && start
-          ? { ...step, path: { ...step.path, items: [start, ...others] } }
-          : step,
-      );
+      if (!start) continue;
+      next = changeSome(next, [id], (step) => {
+        if (step.kind === "sweep" && step.path.kind === "along")
+          return { ...step, path: { ...step.path, items: [start, ...others] } };
+        if (step.kind === "array" && step.shape.kind === "curve")
+          return { ...step, shape: { ...step.shape, path: [start, ...others] } };
+        return step;
+      });
     }
   return next;
 }
@@ -1683,14 +1745,7 @@ export const changeLook = (
 export const placeParts = (file: EcadFile, places: Places): EcadFile => ({
   ...file,
   documents: file.documents.map((document) => {
-    if (!document.parts.some(({ id }) => id in places)) return document;
-    const parts = document.parts.map((part) => {
-      if (!(part.id in places)) return part;
-      const { place: _place, ...rest } = part;
-      const place = places[part.id];
-      return place ? { ...rest, place } : rest;
-    });
-    return { ...document, parts };
+    return document.parts.some(({ id }) => id in places) ? placedIn(document, places) : document;
   }),
 });
 

@@ -10,13 +10,14 @@ uv run --project engine python path/to/script.py
 
 Your files can be anywhere. Paths in a script start from the folder you run it in.
 
-There are seven complete scripts to start from:
+There are eight complete scripts to start from:
 
 - [bracket.py](../examples/scripts/bracket.py): a plate that is bent, slotted and drilled, with every size in a variable
 - [knob.py](../examples/scripts/knob.py): a turned part with a curved side, a groove and fillets
 - [four_bar.py](../examples/scripts/four_bar.py): a linkage of four bars on hinges, which moves
 - [scissors.py](../examples/scripts/scissors.py): one link, and four copies of it in another document that move together
 - [hammer.py](../examples/scripts/hammer.py): a piano hammer of eight parts, with layers of curved felt, that swings on a pin
+- [vent_cover.py](../examples/scripts/vent_cover.py): a grid of vents, and a ring of holes and bolts that follow one number
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
@@ -738,6 +739,63 @@ print(spare.volume == wheel.volume)  # True
 - **An original can't need its own copy,** as neither could be built first. That happens if you build on the copy and make that part of the original, such as `wheel.combine(front)`. `model.problems` says which step it is. The other way around is fine: `front.combine(wheel)`. For a copy that doesn't follow, use [`duplicate_parts`](#more-of-the-same-mechanism).
 - When you remove a part that has copies, those are in the way. The error names them.
 - `picture` and `export` take every document, so pass the parts you want to see: `model.picture("cart.png", parts=cart.parts.values())`.
+
+## Repeating features and parts
+
+Make one hole, one peg or one bolt, and an array repeats it:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Lid")
+model.set_variable("screws", 4)
+lid = model.add_part("Lid")
+outline = lid.add_sketch("Outline")
+outline.circle(60)
+plate = lid.extrude(outline, 4, name="Plate")
+
+spot = lid.add_sketch("Hole outline")
+rim = spot.circle(5, at=(22, 0))
+hole = lid.cut(spot, name="Hole")
+holes = lid.array_circle(hole, "Z", count="screws", name="Holes")
+
+# The original leads. What goes on its edge goes on every copy.
+lid.chamfer(f"{hole.side(rim.circle_id)} & {plate.top}", 1, name="Bevels")
+print(len([edge for edge in lid.edges if edge.radius == 3.5]))  # 4
+
+# Whole parts go the same way. Each copy is a part that follows the first.
+screw = model.add_part("Screw")
+round_ = screw.add_sketch("Screw outline")
+round_.circle(5, at=(22, 0))
+screw.extrude(round_, 10, name="Screw")
+ring = model.array_circle(screw, "Z", count="screws", name="Screws")
+print([part.name for part in model.parts.values()])
+# ['Lid', 'Screw', 'Screw 2', 'Screw 3', 'Screw 4']
+
+model.set_variable("screws", 6)
+ring.skip(4)
+print(ring.copies, ring.skipped)  # [2, 3, 5, 6] [4]
+print(holes.called(hole.side(rim.circle_id), 2))  # holes/2(hole/o1)
+```
+
+There is one method for each shape. All of them are on a part, for steps of it, and on the model, for whole parts:
+
+| Method | Where the copies go |
+|---|---|
+| `array_line(what, "X", 20, count=5)` | Along an axis or an edge. Or `by=(20, 5, 0)` in place of both. With `to_last=True` that is how far the last one is |
+| `array_circle(what, "Z", count=6)` | Around an axis, an edge or a round face. `angle=90` for a part of a circle, and `distance=` in place of `count` |
+| `array_curve(what, route, count=8)` | Along the lines of a sketch, or edges. `align=False` doesn't turn them along |
+| `array_transform(what, count=12, by=(0, 0, 3), around="Z", angle=30)` | Each one turned and then moved from the one before, as for a spiral stair |
+| `array_points(what, spots, first)` | At the points of a sketch that nothing is drawn with. `first` is the one where the original is |
+
+- **`what`** is one thing or several. Another array makes a grid: `lid.array_line(row, "Y", 20, count=3)`.
+- **`count` is with the original,** which is number 1. The copies go on from 2, and at points they go by the id of the point. A number stays with its copy when the count changes.
+- **Leave some out** with `skip=[3, 4]`, or later with `array.skip(3)`. `array.bring_back(3)` undoes that, and `array.copies` has those that are there. In a grid, a copy is a whole row or a whole column, so one spot in the middle can't be left out.
+- **`array.called(name, 3)`** says what copy 3 calls a face or edge of the original. For whole parts, `array.parts_of(3)` gives the parts of that copy.
+- **A fillet or chamfer can't be repeated.** Put it on the original, before the array or after it, and it goes on every copy. One on a copy is only there.
+- Change it with `array.count`, `distance`, `angle`, `by`, `reverse`, `to_last` and `align`, and `array.use(...)` for what it repeats. `array.go_along("Y", 15)` gives a line another axis, and `go_along(route)` a curve another path. `array.go_around(...)` is for the axis of a circle or a transform, and `array.start_at("p2")` for the point where the original is. For another shape, remove the array and add a new one.
+- For copies of different sizes, use a loop in your script. An array only makes the same thing again.
+- **It takes longer with many.** On a plate, 100 holes take about a quarter of a second and 400 about one. A bevel on each of them makes that five seconds.
 
 ## More of the same mechanism
 

@@ -34,11 +34,11 @@ export const isWaiting = () =>
   useServer.getState().solids === null || useBuilt.getState().file !== openFile();
 
 export function builtNow(): Built {
-  const { joints = [], placed = [], problems = [] } = useServer.getState().solids ?? {};
+  const { joints = [], placed = [], problems = [], arrays } = useServer.getState().solids ?? {};
   // One that holds nothing now could hold the copy, and so move that.
   const broken = new Set(problems.map(jointOf));
   const seats = joints.filter(({ id }) => !broken.has(id));
-  return { seats, placed, shown: shownNow() };
+  return { seats, placed, arrays, shown: shownNow() };
 }
 
 /** The file with what is in the panel, if that is complete. */

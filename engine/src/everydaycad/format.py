@@ -24,20 +24,23 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from everydaycad import explaining, format_types, since
+from everydaycad import explaining, format_types, repeating, since
 from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
     AlongAxis,
     AlongPath,
     Arc,
+    Array,
     AxisStep,
     BasedOn,
     Chamfer,
     Circle,
+    CircleArray,
     Combine,
     Constraint,
     Curve,
+    CurveArray,
     CustomJoint,
     Dimension,
     EcadDocument,
@@ -55,6 +58,7 @@ from everydaycad.format_types import (
     LevelConstraint,
     Limits,
     Line,
+    LineArray,
     Loft,
     MeasuredPoint,
     MeetingAxis,
@@ -66,8 +70,10 @@ from everydaycad.format_types import (
     PairConstraint,
     Part,
     PartPlace,
+    PathItem,
     PlaneStep,
     PointRef,
+    PointsArray,
     PointSection,
     PointStep,
     PolygonConstraint,
@@ -86,6 +92,7 @@ from everydaycad.format_types import (
     ThroughAxis,
     ThroughPlace,
     TouchingPlace,
+    TransformArray,
     UcsPlace,
     UcsStep,
 )
@@ -599,13 +606,14 @@ ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
 COILED = {"pitch", "height"}
 PERCENT = {"end_size"}
-COUNTS = {"turns", "rho"}
+COUNTS = {"turns", "count", "rho"}
 """Plain numbers, like percents."""
 LEAST_RHO = 0.01
 """How near the rho of a conic can get to 0, and to 1."""
 SIZES = {
     *("value", "distance", "back", "radius", "min", "max", "at", "offset"),
     "thickness",
+    "by",
     *WIDE,
     *COILED,
     *PERCENT,
@@ -734,9 +742,13 @@ def _things(
                 yield from document.rigid_groups or []
 
 
+STEPS = {"sketch", "repeats", "array"}
+"""The fields with the id of a step, and nothing else."""
+
+
 def steps_used(key: str, text: str) -> list[str]:
     """The ids of the steps that a field called `key` mentions."""
-    if key == "sketch":
+    if key in STEPS:
         return [text]
     return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
 
@@ -844,6 +856,8 @@ def drawn_in(step: Step, item: str) -> str | None:
         tag = item.rpartition("(")[2].removesuffix(")").partition("-")[0]
         found = (it.sketch for it in outlines_of(step) if it.id == tag)
         return next(found, None)
+    if isinstance(step, Array):  # `row/p4(peg/top)` is on the copy at a point.
+        return repeating.sketch_of(step)
     return step.sketch if isinstance(step, FROM_SKETCH) else None
 
 
@@ -939,6 +953,8 @@ def tags_of(step: Step) -> list[str]:
         return [width.id for width in step.widths or []]
     if isinstance(step, Sweep) and isinstance(step.path, AlongPath):
         return [item.id for item in step.path.items]
+    if isinstance(step, Array) and isinstance(step.shape, CurveArray):
+        return [item.id for item in step.shape.path]
     if isinstance(step, Loft):
         return [section.id for section in step.sections]
     return []
@@ -950,8 +966,9 @@ def is_plane(on: str) -> bool:
 
 
 def builds(step: Step) -> bool:
-    """Whether a step changes a solid."""
-    return not isinstance(step, (Sketch, *MARKERS))
+    """Whether a step changes a solid. An array of whole parts doesn't, as each copy
+    has a step of its own."""
+    return not isinstance(step, (Sketch, *MARKERS)) and not repeating.is_of_parts(step)
 
 
 def is_on_copy(name: str) -> bool:
@@ -1050,12 +1067,19 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     if isinstance(made, Combine):
         found = FROM_OTHER.fullmatch(item)
         return kind_of(document, found[1]) if found else None
+    if isinstance(made, Array):
+        copy = repeating.COPY.fullmatch(item)
+        return kind_of(document, copy[2]) if copy else None
     if isinstance(made, Insert):
         # What the original calls it. That can be in another document, so this goes by
         # what points are called everywhere.
         own = item[found.end() :] if (found := MAKER.match(item)) else item
-        while behind := BEHIND.fullmatch(own) or FROM_OTHER.fullmatch(own):
-            own = MAKER.sub("", behind[1], count=1)
+        while behind := (
+            BEHIND.fullmatch(own)
+            or FROM_OTHER.fullmatch(own)
+            or repeating.COPY.fullmatch(own)
+        ):
+            own = MAKER.sub("", behind[behind.re.groups], count=1)
         is_edge = own.startswith("edge ") or re.fullmatch("p[0-9]+", untagged(own)[0])
         return "edge" if is_edge else "face"
     if isinstance(made, Import):
@@ -1367,6 +1391,12 @@ def _a(name: str) -> str:
     return f"{'an' if name[0] in 'aeio' else 'a'} {name}"
 
 
+def check_document(document: EcadDocument) -> list[Problem]:
+    """What `check` finds in one document, apart from ids that are there twice."""
+    data = document.model_dump(warnings=False)
+    return [*_check_document(document, data)]
+
+
 def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
     """`data` is what `model_dump` gives for it, as making that takes a while."""
     path = f"documents/{document.id}"
@@ -1455,6 +1485,10 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
             yield from _check_blend(document, step, here)
         elif isinstance(step, Shell):
             yield from _check_shell(document, step, here)
+        elif isinstance(step, Array):
+            yield from _check_array(document, step, steps, checker, here)
+        elif isinstance(step, Insert):
+            yield from _check_array_copy(document, step, steps, here)
 
     for part in document.parts:
         if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
@@ -1935,12 +1969,18 @@ def _check_path(step: Sweep, checker: _Checker, here: str) -> Iterator[Problem]:
             if size is not None:
                 yield from _above_zero(size, f"{here}/{name}")
         return
-    for id in _repeated(item.id for item in path.items):
+    yield from _check_pieces(path.items, checker, f"{here}/items")
+
+
+def _check_pieces(
+    pieces: Sequence[PathItem], checker: _Checker, here: str
+) -> Iterator[Problem]:
+    for id in _repeated(item.id for item in pieces):
         message = f'Two pieces of the path have the id "{id}". Change one.'
-        yield Problem(f"{here}/items", message)
+        yield Problem(here, message)
     seen: set[str] = set()
-    for item in path.items:
-        where = f"{here}/items/{item.id}/on"
+    for item in pieces:
+        where = f"{here}/{item.id}/on"
         yield from checker.path(item.on, where)
         if item.on in seen:
             yield Problem(where, f'"{item.on}" is in the path twice. Take one out.')
@@ -2100,6 +2140,157 @@ def _check_shell(document: EcadDocument, step: Shell, here: str) -> Iterator[Pro
             elif is_plane(name) or kind_of(document, name) == "edge":
                 yield Problem(where, f'"{name}" isn\'t a face. Pick a face.')
             seen.add(name)
+
+
+def _check_array(
+    document: EcadDocument,
+    step: Array,
+    steps: Mapping[str, Step],
+    checker: _Checker,
+    here: str,
+) -> Iterator[Problem]:
+    repeats, parts = step.repeats or [], step.parts or []
+    if step.part is not None:
+        if parts:
+            message = "This repeats steps of a part, so whole parts don't fit in here. "
+            yield Problem(f"{here}/parts", f"{message}Leave out part to repeat those.")
+        if not repeats:
+            yield Problem(here, "Say which steps this repeats, in repeats.")
+    elif not (repeats or parts):
+        yield Problem(here, "Say which parts this repeats, in parts.")
+    for name, ids in (("repeats", repeats), ("parts", parts)):
+        for id in _repeated(ids):
+            yield Problem(f"{here}/{name}", f'"{id}" is in here twice. Take one out.')
+    there = {part.id for part in document.parts}
+    for number, id in enumerate(parts, 1):
+        if id not in there:
+            message = f'There is no part "{id}". {_no_part(id, document)}'
+            yield Problem(f"{here}/parts/item {number}", message)
+    for number, id in enumerate(repeats, 1):
+        where = f"{here}/repeats/item {number}"
+        if (other := steps.get(id)) is None:
+            continue
+        if why := why_not_repeated(step, other):
+            yield Problem(where, why)
+        elif holder := next(
+            (
+                it
+                for it in repeats
+                if it != id
+                and isinstance(outer := steps.get(it), Array)
+                and id in repeating.closure(steps, outer)
+            ),
+            None,
+        ):
+            message = f'"{holder}" brings "{id}" along already. Take this one out.'
+            yield Problem(where, message)
+    yield from _check_array_shape(step.shape, steps, checker, f"{here}/shape")
+
+
+def why_not_repeated(array: Array, other: Step) -> str | None:
+    """Why an array can't repeat a step."""
+    called = f'"{other.name}"'
+    if isinstance(other, (Fillet, Chamfer)):
+        return (
+            f"{called} is a {other.kind}, and those can't be repeated. Take it out. "
+            "One on the original goes on every copy by itself, also if it is added "
+            "after the array."
+        )
+    if array.part is None:
+        if repeating.is_of_parts(other):
+            return None
+        return f"{called} is a step of a part, and this repeats whole parts."
+    if repeating.is_of_parts(other):
+        return f"{called} repeats whole parts, and this repeats steps of one part."
+    if not isinstance(other, repeating.REPEATABLE):
+        return (
+            f"{called} is a {other.kind}, and an array only repeats steps that add to "
+            "a part or cut it, and other arrays."
+        )
+    if other.part != array.part:
+        return f"{called} is a step of another part. Give that an array of its own."
+    if isinstance(other, MAKES_SOLID) and other.operation == "new":
+        return (
+            f"{called} makes the part itself. Repeat the whole part, or make this a "
+            "step that adds to a part."
+        )
+    return None
+
+
+def _check_array_shape(
+    shape: LineArray | CircleArray | CurveArray | TransformArray | PointsArray,
+    steps: Mapping[str, Step],
+    checker: _Checker,
+    here: str,
+) -> Iterator[Problem]:
+    if isinstance(shape, LineArray):
+        if (shape.axis is None) == (shape.by is None):
+            both = ", but not both" if shape.by is not None else ""
+            message = f"Say where it goes with either axis and distance or by{both}."
+            yield Problem(here, message)
+        elif shape.axis is not None and shape.distance is None:
+            yield Problem(here, "Say how far it goes along the axis, with distance.")
+        elif shape.by is not None and shape.distance is not None:
+            message = "This goes with axis. With by, leave it out."
+            yield Problem(f"{here}/distance", message)
+    elif isinstance(shape, (CircleArray, CurveArray)):
+        if (shape.count is None) == (shape.distance is None):
+            both = ", but not both" if shape.count is not None else ""
+            message = f"Say how many there are with either count or distance{both}."
+            yield Problem(here, message)
+    elif isinstance(shape, TransformArray):
+        if (shape.axis is None) != (shape.angle is None):
+            message = "To turn each copy, give both axis and angle."
+            yield Problem(here, message)
+        elif shape.axis is None and shape.by is None:
+            message = "Say how each copy goes on from the one before it: by, or axis "
+            yield Problem(here, f"{message}and angle, or all three.")
+    if isinstance(shape, PointsArray):
+        sketch = steps.get(shape.sketch)
+        if isinstance(sketch, Sketch):
+            points = [point.id for point in sketch.points]
+            if shape.first not in points:
+                message = f'Sketch "{sketch.id}" has no point "{shape.first}".'
+                message = f"{message} {instead(shape.first, points)}"
+                yield Problem(f"{here}/first", message)
+        elif sketch:
+            sketches = [it.id for it in steps.values() if isinstance(it, Sketch)]
+            message = f'"{sketch.id}" isn\'t a sketch. {instead("", sketches)}'
+            yield Problem(f"{here}/sketch", message)
+    elif isinstance(shape, CurveArray):
+        yield from _check_pieces(shape.path, checker, f"{here}/path")
+    elif shape.axis is not None:
+        yield from checker.straight(shape.axis, f"{here}/axis")
+
+
+def _check_array_copy(
+    document: EcadDocument, step: Insert, steps: Mapping[str, Step], here: str
+) -> Iterator[Problem]:
+    """What a copy of a part says about the array that it belongs to."""
+    if (step.array is None) != (step.number is None):
+        message = "array and number go together. Give both, or neither."
+        yield Problem(here, message)
+        return
+    if step.array is None or (array := steps.get(step.array)) is None:
+        return
+    if not isinstance(array, Array) or not repeating.is_of_parts(array):
+        message = f'"{array.id}" isn\'t an array of whole parts.'
+        yield Problem(f"{here}/array", message)
+        return
+    if step.original not in repeating.originals(document, array):
+        message = f'"{array.id}" doesn\'t repeat part "{step.original}" any more. '
+        message += "Delete this part, or put the original back into the array."
+        yield Problem(f"{here}/original", message)
+    for other in document.steps:
+        if other is step:
+            break
+        if isinstance(other, Insert) and (
+            (other.array, other.number, other.original)
+            == (step.array, step.number, step.original)
+        ):
+            message = f'"{other.id}" is this copy already. Delete one of them.'
+            yield Problem(f"{here}/number", message)
+            break
 
 
 def _check_name(document: EcadDocument, text: str, where: str) -> Iterator[Problem]:
@@ -2408,6 +2599,7 @@ def item_ids(
                     taken.update(ITEM_IN_NAME.findall(text))
             if isinstance(item, Loft):
                 taken.update(loft_mentions(item, sketch.id))
+        taken.update(_copies_at(document, sketch.id))
 
     numbers: dict[str, count[int]] = {}
 
@@ -2416,6 +2608,19 @@ def item_ids(
         return next(id for n in after if (id := f"{prefix}{n}") not in taken)
 
     return next_id
+
+
+def _copies_at(document: EcadDocument, sketch: str) -> Iterator[str]:
+    """The points of a sketch that arrays and their copies go by."""
+    arrays: set[str] = set()
+    for step in document.steps:
+        if isinstance(step, Array) and repeating.sketch_of(step) == sketch:
+            assert isinstance(step.shape, PointsArray)
+            arrays.add(step.id)
+            yield step.shape.first
+            yield from (it for it in step.skip or () if isinstance(it, str))
+        elif isinstance(step, Insert) and step.array in arrays:
+            yield str(step.number)
 
 
 def _with_mentions(

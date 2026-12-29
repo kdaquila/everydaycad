@@ -1,5 +1,6 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
+import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
@@ -48,6 +49,7 @@ export function whyNotNow() {
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
+  if (isArraying()) return whyNotBesideArray();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
@@ -210,6 +212,7 @@ useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));
 useShell.subscribe(stopFor(isShelling));
+useArray.subscribe(stopFor(isArraying));
 useCombine.subscribe(stopFor(isCombining));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));

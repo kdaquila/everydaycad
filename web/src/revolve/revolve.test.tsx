@@ -245,7 +245,7 @@ test("an axis that a step made, the axes of the origin and an edge", () => {
   clickAt(0, 0, 40);
   expect(draft().target).toBe("Z");
   fireEvent.click(button(/^Around/));
-  act(() => useWindow.setState({ showOrigin: false }));
+  act(() => useWindow.setState({ showAxes: false }));
   clickAt(5, 0, 0); // The lower edge of the plate, which is on the x axis.
   expect(draft().target).toBe("plate/l1 & plate/bottom");
 });
@@ -263,7 +263,7 @@ test("the axes of the origin are buttons too, but only those in the plane of the
 
 test("what isn't in the plane of the sketch is refused, with why", () => {
   start("bare");
-  act(() => useWindow.setState({ showOrigin: false }));
+  act(() => useWindow.setState({ showAxes: false }));
   const solids = solidsWith();
   solids.axes = [{ id: "pin", at: [30, 8, 0], way: [0, 0, 1] }];
   act(() => useServer.setState({ solids }));

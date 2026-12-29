@@ -19,6 +19,7 @@ import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideSection } from "@/section/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { whyNotBesideArray } from "@/array/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { wholeOf } from "@/state/combining";
@@ -61,6 +62,7 @@ function whyNotNow() {
     whyNotBesideCombine() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideArray() ??
     whyNotBesideLoft() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()

@@ -7,7 +7,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | Choice | Verdict |
 |---|---|
 | build123d for solids | **Confirmed**, with direct Open CASCADE calls (`nanocct`) for the steps that change a shape |
-| Lasting names from the kernel's history | **Confirmed** for extrude, cut, join, fillet, chamfer, shell, revolve, sweep, loft, pattern and mirror, with two gaps [filled or noted below](#names-for-the-tools-still-to-build) |
+| Lasting names from the kernel's history | **Confirmed** for extrude, cut, join, fillet, chamfer, shell, revolve, sweep, loft, arrays and mirror, with two gaps [filled or noted below](#names-for-the-tools-still-to-build) |
 | planegcs for constraints | **Confirmed for checking a sketch, not for dragging**: too slow on big slanted sketches |
 | Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
@@ -67,7 +67,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Shell ([built since](#shells)) | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Combine ([built since](#combining-whole-parts)) | The same as for an add or a cut | `peg/top` |
-| Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
+| Array ([built since](#arrays)), mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
 
 - **Revolve is built since.** It uses `BRepSweep_Revol` and not `BRepPrimAPI_MakeRevol`, which refuses curves that end on the axis without a handle, and circles past it by even 0.000001 mm. It also says which line made each flat face after a full turn. Three things still have to be done around it, in [revolve.py](../engine/src/everydaycad/revolve.py):
   - Corners a hair off the axis are put on it.
@@ -87,7 +87,7 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a copy, fillets that swallow a whole face, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** fillets that swallow a whole face, and real parts with many of these steps in a row. Edges of copies were tried since: see [Arrays](#arrays).
 
 ## Fillets and chamfers
 
@@ -136,6 +136,51 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 - **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
+
+### Beside a curve without a handle
+
+Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The pen makes such a curve in a corner, as in an arch. It stands still at that end and is infinitely bent there, and Open CASCADE refuses every edge beside it.
+
+- **A tiny other end is enough.** If the first try fails, the last 0.001 to 0.03 mm of the curve gets an even bend, on a copy in the helper process. That moves it by less than 0.00001 mm. Then it is tried again. What worked on the first try is as it was.
+- **Only a nudge isn't enough** for the curve's own edge. With a handle of 0.000001 mm, the edges beside it work, but the curve is still bent more tightly there than the fillet is round.
+- **Which amount works is a matter of luck.** On 120 rims of random outlines, each of four amounts did about 95, and one of them did 116. So they are tried in turn.
+- **It can't be done for all parts.** At first, every extrude was made with such an end. Then 4 of 8 random tapers came out broken, others took ten times as long, and volumes were measured up to 0.013% wrong. So a changed side becomes a free surface after the fillet, as Open CASCADE measures those piece by piece.
+- **With a taper** the curve only gets the nudge, as the bend doesn't fit a slanted side. The edges beside it work, and mostly not its own, where the corner is.
+- **Checked:** the rim of an arch, against a volume worked out by hand. 26 random rims also kept their volume in STEP, and could be cut, added to and rounded again. The names are those of an arch with handles.
+- **A bevel along a curve is often refused as uneven**, with handles too. That has nothing to do with this.
+- **A short handle doesn't help.** The curve's own edge does worse with one of 1 or 5 mm than with none. A smooth point does help, so that is what the message says.
+- **Two such curves that meet in a corner,** as at the tip of a drop, look as if they ran on into each other smoothly. So that refusal is tried again too.
+- **A hole all the way through** has other curves at its rims. The cut goes on past the face there, so Open CASCADE works them out again, in 86 points instead of 4. They get the curve of the side back first. A hole with a depth doesn't need that.
+- **Turned parts** work in the same way. An end on the axis stays as it is, as with another one Open CASCADE calls the tip there broken.
+- **Still refused:** the curve's own rim in a loft, and where the end has another size, and mostly with a taper. The message names the curve, or a size that works.
+- **What is left of a changed curve** can still be used in a sketch, which gets its old points, and its side can still be cut through.
+
+## Arrays
+
+Tried for [issue 41](https://github.com/kdaquila/everydaycad/issues/41), before the tool was built.
+
+**Can edges of copies have lasting names? Yes.** Every face of a copy says which copy it is on, as in `row/3(peg/top)`. So an edge between a copy and the part is different from that of every other copy, without anything more: `plate/top & row/3(peg/l1)`.
+
+- Random plates with a row or a ring of round and square pegs or holes were built, 529 in all. Copies overlapped, touched, cut the top in two, crossed a groove, hung over the side or were skipped. Then the count, the spacing, the size, the plate or the groove was changed, 1,587 times.
+- Of the names of edges on copies, 26,278 were found again, and none was on the wrong edge. About 5,300 were refused, mostly as that copy or that edge wasn't there any more.
+- **Copies that lie flush share a face.** Their tops become one, and that goes by its oldest name, as all flush faces do. So an edge at the far end of a row of touching pegs can be called `peg/top & row/2(peg/l2)`. That was so for 770 more of the names that were found.
+- About 6% of all edges were only counted, as nothing told them apart. Those can't be picked, as before.
+- **The number has to stay with the copy.** The original is 1 and the first copy is 2, whatever the count is. A copy that is skipped leaves its number free.
+
+**What does a cut do on a copy?** Moved as it is, it can stop too early. In a part with steps of 10, 20 and 30 mm, a hole through the lowest one only got 10 to 12 mm deep in the others. So a cut through all, to the next face or up to a face is worked out again where the copy is. One with a distance is only moved.
+
+**Speed.** All copies have to go in one cut. One after another, 100 holes take 1.4 s, and not 0.12.
+
+| Round holes in a plate | 100 | 400 | 900 |
+|---|---|---|---|
+| Making the copies | 0.005 s | 0.02 s | 0.05 s |
+| Cutting them all at once | 0.12 s | 0.57 s | 1.8 s |
+| Checking the solid | 0.02 s | 0.19 s | 0.9 s |
+| Joining flush faces | 0.03 s | 0.26 s | 1.2 s |
+| Naming everything | 0.02 s | 0.09 s | 0.4 s |
+| A bevel on every rim, in one step | 0.5 s | 3.7 s | not tried |
+
+In the app, a change of the count or the spacing shows after 0.3 to 0.6 s for about 100 holes, and about 2 s for 400. That was measured with a grid, which is an array of an array.
 
 ## Shells
 

@@ -12,7 +12,7 @@ const AXES = [
 ];
 
 /** The axes. What asks for a plane draws them itself, along with the planes. */
-export function Origin() {
+export function Axes() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const isPlacing = usePlane(({ draft }) => draft !== undefined && !draft.picks.some(Boolean));
   const isStarting = useQuick(

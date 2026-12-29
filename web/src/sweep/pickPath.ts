@@ -1,5 +1,8 @@
 import { create } from "zustand";
 
+import { solidsToPick } from "@/array/look";
+import { choose as chooseInArray } from "@/array/mode";
+import { type Draft as ArrayDraft, useArray } from "@/array/state";
 import { choose as chooseInSweep, TOO_LATE, TWINS } from "@/extrude/mode";
 import { type Draft, useExtrude } from "@/extrude/state";
 import type { Sketch } from "@/format";
@@ -25,19 +28,46 @@ import { EDGE_REACH, type Lens, pick } from "@/view/pick";
 import { useView } from "@/view/view";
 
 /*
- * Picking what a sweep or a quick pipe goes along, in the 3D view: shapes of sketches, and edges of
- * parts.
+ * Picking what a sweep, a quick pipe or an array goes along, in the 3D view: shapes of sketches, and
+ * edges of parts.
  */
 
 /** What is needed of the tool that it is for. A pipe is always new, and has no outline yet. */
 export type PathDraft = Pick<Draft, "path" | "isPickingPath"> &
-  Partial<Pick<Draft, "id" | "before" | "sketch" | "replacing">>;
+  Partial<Pick<Draft, "id" | "sketch" | "replacing">> & {
+    /** What the step goes along in the file. */
+    known?: Draft["path"];
+    /** The solids to pick from, if the tool knows better than this does. */
+    solids?: () => Solid[];
+  };
 
-const draftNow = (): PathDraft | undefined =>
-  pipeOf(useQuick.getState()) ?? useExtrude.getState().draft;
+const sweepAs = ({ before, ...draft }: Draft): PathDraft => ({
+  ...draft,
+  known: before?.kind === "sweep" && before.path.kind === "along" ? before.path.items : [],
+});
 
-const choose = (chosen: Partial<Pick<Draft, "path" | "isPickingPath" | "replacing">>) =>
-  pipeOf(useQuick.getState()) ? choosePath(chosen) : chooseInSweep(chosen);
+/** An array as far as its path goes. */
+export const arrayAs = ({ id, before, path, picking }: ArrayDraft): PathDraft => ({
+  id,
+  path,
+  isPickingPath: picking === "path",
+  known: before?.shape.kind === "curve" ? before.shape.path : [],
+  solids: solidsToPick,
+});
+
+function draftNow(): PathDraft | undefined {
+  const { draft: array } = useArray.getState();
+  if (array) return arrayAs(array);
+  const { draft } = useExtrude.getState();
+  return pipeOf(useQuick.getState()) ?? (draft && sweepAs(draft));
+}
+
+function choose(chosen: Partial<Pick<Draft, "path" | "isPickingPath" | "replacing">>) {
+  if (useArray.getState().draft)
+    chooseInArray({ ...(chosen.path && { path: chosen.path }), picking: "path" });
+  else if (pipeOf(useQuick.getState())) choosePath(chosen);
+  else chooseInSweep(chosen);
+}
 
 /** What a click would take, by name. A shape of a sketch brings along what it is joined to. */
 export const useAimedPath = create<{ aimed: string[] }>(() => ({ aimed: [] }));
@@ -52,12 +82,14 @@ const stopAiming = () => {
 };
 useExtrude.subscribe(stopAiming);
 useQuick.subscribe(stopAiming);
+useArray.subscribe(stopAiming);
 
 /**
  * The solids to pick edges from. The preview of a new sweep has it in the part already, so those from
  * before that are used. A step that is there already shows what was before it while this is picked.
  */
-function solidsBefore({ id }: PathDraft): Solid[] {
+function solidsBefore({ id, solids }: PathDraft): Solid[] {
+  if (solids) return solids();
   if (id) return shownParts().map(({ solid }) => solid);
   const ids = new Set(currentDocument()?.parts.map((part) => part.id));
   return useServer.getState().solids?.parts.filter((part) => ids.has(part.id)) ?? [];
@@ -210,8 +242,7 @@ function takePieces(names: string[]) {
 }
 
 /** The faces along a piece are named after its id, so what was in the path before gets the same one. */
-function idFor({ before }: PathDraft, path: PathDraft["path"], on: string) {
-  const known = before?.kind === "sweep" && before.path.kind === "along" ? before.path.items : [];
+function idFor({ known = [] }: PathDraft, path: PathDraft["path"], on: string) {
   const was = known.find((piece) => piece.on === on)?.id;
   const taken = [...path, ...known].map(({ id }) => id);
   if (was !== undefined && !path.some(({ id }) => id === was)) return was;

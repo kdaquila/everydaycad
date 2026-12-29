@@ -1,5 +1,6 @@
 import { isBlending, useBlend } from "@/blend/state";
 import { isLofting, useLoft } from "@/loft/state";
+import { isArraying, useArray } from "@/array/state";
 import { isShelling, useShell } from "@/shell/state";
 import { awake } from "@/state/combining";
 import { isCombining, useCombine } from "@/combining/state";
@@ -267,6 +268,7 @@ useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));
 useShell.subscribe(stopFor(isShelling));
+useArray.subscribe(stopFor(isArraying));
 useCombine.subscribe(stopFor(isCombining));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));

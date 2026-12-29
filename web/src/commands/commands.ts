@@ -82,7 +82,9 @@ import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
 import { editLoft, startLoft, whyNotEditLoft, whyNotLoft } from "@/loft/mode";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
+import { editArray, startArray, whyNotEditArray, whyNotArray } from "@/array/mode";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
+import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
@@ -185,7 +187,7 @@ const placing = <const Id extends string>(
   run: () => startPlacing(kind),
 });
 
-/** A light for Material preview. Picking one shows it right away. */
+/** A light for Material preview. Picking one never changes the way the parts are shown. */
 const lighting = <const Id extends Light>(
   command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn"> & { id: Id },
 ): Command & { id: Id } => ({
@@ -193,7 +195,7 @@ const lighting = <const Id extends Light>(
   menu: "View",
   icon: "light",
   isOn: () => useView.getState().light === command.id,
-  run: () => useView.setState({ light: command.id, shading: "materials" }),
+  run: () => useView.setState({ light: command.id }),
 });
 
 /** A tool that holds things in the open sketch. If what is selected fits, it does that right away. */
@@ -750,7 +752,27 @@ const list = [
     whyNot: whyNotCombine,
     run: startCombine,
   },
-  later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
+  {
+    id: "array",
+    name: "Array",
+    menu: "Modify",
+    icon: "array",
+    startsGroup: true,
+    also: "pattern repeat copies grid row linear circular polar",
+    help: "Repeats features or whole parts in a line, a circle, along a curve, or at points of a sketch. The copies follow the original.",
+    isOn: isArraying,
+    whyNot: whyNotArray,
+    run: startArray,
+  },
+  {
+    id: "editArray",
+    name: "Edit array",
+    menu: "Modify",
+    icon: "array",
+    help: "Opens the array that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditArray(selectedStep()),
+    run: () => editArray(selectedStep()),
+  },
   {
     id: "mirror",
     name: "Mirror",
@@ -855,6 +877,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
+      whyNotBesideArray() ??
       whyNotBesideLoft() ??
       whyNotBesideCombine() ??
       whyNotBesideHole() ??
@@ -1089,13 +1112,13 @@ const list = [
     run: () => useWindow.setState(({ showGrid }) => ({ showGrid: !showGrid })),
   },
   {
-    id: "showOrigin",
-    name: "Origin",
+    id: "showAxes",
+    name: "Axes",
     menu: "View",
-    icon: "origin",
+    icon: "axes",
     help: "Shows the X, Y and Z axes.",
-    isOn: () => useWindow.getState().showOrigin,
-    run: () => useWindow.setState(({ showOrigin }) => ({ showOrigin: !showOrigin })),
+    isOn: () => useWindow.getState().showAxes,
+    run: () => useWindow.setState(({ showAxes }) => ({ showAxes: !showAxes })),
   },
   {
     id: "xray",
@@ -1175,11 +1198,19 @@ const list = [
   lighting({
     id: "studio",
     name: "Studio light",
-    help: "Soft and even, from big lamps.",
+    help: "For Material preview. Soft and even, from big lamps.",
     startsGroup: true,
   }),
-  lighting({ id: "workshop", name: "Workshop light", help: "Warm, under two long tubes." }),
-  lighting({ id: "outdoors", name: "Outdoor light", help: "Low sun and a blue sky." }),
+  lighting({
+    id: "workshop",
+    name: "Workshop light",
+    help: "For Material preview. Warm, under two long tubes.",
+  }),
+  lighting({
+    id: "outdoors",
+    name: "Outdoor light",
+    help: "For Material preview. Low sun and a blue sky.",
+  }),
   {
     id: "history",
     name: "History",

@@ -17,12 +17,14 @@ import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
 import { DRAFT, isDraft } from "@/server/drafts";
 import type { Author } from "@/server/messages";
+import type { Solids } from "@/server/shapes";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
 import { newCircle } from "./order";
 import * as removing from "./removing";
 import type { Removal } from "./removing";
+import { type ArrayStep, isArray, withSynced } from "./repeating";
 import { whoMade } from "./who";
 
 /*
@@ -155,6 +157,20 @@ function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId)
   if (circle) queueMicrotask(() => refuse(circle));
   else put(next, currentId);
 }
+
+/** Answers that say which copies of parts there have to be, and that were seen to. */
+const isSynced = new WeakSet<Solids>();
+
+/**
+ * Only the engine knows how many copies of a whole part an array makes, as that can come from a
+ * formula or a sketch. Adding them belongs to the last change, so it is nothing to undo by itself.
+ */
+useServer.subscribe(({ file, solids, saved, isBuilding }) => {
+  if (!file || !solids?.synced?.length || !saved || isBuilding || isSynced.has(solids)) return;
+  isSynced.add(solids);
+  const next = withSynced(file, solids.synced);
+  if (!isSame(next, file)) show(next, get());
+});
 
 /** One more version, which can be undone. */
 function put(next: EcadFile, currentId: string, note?: string) {
@@ -492,6 +508,9 @@ export const loftIn = (document: EcadDocument | undefined, id: string | undefine
 
 export const shellIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Shell => step.kind === "shell" && step.id === id);
+
+export const arrayIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is ArrayStep => isArray(step) && step.id === id);
 
 /** Saves an extrude, revolve, fillet, chamfer or shell that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);

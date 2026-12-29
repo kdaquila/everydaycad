@@ -1865,6 +1865,43 @@ class PlacedPart(BaseModel):
     """
 
 
+class ArrayCopy(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    Its number, or the id of its point.
+    """
+    place: PartPlace | None = None
+    """
+    Where it is, seen from the original. Left out if that is the same place.
+    """
+
+
+class AddedCopy(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    Of the part, and of the step that makes it.
+    """
+    name: str
+    original: str
+    array: str
+    number: int | str
+    place: PartPlace | None = None
+    after_part: str
+    """
+    The part that it comes after in the list.
+    """
+    after_step: str
+    """
+    The step that it comes after in the list.
+    """
+
+
 class JointSeat(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -2141,6 +2178,40 @@ From the page. Each one gets exactly one reply, which carries its id in reply_to
 """
 
 
+class ArrayCopies(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    The id of its step.
+    """
+    middle: tuple[float, float, float]
+    """
+    The middle of the original. For steps of a part that is where they were drawn, and for whole parts where they are now.
+    """
+    copies: list[ArrayCopy]
+    """
+    Also those that are skipped, but not the original.
+    """
+
+
+class SyncedCopies(BaseModel):
+    """
+    First the ones to remove, and then those to add, one after another.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    document: str
+    removed: list[str]
+    """
+    The ids of parts. Each goes with the step that makes it.
+    """
+    added: list[AddedCopy]
+
+
 class Shapes(BaseModel):
     """
     The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
@@ -2188,6 +2259,14 @@ class Shapes(BaseModel):
     joints: list[JointSeat] | None = None
     """
     Where every joint sits whose places were found. The others hold nothing. Left out if there are none.
+    """
+    arrays: list[ArrayCopies] | None = None
+    """
+    Where the copies of every array go, also if they can't be made there. Left out if there are none.
+    """
+    synced: list[SyncedCopies] | None = None
+    """
+    What has to change in the file so that each array of whole parts has its copies. The page does that, as part of what was changed last. Left out if nothing has to.
     """
     problems: Problems
     """

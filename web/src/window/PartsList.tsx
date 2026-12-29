@@ -6,6 +6,7 @@ import { usedUp } from "@/state/combining";
 import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
 import { editLoft } from "@/loft/mode";
+import { editArray } from "@/array/mode";
 import { editShell } from "@/shell/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
@@ -138,6 +139,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (isRounds(step)) editBlend(id);
   else if (kind === "loft") editLoft(id);
   else if (kind === "shell") editShell(id);
+  else if (kind === "array") editArray(id);
   else if (kind === "import") editImport(id);
   else if (kind === "insert") editInsert(id);
   else if (kind === "combine") editCombine(id);

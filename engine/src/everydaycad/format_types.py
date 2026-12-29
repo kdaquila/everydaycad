@@ -930,23 +930,155 @@ class Import(BaseModel):
     """
 
 
-class Insert(BaseModel):
+type CopyNumber1 = Annotated[int, Field(ge=2)]
+"""
+Which copy of an array: a number from 2 on, or with points the id of its point.
+"""
+
+
+type CopyNumber = CopyNumber1 | ItemId
+"""
+Which copy of an array: a number from 2 on, or with points the id of its point.
+"""
+
+
+class LineArray(BaseModel):
     """
-    Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+    In a row. Give axis and distance, or by.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    kind: Literal["insert"]
-    description: str | None = None
-    part: Id
-    group: StepGroup | None = None
-    original: Id
+    kind: Literal["line"]
+    count: Size
     """
-    The part it is a copy of. It can come later in the list, but it can't need this copy, straight away or by way of others, as neither could be built first then.
+    How many there are in all, with the original. A whole number.
+    """
+    axis: StraightName | None = None
+    """
+    Which way it goes. Only the direction counts, and not where the edge or axis is.
+    """
+    distance: Size | None = None
+    """
+    How far along the axis from one to the next.
+    """
+    reverse: bool = False
+    """
+    True to go against the axis.
+    """
+    by: tuple[Size, Size, Size] | None = None
+    """
+    In place of axis and distance: how far from one to the next along the document's X, Y and Z.
+    """
+    to_last: bool = False
+    """
+    True if distance or by is how far the last one is from the original, with the others spread evenly between them.
+    """
+
+
+class CircleArray(BaseModel):
+    """
+    Around an axis, at the distance from it where the original is. Give count or distance. The copies turn along.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["circle"]
+    axis: StraightName
+    """
+    What it goes around: an axis, a straight edge or a round face.
+    """
+    count: Size | None = None
+    """
+    How many there are in all, with the original. A whole number.
+    """
+    distance: Size | None = None
+    """
+    In place of count: how far apart they are, along the circle through the middle of the original. Around a full circle, as many go on it as fit at least this far apart, spread evenly.
+    """
+    angle: Size | None = None
+    """
+    How far around the last one is from the original, by the right-hand rule. More than 0 and less than 360. Left out, they go all the way around.
+    """
+    reverse: bool = False
+    """
+    True to go around the opposite way.
+    """
+
+
+class CurveArray(BaseModel):
+    """
+    Along lines, curves and edges. It starts at the place on them that is nearest to the middle of the original, and goes on to the end. A closed curve is gone around once. Give count or distance.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["curve"]
+    path: Annotated[list[PathItem], Field(min_length=1)]
+    """
+    Lines, curves and edges that meet end to end, in any order, as in the path of a sweep. An open one goes from the first of them that is at an end.
+    """
+    count: Size | None = None
+    """
+    How many there are in all, with the original. A whole number. They are spread evenly.
+    """
+    distance: Size | None = None
+    """
+    In place of count: how far apart they are, along the curve. On a closed one, as many go on it as fit at least this far apart, spread evenly.
+    """
+    align: bool = True
+    """
+    True to turn each copy the way the curve turns. False to keep them all facing the way the original does.
+    """
+    reverse: bool = False
+    """
+    True to go the opposite way along the curve.
+    """
+
+
+class TransformArray(BaseModel):
+    """
+    Each copy is moved and turned from the one before it, which can make a spiral or a stair. It is turned first, and then moved.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["transform"]
+    count: Size
+    """
+    How many there are in all, with the original. A whole number.
+    """
+    by: tuple[Size, Size, Size] | None = None
+    """
+    How far each one is moved from the one before it, along the document's X, Y and Z.
+    """
+    axis: StraightName | None = None
+    """
+    What each one is turned around.
+    """
+    angle: Size | None = None
+    """
+    How far each one is turned from the one before it, by the right-hand rule. Goes with axis.
+    """
+
+
+class PointsArray(BaseModel):
+    """
+    At the points of a sketch. Only points that no line or curve ends at or goes around count.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["points"]
+    sketch: Id
+    first: ItemId
+    """
+    The point where the original is. The others get a copy each, at the same place from their point as the original is from this one.
     """
 
 
@@ -1213,6 +1345,43 @@ type Extent = Annotated[
 ]
 """
 How far an extrude goes.
+"""
+
+
+class Insert(BaseModel):
+    """
+    Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, or where its array puts it, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["insert"]
+    description: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    original: Id
+    """
+    The part it is a copy of. It can come later in the list, but it can't need this copy, straight away or by way of others, as neither could be built first then.
+    """
+    array: Id | None = None
+    """
+    The array without part that this copy belongs to. It says where the copy is, starting from where the original was drawn.
+    """
+    number: CopyNumber | None = None
+    """
+    Goes with array: which of its copies this is.
+    """
+
+
+type ArrayShape = Annotated[
+    LineArray | CircleArray | CurveArray | TransformArray | PointsArray,
+    Field(discriminator="kind"),
+]
+"""
+Where the copies go.
 """
 
 
@@ -1557,6 +1726,38 @@ One thing that a loft goes through.
 """
 
 
+class Array(BaseModel):
+    """
+    Repeats steps of a part, or whole parts, and stays live. With part, it repeats the add and cut steps in repeats, and the copies are part of that part. Without it, it repeats whole parts, and each copy is a part with an insert step that has array and number. The original is number 1 and the copies go on from 2. A number stays with its copy when the count changes or another copy is skipped. A face on a copy is named after its number and the original: row/3(peg/top). With points, the number is the id of the point: row/p4(peg/top).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["array"]
+    description: str | None = None
+    part: Id | None = None
+    """
+    The part whose steps it repeats. Left out to repeat whole parts.
+    """
+    group: StepGroup | None = None
+    repeats: Annotated[list[Id] | None, Field(min_length=1)] = None
+    """
+    The ids of the steps to repeat: those that add to this part or cut it, and other arrays, which makes a grid. An array brings its originals along. A fillet or chamfer can't be in here. Add it to the original, and it goes on every copy. Without part, only arrays of whole parts can be in here.
+    """
+    parts: Annotated[list[Id] | None, Field(min_length=1)] = None
+    """
+    The whole parts to repeat, for an array without part.
+    """
+    shape: ArrayShape
+    skip: Annotated[list[CopyNumber] | None, Field(min_length=1)] = None
+    """
+    The copies to leave out, by their numbers. The others keep theirs.
+    """
+
+
 class Combine(BaseModel):
     """
     Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
@@ -1675,7 +1876,8 @@ type Step = Annotated[
     | Shell
     | Import
     | Insert
-    | Combine,
+    | Combine
+    | Array,
     Field(discriminator="kind"),
 ]
 

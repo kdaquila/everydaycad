@@ -269,6 +269,9 @@
         },
         {
           "$ref": "#/$defs/Combine"
+        },
+        {
+          "$ref": "#/$defs/Array"
         }
       ],
       "discriminator": {
@@ -2154,7 +2157,7 @@
     },
     "Insert": {
       "type": "object",
-      "description": "Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.",
+      "description": "Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, or where its array puts it, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "part", "original"],
       "properties": {
@@ -2181,6 +2184,271 @@
         "original": {
           "$ref": "#/$defs/Id",
           "description": "The part it is a copy of. It can come later in the list, but it can't need this copy, straight away or by way of others, as neither could be built first then."
+        },
+        "array": {
+          "$ref": "#/$defs/Id",
+          "description": "The array without part that this copy belongs to. It says where the copy is, starting from where the original was drawn."
+        },
+        "number": {
+          "$ref": "#/$defs/CopyNumber",
+          "description": "Goes with array: which of its copies this is."
+        }
+      }
+    },
+    "Array": {
+      "type": "object",
+      "description": "Repeats steps of a part, or whole parts, and stays live. With part, it repeats the add and cut steps in repeats, and the copies are part of that part. Without it, it repeats whole parts, and each copy is a part with an insert step that has array and number. The original is number 1 and the copies go on from 2. A number stays with its copy when the count changes or another copy is skipped. A face on a copy is named after its number and the original: row/3(peg/top). With points, the number is the id of the point: row/p4(peg/top).",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "shape"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id",
+          "description": "The part whose steps it repeats. Left out to repeat whole parts."
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "repeats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "description": "The ids of the steps to repeat: those that add to this part or cut it, and other arrays, which makes a grid. An array brings its originals along. A fillet or chamfer can't be in here. Add it to the original, and it goes on every copy. Without part, only arrays of whole parts can be in here."
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "description": "The whole parts to repeat, for an array without part."
+        },
+        "shape": {
+          "$ref": "#/$defs/ArrayShape"
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CopyNumber"
+          },
+          "minItems": 1,
+          "description": "The copies to leave out, by their numbers. The others keep theirs."
+        }
+      }
+    },
+    "CopyNumber": {
+      "description": "Which copy of an array: a number from 2 on, or with points the id of its point.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 2
+        },
+        {
+          "$ref": "#/$defs/ItemId"
+        }
+      ]
+    },
+    "ArrayShape": {
+      "description": "Where the copies go.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LineArray"
+        },
+        {
+          "$ref": "#/$defs/CircleArray"
+        },
+        {
+          "$ref": "#/$defs/CurveArray"
+        },
+        {
+          "$ref": "#/$defs/TransformArray"
+        },
+        {
+          "$ref": "#/$defs/PointsArray"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "LineArray": {
+      "type": "object",
+      "description": "In a row. Give axis and distance, or by.",
+      "additionalProperties": false,
+      "required": ["kind", "count"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "line"
+        },
+        "count": {
+          "$ref": "#/$defs/Size",
+          "description": "How many there are in all, with the original. A whole number."
+        },
+        "axis": {
+          "$ref": "#/$defs/StraightName",
+          "description": "Which way it goes. Only the direction counts, and not where the edge or axis is."
+        },
+        "distance": {
+          "$ref": "#/$defs/Size",
+          "description": "How far along the axis from one to the next."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to go against the axis."
+        },
+        "by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "In place of axis and distance: how far from one to the next along the document's X, Y and Z."
+        },
+        "to_last": {
+          "type": "boolean",
+          "default": false,
+          "description": "True if distance or by is how far the last one is from the original, with the others spread evenly between them."
+        }
+      }
+    },
+    "CircleArray": {
+      "type": "object",
+      "description": "Around an axis, at the distance from it where the original is. Give count or distance. The copies turn along.",
+      "additionalProperties": false,
+      "required": ["kind", "axis"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "circle"
+        },
+        "axis": {
+          "$ref": "#/$defs/StraightName",
+          "description": "What it goes around: an axis, a straight edge or a round face."
+        },
+        "count": {
+          "$ref": "#/$defs/Size",
+          "description": "How many there are in all, with the original. A whole number."
+        },
+        "distance": {
+          "$ref": "#/$defs/Size",
+          "description": "In place of count: how far apart they are, along the circle through the middle of the original. Around a full circle, as many go on it as fit at least this far apart, spread evenly."
+        },
+        "angle": {
+          "$ref": "#/$defs/Size",
+          "description": "How far around the last one is from the original, by the right-hand rule. More than 0 and less than 360. Left out, they go all the way around."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to go around the opposite way."
+        }
+      }
+    },
+    "CurveArray": {
+      "type": "object",
+      "description": "Along lines, curves and edges. It starts at the place on them that is nearest to the middle of the original, and goes on to the end. A closed curve is gone around once. Give count or distance.",
+      "additionalProperties": false,
+      "required": ["kind", "path"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "curve"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PathItem"
+          },
+          "minItems": 1,
+          "description": "Lines, curves and edges that meet end to end, in any order, as in the path of a sweep. An open one goes from the first of them that is at an end."
+        },
+        "count": {
+          "$ref": "#/$defs/Size",
+          "description": "How many there are in all, with the original. A whole number. They are spread evenly."
+        },
+        "distance": {
+          "$ref": "#/$defs/Size",
+          "description": "In place of count: how far apart they are, along the curve. On a closed one, as many go on it as fit at least this far apart, spread evenly."
+        },
+        "align": {
+          "type": "boolean",
+          "default": true,
+          "description": "True to turn each copy the way the curve turns. False to keep them all facing the way the original does."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to go the opposite way along the curve."
+        }
+      }
+    },
+    "TransformArray": {
+      "type": "object",
+      "description": "Each copy is moved and turned from the one before it, which can make a spiral or a stair. It is turned first, and then moved.",
+      "additionalProperties": false,
+      "required": ["kind", "count"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "transform"
+        },
+        "count": {
+          "$ref": "#/$defs/Size",
+          "description": "How many there are in all, with the original. A whole number."
+        },
+        "by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "How far each one is moved from the one before it, along the document's X, Y and Z."
+        },
+        "axis": {
+          "$ref": "#/$defs/StraightName",
+          "description": "What each one is turned around."
+        },
+        "angle": {
+          "$ref": "#/$defs/Size",
+          "description": "How far each one is turned from the one before it, by the right-hand rule. Goes with axis."
+        }
+      }
+    },
+    "PointsArray": {
+      "type": "object",
+      "description": "At the points of a sketch. Only points that no line or curve ends at or goes around count.",
+      "additionalProperties": false,
+      "required": ["kind", "sketch", "first"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "points"
+        },
+        "sketch": {
+          "$ref": "#/$defs/Id"
+        },
+        "first": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The point where the original is. The others get a copy each, at the same place from their point as the original is from this one."
         }
       }
     },

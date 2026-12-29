@@ -14,6 +14,7 @@ import {
   stepsNamedIn,
   textsIn,
 } from "./edits";
+import { type ArrayStep, builds, isArray, isArrayCopy, placedIn, withSkip } from "./repeating";
 
 /*
  * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
@@ -39,9 +40,6 @@ export interface Removal {
   back: string[];
 }
 
-/** Whether a step changes a solid. */
-export const builds = (step: Step) => step.kind !== "sketch" && !isMarker(step);
-
 /** Steps are never changed in place, so this is only worked out once for each. */
 const known = new WeakMap<Step, ReadonlySet<string>>();
 
@@ -58,20 +56,44 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
   return uses;
 }
 
-/** These steps, and every step that can't be there without them. */
-export function needing(document: EcadDocument, gone: Iterable<string>): Set<string> {
+/** Whether nothing is left that it repeats. */
+const isEmpty = (
+  { repeats, parts }: Pick<ArrayStep, "repeats" | "parts">,
+  gone: ReadonlySet<string>,
+  goneParts: ReadonlySet<string>,
+) => (repeats ?? []).every((id) => gone.has(id)) && (parts ?? []).every((id) => goneParts.has(id));
+
+/** What it can't do without. An array can do without some of what it repeats. */
+function usesFully(step: Step): ReadonlySet<string> {
+  if (!isArray(step)) return usesOfStep(step);
+  const { repeats: _repeats, ...rest } = step;
+  const uses = new Set(usesOfStep(step));
+  for (const id of step.repeats ?? []) if (!usesOfStep(rest).has(id)) uses.delete(id);
+  return uses;
+}
+
+/** These steps, and every step that can't be there without them. An array goes once all that it repeats
+ * goes. `parts` are those that go. */
+export function needing(
+  document: EcadDocument,
+  gone: Iterable<string>,
+  parts: ReadonlySet<string> = new Set(),
+): Set<string> {
   const { steps } = document;
   const found = new Set(gone);
   const makes = new Map(
     steps.toReversed().flatMap((step) => (makesPart(step) ? [[step.part, step.id]] : [])),
   );
   const isMade = (part = "") => !found.has(makes.get(part) ?? "");
+  const uses = new Map(steps.map((step) => [step.id, usesFully(step)]));
   // Once is enough if they are in a working order.
   for (let before = -1; before !== found.size;) {
     before = found.size;
     for (const step of steps) {
       const isLost = builds(step) && ![step.part, ...combinedIn(step)].every(isMade);
-      if (isLost || [...usesOfStep(step)].some((id) => found.has(id))) found.add(step.id);
+      const isBare = isArray(step) && isEmpty(step, found, parts);
+      if (isLost || isBare || [...uses.get(step.id)!].some((id) => found.has(id)))
+        found.add(step.id);
     }
     for (const step of steps)
       if (found.has(step.id) && step.kind === "combine")
@@ -107,14 +129,32 @@ interface Asked {
   groups?: string[];
 }
 
-/** What goes when these steps and parts are taken out. */
+/** These parts, and the copies of whole parts that go because an array does, or because another part of
+ * the same copy does. */
+function withArrayCopies(document: EcadDocument, { steps = [], parts = [] }: Asked) {
+  const found = new Set(parts);
+  const copies = document.steps.filter(isArrayCopy);
+  for (let before = -1; copies.length && before !== found.size;) {
+    before = found.size;
+    const inside = document.steps.filter(({ part }) => part !== undefined && found.has(part));
+    const going = needing(document, [...steps, ...inside.map(({ id }) => id)], found);
+    const numberOf = ({ array, number }: (typeof copies)[number]) => `${array}/${number}`;
+    const skipping = new Set(
+      copies.filter((it) => found.has(it.part) && !found.has(it.original)).map(numberOf),
+    );
+    for (const copy of copies)
+      if (going.has(copy.array) || skipping.has(numberOf(copy))) found.add(copy.part);
+  }
+  return found;
+}
+
+/** What goes when these steps and parts are taken out. To take out a copy that an array makes is to skip
+ * it, so all parts of that copy go. */
 export function planRemoval(document: EcadDocument, asked: Asked): Removal {
-  const parts = new Set(asked.parts);
+  const parts = withArrayCopies(document, asked);
   const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
-  const going = needing(document, [
-    ...(asked.steps ?? []),
-    ...inside.filter(builds).map(({ id }) => id),
-  ]);
+  const first = inside.filter(builds).map(({ id }) => id);
+  const going = needing(document, [...(asked.steps ?? []), ...first], parts);
   // What is left in those parts goes too, unless something that stays needs it.
   const idle = new Set(inside.map(({ id }) => id).filter((id) => !going.has(id)));
   const freed = new Set<string>();
@@ -212,17 +252,21 @@ const without = <Thing extends { id: string }>(things: Thing[], ids: string[]) =
  */
 export function settled(file: EcadFile, documentId: string, placed: PlacedPart[]): EcadFile {
   const solved = new Map(placed.map((it) => [it.id, it]));
-  const settle = (part: Part): Part => {
-    const now = solved.get(part.id);
-    if (!now || !isSame(now.was, part.place)) return part;
-    const { place: _, ...rest } = part;
-    return now.place ? { ...rest, place: now.place } : rest;
-  };
+  const settle = (document: EcadDocument) =>
+    placedIn(
+      document,
+      Object.fromEntries(
+        document.parts.flatMap(({ id, place }) => {
+          const now = solved.get(id);
+          return now && isSame(now.was, place) ? [[id, now.place ?? undefined]] : [];
+        }),
+      ),
+    );
   if (!placed.length) return file;
   return {
     ...file,
     documents: file.documents.map((document) =>
-      document.id === documentId ? { ...document, parts: document.parts.map(settle) } : document,
+      document.id === documentId ? settle(document) : document,
     ),
   };
 }
@@ -255,7 +299,7 @@ export function carryOut(
       return bringBack(document, {
         ...rest,
         parts: without(document.parts, removal.parts),
-        steps: withoutBrought(document, gone)
+        steps: leftOut(withoutBrought(document, gone), gone, document.parts, removal.parts)
           .filter(({ id }) => !gone.has(id))
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
@@ -263,6 +307,37 @@ export function carryOut(
       });
     }),
   };
+}
+
+/** The steps, with the arrays that stay without what goes. A copy that goes is skipped, unless it goes
+ * because its original does, which can be gone already. */
+function leftOut(steps: Step[], gone: ReadonlySet<string>, all: Part[], going: string[]) {
+  const parts = new Set(going);
+  const stay = new Set(without(all, going).map(idOf));
+  const copies = steps.filter(isArrayCopy).filter(({ id }) => gone.has(id));
+  return steps.map((step) => {
+    if (!isArray(step) || gone.has(step.id)) return step;
+    const skipped = copies.flatMap(({ array, number, original }) =>
+      array === step.id && number !== undefined && stay.has(original) ? [number] : [],
+    );
+    const left = {
+      ...(step.repeats && { repeats: step.repeats.filter((id) => !gone.has(id)) }),
+      ...(step.parts && { parts: step.parts.filter((id) => !parts.has(id)) }),
+    };
+    const isLess =
+      left.repeats?.length !== step.repeats?.length || left.parts?.length !== step.parts?.length;
+    const next = isLess && !isEmpty(step, gone, parts) ? withLeft(step, left) : step;
+    return skipped.length ? withSkip(next, [...(step.skip ?? []), ...skipped]) : next;
+  });
+}
+
+const some = <Id extends string>([first, ...others]: Id[]): [Id, ...Id[]] | undefined =>
+  first === undefined ? undefined : [first, ...others];
+
+function withLeft(step: ArrayStep, left: { repeats?: string[]; parts?: string[] }): ArrayStep {
+  const { repeats: _repeats, parts: _parts, ...rest } = step;
+  const [repeats, parts] = [some(left.repeats ?? []), some(left.parts ?? [])];
+  return { ...rest, ...(repeats && { repeats }), ...(parts && { parts }) };
 }
 
 /** The steps, in which the names of what these combines brought are lost. They would come to mean the

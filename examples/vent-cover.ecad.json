@@ -1,0 +1,267 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "bolts", "value": 6, "description": "Around the edge" },
+    { "name": "ring", "value": 80, "description": "Across the middles of the bolts" }
+  ],
+  "documents": [
+    {
+      "id": "vent-cover",
+      "name": "Vent cover",
+      "parts": [
+        { "id": "cover", "name": "Cover", "material": "steel" },
+        { "id": "bolt", "name": "Bolt", "material": "brass" },
+        { "id": "bolt-2", "name": "Bolt 2" },
+        { "id": "bolt-3", "name": "Bolt 3" },
+        { "id": "bolt-4", "name": "Bolt 4" },
+        { "id": "bolt-5", "name": "Bolt 5" },
+        { "id": "bolt-6", "name": "Bolt 6" }
+      ],
+      "steps": [
+        {
+          "id": "outline",
+          "name": "Outline",
+          "kind": "sketch",
+          "part": "cover",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 50 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "ring + 20" }
+          ]
+        },
+        {
+          "id": "plate",
+          "name": "Plate",
+          "kind": "extrude",
+          "part": "cover",
+          "operation": "new",
+          "sketch": "outline",
+          "extent": { "kind": "distance", "distance": 5 }
+        },
+        {
+          "id": "vent-outline",
+          "name": "Vent outline",
+          "kind": "sketch",
+          "part": "cover",
+          "on": "plate/top",
+          "points": [
+            { "id": "p1", "at": [-20, -18] },
+            { "id": "p2", "at": [-16, -18] },
+            { "id": "p3", "at": [-16, -6] },
+            { "id": "p4", "at": [-20, -6] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c2", "kind": "vertical", "items": ["l2"] },
+            { "id": "c3", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c4", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": 4 },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": 12 },
+            { "id": "d3", "kind": "horizontal", "items": ["origin", "p1"], "value": 20 },
+            { "id": "d4", "kind": "vertical", "items": ["origin", "p1"], "value": 18 }
+          ]
+        },
+        {
+          "id": "vent",
+          "name": "Vent",
+          "kind": "extrude",
+          "part": "cover",
+          "operation": "cut",
+          "sketch": "vent-outline",
+          "extent": { "kind": "all" },
+          "reverse": true
+        },
+        {
+          "id": "row",
+          "name": "Row",
+          "kind": "array",
+          "part": "cover",
+          "repeats": ["vent"],
+          "shape": { "kind": "line", "count": 5, "axis": "X", "distance": 10 }
+        },
+        {
+          "id": "grid",
+          "name": "Grid",
+          "kind": "array",
+          "part": "cover",
+          "repeats": ["row"],
+          "shape": { "kind": "line", "count": 3, "axis": "Y", "distance": 18 }
+        },
+        {
+          "id": "hole-outline",
+          "name": "Hole outline",
+          "kind": "sketch",
+          "part": "cover",
+          "on": "plate/top",
+          "points": [
+            { "id": "p1", "at": [40, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2.75 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": 5.5 },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "ring / 2" }
+          ]
+        },
+        {
+          "id": "hole",
+          "name": "Hole",
+          "kind": "extrude",
+          "part": "cover",
+          "operation": "cut",
+          "sketch": "hole-outline",
+          "extent": { "kind": "all" },
+          "reverse": true
+        },
+        {
+          "id": "holes",
+          "name": "Holes",
+          "kind": "array",
+          "part": "cover",
+          "repeats": ["hole"],
+          "shape": { "kind": "circle", "axis": "Z", "count": "bolts" }
+        },
+        {
+          "id": "edges-of-the-holes",
+          "name": "Edges of the holes",
+          "kind": "chamfer",
+          "part": "cover",
+          "groups": [
+            { "edges": ["hole/o1 & plate/top"], "distance": 0.8 }
+          ]
+        },
+        {
+          "id": "shank-outline",
+          "name": "Shank outline",
+          "kind": "sketch",
+          "part": "bolt",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [40, 0] }
+          ],
+          "shapes": [
+            { "id": "o2", "kind": "circle", "center": "p1", "radius": 2.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o2"], "value": 5 },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "ring / 2" }
+          ]
+        },
+        {
+          "id": "shank",
+          "name": "Shank",
+          "kind": "extrude",
+          "part": "bolt",
+          "operation": "new",
+          "sketch": "shank-outline",
+          "extent": { "kind": "distance", "distance": 5, "back": 8 }
+        },
+        {
+          "id": "head-outline",
+          "name": "Head outline",
+          "kind": "sketch",
+          "part": "bolt",
+          "on": "shank/top",
+          "points": [
+            { "id": "p1", "at": [40, 0] }
+          ],
+          "shapes": [
+            { "id": "o2", "kind": "circle", "center": "p1", "radius": 4.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o2"], "value": 9 },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "ring / 2" }
+          ]
+        },
+        {
+          "id": "head",
+          "name": "Head",
+          "kind": "extrude",
+          "part": "bolt",
+          "operation": "add",
+          "sketch": "head-outline",
+          "extent": { "kind": "distance", "distance": 3.5 }
+        },
+        {
+          "id": "bolts",
+          "name": "Bolts",
+          "kind": "array",
+          "parts": ["bolt"],
+          "shape": { "kind": "circle", "axis": "Z", "count": "bolts" }
+        },
+        {
+          "id": "bolt-2",
+          "name": "Bolt 2",
+          "kind": "insert",
+          "part": "bolt-2",
+          "original": "bolt",
+          "array": "bolts",
+          "number": 2
+        },
+        {
+          "id": "bolt-3",
+          "name": "Bolt 3",
+          "kind": "insert",
+          "part": "bolt-3",
+          "original": "bolt",
+          "array": "bolts",
+          "number": 3
+        },
+        {
+          "id": "bolt-4",
+          "name": "Bolt 4",
+          "kind": "insert",
+          "part": "bolt-4",
+          "original": "bolt",
+          "array": "bolts",
+          "number": 4
+        },
+        {
+          "id": "bolt-5",
+          "name": "Bolt 5",
+          "kind": "insert",
+          "part": "bolt-5",
+          "original": "bolt",
+          "array": "bolts",
+          "number": 5
+        },
+        {
+          "id": "bolt-6",
+          "name": "Bolt 6",
+          "kind": "insert",
+          "part": "bolt-6",
+          "original": "bolt",
+          "array": "bolts",
+          "number": 6
+        }
+      ],
+      "joints": []
+    }
+  ]
+}
