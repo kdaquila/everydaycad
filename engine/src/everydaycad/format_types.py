@@ -844,10 +844,39 @@ class Insert(BaseModel):
     """
 
 
-type JointPlaces = Annotated[list[UcsPlace], Field(max_length=2, min_length=1)]
-"""
-Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
-"""
+class JointPlace(BaseModel):
+    """
+    Where a joint sits on a part. It is written like the place of a ucs step, except that it can have between in place of at.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: PointRef | None = None
+    between: tuple[FlatName, FlatName] | None = None
+    """
+    In place of at: halfway between the middles of two flat things. z then goes the way that the first one faces, laid square to the plane halfway between them, unless z says otherwise.
+    """
+    z: DirectionName | None = None
+    """
+    What z goes by. Left out, it is the document's Z, or with between as that says.
+    """
+    x: DirectionName | None = None
+    """
+    What x goes by, laid square to z. Left out, it is as for a ucs step.
+    """
+    reverse: bool = False
+    """
+    True to turn it over: x stays, and y and z point the opposite way.
+    """
+    turn: Size = 0.0
+    """
+    How far x and y are turned around z, in degrees, by the right-hand rule.
+    """
+    offset: tuple[Size, Size, Size] | None = None
+    """
+    How far it is moved from the point, along its own x, y and z. Left out, it stays there.
+    """
 
 
 class RelationshipSide(BaseModel):
@@ -1083,9 +1112,41 @@ How far an extrude goes.
 """
 
 
+type JointPlaces = Annotated[list[JointPlace], Field(max_length=2, min_length=1)]
+"""
+Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
+"""
+
+
+class CustomJoint(BaseModel):
+    """
+    Holds two parts together, apart from the ways to move that it lists. It is only for what none of the other kinds does: anything that has a name is written as that kind, with z_is if it goes by another direction than z. It has no limits.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["custom"]
+    note: str | None = None
+    parts: tuple[Id, Id]
+    places: JointPlaces
+    slides: Annotated[
+        list[Literal["x", "y", "z"]] | None, Field(max_length=3, min_length=1)
+    ] = None
+    """
+    The directions of the first place along which the second can slide. Left out, it can't slide.
+    """
+    turns: Literal["x", "y", "z", "free"] | None = None
+    """
+    The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn.
+    """
+
+
 class OtherJoint(BaseModel):
     """
-    Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
+    Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point. These are the directions of its places, unless z_is or x_is says otherwise.
     """
 
     model_config = ConfigDict(
@@ -1097,6 +1158,14 @@ class OtherJoint(BaseModel):
     note: str | None = None
     parts: tuple[Id, Id]
     places: JointPlaces
+    z_is: Literal["x", "y", "z"] = "z"
+    """
+    Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x.
+    """
+    x_is: Literal["x", "y", "z"] = "x"
+    """
+    Only for a pin-slot: the direction of its places that it slides along. It can't be the same as z_is.
+    """
     limits: Limits | None = None
     """
     How far it can turn, in degrees. Only for a kind that turns around z: cylindrical, pin-slot and planar.
@@ -1121,6 +1190,10 @@ class Revolute(BaseModel):
     note: str | None = None
     parts: tuple[Id, Id]
     places: JointPlaces | None = None
+    z_is: Literal["x", "y", "z"] = "z"
+    """
+    Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x.
+    """
     at: tuple[Size, Size, Size] | None = None
     """
     A point on the line, in the document, with the parts as they were drawn.
@@ -1354,7 +1427,7 @@ class Revolve(BaseModel):
 
 
 type Joint = Annotated[
-    Revolute | OtherJoint | Relationship, Field(discriminator="kind")
+    Revolute | OtherJoint | CustomJoint | Relationship, Field(discriminator="kind")
 ]
 
 

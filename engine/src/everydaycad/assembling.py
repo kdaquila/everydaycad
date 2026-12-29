@@ -17,19 +17,22 @@ from everydaycad import format
 from everydaycad.dragging import Carry, Drag, Goal, Shift, Spot, Trail
 from everydaycad.format import Problem, Stuck
 from everydaycad.format_types import (
+    CustomJoint,
     EcadDocument,
     EcadFile,
     Joint,
+    JointPlace,
     MotionLink,
     PartPlace,
     PointRef,
     Relationship,
-    UcsPlace,
 )
+from everydaycad.freeing import WAYS, axes_of, free_in
 from everydaycad.joints import (
     FITS,
     Frame,
     Key,
+    Kind,
     Link,
     Mechanism,
     Motion,
@@ -38,6 +41,7 @@ from everydaycad.joints import (
     Tie,
     Value,
     cross,
+    free_of,
     renumbered,
     values_of,
 )
@@ -345,7 +349,8 @@ class Assembly:
         a, b = between
         if not isinstance(joint, Relationship):
             limits = _in_radians(self._limits.get(joint.id, {}), joint.kind)
-            return Link(joint.id, joint.kind, a, b, on_a, on_b, limits)
+            on_a, on_b = seat_of(joint, on_a), seat_of(joint, on_b)
+            return Link(joint.id, _kind_of(joint), a, b, on_a, on_b, limits)
         tie = self._ties[joint.id]
         if tie.swaps:
             a, b, on_a, on_b = b, a, on_b, on_a
@@ -853,11 +858,32 @@ def _quaternion(ways: np.ndarray) -> tuple[float, float, float, float]:
     return w, x, y, z
 
 
+def seat_of(joint: Joint, on: "Plane | Frame") -> Frame:
+    """A place of a joint, turned the way that its kind goes by: around z, and along z
+    or x. Everywhere else, places are as they were picked."""
+    frame = frame_of(on)
+    if isinstance(joint, Relationship) or (axes := axes_of(joint)) == WAYS:
+        return frame
+    x, _, z = (frame.ways[:, WAYS.index(way)] for way in axes)
+    return Frame(frame.at, np.column_stack([x, cross(z, x), z]))
+
+
+def _kind_of(joint: Joint) -> Kind:
+    """What it is to the solver, with its places as `seat_of` has them."""
+    if not isinstance(joint, CustomJoint):
+        return joint.kind
+    called = dict(zip(axes_of(joint), WAYS, strict=True))
+    slides = "".join(sorted(called[way] for way in joint.slides or ()))
+    if joint.turns is None:
+        return free_of(slides, "held")
+    return free_of(slides, "free" if joint.turns == "free" else "around z")
+
+
 def sharing(
     joint: Joint,
     seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
     parts: Sequence[Placing],
-) -> list[UcsPlace] | None:
+) -> list[JointPlace] | None:
     """The places of a joint that leaves its two parts where they are: `parts` says
     where. It sits on its first place. The second one is put in the same spot, measured
     from what the joint has there, or from the origin. If the parts are to each other as
@@ -867,7 +893,8 @@ def sharing(
         return None
     own, *others = joint.places
     first, second = parts
-    if first.then(second.undone).is_drawn:
+    if first.then(second.undone).is_drawn and own.between is None:
+        # A copy that goes elsewhere can only go by one place if that has a point.
         return [own]
     on_a, on_b = map(frame_of, seats)
     there = shared(on_a, parts)
@@ -875,10 +902,11 @@ def sharing(
     bases = [(it, on_b) for it in others]
     for number, z in enumerate("XYZ"):
         x = (number + 1) % 3
-        place = UcsPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
+        place = JointPlace(at=PointRef(kind="point", on="origin"), z=z, x="XYZ"[x])
         frame = np.eye(3)[:, [x, (number + 2) % 3, number]]
         bases.append((place, Frame(np.zeros(3), frame)))
-    if joint.kind == "ball":  # It only holds a point, so no way has to be the same.
+    if free_in(joint)[1] == "free" and not free_in(joint)[0]:
+        # It only holds a point, so no way has to be the same.
         place, base = bases[0]
         offset = [round(float(it), 10) + 0 for it in (at - base.at) @ base.ways]
         apart = tuple(offset) if any(offset) else None
@@ -923,6 +951,39 @@ def is_nearer_reversed(
     if tie.kind == "leaning":  # Without a reason, it is measured as it was said.
         return abs(math.pi - angle - wanted) < abs(angle - wanted) - 1e-6
     return angle > math.pi / 2 - 1e-6
+
+
+def is_nearer_over(
+    joint: Joint,
+    seats: "tuple[Plane, Plane] | tuple[Frame, Frame]",
+    parts: Sequence[Placing],
+) -> bool:
+    """The same for a joint: whether it turns its parts less with `over` on its second
+    place, from where they are now."""
+    _, turns = free_in(joint)
+    if turns == "free":
+        return False
+    a, b = (
+        np.column_stack([part.way(way) for way in frame_of(seat).ways.T.tolist()])
+        for part, seat in zip(parts, seats, strict=True)
+    )
+    if turns is not None:
+        number = WAYS.index(turns)
+        return float(a[:, number] @ b[:, number]) < 1e-6
+    # The more of all three point the same way, the less there is to turn.
+    alike = (a * b).sum(0)
+    return float(alike @ OVER) >= float(alike.sum()) - 1e-6
+
+
+OVER = np.array([1.0, -1, -1])
+"""What turning a place over does to its x, y and z."""
+
+
+def over(joint: Joint, frame: Frame) -> Frame:
+    """A second place that is turned over. For what turns around x, that has to change
+    which way x points."""
+    ways = np.array([-1.0, -1, 1]) if free_in(joint)[1] == "x" else OVER
+    return Frame(frame.at, frame.ways * ways)
 
 
 CANT_STAY = (

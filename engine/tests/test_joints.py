@@ -540,7 +540,10 @@ def test_renaming_a_line_is_followed():
     model, one, two = two_plates()
     joint = model.add_rigid("J", one, two, (one.face("one-plate/l1"), "two-plate/l3"))
     assert joint.data.places
-    assert [it.at.on for it in joint.data.places] == ["one-plate/l1", "two-plate/l3"]
+    assert [it.at and it.at.on for it in joint.data.places] == [
+        "one-plate/l1",
+        "two-plate/l3",
+    ]
     assert joint.data.places[1].z == "two-plate/l3"
     assert model.problems == []
 

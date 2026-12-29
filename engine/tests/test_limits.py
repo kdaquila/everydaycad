@@ -25,6 +25,7 @@ import everydaycad as ecad
 from everydaycad import message_types as mt
 from everydaycad.changes import compare
 from everydaycad.format import FormatError, Stuck
+from everydaycad.format_types import Limits, OtherJoint
 from everydaycad.joints import Mechanism, Pose, Value, _pressed
 
 close = pytest.approx
@@ -255,7 +256,8 @@ def test_every_kind_has_the_limits_that_make_sense():
         model.add_revolute("P", *parts, ON, limits=(0, None))  # pyrefly: ignore
     flat.remove()
     rigid = model.add_rigid("R", *parts, ON)
-    rigid.data.limits = sleeve.data.limits
+    assert isinstance(rigid.data, OtherJoint)
+    rigid.data.limits = Limits(min=0, max=90)
     assert "A rigid joint doesn't turn" in str(model.problems)
 
 

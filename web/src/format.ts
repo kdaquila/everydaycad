@@ -84,14 +84,14 @@ export type Extent = DistanceExtent | FaceExtent | OpenExtent;
  * How far a revolve turns.
  */
 export type RevolveExtent = FullExtent | AngleExtent;
-export type Joint = Revolute | OtherJoint | Relationship;
+export type Joint = Revolute | OtherJoint | CustomJoint | Relationship;
 /**
- * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.
+ * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
  *
  * @minItems 1
  * @maxItems 2
  */
-export type JointPlaces = [UcsPlace] | [UcsPlace, UcsPlace];
+export type JointPlaces = [JointPlace] | [JointPlace, JointPlace];
 
 /**
  * An EverydayCAD file (.ecad.json). Lengths are in millimetres and angles in degrees.
@@ -934,6 +934,10 @@ export interface Revolute {
   parts: [Id, Id];
   places?: JointPlaces;
   /**
+   * Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x.
+   */
+  z_is?: "x" | "y" | "z";
+  /**
    * A point on the line, in the document, with the parts as they were drawn.
    *
    * @minItems 3
@@ -953,6 +957,42 @@ export interface Revolute {
   limits?: Limits;
 }
 /**
+ * Where a joint sits on a part. It is written like the place of a ucs step, except that it can have between in place of at.
+ */
+export interface JointPlace {
+  at?: PointRef;
+  /**
+   * In place of at: halfway between the middles of two flat things. z then goes the way that the first one faces, laid square to the plane halfway between them, unless z says otherwise.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  between?: [FlatName, FlatName];
+  /**
+   * What z goes by. Left out, it is the document's Z, or with between as that says.
+   */
+  z?: DirectionName;
+  /**
+   * What x goes by, laid square to z. Left out, it is as for a ucs step.
+   */
+  x?: DirectionName;
+  /**
+   * True to turn it over: x stays, and y and z point the opposite way.
+   */
+  reverse?: boolean;
+  /**
+   * How far x and y are turned around z, in degrees, by the right-hand rule.
+   */
+  turn?: Size;
+  /**
+   * How far it is moved from the point, along its own x, y and z. Left out, it stays there.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  offset?: [Size, Size, Size];
+}
+/**
  * Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. A slide can have only one of the two. A turn needs both, as it would come round to the other side. From one to the other a full turn or more, it never stops.
  */
 export interface Limits {
@@ -960,7 +1000,7 @@ export interface Limits {
   max?: Size;
 }
 /**
- * Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.
+ * Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point. These are the directions of its places, unless z_is or x_is says otherwise.
  */
 export interface OtherJoint {
   id: Id;
@@ -974,6 +1014,14 @@ export interface OtherJoint {
   parts: [Id, Id];
   places: JointPlaces;
   /**
+   * Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x.
+   */
+  z_is?: "x" | "y" | "z";
+  /**
+   * Only for a pin-slot: the direction of its places that it slides along. It can't be the same as z_is.
+   */
+  x_is?: "x" | "y" | "z";
+  /**
    * How far it can turn, in degrees. Only for a kind that turns around z: cylindrical, pin-slot and planar.
    */
   limits?: Limits;
@@ -981,6 +1029,32 @@ export interface OtherJoint {
    * How far it can slide, in mm. Only for a kind that slides one way: slider, cylindrical and pin-slot.
    */
   slide_limits?: Limits;
+}
+/**
+ * Holds two parts together, apart from the ways to move that it lists. It is only for what none of the other kinds does: anything that has a name is written as that kind, with z_is if it goes by another direction than z. It has no limits.
+ */
+export interface CustomJoint {
+  id: Id;
+  name: string;
+  kind: "custom";
+  note?: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  parts: [Id, Id];
+  places: JointPlaces;
+  /**
+   * The directions of the first place along which the second can slide. Left out, it can't slide.
+   *
+   * @minItems 1
+   * @maxItems 3
+   */
+  slides?: ["x" | "y" | "z"] | ["x" | "y" | "z", "x" | "y" | "z"] | ["x" | "y" | "z", "x" | "y" | "z", "x" | "y" | "z"];
+  /**
+   * The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn.
+   */
+  turns?: "x" | "y" | "z" | "free";
 }
 /**
  * Says one thing about how two parts are to each other, and leaves them free to move in every other way. A few of them can do what one joint does. align puts two things on one another: flat ones in one plane, straight or round ones on one line, points in one spot, or a line or a point on something flat. angle keeps an angle between two directions. center puts something halfway between two flat things, or two round things on one line. tangent lets a round face touch a flat or another round one.

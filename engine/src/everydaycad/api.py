@@ -42,6 +42,7 @@ from everydaycad import (
     bending,
     duplicating,
     format,
+    freeing,
     imports,
     pictures,
     removing,
@@ -55,6 +56,7 @@ from everydaycad.closest import closest, instead, is_typo
 from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
+from everydaycad.freeing import Turns
 from everydaycad.guard import ArgumentError, guard_all
 from everydaycad.imports import ImportFiles
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
@@ -299,9 +301,12 @@ class JointPlace:
     Without a `JointPlace`, z goes by what the joint sits on: the way a flat face faces,
     or along an edge or the axis of a round one. A point or a corner has no way of its
     own, so there z is the Z of the document.
+
+    For `at`, two flat things in brackets are halfway between the two, such as
+    `JointPlace((slot_left, slot_right))`. z then goes the way that the first one faces.
     """
 
-    at: "Spotted"
+    at: "Spotted | Pair"
     _: KW_ONLY
     z: "Flat | Straight | None" = None
     x: "Flat | Straight | None" = None
@@ -318,9 +323,9 @@ type Span = tuple[Size | None, Size | None]
 """From where to where something goes. None if it doesn't stop on that side."""
 type Move = Literal["turn", "slide"]
 """What a Motion Link ties of a joint."""
-type Seated = "JointPlace | Spotted"
-"""Where a joint sits: a face, an edge, a corner, a point, a plane, a UCS, or a
-`JointPlace` made of those."""
+type Seated = "JointPlace | Spotted | Pair"
+"""Where a joint sits: a face, an edge, a corner, a point, a plane, a UCS, halfway
+between two flat things, or a `JointPlace` made of those."""
 
 
 class CutWords(TypedDict, total=False):
@@ -1141,6 +1146,69 @@ class Model:
         in `add_revolute`."""
         return self._add_other("ball", name, (first, second), on, False, note, stay)
 
+    def add_joint(
+        self,
+        name: str,
+        first: "Part",
+        second: "Part",
+        on: "Seated | tuple[Seated, Seated]",
+        *,
+        slides: "str | Sequence[str]" = "",
+        turns: "Turns" = None,
+        flip: bool | None = None,
+        stay: bool = False,
+        limits: tuple[Size, Size] | None = None,
+        slide_limits: "Span | None" = None,
+        note: str | None = None,
+    ) -> "Joint":
+        """Hold two parts together, apart from what you say is free.
+
+        `slides` has the directions of the first place that the second part can slide
+        along, such as `"xy"`. `turns` is the one it can turn around, or `"free"` to
+        turn every way. All that is left out is held, so with neither it is rigid.
+
+        If just this has a name, such as revolute for one turn, the joint is of that
+        `kind`, and can have the limits that it can have. Any other one is `custom`, and
+        has none.
+
+        `on` and `stay` are as in `add_revolute`. The parts move as little as they can,
+        so along what is free they stay where they are. `flip` turns the second place
+        over. Left out, that is done if it turns the parts less.
+        """
+        self._check_joined(first, second)
+        along = tuple(slides)
+        if wrong := [it for it in along if it not in freeing.WAYS]:
+            raise ValueError(f'It can slide along x, y and z, and not "{wrong[0]}".')
+        if turns not in {None, "free", *freeing.WAYS}:
+            message = f'It can turn around x, y or z, or be "free", and not "{turns}".'
+            raise ValueError(message)
+        if freeing.is_all_free(along, turns):
+            raise ValueError("This leaves everything free, so it would hold nothing.")
+        found = freeing.named(along, turns)
+        both = (("limits", limits, "angle"), ("slide_limits", slide_limits, "distance"))
+        kind = found.kind if found else "custom"
+        more: dict[str, object] = {}
+        for field, span, what in both:
+            if span is None:
+                continue
+            if kind not in (format.TURNS if what == "angle" else format.SLIDES):
+                raise ValueError(f"A {kind} joint can't have {field}.")
+            more[field] = self._limits(span, what)
+        model: type[ft.Revolute | ft.OtherJoint | ft.CustomJoint] = ft.OtherJoint
+        if found is None:
+            model = ft.CustomJoint
+            free = [way for way in freeing.WAYS if way in along]
+            more |= {"slides": free or None, "turns": turns}
+        elif kind == "revolute":
+            model = ft.Revolute
+            more["z_is"] = found.z_is
+        else:
+            more |= {"z_is": found.z_is, "x_is": found.x_is}
+        parts = (first, second)
+        return self._add_joint(
+            model, kind, name, parts, on, flip, note, stay, moves_least=True, **more
+        )
+
     def _add_other(
         self,
         kind: str,
@@ -1154,7 +1222,16 @@ class Model:
     ) -> "Joint":
         self._check_joined(*parts)
         return self._add_joint(
-            ft.OtherJoint, kind, name, parts, on, flip, note, stay, **more
+            ft.OtherJoint,
+            kind,
+            name,
+            parts,
+            on,
+            flip,
+            note,
+            stay,
+            moves_least=False,
+            **more,
         )
 
     def add_align(
@@ -1327,7 +1404,7 @@ class Model:
 
     def _add_joint(
         self,
-        model: "type[ft.Revolute | ft.OtherJoint]",
+        model: "type[ft.Revolute | ft.OtherJoint | ft.CustomJoint]",
         kind: str,
         name: str,
         parts: "tuple[Part, Part]",
@@ -1335,8 +1412,12 @@ class Model:
         flip: bool | None,
         note: str | None,
         stay: bool,
+        *,
+        moves_least: bool = False,
         **more: object,
     ) -> "Joint":
+        """With `moves_least`, the places only meet where the joint holds them, and it
+        is turned over if that is nearer. The older functions put them in one spot."""
         home = parts[0]._home
         if stay and not isinstance(on, tuple):
             message = "To let the parts stay where they are, say where on each of them,"
@@ -1348,13 +1429,17 @@ class Model:
             kind=kind,
             note=note,
             parts=tuple(part.id for part in parts),
-            places=None if on is None else _joint_places(self, parts, on, flip),
+            places=None
+            if on is None
+            else _joint_places(self, parts, on, False if moves_least else flip),
             **more,
         )
         if stay and joint.places:
             bare = {"reverse": False, "turn": 0.0, "offset": None}
             joint.places[1] = joint.places[1].model_copy(update=bare)
-        placings = self._assembly(home).placings if stay else {}
+        if moves_least and flip and len(joint.places or ()) != 2:
+            raise ValueError("There is only one place here, so nothing to flip.")
+        placings = self._assembly(home).placings if stay or moves_least else {}
         home.joints.append(joint)
         here = f"documents/{home.id}/joints/{joint.id}/"
         for problem in format.check(self.file):
@@ -1367,11 +1452,18 @@ class Model:
             except BaseException:
                 home.joints.remove(joint)
                 raise
+        elif moves_least:
+            try:
+                self._turn_nearest(home, joint, flip, placings)
+            except BaseException:
+                home.joints.remove(joint)
+                raise
         if joint.places:
             # Two parts that nothing grounds could both move. The first one stays.
             made = self._assembly(home, hold=parts[0].id)
             all_of_it = made.together_with(parts[0].id)
-            made = made.meeting(joint.id, self.rebuild().joints)
+            if not moves_least:
+                made = made.meeting(joint.id, self.rebuild().joints)
             self._write_places(home, {id: made.placings[id] for id in all_of_it})
         return Joint(self, joint, home)
 
@@ -1484,21 +1576,50 @@ class Model:
         if not (formulas.length(ratio) if is_mixed else formulas.number(ratio)):
             raise ValueError(format.NO_RATIO)
 
+    def _turn_nearest(
+        self,
+        home: ft.EcadDocument,
+        joint: "ft.Revolute | ft.OtherJoint | ft.CustomJoint",
+        flip: bool | None,
+        placings: Mapping[str, Placing],
+    ) -> None:
+        """Turn the second place of a new joint over, if it says so or that is nearer.
+        `placings` is where the parts were before it."""
+        from everydaycad.assembling import is_nearer_over
+
+        seats = self._seats_of(home, joint)
+        places = joint.places or []
+        if len(places) != 2:
+            return
+        parts = [placings[id] for id in joint.parts]
+        if is_nearer_over(joint, seats, parts) if flip is None else flip:
+            _, turns = freeing.free_in(joint)
+            places[1] = freeing.turned_over(places[1], turns)
+
+    def _seats_of(
+        self,
+        home: ft.EcadDocument,
+        joint: "ft.Revolute | ft.OtherJoint | ft.CustomJoint",
+    ) -> "tuple[ExactPlane, ExactPlane]":
+        """Where a new joint sits on its parts. Raises if that can't be found."""
+        built = self.rebuild()
+        where = f"documents/{home.id}/joints/{joint.id}/"
+        if wrong := [it for it in built.problems if it.where.startswith(where)]:
+            raise ValueError(f"{wrong[0].message} Nothing was added.")
+        return built.joints[joint.id]
+
     def _stay(
         self,
         home: ft.EcadDocument,
-        joint: "ft.Revolute | ft.OtherJoint",
+        joint: "ft.Revolute | ft.OtherJoint | ft.CustomJoint",
         placings: Mapping[str, Placing],
     ) -> None:
         """Change the places of a new joint, so that its parts stay where they are."""
         from everydaycad.assembling import CANT_STAY, sharing
 
-        built = self.rebuild()
-        where = f"documents/{home.id}/joints/{joint.id}/"
-        if wrong := [it for it in built.problems if it.where.startswith(where)]:
-            raise ValueError(f"{wrong[0].message} Nothing was added.")
+        seats = self._seats_of(home, joint)
         parts = [placings[id] for id in joint.parts]
-        places = sharing(joint, built.joints[joint.id], parts)
+        places = sharing(joint, seats, parts)
         if places is None:
             raise ValueError(f"{CANT_STAY} Nothing was added.")
         joint.places = places
@@ -3634,8 +3755,15 @@ class _Between[T: ft.Joint]:
 
     @property
     def kind(self) -> str:
-        """Such as "revolute", "pin-slot" or "align"."""
+        """Such as "revolute", "pin-slot", "custom" or "align"."""
         return self.data.kind
+
+    @property
+    def left(self) -> tuple[int, int] | None:
+        """In how many ways its two parts can still slide and turn against each other,
+        with everything else that holds them. (0, 0) if they can't move, and None if it
+        has a problem."""
+        return self._model._assembly(self._home).left_between(self.id)
 
     def remove(self) -> None:
         """Take it out, with its Motion Links. The parts stay where they are."""
@@ -3687,13 +3815,6 @@ class Relationship(_Between[ft.Relationship]):
     def reverse(self, reverse: bool) -> None:
         self._change("reverse", reverse)
 
-    @property
-    def left(self) -> tuple[int, int] | None:
-        """In how many ways its two parts can still slide and turn against each other,
-        with everything else that holds them. (0, 0) if they can't move, and None if it
-        has a problem."""
-        return self._model._assembly(self._home).left_between(self.id)
-
     def _change(self, field: str, value: object) -> None:
         """Change one field, or raise and change nothing."""
         self._check_here()
@@ -3712,14 +3833,26 @@ class Relationship(_Between[ft.Relationship]):
             raise
 
 
-class Joint(_Between[ft.Revolute | ft.OtherJoint]):
+class Joint(_Between[ft.Revolute | ft.OtherJoint | ft.CustomJoint]):
     """Something that two parts move by."""
+
+    @property
+    def slides(self) -> str:
+        """The directions of its first place that it can slide along, such as "xy", or
+        nothing if it can't."""
+        return "".join(freeing.free_in(self.data)[0])
+
+    @property
+    def turns(self) -> "Turns":
+        """The direction of its places that it can turn around, such as "z". That is
+        "free" if it can turn every way, and None if it can't turn."""
+        return freeing.free_in(self.data)[1]
 
     @property
     def limits(self) -> tuple[Size, Size] | None:
         """The lowest and the highest angle in degrees, or None if it turns freely. If
         the joint is outside new limits, it goes to the nearest one."""
-        limits = self.data.limits
+        limits = format.limits_of(self.data).get("limits")
         if limits is None or limits.min is None or limits.max is None:
             return None
         return limits.min, limits.max
@@ -3727,7 +3860,7 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint]):
     @limits.setter
     def limits(self, limits: tuple[Size, Size] | None) -> None:
         self._check_here()
-        if self.data.kind not in format.TURNS:
+        if isinstance(self.data, ft.CustomJoint) or self.kind not in format.TURNS:
             raise ValueError(f"A {self.kind} joint doesn't turn around one line.")
         self.data.limits = self._new_limits(limits, "angle")
 
@@ -3735,13 +3868,13 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint]):
     def slide_limits(self) -> "Span | None":
         """The same for how far it slides, in mm. None in place of one of the two if it
         only stops the other way."""
-        limits = None if isinstance(self.data, ft.Revolute) else self.data.slide_limits
+        limits = format.limits_of(self.data).get("slide_limits")
         return (limits.min, limits.max) if limits else None
 
     @slide_limits.setter
     def slide_limits(self, limits: "Span | None") -> None:
         self._check_here()
-        if isinstance(self.data, ft.Revolute) or self.kind not in format.SLIDES:
+        if not isinstance(self.data, ft.OtherJoint) or self.kind not in format.SLIDES:
             raise ValueError(f"A {self.kind} joint doesn't slide one way.")
         self.data.slide_limits = self._new_limits(limits, "distance")
 
@@ -4008,7 +4141,7 @@ def _joint_places(
     parts: tuple[Part, Part],
     on: "Seated | tuple[Seated, Seated]",
     flip: bool | None,
-) -> list[ft.UcsPlace]:
+) -> list[ft.JointPlace]:
     """Where a joint sits, as the file has it."""
     from everydaycad.measure import Face
 
@@ -4072,7 +4205,9 @@ def _side(
     return _make(ft.RelationshipSide, on=_name(home, thing))
 
 
-def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.UcsPlace:
+def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.JointPlace:
+    if isinstance(thing, tuple):
+        thing = JointPlace(thing)
     if isinstance(thing, JointPlace):
         words = UcsWords(reverse=_yes(thing.reverse), turn=thing.turn)
         if thing.z is not None:
@@ -4080,7 +4215,12 @@ def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.Ucs
         if thing.x is not None:
             words["x"] = thing.x
         words["offset"] = thing.offset
-        return _ucs(model, home, thing.at, words)
+        at = "origin" if isinstance(thing.at, tuple) else thing.at
+        ucs = _ucs(model, home, at, words)
+        where: dict[str, object] = {"at": ucs.at}
+        if isinstance(thing.at, tuple):
+            where = {"between": _pair(home, "Halfway", thing.at)}
+        return _make(ft.JointPlace, **ucs.model_dump(exclude={"at"}), **where)
     if isinstance(thing, Axis) or (isinstance(thing, str) and thing.endswith("/axis")):
         raise ValueError(
             "An axis goes on for ever, so say where on it: JointPlace(point, z=axis)."
@@ -4095,7 +4235,7 @@ def _joint_place(model: Model, home: ft.EcadDocument, thing: "Seated") -> ft.Ucs
         or (at.kind == "center" and not is_in_sketch)
         or (at.kind == "point" and at.on.endswith(("/plane", "/ucs")))
     )
-    return _make(ft.UcsPlace, at=at, z=at.on if has_way else None)
+    return _make(ft.JointPlace, at=at, z=at.on if has_way else None)
 
 
 def _way(around: Around) -> "Place3":

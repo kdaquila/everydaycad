@@ -58,6 +58,7 @@ from everydaycad.format_types import (
     AlongAxis,
     AngleExtent,
     Arc,
+    AxisPlace,
     AxisStep,
     Chamfer,
     Circle,
@@ -71,6 +72,7 @@ from everydaycad.format_types import (
     Import,
     Insert,
     Joint,
+    JointPlace,
     LeanPlace,
     Line,
     MeasuredPoint,
@@ -79,7 +81,9 @@ from everydaycad.format_types import (
     MiddlePlace,
     MotionLink,
     OpenExtent,
+    PlanePlace,
     PlaneStep,
+    PointPlace,
     PointRef,
     PointStep,
     Relationship,
@@ -93,6 +97,7 @@ from everydaycad.format_types import (
     ThroughAxis,
     ThroughPlace,
     TouchingPlace,
+    UcsPlace,
     UcsStep,
 )
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
@@ -476,6 +481,10 @@ class _Bench:
         return self._held.get(made.key) or self.memory.solid(made.key)
 
 
+type AnyPlace = PlanePlace | AxisPlace | PointPlace | UcsPlace | JointPlace
+JOINT_FIELDS = ("parts", "places", "at", "direction", "z_is", "x_is", "slides", "turns")
+"""Where something wrong with a joint leaves it without a place."""
+
 type Wanted = Literal[
     "flat", "round", "other", "straight", "circle", "curved", "corner"
 ]
@@ -664,7 +673,7 @@ class _Builder:
             return
         before = len(self._result.problems)
         # `check` can have found something already. Limits don't matter here.
-        fields = tuple(f"{here}/{it}" for it in ("parts", "places", "at", "direction"))
+        fields = tuple(f"{here}/{it}" for it in JOINT_FIELDS)
         is_wrong = any(
             it.where == here or it.where.startswith(fields)
             for it in self._result.problems
@@ -672,12 +681,17 @@ class _Builder:
         planes: list[Plane] = []
         for number, place in enumerate(joint.places or (), 1):
             field = f"places/item {number}"
-            # It is written like the place of a UCS step, and found the same way.
-            step = UcsStep(id=joint.id, name=joint.name, kind="ucs", place=place)
             own = joint.parts if joint.places == [place] else (joint.parts[number - 1],)
 
-            def on_own(choices: Iterable[Choice], own: tuple[str, ...] = own):
-                return tuple(it for it in choices if it.part in own)
+            def on_own(
+                there: str,
+                name: str,
+                place: JointPlace = place,
+                own: tuple[str, ...] = own,
+            ) -> tuple[Choice, ...]:
+                """What could be there instead of something that is gone."""
+                wanted = self._wanted_in(place, there, name)
+                return tuple(it for it in self._fitting(wanted, name) if it.part in own)
 
             if is_wrong:
                 texts = strings(place.model_dump(warnings=False), "place")
@@ -685,15 +699,15 @@ class _Builder:
                 for index, problem in enumerate(self._result.problems):
                     way = problem.where.removeprefix(f"{here}/{field}/")
                     if name := names.get(f"place/{way}"):
-                        found = on_own(self._choices(step, f"place/{way}", name))
+                        found = on_own(f"place/{way}", name)
                         changed = replace(problem, choices=found)
                         self._result.problems[index] = changed
                 continue
             try:
-                planes.append(self._ucs(step))
+                planes.append(self._ucs(place))
             except PickAgain as error:
                 where = f"{here}/{field}{error.field.removeprefix('place')}"
-                choices = on_own(self._choices(step, error.field, error.name))
+                choices = on_own(error.field, error.name)
                 self._result.problems.append(Problem(where, str(error), choices))
             except (StepError, NoPlace, SketchError, FormulaError) as error:
                 problem = Problem(f"{here}/{field}", str(error))
@@ -798,7 +812,16 @@ class _Builder:
             return ("straight", "round")
         if not isinstance(step, MARKERS):
             return ("flat",)
-        place, spot = step.place, field.split("/")[1]
+        return self._wanted_in(step.place, field, lost)
+
+    def _wanted_in(
+        self,
+        place: AnyPlace,
+        field: str,
+        lost: str,
+    ) -> tuple[Wanted, ...]:
+        """The same for a field of a place."""
+        spot = field.split("/")[1]
         kind = kind_of(self._document, lost)
         edges: tuple[Wanted, ...] = () if kind == "face" else ("straight", "circle")
         if isinstance(place, LeanPlace):
@@ -861,7 +884,7 @@ class _Builder:
             case PointStep():
                 self._result.points[step.id] = self._point_step(step)
             case UcsStep():
-                self._result.ucs[step.id] = self._ucs(step)
+                self._result.ucs[step.id] = self._ucs(step.place)
             case Extrude():
                 stop, stop_key = self._stop(step)
                 self._make(step, _Extruding, stop, stop_key)
@@ -1059,7 +1082,7 @@ class _Builder:
                 offset = self._formulas.length(place.offset)
                 return leaning(base, self._at(place.at), leans[0], leans[1], offset)
             case MiddlePlace():
-                return middle_plane(*self._between(place))
+                return middle_plane(*self._between(place.between))
             case ThroughPlace():
                 a, b, c = self._points(place)
                 return plane_through(a, b, c)
@@ -1084,7 +1107,7 @@ class _Builder:
                 at = self._point(place.through, "place/through")
                 axis = Axis(at, self._flat(place.on, "place/on").z_dir)
             case MeetingAxis():
-                axis = meeting(*self._between(place))
+                axis = meeting(*self._between(place.between))
         if place.reverse:
             axis = Axis(axis.position, axis.direction * -1)
         return axis
@@ -1101,12 +1124,24 @@ class _Builder:
                 axis = self._straight(place.on, "place/on")
                 return crossing(axis, self._way(place.through, "place/through")[0])
 
-    def _ucs(self, step: UcsStep) -> Plane:
-        place = step.place
+    def _ucs(self, place: UcsPlace | JointPlace) -> Plane:
         x, y, z = (self._formulas.length(it) for it in place.offset or (0, 0, 0))
+        middle = None
+        if place.at is not None:
+            at = self._point(place.at, "place/at")
+        else:
+            assert isinstance(place, JointPlace) and place.between  # `check` made sure
+            a, b = self._between(place.between)
+            middle = middle_plane(a, b)
+            first, second = (  # The origin of a plane on a face can be beside it.
+                self._point(PointRef(kind="center", on=on), "place/between")
+                for on in place.between
+            )
+            at = (first + second) * 0.5
+            at -= middle.z_dir * (at - middle.origin).dot(middle.z_dir)
         return coordinate_system(
-            self._point(place.at, "place/at"),
-            self._way(place.z, "place/z")[0] if place.z else None,
+            at,
+            self._way(place.z, "place/z")[0] if place.z else middle,
             self._way(place.x, "place/x")[0] if place.x else None,
             place.reverse,
             self._formulas.angle(place.turn),
@@ -1117,8 +1152,8 @@ class _Builder:
         across, up = at or (0, 0)
         return self._formulas.length(across), self._formulas.length(up)
 
-    def _between(self, place: MiddlePlace | MeetingAxis) -> tuple[Plane, Plane]:
-        a, b = place.between
+    def _between(self, between: tuple[str, str]) -> tuple[Plane, Plane]:
+        a, b = between
         return (
             self._flat(a, "place/between/item 1"),
             self._flat(b, "place/between/item 2"),

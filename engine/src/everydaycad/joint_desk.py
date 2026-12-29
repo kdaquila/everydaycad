@@ -21,12 +21,20 @@ from everydaycad.assembling import (
     Swing,
     at_zero,
     carried,
+    is_nearer_over,
     is_nearer_reversed,
+    over,
     shared,
     sharing,
 )
 from everydaycad.format import FormatError, Problem
-from everydaycad.format_types import EcadDocument, PartPlace, Relationship, UcsPlace
+from everydaycad.format_types import (
+    EcadDocument,
+    JointPlace,
+    PartPlace,
+    Relationship,
+)
+from everydaycad.freeing import free_in
 from everydaycad.joints import Frame, Ranges, Tie, Value, cross
 from everydaycad.placing import Placing
 
@@ -139,21 +147,24 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         raise _wrong("That joint has no place yet.")
     limits, rates, ties = _limits(message), _rates(message), _ties(message)
     flips: bool | None = None
-    if message.nearest and joint.id in ties:
+    at = {it.id: Placing.of(it.place) for it in document.parts}
+    both = [at[id] for id in joint.parts]
+    is_related = isinstance(joint, Relationship)
+    if message.nearest and not is_related and not message.stays:
+        a, b = seats[joint.id]
+        if flips := is_nearer_over(joint, (a, b), both):
+            seats[joint.id] = a, over(joint, b)
+    elif message.nearest and joint.id in ties:
         tie = ties[joint.id]
-        at = {it.id: Placing.of(it.place) for it in document.parts}
-        both = [at[id] for id in joint.parts]
         a, b = seats[joint.id]
         if flips := is_nearer_reversed((a, b), tie, both):
             # As `relating` does for one that says so in the file.
             a, b = (_over(a), b) if tie.swaps else (a, _over(b))
             seats[joint.id] = a, b
-    places: list[UcsPlace] | None = None
+    places: list[JointPlace] | None = None
     # Two parts that nothing grounds could both move. The first one stays.
     first = joint.parts[0]
     if message.stays:
-        at = {it.id: Placing.of(it.place) for it in document.parts}
-        both = [at[id] for id in joint.parts]
         on = seats[joint.id]
         # Its limits count from 0, so that stays where it was if the joint allows it.
         rests = [at_zero(_sat(message.was), both)] if message.was else []
@@ -164,19 +175,16 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
                 break
         if places is None:
             raise _wrong(CANT_STAY)
-        met = assembly = Assembly(document, seats, limits, None, first, rates, ties)
-    else:
-        assembly = Assembly(document, seats, limits, None, first, rates, ties)
-        met = assembly.meeting(joint.id, seats)
-    # A ball can't slide, and turns anyway. A relationship only takes what it needs.
-    is_related = isinstance(joint, Relationship)
-    is_kept = not is_related and joint.kind != "ball"
+    # What is free stays where it is, so a new joint moves as little as can be.
+    met = Assembly(document, seats, limits, None, first, rates, ties)
+    # What turns every way has no angle to keep. A relationship takes what it needs.
+    is_kept = not is_related and free_in(joint)[1] != "free"
     if message.was and not message.stays and is_kept:
         there = carried(document, joint, _sat(message.was), seats[joint.id])
         kept = Assembly(there, seats, limits, None, first, rates, ties)
-        if len(kept.problems) <= len(assembly.problems):
-            assembly = met = kept
-    together = assembly.together_with(first)
+        if len(kept.problems) <= len(met.problems):
+            met = kept
+    together = met.together_with(first)
     found = {id: at.written() for id, at in met.placings.items() if id in together}
     swing = Swing(met, joint.id) if met.holds(joint.id) else None
     if swing and message.to:
@@ -186,7 +194,7 @@ def _meet(message: mt.MeetJoint) -> tuple[mt.JointMet, Swing | None]:
         said = {it.id: it.place for it in document.parts}
         if all(Placing.of(said[id]) == Placing.of(at) for id, at in found.items()):
             found.clear()
-    left = met.left_between(joint.id) if is_related else None
+    left = met.left_between(joint.id)
     reply = mt.JointMet(
         kind="joint_met",
         reply_to=message.id,

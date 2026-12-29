@@ -34,6 +34,7 @@ from everydaycad.format_types import (
     Circle,
     Constraint,
     Curve,
+    CustomJoint,
     Dimension,
     EcadDocument,
     EcadFile,
@@ -44,6 +45,7 @@ from everydaycad.format_types import (
     Import,
     Insert,
     Joint,
+    JointPlace,
     LeanPlace,
     LevelConstraint,
     Limits,
@@ -55,6 +57,7 @@ from everydaycad.format_types import (
     MotionLink,
     Note,
     NoteSpot,
+    OtherJoint,
     PairConstraint,
     Part,
     PlaneStep,
@@ -77,6 +80,7 @@ from everydaycad.format_types import (
     UcsPlace,
     UcsStep,
 )
+from everydaycad.freeing import is_all_free, named
 
 type Json = dict[str, Any]
 type Kind = Literal["document", "part", "step", "joint", "group", "link", "note"]
@@ -960,10 +964,7 @@ class _Checker:
             return
         match place:
             case MiddlePlace() | MeetingAxis():
-                for index, on in enumerate(place.between, 1):
-                    yield from self.flat(on, f"{here}/between/item {index}")
-                if place.between[0] == place.between[1]:
-                    yield Problem(f"{here}/between", "This needs two different ones.")
+                yield from self._pair(place.between, here)
             case ThroughPlace() | ThroughAxis():
                 for index, ref in enumerate(place.through, 1):
                     yield from self.point(ref, f"{here}/through/item {index}")
@@ -988,19 +989,36 @@ class _Checker:
 
     def ucs(self, place: UcsPlace, here: str) -> Iterator[Problem]:
         yield from self.point(place.at, f"{here}/at")
+        yield from self._ways(place, here)
+
+    def _ways(self, place: UcsPlace | JointPlace, here: str) -> Iterator[Problem]:
         for name, on in (("z", place.z), ("x", place.x)):
             if on is not None:
                 yield from self.direction(on, f"{here}/{name}")
+
+    def _pair(self, between: Sequence[str], here: str) -> Iterator[Problem]:
+        for index, on in enumerate(between, 1):
+            yield from self.flat(on, f"{here}/between/item {index}")
+        if between[0] == between[1]:
+            yield Problem(f"{here}/between", "This needs two different ones.")
+
+    def seat(self, place: JointPlace, here: str) -> Iterator[Problem]:
+        """One place of a joint."""
+        if (place.at is None) == (place.between is None):
+            yield Problem(here, "Say where this is with either at or between.")
+        if place.at is not None:
+            yield from self.point(place.at, f"{here}/at")
+        if place.between is not None:
+            yield from self._pair(place.between, here)
+        yield from self._ways(place, here)
 
     def side(self, side: RelationshipSide, here: str) -> Iterator[Problem]:
         if side.on is not None:
             yield from self.direction(side.on, f"{here}/on")
         if side.at is not None:
             yield from self.point(side.at, f"{here}/at")
-        for index, on in enumerate(side.between or (), 1):
-            yield from self.flat(on, f"{here}/between/item {index}")
-        if side.between and side.between[0] == side.between[1]:
-            yield Problem(f"{here}/between", "This needs two different ones.")
+        if side.between is not None:
+            yield from self._pair(side.between, here)
 
     def _lean(self, place: LeanPlace, here: str) -> Iterator[Problem]:
         yield from self._wrong_kind(place.on, f"{here}/on", "plane", "ucs")
@@ -1295,12 +1313,16 @@ def _check_joint(
         if isinstance(place, RelationshipSide):
             yield from checker.side(place, there)
         else:
-            yield from checker.ucs(place, there)
+            yield from checker.seat(place, there)
     if is_related:
         yield from _check_relationship(joint, here)
         return
 
+    if isinstance(joint, CustomJoint):
+        yield from _check_custom(joint, here)
+        return
     yield from _check_limits(joint, here)
+    yield from _check_ways(joint, here)
     if not isinstance(joint, Revolute):
         return
     is_plain = joint.at is not None and joint.direction is not None
@@ -1314,6 +1336,39 @@ def _check_joint(
     if joint.direction is not None and not any(joint.direction):
         message = "This points nowhere. At least one number can't be 0."
         yield Problem(f"{here}/direction", message)
+
+
+def _check_custom(joint: CustomJoint, here: str) -> Iterator[Problem]:
+    """There is one way to write each joint, so this can't be one that has a name."""
+    slides = joint.slides or ()
+    for way in _repeated(slides):
+        yield Problem(f"{here}/slides", f"{way} is in it twice. Keep one.")
+    if is_all_free(slides, joint.turns):
+        yield Problem(here, "This leaves everything free, so it holds nothing.")
+    elif it := named(slides, joint.turns):
+        more = [f'kind "{it.kind}"']
+        more += [f'z_is "{it.z_is}"'] if it.z_is != "z" else []
+        more += [f'x_is "{it.x_is}"'] if it.x_is != "x" else []
+        message = f"This has a name: {it.kind}. Write it with {' and '.join(more)},"
+        yield Problem(here, f"{message} and without slides and turns.")
+
+
+def _check_ways(joint: Revolute | OtherJoint, here: str) -> Iterator[Problem]:
+    if joint.z_is != "z":
+        if joint.kind in {"rigid", "ball"}:
+            message = f"A {joint.kind} joint is the same all ways round. Leave it out."
+            yield Problem(f"{here}/z_is", message)
+        elif isinstance(joint, Revolute) and joint.at is not None:
+            message = "This turns around its direction. Leave it out."
+            yield Problem(f"{here}/z_is", message)
+    if isinstance(joint, Revolute):
+        return
+    if joint.kind != "pin-slot":
+        if joint.x_is != "x":
+            yield Problem(f"{here}/x_is", "Only a pin-slot has this. Leave it out.")
+    elif joint.x_is == joint.z_is:
+        message = "It can't slide along the line that it turns around. Set x_is to"
+        yield Problem(f"{here}/x_is", f"{message} another direction than z_is.")
 
 
 def _check_relationship(joint: Relationship, here: str) -> Iterator[Problem]:
@@ -1374,7 +1429,7 @@ def _check_link(
 
 def limits_of(joint: Joint) -> dict[str, Limits]:
     """What the file says about where it stops, by the name of the field."""
-    if isinstance(joint, Relationship):
+    if isinstance(joint, (CustomJoint, Relationship)):
         return {}
     slides = None if isinstance(joint, Revolute) else joint.slide_limits
     both = {"limits": joint.limits, "slide_limits": slides}

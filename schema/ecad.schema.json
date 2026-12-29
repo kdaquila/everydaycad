@@ -1892,6 +1892,9 @@
           "$ref": "#/$defs/OtherJoint"
         },
         {
+          "$ref": "#/$defs/CustomJoint"
+        },
+        {
           "$ref": "#/$defs/Relationship"
         }
       ],
@@ -1901,16 +1904,110 @@
     },
     "JointPlaces": {
       "type": "array",
-      "description": "Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. Angles count from x to x.",
+      "description": "Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.",
       "items": {
-        "$ref": "#/$defs/UcsPlace"
+        "$ref": "#/$defs/JointPlace"
       },
       "minItems": 1,
       "maxItems": 2
     },
+    "JointPlace": {
+      "type": "object",
+      "description": "Where a joint sits on a part. It is written like the place of a ucs step, except that it can have between in place of at.",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/PointRef"
+        },
+        "between": {
+          "type": "array",
+          "description": "In place of at: halfway between the middles of two flat things. z then goes the way that the first one faces, laid square to the plane halfway between them, unless z says otherwise.",
+          "items": {
+            "$ref": "#/$defs/FlatName"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "z": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "What z goes by. Left out, it is the document's Z, or with between as that says."
+        },
+        "x": {
+          "$ref": "#/$defs/DirectionName",
+          "description": "What x goes by, laid square to z. Left out, it is as for a ucs step."
+        },
+        "reverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to turn it over: x stays, and y and z point the opposite way."
+        },
+        "turn": {
+          "$ref": "#/$defs/Size",
+          "default": 0.0,
+          "description": "How far x and y are turned around z, in degrees, by the right-hand rule."
+        },
+        "offset": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Size"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "How far it is moved from the point, along its own x, y and z. Left out, it stays there."
+        }
+      }
+    },
+    "CustomJoint": {
+      "type": "object",
+      "description": "Holds two parts together, apart from the ways to move that it lists. It is only for what none of the other kinds does: anything that has a name is written as that kind, with z_is if it goes by another direction than z. It has no limits.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "parts", "places"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "custom"
+        },
+        "note": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "places": {
+          "$ref": "#/$defs/JointPlaces"
+        },
+        "slides": {
+          "type": "array",
+          "description": "The directions of the first place along which the second can slide. Left out, it can't slide.",
+          "items": {
+            "type": "string",
+            "enum": ["x", "y", "z"]
+          },
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "turns": {
+          "type": "string",
+          "enum": ["x", "y", "z", "free"],
+          "description": "The direction of the places that it can turn around, or free if it can turn every way. Left out, it can't turn."
+        }
+      }
+    },
     "OtherJoint": {
       "type": "object",
-      "description": "Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point.",
+      "description": "Holds two parts together, apart from the ways that its kind leaves free. rigid leaves none. slider slides along z. cylindrical slides along z and turns around it. pin-slot turns around z and slides along the x of the first place. planar slides along x and y, and turns around z. ball turns every way around one point. These are the directions of its places, unless z_is or x_is says otherwise.",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "parts", "places"],
       "properties": {
@@ -1938,6 +2035,18 @@
         },
         "places": {
           "$ref": "#/$defs/JointPlaces"
+        },
+        "z_is": {
+          "type": "string",
+          "enum": ["x", "y", "z"],
+          "default": "z",
+          "description": "Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x."
+        },
+        "x_is": {
+          "type": "string",
+          "enum": ["x", "y", "z"],
+          "default": "x",
+          "description": "Only for a pin-slot: the direction of its places that it slides along. It can't be the same as z_is."
         },
         "limits": {
           "$ref": "#/$defs/Limits",
@@ -1979,6 +2088,12 @@
         },
         "places": {
           "$ref": "#/$defs/JointPlaces"
+        },
+        "z_is": {
+          "type": "string",
+          "enum": ["x", "y", "z"],
+          "default": "z",
+          "description": "Turns both places, so that the z of the joint is this direction of them. A hinge around the x of its places has x."
         },
         "at": {
           "type": "array",

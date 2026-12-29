@@ -16,11 +16,13 @@ from typing import TYPE_CHECKING, Literal
 from everydaycad import format
 from everydaycad.apart import change_texts
 from everydaycad.format_types import (
+    CustomJoint,
     EcadDocument,
     EcadFile,
     Import,
     Insert,
     Joint,
+    JointPlace,
     MotionLink,
     OtherJoint,
     Part,
@@ -36,6 +38,7 @@ from everydaycad.format_types import (
     UcsPlace,
     UcsStep,
 )
+from everydaycad.freeing import opposite
 from everydaycad.placing import Placing, Triple
 
 if TYPE_CHECKING:
@@ -43,12 +46,17 @@ if TYPE_CHECKING:
 
     from everydaycad.joints import Frame, Tie
 
+type Seated = Revolute | OtherJoint | CustomJoint
 type Seat = Sequence[Plane | Frame]
 """Where a joint sits on its two parts, as those were drawn."""
 
 LEANS = (
     "It turns around a slanted line in plain numbers, which can't be moved along with"
     " the copy. Give it a place on each part first."
+)
+HALFWAY = (
+    "Both parts share one place halfway between two faces, and those stay behind. Give"
+    " it a place on each part first."
 )
 LOST = "It has a problem. Fix that first."
 OFF_FLAT = (
@@ -260,7 +268,7 @@ def duplicate(
     own_groups = [group for group, _ in groups]
 
     names = _new_names(document, originals, joints, links, own_groups)
-    away: list[Revolute | OtherJoint] = []
+    away: list[Seated] = []
     for joint in joints:
         if not any(by) or parts_in(joint, parts) == 2:
             continue
@@ -269,6 +277,9 @@ def duplicate(
         elif why := pulls_back(document, joint, parts, by, seats, ties):
             raise CantFollow(joint, why)
     spots = [joint for joint in away if _needs_spot(document, joint)]
+    for joint in spots:
+        if any(place.between for place in joint.places or ()):
+            raise CantFollow(joint, HALFWAY)
     copies = _new_ids(file, names, originals, steps, joints, links, own_groups, spots)
     leaning = _leaning(document, parts)
     places = {
@@ -320,13 +331,13 @@ def duplicate(
             copy.part = copies.parts[owners[step.id]]
         new_steps.append(copy)
     for joint in spots:
-        place = (joint.places or [])[0]
+        place = (joint.places or [])[0].model_dump(exclude={"between"})
         spot = UcsStep(
             id=copies.spots[joint.id],
             name=f"{names['joint'][joint.id]} spot",
             kind="ucs",
             part=next(copies.parts[id] for id in joint.parts if id in parts),
-            place=place.model_copy(deep=True),
+            place=UcsPlace.model_validate(place),
         )
         change_texts(spot, follow)
         new_steps.append(spot)
@@ -392,7 +403,7 @@ def _leaning(document: EcadDocument, parts: Collection[str]) -> set[str]:
     return found
 
 
-def _sits_on(joint: Joint) -> Sequence[UcsPlace | RelationshipSide]:
+def _sits_on(joint: Joint) -> Sequence[JointPlace | RelationshipSide]:
     """What it is on: one for each of its parts, or one for both."""
     return joint.sides if isinstance(joint, Relationship) else joint.places or ()
 
@@ -433,7 +444,7 @@ def _steps_to_copy(
     return found
 
 
-def _steps_in(thing: Step | UcsPlace | RelationshipSide) -> Iterator[str]:
+def _steps_in(thing: Step | JointPlace | RelationshipSide) -> Iterator[str]:
     """The steps that this one names, in the order in which they are in it."""
     for _, key, text in format.strings(thing.model_dump(warnings=False)):
         yield from format.steps_used(key, text)
@@ -627,12 +638,12 @@ def pulls_back(
 
 def _places_there(
     document: EcadDocument,
-    joint: Revolute | OtherJoint,
+    joint: Seated,
     parts: Collection[str],
     by: Triple,
     seat: Seat | None,
     spot: str | None,
-) -> list[UcsPlace]:
+) -> list[JointPlace]:
     """The places of a joint between a copy that is so far away and a part that stays.
     On the copy, it sits where it did on the original. On the other part, it is as much
     farther as the copy is, so the joint is where it was seen from the copy. Its limits
@@ -653,7 +664,8 @@ def _places_there(
             raise CantFollow(joint, LEANS)
         return found
     if spot:
-        own = [UcsPlace(at=PointRef(kind="point", on=f"{spot}/ucs"), z=f"{spot}/ucs")]
+        at = PointRef(kind="point", on=f"{spot}/ucs")
+        own = [JointPlace(at=at, z=at.on)]
     else:
         own = joint.places
     both = [own[0], own[-1]]
@@ -663,7 +675,7 @@ def _places_there(
     return [place.model_copy(deep=True) for place in both]
 
 
-def _needs_spot(document: EcadDocument, joint: Revolute | OtherJoint) -> bool:
+def _needs_spot(document: EcadDocument, joint: Seated) -> bool:
     """Whether its one place is on something solid. That is on only one of its parts, so
     a copy that is elsewhere can't have the same place on both."""
     solid = {step.id for step in document.steps if not _is_to_build_on(step)}
@@ -671,7 +683,7 @@ def _needs_spot(document: EcadDocument, joint: Revolute | OtherJoint) -> bool:
     return len(places) == 1 and any(id in solid for id in _steps_in(places[0]))
 
 
-def _in_numbers(joint: Revolute | OtherJoint, way: Triple) -> UcsPlace | None:
+def _in_numbers(joint: Seated, way: Triple) -> JointPlace | None:
     """The line of a hinge in plain numbers, so much farther, as a place. None if it is
     slanted, as only X, Y and Z are there to go by."""
     if not isinstance(joint, Revolute) or not joint.at or not joint.direction:
@@ -685,8 +697,8 @@ def _in_numbers(joint: Revolute | OtherJoint, way: Triple) -> UcsPlace | None:
         is_over = direction[number] < 0
         offset = [_plus(at[it], way[it]) for it in (one, two, number)]
         if is_over:  # x stays, and y and z point the opposite way.
-            offset[1:] = map(_opposite, offset[1:])
-        return UcsPlace(
+            offset[1:] = map(opposite, offset[1:])
+        return JointPlace(
             at=PointRef(kind="point", on="origin"),
             z=z,
             x="XYZ"[one],
@@ -694,10 +706,6 @@ def _in_numbers(joint: Revolute | OtherJoint, way: Triple) -> UcsPlace | None:
             offset=(offset[0], offset[1], offset[2]) if any(offset) else None,
         )
     return None
-
-
-def _opposite(size: Size) -> Size:
-    return f"-({size})" if isinstance(size, str) else -size + 0
 
 
 def _farther(

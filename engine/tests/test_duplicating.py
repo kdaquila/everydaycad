@@ -10,7 +10,7 @@ from dormant import dormant
 import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import Document, Joint, JointPlace, Part
-from everydaycad.format_types import UcsPlace
+from everydaycad.format_types import JointPlace as PlaceOfJoint
 from everydaycad.merge import merge
 
 close = pytest.approx
@@ -77,7 +77,7 @@ def spot(part: Part) -> tuple[float, float, float]:
     return x, y, z
 
 
-def places_of(joint: Joint) -> list[UcsPlace]:
+def places_of(joint: Joint) -> list[PlaceOfJoint]:
     assert joint.data.places
     return joint.data.places
 
@@ -129,6 +129,7 @@ def test_every_name_points_to_the_copy(model: ecad.Model):
         used = {id for _, key, text in texts for id in format.steps_used(key, text)}
         assert own.isdisjoint(used)
     first, second = places_of(made.joints["jack-hinge"])
+    assert first.at and second.at
     assert {it.split("/")[0] for it in first.at.on.split(" & ")} == {
         "hammer-hole-2",
         "hammer-plate-2",

@@ -28,7 +28,7 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
-from everydaycad.assembling import Assembly, Limits, Seats
+from everydaycad.assembling import Assembly, Limits, Seats, seat_of
 from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.looks import Look, dressed, linear_color, look_of
@@ -183,7 +183,7 @@ class _Writer:
         self, joint: Joint, holder: str, part: str, seat: Plane, assembly: Assembly
     ) -> Json:
         """`seat` is where the hinge is on the part, as that was drawn."""
-        axis = np.array(tuple(seat.z_dir), dtype=float)
+        axis = seat_of(joint, seat).ways[:, 2]
         if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
             axis = 0 - axis
         hinge: Json = {

@@ -452,7 +452,7 @@ def test_what_does_not_fit_is_said(four_bar: ecad.Model):
 
 
 def test_the_page_asks_where_a_new_joint_puts_the_parts():
-    """A slider would leave them as far apart as they are, so it meets first."""
+    """What the joint leaves free stays where it is, so a slider doesn't slide."""
     model = ecad.new("Plates")
     parts = [model.add_part(name) for name in ("One", "Two")]
     for part in parts:
@@ -464,7 +464,7 @@ def test_the_page_asks_where_a_new_joint_puts_the_parts():
     on = (one.face("one-plate/top"), two.face("two-plate/bottom"))
     model.add_slider("J", one, two, on)
     _, kept = model.file.documents[0].parts
-    there, kept.place = kept.place, None  # As the page has it, before the joint.
+    kept.place = PartPlace(moved=(30, 5, 20))  # As the page has it, before the joint.
     hand = Hand(model)
     ask = mt.MeetJoint(
         kind="meet_joint",
@@ -479,8 +479,8 @@ def test_the_page_asks_where_a_new_joint_puts_the_parts():
     assert met.problems == []
     found = {it.id: it.place for it in met.parts}
     assert found["one"] is None
-    assert there and found["two"]
-    assert found["two"].moved == close((0, 0, 3))
+    assert found["two"]
+    assert found["two"].moved == close((0, 0, 20))
 
     # A joint that is only changed leaves its parts as far apart as they were.
     slid = ask.model_copy(deep=True)

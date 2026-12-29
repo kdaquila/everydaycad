@@ -54,7 +54,10 @@ TOGETHER = {
     "steps": {"sketch", "areas"},
     "rigid_groups": {"parts"},
     "links": {"joints", "moves", "ratio", "reverse"},
-    "joints": {"kind", "parts", "sides", "reverse", "offset", "angle"},
+    "joints": {
+        *("kind", "parts", "sides", "reverse", "offset", "angle"),
+        *("slides", "turns", "z_is", "x_is"),
+    },
     "shapes": {"start", "end", "center", "corner"},
 }
 

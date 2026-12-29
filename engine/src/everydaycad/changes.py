@@ -109,6 +109,12 @@ class Snapshot:
                 for field in ("extent", "place", "spot"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
+                if name == "joints":
+                    if slides := item.get("slides"):
+                        item["slides"] = sorted(slides)
+                    for field, usual in (("z_is", "z"), ("x_is", "x")):
+                        if item.get(field) == usual:
+                            del item[field]  # the same as leaving it out
                 if places := item.get("places"):  # those of a joint
                     item["places"] = [
                         {k: v for k, v in place.items() if v is not None}
@@ -415,7 +421,10 @@ class _Words:
             case "along":
                 words = f"along {place['on']}"
             case _:  # a UCS
-                words = f"at {_point(place['at'])}"
+                if "between" in place:  # a joint can sit there
+                    words = f"halfway between {_and(place['between'])}"
+                else:
+                    words = f"at {_point(place['at'])}"
                 for axis in "zx":
                     if axis in place:
                         words += f", {axis} along {place[axis]}"
@@ -468,6 +477,11 @@ class _Words:
                 text = f" between {' and '.join(fields['parts'])}"
                 if places := fields.get("places"):
                     text += f", {self._show('places', places)}"
+                if fields["kind"] == "custom":
+                    text += f", which {_moves(fields.get('slides'), fields['turns'])}"
+                for field in ("z_is", "x_is"):
+                    if way := fields.get(field):
+                        text += f", with {way} as its {field[0]}"
                 return text
             case "rigid_groups":
                 return f", which holds {self._show('parts', fields['parts'])} together"
@@ -610,6 +624,16 @@ class _Words:
         if field == "reverse" and path[-2] == "joints":
             way = "the opposite way" if b else "the usual way"
             return f"{_capital(thing)} now holds its parts {way} round."
+        if field == "slides":
+            now = f"now {_moves(b, None)}" if b else "no longer slides"
+            return f"{_capital(thing)} {now}."
+        if field == "turns":
+            now = f"now {_moves(None, b)}" if b else "no longer turns"
+            return f"{_capital(thing)} {now}."
+        if field in {"z_is", "x_is"}:
+            usual = field[0]
+            now = f"now has {b or usual} of its places as its {usual}"
+            return f"{_capital(thing)} {now}, instead of {a or usual}."
         if field == "reverse":
             return f"{_capital(thing)} now goes the opposite way."
         if field == "construction":
@@ -760,6 +784,14 @@ def _point(ref: Fields) -> str:
 
 def _and(words: list[str]) -> str:
     return " and ".join([", ".join(words[:-1]), words[-1]] if words[1:] else words)
+
+
+def _moves(slides: list[str] | None, turns: str | None) -> str:
+    """What a custom joint leaves free."""
+    words = [f"slides along {_and(slides)}"] if slides else []
+    if turns:
+        words.append("turns every way" if turns == "free" else f"turns around {turns}")
+    return " and ".join(words)
 
 
 def _capital(text: str) -> str:

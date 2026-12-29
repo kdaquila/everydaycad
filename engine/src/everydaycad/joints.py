@@ -16,6 +16,7 @@ from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
+from itertools import combinations
 from typing import Literal, get_args
 
 import numpy as np
@@ -41,7 +42,8 @@ type TieKind = Literal[
     "touching",
 ]
 """What a relationship holds. That is less than most joints do."""
-type Kind = JointKind | TieKind
+type Kind = JointKind | TieKind | str
+"""Any other one is what `free_of` calls a mix of slides and turns without a name."""
 type Value = Literal["angle", "distance"]
 type Ranges = Mapping[Value, tuple[float, float]]
 """From where to where a joint can go. One that is left out doesn't stop."""
@@ -94,6 +96,23 @@ HOLDS: dict[Kind, tuple[tuple[int, ...], tuple[tuple[int, int], ...]]] = {
     "parallel": ((), AXIS),
     "leaning": ((), ()),
     "touching": ((), AXIS),  # and it is so far away
+}
+MIXED = "custom"
+
+
+def free_of(slides: str, turns: Literal["held", "around z", "free"]) -> Kind:
+    """The kind for a joint that slides along these of the first place's x, y and z."""
+    return f"{MIXED} {slides} {turns}"
+
+
+HOLDS |= {
+    free_of("".join("XYZ"[way].lower() for way in slides), turns): (
+        tuple(way for way in (X, Y, Z) if way not in slides),
+        held,
+    )
+    for count in range(4)
+    for slides in combinations((X, Y, Z), count)
+    for turns, held in (("held", ALL_TURNS), ("around z", AXIS), ("free", ()))
 }
 """What each joint holds: the directions of the first part's place along which the two
 stay together, and the pairs of directions, first and second part, that stay square."""
@@ -890,7 +909,7 @@ class Mechanism:
             if there := self.settle(start):
                 return there
         chance = np.random.default_rng(1)
-        if any(link.kind in TIES for link in self.links):
+        if any(link.kind in TIES or _is_mixed(link) for link in self.links):
             # Several of those between two parts can be far off in ways that going
             # straight there never puts right.
             tries = ((start, far) for start in (mated, pose) for far in (0, 0.3, 0.3))
@@ -1742,6 +1761,10 @@ def _least(rows: Array, wanted: Array, give: Array) -> Array:
     both = rows.T @ scaled
     both[np.diag_indices(width)] += 1
     return np.linalg.solve(both, scaled.T @ wanted)
+
+
+def _is_mixed(link: Link) -> bool:
+    return link.kind.startswith(MIXED)
 
 
 def renumbered(motion: Motion, place: Mapping[int, int]) -> Motion:

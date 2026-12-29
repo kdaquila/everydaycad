@@ -1225,7 +1225,7 @@ class JointsLooked(BaseModel):
 
 type JointPlace = dict[str, Any]
 """
-Where a joint sits on a part, as the file has it: a UcsPlace.
+Where a joint sits on a part, as the file has it.
 """
 
 
@@ -1796,7 +1796,7 @@ class JointSeat(BaseModel):
     id: str
     on: tuple[SketchPlane, SketchPlane]
     """
-    Its place on the first and on the second part, as those were drawn.
+    Its place on the first and on the second part, as those were drawn. The z_is and x_is of the joint come on top of this.
     """
     turns: JointRange | None = None
     """
@@ -1903,7 +1903,7 @@ class MeetJoint(BaseModel):
     """
     was: tuple[SketchPlane, SketchPlane] | None = None
     """
-    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. If they leave the parts where they are, 0 stays where it was. Left out for a new joint, and for one that sits somewhere else now: its places meet.
+    Where the joint sat on both parts before it was changed. The parts then stay as far slid and turned as they were. If they leave the parts where they are, 0 stays where it was. Left out for a new joint, and for one that sits somewhere else now: what it leaves free then stays where it is.
     """
     to: JointValues | None = None
     """
@@ -1911,7 +1911,7 @@ class MeetJoint(BaseModel):
     """
     nearest: bool | None = None
     """
-    Only for a relationship: turn it over if that turns its parts less. The document has it without reverse.
+    Turn its second place over if that turns its parts less. The document has it as it is without that. It does nothing for a joint that turns every way, or with stays.
     """
 
 
@@ -1939,11 +1939,11 @@ class JointMet(BaseModel):
     """
     left: WaysLeft | None = None
     """
-    Only for a relationship that holds: how its two parts can still move against each other, with everything else that holds them.
+    If it holds: how its two parts can still move against each other, with everything else that holds them.
     """
     flips: bool | None = None
     """
-    The answer to nearest: whether it was turned over, which is reverse in the file.
+    The answer to nearest: whether it was turned over. For a relationship that is reverse in the file. For a joint it is reverse in its second place, or a turn of 180 if it turns around x.
     """
 
 
