@@ -28,20 +28,25 @@ import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
 import {
-  areFacing,
   choiceOf,
   type Field,
   FIELDS,
   ENDS,
-  flipFor,
   FRESH,
   hasTurn,
+  holdsNothing,
   isAmong,
   isChanged,
+  isNamed,
   isOnSame,
+  NEAREST,
+  switchesOf,
   waysOf,
+  withFree,
+  withoutPlace,
   withPick,
 } from "./choice";
+import { FREE, type Free, freeIn, needsX, turnedOver } from "./freeing";
 import { askWhen, isLooked, jointNow } from "./look";
 import {
   askForRelated,
@@ -57,9 +62,7 @@ import {
   type Draft,
   isJointing,
   joinedPlaces,
-  isRelating,
   type Kind,
-  type RelatedKind,
   type Side,
   useJoint,
   type Way,
@@ -77,7 +80,7 @@ const { getState: get, setState: set } = useJoint;
 
 function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
-  if (isJointing()) return `Finish this ${isRelating() ? "relationship" : "joint"} first.`;
+  if (isJointing()) return "Finish this joint first.";
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (isPlacing()) return whyNotBesidePlacing();
   if (isNoting()) return "Finish the note first.";
@@ -90,13 +93,11 @@ function whyNotNow() {
   return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
 }
 
-const whyNotBetween = (what: string) =>
+export const whyNotJoint = () =>
   whyNotNow() ??
   ((files.currentDocument()?.parts.length ?? 0) < 2
-    ? `A ${what} is between two parts, so make another part first.`
+    ? "A joint is between two parts, so make another part first."
     : undefined);
-export const whyNotJoint = () => whyNotBetween("joint");
-export const whyNotRelationship = () => whyNotBetween("relationship");
 
 function begin(choice: Choice, more: Partial<Draft> = {}) {
   // Only one thing at a time can be picked for.
@@ -119,13 +120,10 @@ function begin(choice: Choice, more: Partial<Draft> = {}) {
 /** What was selected by itself after it was made or changed here. */
 let made: Picked | undefined;
 
-export const startJoint = () => startOn(FRESH);
-export const startRelationship = (kind: RelatedKind = "align") => startOn({ ...FRESH, kind });
-
 /** Starts a new one, on what is selected if that can be. */
-function startOn(choice: Choice) {
+export function startJoint() {
   const { selected } = useSelection.getState();
-  begin(choice);
+  begin(FRESH);
   for (const thing of selected) {
     if (thing === made || thing.kind === "part" || thing.kind === "joint") continue;
     const pick = pickOf("ucs", thing);
@@ -135,13 +133,15 @@ function startOn(choice: Choice) {
   }
 }
 
-/** The fields of one place among these. Those of a relationship by what they are called here. */
+/** The fields of one place among these, by what they are called here. */
 const lostAt = (fields: string[], place: 1 | 2) =>
   fields.flatMap((field) => {
     const [, own] = field.split(`places/item ${place}/`);
-    if (own !== undefined) return [own];
     const [, related] = field.split(`sides/item ${place}/`);
-    return related === undefined ? [] : [related === "between/item 2" ? "other" : "at"];
+    const name = own ?? related;
+    if (name === undefined) return [];
+    if (name === "between/item 2") return ["other"];
+    return related !== undefined || name.startsWith("between") ? ["at"] : [name];
   });
 
 /** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
@@ -164,18 +164,20 @@ export function editJoint(id: string | undefined, lost: string[] = []) {
   begin(choice, {
     id: joint.id,
     before: joint,
-    slot: isOtherGone ? (place === 1 ? 3 : 2) : gone >= 0 ? place : isSlotGone ? 2 : 0,
+    slot: isOtherGone ? (place === 1 ? 3 : 2) : gone >= 0 ? place : isSlotGone ? "x" : 0,
   });
 }
 
 // Choosing
+
+const waysOfIt = ({ kind, slides, turns, stays }: Draft) => [kind, slides, turns, stays];
 
 export function change(chosen: Partial<Draft>) {
   const { draft } = get();
   if (!draft) return;
   const next = { ...draft, ...chosen };
   // How far it was slid says nothing about another kind, or somewhere else.
-  const isOther = next.kind !== draft.kind || next.stays !== draft.stays;
+  const isOther = !isSame(waysOfIt(next), waysOfIt(draft));
   if (isOther || !isOnSame({ ...next, start: draft })) next.to = chosen.to;
   set({ draft: next, play: undefined, isFinishing: false });
 }
@@ -197,34 +199,59 @@ export function choosePart(part: string) {
   return true;
 }
 
-export function chooseKind(kind: Kind) {
+/** Holds and frees other things. What that makes it follows from it. */
+export function setFree(free: Free) {
   const { draft } = get();
-  if (!draft || draft.kind === kind) return;
-  if (isRelated(kind)) {
-    change(withRelatedKind(draft, kind));
+  if (draft) change(withFree(draft, free));
+}
+
+/** Switches one of the three directions to slide in, or what it turns around. */
+export function switchFree(chosen: Partial<Free>) {
+  const { draft } = get();
+  const now = draft && switchesOf(draft);
+  if (now) setFree({ ...now, ...chosen });
+}
+
+/** What the list of kinds has beside those of joints. The last one is an align in the file. */
+export type Special = "angle" | "tangent" | "on-face";
+
+export function chooseKind(kind: Kind | Special) {
+  const { draft } = get();
+  if (!draft) return;
+  const onFace = kind === "on-face";
+  const related = onFace ? "align" : kind;
+  if (isNamed(related)) {
+    setFree(FREE[related]);
     return;
   }
-  const [one] = draft.sides;
-  const isSlotNext = kind === "pin-slot" && one?.at && !one.x && draft.sides[1]?.at;
-  const slot = isSlotNext ? 2 : draft.slot === 2 && kind !== "pin-slot" ? 0 : draft.slot;
-  // Only a slot goes some way, so what was picked for that goes too.
-  const isSlotOver = draft.kind === "pin-slot" && one?.x;
-  const rest = isSlotOver && { part: one.part, at: one.at, z: one.z };
-  change({ kind, slot, ...(rest && { sides: [rest, draft.sides[1]] }) });
+  if (related === "custom" || !isRelated(related)) return;
+  if (draft.kind === related && draft.onFace === onFace) return;
+  // A gap isn't how far a place is moved, and the other way around.
+  const isGap = related === "tangent" || draft.kind === "tangent";
+  change({
+    ...withRelatedKind(draft, related, onFace),
+    stays: false,
+    plain: undefined,
+    ...(isGap && { offset: "0" }),
+  });
 }
 
 export function chooseStays(stays: boolean) {
   const { draft } = get();
   if (!draft || draft.stays === stays) return;
   const needsPlace = !stays && !draft.sides[1]?.at;
-  // Two flat faces go against each other, also if that was never asked before.
-  const flip = needsPlace ? false : draft.id && draft.start.stays ? areFacing(draft) : draft.flip;
-  change({ stays, flip, ...(needsPlace && { slot: draft.sides[0]?.at ? 1 : 0 }) });
+  // For parts that stayed, nobody has said yet which way round they go.
+  const isUnsaid = needsPlace || draft.start.stays;
+  change({
+    stays,
+    ...(isUnsaid && NEAREST),
+    ...(needsPlace && { slot: draft.sides[0]?.at ? 1 : 0 }),
+  });
 }
 
-/** Which way round it is now. For a relationship, that can be up to the engine. */
-export const isFlipped = ({ flip, isNearest, kind }: Draft) =>
-  isRelated(kind) && isNearest ? (get().look?.flips ?? false) : flip;
+/** Which way round it is now. That can be up to the engine. */
+export const isFlipped = ({ flip, isNearest }: Draft) =>
+  isNearest ? (get().look?.flips ?? false) : flip;
 
 export function flipOver() {
   const { draft } = get();
@@ -235,17 +262,11 @@ export function flipOver() {
 export function unpick(slot: Draft["slot"]) {
   const { draft } = get();
   if (!draft) return;
-  if (isRelated(draft.kind)) {
-    change({ sides: withoutPick(draft.sides, slot), slot, flip: false, isNearest: true });
-    return;
-  }
-  const [one, two] = draft.sides;
-  const take = (sides: Choice["sides"], next = slot) =>
-    change({ sides, slot: next, flip: flipFor(draft, sides) });
-  if (slot === 0) take([undefined, two]);
-  else if (slot === 1) take([one, undefined]);
-  else if (one)
-    take([{ part: one.part, at: one.at, z: one.z }, two], draft.kind === "pin-slot" ? 2 : 0);
+  const { sides, kind } = draft;
+  const next = isRelated(kind) ? withoutPick(sides, slot) : withoutPlace(sides, slot);
+  // The red line can be out of the panel now.
+  const isXOver = slot === "x" && !isRelated(kind) && !needsX(draft);
+  change({ sides: next, slot: isXOver ? 0 : slot, ...(slot !== "x" && NEAREST) });
 }
 
 // What is wrong
@@ -284,12 +305,15 @@ function limitsProblem(draft: Draft, way: Way) {
   return undefined;
 }
 
+const NOTHING_HELD = "With everything free, a joint does nothing. Hold at least one way to move.";
+
 /** What is still to be picked, in a few words. */
 export function askFor(draft: Draft) {
   const { sides, stays, plain, kind } = draft;
   const [one, two] = sides;
   if (sides.some((side) => side && lostIn(side).length)) return "Pick again what is gone.";
   if (isRelated(kind)) return askForRelated(draft);
+  if (holdsNothing(draft)) return NOTHING_HELD;
   if (plain && kind === "revolute" && stays && !one?.at) return undefined;
   if (!one?.at) return "Pick a place on the first part: a face, an edge, a hole or a corner.";
   if (!two) return stays ? "Pick the second part." : "Pick a place on the second part.";
@@ -311,14 +335,13 @@ function whyNotAsked() {
  * Nothing between parts that rigid groups hold together can move, so a new joint there does nothing.
  * One that was between them already can still be changed, or its limits could never be mended.
  */
-export function heldTogether({ sides: [one, two], kind, before }: Draft) {
+export function heldTogether({ sides: [one, two], before }: Draft) {
   const document = files.currentDocument();
   if (!document || !one || !two) return undefined;
   if (before && [one, two].every(({ part }) => before.parts.includes(part))) return undefined;
   const groups = groupsWith(document, [one.part, two.part]).map(({ name }) => name);
   if (!groups.length) return undefined;
-  const what = isRelated(kind) ? "relationship" : "joint";
-  return `${listed(groups)} ${groups.length > 1 ? "hold" : "holds"} these parts together, so a ${what} between them would do nothing. Take one of them out of the group first.`;
+  return `${listed(groups)} ${groups.length > 1 ? "hold" : "holds"} these parts together, so a joint between them would do nothing. Take one of them out of the group first.`;
 }
 
 /** What the engine hasn't looked at yet doesn't hold it up. */
@@ -364,6 +387,14 @@ function leaveOn(id: string) {
   select(made);
 }
 
+/** What says in the file that a joint is turned over. */
+function overIn(joint: Joint): Partial<Joint> {
+  if (isRelationship(joint)) return { reverse: true };
+  const [first, second] = joint.places ?? [];
+  if (!first || !second) return {};
+  return { places: [first, turnedOver(second, freeIn(joint).turns)] };
+}
+
 /** If the engine is still at it, it is done as soon as that has an answer. */
 export function finishJoint() {
   // What plays was only to look at.
@@ -389,7 +420,7 @@ export function finishJoint() {
   }
   const [first, second] = look.sits ?? [];
   const sits = first && { places: second ? [first, second] : [first] };
-  const flipped = isRelationship(joint) && draft.isNearest && look.flips && { reverse: true };
+  const flipped = draft.isNearest && look.flips && overIn(joint);
   const places = joinedPlaces(get()) ?? {};
   cancelJoint(); // First, or it would follow its own change.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.

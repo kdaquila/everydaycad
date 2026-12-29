@@ -1,6 +1,7 @@
 import { useDeleting } from "@/deleting/state";
 import { useLinking } from "@/linking/state";
-import { isLine, placedPlane } from "@/plane/bases";
+import { directionAt, halfwayAt, isLine, placedPlane } from "@/plane/bases";
+import { coordinateSystem, NoPlace } from "@/plane/maths";
 import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { previewOf } from "@/plane/mode";
@@ -23,10 +24,22 @@ const SMALL = 0.08;
 
 /** The place that the lines are drawn at, before the engine has said anything about it. */
 function planeAt(
-  { at, z, x }: Side,
+  { at, z, x, other }: Side,
   { x: byX, y: byY, offset, turn, reverse }: Partial<Draft> = {},
 ) {
   if (!at) return undefined;
+  if (other) {
+    const middle = halfwayAt(at.on, other.on);
+    const [by, angle] = [[byX, byY, offset].map(Number), Number(turn)];
+    if (!middle || [...by, angle].some(Number.isNaN)) return undefined;
+    const ways = { z: z ? directionAt(z) : middle, x: x && directionAt(x) };
+    try {
+      return coordinateSystem(middle.at, ways, reverse ?? false, angle, by);
+    } catch (error) {
+      if (error instanceof NoPlace) return undefined;
+      throw error;
+    }
+  }
   const typed = {
     ...EMPTY,
     x: byX ?? "0",

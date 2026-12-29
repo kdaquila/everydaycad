@@ -149,8 +149,10 @@ export const COMMANDS: Record<CommandId, InPython> = {
     "Model.add_pin_slot",
     "Model.add_planar",
     "Model.add_ball",
-  ],
-  relationship: [
+    "Model.add_joint",
+    "Joint.slides",
+    "Joint.turns",
+    "Joint.left",
     "Model.add_align",
     "Model.add_angle",
     "Model.add_center",

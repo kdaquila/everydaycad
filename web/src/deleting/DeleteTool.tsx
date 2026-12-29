@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
-import type { EcadDocument, Joint, Step } from "@/format";
-import { isRelationship } from "@/joint/relating";
+import type { EcadDocument, Step } from "@/format";
 import { jointOf, linkOf, stepOf } from "@/model/effects";
 import { Icon } from "@/pieces/Icon";
 import { iconOf } from "@/pieces/stepIcon";
@@ -51,9 +50,6 @@ function StepLine({
   );
 }
 
-const jointIcon = (joint: Joint) =>
-  isRelationship(joint) ? ("relationship" as const) : ("joint" as const);
-
 function JointLine({
   name,
   why,
@@ -61,7 +57,7 @@ function JointLine({
 }: {
   name: string;
   why?: string;
-  icon?: "joint" | "relationship" | "rigidGroup" | "link";
+  icon?: "joint" | "rigidGroup" | "link";
 }) {
   return (
     <li className="flex gap-2 py-0.5">
@@ -117,7 +113,7 @@ function Copies({ copies, documents }: Pick<Deletion, "copies"> & { documents: E
     return [
       ...parts.map(({ id, name }) => ({ id, name, icon: "part" as const, home })),
       ...steps.map((step) => ({ id: step.id, name: step.name, icon: iconOf(step), home })),
-      ...joints.map((joint) => ({ id: joint.id, name: joint.name, icon: jointIcon(joint), home })),
+      ...joints.map((joint) => ({ id: joint.id, name: joint.name, icon: "joint" as const, home })),
       ...groups.map(({ id, name }) => ({ id, name, icon: "rigidGroup" as const, home })),
       ...links.map(({ id, name }) => ({ id, name, icon: "link" as const, home })),
     ];
@@ -224,9 +220,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
             const home = documents.find(({ id }) => id === where.split("/")[1]) ?? document;
             const joint = home.joints.find(({ id }) => id === jointOf(problem));
             if (joint)
-              return (
-                <JointLine key={where} name={joint.name} why={message} icon={jointIcon(joint)} />
-              );
+              return <JointLine key={where} name={joint.name} why={message} icon={"joint"} />;
             const link = home.links?.find(({ id }) => id === linkOf(problem));
             if (link) return <JointLine key={where} name={link.name} why={message} icon="link" />;
             const step = home.steps.find(({ id }) => id === stepOf(problem));
@@ -249,7 +243,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
       {joints.length + groups.length + links.length + notes.length > 0 && (
         <Things title="Goes too">
           {joints.map((joint) => (
-            <JointLine key={joint.id} name={joint.name} icon={jointIcon(joint)} />
+            <JointLine key={joint.id} name={joint.name} icon={"joint"} />
           ))}
           {groups.map(({ id, name }) => (
             <JointLine key={`group ${id}`} name={name} icon="rigidGroup" />

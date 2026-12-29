@@ -11,7 +11,7 @@ import * as files from "@/state/file";
 import { isSame } from "@/isSame";
 
 import { isOnSame, isSettled, jointOf } from "./choice";
-import { isRelated, RELATIONSHIPS } from "./relating";
+import { isRelationship } from "./relating";
 import { type Draft, type Look, useJoint } from "./state";
 
 /*
@@ -22,19 +22,18 @@ import { type Draft, type Look, useJoint } from "./state";
 const { getState: get, setState: set } = useJoint;
 
 /** The first of "Joint 1", "Joint 2" and so on that nothing in the list has yet. */
-function nextName({ parts, steps, joints }: EcadDocument, what: string) {
+function nextName({ parts, steps, joints }: EcadDocument) {
   const taken = new Set([...parts, ...steps, ...joints].map(({ name }) => name));
   let number = 1;
-  while (taken.has(`${what} ${number}`)) number++;
-  return `${what} ${number}`;
+  while (taken.has(`Joint ${number}`)) number++;
+  return `Joint ${number}`;
 }
 
 /** The joint of this draft as far as it is known, or nothing while something has to be picked. */
 export function jointNow(draft: Draft, file: EcadFile) {
   const document = file.documents.find(({ id }) => id === draft.documentId);
   if (!document) return undefined;
-  const { kind } = draft;
-  const name = nextName(document, isRelated(kind) ? RELATIONSHIPS[kind].name : "Joint");
+  const name = nextName(document);
   return jointOf(draft, draft.id ?? newId(file, "joint", name), name);
 }
 
@@ -56,8 +55,9 @@ function wanted() {
     last?.file === file &&
     joint !== undefined &&
     isSame(joint, last.joint) &&
-    // Not flipped, and up to the engine, look the same in the file.
-    draft.isNearest === last.draft.isNearest;
+    // These can look the same in the file, but the engine is asked for something else.
+    draft.isNearest === last.draft.isNearest &&
+    draft.stays === last.draft.stays;
   const made = isKnown ? last?.made : joint && putJoint(file, draft.documentId, joint);
   last = { draft, file, joint, made };
   return last.made;
@@ -86,7 +86,10 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
   if (own.length) return { file, problem: textOf(own), warnings: [] };
   const placeOf = savedPlaces();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
-  const was = useServer.getState().solids?.joints?.find(({ id }) => id === draft.id)?.on;
+  // An align that became a joint has no places from before.
+  const isSameSort = draft.before && isRelationship(draft.before) === isRelationship(joint);
+  const seated = useServer.getState().solids?.joints?.find(({ id }) => id === draft.id);
+  const was = isSameSort ? seated?.on : undefined;
   const there = new Set(document.joints.map(({ id }) => id));
   const { to } = draft;
   const reply = await useServer.getState().askJoints("meet_joint", {
@@ -98,7 +101,7 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     stays: draft.stays && !isSettled(draft),
     ...(was && isOnSame(draft) && { was }),
     ...(to && { to }),
-    ...(isRelated(draft.kind) && draft.isNearest && { nearest: true }),
+    ...(draft.isNearest && !draft.stays && { nearest: true }),
   });
   if (typeof reply === "string") return { file, problem: reply, warnings: [] };
   const { turns, slides } = seats.find(({ id }) => id === joint.id) ?? {};

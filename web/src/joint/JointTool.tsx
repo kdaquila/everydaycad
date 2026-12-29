@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { NumberField, SelectField } from "@/pieces/fields";
-import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
@@ -10,13 +9,16 @@ import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 
 import {
+  canGoHalfway,
   hasTurn,
   isChanged,
+  isNamed,
   isSettled,
   KINDS,
   losesFormulas,
   losesLimits,
   movesLimits,
+  saysOf,
 } from "./choice";
 import { isLooked } from "./look";
 import {
@@ -30,18 +32,45 @@ import {
   isLost,
   heldTogether,
   problemsIn,
+  type Special,
   whyNotDone,
 } from "./mode";
 import { Movement } from "./Movement";
-import { isRelated } from "./relating";
-import { RelationshipPanel } from "./RelationshipPanel";
+import { needsX } from "./freeing";
+import { canFlip, hasOffset, isRelated, leftInWords, ON_FACE } from "./relating";
 import { Slot } from "./Slot";
-import { type Draft, type Kind, type Side, useJoint } from "./state";
+import { type Draft, type Kind, type RelatedKind, type Side, useJoint } from "./state";
+import { Segment, Switches } from "./Switches";
 
-const isKind = (kind: string): kind is Kind => kind in KINDS;
-const KIND_OPTIONS = Object.entries(KINDS).flatMap(([kind, { name }]) =>
-  isKind(kind) && !isRelated(kind) ? [[kind, name] as const] : [],
+const isKind = (kind: string): kind is Kind | Special => kind in KINDS || kind === "on-face";
+const optionOf = (kind: Kind) => [kind, KINDS[kind].name] as const;
+const NAMED = Object.keys(KINDS).flatMap((kind) =>
+  isKind(kind) && kind !== "on-face" && isNamed(kind) ? [optionOf(kind)] : [],
 );
+const SPECIAL = [
+  optionOf("angle"),
+  optionOf("tangent"),
+  ["on-face" satisfies Special, ON_FACE.name] as const,
+];
+
+function KindField({ draft }: { draft: Draft }) {
+  const { kind, onFace } = draft;
+  const value = onFace ? "on-face" : kind;
+  // These two are only for files that have them. Anything new is a joint with places.
+  const isOld = !onFace && (kind === "align" || kind === "center");
+  return (
+    <div>
+      <SelectField
+        label="Kind"
+        value={value}
+        options={kind === "custom" ? [...NAMED, optionOf(kind)] : NAMED}
+        more={{ title: "Special", options: isOld ? [...SPECIAL, optionOf(kind)] : SPECIAL }}
+        onChange={(next) => isKind(next) && chooseKind(next)}
+      />
+      <p className="mt-1.5 text-small text-muted">{saysOf(draft)}</p>
+    </div>
+  );
+}
 
 /** What was clicked, which is what z goes by if that is the same thing. */
 const clicked = (side: Side | undefined, isSecond = false) => {
@@ -52,34 +81,71 @@ const clicked = (side: Side | undefined, isSecond = false) => {
   return z?.on === at.on && !isLost(at) ? z : at;
 };
 
-function Slots({ draft }: { draft: Draft }) {
-  const { sides, kind, stays, plain } = draft;
-  const [one, two] = sides;
+const EMPTY: Record<RelatedKind | "on-face", string> = {
+  align: "Click something on a part",
+  angle: "Click a face or an edge",
+  center: "Click a face, or something round",
+  tangent: "Click a round or flat face",
+  "on-face": "Click a flat face or an edge",
+};
+
+/** A place on one of the parts, and the other face if it is halfway between two. */
+function PlaceSlots({ draft, index }: { draft: Draft; index: 0 | 1 }) {
+  const { sides, kind, onFace, stays, plain, slot } = draft;
+  const side = sides[index];
+  const other = index === 0 ? 2 : 3;
   const isSlotted = kind === "pin-slot";
+  const label = isSlotted ? (index === 0 ? "Slot" : "Pin") : index === 0 ? "First" : "Second";
+  const joints = index === 0 ? "Click a place on a part" : "Click a place on it";
+  const empty = isRelated(kind)
+    ? EMPTY[onFace ? "on-face" : kind]
+    : index === 1 && stays
+      ? "Click the other part"
+      : joints;
+  const isHalfway = side?.other !== undefined || (slot === other && side?.at !== undefined);
+  const canCenter = !isHalfway && (!isRelated(kind) || onFace) && canGoHalfway(side);
   return (
-    <fieldset aria-label="What the next click is for" className="-mx-1.5">
+    <>
       <Slot
         draft={draft}
-        slot={0}
-        label={isSlotted ? "Slot" : "First"}
-        empty="Click a place on a part"
-        pick={clicked(one)}
-        part={plain ? undefined : one?.part}
+        slot={index}
+        label={label}
+        empty={empty}
+        pick={side?.other ? faceOf(side) : isRelated(kind) ? side?.at : clicked(side, index === 1)}
+        part={plain && index === 0 ? undefined : side?.part}
+        onCenter={canCenter ? () => change({ slot: other }) : undefined}
       />
-      <Slot
-        draft={draft}
-        slot={1}
-        label={isSlotted ? "Pin" : "Second"}
-        empty={stays ? "Click the other part" : "Click a place on it"}
-        pick={clicked(two, true)}
-        part={two?.part}
-      />
-      {(isSlotted || one?.x) && (
+      {isHalfway && (
         <Slot
           draft={draft}
-          slot={2}
-          label={isSlotted ? "Along" : "x along"}
-          empty={one?.at ? "The red line, or click an edge" : ""}
+          slot={other}
+          label={`${label} to`}
+          empty="Click the face opposite"
+          pick={side?.other}
+          part={side?.other && side.part}
+        />
+      )}
+    </>
+  );
+}
+
+/** Halfway between two faces, it is about the first one and not about the middle of that. */
+const faceOf = ({ at }: Side) => at && { ...at, as: "flat" as const, at: undefined };
+
+function Slots({ draft }: { draft: Draft }) {
+  const { sides, kind } = draft;
+  const [one] = sides;
+  const hasX = !isRelated(kind) && (needsX(draft) || one?.x);
+  return (
+    <fieldset aria-label="What the next click is for" className="-mx-1.5">
+      <PlaceSlots draft={draft} index={0} />
+      <PlaceSlots draft={draft} index={1} />
+      {hasX && (
+        <Slot
+          draft={draft}
+          slot="x"
+          label="Red line"
+          empty={one?.at ? "As in the view, or click an edge" : ""}
           pick={one?.x}
           part={undefined}
         />
@@ -88,12 +154,13 @@ function Slots({ draft }: { draft: Draft }) {
   );
 }
 
-type Placed = "offset" | "turn" | "x" | "y";
+type Placed = "offset" | "turn" | "x" | "y" | "angle";
 const LABELS: Record<Placed, [string, string?]> = {
   offset: ["Offset"],
   turn: ["Turn", "°"],
   x: ["Move x"],
   y: ["Move y"],
+  angle: ["Angle", "°"],
 };
 
 function Fields({ draft, names }: { draft: Draft; names: Placed[] }) {
@@ -103,7 +170,7 @@ function Fields({ draft, names }: { draft: Draft; names: Placed[] }) {
     return (
       <NumberField
         key={name}
-        label={label}
+        label={name === "offset" && draft.kind === "tangent" ? "Gap" : label}
         unit={unit}
         value={draft[name]}
         problem={problems[name]}
@@ -133,6 +200,7 @@ function Outcome({ draft }: { draft: Draft }) {
       {asked && <p>{asked}</p>}
       {isFinishing && <p>Working out where the parts go…</p>}
       {problem && <p className="text-error-text">{problem}</p>}
+      {!asked && !problem && look?.left && <p>{leftInWords(look.left)}</p>}
       {!asked &&
         look?.warnings.map((message) => (
           <p key={message} className="text-warning">
@@ -158,25 +226,61 @@ function Outcome({ draft }: { draft: Draft }) {
   );
 }
 
-function Panel({ draft }: { draft: Draft }) {
-  const { kind, stays, x, y, plain, sides } = draft;
+/** How far off a joint sits from its places, and which way round. */
+function Placing({ draft }: { draft: Draft }) {
+  const { kind, stays, x, y } = draft;
   const isMoved = [x, y].some((typed) => typed.trim() !== "0");
   const [isMore, setIsMore] = useState(isMoved);
+  const hasMore = isMore || isMoved;
+  return (
+    <>
+      <Fields draft={draft} names={hasTurn(draft) ? ["offset", "turn"] : ["offset"]} />
+      {hasMore && <Fields draft={draft} names={["x", "y"]} />}
+      <div className="flex gap-2">
+        {!stays && kind !== "ball" && draft.turns !== "free" && <Flip>Flip</Flip>}
+        {!hasMore && (
+          <Button variant="link" onClick={() => setIsMore(true)}>
+            Move sideways
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const Flip = ({ children }: { children: string }) => (
+  <Button className="bg-raised text-text" onClick={flipOver}>
+    {children}
+  </Button>
+);
+
+/** The same for a kind that says only one thing. */
+function SpecialPlacing({ draft }: { draft: Draft }) {
+  const { kind, sides } = draft;
+  return (
+    <>
+      {hasOffset(draft) && <Fields draft={draft} names={["offset"]} />}
+      {kind === "angle" && <Fields draft={draft} names={["angle"]} />}
+      {canFlip(draft) && sides.every((side) => side?.at) && (
+        <div>
+          <Flip>{kind === "tangent" ? "Other side" : "Flip"}</Flip>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Panel({ draft }: { draft: Draft }) {
+  const { kind, stays, plain, sides } = draft;
   // The engine can lose or find what was picked with each rebuild.
   useServer((state) => state.solids);
   // A line in numbers has nothing to measure from.
   const hasFields = !plain || Boolean(sides[0]?.at);
+  const isSpecial = isRelated(kind);
   return (
     <>
-      <div>
-        <SelectField
-          label="Kind"
-          value={kind}
-          options={KIND_OPTIONS}
-          onChange={(next) => isKind(next) && chooseKind(next)}
-        />
-        <p className="mt-1.5 text-small text-muted">{KINDS[kind].says}</p>
-      </div>
+      <KindField draft={draft} />
+      <Switches draft={draft} />
       <Slots draft={draft} />
       {!hasFields && (
         <p className="text-small text-muted">
@@ -184,38 +288,22 @@ function Panel({ draft }: { draft: Draft }) {
           Click a place on a part to use that instead.
         </p>
       )}
-      <ToolGroup label="Parts">
-        {WAYS.map(([each, name, help]) => (
-          <Tip key={name} name={name} help={help} side="bottom">
-            <button
-              type="button"
-              aria-pressed={stays === each}
-              className="h-control flex-auto px-1 text-small hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
-              onClick={() => chooseStays(each)}
+      {!isSpecial && (
+        <ToolGroup label="Parts">
+          {WAYS.map(([each, name, help]) => (
+            <Segment
+              key={name}
+              isOn={stays === each}
+              label={name}
+              help={help}
+              onPick={() => chooseStays(each)}
             >
               {name}
-            </button>
-          </Tip>
-        ))}
-      </ToolGroup>
-      {hasFields && (
-        <>
-          <Fields draft={draft} names={hasTurn(draft) ? ["offset", "turn"] : ["offset"]} />
-          {(isMore || isMoved) && <Fields draft={draft} names={["x", "y"]} />}
-          <div className="flex gap-2">
-            {!stays && kind !== "ball" && (
-              <Button className="bg-raised text-text" onClick={flipOver}>
-                Flip
-              </Button>
-            )}
-            {!(isMore || isMoved) && (
-              <Button variant="link" onClick={() => setIsMore(true)}>
-                Move sideways
-              </Button>
-            )}
-          </div>
-        </>
+            </Segment>
+          ))}
+        </ToolGroup>
       )}
+      {isSpecial ? <SpecialPlacing draft={draft} /> : hasFields && <Placing draft={draft} />}
       <Movement draft={draft} />
       <Outcome draft={draft} />
     </>
@@ -234,7 +322,7 @@ export function JointTool() {
   return (
     <ToolPanel
       key={draft.id ?? "new"}
-      title={name ?? (isRelated(draft.kind) ? "New relationship" : "New joint")}
+      title={name ?? "New joint"}
       whyNotOk={whyNotDone(draft)}
       onOk={finishJoint}
       onCancel={() => {
@@ -245,7 +333,7 @@ export function JointTool() {
       keepsFocus
       scrolls
     >
-      {isRelated(draft.kind) ? <RelationshipPanel draft={draft} /> : <Panel draft={draft} />}
+      <Panel draft={draft} />
     </ToolPanel>
   );
 }

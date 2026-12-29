@@ -11,7 +11,6 @@ import { cancelQuick, finishQuick, whyNotDone as whyNotMade } from "@/quick/mode
 import { useQuick } from "@/quick/state";
 import { isChanged as isJointChanged } from "@/joint/choice";
 import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
-import { isRelated } from "@/joint/relating";
 import { useJoint } from "@/joint/state";
 import { cancelRigidGroup, finishRigidGroup, whyNotDone as whyNotGrouped } from "@/grouping/mode";
 import { isGroupChanged, useGrouping } from "@/grouping/state";
@@ -91,7 +90,7 @@ export function unfinished(): Unfinished | undefined {
   const { draft: joint } = useJoint.getState();
   if (joint && isJointChanged(joint))
     return {
-      what: isRelated(joint.kind) ? "relationship" : "joint",
+      what: "joint",
       whyNot: whyNotYet(joint),
       finish: finishJoint,
       drop: cancelJoint,

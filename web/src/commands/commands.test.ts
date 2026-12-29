@@ -20,6 +20,10 @@ beforeEach(() => {
 const found = (typed: string) => searchCommands(typed).map((command) => command.name);
 const names = () => openFile()?.documents.map((document) => document.name);
 
+test("the joint tool is found by what it took the place of", () => {
+  for (const typed of ["Align", "Center", "Relationship"]) expect(found(typed)[0]).toBe("Joint");
+});
+
 test("a tool that isn't built yet says so instead of running", () => {
   runCommand(commandOf("shell"));
 

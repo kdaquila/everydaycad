@@ -1,5 +1,4 @@
 import type { EcadDocument, Joint, MotionLink, Part, RigidGroup, Step } from "@/format";
-import { isRelationship } from "@/joint/relating";
 import type { Picked } from "@/model/selection";
 import { builds, usesOfStep } from "@/state/removing";
 
@@ -102,11 +101,7 @@ export function rowsOf(document: EcadDocument): Row[] {
         ]
       : inside;
   });
-  // As the list has them: joints first, and then relationships.
-  const [apart, related] = [false, true].map((is) =>
-    document.joints.filter((joint) => isRelationship(joint) === is),
-  );
-  const joints = [...apart!, ...related!].map((joint) => ({
+  const joints = document.joints.map((joint) => ({
     key: jointKey(joint.id),
     things: [jointThing(joint)],
     canFold: false,

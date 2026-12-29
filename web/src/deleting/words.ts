@@ -1,8 +1,6 @@
 import type { EcadDocument } from "@/format";
 import { jointOf, linkOf, stepOf } from "@/model/effects";
 
-import { isRelationship } from "@/joint/relating";
-
 import type { Deletion } from "./state";
 
 const MOST_NAMED = 4;
@@ -22,15 +20,6 @@ export const count = (many: number, one: string) => `${many} ${one}${many === 1 
 export function namesOf(ids: string[], things: { id: string; name: string }[]) {
   const names = new Map(things.map(({ id, name }) => [id, name]));
   return ids.map((id) => names.get(id) ?? id);
-}
-
-/** How many of these are joints, and how many are relationships. */
-export function countJoints(ids: string[], { joints }: EcadDocument) {
-  const related = joints.filter((it) => isRelationship(it) && ids.includes(it.id)).length;
-  return [
-    ids.length > related && count(ids.length - related, "joint"),
-    related > 0 && count(related, "relationship"),
-  ];
 }
 
 /** What was asked to go, such as "Lid", "Arm" or "3 steps". */
@@ -53,7 +42,7 @@ export function whatGoes(deletion: Deletion, document: EcadDocument) {
   const counts = [
     parts.length && count(parts.length, "part"),
     steps.length && count(steps.length, "step"),
-    ...countJoints(joints, document),
+    joints.length && count(joints.length, "joint"),
     groups.length && count(groups.length, "rigid group"),
     links.length && count(links.length, "motion link"),
   ];
@@ -70,14 +59,12 @@ export function inWords(
   const { dependents, freed, joints, groups, links, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = isAskedOne(deletion);
+  const freedJoints = joints.filter((id) => !asked.joints.includes(id)).length;
   const freedLinks = links.length - asked.links.length;
   const along = withDependents ? dependents.length : 0;
   const also = [
     inside > 0 && count(inside, "step"),
-    ...countJoints(
-      joints.filter((id) => !asked.joints.includes(id)),
-      document,
-    ),
+    freedJoints > 0 && count(freedJoints, "joint"),
     groups.length > asked.groups.length &&
       count(groups.length - asked.groups.length, "rigid group"),
     freedLinks && count(freedLinks, "motion link"),

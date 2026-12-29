@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-p
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile, Joint, PartPlace, Size, Sketch, UcsPlace } from "@/format";
+import type { EcadFile, Joint, JointPlace, PartPlace, Size, Sketch } from "@/format";
 import { spotOf } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { showDocument } from "@/leaving/moves";
@@ -70,15 +70,17 @@ const top = (part: string): Taken => {
   const on = `${part}/top`;
   return { on, as: "flat", part, or: [{ on, as: "spot", at: "center" }] };
 };
+const nameIn = ({ at, between }: JointPlace) => at?.on ?? between?.[0] ?? "";
 const isThere = (joint: Joint) =>
-  placesIn(joint)?.every(({ at, offset }) => at.on in TOPS && offset?.[2] !== "2 *");
+  placesIn(joint)?.every((place) => nameIn(place) in TOPS && place.offset?.[2] !== "2 *");
 
-/** What a build finds for a place on top of a box, with only an offset along z and a turn over. */
-function seatOf(place: UcsPlace): SketchPlane {
-  const [x, y, z] = TOPS[place.at.on]!;
+/** What a build finds for a place on top of a box, with only an offset along z and half a turn. */
+function seatOf(place: JointPlace): SketchPlane {
+  const [x, y, z] = TOPS[nameIn(place)]!;
+  const way = place.turn === 180 ? -1 : 1;
   const [, , offset = 0] = place.offset ?? [];
   const up = typeof offset === "number" ? offset : 8; // As gap * 2 is.
-  return { at: [x, y, z + up], x: [1, 0, 0], y: [0, place.reverse ? -1 : 1, 0] };
+  return { at: [x, y, z + up], x: [way, 0, 0], y: [0, place.reverse ? -1 : way, 0] };
 }
 
 const numberIn = (size: Size | undefined) => (typeof size === "number" ? size : undefined);
@@ -172,7 +174,7 @@ const ALL = [
   "planar",
   "ball",
 ] satisfies Kind[];
-const placesOf = (joint: Joint | undefined) => placesIn(joint) as UcsPlace[] | undefined;
+const placesOf = (joint: Joint | undefined) => placesIn(joint) as JointPlace[] | undefined;
 
 test.each(ALL)(
   "a %s joint is made, changed, flipped and deleted, each as one step to undo",
@@ -182,10 +184,10 @@ test.each(ALL)(
     expect(useJoint.getState().look?.places?.arm).toBeDefined();
     await press("OK");
     expect(joints()).toMatchObject([{ kind, name: "Joint 1", parts: ["base", "arm"] }]);
-    // The two faces are against each other, so the arm is upside down on the base. A ball lets it
-    // stay upright.
-    expect(placesOf(joints()[0])?.[1]).toMatchObject({ reverse: true });
-    expect(armAt()?.moved?.[2]).toBeCloseTo(kind === "ball" ? 4 : 16);
+    // Both faces look up already, so the arm stays upright. What can slide up stays where it is.
+    expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
+    const isUp = kind === "slider" || kind === "cylindrical";
+    expect(armAt()?.moved?.[2] ?? 0).toBeCloseTo(isUp ? 0 : 4);
     expect(undos()).toBe(1);
 
     await answered();
@@ -196,8 +198,9 @@ test.each(ALL)(
     await answered();
     await press("OK");
     expect(placesOf(joints()[0])).toMatchObject([{ offset: [0, 0, 3] }, {}]);
-    expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
-    expect(armAt()?.moved?.[2]).toBeCloseTo(7);
+    expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
+    // Upside down on the base, as a ball doesn't mind.
+    expect(armAt()?.moved?.[2]).toBeCloseTo(isUp ? 15 : kind === "ball" ? 7 : 19);
     expect(undos()).toBe(2);
 
     act(() => select({ kind: "joint", part: "", name: "joint-1" }));
@@ -208,7 +211,7 @@ test.each(ALL)(
     act(() => void undo());
     expect(joints()).toHaveLength(1);
     act(() => void undo());
-    expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
+    expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
     act(() => void undo());
     expect(openFile()).toEqual(file);
   },
@@ -297,10 +300,84 @@ test("a face that is taken out and picked again gives the same joint", async () 
   act(() => unpick(1));
   act(() => choose(top("arm")));
   expect(useJoint.getState().draft).toEqual(before);
-  act(flipOver); // By hand, which stays too.
+  act(flipOver);
+  expect(useJoint.getState().draft).toMatchObject({ flip: true, isNearest: false });
   act(() => unpick(0));
   act(() => choose(top("base")));
-  expect(useJoint.getState().draft?.flip).toBe(false);
+  expect(useJoint.getState().draft).toMatchObject({ flip: false, isNearest: true });
+});
+
+const left = () => screen.getByText(/^The two can/).textContent;
+
+const kindNow = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value;
+
+test("the switches say what a joint is, and the kinds set the switches", async () => {
+  await begin();
+  expect(kindNow()).toBe("rigid");
+  await press("Turn around z, the blue line");
+  expect(kindNow()).toBe("revolute");
+  expect(left()).toBe("The two can still turn one way.");
+  await press("Free z");
+  expect(kindNow()).toBe("cylindrical");
+  await press("Turn around x, the red line");
+  // It slides along another line than the one that it turns around.
+  expect(kindNow()).toBe("pin-slot");
+  await press("Free y");
+  expect(kindNow()).toBe("planar");
+  await press("Hold every turn");
+  expect(kindNow()).toBe("custom");
+  screen.getByText("Slides along the green and the blue lines.");
+  expect(left()).toBe("The two can still slide two ways.");
+  await press("Free everything");
+  expect(screen.getAllByText(/With everything free, a joint does nothing/)).not.toHaveLength(0);
+  await press("OK");
+  expect(joints()).toEqual([]);
+  await press("Hold everything");
+  expect(kindNow()).toBe("rigid");
+  fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), { target: { value: "slider" } });
+  expect(screen.getByRole("button", { name: "Free z" }).getAttribute("aria-pressed")).toBe("true");
+  await press("Free x");
+  await press("OK");
+  expect(joints()).toMatchObject([{ kind: "custom", slides: ["x", "z"], name: "Joint 1" }]);
+  expect(joints()[0]).not.toHaveProperty("turns");
+  // What can slide stays where it is. Only y is brought together.
+  expect(armAt()?.moved).toEqual([80, 10, 0]);
+  screen.getByText("Custom · Base and Arm");
+});
+
+test("a hinge around the red line is written as one, the nearer way round", async () => {
+  act(() => placeParts({ arm: { moved: [80, 0, 0], turned: { around: [0, 0, 1], angle: 170 } } }));
+  await answered();
+  await begin();
+  await press("Turn around x, the red line");
+  expect(useJoint.getState().look?.flips).toBe(true);
+  await press("OK");
+  expect(joints()[0]).toMatchObject({ kind: "revolute", z_is: "x", places: [{}, { turn: 180 }] });
+  const was = armAt();
+  await answered();
+  act(() => editJoint("joint-1"));
+  await answered();
+  expect(useJoint.getState().draft).toMatchObject({ stays: false, flip: true, turns: "x" });
+  await type("Offset", "1");
+  await press("OK");
+  const [x, y, z] = was!.moved!;
+  [x, y, z + 1].forEach((each, index) => expect(armAt()?.moved?.[index]).toBeCloseTo(each));
+});
+
+test("Center puts a place halfway between two faces", async () => {
+  await begin();
+  await press("Center first");
+  screen.getByText("Click the face opposite");
+  act(() => choose({ on: "base/bottom", as: "flat", part: "base" }));
+  await answered();
+  await press("OK");
+  expect(joints()[0]).toMatchObject({
+    kind: "rigid",
+    places: [{ between: ["base/top", "base/bottom"] }, { z: "arm/top" }],
+  });
+  act(() => editJoint("joint-1"));
+  expect(useJoint.getState().draft?.sides[0]?.other?.on).toBe("base/bottom");
+  screen.getByRole("button", { name: "Pick first to" });
 });
 
 test("a slider that is opened stays as far out as it is", async () => {
@@ -467,7 +544,7 @@ test("the way of a slot goes with the slot", async () => {
   act(() => choose({ on: "base/side", as: "flat", part: "base" }));
   expect(useJoint.getState().draft?.sides[0]?.x?.on).toBe("base/side");
   act(() => chooseKind("rigid"));
-  expect(useJoint.getState().draft?.sides[0]).not.toHaveProperty("x");
+  expect(useJoint.getState().draft?.sides[0]?.x).toBeUndefined();
 });
 
 test("nothing is kept while something is missing or wrong", async () => {

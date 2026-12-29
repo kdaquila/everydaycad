@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import type { EcadFile } from "@/format";
+import type { EcadDocument, EcadFile, Joint } from "@/format";
 import type { JointSeat } from "@/server/messages";
 
 import {
@@ -14,6 +14,7 @@ import {
   heldByGround,
   outsideGroups,
   outsideJoints,
+  whyNotThere,
 } from "./duplicating";
 
 const script = `
@@ -104,6 +105,12 @@ for way in ((0, 0, 1), (0, -1, 0), (1, 0, 0)):
     frame, arm = bar(model, "Frame"), bar(model, "Arm")
     model.add_revolute("Pin", frame, arm, at=(5, 5, 0), direction=way)
     compare(f"a line in numbers, {way}", ["arm"], (1, 2, 12))
+
+model = ecad.new("Rail")
+frame, arm = bar(model, "Frame"), bar(model, "Arm")
+halfway = JointPlace(("frame-plate/l1", "frame-plate/l3"), offset=(0, 0, 2))
+model.add_joint("Rail", frame, arm, (halfway, "arm-plate/top"), slides="xz")
+compare_alone("a custom joint between two faces", ["arm"], (1, 2, 30), outside=True)
 
 model = ecad.new("Rail")
 frame = bar(model, "Frame")
@@ -208,7 +215,7 @@ test("the page and the Python API make the same copies", () => {
     maxBuffer: 2 ** 24,
   });
   const cases: Case[] = JSON.parse(output);
-  expect(cases.length).toBe(32);
+  expect(cases.length).toBe(33);
   for (const { name, before, after, seats, parts, by, outside } of cases) {
     const [document] = before.documents;
     const chosen = new Set(parts);
@@ -226,3 +233,39 @@ test("the page and the Python API make the same copies", () => {
     expect({ name, file: inShort(made?.file) }).toEqual({ name, file: inShort(after) });
   }
 }, 60_000);
+
+test("a copy can't go by one place halfway between two faces that stay behind", () => {
+  const joint: Joint = {
+    id: "ball",
+    name: "Ball",
+    kind: "ball",
+    parts: ["frame", "arm"],
+    places: [{ between: ["bar/top", "bar/bottom"] }],
+  };
+  const parts = joint.parts.map((id) => ({ id, name: id }));
+  const outline = { points: [], shapes: [], constraints: [], dimensions: [], on: "XY" };
+  const document: EcadDocument = {
+    id: "d",
+    name: "D",
+    parts,
+    steps: [
+      { id: "outline", name: "Outline", kind: "sketch", part: "frame", ...outline },
+      {
+        id: "bar",
+        name: "Bar",
+        kind: "extrude",
+        part: "frame",
+        operation: "new",
+        sketch: "outline",
+        extent: { kind: "distance", distance: 5 },
+      },
+    ],
+    joints: [joint],
+  };
+  const plane: JointSeat["on"][0] = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
+  const wanted = {
+    by: [0, 0, 9] as [number, number, number],
+    seats: [{ id: "ball", on: [plane, plane] }] as JointSeat[],
+  };
+  expect(whyNotThere(document, joint, new Set(["arm"]), wanted)).toMatch(/one place halfway/);
+});

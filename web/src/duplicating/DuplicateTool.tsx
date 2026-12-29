@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
 import { listed } from "@/deleting/words";
-import { isRelationship } from "@/joint/relating";
 import { usePlaces } from "@/model/open";
 import { NumberField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -93,20 +92,15 @@ function OutsideBox({
 const counted = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 
 function comesAlong({ inside, links, groups, outsideGroups }: Plan) {
-  const related = inside.filter(isRelationship).length;
-  const joints = inside.length - related;
   const what = [
-    ...(joints ? [counted(joints, "joint")] : []),
-    ...(related ? [counted(related, "relationship")] : []),
+    ...(inside.length ? [counted(inside.length, "joint")] : []),
     ...(links.length ? [counted(links.length, "motion link")] : []),
     ...(groups.length ? [counted(groups.length, "rigid group")] : []),
   ];
   const isOne = inside.length + links.length + groups.length === 1;
   if (what.length) return `${listed(what)} between them ${isOne ? "comes" : "come"} along.`;
   // One that is ticked holds them as well.
-  return outsideGroups.some(({ isOn }) => isOn)
-    ? ""
-    : "There are no joints or relationships between them.";
+  return outsideGroups.some(({ isOn }) => isOn) ? "" : "There are no joints between them.";
 }
 
 function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {

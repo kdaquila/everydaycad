@@ -15,7 +15,7 @@ import { isMarker } from "@/state/edits";
 import { currentDocument, sketchIn, useCurrentDocument } from "@/state/file";
 
 import { edgePlane, endsOf, linePlane } from "./lean";
-import { edgeLine, type Line, upward } from "./maths";
+import { edgeLine, type Line, middlePlane, upward } from "./maths";
 import type { Base, Kind, Taken } from "./state";
 
 /* What planes, axes, points and coordinate systems can be measured from, and where that is. */
@@ -237,6 +237,26 @@ export function straightAt(on: string): Line | undefined {
   if (itemIn(on)) return dotAt(on);
   const edge = edgeAt(on);
   return edge ? edgeLine(edge) : cylinderAt(on)?.line;
+}
+
+/** The point that stands for something straight or round: halfway along it, or its center. */
+export function middleOf(on: string): Base {
+  const edge = edgeAt(on);
+  const isStraight = edge ? endsOf(edge) !== undefined : itemIn(on)?.shape?.kind === "line";
+  return { as: "spot", at: isStraight ? "middle" : "center", on };
+}
+
+/** The middle between two flat faces, as far along it as their own middles are. */
+export function halfwayAt(one: string, two: string): Plane | undefined {
+  const [first, second] = [frameOf({ as: "flat", on: one }), frameOf({ as: "flat", on: two })];
+  const [a, b] = [one, two].map((on) => spotOf({ as: "spot", at: "center", on }));
+  if (!first || !second || !a || !b) return undefined;
+  const middle = middlePlane(first, second);
+  const at = a.clone().lerp(b, 0.5);
+  return {
+    ...middle,
+    at: at.addScaledVector(middle.out, middle.at.clone().sub(at).dot(middle.out)),
+  };
 }
 
 /** Where a point is. */

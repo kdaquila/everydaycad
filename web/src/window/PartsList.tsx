@@ -9,9 +9,8 @@ import { targetField } from "@/extrude/choices";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Joint, MotionLink, Part, RigidGroup, Sketch, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
-import { KINDS } from "@/joint/choice";
+import { nameOfKind } from "@/joint/choice";
 import { editJoint } from "@/joint/mode";
-import { isRelationship } from "@/joint/relating";
 import { editLink } from "@/linking/mode";
 import {
   cursorIn,
@@ -297,7 +296,7 @@ function FlaggedRow({
 
 /** A field that names what a joint sits on. */
 const PLACE =
-  /\/(?:places\/item [12](?:\/(?:at|z|x)(?:\/on)?)?|sides\/item [12]\/(?:on|at(?:\/on)?|between\/item [12]))$/;
+  /\/(?:places\/item [12](?:\/(?:(?:at|z|x)(?:\/on)?|between\/item [12]))?|sides\/item [12]\/(?:on|at(?:\/on)?|between\/item [12]))$/;
 
 const JointRow = memo(function JointRow({
   joint,
@@ -306,7 +305,7 @@ const JointRow = memo(function JointRow({
   isRenaming,
   ...state
 }: RowState & { joint: Joint; between: string; problems: Problem[] }) {
-  const { id, name, kind } = joint;
+  const { id, name } = joint;
   const [key, things] = [jointKey(id), [jointThing(joint)]];
   if (isRenaming)
     return (
@@ -319,10 +318,10 @@ const JointRow = memo(function JointRow({
   return (
     <ListRow
       {...state}
-      icon={isRelationship(joint) ? "relationship" : "joint"}
+      icon="joint"
       name={name}
       depth={0}
-      detail={`${KINDS[kind].name} · ${between}`}
+      detail={`${nameOfKind(joint)} · ${between}`}
       problems={messagesOf(problems)}
       fix={lost.length ? { name: "Pick again", run: () => editJoint(id, lost) } : undefined}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
@@ -462,24 +461,20 @@ const HeadingRow = memo(function HeadingRow({
  * Goes from one step with a problem to the next, as they can be anywhere in a long list. It stays in
  * sight at the bottom, where it doesn't push the rows away when it comes and goes.
  */
-function Flagged({ rows, document }: { rows: Row[]; document: EcadDocument }) {
+function Flagged({ rows }: { rows: Row[] }) {
   const count = rows.length;
   if (!count) return null;
   const joints = rows.filter(({ things: [thing] }) => thing?.kind === "joint").length;
   const links = rows.filter(({ things: [thing] }) => thing?.kind === "link").length;
   const groups = rows.filter(({ things: [thing] }) => thing?.kind === "rigid_group").length;
-  const ids = rows.map(({ things: [thing] }) => thing?.name);
-  const related = document.joints.filter((it) => isRelationship(it) && ids.includes(it.id)).length;
   const alike =
-    related === count
-      ? "relationship"
-      : joints === count && !related
-        ? "joint"
-        : links === count
-          ? "motion link"
-          : groups === count
-            ? "rigid group"
-            : "thing";
+    joints === count
+      ? "joint"
+      : links === count
+        ? "motion link"
+        : groups === count
+          ? "rigid group"
+          : "thing";
   const what = joints + links + groups === 0 ? "step" : alike;
   return (
     <Button
@@ -622,32 +617,26 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           </section>
         );
       })}
-      {[
-        { title: "Joints", found: document.joints.filter((it) => !isRelationship(it)) },
-        { title: "Relationships", found: document.joints.filter(isRelationship) },
-      ].map(
-        ({ title, found }) =>
-          found.length > 0 && (
-            <section key={title} aria-label={title}>
-              <h3 className="px-2 py-1.5 text-small text-muted">{title}</h3>
-              {found.map((joint) => (
-                <JointRow
-                  key={joint.id}
-                  joint={joint}
-                  between={joint.parts
-                    .map((id) => parts.get(id) ?? "a part that is gone")
-                    .join(" and ")}
-                  problems={wrong.get(jointKey(joint.id)) ?? NONE}
-                  isSelected={selected.some(
-                    (thing) => thing.kind === "joint" && thing.name === joint.id,
-                  )}
-                  isRelated={joint.parts.some((id) => chosenParts.has(id))}
-                  isDoomed={doomedJoints?.includes(joint.id) ?? false}
-                  {...stateOf(jointKey(joint.id))}
-                />
-              ))}
-            </section>
-          ),
+      {document.joints.length > 0 && (
+        <section aria-label="Joints">
+          <h3 className="px-2 py-1.5 text-small text-muted">Joints</h3>
+          {document.joints.map((joint) => (
+            <JointRow
+              key={joint.id}
+              joint={joint}
+              between={joint.parts
+                .map((id) => parts.get(id) ?? "a part that is gone")
+                .join(" and ")}
+              problems={wrong.get(jointKey(joint.id)) ?? NONE}
+              isSelected={selected.some(
+                (thing) => thing.kind === "joint" && thing.name === joint.id,
+              )}
+              isRelated={joint.parts.some((id) => chosenParts.has(id))}
+              isDoomed={doomedJoints?.includes(joint.id) ?? false}
+              {...stateOf(jointKey(joint.id))}
+            />
+          ))}
+        </section>
       )}
       {links.length > 0 && (
         <section aria-label="Motion links">
@@ -689,7 +678,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           ))}
         </section>
       )}
-      <Flagged rows={flaggedRows(rows, problems)} document={document} />
+      <Flagged rows={flaggedRows(rows, problems)} />
       <RowMenu />
     </>
   );

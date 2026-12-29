@@ -1,9 +1,11 @@
 import { Vector3 } from "three";
 
 import type {
+  CustomJoint,
   EcadDocument,
   EcadFile,
   Joint,
+  JointPlace,
   MotionLink,
   OtherJoint,
   Part,
@@ -48,6 +50,9 @@ type Triple = [number, number, number];
 const LEANS =
   "It turns around a slanted line in plain numbers, which can't be moved along with the copy. " +
   "Give it a place on each part first.";
+const HALFWAY =
+  "Both parts share one place halfway between two faces, and those stay behind. " +
+  "Give it a place on each part first.";
 const LOST = "It has a problem. Fix that first.";
 const OFF_FLAT =
   "It would pull the copy back. It only lets the parts slide along something flat, and this distance " +
@@ -58,10 +63,10 @@ const OFF_LINE =
 const APART = "It would pull the copy back, as the two don't touch at this distance.";
 const ONE_POINT = "It would pull the copy back, as it holds two points together.";
 
-type PlacedJoint = Revolute | OtherJoint;
+type PlacedJoint = Revolute | OtherJoint | CustomJoint;
 const isRelated = (joint: Joint): joint is Relationship => "sides" in joint;
 /** What a joint is on: one for each of its parts, or one for both. */
-const sitsOn = (joint: Joint): (UcsPlace | RelationshipSide)[] =>
+const sitsOn = (joint: Joint): (JointPlace | RelationshipSide)[] =>
   isRelated(joint) ? joint.sides : (joint.places ?? []);
 
 const countIn = ({ parts }: Joint, chosen: Set<string>) =>
@@ -392,7 +397,7 @@ const opposite = (size: Size) => (typeof size === "number" ? -size + 0 : `-(${si
  * The line of a hinge in plain numbers, so much farther, as a place. Nothing if it is slanted, as only
  * X, Y and Z are there to go by.
  */
-function inNumbers(joint: PlacedJoint, way: Triple): UcsPlace | undefined {
+function inNumbers(joint: PlacedJoint, way: Triple): JointPlace | undefined {
   if (joint.kind !== "revolute" || !joint.at || !joint.direction) return undefined;
   const { at, direction } = joint;
   for (const number of [0, 1, 2] as const) {
@@ -403,7 +408,7 @@ function inNumbers(joint: PlacedJoint, way: Triple): UcsPlace | undefined {
     const far = (it: number) => plus(at[it]!, way[it]!);
     // Turned over, x stays, and y and z point the opposite way.
     const turned = (it: number) => (isOver ? opposite(far(it)) : far(it));
-    return tidyPlace<UcsPlace>({
+    return tidyPlace<JointPlace>({
       at: { kind: "point", on: "origin" },
       z: AXES[number],
       x: AXES[one],
@@ -436,7 +441,7 @@ function placesThere(
   parts: Set<string>,
   { by, seats }: Pick<Wanted, "by" | "seats">,
   spot?: string,
-): [UcsPlace, UcsPlace] | string {
+): [JointPlace, JointPlace] | string {
   const seat = seats.find(({ id }) => id === joint.id);
   if (!seat) return LOST;
   const stays = parts.has(joint.parts[1]) ? 0 : 1;
@@ -447,12 +452,13 @@ function placesThere(
     const [first, second] = [far(0), far(1)];
     return first && second ? [first, second] : LEANS;
   }
-  const own: UcsPlace[] = spot
+  if (joint.places[0].between && needsSpot(document, joint)) return HALFWAY;
+  const own: JointPlace[] = spot
     ? [{ at: { kind: "point", on: `${spot}/ucs` }, z: `${spot}/ucs` }]
     : joint.places;
   const { x, y } = seat.on[stays];
   const [one, two] = [new Vector3(...x), new Vector3(...y)];
-  const there = (each: UcsPlace, number: 0 | 1): UcsPlace => {
+  const there = (each: JointPlace, number: 0 | 1): JointPlace => {
     if (number !== stays) return each;
     const [a, b, c] = each.offset ?? [0, 0, 0];
     const offset: [Size, Size, Size] = [
@@ -563,7 +569,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const steps = document.steps.filter(({ id }) => owners.has(id));
   const names = newNames(document, copied);
   const ids = newIds(file, names, copied, steps, spots);
-  const places = new Map<string, UcsPlace[]>();
+  const places = new Map<string, JointPlace[]>();
   for (const joint of away) {
     const there = placesThere(document, joint, parts, wanted, ids.spot.get(joint.id));
     if (typeof there !== "string") places.set(joint.id, there);
@@ -633,7 +639,8 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
         "part",
         joint.parts.find((id) => parts.has(id))!,
       ),
-      place: follow(joint.places![0]),
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- None of these has between.
+      place: follow(joint.places![0]) as UcsPlace,
     });
   const newJoints = joints.map((joint): Joint => {
     const followed = <Side>(side: Side, number: number, all: Side[]) =>

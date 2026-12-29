@@ -321,7 +321,7 @@ test("a relationship comes along where it still holds, and is off with the reaso
   act(() => useServer.setState({ solids: { ...build(related), joints: held } }));
   choose("hammer", "jack");
   await start();
-  expect(panel()?.textContent).toContain("1 relationship between them comes along.");
+  expect(panel()?.textContent).toContain("1 joint between them comes along.");
   expect(box(/Flat to Frame/).checked).toBe(true);
   await type("Z", "30");
   expect(box(/Flat to Frame/).disabled).toBe(true);

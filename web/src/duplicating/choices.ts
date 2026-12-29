@@ -1,5 +1,3 @@
-import { Vector3 } from "three";
-
 import type { EcadDocument, EcadFile, Joint, MotionLink, Part, RigidGroup } from "@/format";
 import type { ShownPart } from "@/model/open";
 import { placingOf, wayIn } from "@/move/placing";
@@ -17,6 +15,7 @@ import {
 } from "@/state/duplicating";
 import { settled } from "@/state/removing";
 
+import { zIn } from "@/joint/freeing";
 import { isRelationship } from "@/joint/relating";
 
 import { AXES, type Draft } from "./state";
@@ -54,12 +53,12 @@ function boxAround(parts: ShownPart[]): Box | undefined {
 /** The axis that all of these joints turn around, if it is X, Y or Z for all of them. */
 function hingeAxis(document: EcadDocument, joints: Joint[], seats: JointSeat[]) {
   const found = new Set(
-    joints.map(({ id, kind, parts }) => {
+    joints.map((joint) => {
+      const { id, kind, parts } = joint;
       const seat = seats.find((each) => each.id === id)?.on[0];
       if (!seat || (kind !== "revolute" && kind !== "cylindrical")) return -1;
       const place = document.parts.find((part) => part.id === parts[0])?.place;
-      const z = new Vector3(...seat.x).cross(new Vector3(...seat.y));
-      const way = wayIn(placingOf(place), z).toArray();
+      const way = wayIn(placingOf(place), zIn(joint, seat)).toArray();
       return way.findIndex((each) => Math.abs(each) > 1 - 1e-6);
     }),
   );
@@ -117,7 +116,7 @@ export function freeSpot(
 
 // What comes along
 
-/** A joint or a relationship to a part that isn't copied. */
+/** A joint to a part that isn't copied. */
 export interface Outside {
   joint: Joint;
   /** The part that it holds the copies to. */

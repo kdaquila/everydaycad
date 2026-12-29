@@ -64,16 +64,28 @@ export function NumberField({ unit = "mm", ...props }: FieldProps & { unit?: str
   return <TextField unit={unit} {...props} />;
 }
 
+type Options = (readonly [value: string, name: string])[];
+
+const listOf = (options: Options) =>
+  options.map(([each, name]) => (
+    <option key={each} value={each}>
+      {name}
+    </option>
+  ));
+
 /** For picking one of a few things. Each option is a value and what to call it. */
 export function SelectField({
   label,
   value,
   options,
+  more,
   onChange,
 }: {
   label: string;
   value: string;
-  options: (readonly [value: string, name: string])[];
+  options: Options;
+  /** Others, under a title of their own. */
+  more?: { title: string; options: Options };
   onChange: (value: string) => void;
 }) {
   return (
@@ -83,11 +95,8 @@ export function SelectField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
-        {options.map(([each, name]) => (
-          <option key={each} value={each}>
-            {name}
-          </option>
-        ))}
+        {listOf(options)}
+        {more && <optgroup label={more.title}>{listOf(more.options)}</optgroup>}
       </select>
     </LabelledRow>
   );

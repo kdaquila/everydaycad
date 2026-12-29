@@ -1,6 +1,7 @@
 import { cn } from "cn";
 
 import { Icon } from "@/pieces/Icon";
+import { Tip } from "@/pieces/Tip";
 import { nameOf } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { useCurrentDocument } from "@/state/file";
@@ -16,6 +17,7 @@ export function Slot({
   empty,
   pick,
   part,
+  onCenter,
 }: {
   draft: Draft;
   slot: Draft["slot"];
@@ -24,6 +26,8 @@ export function Slot({
   pick?: Taken;
   /** Where it is. Shown by itself if only the part counts. */
   part?: string;
+  /** Asks for another face, to go halfway between the two. Only if this one is flat. */
+  onCenter?: () => void;
 }) {
   const document = useCurrentDocument();
   const isNext = draft.slot === slot;
@@ -53,6 +57,18 @@ export function Slot({
                 <span className="block text-small text-muted">
                   {pick ? (home ? `On ${home}` : pick.on) : "The whole part"}
                 </span>
+              )}
+              {onCenter && (
+                <Tip name="Center" help="Puts it halfway between this face and another one.">
+                  <button
+                    type="button"
+                    aria-label={`Center ${label.toLowerCase()}`}
+                    className="rounded-control text-small text-link hover:underline"
+                    onClick={onCenter}
+                  >
+                    Center
+                  </button>
+                </Tip>
               )}
             </p>
             <button

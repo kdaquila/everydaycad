@@ -34,8 +34,8 @@ import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
-import { startJoint, startRelationship, whyNotJoint, whyNotRelationship } from "@/joint/mode";
-import { isJointing, isRelating, whyNotBesideJoint } from "@/joint/state";
+import { startJoint, whyNotJoint } from "@/joint/mode";
+import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
@@ -133,6 +133,8 @@ export interface Command {
   keys?: string[];
   /** What it does, for tools whose name doesn't say it all. */
   help?: string;
+  /** Other words that the search finds it by. */
+  also?: string;
   /** Draws a line above it in its menu. */
   startsGroup?: boolean;
   /** For things that are switched on and off. */
@@ -801,20 +803,11 @@ const list = [
     menu: "Assemble",
     icon: "joint",
     keys: ["J"],
-    help: "Connects two parts and says how they may move.",
-    isOn: () => isJointing() && !isRelating(),
+    help: "Connects two parts, and holds or frees each way that they could move.",
+    also: "relationship align center angle tangent rigid revolute hinge slider cylindrical pin-slot planar ball custom",
+    isOn: isJointing,
     whyNot: whyNotJoint,
     run: startJoint,
-  },
-  {
-    id: "relationship",
-    name: "Relationship",
-    menu: "Assemble",
-    icon: "relationship",
-    help: "Aligns, angles, centers or touches two parts, one step of freedom at a time.",
-    isOn: isRelating,
-    whyNot: whyNotRelationship,
-    run: () => startRelationship(),
   },
   {
     id: "motionLink",
@@ -862,7 +855,7 @@ const list = [
     name: "Duplicate with joints…",
     menu: "Assemble",
     icon: "copy",
-    help: "Copies the selected parts together with the joints and relationships between them, so the copies move the same way.",
+    help: "Copies the selected parts together with the joints between them, so the copies move the same way.",
     isOn: isDuplicating,
     whyNot: whyNotDuplicate,
     run: startDuplicating,

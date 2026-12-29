@@ -210,7 +210,6 @@ const starts = {
   "a box": run("quickBox"),
   "a cylinder": run("quickCylinder"),
   "a revolve": run("revolve"),
-  "a relationship": run("relationship"),
   "a joint": run("joint"),
   "a motion link": run("motionLink"),
   "a rigid group": run("rigidGroup"),

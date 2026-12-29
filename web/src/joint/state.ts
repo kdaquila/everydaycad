@@ -1,11 +1,13 @@
 import { create } from "zustand";
 
-import type { EcadFile, Joint, Relationship, Revolute, UcsPlace } from "@/format";
+import type { EcadFile, Joint, JointPlace, Relationship, Revolute } from "@/format";
 import { isGrouping } from "@/grouping/state";
 import { isLinking } from "@/linking/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
 import type { JointRange, JointValues, WaysLeft } from "@/server/messages";
+
+import type { Free } from "./freeing";
 
 export type Kind = Joint["kind"];
 /** The kinds that say only one thing about two parts. */
@@ -20,19 +22,22 @@ export interface Side {
   z?: Taken;
   /** What x goes by. That is the way that a slot goes. */
   x?: Taken;
-  /** Only for center: the other flat thing, as it is about the middle between the two. */
+  /** The other flat face, if it is about the middle between the two. */
   other?: Taken;
 }
 
 /** All that can be chosen in the panel. */
-export interface Choice {
+export interface Choice extends Free {
+  /** Goes with what is free. Those that say only one thing don't use that. */
   kind: Kind;
+  /** Lays an edge or a line on a face. In the file, that is an align or a center. */
+  onFace: boolean;
   sides: [Side | undefined, Side | undefined];
   /** Whether the parts stay where they are, instead of moving into place. */
   stays: boolean;
   /** Turns the second part over. */
   flip: boolean;
-  /** Only for a relationship: the engine flips it if that is nearer, until someone presses Flip. */
+  /** Whether the engine flips it if that is nearer, until someone presses Flip. */
   isNearest: boolean;
   /** In degrees, for a relationship that keeps an angle. It can be a formula. */
   angle: string;
@@ -59,10 +64,10 @@ export interface Draft extends Choice {
   before?: Joint;
   documentId: string;
   /**
-   * What the next click is for: a place on the first or second part, or the way of the slot. For a
-   * relationship, 2 and 3 are the other face on the first and the second part.
+   * What the next click is for: a place on the first or second part, the other face of one of those
+   * (2 and 3), or the x of the first one, which is the way that a slot goes.
    */
-  slot: 0 | 1 | 2 | 3;
+  slot: 0 | 1 | 2 | 3 | "x";
   /** Where its sliders were put, in degrees and mm. */
   to?: JointValues;
   /** How it started, to see whether anything was changed. */
@@ -76,16 +81,16 @@ export interface Look {
   /** Where the parts go. Nothing if they stay. */
   places?: Places;
   /** For parts that stay: what the joint has to say for that. */
-  sits?: UcsPlace[];
+  sits?: JointPlace[];
   /** Why it can't be done like this. */
   problem?: string;
   /** What won't work after this, though it can be done. */
   warnings: string[];
   /** How far the joint is turned and slid. Nothing if it can't be, or if it holds nothing. */
   at?: JointValues;
-  /** How the two parts can still move against each other, for a relationship that holds. */
+  /** How the two parts can still move against each other, if it holds. */
   left?: WaysLeft;
-  /** Whether the engine flipped a relationship, as that is nearer. */
+  /** Whether the engine flipped it, as that is nearer. */
   flips?: boolean;
   /** Its limits, with their formulas worked out. */
   turns?: JointRange;
@@ -123,15 +128,11 @@ export const useJoint = create<JointState>(() => ({}));
 export const joinedPlaces = ({ look, slid, play }: JointState) =>
   play?.places ?? slid?.places ?? look?.places;
 
-/** Whether the mouse is needed to pick what a joint or a relationship sits on. */
+/** Whether the mouse is needed to pick what a joint sits on. */
 export const isJointing = () => useJoint.getState().draft !== undefined;
-const RELATED: ReadonlySet<Kind> = new Set<RelatedKind>(["align", "angle", "center", "tangent"]);
-/** Whether it is a relationship that is made or changed. */
-export const isRelating = () => RELATED.has(useJoint.getState().draft?.kind ?? "rigid");
 
 /** Why nothing else can start meanwhile, beside a joint, a Motion Link or a rigid group. */
 export const whyNotBesideJoint = () => {
-  if (isRelating()) return "Finish the relationship first.";
   if (isJointing()) return "Finish the joint first.";
   if (isLinking()) return "Finish the motion link first.";
   return isGrouping() ? "Finish the rigid group first." : undefined;

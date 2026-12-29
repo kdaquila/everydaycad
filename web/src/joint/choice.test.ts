@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import type { Joint } from "@/format";
+import type { Joint, JointPlace, Relationship } from "@/format";
 import type { Taken } from "@/plane/state";
 
 import {
@@ -10,8 +10,13 @@ import {
   jointOf,
   losesFormulas,
   losesLimits,
+  nameOfKind,
+  switchesOf,
+  withFree,
+  withoutPlace,
   withPick,
 } from "./choice";
+import { FREE } from "./freeing";
 import type { Draft } from "./state";
 
 const noLine = () => false;
@@ -69,6 +74,27 @@ test.each<[string, Joint]>([
       slide_limits: { min: 0 },
     },
   ],
+  [
+    "a hinge around the red line that is turned over",
+    { ...both, kind: "revolute", places: [top("a"), { ...top("b"), turn: 180 }], z_is: "x" },
+  ],
+  [
+    "a slot along the green line",
+    { ...both, kind: "pin-slot", places: [top("a"), top("b")], z_is: "x", x_is: "y" },
+  ],
+  [
+    "a custom one between two faces",
+    {
+      ...both,
+      kind: "custom",
+      places: [{ between: ["a/left", "a/right"], x: "a/top" }, top("b")],
+      slides: ["x", "z"],
+    },
+  ],
+  [
+    "a custom one that turns every way",
+    { ...both, kind: "custom", places: [top("a"), top("b")], slides: ["y"], turns: "free" },
+  ],
   ["a hinge in numbers", { ...both, kind: "revolute", at: [1, 2, 3], direction: [0, 0, 1] }],
 ])("%s is read and written without a change", (_, joint) => {
   const choice = choiceOf(joint, noLine);
@@ -79,8 +105,12 @@ test.each<[string, Joint]>([
 
 test("limits stay with another kind that can have them, and go with one that can't", () => {
   const draft = { ...fresh, ...choiceOf(hinge, noLine), before: hinge };
-  expect(jointOf({ ...draft, kind: "slider" }, "j", "")).not.toHaveProperty("limits");
-  expect(jointOf({ ...draft, kind: "planar" }, "j", "")).toMatchObject({ limits: hinge.limits });
+  expect(jointOf({ ...draft, ...withFree(draft, FREE.slider) }, "j", "")).not.toHaveProperty(
+    "limits",
+  );
+  expect(jointOf({ ...draft, ...withFree(draft, FREE.planar) }, "j", "")).toMatchObject({
+    limits: hinge.limits,
+  });
   expect(losesLimits({ before: hinge, kind: "slider" })).toBe(true);
   expect(losesLimits({ before: hinge, kind: "planar" })).toBe(false);
 });
@@ -101,9 +131,11 @@ test("other limits leave the places of a joint as they are, also if its parts st
   expect(isChanged({ ...draft, to: { angle: 3 } })).toBe(true);
 });
 
-test("two flat faces go against each other, and an edge doesn't", () => {
-  expect(after(fresh, flat("a"), flat("b")).flip).toBe(true);
-  expect(after(fresh, flat("a"), taken("b", "hole", "straight")).flip).toBe(false);
+test("another place leaves it to the engine again which way round is nearer", () => {
+  const start = choiceOf(hinge, noLine);
+  const draft: Draft = { ...fresh, ...start, flip: true, start, id: "j", before: hinge };
+  expect(draft.isNearest).toBe(false);
+  expect(after(draft, flat("b", "side"))).toMatchObject({ isNearest: true, flip: false });
 });
 
 test("a click on a part that is in it already gives that part another place", () => {
@@ -113,8 +145,8 @@ test("a click on a part that is in it already gives that part another place", ()
 });
 
 test("a pin-slot asks for the way of the slot last, on the part that has it", () => {
-  const draft = after({ ...fresh, kind: "pin-slot" }, flat("a"), flat("b"));
-  expect(draft.slot).toBe(2);
+  const draft = after({ ...fresh, kind: "pin-slot", ...FREE["pin-slot"] }, flat("a"), flat("b"));
+  expect(draft.slot).toBe("x");
   expect(withPick(draft, flat("b", "side"))).toMatch(/first part/);
   expect(after(draft, flat("a", "side")).sides[0]?.x?.on).toBe("a/side");
 });
@@ -140,4 +172,80 @@ test("formulas of a second place are known, as they turn into numbers", () => {
   expect(losesFormulas({ before: withOffset("gap") })).toBe(true);
   expect(losesFormulas({ before: withOffset(4) })).toBe(false);
   expect(losesFormulas({})).toBe(false);
+});
+
+test("a place goes halfway to a face opposite, and back to the first one", () => {
+  const draft = after(
+    { ...after(fresh, flat("a", "left"), flat("b")), slot: 2 },
+    flat("a", "right"),
+  );
+  const placesNow = (sides: Draft["sides"]) => {
+    const joint = jointOf({ ...draft, sides }, "j", "J");
+    return joint && "places" in joint ? joint.places : undefined;
+  };
+  expect(placesNow(draft.sides)).toEqual([{ between: ["a/left", "a/right"] }, top("b")]);
+  const alone: JointPlace = { at: { kind: "center", on: "a/left" }, z: "a/left" };
+  expect(placesNow(withoutPlace(draft.sides, 2))).toEqual([alone, top("b")]);
+  expect(withPick({ ...draft, slot: 2 }, flat("a", "left"))).toMatch(/same face/);
+  expect(withPick({ ...draft, slot: 2 }, taken("a", "hole", "straight"))).toMatch(/flat face/);
+});
+
+const related = (kind: "align" | "center", sides: Relationship["sides"]): Relationship => ({
+  ...both,
+  kind,
+  sides,
+  reverse: true,
+});
+const corner = (part: string) => ({ at: { kind: "corner" as const, on: `${part}/corner` } });
+
+test.each<[string, Relationship, unknown, string[]]>([
+  [
+    "faces in one plane",
+    { ...related("align", [{ on: "a/top" }, { on: "b/top" }]), offset: "gap" },
+    { slides: ["x", "y"], turns: "z" },
+    ["a", "b"],
+  ],
+  [
+    "a middle between faces",
+    related("center", [{ between: ["a/left", "a/right"] }, { on: "b/top" }]),
+    { slides: ["x", "y"], turns: "z" },
+    ["a", "b"],
+  ],
+  [
+    "a point on a face",
+    { ...related("align", [corner("a"), { on: "b/top" }]), reverse: undefined },
+    { slides: ["x", "y"], turns: "free" },
+    ["b", "a"],
+  ],
+  [
+    "two points",
+    { ...related("align", [corner("a"), corner("b")]), reverse: undefined },
+    FREE.ball,
+    ["a", "b"],
+  ],
+])("%s stay what they are, until a switch makes a joint of them", (_, old, free, parts) => {
+  const start = choiceOf(old, noLine);
+  const draft: Draft = { ...fresh, ...start, start, id: "j", before: old };
+  expect(isChanged(draft)).toBe(false);
+  expect(jointOf(draft, "j", "")).toEqual(JSON.parse(JSON.stringify(old)));
+  expect(switchesOf(draft)).toEqual(free);
+  const joint = jointOf({ ...draft, ...withFree(draft, FREE.rigid) }, "j", "");
+  const offset = old.offset ? { offset: [0, 0, old.offset] } : {};
+  const over = old.reverse ? { reverse: true } : {};
+  expect(joint).toMatchObject({ kind: "rigid", parts, places: [offset, over] });
+});
+
+test("an edge on a face has a name of its own", () => {
+  const edge = { on: "b/top & b/left" };
+  const old = { ...related("align", [{ on: "a/top" }, edge]), reverse: undefined };
+  expect(nameOfKind(old)).toBe("Edge on a face");
+  const choice = choiceOf(old, (on) => on.includes(" & "));
+  expect(choice).toMatchObject({ kind: "align", onFace: true });
+  expect(switchesOf(choice)).toBeUndefined();
+  const between = { between: ["a/left", "a/right"] as [string, string] };
+  const halfway = { ...old, kind: "center" as const, sides: [between, edge] as [object, object] };
+  const again = choiceOf(halfway, (on) => on.includes(" & "));
+  expect(jointOf({ ...fresh, ...again, before: halfway }, "j", "")).toEqual(
+    JSON.parse(JSON.stringify(halfway)),
+  );
 });

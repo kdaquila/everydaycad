@@ -12,18 +12,27 @@ import type { JointSeat, SketchPlane } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { currentDocument, openFile, undo, useFile } from "@/state/file";
+import { currentDocument, openFile, useFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { select, useSelection } from "@/model/selection";
 
 import { choiceOf } from "./choice";
 import { isLooked } from "./look";
-import { change, choose, chooseKind, editJoint, escapeJoint, flipOver, whyNotDone } from "./mode";
+import {
+  change,
+  choose,
+  chooseKind,
+  editJoint,
+  escapeJoint,
+  flipOver,
+  type Special,
+  whyNotDone,
+} from "./mode";
 import { hasOffset, isRelationship, relationshipOf } from "./relating";
-import { type RelatedKind, useJoint } from "./state";
+import { useJoint } from "./state";
 
-/* The panel of a relationship, with the engine that says where the parts go. */
+/* The special kinds in the panel, and an align or a center from a file, with the real engine. */
 
 const file: EcadFile = {
   version: 1,
@@ -136,52 +145,55 @@ const press = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }));
   await answered();
 };
-async function begin(kind: RelatedKind, ...picks: string[]) {
+async function begin(kind: Special, ...picks: string[]) {
   act(() => {
-    runCommand(commandOf("relationship"));
+    runCommand(commandOf("joint"));
     chooseKind(kind);
     for (const pick of picks) choose(face(pick));
   });
   await answered();
 }
-
-test("one is made, changed, flipped and deleted, each as one step to undo", async () => {
-  await begin("align", "base/top", "lid/bottom");
-  expect(openFile()).toBe(file); // Nothing before OK.
-  screen.getByText("The two can still slide two ways and turn one way.");
-  await press("OK");
-  // The faces look at each other already, so they stay so.
-  expect(joints()).toEqual([
-    {
-      id: "align-1",
-      name: "Align 1",
-      kind: "align",
-      parts: ["base", "lid"],
-      sides: [{ on: "base/top" }, { on: "lid/bottom" }],
-      reverse: true,
-    },
-  ]);
-  expect(lidAt()).toEqual([80, 5, 10]); // Only down, and not to the middle.
-  expect(undos()).toBe(1);
-
+/** Opens a file with an align or a center in it, and that one in the panel. */
+async function open(joint: Pick<Relationship, "kind" | "sides"> & Partial<Relationship>) {
+  const old: Relationship = { id: "old", name: "Old", parts: ["base", "lid"], ...joint };
+  const made = { ...file, documents: [{ ...file.documents[0]!, joints: [old] }] };
+  act(() => openForTest(made));
   await answered();
-  screen.getByRole("region", { name: "Relationships" });
-  act(() => editJoint("align-1"));
+  act(() => editJoint("old"));
+  await answered();
+  return made;
+}
+
+const align = (): Pick<Relationship, "kind" | "sides"> => ({
+  kind: "align",
+  sides: [{ on: "base/top" }, { on: "lid/bottom" }],
+});
+
+test("an align from a file stays one while only its sizes change", async () => {
+  const made = await open({ ...align(), reverse: true });
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("align");
+  screen.getByText("The two can still slide two ways and turn one way.");
+  expect(screen.getByRole("button", { name: "Free x" }).getAttribute("aria-pressed")).toBe("true");
+  await press("OK");
+  expect(openFile()).toBe(made); // Only opened and closed.
+  expect(undos()).toBe(0);
+
+  act(() => editJoint("old"));
   await answered();
   fireEvent.change(screen.getByRole("textbox", { name: /^Offset/ }), {
     target: { value: "gap * 2" },
   });
   await answered();
   await press("OK");
-  expect(joints()[0]).toMatchObject({ offset: "gap * 2", reverse: true });
+  expect(joints()[0]).toMatchObject({ kind: "align", offset: "gap * 2", reverse: true });
   expect(lidAt()?.[2]).toBeCloseTo(18);
-  act(() => editJoint("align-1"));
+  act(() => editJoint("old"));
   await answered();
   act(flipOver);
   await answered();
   await press("OK");
   expect(joints()[0]).not.toHaveProperty("reverse");
-  expect(undos()).toBe(3);
+  expect(undos()).toBe(2);
 
   act(() => {
     startDeleting();
@@ -189,35 +201,33 @@ test("one is made, changed, flipped and deleted, each as one step to undo", asyn
   });
   await answered();
   expect(joints()).toEqual([]);
-  expect(useWindow.getState().notice).toContain("Deleted Align 1.");
-  act(() => void undo());
-  expect(joints()).toHaveLength(1);
+  expect(useWindow.getState().notice).toContain("Deleted Old.");
 });
 
-test("the center of two faces on each part goes in as the middle between them", async () => {
-  await begin("center", "base/left");
-  expect(screen.getAllByText(/Pick the other face on this part too/)).not.toHaveLength(0);
-  act(() => choose(face("base/right")));
-  act(() => choose(face("lid/left")));
-  screen.getByRole("button", { name: "Pick second to" });
-  act(() => choose(face("lid/right")));
-  await answered();
-  await press("OK");
-  expect(joints()[0]?.sides).toEqual([
-    { between: ["base/left", "base/right"] },
-    { between: ["lid/left", "lid/right"] },
+test("a switch makes a joint of an old align, on the same faces", async () => {
+  await open({ ...align(), reverse: true });
+  await press("Hold x");
+  expect(useJoint.getState().draft).toMatchObject({ kind: "pin-slot", slides: ["y"], turns: "z" });
+  expect(useJoint.getState().draft?.sides).toMatchObject([
+    { at: { as: "spot", at: "center", on: "base/top" }, z: { on: "base/top" } },
+    { at: { as: "spot", at: "center", on: "lid/bottom" }, z: { on: "lid/bottom" } },
   ]);
-  act(() => editJoint("center-1"));
-  await answered();
+});
+
+test("a center from a file keeps its two faces on each part", async () => {
+  const made = await open({
+    kind: "center",
+    sides: [{ between: ["base/left", "base/right"] }, { between: ["lid/left", "lid/right"] }],
+  });
+  screen.getByRole("button", { name: "Pick second to" });
   act(() => void escapeJoint());
-  expect(undos()).toBe(1);
-  expect(useSelection.getState().selected).toMatchObject([{ kind: "joint", name: "center-1" }]);
+  expect(openFile()).toBe(made);
+  expect(useSelection.getState().selected).toMatchObject([{ kind: "joint", name: "old" }]);
 });
 
 test("another kind keeps what fits it", async () => {
-  await begin("align", "base/top");
-  act(() => choose({ as: "spot", at: "corner", on: "lid/corner", part: "lid" }));
-  expect(useJoint.getState().draft?.sides[1]?.at?.as).toBe("spot");
+  await begin("tangent", "base/top");
+  expect(screen.queryByRole("group", { name: "Turn" })).toBeNull();
   act(() => chooseKind("angle"));
   expect(useJoint.getState().draft).toMatchObject({
     slot: 1,
@@ -230,17 +240,27 @@ test("another kind keeps what fits it", async () => {
   await answered();
   screen.getByText("The two can still slide every way and turn two ways.");
   await press("OK");
-  expect(joints()[0]).toMatchObject({ kind: "angle", angle: 30 });
+  expect(joints()[0]).toMatchObject({ kind: "angle", angle: 30, name: "Joint 1" });
 });
 
-test("one that contradicts an older one says so, and can still be kept", async () => {
-  await begin("align", "base/top", "lid/bottom");
-  await press("OK");
-  await answered();
-  await begin("align", "base/top", "lid/top");
-  screen.getByText(/can't be met together with "Align 1"/);
-  await press("Cancel");
-  expect(joints()).toHaveLength(1);
+test("an edge on a face goes in the file as an align, or as a center between two faces", async () => {
+  await begin("on-face", "base/left");
+  act(() => choose({ as: "spot", at: "corner", on: "lid/corner", part: "lid" }));
+  expect(useWindow.getState().notice).toContain("That is a point");
+  act(() => choose(face("lid/top")));
+  expect(whyNotDone(useJoint.getState().draft!)).toMatch(/the other an edge/);
+  act(() => choose({ as: "line", on: "lid/top & lid/left", part: "lid" }));
+  const { draft } = useJoint.getState();
+  expect(relationshipOf(draft!, "it", "It")).toMatchObject({
+    kind: "align",
+    sides: [{ on: "base/left" }, { on: "lid/top & lid/left" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Center first" }));
+  act(() => choose(face("base/right")));
+  expect(relationshipOf(useJoint.getState().draft!, "it", "It")).toMatchObject({
+    kind: "center",
+    sides: [{ between: ["base/left", "base/right"] }, {}],
+  });
 });
 
 test("a face that is gone can be picked again from the list", async () => {
@@ -263,16 +283,6 @@ test("a face that is gone can be picked again from the list", async () => {
   await answered();
   await press("OK");
   expect(joints()[0]?.sides[1]).toEqual({ on: "lid/bottom" });
-});
-
-test("Flip also works on a new one that the engine turned over by itself", async () => {
-  await begin("align", "base/top", "lid/bottom");
-  const { look } = useJoint.getState();
-  expect(look?.flips).toBe(true);
-  await press("Flip");
-  expect(useJoint.getState().look?.places).not.toEqual(look?.places);
-  await press("OK");
-  expect(joints()[0]).not.toHaveProperty("reverse");
 });
 
 test("an origin axis is a line, so it keeps which way round it is", () => {
