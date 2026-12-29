@@ -7,13 +7,11 @@ import { useBlend } from "@/blend/state";
 import { commandOf, runCommand } from "@/commands/commands";
 import { choose as chooseExtrude, editExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
-import type { EcadFile, Note, Sketch } from "@/format";
+import type { EcadFile, Sketch } from "@/format";
 import { addSpot } from "@/hole/mode";
 import { useHole } from "@/hole/state";
 import { choose as chooseFace, startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
-import { editNote, type as typeNote } from "@/notes/mode";
-import { useNotes } from "@/notes/state";
 import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { putAt } from "@/quick/mode";
@@ -46,11 +44,6 @@ const sketch: Sketch = {
   dimensions: [{ id: "d1", kind: "radius", items: ["o1"], value: 5 }],
 };
 const lost: Sketch = { ...sketch, id: "lost", name: "Lost", part: "plate", on: "plate/gone" };
-const note: Note = {
-  id: "n",
-  text: "Look",
-  spot: { part: "plate", kind: "face", on: "plate/top" },
-};
 const file: EcadFile = {
   version: 1,
   variables: [],
@@ -91,7 +84,6 @@ const file: EcadFile = {
         lost,
       ],
       joints: [],
-      notes: [note],
     },
     { id: "lid", name: "Lid", parts: [], steps: [], joints: [] },
   ],
@@ -103,7 +95,6 @@ const open = vi.fn<(name: string) => void>();
 
 beforeEach(() => {
   usePlane.setState(usePlane.getInitialState(), true);
-  useNotes.setState(useNotes.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
@@ -185,13 +176,6 @@ const panels = {
     now: () => usePlane.getState().draft,
     saved: () => step("far"),
     done: { place: { offset: 7 } },
-  },
-  note: {
-    begin: () => editNote("n"),
-    change: () => typeNote("Look here"),
-    now: () => useNotes.getState().draft,
-    saved: () => home()?.notes?.[0],
-    done: { text: "Look here" },
   },
   "new face": {
     begin: () => startPickAgain(LOST),
@@ -352,9 +336,9 @@ test("a new variable stays for another document, and is asked about for another 
   expect(open).toHaveBeenCalledWith("other.ecad.json");
 });
 
-test("a note and a new variable are each asked about", () => {
-  act(panels.note.begin);
-  act(panels.note.change);
+test("a plane and a new variable are each asked about", () => {
+  act(panels.plane.begin);
+  act(panels.plane.change);
   act(startVariable);
   act(() => useWindow.setState({ draft: { name: "wall", value: "3", note: "" } }));
   act(() => showFile("other.ecad.json"));
@@ -362,7 +346,7 @@ test("a note and a new variable are each asked about", () => {
   expect(screen.getByRole("dialog", { name: "The new variable isn't finished" })).toBeDefined();
   expect(open).not.toHaveBeenCalled();
   press("Finish it first");
-  expect(home()?.notes).toMatchObject([{ text: "Look here" }]);
+  expect(step("far")).toMatchObject({ place: { offset: 7 } });
   expect(open).toHaveBeenCalledTimes(1);
 });
 

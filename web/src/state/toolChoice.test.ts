@@ -71,28 +71,36 @@ test("whatever is damaged falls back to the default", () => {
 });
 
 test("what only another version knows stays, until that section is changed", () => {
-  const kept = { later: { column: ["x"], flapOut: [] }, solid: { column: ["loom"], flapOut: [] } };
+  // Such as the section for notes, which there was once.
+  const kept = {
+    notes: { column: ["note"], flapOut: [] },
+    solid: { column: ["loom"], flapOut: [] },
+  };
   localStorage.setItem(TOOLS, JSON.stringify(kept));
-  keepTools("notes", { column: [], flapOut: ["note"] });
-  expect(JSON.parse(localStorage.getItem(TOOLS)!)).toEqual({
-    ...kept,
-    notes: { column: [], flapOut: ["note"] },
-  });
+  restoreTools();
+  expect(useTools.getState().sections).toEqual(TOOL_SECTIONS);
+  const reference = { column: ["ucs"], flapOut: ["plane", "axis", "placePoint"] } as const;
+  keepTools("reference", { column: [...reference.column], flapOut: [...reference.flapOut] });
+  expect(JSON.parse(localStorage.getItem(TOOLS)!)).toEqual({ ...kept, reference });
 });
 
 test("a choice from another window of the app shows up", () => {
-  localStorage.setItem(TOOLS, '{"notes":{"column":[],"flapOut":["note"]}}');
+  const reference = { column: ["axis"], flapOut: ["plane", "placePoint", "ucs"] };
+  localStorage.setItem(TOOLS, JSON.stringify({ reference }));
   window.dispatchEvent(new StorageEvent("storage", { key: TOOLS }));
-  expect(now("notes").flapOut).toEqual(["note"]);
+  expect(now("reference")).toMatchObject(reference);
 });
 
 test("it says so if the browser doesn't keep it, and this page still has all of it", () => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new Error("Full");
   });
-  keepTools("notes", { column: [], flapOut: ["note"] });
+  keepTools("assemble", {
+    column: ["joint"],
+    flapOut: ["insertPart", "movePart", "putBack", "rigidGroup", "ground", "duplicateWithJoints"],
+  });
   keepTools("reference", { column: ["ucs"], flapOut: ["plane", "axis", "placePoint"] });
-  expect(now("notes").flapOut).toEqual(["note"]);
+  expect(now("assemble").column).toEqual(["joint"]);
   expect(now("reference").column).toEqual(["ucs"]);
   expect(useWindow.getState().notice).toMatch(/^The browser didn't keep that\./);
 });

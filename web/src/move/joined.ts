@@ -52,7 +52,7 @@ function asked(whole: EcadDocument): {
   const placeOf = places();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
   return {
-    document: { ...document, parts, steps: [], notes: [] },
+    document: { ...document, parts, steps: [] },
     seats: seatsNow(),
   };
 }

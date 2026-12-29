@@ -11,7 +11,6 @@ import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { stopPicking } from "@/sketch/mode";
@@ -102,10 +101,6 @@ export function startPickAgain(where: string) {
   }
   if (isDeleting()) {
     say(whyNotBesideDeleting() ?? "");
-    return;
-  }
-  if (isNoting()) {
-    say("Finish the note first.");
     return;
   }
   const besideSection = whyNotBesideSection();
@@ -203,7 +198,4 @@ useSketch.subscribe(() => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelPickAgain();
-});
-useNotes.subscribe(() => {
-  if (isNoting()) cancelPickAgain();
 });

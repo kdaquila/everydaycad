@@ -90,7 +90,6 @@ export interface Resting {
   groups: string[];
   /** Those that go on without the parts. */
   smaller: string[];
-  notes: string[];
   /** The parts that look like another part from now on. */
   repainted: string[];
 }
@@ -103,7 +102,7 @@ export function restingWith(
   file: EcadFile,
   all: EcadDocument,
 ): Resting {
-  const none = { joints: [], groups: [], smaller: [], notes: [], repainted: [] };
+  const none = { joints: [], groups: [], smaller: [], repainted: [] };
   const using = new Set(keep ? [] : others.map((it) => it.part));
   if (!using.size) return none;
   const isUsed = (id: string) => using.has(id);
@@ -121,7 +120,6 @@ export function restingWith(
     joints: names(joints),
     groups: names(groups.filter((group) => isOver(group.parts))),
     smaller: names(groups.filter((group) => !isOver(group.parts))),
-    notes: document.notes?.flatMap(({ spot, text }) => (isUsed(spot.part) ? [text] : [])) ?? [],
     repainted: names(all.parts.filter(({ id }) => isUsed(id) && lookOf(id) !== lookOf(part))),
   };
 }

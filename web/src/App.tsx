@@ -19,8 +19,6 @@ import { browser } from "@/leaving/folders";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
-import { NotePins } from "@/notes/NotePins";
-import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
@@ -91,7 +89,6 @@ export function App() {
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
                   <ScriptBorder />
-                  <NotePins />
                   <SketchOverlay />
                   <MoveControls />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
@@ -122,7 +119,6 @@ export function App() {
       <PanelContents />
       <SketchPanel />
       <PlaneTool />
-      <NoteTool />
       <VariableTool />
       <PickAgainTool />
       <ExtrudeTool />

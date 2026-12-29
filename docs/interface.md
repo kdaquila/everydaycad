@@ -117,7 +117,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
 - `view/looks.ts` says how a part looks, from its material, its color and its place in the list. The numbers for materials and lights are in the engine's `looks.json`, which `looks.py` reads as well, so pictures from Python look the same. To add a material, put it there and in the schema.
-- **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines, dots and pins keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
+- **Material preview** is one of the ways to show the parts (`shading` in `view/view.ts`). `view/realMaterial.ts` has its materials and lights. They do their own exposure, so the grid, lines and dots keep their colors in every light. A selected part keeps its look and gets a wide outline, so you can see what you pick for it. Everywhere else, a part is one plain color, with edges in `edge`, or in `edge-on-dark` if the part is dark.
 - **Section view** cuts what is drawn, in `web/src/section/`. It is part of the view, like the light: never in the file, and it builds nothing.
   - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and Material preview need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
   - Draw and pick from `visibleParts()` or `useVisibleParts()` in `section/shown.ts`, which are cut. `shownParts()` in `model/open.ts` are whole, for looking up a name or where something is.
@@ -248,28 +248,13 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `DimensionLabels.tsx` draws them all, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
 - `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.
 
-## Notes
-
-Notes that are pinned to a spot are in `web/src/notes/`. `mode.ts` writes, moves and selects one, `spots.ts` turns a click into a spot, `NotePins` draws the numbers over the view, and `NotesPanel` is the list.
-
-- `spots.ts` follows the same rules as `spots.py`, and `spots.python.test.ts` checks that the engine finds each spot again. Where a note is comes from the engine with every build (`solids.notes`). Only a note that was just pinned is shown where it was clicked until then.
-- T pins to the thing that is selected, right where it was clicked. After a rebuild that place may be somewhere else, so then it asks for a click.
-- A pin stands a little beside its spot, with a thin line to a dot on it (`standAside.ts`). The line and the dot never take the mouse, so what is under the spot can be hovered and clicked like anywhere else. It goes away from the part, stays in the view, and stays clear of other pins and of the buttons over the view. Those are marked with `data-over-view`. If another side becomes the better one while the view turns, it glides there. Pins of notes on the same spot stand around it.
-- What a note is on isn't selected with the note, and selecting anything on a part closes the open note. Only the panel, where another spot can be picked, lights it up.
-- A click on a pin, or on its row in the list, opens the note beside the pin (`NoteCard.tsx`), with buttons to change, move, finish or delete it. If the spot is outside the view, only the row lights up. The panels stay as they are, as all of the note is there. A click elsewhere or Esc closes it. Turning and zooming the view doesn't.
-- The words are typed right there (`isAtPin` in the draft), after a click on them, the change button or a double-click on the pin. Enter, Esc or going on with something else keeps them, and ✗ doesn't. Ctrl+S saves them and leaves the field open. Without any words it stays open, and also if something else changed them meanwhile, until someone chooses with ✓, Enter, Esc or ✗. If the pin goes away while typing, the panel goes on with what was typed.
-- One panel does everything else: a new note, another spot, or both the words and the spot. "Move" and the list open it. The words can also be changed there when the spot is gone. If something else changes the note meanwhile, the panel takes that over. If both changed the words, it shows the other ones too.
-- Nothing is in the file until OK or going on with something else. That is one step to undo, and only what is different is changed.
-- A pin has the number that the note has in the list. Its words only show when you point at it or open it, so that a part full of notes stays readable. Behind a part it is faint, which is worked out once the view is still. Notes that are done have no pin, unless they are open, and there are no pins while a tool needs the mouse. A new tool that picks something in the view has to be in `isInTheWay` in `NotePins.tsx`.
-- A note that lost its spot has no pin. The list says why, with "Pin again", and the title of the panel counts them.
-
 ## Tool panels
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
 3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
 4. The title is the name of the tool or step.
-5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, as does a new note without any words, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
 
 That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
 

@@ -1547,14 +1547,6 @@ class PartPlace(BaseModel):
     turned: Turned1 | None = None
 
 
-class NotePlace(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: str
-    at: Place
-
-
 class SketchPlane(BaseModel):
     """
     Where a sketch lies: its 0, 0 and the directions of its x and y, all in the document.
@@ -2155,10 +2147,6 @@ class Shapes(BaseModel):
     lofts: list[LoftShape] | None = None
     """
     Which corners meet in every loft whose outlines were found, also if nothing could be made of that. Left out if there are none.
-    """
-    notes: list[NotePlace] | None = None
-    """
-    Where the notes are now. One whose spot is gone isn't here.
     """
     placed: list[PlacedPart] | None = None
     """

@@ -61,7 +61,7 @@ from everydaycad.format import FormatError, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.freeing import Turns
-from everydaycad.guard import ArgumentError, guard_all
+from everydaycad.guard import guard_all
 from everydaycad.imports import ImportFiles
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
@@ -520,14 +520,6 @@ class Model:
         }
         return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
 
-    @property
-    def notes(self) -> Lookup["Note"]:
-        """The notes that people and agents pinned to the parts, by id."""
-        found = {
-            n.id: Note(self, n, d) for d in self.file.documents for n in d.notes or []
-        }
-        return Lookup("note", found, {}, "Use part.add_note to add one.")
-
     # Changing it
 
     @property
@@ -776,7 +768,7 @@ class Model:
                 raise NotFound(f'No part "{part}" came from that file.')
             if solid not in there:
                 raise NotFound(f'There is no "{solid}" in {Path(path).name}.')
-        built = self._with_notes()
+        built = self._with_problems()
         for step in ours:
             earlier = before.solid(step.solid) if before else None
             step.file = file
@@ -818,8 +810,7 @@ class Model:
                 return lost.get(text, text) if key in format.GEOMETRY else text
 
             if lost:
-                things = (*document.steps, *document.joints, *(document.notes or []))
-                for item in things:
+                for item in (*document.steps, *document.joints):
                     change_texts(item, other_name)
 
     @property
@@ -1667,7 +1658,6 @@ class Model:
             grouped = any(step.data.group for step in self.steps.values())
             if (
                 grouped
-                or self.notes
                 or self.rigid_groups
                 or any(
                     part.material
@@ -1715,15 +1705,11 @@ class Model:
 
     @property
     def problems(self) -> list[Problem]:
-        """What is wrong with the model, if anything. A note that has lost its spot, and
-        isn't done yet, is a problem too."""
+        """What is wrong with the model, if anything."""
         built = self.rebuild()
         problems = built.problems
         homes = self.file.documents
-        if not any(
-            home.notes or home.joints or any(it.place for it in home.parts)
-            for home in homes
-        ):
+        if not any(home.joints or any(it.place for it in home.parts) for home in homes):
             return list(problems)
         builds = format.check(_only_shapes(self.file))
         written = [it for it in format.check(self.file) if it not in builds]
@@ -1733,18 +1719,10 @@ class Model:
             if self._built and built is self._built[1] and not _joins_as_drawn(home)
             for problem in self._assembly(home).problems
         ]
-        from everydaycad.spots import find_notes
+        return format.in_words(self.file, [*problems, *written, *unmet])
 
-        lost = [
-            problem
-            for document in self.file.documents
-            for problem in find_notes(document, self._measure, problems)[1]
-        ]
-        lost = [it for it in lost if it.where not in {each.where for each in written}]
-        return format.in_words(self.file, [*problems, *written, *unmet, *lost])
-
-    def _with_notes(self) -> "Rebuild":
-        """How it is built, with what is wrong with notes among the problems."""
+    def _with_problems(self) -> "Rebuild":
+        """How it is built, with all that is wrong, also with where the parts are."""
         return replace(self.rebuild(), problems=self.problems)
 
     def _effects(
@@ -1756,7 +1734,7 @@ class Model:
     ) -> "Effects":
         from everydaycad.effects import compare_builds
 
-        return compare_builds(before, self._with_notes(), home, parts, sketch)
+        return compare_builds(before, self._with_problems(), home, parts, sketch)
 
     def _remove(
         self,
@@ -1783,7 +1761,7 @@ class Model:
         gone_too = copies if dependents == "remove" else []
         for document, _ in gone_too:
             self._keep_places(document)
-        before = self._with_notes()
+        before = self._with_problems()
         old = home.model_copy(
             update={
                 "parts": [*home.parts],
@@ -1800,13 +1778,13 @@ class Model:
         gone = {*removal.steps, *(removal.dependents if is_all else ())}
         changed = {part for id, part in in_parts.items() if id in gone and part}
         effects = self._effects(before, home, changed)
-        # A note that loses its spot is told about, but is no reason to stop.
+        # Other problems are told about, but are no reason to stop.
         steps_broken = [
             it for it in effects.broken if re.search("/(steps|joints)/", it.where)
         ]
         if dependents == "refuse" and steps_broken:
             home.parts[:], home.steps[:] = old.parts, old.steps
-            home.joints[:], home.notes = old.joints, old.notes
+            home.joints[:] = old.joints
             home.rigid_groups = old.rigid_groups
             for part, place in places:
                 part.place = place
@@ -1830,7 +1808,6 @@ class Model:
             ],
             back=[id for id in were_used if id not in format.used_up(home)]
             + [id for it in others for id in it.back],
-            notes=[*removal.notes, *(id for it in others for id in it.notes)],
             freed=[*removal.freed, *(id for it in others for id in it.freed)],
             moved=effects.moved,
             reshaped=effects.reshaped,
@@ -1884,7 +1861,7 @@ class Model:
         """Save a PNG of every part, replacing any older picture of that name.
 
         `view` is a side to look from, or the direction from the model to the viewer.
-        `close_up` puts a part, face, edge, corner, note or point in the middle, and
+        `close_up` puts a part, face, edge, corner or point in the middle, and
         `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
         takes away what is in front of y = 20, and `cut={"on": face, "distance": -2}`
         what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
@@ -2473,11 +2450,10 @@ class Document:
         put in all of them, with False in none, and otherwise in those that it names.
         Both the group and joints to what it hangs on can keep the original from moving.
 
-        Materials, limits and notes on parts, steps and joints come along. Notes that
-        are pinned to a spot stay with the original. What stays where it is among these
-        parts does so among the copies too, unless they hang on something that isn't
-        copied. The first part, which stays without saying so, needs a joint or a rigid
-        group with another copied part for that.
+        Materials, limits and notes on parts, steps and joints come along. What stays
+        where it is among these parts does so among the copies too, unless they hang on
+        something that isn't copied. The first part, which stays without saying so,
+        needs a joint or a rigid group with another copied part for that.
 
         A joint can have a single place, on a face or edge of one of its parts. If only
         one of them is copied, the copy gets a coordinate system there for its joint.
@@ -2582,13 +2558,12 @@ class Document:
         gone_too = copies if dependents == "remove" else []
         for document, _ in gone_too:
             model._keep_places(document)
-        before = model._with_notes() if copies else None
+        before = model._with_problems() if copies else None
         for document, removal in gone_too:
             removing.carry_out(document, removal, with_dependents=True)
         documents = model.file.documents
         documents[:] = [each for each in documents if each is not home]
         others = [removal for _, removal in gone_too]
-        joints, notes = home.joints, home.notes or []
         return Removed(
             steps=[
                 *(step.id for step in home.steps),
@@ -2599,14 +2574,13 @@ class Document:
                 *(id for it in others for id in it.parts),
             ],
             joints=[
-                *(it.id for it in joints),
+                *(it.id for it in home.joints),
                 *(i for it in others for i in it.joints),
             ],
             rigid_groups=[
                 *(it.id for it in home.rigid_groups or []),
                 *(i for it in others for i in it.groups),
             ],
-            notes=[*(it.id for it in notes), *(i for it in others for i in it.notes)],
             back=[id for it in others for id in it.back],
             freed=[id for it in others for id in it.freed],
             moved=[],
@@ -2861,7 +2835,7 @@ class Part:
     @property
     def used_by(self) -> "Combine | None":
         """The step that made it part of another one, or None. It has no solid of its
-        own from there on, and its joints, rigid groups, notes and material rest. All of
+        own from there on, and its joints, rigid groups and material rest. All of
         that is back once that step is gone, or keeps its parts."""
         step = format.used_up(self._home).get(self.id)
         return None if step is None else Combine(self._model, step, self._home)
@@ -3487,7 +3461,7 @@ class Part:
         They are used where they are now, also if joints put them there. Moving parts or
         joints later doesn't change that. The others are used up, unless you `keep` them
         as parts of their own too. A part that is used up has no solid any more, and its
-        joints, rigid groups, notes and material rest. `remove` this step to have it all
+        joints, rigid groups and material rest. `remove` this step to have it all
         back. `Part.used_by` says whether a part is.
 
         Faces of a part that is used up keep their names, such as `peg/top`. While it is
@@ -3678,205 +3652,6 @@ class Part:
         measured = self._model._measure(self.id)
         assert measured
         return measured
-
-    # Notes on it
-
-    @property
-    def notes(self) -> Lookup["Note"]:
-        """The notes that are pinned to this part, by id."""
-        found = {
-            id: note
-            for id, note in self._model.notes.items()
-            if note.data.spot.part == self.id
-        }
-        return Lookup("note", found, {}, "Use add_note to add one.")
-
-    def add_note(
-        self,
-        text: str,
-        on: "Face | Edge | Corner | str",
-        at: tuple[Size, Size, Size] | None = None,
-        *,
-        by: str | None = None,
-    ) -> "Note":
-        """Pin a note to a face, edge or corner of this part, for whoever works on it.
-
-        `at` is the exact spot, which has to be on it. Without it, all of the face or
-        edge is meant. `by` is your name.
-        """
-        self._check_here()
-        made_by = text.partition("/")[0] if "/" in text else ""
-        is_name = any(step.id == made_by for step in self._home.steps)
-        if isinstance(on, str) and is_name and "/" not in on:
-            message = "text and on are the wrong way round"
-            raise ArgumentError(f"{message}. It goes add_note(text, on, at, by=).")
-        model, home = self._model, self._home
-        note = _make(
-            ft.Note,
-            id=format.new_id(model.file, "note", text),
-            text=_note_text(text),
-            spot=self._spot(on, at),
-            by=by,
-        )
-        home.notes = [*(home.notes or []), note]
-        return Note(model, note, home)
-
-    def _spot(
-        self, on: "Face | Edge | Corner | str", at: tuple[Size, Size, Size] | None
-    ) -> ft.NoteSpot:
-        from everydaycad.measure import Corner, Edge, Face
-        from everydaycad.spots import make_spot
-
-        match on:
-            case str():
-                thing = self._called(on)
-            case Face():  # As it is now, and in this part.
-                thing = self.face(on.name)
-            case Edge():
-                thing = self.edge(on.name)
-            case Corner():
-                thing = self.corner(on.name)
-            case _:
-                raise TypeError("Pass a face, edge or corner of the part, or its name.")
-        length = Formulas(self._model.file.variables).length
-        point = None if at is None else (length(at[0]), length(at[1]), length(at[2]))
-        return make_spot(self.id, thing, point, self._measured(), self._placing)
-
-    def _called(self, name: str) -> "Face | Edge | Corner":
-        """The one face, edge or corner with this name."""
-        found: list[Face | Edge | Corner] = []
-        errors: list[ValueError] = []
-        for find in (self.face, self.edge, self.corner):
-            try:
-                found.append(find(name))
-            except ValueError as error:
-                errors.append(error)
-        if len(found) == 1:
-            return found[0]
-        if found:
-            message = f'"{name}" can be more than one thing. Pass the thing itself'
-            raise ValueError(f'{message}, such as part.edge("{name}").')
-        raise errors[min(name.count(" & "), 2)]
-
-
-class Note:
-    """Something that a person or an agent said about one spot on a part."""
-
-    def __init__(self, model: Model, data: ft.Note, home: ft.EcadDocument) -> None:
-        self._model = model
-        self._home = home
-        self.data = data
-        """The note as it is in the file."""
-
-    @property
-    def id(self) -> str:
-        return self.data.id
-
-    @property
-    def text(self) -> str:
-        return self.data.text
-
-    @text.setter
-    def text(self, text: str) -> None:
-        self.data.text = _note_text(text)
-
-    @property
-    def by(self) -> str | None:
-        """Who wrote it. None is the person in the app."""
-        return self.data.by
-
-    @property
-    def done(self) -> bool:
-        """Whether it has been dealt with. Set it to True once you have."""
-        return self.data.done
-
-    @done.setter
-    def done(self, done: bool) -> None:
-        self._check_here()
-        self.data.done = _yes(done)
-
-    @property
-    def part(self) -> Part:
-        """The part it is pinned to."""
-        return self._model.parts[self.data.spot.part]
-
-    @property
-    def problem(self) -> str | None:
-        """Why its spot can't be found any more, or None if it can."""
-        try:
-            self._find()
-        except ValueError as error:
-            return str(error)
-        return None
-
-    @property
-    def on(self) -> "Face | Edge | Corner":
-        """The face, edge or corner it is pinned to, as it is now."""
-        return self._find()[0]
-
-    @property
-    def at(self) -> "Place3":
-        """Where it is now. Raises ValueError if its spot is gone."""
-        return self._find()[1]
-
-    @property
-    def view(self) -> "Place3":
-        """The direction to look from to see its spot, for `picture`."""
-        from everydaycad.measure import in_place
-        from everydaycad.spots import open_view
-
-        thing, place = self._find()
-        built, parts = self._model.rebuild().parts, self._model.parts
-        solids = [
-            in_place(solid.shape, parts[id]._placing) for id, solid in built.items()
-        ]
-        return open_view(place, thing, self.part._measured(), solids)
-
-    def _find(self) -> "tuple[Face | Edge | Corner, Place3]":
-        from everydaycad.spots import find_spot
-
-        self._check_here()
-        drawn, now = self.part._drawn(), self.part._measured()
-        found, at = find_spot(self.data.spot, drawn)
-        x, y, z = self.part._placing.point(at)
-        # Both lists have the same things in the same order.
-        things = zip(
-            (*drawn.faces, *drawn.edges, *drawn.corners),
-            (*now.faces, *now.edges, *now.corners),
-            strict=True,
-        )
-        thing = next(here for there, here in things if there is found)
-        return thing, (_tidy(x), _tidy(y), _tidy(z))
-
-    def pin(
-        self,
-        on: "Face | Edge | Corner | str",
-        at: tuple[Size, Size, Size] | None = None,
-        *,
-        part: Part | None = None,
-    ) -> None:
-        """Pin it to another spot, on the same part or another one. See `add_note`."""
-        self._check_here()
-        home = part or self.part
-        if home._model is not self._model or home._home is not self._home:
-            raise ValueError(f'Part "{home.id}" isn\'t in the same document.')
-        self.data.spot = home._spot(on, at)
-
-    def remove(self) -> None:
-        self._check_here()
-        notes = [note for note in self._home.notes or [] if note is not self.data]
-        self._home.notes = notes or None
-
-    def _check_here(self) -> None:
-        here = self._home in self._model.file.documents
-        if not here or not any(note is self.data for note in self._home.notes or []):
-            raise ValueError(f'Note "{self.id}" isn\'t in this model any more.')
-
-    @override
-    def __repr__(self) -> str:
-        spot = self.data.spot
-        state = ", done" if self.done else ""
-        return f'Note("{self.text}" on {spot.on} of part {spot.part}{state})'
 
 
 class _Between[T: ft.Joint]:
@@ -4306,21 +4081,10 @@ def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
     ]
     for home in documents:
         home.steps = [step.model_copy(update={"group": None}) for step in home.steps]
-    return _without_notes(file.model_copy(update={"documents": documents}))
-
-
-def _without_notes(file: ft.EcadFile) -> ft.EcadFile:
-    documents = [it.model_copy(update={"notes": None}) for it in file.documents]
     return file.model_copy(update={"documents": documents})
 
 
-def _note_text(text: str) -> str:
-    if not text.strip():
-        raise ValueError("A note has to say something.")
-    return text.strip()
-
-
-type Measurable = "Part | Face | Edge | Corner | Note | Point"
+type Measurable = "Part | Face | Edge | Corner | Point"
 type Place3 = tuple[float, float, float]
 
 
@@ -4373,8 +4137,6 @@ def _exact(
             return thing.solid
         case Face() | Edge() | Corner():
             return thing.exact
-        case Note():
-            return thing.at
         case Point():
             part = thing.data.part
             placing = thing._model.parts[part]._placing if part else DRAWN
@@ -4383,9 +4145,7 @@ def _exact(
         case (x, y, z):
             return length(x), length(y), length(z)
         case _:  # a script may pass a name
-            message = (
-                "Pass a part, face, edge, corner or note itself, or a point (x, y, z)"
-            )
+            message = "Pass a part, face, edge or corner itself, or a point (x, y, z)"
             example = 'model.parts["arm"].face("arm/top")'
             raise TypeError(f"{message}. For a name, use {example}.")
 
@@ -4402,7 +4162,7 @@ def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:
             return id == document and step in steps
         case ["variables", *_]:
             return False  # a step that uses a bad variable has a problem of its own
-        case ["documents", _, "joints" | "rigid_groups" | "notes", *_]:
+        case ["documents", _, "joints" | "rigid_groups", *_]:
             return False
         case _:
             return True
@@ -6282,7 +6042,7 @@ class Combine(Step[ft.Combine]):
     @property
     def keep(self) -> bool:
         """Whether the parts that it uses stay parts of their own too. That changes what
-        their faces are called on this part. Later steps, joints and notes follow."""
+        their faces are called on this part. Later steps and joints follow."""
         return self.data.keep
 
     @keep.setter
@@ -6574,7 +6334,6 @@ class Removed:
     joints: list[str]
     rigid_groups: list[str]
     """Those with fewer than two parts left. Others only lost the parts that went."""
-    notes: list[str]
     back: list[str]
     """Parts that a combine had used up, and that are parts of their own again."""
     freed: list[str]
@@ -7327,7 +7086,7 @@ class Sketch(Step[ft.Sketch]):
         `split` are the halves of what was one, and `joined` the one that is left and
         the one that went into it. Sweeps go on along those."""
         self._check_here()
-        before = self._model._with_notes()
+        before = self._model._with_problems()
         left = {rule.id for rule in (*new.constraints, *new.dimensions)}
         rules = (*self.data.constraints, *self.data.dimensions)
         lost = [rule.id for rule in rules if rule.id not in left]

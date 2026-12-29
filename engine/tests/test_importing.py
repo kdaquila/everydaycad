@@ -194,7 +194,7 @@ def test_everything_works_on_its_faces(make: Make, tmp_path: Path):
     lid = other.add_sketch("Lid outline", on="XY")
     lid.circle(4, at=(30, -10))
     other.extrude(lid, up_to=part.face("block/flat z 10"), name="Lid")
-    part.add_note("Look", on="block/hole z 8 5 d 6")
+    part.add_axis("Hole", "block/hole z 8 5 d 6")
     assert not model.problems
     assert other.size[2] == pytest.approx(10)
     top, bottom = part.face("block/flat z 10"), part.face("block/flat -z 0")
@@ -648,33 +648,33 @@ def test_a_name_never_moves_to_a_face_somewhere_else(make: Make):
     model, part = imported(make("posts", plate((10, 14), (50, 10))))
     top, rim = "posts/flat z 14", "posts/flat y 14 & posts/flat z 14"
     part.fillet(rim, 1)
-    part.add_note("The first post", on=top)
-    part.add_note("The plate", on="posts/flat z 4")
+    post = part.add_sketch("On the first post", on=top)
+    base = part.add_sketch("On the plate", on="posts/flat z 4")
     updated = model.update_import(part, make("posts", plate((10, 10), (50, 14))))
     assert len(updated.broken) == len(model.problems) == 2
-    [note, other] = model.file.documents[0].notes or []
-    assert note.spot.on == "posts/flat z 14 at 10 10 14 size 64"
-    assert other.spot.on == "posts/flat z 4"
+    assert post.on == "posts/flat z 14 at 10 10 14 size 64"
+    assert base.on == "posts/flat z 4"
 
 
 def test_a_lost_name_stays_lost_until_its_face_is_back(make: Make):
     model, part = imported(make("posts", plate((10, 14), (50, 10))))
-    note = part.add_note("The first post", on="posts/flat z 14")
+    post = part.add_sketch("On the first post", on="posts/flat z 14")
     for heights, is_lost in ((12, 10), True), ((12, 14), True), ((14, 10), False):
         newer = plate(*zip((10, 50), heights, strict=True))
         model.update_import(part, make("posts", newer))
-        assert bool(note.problem) == is_lost
-    assert note.on.name == "posts/flat z 14"
+        assert bool(model.problems) == is_lost
+    assert post.on == "posts/flat z 14"
 
 
 def test_a_solid_that_is_picked_later_is_not_guessed_on(make: Make):
     model, part = imported(make("posts", plate((10, 14), (50, 10))))
-    first = part.add_note("The first post", on="posts/flat z 14")
-    base = part.add_note("The bottom", on="posts/flat -z 0")
+    part.add_sketch("On the first post", on="posts/flat z 14")
+    part.add_sketch("Under it", on="posts/flat -z 0")
     path = make("posts", plate((10, 10), (50, 14)), Sphere(1), labels=["New", "Ball"])
     assert model.update_import(part, path).lost == ["posts"]
     step_of(model, part).solid = "New"
-    assert first.problem and not base.problem
+    [problem] = model.problems
+    assert "/on-the-first-post" in problem.where
 
 
 def test_a_face_that_still_covers_its_old_place_keeps_its_name(make: Make):
@@ -689,7 +689,7 @@ def test_a_hole_from_the_other_side_is_another_hole(make: Make):
         return (Box(20, 20, 20) - Pos(0, 0, z) * Cylinder(3, 10)).solid()
 
     model, part = imported(make("box", drilled(10)))
-    part.add_note("Drill this first", on="box/hole z 0 0 d 6")
+    part.add_axis("Drill", "box/hole z 0 0 d 6")
     assert len(model.update_import(part, make("box", drilled(-10))).broken) == 1
 
 
@@ -783,10 +783,11 @@ def test_names_on_a_whole_never_move_either_while_the_part_is_kept(make: Make):
     outline.rectangle(60, 20)
     base.extrude(outline, 2)
     whole = base.combine(part, keep=True)
-    first = base.add_note("The first post", on=whole.called("posts/flat z 14"))
-    other = base.add_note("The plate", on=whole.called("posts/flat z 4"))
+    first = base.add_sketch("First post", on=whole.called("posts/flat z 14"))
+    base.add_sketch("Plate", on=whole.called("posts/flat z 4"))
     copy = model.insert_part(base, document=model.add_document("Other"))
-    there = copy.add_note("The first post", on=copy.called(first.on))
+    copy.add_sketch("Post of the copy", on=copy.called(first.on))
     updated = model.update_import(part, make("posts", plate((10, 10), (50, 14))))
-    assert first.problem and there.problem and not other.problem
+    broken = {it.where.split("/")[3] for it in model.problems}
+    assert broken == {"first-post", "post-of-the-copy"}
     assert len(updated.broken) == 2

@@ -20,12 +20,10 @@ from everydaycad import rebuild as module
 from everydaycad.areas import find_areas
 from everydaycad.format_types import EcadFile
 from everydaycad.formulas import Formulas
-from everydaycad.measure import Corner, measure
 from everydaycad.memory import Memory, Shelf
 from everydaycad.outside import with_outside
 from everydaycad.rebuild import Outdated, Rebuild, rebuild
 from everydaycad.solver import solve
-from everydaycad.spots import _anywhere, make_spot
 from everydaycad.worker import Build, _Desk
 
 type Data = dict[str, Any]
@@ -198,39 +196,6 @@ def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> No
         sketch["constraints"].clear()
     rule = {"id": f"c{number}", "kind": kind, "items": [item, edge]}
     sketch["constraints"].append(rule)
-
-
-def pin(dice: random.Random, data: Data, document: Data, number: int) -> None:
-    """Add a note, right where something is now, or change one."""
-    notes: list[Data] = document.get("notes") or []
-    if notes and dice.random() < 0.5:
-        note = dice.choice(notes)
-        match dice.randrange(4):
-            case 0:
-                note["text"] = f"Other words {number}"
-            case 1:
-                note["done"] = not note.get("done", False)
-            case 2:
-                note["spot"] = dice.choice(notes)["spot"]
-            case _:
-                notes.remove(note)
-        document["notes"] = notes or None
-        return
-    parts = rebuild(EcadFile.model_validate(data)).parts
-    here = [part["id"] for part in document["parts"] if part["id"] in parts]
-    if not here:
-        return
-    part = dice.choice(here)
-    measured = measure(parts[part])
-    things = dice.choice([measured.faces, measured.faces, measured.edges])
-    lasting = [it for it in (*things, *measured.corners[:2]) if it.lasting]
-    if not lasting:
-        return
-    thing = dice.choice(lasting)
-    at = thing.at if isinstance(thing, Corner) else _anywhere(thing)
-    spot = make_spot(part, thing, at if dice.random() < 0.8 else None, measured)
-    note = {"id": f"note-{number}", "text": "Look here", "spot": spot.model_dump()}
-    document["notes"] = [*notes, note]
 
 
 def place(dice: random.Random, steps: list[Data], part: str | None = None) -> str:
@@ -680,9 +645,6 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             15,
             16,
             16,
-            17,
-            17,
-            17,
             18,
             18,
             19,
@@ -762,8 +724,6 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                     sketch.setdefault("constraints", [])
                     sketch.setdefault("dimensions", [])
                     tie(dice, steps[: steps.index(sketch)], sketch, 30 + number)
-        case 17:
-            pin(dice, data, document, number)
         case 18:
             made = [it for it in steps if "place" in it]
             if made:
@@ -1262,7 +1222,7 @@ def test_a_sketch_follows_the_edge_it_is_tied_to(counter: Counter):
     assert done == []
 
 
-def test_a_note_builds_and_draws_nothing(
+def test_a_change_that_builds_nothing_draws_nothing(
     counter: Counter, monkeypatch: pytest.MonkeyPatch
 ):
     drawn: list[str] = []
@@ -1274,34 +1234,14 @@ def test_a_note_builds_and_draws_nothing(
 
     monkeypatch.setattr(drawing, "draw", counted)
     model, desk = two_parts(), _Desk(NoPipe())
-    base = model.parts["base"]
-
-    def send() -> dict[str, Any]:
-        counter._done.clear()
-        drawn.clear()
-        message = sent(desk, format.to_text(model.file).encode())
-        return json.loads(message[4 : 4 + int.from_bytes(message[:4], "little")])
-
-    assert "notes" not in send()
+    sent(desk, format.to_text(model.file).encode())
     assert sorted(drawn) == ["base", "lid"]
-
-    note = base.add_note("Rounder", base.face("post/top"), at=(10, 10, 11))
-    assert send()["notes"] == [{"id": note.id, "at": [10, 10, 11]}]
+    counter._done.clear()
+    drawn.clear()
+    model.steps["base"].data.note = "Birch"
+    model.parts["lid"].note = "Birch too"
+    sent(desk, format.to_text(model.file).encode())
     assert (counter._done, drawn) == ([], [])
-    note.text = "Sharper"
-    note.done = True
-    send()
-    assert (counter._done, drawn) == ([], [])
-
-    note.done = False
-    model.set_variable("thick", 8)  # It moves along, with everything on top.
-    assert send()["notes"] == [{"id": note.id, "at": [10, 10, 14]}]
-    model.extrudes["post"].remove()
-    lost = send()
-    assert "notes" not in lost
-    assert [it["where"] for it in lost["problems"]] == [
-        f"documents/test/notes/{note.id}/spot"
-    ]
 
 
 def test_a_sketch_has_its_new_name(counter: Counter):
@@ -1329,15 +1269,6 @@ def test_clearing_the_problems_hides_nothing():
     model.extrudes["post"].data.sketch = "gone"
     model.problems.clear()
     assert model.problems
-
-
-def test_a_badly_written_note_is_one_problem():
-    model = two_parts()
-    base = model.parts["base"]
-    base.add_note("Rounder", base.face("post/top")).data.spot.offset = [1.0]
-    message = sent(_Desk(NoPipe()), format.to_text(model.file).encode())
-    told = json.loads(message[4 : 4 + int.from_bytes(message[:4], "little")])
-    assert len(told["problems"]) == len(model.problems) == 1
 
 
 def test_a_tied_sketch_whose_face_is_gone_still_answers():

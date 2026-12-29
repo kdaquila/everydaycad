@@ -22,7 +22,7 @@ type Fields = dict[str, Any]
 
 LISTS = {
     "": ["variables", "documents"],
-    "documents": ["parts", "steps", "joints", "rigid_groups", "notes"],
+    "documents": ["parts", "steps", "joints", "rigid_groups"],
     "steps": ["points", "shapes", "constraints", "dimensions"],
 }
 
@@ -88,7 +88,7 @@ class Snapshot:
                 continue  # only a sketch has points
             order: list[str] = []
             self.orders[*path, name] = order
-            for item in fields.pop(name) or []:  # a file can leave out notes and so on
+            for item in fields.pop(name) or []:  # a file can leave out rigid groups
                 id = item.pop("name" if name == "variables" else "id")
                 here = (*path, name, id)
                 if here in self.things:
@@ -109,12 +109,7 @@ class Snapshot:
                         {k: v for k, v in width.items() if v is not None}
                         for width in widths
                     ]
-                for field in (
-                    "extent",
-                    "place",
-                    "spot",
-                    "path",
-                ):  # what is left out stays out
+                for field in ("extent", "place", "path"):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 for field in ("sections", "matches"):  # those of a loft
@@ -275,8 +270,6 @@ class _Words:
                 return f"{kind} constraint {id}"
             case "dimensions":
                 return f"dimension {id} ({kind}, {' to '.join(fields['items'])})"
-            case "notes":
-                return f"note {self._show('note', fields['text'])}"
             case _:
                 what = list_name.removesuffix("s")
                 if list_name == "steps":
@@ -325,8 +318,6 @@ class _Words:
                 return self._part_place(value)
             case "place", _:
                 return self._place(value)
-            case "spot", _:
-                return f"{value['on']} of part {value['part']}"
             case "groups", _:
                 return " and ".join(
                     self._show("radius", g.get("radius", g.get("distance")), " mm")
@@ -557,8 +548,6 @@ class _Words:
                 return text
             case "rigid_groups":
                 return f", which holds {self._show('parts', fields['parts'])} together"
-            case "notes":
-                return f" on {self._show('spot', fields['spot'])}"
             case "steps" if fields["kind"] == "sketch":
                 return f" on {fields['on']}"
             case "steps" if "place" in fields:
@@ -711,16 +700,6 @@ class _Words:
                 return f'{_capital(thing)} is no longer in group "{a}".'
             instead = f' instead of "{a}"' if a else ""
             return f'{_capital(thing)} is now in group "{b}"{instead}.'
-        if field == "text":
-            was = self.thing(path, self.old.things[path])
-            return f"{_capital(was)} now says {self._show('note', b)}."
-        if field == "done":
-            return f"{_capital(thing)} is {'done' if b else 'open again'}."
-        if field == "spot":
-            if a["on"] == b["on"] and a["part"] == b["part"]:
-                return f"{_capital(thing)} is on another spot of {b['on']}."
-            now = f"{self._show(field, b)} instead of {self._show(field, a)}"
-            return f"{_capital(thing)} is now on {now}."
         if field == "label":
             return f"Moved the label of {thing}."
         if field == "reverse" and path[-2] == "dimensions":

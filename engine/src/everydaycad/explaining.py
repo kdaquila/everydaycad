@@ -221,7 +221,6 @@ PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or f
 
 EXAMPLES = {
     "Area": '{"around": ["o1"]}',
-    "NoteSpot": '{"part": "plate", "kind": "face", "on": "plate/top"}',
     "PathItem": '{"id": "s1", "on": "route/l1"}',
     "LoftSection": '{"id": "s1", "kind": "outline", "sketch": "foot"}',
     "OutlinePlace": '{"section": "s1", "item": "p1"}',

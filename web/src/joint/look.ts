@@ -95,7 +95,7 @@ async function ask(file: EcadFile, { joints: seats = [], problems }: Solids): Pr
   const there = new Set(now.joints.map(({ id }) => id));
   const { to } = draft;
   const reply = await useServer.getState().askJoints("meet_joint", {
-    document: { ...now, parts, steps: [], notes: [] },
+    document: { ...now, parts, steps: [] },
     seats: seats.filter(({ id }) => there.has(id)),
     joint: joint.id,
     // One that isn't put anywhere else keeps the places that it has.

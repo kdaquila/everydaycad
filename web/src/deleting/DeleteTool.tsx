@@ -174,7 +174,6 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     document.rigid_groups?.filter(
       ({ id }) => removal.groups.includes(id) && !asked.groups.includes(id),
     ) ?? [];
-  const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
   const back = partsBack(deletion, document);
   return (
@@ -234,18 +233,13 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
           })}
         </Things>
       )}
-      {joints.length + groups.length + notes.length > 0 && (
+      {joints.length + groups.length > 0 && (
         <Things title="Goes too">
           {joints.map((joint) => (
             <JointLine key={joint.id} name={joint.name} icon={"joint"} />
           ))}
           {groups.map(({ id, name }) => (
             <JointLine key={`group ${id}`} name={name} icon="rigidGroup" />
-          ))}
-          {notes.map(({ id, text }) => (
-            <li key={id} className="flex gap-2 py-0.5">
-              <Icon name="note" /> <span className="truncate">{text}</span>
-            </li>
           ))}
         </Things>
       )}

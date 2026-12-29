@@ -18,7 +18,6 @@ There are seven complete scripts to start from:
 - [scissors.py](../examples/scripts/scissors.py): one link, and four copies of it in another document that move together
 - [hammer.py](../examples/scripts/hammer.py): a piano hammer of eight parts, with layers of curved felt, that swings on a pin
 - [change_a_file.py](../examples/scripts/change_a_file.py): changes a file that someone may have open in the app
-- [answer_a_note.py](../examples/scripts/answer_a_note.py): does what a person's notes ask, and asks where they aren't clear
 
 This makes two plates that turn on a pin, measures them, then opens the file again and makes one longer:
 
@@ -69,7 +68,7 @@ Before the change, the file it saves is [two-plates.ecad.json](../examples/two-p
 You and the person in the app work on the same file. `save()` changes the file you opened, and every version of it is kept in its history. So don't save numbered copies.
 
 - Say who you are and what you did: `model.save(by="Claude", note="Longer base")`. The app shows that, with an Undo button. Always use the same name. Scripts that don't give one all count as the same.
-- **A file from before release 0.1 can have Motion Links**, which EverydayCAD doesn't have any more. `ecad.open` gives a warning that names them, and opens the file without them. All parts stay where they are.
+- **A file from before release 0.1 can have Motion Links**, which EverydayCAD doesn't have any more. `ecad.open` gives a warning that names them, and opens the file without them. All parts stay where they are. The same goes for notes that were pinned to a spot.
 - The app shows that a script is working on the file, from `ecad.open` until the script ends. With `ecad.open(path, by="Claude")` it says who. It is only a hint for the person, and nothing waits for it.
 - **What others changed since you opened the file stays.** It is in the file and in your model afterwards, and a warning says what it was. Read it: two changes can each be fine and still not go together, and the warning also says when something can't be built any more, or when both changed the steps of one part.
 - **If you both changed the same thing, `save()` raises `ConflictError` and saves nothing.** It shows both values:
@@ -343,11 +342,11 @@ print(spike.volume)  # 13500.0
 - `step.operation = "cut"` turns an extrude, revolve, sweep or loft into a cut, and `"add"` turns it back. On a face that turns it round too, as a cut goes into the face and an add out of it. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document, which has to be made before that step. The step that makes a part stays as it is.
 - Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
 - `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
-- `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
+- `remove()` takes out a step or part. If another step would break it is refused, and says what. To go on anyway:
   - `remove(dependents="remove")` takes out all that needs it too. That is what the app picks first.
   - `remove(dependents="keep")` leaves those steps, with a problem each, for you to point at something else.
-  - A part goes with its steps and joints, and the notes on it. Its sketches, planes and so on that other parts use stay, in no part, and are listed in `freed`.
-  - It gives back what went in `steps`, `parts`, `joints` and `notes`, and what that did to the rest in `moved`, `reshaped` and `broken`.
+  - A part goes with its steps and joints. Its sketches, planes and so on that other parts use stay, in no part, and are listed in `freed`.
+  - It gives back what went in `steps`, `parts` and `joints`, and what that did to the rest in `moved`, `reshaped` and `broken`.
 - For anything else, `step.data` is the step as it is in the file, and changing a field changes the model: `model.extrudes["base"].data.reverse = True`. The [schema](../schema/ecad.schema.json) lists the fields. `model.file` is the whole file, as a Pydantic model.
 
 In a formula, a length is always worked out in mm, so `round(2.5 in)` is 64 mm (63.5 rounded), not 3 inches.
@@ -679,7 +678,7 @@ print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
   - Copies that joints hold together go in only one group that moves, and in none if one of them goes with what stays.
   - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one. With True, the copies also get their joints to the frame. If those are somewhere else than the original ones, nothing in the group can turn any more. So name the group instead.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints, relationships and rigid groups come along. Notes that are pinned to a spot don't.
+- Limits, materials and notes on parts, steps, joints, relationships and rigid groups come along.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 
@@ -964,7 +963,7 @@ print(round(peg.volume, 3))  # 1005.31
 
 - `base.combine([peg, pin], "cut")` takes several. The operation is `"join"`, `"cut"` or `"intersect"`, and `base` is the part that stays.
 - They are used where they are now, also if joints put them there. Moving a part or a joint later doesn't change the shape.
-- A part that is used up has no solid, and its joints, rigid groups, notes and material are off. `joined.remove()` brings all of it back, where it is on the whole then.
+- A part that is used up has no solid, and its joints, rigid groups and material are off. `joined.remove()` brings all of it back, where it is on the whole then.
 - `keep=True` keeps the used parts too. Then `joined.called(rod.top)` is what a face is called on `base`, and `joined.place_again()` uses the parts where they are now.
 - `joined.use([pin])` takes other parts instead. `model.combines` finds a step again.
 - What would leave nothing or change nothing, or a join that doesn't touch, is in `model.problems`, and the solids stay as they were. Until you fix or remove the step, the others still count as used up.
@@ -1168,17 +1167,6 @@ print(lever.face("peg/top").center)  # (70.0, 10.0, 22.0)
 - They only use what was made before them. If something they go by is gone, that is a problem with `choices`, and they never take something else by themselves.
 - `model.add_plane` and the others add one that isn't in a part.
 
-## Notes on a spot
-
-The person can pin a note to a spot in the app, such as "rounder here". `model.notes` has them all, and `part.notes` those on one part. Read them before you start, and pin your own when you have a question about a spot.
-
-- `note.text` is what it says, and `note.by` who wrote it: None for the person. `note.on` is the face, edge or corner, and `note.at` the exact place.
-- **Look at it:** `model.picture("spot.png", note.view, close_up=note, across=20)`. `note.view` is a direction with nothing in front of the spot, if there is one.
-- `part.add_note("Is this side glued?", "base/l4", (0, 12, 2), by="Claude")` pins one. Without a place it is about all of the face or edge. A place that isn't on it is refused, and the error says which one is nearest.
-- When you have done what it asks, set `note.done = True`. The app then shows it at the end of the list, crossed out. `note.remove()` deletes it.
-- A note keeps its distance to the corner or hole it was nearest to, so it stays in place when sizes change. If that or its face is gone, `note.problem` says so, it is in `model.problems` too, and `note.at` raises an error. Don't guess where it belongs: ask, and then `note.pin("base/top", (46, 20, 4))`.
-- Notes build nothing. A part can be measured, drawn and exported when one of them has lost its spot.
-
 ## When something is wrong
 
 | Error | When |
@@ -1276,7 +1264,7 @@ model.save("gearbox.ecad.json")
 ```
 
 - Every solid becomes a part, where the file has it and at the right size, also if the file is in inches. Its name, color and material come along if there are any, and are yours to change after that. A solid without a name is called after the file.
-- Sketches, holes, fillets, "up to face", notes, measuring and exporting work as on any other part. How it was made isn't in a STEP file, so there are no sizes to change.
+- Sketches, holes, fillets, "up to face", measuring and exporting work as on any other part. How it was made isn't in a STEP file, so there are no sizes to change.
 - Its faces are named after what they are and where, such as `motor/flat z 4` and `motor/hole z 20 10 d 8`. [All of them](file-format.md#imports) are in the file format. Take names from `part.faces`, and don't work them out yourself.
 - `save` copies the STEP file into a folder called `imports` beside the file. Take that along when you move or send the file.
 - What was left out, such as faces that no solid has, gives a warning. A solid that is broken in the file does too. It can be looked at, but building on it may not work.

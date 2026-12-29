@@ -36,7 +36,6 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A page that was open before an update saves what it has, and then has to be loaded again.
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
-- Notes can be pinned to a spot on a face, edge or corner, by people and agents. They go by the same names, and one that lost its spot is flagged.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
 - People and agents work on the same file. Every version is kept in a hidden `.everydaycad` folder beside it, with who made it and what it changed. [How saving works](shared-file.md).
 - The history stays on your computer. It follows a file that is renamed, and moves along with its folder. A file that is moved alone, copied or sent to someone starts a new one.
@@ -63,7 +62,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Window
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
-- Tools on the left, Outline above Material on the right, and tabs for Variables, Notes and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
+- Tools on the left, Outline above Material on the right, and tabs for Variables and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
 - The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. While every tool in one is grey, its row is grey too, but it still opens, so that each can say why. New tools start in one, and all of them stay in the menus at the top.
 - **Customize**, the last line of every flap-out, chooses which tools of that section are in sight, and in which order. That is why the row of a flap-out always stays, even with nothing in it. A tool never leaves its section, so everyone finds it under the same heading. The browser keeps the choice, as it does layouts, and it is the same for every document. A tool that is new in a later version shows up in its default place.
 - Outline is the parts and steps list, grouped by part. Rename and group steps.
@@ -146,7 +145,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
-  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups, notes and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
+  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
   - The used parts can be kept too, as with a tool that cuts several others.
 - One Pattern tool for rows, circles and paths. Mirror is separate.
 - Plane, Axis and Point work from what you click.
@@ -194,6 +193,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Left out on purpose
 
 Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, a renderer, and editing parts that have no history.
+
+**Notes pinned to a spot** on a part are left out too. They were built, and taken out again before 0.1 with issue 244, as a screenshot in the chat with an agent does this better. Files that have some still open, without them.
 
 For assemblies also:
 

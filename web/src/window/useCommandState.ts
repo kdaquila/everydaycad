@@ -19,7 +19,6 @@ import { useGrouping } from "@/grouping/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
-import { useNotes } from "@/notes/state";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -58,7 +57,6 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useInsert(answer);
   useDuplicate(answer);
   useBringing(answer);
-  useNotes(answer);
   useSection(answer);
   useMove(answer);
   useCustomizing(answer);

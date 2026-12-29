@@ -19,7 +19,6 @@ import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
 import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -70,7 +69,6 @@ const { getState: get, setState: set } = useMove;
 function whyNotNow() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   return (
@@ -471,7 +469,6 @@ const stopFor = (isBusy: () => boolean) => () => {
 useWindow.subscribe(stopFor(() => Boolean(useWindow.getState().draft)));
 useSketch.subscribe(stopFor(isSketching));
 usePlane.subscribe(stopFor(isPlacing));
-useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));

@@ -16,7 +16,6 @@ import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
-import { isNoting, useNotes } from "@/notes/state";
 import { frameOf, madePlanes } from "@/plane/bases";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { useServer } from "@/server/store";
@@ -57,7 +56,6 @@ function whyNotOpen() {
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isDeleting()) return whyNotBesideDeleting();
-  if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   return (
@@ -351,7 +349,6 @@ const closeFor = (isBusy: () => boolean) => () => {
 useWindow.subscribe(closeFor(() => Boolean(useWindow.getState().draft)));
 useSketch.subscribe(closeFor(isSketching));
 usePlane.subscribe(closeFor(isPlacing));
-useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
 useLoft.subscribe(closeFor(isLofting));

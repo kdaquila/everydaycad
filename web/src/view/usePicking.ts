@@ -28,8 +28,7 @@ import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { isMoving, useMove } from "@/move/state";
-import { leaveNote, pinOn, rememberClick } from "@/notes/mode";
-import { isNoting } from "@/notes/state";
+import { rememberClick } from "@/model/lastClick";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
 import { aimSection, clickSection } from "@/section/pickBase";
@@ -179,17 +178,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
         return;
       }
       const spotted = spotAt(element, event);
-      if (!leaveNote()) {
-        pinOn(spotted);
-        return;
-      }
       select(spotted?.thing ?? null, event.shiftKey);
-      // A note can go there next.
+      // A hole can go there next.
       rememberClick(spotted);
     };
     const onDoubleClick = (event: MouseEvent) => {
-      const isTaken =
-        wasDragged || isSketching() || isPickingAgain() || isNoting() || Boolean(takerOf());
+      const isTaken = wasDragged || isSketching() || isPickingAgain() || Boolean(takerOf());
       const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };

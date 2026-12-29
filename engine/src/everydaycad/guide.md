@@ -10,7 +10,7 @@ uv run --project engine python path/to/script.py
 
 ## How to work
 
-1. **Look first.** Read what the person changed, their notes, and what is in the file. Look at a picture.
+1. **Look first.** Read what the person changed, and what is in the file. Look at a picture.
 2. **Change what is there.** Never build an existing file again from nothing. That loses the person's work and every name that they know.
 3. **Take small steps.** One or two features, then check. When something is wrong, you know what did it.
 4. **Check the numbers and the picture** before you say it is done. Open the picture and really look at it.
@@ -65,8 +65,6 @@ except ecad.MissingVersion:  # You never saved this file, so see who did what.
 
 model = ecad.open(path, by="Claude")  # The app shows that you are working on it.
 print(model.variables, model.problems)
-for note in model.notes.values():
-    print(note.id, note.done, note.text)
 for step in model.parts["Plate"].steps.values():
     print(step.id, "|", step.name, "|", step.data.kind, "|", step.note)
 model.picture("before.png")
@@ -107,7 +105,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - **A part is one solid piece.** Anything that comes off, moves, or is made separately is a part of its own: a lid, a pin, a wheel. Start it with `model.add_part("Lid")`, also in a file that has other parts. What you extrude into a part becomes one with it.
 - The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep. A cut is an extrude too.
 - `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.sweep(ring, route)` runs one along the lines of another, square to the start of it, as for a pipe or a handle. `part.sweep(wire, ecad.Helix("Z", pitch=5, turns=8))` makes a coil. `part.loft([foot, belly, neck])` goes from one outline to the next, each on a plane of its own, and `smooth=True` rounds it. Look at a picture of it: if it is twisted, `matches=[("foot/p1", "neck/p3")]` says which corners meet. `part.fillet` and `part.chamfer` do what they say. `part.shell(2, slab.top)` hollows out the part, with walls of 2 mm and the top open: round the corners before that. `part.hole` is Quick hole in the app, a shortcut for a sketch with circles and a cut of it. `ecad.screw("M6")` has the hole sizes for screws.
-- Parts that touch never join by themselves. `base.combine(peg)` makes them one, and `base.combine(peg, "cut")` cuts one with the other, where they are now. The peg is used up by that, unless you give `keep=True`, and its joints and notes are off. Remove the step to have it back.
+- Parts that touch never join by themselves. `base.combine(peg)` makes them one, and `base.combine(peg, "cut")` cuts one with the other, where they are now. The peg is used up by that, unless you give `keep=True`, and its joints are off. Remove the step to have it back.
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, as `model.problems` says nothing about that, and measure the gaps with `ecad.distance(face, other_face)`.
 - For layers around each other, such as felt on wood, draw one closed outline for each, and cut the inner one's sketch out of the outer part: `felt.cut(wood_outline)`. Then they fit, whatever anyone changes. The same curve drawn in two sketches comes apart as soon as someone pulls at one. `hammer.py` does this.
 - Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. It never goes past `limits`, and driving it further raises `Stuck`. What is glued to the arm moves along with `model.add_rigid("Glue", arm, head, "origin")`, for parts drawn where they belong. Several parts that never move against each other are one with `model.add_rigid_group("Rotor", [shaft, blade, cap])`. The first part of a document stays while others move, unless `part.grounded = True` says that another one does. Other joints, such as a slider, are in `docs/python-api.md` under "Joints". For any mix of what is free, use `model.add_joint("Stage", base, arm, ("base/top", "arm/bottom"), slides="xy")`. If you know what lies flat, lines up or touches, and not which joint that is, use `model.add_align`, `add_angle`, `add_center` or `add_tangent`, one for each thing: they are under "Relationships" there.
@@ -133,18 +131,6 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - `model.picture("p.png", "front")` looks from "corner", "front", "back", "left", "right", "top" or "bottom". `cut={"y": 20}` cuts it open there, for what is inside. `close_up=part.face(name), across=20` shows 20 mm around it.
 - If a size you were asked for can't be made, such as a fillet that is too big, the problem says what works. Use that only if it makes no real difference, and say so.
 - If sizes are variables, try each a bit smaller and bigger. `model.problems` and `model.overlaps()` have to stay empty. Set them back before you save.
-
-## Notes from the person
-
-`model.notes` has what they pinned to a spot. `note.text` is what it says, `note.on.name` the face or edge, `note.at` the place, and `note.part` the part.
-
-- Look at the spot: `model.picture("spot.png", note.view, close_up=note, across=30)`.
-- Done what it asks? Then `note.done = True`. Is it a question? Then answer in `note.text += " ..."`, or in your reply. Never remove their note.
-- A change of yours can take away the spot of a note, also of one nearby. So keep `note.on.name` and `note.at` of each before you start. If one has a `note.problem` after, pin it back: `note.pin(name, at)`, or `note.pin(fillet.side(name))` if its edge was rounded.
-- If a spot was gone before you came, ask where it belongs.
-- Pin a question of your own with `part.add_note("Is this side glued?", "slab/top", by="Claude")`.
-
-[answer_a_note.py](https://github.com/kdaquila/everydaycad/blob/main/examples/scripts/answer_a_note.py) shows most of this.
 
 ## Saving, and clashes
 
@@ -175,4 +161,4 @@ Use the API rather than writing the JSON yourself. It checks each step, and keep
 
 ## More examples
 
-In [examples/scripts](https://github.com/kdaquila/everydaycad/tree/main/examples/scripts): `bracket.py` (a bent plate from a path with constraints, slots, a chamfer), `knob.py` (a turned part), `four_bar.py` (four parts on hinges), `scissors.py` (four copies of one part on hinges), `hammer.py` (layers with curves that follow the variables, glued together and swinging on a pin), `change_a_file.py` (a clash with the person) and `answer_a_note.py`.
+In [examples/scripts](https://github.com/kdaquila/everydaycad/tree/main/examples/scripts): `bracket.py` (a bent plate from a path with constraints, slots, a chamfer), `knob.py` (a turned part), `four_bar.py` (four parts on hinges), `scissors.py` (four copies of one part on hinges), `hammer.py` (layers with curves that follow the variables, glued together and swinging on a pin) and `change_a_file.py` (a clash with the person).

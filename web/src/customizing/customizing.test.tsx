@@ -6,7 +6,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { useSketch } from "@/sketch/state";
 import { startOnPlane } from "@/sketch/mode";
 import { openForTest } from "@/state/openForTest";
-import { defaultOf, restoreTools, TOOLS } from "@/state/toolChoice";
+import { defaultOf, keepTools, restoreTools, TOOLS } from "@/state/toolChoice";
 import { noteSqueezed, startingWindow, useWindow } from "@/state/window";
 import { ToolsPanel } from "@/window/ToolsPanel";
 
@@ -205,14 +205,17 @@ test("Reset to default only counts after OK", async () => {
 });
 
 test("a row stays with nothing in it, and isn't grey", async () => {
-  expect(button("More in Notes").getAttribute("aria-description")).toBeNull();
-  await user.click(button("More in Notes"));
+  const { flapOut } = defaultOf("reference");
+  act(() => keepTools("reference", { column: flapOut, flapOut: [] }));
+  const row = button("More in Reference geometry");
+  expect(row.getAttribute("aria-description")).toBeNull();
+  await user.click(row);
   expect(await screen.findByText("All of its tools are in sight.")).toBeDefined();
   expect(screen.getAllByRole("menuitem")).toHaveLength(1);
 
   // The keyboard then starts with the tools in the column.
   await user.click(screen.getByRole("menuitem", { name: "Customize" }));
-  await waitFor(() => expect(document.activeElement).toBe(button("Note")));
+  await waitFor(() => expect(document.activeElement).toBe(button("Plane")));
 });
 
 test("what is half done is still there after the panel was folded", async () => {

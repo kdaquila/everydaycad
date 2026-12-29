@@ -13,7 +13,6 @@ import { isGrouping, useGrouping } from "@/grouping/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { useDuplicate } from "@/duplicating/state";
 import { useInsert } from "@/inserting/state";
-import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { askToSave } from "@/state/askToSave";
@@ -65,7 +64,6 @@ export function whyNotImport() {
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isNoting()) return "Finish the note first.";
   if (isDeleting()) return whyNotBesideDeleting();
   if (isSectioning()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
@@ -361,9 +359,6 @@ useSketch.subscribe((now, before) => {
 });
 usePlane.subscribe(() => {
   if (isPlacing()) cancelImport();
-});
-useNotes.subscribe(() => {
-  if (isNoting()) cancelImport();
 });
 useExtrude.subscribe(() => {
   if (isExtruding()) cancelImport();
