@@ -9,6 +9,8 @@ from build123d import Plane, Shape, Solid
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepGProp import BRepGProp
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
+from nanocct.GeomAbs import GeomAbs_JoinType
 from nanocct.GProp import GProp_GProps
 from test_pipeline import build
 
@@ -230,14 +232,21 @@ def test_split_and_renamed_faces(tmp_path: Path):
         part.face("plate/top")
 
 
-def by_triangles(solid: Shape, turn: float) -> float:
-    """The volume inside a mesh, which is a little less than that of the round shape.
-    From one triangle to the next, it turns by at most so much."""
-    bare = BRepBuilderAPI_Copy(solid.wrapped, True, False).Shape()
-    BRepMesh_IncrementalMesh(bare, 2 * turn**2, False, turn)
-    found = GProp_GProps()
-    BRepGProp.VolumeProperties_s(bare, found, False, False, True)
-    return found.Mass()
+def by_triangles(shape: Shape, *, volume: bool = True) -> float:
+    """The volume or area of a mesh. With triangles of half the size, a quarter of what
+    is missing is still missing, so that is added."""
+    sizes: list[float] = []
+    for turn in (0.2, 0.1):  # radians from one triangle to the next
+        bare = BRepBuilderAPI_Copy(shape.wrapped, True, False).Shape()
+        found = GProp_GProps()
+        BRepMesh_IncrementalMesh(bare, 2 * turn**2, False, turn)
+        if volume:
+            BRepGProp.VolumeProperties_s(bare, found, False, False, True)
+        else:
+            BRepGProp.SurfaceProperties_s(bare, found, False, True)
+        sizes.append(found.Mass())
+    rough, fine = sizes
+    return fine + (fine - rough) / 3
 
 
 @pytest.mark.parametrize(("at", "length", "size"), [(12, 60, 0.5), (11, 56, 0.3)])
@@ -254,9 +263,7 @@ def test_a_ring_with_a_rounded_cut(at: float, length: float, size: float):
     part.fillet("ring/o1 & cut/l3", size)
     assert model.problems == []
     assert part.volume < sharp
-    # With triangles of half the size, a quarter of what is missing is still missing.
-    rough, fine = (by_triangles(part.solid, turn) for turn in (0.2, 0.1))
-    assert part.volume == close(fine + (fine - rough) / 3, rel=3e-4)
+    assert part.volume == close(by_triangles(part.solid), rel=3e-4)
     # And the page and Python can list its faces.
     assert sum(face.area for face in part.faces) == close(part.solid.area, rel=1e-4)
 
@@ -285,6 +292,66 @@ def test_a_hollow_part_with_a_side_from_a_conic():
     floor = part.face("cup/bottom").area
     rim = part.face("cup/top").area
     assert part.volume == close(floor + 19 * rim, rel=1e-4)
+
+
+@pytest.mark.parametrize("rho", [0.05, 0.6, 0.8, 0.95, 0.99])
+def test_a_conic_with_an_end_size(rho: float):
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 40), rho)
+    outline.path([conic.start, conic.end])
+    step = part.extrude(outline, 20, end_size=60)
+    size = outline.areas[0].size
+    assert part.volume == close(size * 20 / 3 * (1 + 0.6 + 0.6**2), rel=1e-7)
+    side = part.face(f"{step.id}/{conic.conic_id}")
+    assert side.area == close(by_triangles(side.exact, volume=False), rel=3e-4)
+
+
+def test_the_tall_side_of_a_conic_with_an_end_size():
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 120), 0.5)
+    outline.path([conic.start, conic.end])
+    step = part.extrude(outline, 20, end_size=60)
+    # Added up from 8000 flat strips. It was 0.2% off.
+    side = part.face(f"{step.id}/{conic.conic_id}")
+    assert side.area == close(2205.36146, rel=1e-7)
+
+
+def test_a_cup_that_flares():
+    part = ecad.new("Test").add_part("Cup")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 40), 0.5)
+    outline.path([conic.start, conic.end])
+    part.extrude(outline, 20, end_size=130, name="Cup")
+    cup = hollowed(part, "cup/top")
+    # Open CASCADE calls its inside not valid once it is splines, but it is right.
+    assert measure.volume(cup) == close(by_triangles(cup), rel=1e-4)
+
+
+def hollowed(part: Part, top: str) -> Solid:
+    """With walls of 1. As `Part.shell` makes it, but without all that it looks into,
+    which takes seconds here."""
+    work = BRepOffset_MakeOffset()
+    mode, join = BRepOffset_Mode.BRepOffset_Skin, GeomAbs_JoinType.GeomAbs_Intersection
+    work.Initialize(part.solid.wrapped, -1, 1e-5, mode, True, False, join)
+    work.AddFace(part.face(top).exact.wrapped)
+    work.MakeThickSolid()
+    return Shape(work.Shape()).solids()[0]
+
+
+def test_a_bowl_from_a_conic():
+    part = ecad.new("Test").add_part("Bowl")
+    outline = part.add_sketch("Outline", on="XZ")
+    conic = outline.conic((0, 0), (30, 30), (30, 0), 0.75)
+    outline.path([conic.end, (0, 30), conic.start])
+    part.revolve(outline, "Z", name="Bowl")
+    [top] = [face.name for face in part.faces if face.kind == "plane"]
+    bowl = hollowed(part, top)
+    # It was 8 times too much, as Open CASCADE lost its way on the inside.
+    # The wall is 1 thick, so it is between the areas of its two sides.
+    inside, outside = sorted(measure.area(face) for face in bowl.faces())[1:]
+    assert 6800 < inside < measure.volume(bowl) < outside < 7250
 
 
 def test_a_curve_that_was_cut_beside_a_conic():
