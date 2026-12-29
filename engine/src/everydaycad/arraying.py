@@ -95,8 +95,9 @@ class Tool:
     """Whether to measure if Open CASCADE did it right."""
     pieces: Callable[[NamedSolid, Item], list[NamedSolid]]
     """What is added or cut there, by the names of the original."""
-    closely: Callable[[NamedSolid, Item], list[NamedSolid] | None]
-    """The same, but stopping right where the part ends. None if that can't be."""
+    closely: Callable[[NamedSolid, Item, list[NamedSolid]], list[NamedSolid] | None]
+    """The same, but stopping right where the part ends. None if that can't be. It
+    takes what `pieces` gave."""
     wrong: str
     """What to say if Open CASCADE gets it wrong."""
 
@@ -172,10 +173,11 @@ class Making:
         if not items:  # A count of 1, or all of them are skipped.
             return part
         step = tool.step
-        pieces: list[NamedSolid] = []
+        copies: list[list[NamedSolid]] = []
         for item in items:
             self.keep_going()
-            pieces += [self._called(it, item) for it in tool.pieces(part, item)]
+            copies.append([self._called(it, item) for it in tool.pieces(part, item)])
+        pieces = [it for copy in copies for it in copy]
         misses = self._say(
             f'None of the copies of "{step.name}" meet the part.',
             f'On the other side, "{step.name}" doesn\'t meet the part.',
@@ -193,7 +195,7 @@ class Making:
             "plane a little.",
         )
         try:
-            pieces, changed = self._combined(part, tool, items, pieces, keep=keep)
+            pieces, changed = self._combined(part, tool, items, copies, keep=keep)
         except WrongResult:
             raise NotRepeated(tool.wrong) from None
         self.keep_going()
@@ -225,23 +227,26 @@ class Making:
         part: NamedSolid,
         tool: Tool,
         items: list[Item],
-        pieces: list[NamedSolid],
+        copies: list[list[NamedSolid]],
         *,
         keep: bool,
     ) -> tuple[list[NamedSolid], NamedSolid | None]:
         """What it was made with too. Raises `WrongResult` if nothing works."""
         operation = "cut" if tool.step.operation == "cut" else "add"
+        pieces = [it for copy in copies for it in copy]
         with suppress(WrongResult):
             changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
             return pieces, changed
         closer: list[NamedSolid] = []
         is_closer = False
-        for item in items:
+        for item, copy in zip(items, copies, strict=True):
             self.keep_going()
-            found = tool.closely(part, item)
-            is_closer = is_closer or found is not None
-            there = tool.pieces(part, item) if found is None else found
-            closer += [self._called(it, item) for it in there]
+            found = tool.closely(part, item, copy)
+            if found is None:
+                closer += copy
+            else:
+                is_closer = True
+                closer += [self._called(it, item) for it in found]
         if is_closer and closer:
             with suppress(WrongResult):
                 return closer, combine(operation, part, closer, keep_lines=keep)

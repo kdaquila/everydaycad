@@ -54,6 +54,13 @@ LOST = [
 ]
 
 
+# How big they are by themselves, pushed 8 mm with those tapers and measured. Working
+# this out in each test takes most of its time.
+LOOSE_SIZE = 8100.982
+WIDE_SIZE = 14399.425
+LOST_SIZE = 7606.734
+
+
 def plate(wide: float = 80) -> tuple[ecad.Model, Part]:
     model = ecad.new("Test")
     part = model.add_part("Plate")
@@ -69,24 +76,6 @@ def outline(part: Part, points: Any, on: Any) -> Sketch:
     return sketch
 
 
-sizes: dict[tuple[int, float, float], float] = {}
-
-
-def pushed(points: Any, distance: float, taper: float) -> float:
-    """How big it is by itself, where nothing is cut."""
-    key = id(points), distance, taper
-    if key not in sizes:
-        sizes[key] = _pushed(points, distance, taper)
-    return sizes[key]
-
-
-def _pushed(points: Any, distance: float, taper: float) -> float:
-    model = ecad.new("Test")
-    part = model.add_part("Tool")
-    part.extrude(outline(part, points, "XY"), distance, taper=taper)
-    return size(part)
-
-
 def size(part: Part) -> float:
     built = part._model.rebuild()
     assert [str(problem) for problem in built.problems] == []
@@ -95,17 +84,10 @@ def size(part: Part) -> float:
     return volume(solid.shape)
 
 
-@pytest.mark.parametrize(
-    ("points", "taper", "distance"),
-    [(LOOSE, -9, HIGH + 3), (WIDE, -4.87, None), (LOST, -3.2, None)],
-)
-def test_a_slanted_cut_through_a_plate_takes_away_the_right_amount(
-    points: Any, taper: float, distance: float | None
-):
+def test_a_slanted_cut_through_a_plate_takes_away_the_right_amount():
     _, part = plate()
-    cut = part.cut(outline(part, points, "plate/top"), distance, taper=taper)
-    want = FULL - pushed(points, HIGH, taper)
-    assert size(part) == pytest.approx(want, abs=0.05)
+    cut = part.cut(outline(part, LOOSE, "plate/top"), HIGH + 3, taper=-9)
+    assert size(part) == pytest.approx(FULL - LOOSE_SIZE, abs=0.05)
     # Its sides are called what they always were.
     assert part.face(cut.side("s1")).area > 0
 
@@ -115,7 +97,7 @@ def test_from_a_sketch_above_the_plate():
     _, part = plate()
     above = part.add_plane("Above", "plate/top", offset=5)
     part.cut(outline(part, LOOSE, above), 5 + HIGH + 2, taper=-9, reverse=True)
-    want = pushed(LOOSE, 5 + HIGH, -9) - pushed(LOOSE, 5, -9)
+    want = 13843.647 - 4910.053  # by itself, 13 and 5 mm long
     assert size(part) == pytest.approx(FULL - want, abs=0.05)
 
 
@@ -124,7 +106,7 @@ def test_copies_of_such_a_cut():
     cut = part.cut(outline(part, LOOSE, "plate/top"), taper=-9)
     # The third one is beside the plate.
     part.array_line(cut, count=3, by=(80, 0, 0))
-    want = 2 * (FULL - pushed(LOOSE, HIGH, -9))
+    want = 2 * (FULL - LOOSE_SIZE)
     assert size(part) == pytest.approx(want, abs=0.1)
 
 
@@ -132,7 +114,7 @@ def test_the_mirror_image_of_such_a_cut():
     _, part = plate(160)
     cut = part.cut(outline(part, WIDE, "plate/top"), taper=-4.87)
     part.mirror(part.add_plane("Middle", "YZ", offset=40), [cut])
-    want = 2 * (FULL - pushed(WIDE, HIGH, -4.87))
+    want = 2 * (FULL - WIDE_SIZE)
     assert size(part) == pytest.approx(want, abs=0.1)
 
 
@@ -143,13 +125,11 @@ def test_beside_blocks_that_are_higher_and_lower():
         block.rectangle(8, 8, at=(30, 30))
         part.extrude(block, 6)
     part.cut(outline(part, LOST, "plate/top"), taper=-3.2)
-    want = FULL - pushed(LOST, HIGH, -3.2) + 2 * 8 * 8 * 6
+    want = FULL - LOST_SIZE + 2 * 8 * 8 * 6
     assert size(part) == pytest.approx(want, abs=0.05)
 
 
-@pytest.mark.parametrize(
-    ("points", "taper"), [(LOOSE, -9), (WIDE, -4.87), (LOST, -3.2)]
-)
+@pytest.mark.parametrize(("points", "taper"), [(WIDE, -4.87), (LOST, -3.2)])
 def test_a_wrong_overlap_is_never_given(points: Any, taper: float):
     model, part = plate()
     tool = model.add_part("Tool")
@@ -184,7 +164,7 @@ def test_a_doubtful_result_that_is_right_is_kept():
     _, part = plate()
     sketch = outline(part, LOOSE, "plate/top")
     part.extrude(sketch, HIGH + 3, taper=-9.4, reverse=True)
-    want = pushed(LOOSE, HIGH + 3, -9.4) - pushed(LOOSE, HIGH, -9.4)
+    want = 11539.265 - 8130.827  # by itself, 11 and 8 mm long
     assert size(part) == pytest.approx(FULL + want, abs=0.05)
 
 

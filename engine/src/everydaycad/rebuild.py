@@ -2057,7 +2057,9 @@ class _Builder:
                 made.extend(solid.pieces(before))
             return moved(made, item)
 
-        def closely(part: NamedSolid, item: Item) -> list[NamedSolid] | None:
+        def closely(
+            part: NamedSolid, item: Item, copy: list[NamedSolid]
+        ) -> list[NamedSolid] | None:
             # What stops at a face doesn't go past the part.
             if not isinstance(solid, _Extruding):
                 return None
@@ -2065,9 +2067,11 @@ class _Builder:
                 return None
             place = item.placing
             there = solid if place.flipped else solid.elsewhere(item)
-            part = put(part, place.undone) if place.flipped else part
+            if place.flipped:
+                part = put(part, place.undone)
+                copy = [put(it, place.undone) for it in copy]
             try:
-                closer = there.closely(part, there.pieces(part))
+                closer = there.closely(part, copy)
                 found = closer.pieces(part) if closer else None
                 if found and place.flipped:
                     return [put(it, place) for it in found]
