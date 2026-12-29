@@ -12,12 +12,13 @@ import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { pixelOf } from "@/plane/pickBase";
 import type { AreaShape, Problem } from "@/server/messages";
+import { DRAFT } from "@/server/drafts";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { holdsOthers, isShown, isUsed } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
-import { openFile, undo } from "@/state/file";
+import { hasUnsavedDraft, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -225,6 +226,23 @@ test("a click on one line takes all that it is joined to, and OK saves that", as
   });
   act(() => void undo());
   expect(openFile()).toEqual(base);
+});
+
+test("a sweep in a draft can be undone, also once the draft is a file", async () => {
+  act(() => useServer.setState({ name: `${DRAFT}1` }));
+  expect(hasUnsavedDraft()).toBe(true);
+  run("sweep");
+  pick("Sketch", "ring");
+  clickAt(-30, 0, 10);
+  await settle();
+  // Its preview is asked for as in a file.
+  expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "sweep" });
+  press("Enter");
+  await settle();
+  expect(last()).toMatchObject({ kind: "sweep", sketch: "ring" });
+  act(() => useServer.setState({ name: "pipe.ecad.json" }));
+  act(() => void undo());
+  expect(last()).not.toMatchObject({ kind: "sweep" });
 });
 
 test("another click takes a line out, and an edge can go in", () => {
