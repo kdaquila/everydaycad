@@ -26,19 +26,20 @@ const ONCE = {
 /** The edges of a part, as strong as was chosen for Shaded with edges. A wireframe has full lines. */
 export function Edges({ geometry, color }: { geometry: BufferGeometry; color: string }) {
   const opacity = useView((view) => (view.shading === "edges" ? view.edgeOpacity : 1));
+  // The keys keep these apart. Otherwise one would become another, with settings left over.
   if (opacity === 1) {
     return (
-      <lineSegments geometry={geometry}>
+      <lineSegments key="full" geometry={geometry}>
         <lineBasicMaterial color={themeColor(color)} />
       </lineSegments>
     );
   }
   return (
     <>
-      <lineSegments geometry={geometry} renderOrder={DISTANCE}>
+      <lineSegments key="distance" geometry={geometry} renderOrder={DISTANCE}>
         <lineBasicMaterial transparent colorWrite={false} />
       </lineSegments>
-      <lineSegments geometry={geometry} renderOrder={LINES}>
+      <lineSegments key="lines" geometry={geometry} renderOrder={LINES}>
         <lineBasicMaterial color={themeColor(color)} transparent opacity={opacity} {...ONCE} />
       </lineSegments>
     </>
