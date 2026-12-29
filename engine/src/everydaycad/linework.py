@@ -29,7 +29,7 @@ from everydaycad.format_types import (
 from everydaycad.helper import Helper, TookTooLong
 from everydaycad.relations import points_of
 
-PATIENCE = 30  # seconds that reading one file may take
+PATIENCE = 30  # seconds that it may work on reading one file
 BIGGEST = 20 * 1024 * 1024  # bytes
 BIG = 2 * 1024 * 1024  # bytes. The helper would keep the memory it took for these.
 KINDS: Mapping[str, Literal["dxf", "svg"]] = {".dxf": "dxf", ".svg": "svg"}
@@ -68,6 +68,8 @@ WHY = {
     "and export it again.",
     "many": "There is too much in that file: a sketch can take 3000 shapes from one. "
     "Export only the lines you need.",
+    "busy": "The computer was too busy to read that file, so it was stopped. Close "
+    "other programs, and try again.",
     "slow": f"That file takes more than {PATIENCE} seconds to read, so it was stopped. "
     "Export only the lines you need.",
     "nothing": "There are no lines in that file that a sketch can use.",
@@ -186,8 +188,8 @@ def read_lines(called: str, data: bytes) -> Linework:
             _, sent = _helper.ask(job, data)
         except EOFError:  # Something else may have stopped it. A real crash comes back.
             _, sent = _helper.ask(job, data)
-    except TookTooLong:
-        raise NotRead(WHY["slow"]) from None
+    except TookTooLong as error:
+        raise NotRead(WHY["busy" if error.was_busy else "slow"]) from None
     except EOFError:
         raise NotRead(WHY["unreadable"]) from None
     if len(data) > BIG:

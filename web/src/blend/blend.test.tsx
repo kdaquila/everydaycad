@@ -8,6 +8,7 @@ import type { EcadFile, Fillet, Step } from "@/format";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
+import { clickAsInChrome } from "@/pieces/clickForTest";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -159,6 +160,23 @@ test("F rounds the edges that are clicked, and shows it before it is saved", asy
   ]);
   act(() => void undo());
   expect(openFile()).toEqual(base);
+});
+
+test("a click on the number selects it, also after the view took the keyboard away", () => {
+  run("fillet");
+  edge(TOP);
+  const field = boxes("Radius")[0]!;
+  const chosen = () => field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
+  expect(document.activeElement).toBe(field);
+  expect(chosen()).toBe(field.value);
+  // As a click in the view does. The field keeps its selection.
+  act(() => field.blur());
+  edge(BOTTOM);
+  clickAsInChrome(field);
+  expect(chosen()).toBe(field.value);
+  // The next one places the cursor.
+  clickAsInChrome(field);
+  expect(chosen()).toBe("");
 });
 
 test("Enter in the view says in the panel what is missing", () => {

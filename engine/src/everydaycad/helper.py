@@ -13,15 +13,24 @@ import subprocess
 import sys
 from contextlib import suppress
 from pathlib import Path
-from threading import Lock, Timer
+from threading import Event, Lock, Thread, Timer
 from time import monotonic
-from typing import IO, Any
+from typing import IO, Any, override
+
+from everydaycad.worked import Other
 
 STARTING = 60  # seconds
+LOOK_EVERY = 0.1
+BUSY = 6
+"""How many times longer a job can take by the clock than it may work, as a computer can
+be busy with other things. What waits forever is stopped then too."""
 
 
 class TookTooLong(Exception):
-    pass
+    def __init__(self, *, was_busy: bool = False) -> None:
+        super().__init__()
+        self.was_busy = was_busy
+        """Whether it hardly got to work, so that nothing may be wrong with the job."""
 
 
 class Helper:
@@ -29,10 +38,13 @@ class Helper:
 
     def __init__(self, script: str, does: str) -> None:
         """`script` is a file beside this one, and `does` what it is for, in words."""
-        self._script = Path(__file__).with_name(script)
+        self._script = Path(__file__).parent / script
         self._does = does
         self._process: subprocess.Popen[bytes] | None = None
-        self._is_ready = False
+        self._other: Other | None = None  # the same one, as soon as it is ready
+        self.worked = 0.0
+        """For how many seconds it did, in all jobs."""
+        self._talk: _Talk | None = None  # the last one
         self._lock = Lock()
         atexit.register(self.stop)
         if hasattr(os, "register_at_fork"):
@@ -45,28 +57,45 @@ class Helper:
                 self._process = self._start()
 
     def ask(self, job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
-        """Raises `EOFError` if it crashed, or `TookTooLong`."""
+        """`seconds` in the job is how long it may work. Raises `EOFError` if it
+        crashed, or `TookTooLong`."""
         with self._lock:
             if self._process and self._process.poll() is not None:
                 self.stop()  # It died while there was nothing to do.
-            process = self._wait_for_start()
-            started = monotonic()
+            process, other = self._wait_for_start()
+            seconds: float = job["seconds"]
+            # If this process is gone by then, it stops by itself.
+            by_itself = seconds * BUSY + 5
+            other.end_after(seconds + 5)
+            about = {**job, "size": len(data), "seconds": by_itself}
+            sent = json.dumps(about).encode() + b"\n" + data
+            talk = self._talk = _Talk(process, sent)
+            before = other.worked()
             try:
-                assert process.stdin and process.stdout
-                line = json.dumps({**job, "size": len(data)}).encode()
-                process.stdin.write(line + b"\n" + data)
-                process.stdin.flush()
-                return _receive(process.stdout)
-            except BaseException as error:  # Even Ctrl+C, as its reply may still come.
+                try:
+                    self._wait(talk, other, seconds)
+                finally:
+                    self.worked += other.worked() - before
+                if not talk.reply:
+                    raise EOFError
+            except BaseException:  # Even Ctrl+C, as its reply may still come.
                 self.stop()
-                if not isinstance(error, OSError | EOFError):
-                    raise
-                if monotonic() - started >= job["seconds"]:
-                    raise TookTooLong from error
-                raise EOFError from error
+                raise
+            return talk.reply
+
+    def _wait(self, talk: "_Talk", other: Other, seconds: float) -> None:
+        """Nothing in the other process can stop it, as Open CASCADE doesn't let
+        anything else run there. This one looks often, as Windows only hears Ctrl+C in
+        between."""
+        before = other.worked()
+        end = monotonic() + seconds * BUSY
+        while not talk.is_over.wait(min(LOOK_EVERY, seconds)):
+            if other.worked() - before >= seconds:
+                raise TookTooLong
+            if monotonic() >= end:
+                raise TookTooLong(was_busy=True)
 
     def _start(self) -> subprocess.Popen[bytes]:
-        self._is_ready = False
         # With -P, the files beside it can't be taken for libraries of the same name.
         # In a session of its own, Ctrl+C in the terminal doesn't reach it.
         return subprocess.Popen(
@@ -78,28 +107,34 @@ class Helper:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
-    def _wait_for_start(self) -> subprocess.Popen[bytes]:
+    def _wait_for_start(self) -> tuple[subprocess.Popen[bytes], Other]:
         process = self._process = self._process or self._start()
-        if self._is_ready:
-            return process
+        if self._other:
+            return process, self._other
         assert process.stdout
         limit = Timer(STARTING, process.kill)
         limit.start()
         try:
-            _receive(process.stdout)
+            ready, _ = _receive(process.stdout)
         except EOFError as error:
             self.stop()
             message = f"the part of EverydayCAD that {self._does} doesn't start"
             raise RuntimeError(message) from error
         finally:
             limit.cancel()
-        self._is_ready = True
-        return process
+        # On Windows, `process` can be one that only started the real one.
+        self._other = Other(ready["pid"])
+        return process, self._other
 
     def stop(self) -> None:
         process, self._process = self._process, None
+        other, self._other = self._other, None
+        if other:
+            other.close()
         if process:
             process.kill()
+            if self._talk:
+                self._talk.join()  # It ends with the process.
             for stream in (process.stdin, process.stdout):
                 with suppress(OSError):
                     if stream:
@@ -108,8 +143,46 @@ class Helper:
 
     def forget(self) -> None:
         """In a copy of this process, which can't share the other one."""
-        self._process = None
+        self._process = self._other = self._talk = None
         self._lock = Lock()
+
+
+class _Talk(Thread):
+    """Sends a job, and waits for the reply."""
+
+    def __init__(self, process: subprocess.Popen[bytes], sent: bytes) -> None:
+        super().__init__(daemon=True)
+        self._process = process
+        self._sent = sent
+        self.reply: tuple[dict[str, Any], bytes] | None = None
+        """Nothing if the other process is gone."""
+        self.is_over = Event()
+        self.start()
+
+    @override
+    def run(self) -> None:
+        try:
+            assert self._process.stdin and self._process.stdout
+            self._process.stdin.write(self._sent)
+            self._process.stdin.flush()
+            self.reply = _receive(self._process.stdout)
+        except (OSError, EOFError):
+            pass
+        finally:
+            self.is_over.set()
+
+
+class Budget:
+    """Some seconds of work for several jobs, or many times that by the clock."""
+
+    def __init__(self, helper: Helper, seconds: float) -> None:
+        self._helper = helper
+        self._most = helper.worked + seconds
+        self._end = monotonic() + seconds * BUSY
+
+    @property
+    def is_spent(self) -> bool:
+        return self._helper.worked >= self._most or monotonic() >= self._end
 
 
 def _receive(stream: IO[bytes]) -> tuple[dict[str, Any], bytes]:

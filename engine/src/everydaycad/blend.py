@@ -16,7 +16,6 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
-from time import monotonic
 from typing import Any, Literal
 
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
@@ -36,7 +35,7 @@ from nanocct.NCollection import NCollection_List
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
-from everydaycad.helper import Helper, TookTooLong
+from everydaycad.helper import Budget, Helper, TookTooLong
 from everydaycad.naming import NamedSolid, carry_out, pass_on
 
 type Kind = Literal["fillet", "chamfer"]
@@ -55,9 +54,11 @@ type Why = Literal[
     "uneven",  # a bevel that gets wider along its edge
     "crashed",
     "slow",
+    "busy",  # the computer had no time for it, so nothing may be wrong
 ]
 CERTAIN = {"smooth", "clash", "twice", "touching"}
 """Those are about one edge, whatever else is in the step."""
+STOPPED = {"slow", "busy"}
 
 SAME = 1e-5  # mm
 SMOOTH, SLIGHT = 0.01, 15  # degrees
@@ -68,10 +69,10 @@ SPLINES = {
 CRAWL = 0.15
 """How much slower than usual a curve is at an end without a handle. With a handle, that
 is one twentieth of its length."""
-BUDGET = 4  # seconds to find out which edge it is
-PATIENCE = 3
-"""Seconds that one may take, and a bit more for a large part. Nearly all take a few
-hundredths of a second."""
+BUDGET = 4  # seconds of work to find out which edge it is
+PATIENCE = 8
+"""Seconds that it may work on one, and a bit more for a large part. Nearly all take a
+few hundredths of a second, but some computers are a lot slower."""
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,7 @@ class NotBlended(ValueError):
     def is_hopeless(self, size: float) -> bool:
         """Whether this edge can have next to nothing of that size, even by itself, and
         nothing else says why."""
-        if self.why in {*CERTAIN, "slow", "uneven"} or self.alone or self.is_unsure:
+        if self.why in {*CERTAIN, *STOPPED, "uneven"} or self.alone or self.is_unsure:
             return False
         return self.works is None or self.works < size / 10
 
@@ -370,7 +371,7 @@ class _Blend(Namer):
             )
             found = _No(found.why, edge)
         has_seams = len(solid.raw_names) > len(solid.names)
-        if found.why in CERTAIN or found.why == "slow" or not has_seams:
+        if found.why in CERTAIN | STOPPED or not has_seams:
             return found
         joined = self._ask(solid.shape, groups)
         if isinstance(joined, _No):
@@ -380,11 +381,13 @@ class _Blend(Namer):
     def _ask(self, shape: Solid | Compound, groups: Sequence[Group]) -> Yes | _No:
         self._keep_going()
         found = _ask(self._kind, shape, groups)
-        self.was_slow |= isinstance(found, _No) and found.why == "slow"
+        self.was_slow |= isinstance(found, _No) and found.why in STOPPED
         return found
 
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
         """Raises `NotBlended` about the edge that can't be done."""
+        if no.why == "busy":  # Then nothing says that it is about an edge.
+            raise NotBlended(no.why, 0, 0, None)
         flat = [(g, e) for g, it in enumerate(groups) for e in range(len(it.edges))]
         if no.edge:
             g, e = next(it for it in flat if groups[it[0]].edges[it[1]] == no.edge)
@@ -398,11 +401,13 @@ class _Blend(Namer):
 
         # The first `low` can be done, and the first `high` can't.
         low, high = 0, len(flat)
-        end = monotonic() + BUDGET
-        while high - low > 1 and monotonic() < end:
+        left = budget()
+        while high - low > 1 and not left.is_spent:
             middle = (low + high) // 2
             tried = self.attempt(only(flat[:middle]))
             if isinstance(tried, _No):
+                if tried.why == "busy":
+                    raise NotBlended(tried.why, 0, 0, None)
                 high, no = middle, tried
             else:
                 low = middle
@@ -416,7 +421,7 @@ class _Blend(Namer):
         if isinstance(alone, NamedSolid):
             error.alone = True
             raise error
-        if alone.why not in {"crashed", "slow", "uneven"}:
+        if alone.why not in {*STOPPED, "crashed", "uneven"}:
             error.works = self._largest(groups[g].size, groups[g].edges[e])
         raise error
 
@@ -428,7 +433,7 @@ class _Blend(Namer):
             tried = self.attempt([Group(middle, [edge])])
             if isinstance(tried, NamedSolid):
                 low = middle
-            elif tried.why in {"crashed", "slow"}:
+            elif tried.why in {*STOPPED, "crashed"}:
                 return None
             else:
                 high = middle
@@ -560,6 +565,11 @@ _helper = Helper("blending.py", "rounds edges")
 prepare = _helper.prepare
 
 
+def budget() -> Budget:
+    """For finding out why something can't be done."""
+    return Budget(_helper, BUDGET)
+
+
 def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | _No:
     edges = numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
     places = {edge: place for place, edge in enumerate(edges)}
@@ -571,7 +581,7 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | 
         ],
         "edges": len(edges),
     }
-    seconds = PATIENCE + len(edges) / 50
+    seconds = PATIENCE + len(edges) / 20
     found = ask(job, shape, seconds)
     if isinstance(found, Yes):
         return found
@@ -590,7 +600,9 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | 
 def ask(
     job: dict[str, Any], shape: Solid | Compound, seconds: float
 ) -> Yes | dict[str, Any]:
-    """What came of the shape, or `why` not, and what else is known about that."""
+    """What came of the shape, or `why` not, and what else is known about that.
+
+    `seconds` is how long it may work on it: see `helper.py`."""
     sent = BinTools.Write_s(shape.wrapped)
     job = {**job, "seconds": seconds}
     try:
@@ -598,8 +610,8 @@ def ask(
             reply, data = _helper.ask(job, sent)
         except EOFError:  # Something else may have stopped it. A real crash comes back.
             reply, data = _helper.ask(job, sent)
-    except TookTooLong:
-        return {"why": "slow"}
+    except TookTooLong as error:
+        return {"why": "busy" if error.was_busy else "slow"}
     except EOFError:
         return {"why": "crashed"}
     if "why" in reply:

@@ -107,7 +107,7 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
 - **It says that faces it never touched were deleted**, or not, so that answer isn't used for names.
 - **It fails about 2 to 3% more often on `raw`**, where flush faces are apart. Then we try the joined shape, and put the lines between flush faces back afterwards. If that doesn't work out either, the step is refused.
 
-So it runs in a process of its own, which is started again after a crash, and is stopped after 3 seconds, or a bit more for many edges. If that happens, the step is a problem, and everything else goes on. It needs a normal Python to start, so fillets don't work in a program with Python built in, such as Blender.
+So it runs in a process of its own, which is started again after a crash, and is stopped after 8 seconds of work, or a bit more for many edges. That is the time that the process really worked. On a busy computer it takes longer by the clock, and nothing is wrong with the step, so the clock only stops it after six times that. If it is stopped, the step is a problem, and everything else goes on. It needs a normal Python to start, so fillets don't work in a program with Python built in, such as Blender.
 
 ### What is checked, and what it costs
 
@@ -124,7 +124,7 @@ Each result has to pass all of these, or the step is refused:
 - Saving and opening the whole part instead gave the same verdict on all 342 random ones that were compared.
 - The check for faces that touch was compared with another way of telling: along a straight line through a sound solid, going in and out takes turns. Out of about 1,100 random blends, 600 of them on hollow parts, that found no broken solid that the check had let through, and it agreed on 32 that were broken. The check also refused 19 that the lines didn't object to. In 18 of those, the new face just touched the inside, which leaves no thickness there. The other one wasn't settled.
 - A fillet on a small part takes about 55 ms in all, and 60–95 ms if it needs the joined shape. The very first one waits about half a second for the other process, which the app starts ahead of time.
-- When something is refused, finding the edge and a size that works takes 0.4 to 2 seconds, and at most about 4 more than one try.
+- When something is refused, finding the edge and a size that works takes 0.4 to 2 seconds, and at most about 4 seconds of work more than one try.
 - **After a change to a part with four rounded corners**, the page waits about 70 ms longer (one of 88 parts with 24 steps). For a part of 162 steps with 44 rounded edges at the end, a change near the end takes 1.9 s instead of 0.9 s. Undo takes 0.2 s, as rounded parts are remembered like any other step. `rebuild_speed.py` measures both.
 
 ### Names of edges
@@ -198,7 +198,7 @@ Built for [issue 206](https://github.com/kdaquila/everydaycad/issues/206), in [s
 - **A wall can't stand on an open face**, such as the side of a post on an open top. The rim would face up on one side of that corner and down on the other. If both are open, it works.
 - **Two things had to be put right afterwards.** With outward walls and an open face, the solid comes back marked as reversed, and then none of its edges can be rounded. And where a bottom rounding is half as big as that of the corners, its inside comes back as a surface that a STEP file can't hold, although it is a plain torus.
 - **Refused, although it could be thought of:** faces that run on smoothly into each other with different walls, or with one of them open. Also a part in several pieces, one that is hollow already, and one that would fall apart, such as a blind hole in a face that is opened.
-- **Time:** mostly 60 to 250 ms. Rounded boxes take 0.4 to 1.4 seconds and curves like an ellipse up to 3, as measuring those is slow. It is stopped after 8 seconds, or a bit more for many faces.
+- **Time:** mostly 60 to 250 ms. Rounded boxes take 0.4 to 1.4 seconds and curves like an ellipse up to 3, as measuring those is slow. It is stopped after 25 seconds of work, or a bit more for many faces, as walls outward from a curve take 2 to 8.
 
 ## Widths that change along the way
 
