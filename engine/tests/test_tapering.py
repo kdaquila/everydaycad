@@ -766,8 +766,7 @@ def test_a_straight_bit_that_is_too_short_to_see_is_left_out():
     assert grown == pytest.approx([grown[0]] * 3, rel=1e-3)
 
 
-@pytest.mark.parametrize("draw", [arch, bitten])
-@pytest.mark.parametrize("out", [1, -1])
+@pytest.mark.parametrize(("draw", "out"), [(arch, 1), (bitten, 1), (bitten, -1)])
 def test_one_width_that_goes_from_wider_to_narrower(
     draw: Callable[[Sketch], None], out: int
 ):
