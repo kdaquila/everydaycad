@@ -1336,11 +1336,32 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 |---|---|---|
 | `.step` | Exact solids in mm, with the names, colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
-| `.glb` | Triangles with names, colors, materials and hinges | [Blender and Godot](blender-and-godot.md) |
+| `.glb` | Triangles with names, colors, materials and hinges, and a motion if you ask for one | [Blender and Godot](blender-and-godot.md) |
 
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
+
+### A motion for Blender and Godot
+
+`motion` puts a ready-made motion in a `.glb` file. One joint goes from one place to another, and all that hangs together with it goes along, also in a loop or by a Motion Link:
+
+```python
+import everydaycad as ecad
+
+model = ecad.open("two-plates.ecad.json")
+pin = model.joints["Pin"]
+model.export("swing.glb", motion=ecad.Motion(pin, angle=(0, 90), seconds=3))
+```
+
+- **From where to where** is `angle`, in degrees, or `distance`, in mm. They count as in `drive`, and can be formulas. None for one of the two is the joint's limit there: `angle=(0, None)`. Without either, it is all of its limits, or 0 to 360 for an angle without any.
+- `seconds` is how long it takes, 2 if you don't say. `name` is what the other program calls it, or else it has the joint's name.
+- The model stays as it is. The motion doesn't start from there, but from where `angle` or `distance` starts.
+- If the joint can't go all the way, this raises `Stuck`, and says where it stops. A motion that can't be made for another reason raises `ValueError`. Nothing is written then.
+- With a list of parts, the joint doesn't have to be between two of them, as long as one of them moves.
+- One file has one motion. For another one, export again under another name.
+
+How to play it is in [Blender and Godot](blender-and-godot.md#a-motion-that-both-programs-play).
 
 **STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
