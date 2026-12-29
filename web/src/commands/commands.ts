@@ -53,6 +53,7 @@ import {
   copyDocument,
   dropDocument,
   makeDocument,
+  startDraft,
   whyNotRedoYet,
   whyNotUndoYet,
 } from "@/leaving/moves";
@@ -65,6 +66,7 @@ import {
   whyNotSection,
 } from "@/section/mode";
 import { useSection, whyNotBesideSection } from "@/section/state";
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
 import {
   backToSketch,
@@ -84,6 +86,7 @@ import { constrainSelected } from "@/sketch/tools/constraints";
 import { startMirror } from "@/sketch/tools/mirror";
 import type { ToolId } from "@/sketch/tools/constraints/pairing";
 import { drawingTools, toolCalled } from "@/sketch/tools";
+import { askToSave } from "@/state/askToSave";
 import {
   canRedo,
   canUndo,
@@ -212,10 +215,13 @@ const whyNotRemove = () => (remover() ? undefined : "Put the tool away with Esc 
 const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
 
-/** Only useful after something went wrong. */
+/** For a file, this is only useful after something went wrong. */
 function whyNotSave() {
-  const { saved, connection } = useServer.getState();
+  const { name, saved, connection } = useServer.getState();
   if (whyNoFile()) return whyNoFile();
+  if (isDraft(name) && connection !== "connected")
+    return "There's no connection. The draft can be saved once that is back.";
+  if (isDraft(name)) return undefined;
   if (saved) return "Everything is saved. That happens by itself after each change.";
   if (connection !== "connected") return "There's no connection. It saves once that is back.";
   return undefined;
@@ -256,11 +262,12 @@ const list = [
   },
   {
     id: "newFile",
-    name: "New file…",
+    name: "New draft",
     menu: "File",
     icon: "plus",
     startsGroup: true,
-    run: () => useWindow.setState({ fileDialog: "new" }),
+    help: "Starts with an empty file. It is only on the disk once you save it.",
+    run: startDraft,
   },
   {
     id: "open",
@@ -292,8 +299,9 @@ const list = [
     keys: ["Ctrl+S"],
     whyNot: whyNotSave,
     run: () => {
-      const { file, change } = useServer.getState();
-      if (file) change(file);
+      const { name, file, change } = useServer.getState();
+      if (isDraft(name)) void askToSave();
+      else if (file) change(file);
     },
   },
   {

@@ -5,11 +5,13 @@ import { version as pageRelease } from "../../../package.json";
 import type { EcadFile } from "../format";
 import { isSame } from "../isSame";
 import { changeIds, makeRoom } from "../state/edits";
+import { DRAFT, isDraft } from "./drafts";
 import type {
   Author,
   Changed,
   Clash,
   Conflict,
+  DraftSaved,
   Engine,
   Export,
   Exported,
@@ -24,6 +26,7 @@ import type {
   Previewed,
   Problem,
   Save,
+  SaveDraft,
   Saved,
   ServerMessage,
   StopExport,
@@ -45,10 +48,10 @@ export type Notice =
   | { kind: "no-folder"; problem: string }
   /** The file is saved, but something about that needs attention. */
   | { kind: "warning"; text: string }
-  /** Opening, saving or creating the file with this name didn't work. */
+  /** Opening or saving the file with this name didn't work. */
   | {
       kind: "failed";
-      doing: "open" | "save" | "create";
+      doing: "open" | "save";
       name: string;
       problems: Problem[];
       /** Whether the page keeps trying by itself. */
@@ -122,7 +125,7 @@ export interface ServerState {
   /** What the folder is called, and where it is. */
   folderName: string | null;
   folderPath: string | null;
-  /** The open file's name. */
+  /** The open file's name. A draft has one too, that only `drafts.ts` knows about. */
   name: string | null;
   file: EcadFile | null;
   /** What doesn't make sense in the file, as of the last time it was opened or saved. */
@@ -131,7 +134,7 @@ export interface ServerState {
   solids: Solids | null;
   /** Whether newer solids are still to come. */
   isBuilding: boolean;
-  /** Whether what the page has is on disk. */
+  /** Whether what the page has is on disk, or for a draft in the server's memory. */
   saved: boolean;
   /** Whether something is in the way of saving, such as a deleted file or a full disk. */
   stuck: boolean;
@@ -169,8 +172,11 @@ export interface ServerState {
    * else who has it open. Gives back why that didn't work, if it didn't.
    */
   rename: (to: string) => Promise<string | undefined>;
-  /** Save a new file and open it, after saving the current one. */
-  create: (name: string, file: EcadFile) => void;
+  /**
+   * Make a file of the open draft, in the folder with this path. The page goes on in it, with all
+   * there is to undo. Gives back why that didn't work, if it didn't.
+   */
+  saveDraft: (path: string, to: string) => Promise<string | undefined>;
   /**
    * Replace the open file's contents and save it. Call this when an action is finished, never
    * during a drag: each save is a version in the history. The note is for that.
@@ -240,7 +246,9 @@ type Answer =
   | Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed | Exported>
   | Drawn
   | Made;
-type Question = Exclude<PageMessage, Open | Save | StopExport>;
+/** Only one of these is under way at a time. */
+type Request = Open | Save | SaveDraft;
+type Question = Exclude<PageMessage, Request | StopExport>;
 /** Without the id, for each kind by itself. */
 type WithoutId<Message> = Message extends unknown ? Omit<Message, "id"> : never;
 
@@ -266,16 +274,14 @@ function serverState(
   return (set, get) => {
     let socket: WebSocket | null = null;
     let lastId = 0;
-    /** The open or save under way. Sent again after a lost connection. */
-    let waiting: Open | Save | null = null;
+    /** The request under way. Sent again after a lost connection. */
+    let waiting: Request | null = null;
     /**
-     * The file to open next. A new one comes with its contents, and has to be saved first. One in
-     * another folder comes with how to go there.
+     * The file to open next. One in another folder comes with how to go there.
      */
     let wanted: {
       name: string;
       discard?: boolean;
-      contents?: EcadFile;
       go?: () => void;
     } | null = null;
     /** Whether there are changes that still have to be sent. */
@@ -286,8 +292,12 @@ function serverState(
     let asides: { before: EcadFile; after: EcadFile; note: string }[] = [];
     /** Who those could clash with, by what they send. The server only knows who is new to the page. */
     const othersOf = new WeakMap<EcadFile, Author[]>();
-    /** The request under way that makes a new file. Its name can be the same as the open one's. */
-    let creating: Save | null = null;
+    /** Where to make a file of the draft, once the server has all of it, and who waits for that. */
+    let keeping: { path: string; to: string; done: (whyNot?: string) => void } | null = null;
+    /** Whether there is no draft to be had, though nothing else is open. */
+    let hasNoDraft = false;
+    /** Connects again at once, to the folder that `folder` says now. */
+    let reconnect: (() => void) | undefined;
     /**
      * What the page's changes are made to. All that is in it has to be in the file on disk as well,
      * or was undone there on purpose. Otherwise the next save would seem to undo it.
@@ -312,6 +322,11 @@ function serverState(
     function answer(id: number, message: Answer | Failed | null) {
       asked.get(id)?.(message);
       asked.delete(id);
+    }
+
+    /** Nobody answers what was asked before the connection went. */
+    function dropAsked() {
+      for (const id of asked.keys()) answer(id, null);
     }
 
     /** Null if there is no connection. */
@@ -371,15 +386,14 @@ function serverState(
       receiveSolids(readShapes(data, known, top));
     }
 
-    /** Whether the open file is being saved right now, rather than a new one. */
-    const isSaving = () => waiting?.kind === "save" && waiting !== creating;
+    const isSaving = () => waiting?.kind === "save";
 
     function want(request: typeof wanted) {
       wanted = request;
       set({ opening: request?.name ?? null, isLeaving: request?.go !== undefined });
     }
 
-    function send(message: Open | Save) {
+    function send(message: Request) {
       const text = JSON.stringify(message);
       if (new Blob([text]).size > BIGGEST_MESSAGE) {
         const problems = [{ where: "", message: "The file is too big to save." }];
@@ -404,6 +418,7 @@ function serverState(
     function next() {
       const { name, file, connection } = get();
       if (waiting || connection !== "connected") return;
+      if (!name && !wanted && !hasNoDraft) want({ name: DRAFT });
       const canSave = name && file && !wanted?.discard;
       const [aside] = asides;
       if (canSave && unsent) {
@@ -415,14 +430,14 @@ function serverState(
         const { make: _, ...save } = newSave(name, aside.after, aside.before);
         waiting = { ...save, note: aside.note, aside: true };
         asides = asides.slice(1);
+      } else if (keeping && name && isDraft(name)) {
+        const { path, to } = keeping;
+        waiting = { kind: "save_draft", id: ++lastId, name, path, to };
       } else if (wanted?.go) {
         const { go } = wanted;
         want(null);
         go();
         return;
-      } else if (wanted?.contents) {
-        creating = newSave(wanted.name, wanted.contents, null);
-        waiting = creating;
       } else if (wanted && !get().isOutdated) {
         const known = wanted.name === name && seen;
         waiting = {
@@ -482,7 +497,9 @@ function serverState(
       }
       settled(file, revision);
       const isOther = name !== before.name;
-      const notice = untouched && before.file ? newsOf(before.file, file, news) : null;
+      // With nothing open before, there can be a file that couldn't be opened to tell about.
+      const kept = before.file ? null : before.notice;
+      const notice = untouched && before.file ? newsOf(before.file, file, news) : kept;
       const solids = isOther ? null : before.solids;
       const isBuilding = solids?.revision !== revision;
       if (isOther) asides = [];
@@ -507,14 +524,66 @@ function serverState(
 
     /** The first thing the server says. Only now it is safe to send it anything. */
     function start() {
-      const { name, isOutdated } = get();
+      const { name, isOutdated, saved } = get();
+      hasNoDraft = false;
       if (isOutdated && waiting?.kind === "open") waiting = null;
-      set({ connection: "connected" });
+      // It was started again, so it has forgotten the draft. This page can't ask, but has it still.
+      const isBack = isOutdated && isDraft(name);
+      if (isBack) isGone = unsent = true;
+      set({ connection: "connected", saved: saved && !isBack });
       if (get().notice?.kind === "no-folder") clearNotice();
       // The open file may have changed in the meantime.
       if (name && !wanted && !isOutdated) want({ name });
       if (waiting) send(waiting);
       else next();
+    }
+
+    /**
+     * The draft is a file now, maybe in another folder. The page goes on in it as it is, so what can
+     * be undone stays, and so does all that is open. What wasn't sent yet is saved there.
+     */
+    function goOnIn({ name: draft, to, folder: id, called, path, reply_to: ours }: DraftSaved) {
+      const { name, solids } = get();
+      const isOpen = name === draft;
+      if (!isOpen && !(waiting?.kind === "open" && waiting.name === draft)) return;
+      waiting = isOpen && waiting?.kind === "save" ? { ...waiting, name: to } : null;
+      want(isOpen ? null : { name: to });
+      folder = id;
+      set({
+        connection: "connecting",
+        folder: id,
+        folderName: called,
+        folderPath: path,
+        files: null,
+        ...(isOpen
+          ? { name: to, solids: solids && { ...solids, name: to } }
+          : { name: null, file: null, solids: null }),
+      });
+      // Another tab can have saved it first, under a name of its own.
+      const isAsked = ours !== undefined || keeping?.to === to;
+      keeping?.done(isAsked ? undefined : `Another tab saved it first, as ${to} in ${path}.`);
+      keeping = null;
+      reconnect?.();
+    }
+
+    /** The server was stopped, so it has forgotten this draft. The page still has it. */
+    function bringBack() {
+      isGone = true;
+      unsent = true;
+      set({ saved: false });
+      next();
+    }
+
+    /**
+     * Another tab changed the same thing in the draft, and this page is about to be loaded again.
+     * A draft has no history to keep this side in, so it becomes a draft of its own.
+     */
+    function keepApart() {
+      waiting = null;
+      base = onDisk = null;
+      seen = undefined;
+      set({ name: `${DRAFT}${crypto.randomUUID().slice(-12)}` });
+      bringBack();
     }
 
     function receive(message: ServerMessage) {
@@ -542,11 +611,12 @@ function serverState(
           set({ engine: message.status });
           return;
         case "renamed":
-          if (waiting && waiting !== creating && waiting.name === message.name)
-            waiting = { ...waiting, name: message.to };
-          if (wanted && isWanted(message.name) && !wanted.contents)
-            want({ ...wanted, name: message.to });
+          if (waiting?.name === message.name) waiting = { ...waiting, name: message.to };
+          if (wanted && isWanted(message.name)) want({ ...wanted, name: message.to });
           if (message.name === get().name) set({ name: message.to });
+          return;
+        case "draft_saved":
+          goOnIn(message);
           return;
         case "changed":
           if (message.name !== get().name || get().isOutdated) return;
@@ -590,7 +660,8 @@ function serverState(
             if (isOutdated && message.kind === "saved") {
               // What others did could have something that this page doesn't know.
               const { file: _, news: _news, before: _before, shown: _shown, ...known } = message;
-              receiveSaved(known, waiting);
+              if (message.clash && isDraft(message.name)) keepApart();
+              else receiveSaved(known, waiting);
             } else receiveSaved(message, waiting);
           }
           return;
@@ -619,28 +690,7 @@ function serverState(
       return false;
     }
 
-    /** A new file is on disk. If that name was just taken, it has another one. */
-    function receiveCreated(reply: Saved | Conflict, { file }: Save) {
-      waiting = null;
-      const name = reply.kind === "conflict" ? reply.kept_as : reply.name;
-      // If the open file was changed since asking, save that first. The new one can be opened after.
-      const isNext = wanted?.contents === file;
-      const canShow = !unsent && !asides.length;
-      if (isNext) want(canShow ? null : { name });
-      if (canShow && !isHeldBack(name)) {
-        const { revision, problems } = reply;
-        // Sent again after a while, it can have been changed already.
-        const now = (reply.kind === "saved" && reply.file) || file;
-        show({ kind: "changed", name, file: now, revision, problems });
-      }
-      next();
-    }
-
     function receiveSaved(reply: Saved | Conflict, request: Save) {
-      if (request === creating) {
-        receiveCreated(reply, request);
-        return;
-      }
       waiting = null;
       const { revision, problems } = reply;
       const isBuilding = get().solids?.revision !== revision;
@@ -653,7 +703,7 @@ function serverState(
         const notice = { kind: "kept-copy", original, copy } as const;
         // Clashes and older news are about the other file.
         set({ name: copy, saved: !unsent && !asides.length, notice, clashes: [] });
-        if (wanted && isWanted(original) && !wanted.contents) want({ ...wanted, name: copy });
+        if (wanted && isWanted(original)) want({ ...wanted, name: copy });
       } else {
         clearNotice();
         receiveCombined(reply, request);
@@ -708,14 +758,23 @@ function serverState(
       set({ saved: !asides.length, notice, clashes, ...(now !== shown && { file: now }) });
     }
 
-    function receiveFailure({ reason, problems }: Failed, request: Open | Save) {
+    function receiveFailure({ reason, problems }: Failed, request: Request) {
       const isOurs = request.name === get().name;
-      const failed = (doing: "open" | "save" | "create") =>
+      const failed = (doing: "open" | "save") =>
         ({ kind: "failed", doing, name: request.name, problems }) as const;
       waiting = null;
-      if (request === creating) {
-        if (wanted?.contents === creating?.file) want(null);
-        set({ notice: failed("create") });
+      if (isDraft(request.name) && reason === "missing") {
+        if (isWanted(request.name)) want(null);
+        if (!isOurs) next(); // Only the address had it. So it opens the one there is.
+        else {
+          if (request.kind === "save" && request.aside) again(request);
+          bringBack();
+        }
+        return;
+      }
+      if (request.kind === "save_draft") {
+        keeping?.done(problems.map((it) => it.message).join(" "));
+        keeping = null;
         next();
         return;
       }
@@ -754,6 +813,7 @@ function serverState(
         return;
       }
       if (isWanted(request.name)) want(null);
+      if (request.name === DRAFT) hasNoDraft = true;
       if (!isOurs) set({ notice: failed("open") });
       // The open file, looked at again after a lost connection.
       else if (reason === "missing") lost({ kind: "removed" });
@@ -798,6 +858,17 @@ function serverState(
 
       connect() {
         let retry: ReturnType<typeof setTimeout> | undefined;
+        const hangUp = () => {
+          clearTimeout(retry);
+          const current = socket;
+          socket = null;
+          current?.close();
+          dropAsked();
+        };
+        reconnect = () => {
+          hangUp();
+          begin();
+        };
         folder = firstFolder();
 
         function begin() {
@@ -805,6 +876,7 @@ function serverState(
           current.binaryType = "arraybuffer";
           socket = current;
           current.addEventListener("message", ({ data }) => {
+            if (socket !== current) return;
             // The server and these types come from the same schema.
             if (data instanceof ArrayBuffer) {
               receiveBinary(data);
@@ -814,8 +886,8 @@ function serverState(
             receive(message);
           });
           current.addEventListener("close", () => {
-            for (const id of asked.keys()) answer(id, null);
             if (socket !== current) return;
+            dropAsked();
             set({ connection: "lost" });
             retry = setTimeout(begin, RECONNECT_AFTER);
           });
@@ -823,11 +895,9 @@ function serverState(
 
         begin();
         return () => {
-          clearTimeout(retry);
           clearTimeout(saveAgain);
-          const current = socket;
-          socket = null;
-          current?.close();
+          reconnect = undefined;
+          hangUp();
           set({ connection: "lost" });
         };
       },
@@ -870,9 +940,17 @@ function serverState(
         return reply.problems.map((it) => it.message).join(" ");
       },
 
-      create(name, contents) {
-        want({ name, contents });
-        next();
+      saveDraft(path, to) {
+        if (!isDraft(get().name)) return Promise.resolve("This is a file already.");
+        if (get().connection !== "connected")
+          return Promise.resolve(
+            "There's no connection to EverydayCAD on this computer right now.",
+          );
+        keeping?.done("It was saved again since.");
+        return new Promise((resolve) => {
+          keeping = { path, to, done: resolve };
+          next();
+        });
       },
 
       change(file, about = "") {

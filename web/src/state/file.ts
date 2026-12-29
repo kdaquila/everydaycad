@@ -16,6 +16,7 @@ import type {
 } from "@/format";
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
+import { DRAFT, isDraft } from "@/server/drafts";
 import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
@@ -55,7 +56,8 @@ const ENDING = ".ecad.json";
 /** The names in the history are longer, and they have to fit on the disk too. */
 const LONGEST_NAME = 150;
 /** A file's name the way people see it. */
-export const shortName = (name: string) => name.replace(/\.ecad\.json$/, "");
+export const shortName = (name: string) =>
+  isDraft(name) ? "the draft" : name.replace(/\.ecad\.json$/, "");
 
 // Undo and redo
 
@@ -218,19 +220,17 @@ export function goBackTo(file: EcadFile, note: string) {
 
 // Files
 
-/** What is wrong with a name for a new file, or for the one that is called `old` now, or nothing. */
-export function fileNameProblem(typed: string, old?: string) {
+/** What a file is called on the disk, from what someone typed. */
+export const fullName = (typed: string) => `${shortName(typed.trim())}${ENDING}`;
+
+/** What is wrong with a name for a file, beside others that are there, or nothing. */
+export function fileNameProblem(typed: string, others: string[]) {
   const name = typed.trim();
   if (!name) return "Type a name.";
   if (/[<>:"/\\|?*]/.test(name)) return 'Leave out < > : " / \\ | ? and *.';
   if (name.startsWith(".")) return "Don't start with a dot.";
   if (name.length > LONGEST_NAME) return `Use a shorter name, of ${LONGEST_NAME} letters at most.`;
-  // The open file may have been deleted, but it still has its name.
-  const { files, name: open } = useServer.getState();
-  const taken = [...(files ?? []), open ?? ""]
-    .filter((file) => file !== old)
-    .map((file) => file.toLowerCase());
-  if (taken.includes(`${shortName(name)}${ENDING}`.toLowerCase()))
+  if (others.some((file) => file.toLowerCase() === fullName(name).toLowerCase()))
     return "There's already a file with this name.";
   return undefined;
 }
@@ -255,17 +255,24 @@ export function leaveFile(name: string, go: () => void) {
   useServer.getState().leave(name, go);
 }
 
-export function createFile(typed: string) {
-  const name = shortName(typed.trim());
-  finish();
-  keepUnsaved();
-  useServer.getState().create(`${name}${ENDING}`, edits.newFile(name));
+const EMPTY = edits.newFile("Document 1");
+
+/** Whether there is work in the open draft, which would be lost without saving it. */
+export function hasUnsavedDraft({ name, file } = useServer.getState()) {
+  return isDraft(name) && file !== null && !isSame(file, EMPTY);
 }
+
+/** Makes the open draft empty again. That can still be undone while it is open. */
+export const emptyDraft = () => change(() => EMPTY, EMPTY.documents[0]?.id);
+
+/** Opens the draft, which can have work in it from before. */
+export const openDraft = () => openAnother(DRAFT);
 
 /** Why the open file can't have another name right now. */
 export function whyNotRenameFile() {
-  const { file, saved, stuck, connection } = useServer.getState();
+  const { name, file, saved, stuck, connection } = useServer.getState();
   if (!file) return "Open a file first.";
+  if (isDraft(name)) return "Save the draft first. Then it has a name.";
   if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
   if (stuck && !saved) return "This file has to be saved first, and something is in the way.";
   return undefined;
@@ -274,7 +281,7 @@ export function whyNotRenameFile() {
 /** Gives back why it didn't work, if it didn't. */
 export async function renameFile(typed: string) {
   const { name, rename } = useServer.getState();
-  const to = `${shortName(typed.trim())}${ENDING}`;
+  const to = fullName(typed);
   return whyNotRenameFile() ?? (to === name ? undefined : rename(to));
 }
 

@@ -116,7 +116,7 @@ export function NotesPanel() {
   const notes = useNumbered();
   const document = useCurrentDocument();
   const lost = useLost(document);
-  if (!document) return <EmptyState title="No file open">Open one to see its notes.</EmptyState>;
+  if (!document) return null;
   if (!notes.length)
     return (
       <EmptyState title="No notes yet">

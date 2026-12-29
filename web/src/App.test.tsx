@@ -424,62 +424,45 @@ test("every kind of news is shown, and can be closed", async () => {
   expect(news()).toContain("connection");
 });
 
-test("a file is picked from a list, or made with a name of its own", async () => {
+test("a file is picked from a list", async () => {
   const asked: unknown[] = [];
-  const { open, create } = useServer.getState();
+  const { open } = useServer.getState();
   act(() =>
     useServer.setState({
       files: ["bracket.ecad.json", "plate.ecad.json"],
       open: (name) => asked.push(name),
-      create: (name, file) => asked.push([name, file.documents[0]?.name]),
     }),
   );
   act(() => useWindow.setState({ fileDialog: "open" }));
   await user.type(screen.getByPlaceholderText("Search files"), "plat{Enter}");
 
-  act(() => useWindow.setState({ fileDialog: "new" }));
-  await user.type(screen.getByLabelText("File name"), "Plate{Enter}");
-  expect(screen.getAllByText("There's already a file with this name.")).not.toHaveLength(0);
-  await user.keyboard(" 2{Enter}");
-
-  expect(asked).toEqual(["plate.ecad.json", ["Plate 2.ecad.json", "Plate 2"]]);
-  act(() => useServer.setState({ open, create }));
+  expect(asked).toEqual(["plate.ecad.json"]);
+  act(() => useServer.setState({ open }));
 });
 
-test("without a file, tools that need one say so", () => {
+test("until a file is there, the panels are empty", () => {
   act(() => useServer.setState({ name: null, file: null }));
 
-  expect(screen.getAllByText("No file open")).not.toHaveLength(0);
+  expect(screen.queryByText(/No file open/)).toBeNull();
   expect(screen.queryByRole("button", { name: /Current document/ })).toBeNull();
 });
 
-test("without a file, nothing is over the view, and the Outline has how to begin", async () => {
-  const files = ["bracket.ecad.json", "plate.ecad.json"];
-  const main = within(screen.getByRole("main"));
-  const inView = () => main.queryAllByRole("button").map((button) => button.ariaLabel);
-  const before = inView();
-  act(() => useServer.setState({ name: null, file: null, files }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(inView()).toEqual(before);
-
-  await user.click(screen.getByRole("button", { name: "Open file…" }));
-  expect(await screen.findByRole("option", { name: "plate" })).toBeDefined();
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "New file…" }));
-  await user.type(await screen.findByLabelText("File name"), "{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-  // Not while one is on its way, such as the one in the address.
-  act(() => useServer.setState({ opening: "plate.ecad.json" }));
-  expect(screen.queryByRole("button", { name: "New file…" })).toBeNull();
-  act(() => useServer.setState({ opening: null }));
+const isAsking = () => !fireEvent(window, new Event("beforeunload", { cancelable: true }));
+test("closing the page asks first while a draft has work in it", () => {
+  act(() => useServer.setState({ name: "draft:1", file: newFile("Document 1") }));
+  expect(isAsking()).toBe(false);
+  const file = { ...newFile("Document 1"), variables: [{ name: "wall", value: 3 }] };
+  act(() => useServer.setState({ file })); // The server has it, so `saved` stays.
+  expect(isAsking()).toBe(true);
+  act(() => useServer.setState({ name: "lid.ecad.json" }));
+  expect(isAsking()).toBe(false);
 });
 
 test("after the file window closes, shortcuts reach the view", async () => {
   act(() => screen.getByRole("menuitem", { name: "File" }).focus());
   await user.keyboard("{Enter}");
-  await screen.findByRole("menuitem", { name: /New file/ });
-  await user.keyboard("New file{Enter}");
+  await screen.findByRole("menuitem", { name: /Rename file/ });
+  await user.keyboard("Rename file{Enter}");
   await user.type(await screen.findByLabelText("File name"), "{Escape}");
   await waitFor(() => expect(screen.queryByLabelText("File name")).toBeNull());
 

@@ -18,6 +18,7 @@ import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { putAt } from "@/quick/mode";
 import { useQuick } from "@/quick/state";
+import { DRAFT } from "@/server/drafts";
 import type { SketchPlane } from "@/server/messages";
 import { type OutsideNews, type ServerState, useServer } from "@/server/store";
 import { watchIds } from "@/sketch/adding";
@@ -99,7 +100,6 @@ const LOST = "documents/base/steps/lost/on";
 const top = { kind: "face", part: "plate", name: "plate/top" } as const;
 
 const open = vi.fn<(name: string) => void>();
-const create = vi.fn<(name: string, file: EcadFile) => void>();
 
 beforeEach(() => {
   usePlane.setState(usePlane.getInitialState(), true);
@@ -129,10 +129,8 @@ beforeEach(() => {
     showPreview: () => Promise.resolve(null),
     askSketch: () => Promise.resolve("That isn't a size."),
     open,
-    create,
   });
   open.mockClear();
-  create.mockClear();
   render(<App />);
 });
 afterEach(cleanup);
@@ -290,14 +288,11 @@ test("a recent file and a new one ask first too, and their windows don't get in 
   expect(open).not.toHaveBeenCalled();
   act(stay);
 
-  act(() => useWindow.setState({ fileDialog: "new" }));
-  fireEvent.change(await screen.findByLabelText("File name"), { target: { value: "lid" } });
-  press("Create file");
+  act(() => runCommand(commandOf("newFile")));
   expect(asks()).toBe(true);
-  expect(useWindow.getState().fileDialog).toBeUndefined();
-  expect(create).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
   press("Throw it away");
-  expect(create).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledExactlyOnceWith(DRAFT);
 });
 
 const staysWhenRenamed = (_: string, panel: (typeof each)[number][1]) => {

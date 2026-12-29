@@ -7,6 +7,7 @@ other is in `schema/messages.schema.json`. To add a message, put it there, run
 It listens on this computer only, turns other websites away, and only touches the
 `.ecad.json` files directly inside a folder, and what is in `pictures` and `imports`
 there. That is the folder it was started for, or one that the person at the app chose.
+A file that isn't saved yet is a draft, and only in memory. `drafts.py` has those.
 Each page stays with one folder, which is in its address: `/ws?folder=<id>`.
 """
 
@@ -33,14 +34,17 @@ from pydantic import Field, TypeAdapter, ValidationError
 from everydaycad import format, imports, linework, pictures, worker
 from everydaycad.browsing import aside, list_folder, path_from, usual_places
 from everydaycad.disk import Busy
+from everydaycad.drafts import Drafts, IsSaved, WentTo, is_draft
 from everydaycad.folder import Folder, NoSuchFile, NotNow, Stamp, is_allowed, plain
 from everydaycad.format import FormatError
+from everydaycad.format_types import EcadFile
 from everydaycad.joint_desk import JointDesk
 from everydaycad.kept import SUFFIX, same_name
 from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
     Conflict,
+    DraftSaved,
     DriveJoint,
     Engine,
     Export,
@@ -68,6 +72,7 @@ from everydaycad.message_types import (
     Renamed,
     RenameFile,
     Save,
+    SaveDraft,
     ServerMessage,
     Shift,
     ShowVersion,
@@ -116,6 +121,8 @@ class Page:
         self.socket = socket
         # Every file the page has opened, with the revision it was last told about.
         self.known: dict[str, str | None] = {}
+        # The same for the last draft. Nothing of that is on the disk.
+        self.draft: tuple[str, str] | None = None
         # The contents of the file it has open, and whether it was sent their shapes.
         self.showing: Build | None = None
         self.is_drawn = False
@@ -155,6 +162,11 @@ class SharedEngine:
         self.numbers = itertools.count(1)
         """For whoever waits to hear what is in a file to import from."""
         self.servers: list[Server] = []
+        self.drafts = Drafts()
+        self.draft_lock = asyncio.Lock()
+        """Held for all that happens to drafts, as pages in any folder can have one."""
+        self.choose: Callable[[Path], Awaitable[Server]] | None = None
+        """Lets pages work in a folder that the person at the app picked."""
         self.worker = Worker(load, self._hear, self._is_wanted) if load else None
         self._working: asyncio.Task[None] | None = None
 
@@ -393,6 +405,10 @@ class Server:
             if not await self._is_there():
                 return _failed(message.id, "disk", format.Problem("", self._gone()))
             return _failed(message.id, "missing", format.Problem("", problem))
+        except IsSaved as error:  # By another page, or before the connection broke.
+            return _draft_saved(error.draft, error.to)
+        except NotThere as error:
+            return _failed(message.id, "invalid", format.Problem("", str(error)))
         except NotNow as error:
             problem = "The file can't be read any more."
             if error.is_clash:
@@ -422,6 +438,8 @@ class Server:
                 return await self._open(page, message)
             case Save():
                 return await self._save(page, message)
+            case SaveDraft():
+                return await self._save_draft(page, message)
             case RenameFile():
                 return await self._rename(message)
             case Measure():
@@ -504,6 +522,8 @@ class Server:
             return await asyncio.to_thread(action, message)
 
     async def _open(self, page: Page, message: Open) -> ServerMessage:
+        if is_draft(message.name):
+            return await self._open_draft(page, message)
         async with self._lock:
             if is_allowed(message.name):  # It may still come.
                 self._now_knows(page, message.name, None)
@@ -514,6 +534,8 @@ class Server:
             return opened
 
     async def _save(self, page: Page, message: Save) -> ServerMessage:
+        if is_draft(message.name):
+            return await self._change_draft(page, message)
         async with self._lock:
             reply, data = await asyncio.to_thread(self.folder.save, message)
             name = reply.kept_as if isinstance(reply, Conflict) else reply.name
@@ -558,6 +580,68 @@ class Server:
         if name != now:
             page.known.pop(name, None)
             page.send(Renamed(kind="renamed", name=name, to=now))
+
+    # Drafts
+
+    async def _open_draft(self, page: Page, message: Open) -> ServerMessage:
+        drafts = self._shared.drafts
+        async with self._shared.draft_lock:
+            opened = await asyncio.to_thread(drafts.open, message)
+            if message.name != opened.name:
+                page.send(Renamed(kind="renamed", name=message.name, to=opened.name))
+            page.draft = opened.name, opened.revision
+            data = drafts.find(opened.name).data
+            self._show_next(page, opened.name, opened.revision, data)
+            return opened
+
+    async def _change_draft(self, page: Page, message: Save) -> ServerMessage:
+        async with self._shared.draft_lock:
+            reply = await asyncio.to_thread(self._shared.drafts.save, message)
+            draft = self._shared.drafts.find(reply.name)
+            page.draft = draft.name, draft.revision
+            self._show_next(page, draft.name, draft.revision, draft.data)
+            for server in self._shared.servers:
+                for other in server.pages:
+                    if not other.draft or other.draft[0] != draft.name:
+                        continue
+                    known = other.draft[1]
+                    if other is page or known == draft.revision:
+                        continue
+                    other.send(draft.changed(known))
+                    other.draft = draft.name, draft.revision
+                    if other.showing and other.showing.name == draft.name:
+                        other.preview = None
+                        server._show(other, draft.name, draft.revision, draft.data)
+            return reply
+
+    async def _save_draft(self, page: Page, message: SaveDraft) -> ServerMessage | None:
+        """Every page that has it goes on with the file, from what it holds now."""
+        assert self._shared.choose
+        async with self._shared.draft_lock:
+            with self._shared.drafts.becoming_a_file(message.name) as (draft, went):
+                path = path_from(message.path)
+                if path is None:
+                    raise NotThere("This isn't the whole path of a folder.")
+                target = await self._shared.choose(path)
+                await target._keep_draft(message.to, draft.file)
+                at = place_of(target.folder)
+                to = WentTo(at.id, at.name, at.path, message.to)
+                went.append(to)
+            for server in self._shared.servers:
+                built = server._shapes.get(message.name)
+                if built and message.to not in target._shapes:
+                    target._shapes[message.to] = worker.with_name(built, message.to)
+                for other in server.pages:
+                    if other.draft and other.draft[0] == message.name:
+                        other.draft = None
+                        if other is not page:
+                            other.send(_draft_saved(message.name, to))
+            page.draft = None
+            return _draft_saved(message.name, to, message.id)
+
+    async def _keep_draft(self, name: str, file: EcadFile) -> None:
+        async with self._lock:
+            await asyncio.to_thread(self.folder.keep_draft, name, file)
 
     # Pictures
 
@@ -764,6 +848,18 @@ def _failed(
     return Failed(kind="failed", reply_to=id, reason=reason, problems=plain(problems))
 
 
+def _draft_saved(draft: str, to: WentTo, reply_to: int | None = None) -> DraftSaved:
+    return DraftSaved(
+        kind="draft_saved",
+        reply_to=reply_to,
+        name=draft,
+        to=to.name,
+        folder=to.folder,
+        called=to.called,
+        path=to.path,
+    )
+
+
 def _found(name: str, found: worker.Imported) -> web.Response:
     solids = [asdict(solid) for solid in found.solids]
     return web.json_response(
@@ -813,6 +909,7 @@ class Folders:
         self._first = first.resolve()
         self._known = known
         self._engine = SharedEngine(load)
+        self._engine.choose = self._pick
         self._started: dict[str, asyncio.Task[Server]] = {}
 
     async def start(self, _app: web.Application) -> None:
@@ -990,12 +1087,17 @@ class Folders:
             raise NotThere(_unreadable(path, error)) from None
 
     async def _choose(self, path: Path, name: str | None) -> dict[str, object]:
-        """The person at the app chose this one, so from now on pages may ask for it."""
         folder = await self._folder(path)
         name = await self._try(folder, name)
-        await self._server(folder)
-        await asyncio.to_thread(self._known.add, folder.path)
+        await self._pick(path)
         return _opens(folder, name)
+
+    async def _pick(self, path: Path) -> Server:
+        """The person at the app chose this one, so from now on pages may ask for it."""
+        folder = await self._folder(path)
+        server = await self._server(folder)
+        await asyncio.to_thread(self._known.add, folder.path)
+        return server
 
     async def _try(self, folder: Folder, name: str | None) -> str | None:
         """Raises `NotThere` if this file can't be opened."""

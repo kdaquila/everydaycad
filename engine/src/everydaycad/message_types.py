@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type FileName = str
 """
-The name of a file in the server's folder, such as bracket.ecad.json.
+The name of a file in the server's folder, such as bracket.ecad.json. Or the name of a draft, such as draft:1a2b, which is only in the server's memory. Opening draft: gives the one there is, or an empty one.
 """
 
 
@@ -548,6 +548,59 @@ class FileRenamed(BaseModel):
     """
     What it is called now.
     """
+
+
+class SaveDraft(BaseModel):
+    """
+    Make a file of a draft, in any folder that the person at the app picked. It never takes the place of another file. The reply is draft_saved or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["save_draft"]
+    id: int
+    name: FileName
+    """
+    The draft.
+    """
+    path: str
+    """
+    The folder, as a whole path.
+    """
+    to: FileName
+    """
+    What to call the file.
+    """
+
+
+class DraftSaved(BaseModel):
+    """
+    The draft is an ordinary file now. Every page that knows the draft hears this, and one that comes back to it later. A page goes on with the file, in its folder.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["draft_saved"]
+    reply_to: int | None = None
+    """
+    Only for the page that asked for it.
+    """
+    name: FileName
+    """
+    The draft.
+    """
+    to: FileName
+    """
+    The file.
+    """
+    folder: str
+    """
+    The same three as in files.
+    """
+    called: str
+    path: str
 
 
 class ListVersions(BaseModel):
@@ -1978,6 +2031,7 @@ type PageMessage = (
     Open
     | Save
     | RenameFile
+    | SaveDraft
     | Measure
     | Preview
     | Export
@@ -2084,6 +2138,7 @@ type ServerMessage = (
     | NotExported
     | Renamed
     | FileRenamed
+    | DraftSaved
     | Versions
     | VersionContents
     | VersionNamed

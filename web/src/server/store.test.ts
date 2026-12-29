@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 
 import { keepPythonRunning, type Python, startPython } from "../../dev-server.ts";
 import type { EcadFile } from "../format";
+import { isDraft } from "./drafts";
 import { createServerStore } from "./store";
 
 // Starting Python takes seconds on a busy computer.
@@ -314,12 +315,12 @@ test("goes on in its own folder if the server that is started for another one kn
     expect(await onDisk()).toBe(2);
     expect(width(JSON.parse(await readFile(path.join(other, "a.ecad.json"), "utf8")))).toBe(50);
 
-    // A page that asks for a folder that isn't known gets the server's own, with nothing open.
+    // A page that asks for a folder that isn't known gets the server's own, with a draft.
     const page = createServerStore(`ws://127.0.0.1:${port}/ws`, "0123456789abcdef");
     const stop = page.getState().connect();
     page.getState().open("a.ecad.json");
     await until(() => expect(page.getState().files).toEqual(["a.ecad.json"]));
-    expect(page.getState()).toMatchObject({ name: null, opening: null });
+    await until(() => expect(isDraft(page.getState().name)).toBe(true));
     expect(page.getState().folder).not.toBe(state().folder);
     expect(page.getState().notice).toMatchObject({ kind: "warning" });
     stop();
@@ -623,43 +624,9 @@ test("another file waits while it is held, and opens when asked again", async ()
   await isSaved();
   expect(await onDisk()).toBe(2);
 
-  state().create("new.ecad.json", wide(5));
-  await until(() => expect(isHeld).toHaveBeenCalledWith("new.ecad.json"));
-  expect(state()).toMatchObject({ name: "a.ecad.json", opening: null });
-  expect(await onDisk("new.ecad.json")).toBe(5);
-
   isHeld.mockReturnValue(false);
   state().open("b.ecad.json");
   await until(() => expect(state()).toMatchObject({ name: "b.ecad.json", opening: null }));
-});
-
-test("saves the current file before making a new one, which is then open", async () => {
-  state().change(wide(2));
-  state().create("new.ecad.json", wide(5));
-  state().change(wide(3)); // Still a.ecad.json.
-
-  await until(() => expect(state().name).toBe("new.ecad.json"));
-  expect(await onDisk()).toBe(3);
-  state().change(wide(6));
-  await until(() => expect(state().saved).toBe(true));
-
-  expect(await onDisk("new.ecad.json")).toBe(6);
-  expect(state().notice).toBeNull();
-});
-
-test("makes a new file with the name of the open one, if that was deleted", async () => {
-  await remove("a.ecad.json");
-  await until(() => expect(state().notice?.kind).toBe("removed"));
-  state().create("a.ecad.json", wide(5));
-
-  await until(() => expect(width(state().file)).toBe(5));
-  expect(state()).toMatchObject({ name: "a.ecad.json", saved: true, opening: null });
-  expect(await onDisk()).toBe(5);
-
-  state().change(wide(6));
-  await until(() => expect(state().saved).toBe(true));
-  expect(await onDisk()).toBe(6);
-  expect(await files()).toEqual(["a.ecad.json"]);
 });
 
 test("a new layout alone isn't news, and doesn't get in the way of saving", async () => {
@@ -673,24 +640,6 @@ test("a new layout alone isn't news, and doesn't get in the way of saving", asyn
   state().change(wide(2));
   await until(() => expect(state().saved).toBe(true));
   expect(await files()).toEqual(["a.ecad.json"]);
-});
-
-test("never makes a new file over one that is there", async () => {
-  await write(wide(100), "b.ecad.json");
-  state().create("b.ecad.json", wide(5));
-
-  await until(() => expect(state().name).toBe("b (kept copy).ecad.json"));
-
-  expect(width(state().file)).toBe(5);
-  expect(await onDisk("b.ecad.json")).toBe(100);
-});
-
-test("stays in the current file when a new one can't be made", async () => {
-  state().create("a/b.ecad.json", wide(5));
-
-  await until(() => expect(state().notice).toMatchObject({ kind: "failed", doing: "create" }));
-
-  expect(state()).toMatchObject({ name: "a.ecad.json", saved: true });
 });
 
 test("says why a file can't be opened", async () => {

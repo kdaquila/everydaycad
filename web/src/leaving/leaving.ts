@@ -34,6 +34,9 @@ import { CALLED, usePlane } from "@/plane/state";
 import { afterAdding } from "@/sketch/adding";
 import { finishSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
+import { useServer } from "@/server/store";
+import { askToSave } from "@/state/askToSave";
+import { emptyDraft, hasUnsavedDraft, openFile, shortName, undo } from "@/state/file";
 import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
 
 /*
@@ -187,7 +190,11 @@ export interface Move {
 }
 
 /** The move that waits for an answer, and what it would lose. */
-export const useLeaving = create<{ asking?: Move & { what: string } }>(() => ({}));
+export const useLeaving = create<{
+  asking?: Move & { what: string };
+  /** The one that waits because it would lose the open draft. */
+  losing?: Move;
+}>(() => ({}));
 const { getState: get, setState: set } = useLeaving;
 
 export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile() : unfinished());
@@ -196,6 +203,7 @@ export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile
 export function whenFinished(move: Move) {
   const lost = lostBy(move);
   if (lost) set({ asking: { ...move, what: lost.what } });
+  else if (move.isOtherFile && hasUnsavedDraft()) set({ losing: move });
   else move.go();
 }
 
@@ -216,9 +224,44 @@ export function leaveFor(move: Move) {
 
 /** Stays where it is, with everything as it was. */
 export function stay() {
-  const { asking } = get();
-  set({ asking: undefined });
+  const { asking, losing } = get();
+  set({ asking: undefined, losing: undefined });
   asking?.stay?.();
+  losing?.stay?.();
+}
+
+/** Saves the draft first, or throws it away, and goes on. */
+export async function goOnWithoutDraft(isKept: boolean) {
+  const { losing } = get();
+  if (!losing) return;
+  set({ losing: undefined });
+  if (isKept) {
+    if (await askToSave()) whenFinished(losing);
+    else losing.stay?.();
+    return;
+  }
+  emptyDraft();
+  whenFinished(losing);
+  if (useServer.getState().opening !== null) backIfItFails();
+}
+
+/** Brings back the draft that was just thrown away, if what should take its place doesn't open. */
+function backIfItFails() {
+  const { name } = useServer.getState();
+  const empty = openFile();
+  const stop = useServer.subscribe((now) => {
+    if (now.name !== name || now.file !== empty) stop();
+    else if (now.notice?.kind === "failed" && now.notice.doing === "open") {
+      stop();
+      const why = now.notice.problems.map((it) => it.message).join(" ");
+      const what = shortName(now.notice.name);
+      // After everyone has heard about it. Saving the draft again takes that message away.
+      queueMicrotask(() => {
+        undo();
+        say(`Couldn't open ${what}, so your draft is back. ${why}`);
+      });
+    }
+  });
 }
 
 /** Throws it away, or finishes it first, and goes on. */

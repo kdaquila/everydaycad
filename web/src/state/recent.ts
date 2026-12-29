@@ -1,3 +1,4 @@
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
 
 /*
@@ -51,7 +52,7 @@ export const forget = (file: Pick<RecentFile, "name" | "folder">) =>
 /** Remembers every file that opens from now on. Also when the open one gets another name. */
 export const rememberFiles = () =>
   useServer.subscribe(({ name, file, folder, folderName }, before) => {
-    if (!name || !folder || name === before.name) return;
+    if (!name || isDraft(name) || !folder || name === before.name) return;
     const isRenamed = before.name !== null && file !== null && file === before.file;
     if (isRenamed && before.name) forget({ name: before.name, folder });
     const opened = { name, folder, called: folderName ?? "" };

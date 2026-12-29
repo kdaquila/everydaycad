@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -11,18 +11,26 @@ import {
 import {
   browseTo,
   browseUp,
+  callIt,
   openLine,
   openThisFolder,
   openTyped,
+  saveHere,
   useBrowsing,
+  whyNotCalled,
 } from "@/leaving/browsing";
 import { isFile, isPath, pathOf } from "@/leaving/folders";
+import { Input } from "@/components/ui/input";
 import { Icon } from "@/pieces/Icon";
+import { useSaving } from "@/state/askToSave";
 import { shortName } from "@/state/file";
 
-/** The list takes Enter from everything around it, so these keep it. */
+/** The list takes Enter and the arrows from everything around it, so these keep them. */
+const keepKeys = (event: React.KeyboardEvent) => {
+  if (event.key !== "Escape") event.stopPropagation();
+};
 const OwnButton = (props: React.ComponentProps<typeof Button>) => (
-  <Button {...props} onKeyDown={(event) => event.key !== "Escape" && event.stopPropagation()} />
+  <Button {...props} onKeyDown={keepKeys} />
 );
 
 function PlaceButtons({ go }: { go: (path: string) => void }) {
@@ -66,14 +74,15 @@ const matches = (name: string, text: string) => name.toLowerCase().includes(text
 
 /** What is in the folder, or what a path leads to that someone types. */
 function Lines({ goOn }: { goOn: (go: () => void) => void }) {
-  const { listing, lines, text } = useBrowsing();
+  const { listing, lines, text, called } = useBrowsing();
+  const isSaving = called !== undefined;
   if (isPath(text)) {
     const path = pathOf(text);
     return (
       <CommandItem value="typed" onSelect={() => goOn(() => openTyped(path))}>
         <Icon name={isFile(path) ? "file" : "folder"} />
         <span className="truncate">
-          {isFile(path) ? "Open" : "Go to"} {path}
+          {isFile(path) && !isSaving ? "Open" : "Go to"} {path}
         </span>
       </CommandItem>
     );
@@ -100,9 +109,48 @@ function Lines({ goOn }: { goOn: (go: () => void) => void }) {
   );
 }
 
-/** Goes through the folders of this computer, to open a file in one or to work in one. */
+/** The name for the draft, and the button that makes a file of it in the folder that is shown. */
+function SaveRow() {
+  const { called = "", listing, busy } = useBrowsing();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  return (
+    <form
+      className="flex shrink-0 items-center gap-2 max-sm:w-full"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void saveHere();
+      }}
+    >
+      <label htmlFor="draft-name" className="text-muted">
+        File name
+      </label>
+      <Input
+        id="draft-name"
+        ref={input}
+        onKeyDown={keepKeys}
+        className="w-56 max-sm:w-full"
+        value={called}
+        onChange={(event) => callIt(event.target.value)}
+      />
+      <OwnButton
+        type="submit"
+        variant="main"
+        aria-disabled={!listing || Boolean(busy) || Boolean(whyNotCalled())}
+      >
+        Save
+      </OwnButton>
+    </form>
+  );
+}
+
+/** Goes through the folders of this computer, to open a file, to work in one, or to save a draft. */
 export function FolderBrowser() {
-  const { listing, text, chosen, problem, busy } = useBrowsing();
+  const { listing, text, chosen, problem, busy, called } = useBrowsing();
+  const why = useSaving((state) => state.why);
+  const isSaving = called !== undefined;
+  // As soon as it is typed, but not before anyone has typed something.
+  const wrong = problem ?? (called ? whyNotCalled() : undefined);
   const input = useRef<HTMLInputElement>(null);
   /** After a click, the keyboard goes on in the list. */
   const goOn = (go: () => void) => {
@@ -111,13 +159,19 @@ export function FolderBrowser() {
   };
   return (
     <Command
-      label="Open from another folder"
+      label={isSaving ? "Save draft" : "Open from another folder"}
       loop
       shouldFilter={false}
       value={chosen}
       onValueChange={(now) => useBrowsing.setState({ chosen: now })}
       className="flex max-h-[min(--spacing(130),75vh)] flex-col"
     >
+      {isSaving && (
+        <p className="px-2.5 pt-1 pb-2">
+          {why ??
+            "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too."}
+        </p>
+      )}
       <CommandInput
         ref={input}
         placeholder="Search here, or paste a path"
@@ -153,18 +207,22 @@ export function FolderBrowser() {
           )}
         </div>
       </div>
-      <div className="flex items-center gap-2 pt-2">
+      <div className="flex items-center gap-2 pt-2 max-sm:flex-wrap">
         <output className="min-w-0 flex-1 px-2 wrap-anywhere">
-          {problem ?? (busy && <span className="text-muted">{busy}</span>)}
+          {wrong ?? (busy && <span className="text-muted">{busy}</span>)}
         </output>
-        <OwnButton
-          variant="link"
-          className="shrink-0"
-          aria-disabled={!listing}
-          onClick={openThisFolder}
-        >
-          Work in this folder
-        </OwnButton>
+        {isSaving ? (
+          <SaveRow />
+        ) : (
+          <OwnButton
+            variant="link"
+            className="shrink-0"
+            aria-disabled={!listing}
+            onClick={openThisFolder}
+          >
+            Work in this folder
+          </OwnButton>
+        )}
       </div>
     </Command>
   );

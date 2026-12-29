@@ -16,6 +16,7 @@ export type PageMessage =
   | Open
   | Save
   | RenameFile
+  | SaveDraft
   | Measure
   | Preview
   | Export
@@ -41,7 +42,7 @@ export type PageMessage =
   | HoldPart
   | PullPart;
 /**
- * The name of a file in the server's folder, such as bracket.ecad.json.
+ * The name of a file in the server's folder, such as bracket.ecad.json. Or the name of a draft, such as draft:1a2b, which is only in the server's memory. Opening draft: gives the one there is, or an empty one.
  */
 export type FileName = string;
 /**
@@ -101,6 +102,7 @@ export type ServerMessage =
   | NotExported
   | Renamed
   | FileRenamed
+  | DraftSaved
   | Versions
   | VersionContents
   | VersionNamed
@@ -186,6 +188,25 @@ export interface RenameFile {
   kind: "rename_file";
   id: number;
   name: FileName;
+  to: FileName;
+}
+/**
+ * Make a file of a draft, in any folder that the person at the app picked. It never takes the place of another file. The reply is draft_saved or failed.
+ */
+export interface SaveDraft {
+  kind: "save_draft";
+  id: number;
+  /**
+   * The draft.
+   */
+  name: FileName;
+  /**
+   * The folder, as a whole path.
+   */
+  path: string;
+  /**
+   * What to call the file.
+   */
   to: FileName;
 }
 /**
@@ -1254,6 +1275,30 @@ export interface FileRenamed {
    * What it is called now.
    */
   name: FileName;
+}
+/**
+ * The draft is an ordinary file now. Every page that knows the draft hears this, and one that comes back to it later. A page goes on with the file, in its folder.
+ */
+export interface DraftSaved {
+  kind: "draft_saved";
+  /**
+   * Only for the page that asked for it.
+   */
+  reply_to?: number;
+  /**
+   * The draft.
+   */
+  name: FileName;
+  /**
+   * The file.
+   */
+  to: FileName;
+  /**
+   * The same three as in files.
+   */
+  folder: string;
+  called: string;
+  path: string;
 }
 export interface Versions {
   kind: "versions";

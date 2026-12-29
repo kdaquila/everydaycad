@@ -5,10 +5,14 @@ import { Button } from "@/components/ui/button";
 import { showFile, takeBackNews } from "@/leaving/moves";
 import { Icon } from "@/pieces/Icon";
 import type { Problem } from "@/server/messages";
+import { isDraft } from "@/server/drafts";
 import { type Notice, type OpenClash, type OutsideNews, useServer } from "@/server/store";
 import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { showPanel, useWindow } from "@/state/window";
+
+/** Whether the open file is a draft, which has no history. */
+const isUnsaved = () => isDraft(useServer.getState().name);
 
 /** In the words that Python uses too, so that an agent and a person see the same. */
 const inWords = ({ where, place, message }: Problem) =>
@@ -19,10 +23,10 @@ const list = (problems: Problem[]) => problems.map(inWords).join(" ");
 function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
   const isYou = by.length > 0 && by.every(({ kind }) => kind === "you");
   const who = isYou
-    ? "You changed this file in another window"
+    ? `You changed this ${isUnsaved() ? "draft" : "file"} in another window`
     : `${capital(whoMade(by))} changed this file`;
   const before =
-    earlier === 0
+    earlier === 0 || isUnsaved()
       ? ""
       : `${earlier === 1 ? "The change" : `The ${earlier} changes`} before that ${earlier === 1 ? "is" : "are"} in the history.`;
   return [
@@ -72,7 +76,7 @@ function actionsOf(notice: Notice): Action[] {
       return [
         { name: "Undo", run: () => takeBackNews(notice) },
         ...seeBoth(notice.combined),
-        { name: "History", run: () => showPanel("history") },
+        ...(isUnsaved() ? [] : [{ name: "History", run: () => showPanel("history") }]),
       ];
     case "kept-copy": {
       const { original } = notice;
@@ -120,7 +124,7 @@ function clashItem(clash: OpenClash, index: number): Item {
     isProblem: true,
     text: (
       <>
-        You and {whoMade(clash.by)} changed the same thing, and the file has their version for now.{" "}
+        You and {whoMade(clash.by)} changed the same thing, and it has their version for now.{" "}
         <b className="font-semibold">Yours:</b> {sumUp(clash.mine)}{" "}
         <b className="font-semibold">Theirs:</b> {sumUp(clash.theirs)}
       </>
@@ -140,19 +144,24 @@ function useItems(): Item[] {
   const isOutdated = useServer((server) => server.isOutdated);
   // The notice about the folder says enough.
   const isLost = useServer(
-    ({ connection, notice: news }) =>
-      connection === "lost" && news?.kind !== "no-folder" && !isOutdated,
+    ({ connection, notice: news, name }) =>
+      connection === "lost" && news?.kind !== "no-folder" && (!isOutdated || isDraft(name)),
   );
   /** The file that has to wait before it can open. */
   const next = useServer(({ opening, isLeaving, name, stuck, connection }) =>
     (isLeaving || opening !== name) && (stuck || connection !== "connected") ? opening : null,
   );
   const isSaved = useServer((server) => server.saved);
+  const isOnlyHere = useServer((server) => isDraft(server.name));
   const items: Item[] = [];
   if (isLost)
     items.push({
       key: "lost",
-      text: "The connection to EverydayCAD on this computer is lost. Trying again. Your changes stay here, and are saved once it is back.",
+      text: `The connection to EverydayCAD on this computer is lost. Trying again. ${
+        isOnlyHere
+          ? "Your draft is still here. Leave this page open to keep it."
+          : "Your changes stay here, and are saved once it is back."
+      }`,
       actions: [],
       isProblem: true,
     });
@@ -166,7 +175,7 @@ function useItems(): Item[] {
   else if (next)
     items.push({
       key: "next",
-      text: `${shortName(next)} opens once ${isSaved ? "the connection is back" : "this file is saved"}.`,
+      text: `${isDraft(next) ? "The draft" : shortName(next)} opens once ${isSaved ? "the connection is back" : "this file is saved"}.`,
       actions: [],
       isProblem: true,
     });

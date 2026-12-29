@@ -58,7 +58,7 @@ test("says which file is open, in the browser's tab too", () => {
   act(() => useServer.setState({ name: null, file: null, folderName: null }));
 
   expect(document.title).toBe("EverydayCAD");
-  expect(screen.getByRole("button", { name: "No file open" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Opening…" })).toBeDefined();
   expect(screen.queryByText("Saved")).toBeNull();
 });
 
@@ -162,7 +162,7 @@ test("lists the files that were open before, with their folders", async () => {
   for (const name of files("test")) openAs(name);
 
   await openMenu("File: test, in the folder here");
-  const own = ["Rename file…", "Open file…", "New file…", "Open from another folder…"];
+  const own = ["Rename file…", "Open file…", "New draft", "Open from another folder…"];
   expect(await lines()).toEqual([
     ...own,
     "test, in there",

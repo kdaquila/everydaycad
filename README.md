@@ -25,7 +25,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
 
-`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. Look around first if you like, and click New file in the Outline or the File menu to begin.
+`npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. It starts with an empty draft, so you can begin right away. The draft is only in memory until you click Save at the top and choose a folder and a name. From then on the app saves by itself, and agents and Python can work on the file too.
 
 - `npm start C:\my\folder` opens another folder.
 - `npm start C:\my\folder\hinge.ecad.json` opens the folder that the file is in, with that file showing.
@@ -56,7 +56,7 @@ npm install
 npm run dev
 ```
 
-- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, pushes sketches out or turns them into solids, rounds and bevels their edges, exports parts, drags parts as far as their joints let them, and saves by itself, with undo and redo. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
+- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, pushes sketches out or turns them into solids, rounds and bevels their edges, exports parts, drags parts as far as their joints let them, keeps a draft until it is saved, and saves files by itself, with undo and redo. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
 - GitHub runs every check for each pull request, on Windows and Linux, split over a fixed number of machines. `npm run check` runs all of that on a computer except `npm run check:package`, and `npm run check -- page` one part of it (`page`, `server`, `engine` or `package`). The first run downloads the CAD libraries, about 240 MB.
 - `npm run dormant` runs the tests that the check leaves out, because that should take no more than 4 minutes. After a change to one area, run those of that area, such as `npm run dormant -- saving`. [CLAUDE.md](CLAUDE.md) has the rules for the time that tests may take.
 - `npm run finish` says whether the current commit may be pushed: it needs the newest `main`, and nothing private in it. With the number of a pull request, it also asks GitHub for its check, and can merge it.
