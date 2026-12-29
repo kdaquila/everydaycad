@@ -39,6 +39,7 @@ import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { startQuick, whyNotPipe, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
+import { copyNames, whyNotCopyName } from "@/model/copyName";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
@@ -378,6 +379,16 @@ const list = [
     help: "Puts what you copied in the open sketch. That can be another one than it came from.",
     whyNot: whyNotPaste,
     run: () => void paste(),
+  },
+  {
+    id: "copyName",
+    name: "Copy name",
+    menu: "Edit",
+    icon: "copy",
+    help: "Copies what scripts and agents call the selected part, face, edge or corner, such as plate/top. Paste it into a chat or a script to say exactly which one you mean.",
+    also: "id python script agent",
+    whyNot: whyNotCopyName,
+    run: copyNames,
   },
   {
     id: "delete",
