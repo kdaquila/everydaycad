@@ -102,6 +102,26 @@ def test_the_python_api_examples(
     run(second)
 
 
+def test_the_script_in_the_readme(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """It changes the part of the first steps, by the names that the app gives."""
+    monkeypatch.chdir(tmp_path)
+    model = ecad.new("Document 1")
+    tag = model.add_part("Part 1")
+    outline = tag.add_sketch("Sketch 1")
+    outline.rectangle(50, 20)
+    tag.extrude(outline, 3)
+    model.save("Key tag.ecad.json")
+
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    (script,) = re.findall(r"```python\n(.*?)```", page, re.DOTALL)
+    exec(compile(script, "README.md", "exec"), {})
+    said = capsys.readouterr().out.splitlines()
+    assert said == ["Before: (50.0, 20.0, 3.0)", "After: (50.0, 20.0, 5.0)"]
+    assert ecad.open("Key tag.ecad.json").parts["Part 1"].material == "brass"
+
+
 def test_the_guide_for_agents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):

@@ -113,11 +113,14 @@ export function boxOfParts() {
   return box;
 }
 
-/** This view, moved so that all of every part is in it, or the origin while there are none. */
-export function fitted(from: Pose) {
+/** The same, or a box at the origin while there are no parts. */
+export function boxOfAll() {
   const box = boxOfParts();
-  return fit(from, box.isEmpty() ? originBox : box, get().aspect);
+  return box.isEmpty() ? originBox : box;
 }
+
+/** This view, moved so that all of every part is in it, or the origin while there are none. */
+export const fitted = (from: Pose) => fit(from, boxOfAll(), get().aspect);
 
 export const zoomToFit = () => flyTo(fitted(heading().pose));
 

@@ -10,7 +10,7 @@ import { lengthOf, minus, NOTHING, type Places, plus, times } from "./handles";
 export type Ends = readonly [start: Position, corner: Position, end: Position];
 
 const PARABOLA = 0.5;
-const [LEAST, MOST] = [0.01, 0.99];
+export const [LEAST, MOST] = [0.01, 0.99];
 /** This near to a special rho, it snaps to that. */
 const NEAR = 0.015;
 

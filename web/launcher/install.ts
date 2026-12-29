@@ -82,7 +82,8 @@ export async function installPython(
   try {
     // Now, so that trying again and again doesn't fill the disk.
     await removeOthers(installs, inUse, id, true);
-    console.log(
+    // Not with what a script prints, which may go in a file.
+    console.error(
       all.length
         ? "Setting up Python again, for this version or because the last time was cut off."
         : "Setting up Python. The first time downloads about 240 MB.",

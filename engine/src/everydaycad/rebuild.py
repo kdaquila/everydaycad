@@ -214,7 +214,7 @@ from everydaycad.places import (
     touching_plane,
 )
 from everydaycad.placing import DRAWN, Placing, in_wholes, mirroring
-from everydaycad.projecting import NOT_ALIKE, fits
+from everydaycad.projecting import NOT_ALIKE, fits, seen_as
 from everydaycad.reach import (
     MISSES,
     ClosesUp,
@@ -1237,6 +1237,7 @@ class _Builder:
                     continue
                 if rule.kind == "projected":
                     shape = next(it for it in sketch.shapes if it.id == rule.items[0])
+                    seen = seen_as(shape, seen)
                     if not fits(shape, seen):
                         self._result.problems.append(Problem(where, NOT_ALIKE))
                         continue
@@ -3228,7 +3229,7 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 
 def _spots(fixed: Fixed) -> Plain:
-    return fixed.radius, tuple(fixed.points)
+    return fixed.radius, fixed.rho, tuple(fixed.points)
 
 
 def _raise_if_too_deep(error: Exception) -> None:
