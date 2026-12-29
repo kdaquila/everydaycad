@@ -9,7 +9,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | For | Use |
 |---|---|
 | The panel of the current tool | `ToolPanel` |
-| A size, which may be a formula | `NumberField` |
+| A size, which may be a formula | `NumberField`, or `NumberInput` where its label doesn't fit |
 | Other text | `TextField` |
 | Any other control with a label | `LabelledRow` |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
@@ -121,7 +121,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A click on a plane or a flat face puts the solid there, with sizes that work, and `pickStart.ts` has the mouse. Another click moves it. There are arrows for the main sizes that are plain numbers, from `extrude/arrow.ts`. A pipe goes along lines and edges instead, picked with the same `PathDraft`, `PathRow` and `PathView` as in Sweep.
   - Until you choose one, Add or New part follows from what was clicked, as in Extrude. The buttons are the ones of the Extrude panel.
   - `choices.ts` makes the sketch with the tools of the sketch, and holds it fully. A rectangle has a construction line from corner to corner, and the middle of that has the dimensions from the origin. So the solid stays centered when a size changes. The wall of a pipe is the length of a construction line across it, as there is no dimension between two circles.
-  - A pipe and a coil leave a plane as well, as the outline has to be square to the path, or in a plane with the axis of the helix. `pipe.ts` finds where a pipe can start. At a straight piece the plane goes by the path and follows it. At a circle or a curve it goes by a construction line, which `guide.ts` adds: in the sketch of that curve, or for an edge in a sketch of its own with the edge projected into it. So the pipe follows those too. Only for a curve with handles that line has the numbers of the handle, so it has to be changed as well if the curve starts another way later.
+  - A pipe and a coil leave a plane as well, as the outline has to be square to the path, or in a plane with the axis of the helix. `pipe.ts` finds where a pipe can start. At a straight piece the plane goes by the path and follows it. At a circle or a curve it goes by a construction line, which `guide.ts` adds: in the sketch of that curve, or for an edge in a sketch of its own with the edge projected into it. So the pipe follows those too. For a conic the line goes to its corner. Only for a curve with handles that line has the numbers of the handle, so it has to be changed as well if the curve starts another way later.
   - `model/stepLook.ts` shows the preview and says what is wrong with it. Quick hole uses it too.
 - A panel that can get long has `scrolls` on its `ToolPanel`, so that it never runs out of the window. Its scrollbar goes over the padding, so nothing moves when it appears. A list in a panel with buttons at its right has `scrollbar-room` beside `overflow-y-auto`, for the same reason.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
@@ -249,7 +249,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - **Dragging a handle or that dot** stays in the page, unless something is tied to the curve. Then `bringAlong` in `move.ts` sends `reshape`: the sketch with the new shape, and the one from the last answer. What is tied comes along from there, and the engine refuses if something would have to jump. Typing a rho goes the same way.
 - `asDrawn` in `mirroring.ts` gives the curves their handles as they are drawn, also those that are worked out. The engine does the same in `tracks.py`, for its sums.
 - `mirroring.ts` makes a mirror image, for the tool in `tools/mirror.tsx`. Constraints hold it, but nothing solves the handles of curves. So `keepMirrored` gives a mirrored curve the handles of the other one. Call it after changing handles or point types, with the curves that were changed. `mirroring.py` does the same.
-- `projecting.ts` makes shapes from edges of parts, for the tool in `tools/project.tsx`. A `projected` constraint holds their points, and `keepProjected` gives curves the handles of their edge. `keepMirrored` calls it, so nothing else has to. `edgeCalled(sketch, edge + WHOLE)` is all of an edge, ends included, and without `WHOLE` only the line or circle that it lies on. `projecting.py` does the same.
+- `projecting.ts` makes shapes from edges of parts, for the tool in `tools/project.tsx`. A `projected` constraint holds their points, and `keepProjected` gives curves the handles of their edge, and conics its rho. `keepMirrored` calls it, so nothing else has to. `edgeCalled(sketch, edge + WHOLE)` is all of an edge, ends included, and without `WHOLE` only the line or circle that it lies on. `projecting.py` does the same.
 - `pictures.ts` has the picture behind a sketch, for the tool in `tools/trace.tsx`. The file only has its name. The picture comes from the server at `/pictures/<name>`, and a new one goes there too, and gets its name there (`pictures.py`). `PictureView.tsx` draws it, and says so when it is missing.
 - `outside.ts` finds the edges and faces of earlier steps that a constraint or dimension can use. It works out how the sketch sees them by the same rules as `places.py`, and `outside.python.test.ts` checks that the two agree.
 - `axes.ts` has the sketch's two axes, which are lines without ends. The same rules for what can't go with one are in `format.py`. `pickUnder` in `tools/constraints/picking.tsx` says what wins under the mouse: points of the sketch, the origin, its lines, edges of parts, the axes, and then faces.
@@ -269,9 +269,10 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
-3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
-4. The title is the name of the tool or step.
-5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing. If no problem is in sight in the panel by then, `ToolPanel` shows it at the top, until it changes.
+4. The first click into a size selects all of it, to type over, and the next one places the cursor. `NumberField` and `NumberInput` do that.
+5. The title is the name of the tool or step.
+6. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
 
 That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
 

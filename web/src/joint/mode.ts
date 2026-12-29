@@ -15,6 +15,7 @@ import { isSame } from "@/isSame";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isInFile, isLine, pickOf } from "@/plane/bases";
+import { afterEnter } from "@/pieces/refusal";
 import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import type { Taken } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
@@ -461,7 +462,9 @@ export function escapeJoint() {
 
 useJoint.subscribe(({ look, slid, isFinishing }, before) => {
   const isNew = look !== before.look || slid !== before.slid;
-  if (isFinishing && isNew && isLooked(look) && !isSliding()) finishJoint();
+  if (!isFinishing || !isNew || !isLooked(look) || isSliding()) return;
+  finishJoint();
+  afterEnter();
 });
 
 // Keeping up with the file

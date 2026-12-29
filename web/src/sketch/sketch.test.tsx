@@ -31,7 +31,7 @@ import { ORIGIN_PLANES, toPixel } from "./plane";
 import { useSketch } from "./state";
 import { type DrawingTool, drawingTools, type Spot } from "./tools";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const [WIDTH, HEIGHT] = [800, 600];
 const top = { at: [0, 0, 10], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchShape["plane"];
 const TOP = { kind: "face", part: "plate", name: "plate/top" } as const;

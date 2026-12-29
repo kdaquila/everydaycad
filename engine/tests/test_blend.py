@@ -20,7 +20,7 @@ from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.naming import combine
 from everydaycad.places import cubic
-from everydaycad.rebuild import Outdated, rebuild
+from everydaycad.rebuild import Outdated
 from everydaycad.shapes import find, find_shapes
 
 WIDE, DEEP, HIGH = 60, 40, 8
@@ -53,8 +53,9 @@ def disc(radius: float, high: float) -> tuple[ecad.Model, Part]:
 
 
 def size_of(model: ecad.Model) -> float:
-    assert [str(problem) for problem in model.problems] == []
-    [part] = rebuild(model.file).parts.values()
+    built = model.rebuild()  # Asking again builds nothing again.
+    assert [str(problem) for problem in built.problems] == []
+    [part] = built.parts.values()
     assert part.shape.is_valid
     return volume(part.shape)
 
@@ -154,7 +155,7 @@ def test_a_part_in_two_pieces():
     slot.rectangle(4, DEEP, at=(28, 0))
     part.cut(slot)
     part.fillet(["plate/p1", "plate/p2"], 3)
-    [built] = rebuild(model.file).parts.values()
+    [built] = model.rebuild().parts.values()
     assert model.problems == []
     assert len(built.shape.solids()) == 2
     expected = (WIDE - 4) * DEEP * HIGH - 2 * CORNER * 9 * HIGH
@@ -187,7 +188,7 @@ def test_too_big():
     assert model.problems == []
     # The part stays as it was before the step.
     fillet.resize(9)
-    [built] = rebuild(model.file).parts.values()
+    [built] = model.rebuild().parts.values()
     assert volume(built.shape) == pytest.approx(WIDE * DEEP * HIGH)
 
 
@@ -223,7 +224,7 @@ def test_every_lost_edge_is_flagged_and_can_be_picked_again():
     model, part, _ = plate()
     fillet = part.fillet(["plate/p1", "plate/p9"], 2, name="Corners")
     fillet.add_edges("plate/l9 & plate/top", 1)
-    found = rebuild(model.file).problems
+    found = model.rebuild().problems
     places = [it.where.rpartition("steps/")[2] for it in found]
     assert places == [
         "corners/groups/item 1/edges/item 2",
@@ -623,7 +624,7 @@ def rim(end: str) -> list[str]:
 
 def step_file(model: ecad.Model, folder: Any) -> float:
     """The volume that comes back from a STEP file."""
-    [part] = rebuild(model.file).parts.values()
+    [part] = model.rebuild().parts.values()
     export_step(part.shape, folder / "arch.step")
     back = import_step(folder / "arch.step")
     assert back.is_valid

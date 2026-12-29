@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import type { Thing } from "@/server/messages";
-import type { Solid } from "@/server/shapes";
+import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { newIdOf, oldDocumentId, withNewIds } from "@/state/edits";
 import { currentDocument, useFile } from "@/state/file";
@@ -42,6 +42,10 @@ export function select(thing: Picked | null, adding = false) {
 export function hover(thing: Picked | null) {
   if (!isSame(thing, get().hovered)) set({ hovered: thing });
 }
+
+/** Whether a face, or a piece of it, is what a step made. */
+export const isMadeBy = (step: string, { names }: Face) =>
+  names.some((name) => name.startsWith(`${step}/`));
 
 /** Pieces that nothing tells apart are only counted, so the next rebuild may count differently. */
 export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);

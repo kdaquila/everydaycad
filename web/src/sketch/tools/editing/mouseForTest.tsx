@@ -18,7 +18,7 @@ import { fileWith } from "./sketchForTest";
 
 /* The mouse and keyboard in the whole page, with one sketch open. */
 
-export const user = userEvent.setup();
+export const user = userEvent.setup({ delay: null });
 const [WIDTH, HEIGHT] = [800, 600];
 
 export async function openInPage(sketch: Sketch) {

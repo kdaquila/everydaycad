@@ -161,6 +161,14 @@ function runOnPart(on: string): Run | undefined {
   const plane = planeOf(face.plane);
   const guide = { on, edge: { part: home, face: face.name, seen } };
   const [a, b, c, d] = seen.points;
+  if (seen.rho !== undefined)
+    return {
+      home,
+      ends: [
+        bent(plane, { ...guide, side: "start", from: a, to: b! }),
+        bent(plane, { ...guide, side: "end", from: c!, to: b! }),
+      ],
+    };
   if (seen.radius === undefined)
     return {
       home,
@@ -184,7 +192,7 @@ function runOnPart(on: string): Run | undefined {
 
 /**
  * All of an edge of something flat, as `all_of` in `places.py` has it: the center of a circle, with
- * the ends of an arc, or a curve with its handles. Nothing for one that a sketch can't have.
+ * the ends of an arc, a curve with its handles, or a conic with its corner. Nothing for one that a sketch can't have.
  */
 function seenOn(plane: Plane, edge: Solid["edges"][number]): OutsideShape | undefined {
   const spot = (at: Vector3) => toSketch(plane, at);
@@ -192,7 +200,11 @@ function seenOn(plane: Plane, edge: Solid["edges"][number]): OutsideShape | unde
     const [a, b, c, d] = edge.poles.map((at) => spot(new Vector3(...at)));
     return { points: [a!, b!, c!, d!] };
   }
-  const { line, center, radius, closed } = edge;
+  const { line, center, radius, closed, conic } = edge;
+  if (conic && radius === undefined) {
+    const [a, b, c] = conic.points.map((at) => spot(new Vector3(...at)));
+    return { points: [a!, b!, c!], rho: conic.rho };
+  }
   if (!center || radius === undefined) return undefined;
   const middle = spot(new Vector3(...center));
   if (closed) return { points: [middle], radius };

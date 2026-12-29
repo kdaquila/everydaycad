@@ -246,7 +246,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   zoomIn: LOOKING,
   zoomOut: LOOKING,
   zoomToFit: LOOKING,
-  zoomToSelection: NOT_BUILT,
+  zoomToSelection: LOOKING,
   backToSketch: LOOKING,
   home: LOOKING,
   orthographic: LOOKING,

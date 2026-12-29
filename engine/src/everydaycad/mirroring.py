@@ -267,8 +267,8 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
     across anything else keeps the handles that it has. The handles of what is projected
     come from its edge, and that leads too.
     """
-    sketch = _keep_conics(keep_projected(sketch, places), lead)
     projected = [it.items[0] for it in sketch.constraints if it.kind == "projected"]
+    sketch = _keep_conics(keep_projected(sketch, places), lead, projected)
     curves = {shape.id for shape in sketch.shapes if isinstance(shape, Curve)}
     waiting = [
         rule
@@ -294,8 +294,11 @@ def keep_mirrored(sketch: Sketch, places: Places, lead: Collection[str] = ()) ->
     return keep_mirrored(bending.settle(sketch, places), places)
 
 
-def _keep_conics(sketch: Sketch, lead: Collection[str]) -> Sketch:
-    """Give every conic that mirrors another one its rho, in the same way."""
+def _keep_conics(
+    sketch: Sketch, lead: Collection[str], projected: Collection[str]
+) -> Sketch:
+    """Give every conic that mirrors another one its rho, in the same way. One that is
+    projected always has that of its edge."""
     rho = {it.id: it.rho for it in sketch.shapes if isinstance(it, Conic)}
     waiting = [
         rule.items
@@ -304,14 +307,15 @@ def _keep_conics(sketch: Sketch, lead: Collection[str]) -> Sketch:
     ]
     if not waiting:
         return sketch
-    now, done = dict(rho), set(lead)
+    now, done = dict(rho), {*lead, *projected}
     while waiting:
         a, b = next((it for it in waiting if done & {*it}), waiting[0])
         waiting.remove((a, b))
-        if b in done and a not in done:
+        if (b in done and a not in done) or (b in projected and a not in projected):
             a, b = b, a
         done |= {a, b}
-        now[b] = now[a]
+        if b not in projected:
+            now[b] = now[a]
     if now == rho:
         return sketch
     shapes = [

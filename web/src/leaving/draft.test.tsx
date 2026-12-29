@@ -18,7 +18,7 @@ import { showFile } from "./moves";
 /* A draft in the window: how it is saved, and that nothing takes its place without asking. */
 
 const { open, change, leave, saveDraft } = useServer.getState();
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const opened = vi.fn<(name: string) => void>();
 /** What the server says to saving. Without a reason not to, the draft is a file after it. */
 const saved = vi.fn<(path: string, to: string) => string | undefined>();

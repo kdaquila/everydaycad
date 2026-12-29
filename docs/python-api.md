@@ -2,13 +2,17 @@
 
 For scripts and AI agents. An agent starts with the [guide](../engine/src/everydaycad/guide.md), which also says how to work, and looks up the rest here. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
-Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
+Write a script, and run it with the Python that came with the app. You need no copy of this repo, and [the README](../README.md#install) says how to install it:
 
 ```
-uv run --project engine python path/to/script.py
+npx everydaycad python path/to/script.py
 ```
 
-Your files can be anywhere. Paths in a script start from the folder you run it in.
+What comes after `python` goes to Python as it is, so `npx everydaycad python -m everydaycad` prints the guide. Your files can be anywhere. Paths in a script start from the folder you run it in.
+
+- In a copy of this repo, `uv run --project engine python path/to/script.py` does the same from the repo's folder, with the engine as it is there.
+- To use it in a Python project of your own, `uv add everydaycad`. It needs Python 3.13. Keep it at the same release as the app, as an older one can't open every file of a newer one.
+- Release 0.1 isn't out yet. [The README](../README.md#before-release-01) says how to run it until then.
 
 There are eight complete scripts to start from:
 
@@ -1025,7 +1029,7 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 ```
 
 - It takes the name of an edge, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
-- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
 - A `projected` constraint holds each shape to its edge, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
 

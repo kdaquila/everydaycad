@@ -2491,8 +2491,8 @@ def _check_items(
     if rule.kind == "projected":
         shape, edge = rule.items
         if kinds.get(shape, "l") == "p" or shape in SKETCH_AXES or "/" in shape:
-            message = '"projected" needs a line, arc, circle or curve of the sketch, '
-            message += "and then the edge it comes from."
+            message = '"projected" needs a line, arc, circle, curve or conic of the '
+            message += "sketch, and then the edge it comes from."
             yield Problem(f"{here}/items", message)
         elif "/" not in edge:
             message = '"projected" needs an edge that an earlier step made.'

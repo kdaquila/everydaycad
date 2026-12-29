@@ -106,10 +106,12 @@ export function isSquare({ yaw, pitch, roll }: Pose) {
   return isZero(Math.abs(pitch) - QUARTER) || (isZero(pitch) && isZero(Math.sin(2 * yaw)));
 }
 
-export function fit(pose: Pose, box: Box3, aspect: number): Pose {
+/** Shows all of a box, and at least this far around its middle, in millimeters. */
+export function fit(pose: Pose, box: Box3, aspect: number, least = 0): Pose {
   const { center, radius } = box.getBoundingSphere(new Sphere());
   const across = Math.atan(Math.tan(FIELD_OF_VIEW / 2) * Math.min(aspect, 1));
-  return { ...pose, target: center, distance: clampDistance((radius * 1.1) / Math.sin(across)) };
+  const distance = (Math.max(radius, least) * 1.1) / Math.sin(across);
+  return { ...pose, target: center, distance: clampDistance(distance) };
 }
 
 /** The same turn, the short way around. */

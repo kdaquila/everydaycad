@@ -576,8 +576,9 @@ test("a file that needs a newer release says so, and is left alone", async () =>
   expect(state().name).toBe("a.ecad.json");
 
   await writeFile(path.join(folder, "a.ecad.json"), text);
-  await until(() => expect(state().notice).toMatchObject({ kind: "broken" }));
-  expect(state().notice).toMatchObject({ problems: [{ message: needs }] });
+  // The server can look while the file is being written, and then it is still empty.
+  const broken = { kind: "broken", problems: [{ message: needs }] };
+  await until(() => expect(state().notice).toMatchObject(broken));
   state().change(wide(2));
   await until(() => expect(state().notice?.kind).toBe("kept-copy"));
   expect(await readFile(path.join(folder, "a.ecad.json"), "utf8")).toBe(text);

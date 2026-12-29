@@ -808,8 +808,11 @@ class Server:
             # Only once it has settled, as it may still be half written.
             settled = stamp == before.get(name)
             if settled and self._compared.get(name, ()) != stamp:
-                await self._compare(name, stamp)
-                self._compared[name] = stamp
+                is_there = await self._compare(name, stamp)
+                # One that came back since the look has to be compared again, or
+                # nobody hears of it if it is gone by the next look.
+                if stamp is not None or not is_there:
+                    self._compared[name] = stamp
 
     def _tell_who_works(self) -> None:
         """Tell each page about scripts that have its files open, if that is new."""
@@ -833,8 +836,9 @@ class Server:
             if stamps != now.imports and page.showing is now:
                 self._show(page, now.name, now.revision, now.data)
 
-    async def _compare(self, name: str, stamp: Stamp | None) -> None:
-        """Tell the pages that know this file if it isn't what they last knew."""
+    async def _compare(self, name: str, stamp: Stamp | None) -> bool:
+        """Tell the pages that know this file if it isn't what they last knew. Says
+        whether it is there."""
         known = next(filter(None, (page.known.get(name) for page in self.pages)), None)
         now = await asyncio.to_thread(
             self.folder.now, name, is_there=bool(stamp), known=known
@@ -858,6 +862,7 @@ class Server:
                     page.preview = None
                 self._keep_shapes(name, now.name)
                 self._show(page, now.name, now.revision or "", now.data)
+        return now.data is not None
 
 
 def _failed(

@@ -44,6 +44,22 @@ interface Run {
   exited: Promise<number | null>;
 }
 
+/** Gives back a code of its own, to see that it comes through. */
+const SCRIPT = `import sys
+
+import everydaycad as ecad
+from sizes import WIDTH
+
+model = ecad.new("My part")
+part = model.add_part("Plate")
+outline = part.add_sketch("Outline")
+outline.rectangle(WIDTH, 20)
+part.extrude(outline, float(sys.argv[2]))
+print(part.size)
+model.save("my part.ecad.json")
+sys.exit(3)
+`;
+
 const runs: Run[] = [];
 
 function start(command: string, args: string[], env: NodeJS.ProcessEnv = environment): Run {
@@ -295,6 +311,18 @@ async function check() {
   assert(existsSync(path.join(files, ".everydaycad")));
   assert.match(await history(at), /Saved from the package/);
   done("saved a file, and its history has it");
+
+  // A script of someone's own, in their folder, with a module beside it.
+  writeFileSync(path.join(files, "sizes.py"), "WIDTH = 30\n");
+  writeFileSync(path.join(files, "my part.py"), SCRIPT);
+  const ran = start(npx[0], [...npx[1].slice(0, -1), "python", "my part.py", "--deep", "5"]);
+  assert.equal(await ended(ran), 3, ran.output());
+  assert.match(ran.output(), /\(30\.0, 20\.0, 5\.0\)/);
+  assert(existsSync(path.join(files, "my part.ecad.json")));
+  const guide = start(process.execPath, [launcher, "python", "-m", "everydaycad"]);
+  assert.equal(await ended(guide), 0, guide.output());
+  assert.match(guide.output(), /a guide for AI agents/);
+  done("ran a script with the installed copy, and printed the guide for agents");
 
   // Kill only the launcher, so that Python has to notice by itself.
   assert(second.process.pid && first.process.pid);

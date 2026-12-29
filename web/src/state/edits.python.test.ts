@@ -537,6 +537,14 @@ function projected(): typeof changes {
         [30, 5],
       ],
     },
+    conic: {
+      points: [
+        [0, 0],
+        [10, 25.1234567],
+        [30, 5],
+      ],
+      rho: 0.41421356237,
+    },
     "curve with one handle": {
       points: [
         [0, 0],
@@ -558,7 +566,7 @@ function projected(): typeof changes {
         `from everydaycad.outside import Fixed
 from everydaycad.projecting import add_projected
 sketch = model.sketches["arm-outline"].data
-seen = Fixed(${JSON.stringify(shape.points)}, ${shape.radius ?? "None"})
+seen = Fixed(${JSON.stringify(shape.points)}, ${shape.radius ?? "None"}, ${shape.rho ?? "None"})
 add_projected(sketch, "base/l1 & base/top", seen, format.item_ids(model.file, sketch))`,
       ],
     ]),

@@ -23,6 +23,7 @@ from everydaycad.measure import Exact, Measured, measure, middle, tidy, triple, 
 from everydaycad.naming import NamedSolid
 from everydaycad.places import (
     SketchPlace,
+    conic,
     cubic,
     cylinder_axis,
     face_center,
@@ -128,7 +129,12 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 radius=edge.radius,
                 center=edge.center,
                 poles=[triple(pole) for pole in poles]
-                if (poles := cubic(edge.exact))
+                if not (bow := conic(edge.exact)) and (poles := cubic(edge.exact))
+                else None,
+                conic=mt.EdgeConic(
+                    points=[triple(at) for at in bow.points], rho=bow.rho
+                )
+                if bow
                 else None,
                 closed=not edge.ends,
                 names=found.points,
@@ -180,7 +186,9 @@ def draw_sketch(
         rhos=(solved.rhos if solved else {}) or None,
         areas=_areas(result) if result else None,
         outside={
-            name: mt.OutsideShape(points=list(fixed.points), radius=fixed.radius)
+            name: mt.OutsideShape(
+                points=list(fixed.points), radius=fixed.radius, rho=fixed.rho
+            )
             for name, fixed in place.outside.items()
         },
     )

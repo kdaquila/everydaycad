@@ -40,7 +40,7 @@ export default defineConfig({
       "part:page": { command: "node --version", dependsOn: ["web:test"] },
       "part:server": {
         command: "node --version",
-        dependsOn: ["engine:test:server", "engine:test:saving"],
+        dependsOn: ["engine:test:server", "engine:test:saving", "web:test:state"],
       },
       "part:engine": {
         command: "node --version",
@@ -82,10 +82,17 @@ export default defineConfig({
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      // Those that compare the page with the engine. They run beside the tests of the engine.
+      // Those that compare the page with the engine. They run beside the tests of the engine, and
+      // those in `state` beside the tests of the server, as there is room for them.
       "web:test:python": {
         command:
-          "vp test run --maxWorkers=2 .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml",
+          'vp test run --maxWorkers=2 .python.test "--exclude=src/state/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
+        cwd: "web",
+        dependsOn: ["engine:install"],
+      },
+      "web:test:state": {
+        command:
+          "vp test run --maxWorkers=1 --dir=src/state .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-state-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
@@ -101,22 +108,22 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Two of them side by side on one machine. `test_server.py` takes as long as the others of its
-      // machine together. All new files go by their first letters: up to `test_me`, and what is after.
+      // Two of them side by side on one machine. All files go by their first letter: `b`, `i` and `s`
+      // beside `test_server.py`, where there is room, and the others up to `l`, and after it.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:saving": {
-        command: `${pytest} tests/test_saving.py tests/test_importing.py --junitxml=../node_modules/.tmp/saving-tests.xml`,
+        command: `${pytest} --ignore=tests/test_server.py "--ignore-glob=tests/test_[!bis]*.py" --junitxml=../node_modules/.tmp/saving-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_m[i-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[bim-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!i-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!m-rt-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },
