@@ -6,6 +6,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { TOOL_SECTIONS } from "@/commands/toolPlaces";
 import { startOnPlane } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
+import { useServer } from "@/server/store";
 import { openForTest } from "@/state/openForTest";
 import { choosePanel, noteSqueezed, startingWindow, useWindow } from "@/state/window";
 
@@ -22,8 +23,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const row = (name: string) => screen.getByRole("button", { name });
-/** What a screen reader says about a row that is lit. */
-const lit = (name: string) => row(name).getAttribute("aria-description");
+/** What a screen reader says about a row that is lit or grey. */
+const saidOf = (name: string) => row(name).getAttribute("aria-description");
 const lines = () => screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
 
 async function openRow(name: string) {
@@ -48,7 +49,14 @@ test("a flap-out has the tools that aren't in the column, and opens while all ar
   await user.hover(row("More in Constraints"));
   expect(screen.queryByRole("menu")).toBeNull();
   await openRow("More in Constraints");
-  expect(lines()).toEqual(["Tangent", "Equal", "Symmetry", "Regular polygon"]);
+  expect(lines()).toEqual([
+    "Parallel",
+    "Perpendicular",
+    "Tangent",
+    "Equal",
+    "Symmetry",
+    "Regular polygon",
+  ]);
 
   // A grey one says why, and neither runs nor closes it.
   const tangent = screen.getByRole("menuitem", { name: "Tangent" });
@@ -70,19 +78,54 @@ test("picking a tool closes the flap-out, and its row is lit while the tool is i
 
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   expect(useSketch.getState().tool).toBe("arc");
-  expect(lit("More in Sketch")).toBe("Arc is in use");
-  expect(lit("More in Constraints")).toBeNull();
+  expect(saidOf("More in Sketch")).toBe("Arc is in use");
+  expect(saidOf("More in Constraints")).toBeNull();
 
-  act(() => runCommand(commandOf("circle")));
-  expect(lit("More in Sketch")).toBeNull();
+  act(() => runCommand(commandOf("pen")));
+  expect(saidOf("More in Sketch")).toBeNull();
+});
+
+const ALL_GREY = "None of these can be used right now. Click to see them.";
+
+test("a row is grey while all of its tools are, and says so without being disabled", async () => {
+  const more = row("More in Sketch");
+  expect(saidOf("More in Sketch")).toBe(ALL_GREY);
+  expect(more.className).toContain("text-unavailable");
+  expect(more.getAttribute("aria-disabled")).toBeNull();
+  await user.hover(more);
+  expect(await screen.findByText(ALL_GREY)).toBeDefined();
+
+  openSketch();
+  expect(row("More in Sketch")).toBe(more);
+  expect(saidOf("More in Sketch")).toBeNull();
+  expect(more.className).not.toContain("text-unavailable");
+  await waitFor(() => expect(screen.queryByText(ALL_GREY)).toBeNull());
+});
+
+test("Reference geometry goes grey like the others", () => {
+  expect(saidOf("Reference geometry")).toBeNull();
+  act(() => useServer.setState({ name: null, file: null }));
+  expect(saidOf("Reference geometry")).toBe(ALL_GREY);
+});
+
+test("a grey row opens with only the keyboard", async () => {
+  act(() => row("More in Constraints").focus());
+  await user.keyboard("{Enter}");
+  const menu = await screen.findByRole("menu", { name: "More in Constraints" });
+  await waitFor(() => expect(document.activeElement).toBe(menu));
+  // Its tools are grey, but can be gone through.
+  const parallel = screen.getByRole("menuitem", { name: "Parallel" });
+  await user.keyboard("{ArrowDown}");
+  await waitFor(() => expect(document.activeElement).toBe(parallel));
+  expect(await screen.findAllByText("Open a sketch first.")).not.toHaveLength(0);
 });
 
 test("a flap-out works with only the keyboard", async () => {
   openSketch();
   act(() => row("More in Sketch").focus());
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(document.activeElement?.textContent).toBe("Arc"));
-  await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Circle/));
+  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
   expect(useSketch.getState().tool).toBe("polygon");
 });
 

@@ -12,14 +12,14 @@ export interface ToolSection {
 export const TOOL_SECTIONS: ToolSection[] = [
   {
     title: "Sketch",
-    column: ["sketch", "pen", "rectangle", "circle"],
-    flapOut: ["arc", "conic", "polygon", "slot", "point", "project", "trace", "mirror"],
+    column: ["sketch", "pen", "rectangle"],
+    flapOut: ["circle", "arc", "conic", "polygon", "slot", "point", "project", "trace", "mirror"],
   },
   { title: "Reference geometry", column: [], flapOut: ["plane", "axis", "placePoint", "ucs"] },
   {
     title: "Constraints",
-    column: ["dimension", "coincident", "level", "parallel", "perpendicular"],
-    flapOut: ["tangent", "equal", "symmetric", "regular"],
+    column: ["dimension", "coincident", "level"],
+    flapOut: ["parallel", "perpendicular", "tangent", "equal", "symmetric", "regular"],
   },
   {
     title: "Solid",

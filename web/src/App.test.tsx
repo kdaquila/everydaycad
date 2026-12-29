@@ -78,7 +78,7 @@ test("every button over the view has a drawing of its own, and the menu has the 
   }
 });
 
-test.each(["Parallel", "Pen"])(
+test.each(["Dimension", "Pen"])(
   "a grey tool like %s can still be focused, and says why",
   async (name) => {
     const tool = screen.getByRole("button", { name });
