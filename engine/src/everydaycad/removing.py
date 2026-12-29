@@ -16,11 +16,12 @@ from everydaycad.format_types import (
     EcadFile,
     Insert,
     Joint,
+    Mirror,
     Sketch,
     Step,
 )
 from everydaycad.placing import Placing, in_wholes
-from everydaycad.repeating import place_parts
+from everydaycad.repeating import Repeating, place_parts
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ def needing(
             if (
                 made_by & found
                 or uses[step.id] & found
-                or (isinstance(step, Array) and _is_empty(step, found, parts))
+                or (isinstance(step, (Array, Mirror)) and _is_empty(step, found, parts))
             ):
                 found.add(step.id)
         for id, others in leaning.items():
@@ -80,12 +81,15 @@ def needing(
 
 
 def _uses(step: Step) -> set[str]:
-    repeated = step.repeats or [] if isinstance(step, Array) else []
+    repeated = step.repeats or [] if isinstance(step, (Array, Mirror)) else []
     return format.uses(step) - {*repeated}
 
 
-def _is_empty(array: Array, gone: Collection[str], parts: Collection[str]) -> bool:
-    """Whether nothing is left that it repeats."""
+def _is_empty(array: Repeating, gone: Collection[str], parts: Collection[str]) -> bool:
+    """Whether nothing is left that it repeats. A mirror of a whole part has all of it,
+    and goes along with that."""
+    if isinstance(array, Mirror):
+        return array.repeats is not None and all(it in gone for it in array.repeats)
     return all(it in gone for it in array.repeats or ()) and all(
         it in parts for it in array.parts or ()
     )
@@ -243,6 +247,8 @@ def _leave_out(
     unless it goes because its original does, which can be gone already."""
     stay = {part.id for part in document.parts} - {*parts}
     for array in document.steps:
+        if isinstance(array, Mirror) and array.repeats and array.id not in gone:
+            array.repeats = [it for it in array.repeats if it not in gone]
         if not isinstance(array, Array) or array.id in gone:
             continue
         if not _is_empty(array, gone, parts):

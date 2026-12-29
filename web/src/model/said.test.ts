@@ -14,6 +14,7 @@ const solid = (id: string, name: string, operation: Extrude["operation"]): Extru
   extent: { kind: "distance", distance: 5 },
 });
 const steps: Step[] = [
+  { id: "half", name: "Half", kind: "mirror", part: "body", repeats: ["peg"], across: "XZ" },
   { id: "thin", name: "Thin", kind: "shell", part: "body", thickness: 2 },
   {
     id: "drawn",
@@ -97,6 +98,7 @@ test.each([
   ["both/from(thin/inside(block/p1))", "Corner of Thin", "edge"],
   ["rim/side(block/p1)", "Face of Rim", "face"],
   ["row/p2(peg/p1)", "Corner of Peg, copy p2 of Row", "edge"],
+  ["half/2(row/3(peg/top))", "Top of Peg, copy 3 of Row, other side of Half", "face"],
   ["both/from(peg/top)", "Top of Peg", "face"],
   ["rim/side(block/l1+block/top)", "Face of Rim", "face"],
   ["block/l1(w1)", "Side of Block", "face"],

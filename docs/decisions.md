@@ -149,6 +149,11 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
   - The used parts can be kept too, as with a tool that cuts several others.
 - One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
+- Mirror, outside a sketch, works on a part or on features of one, across a flat face, a plane or a UCS. It is the same button as in a sketch.
+  - **Join** makes the other half one with the part, without a line between them. It starts on this.
+  - **New part** makes a linked, flipped part, such as a left bracket of a right one.
+  - Features always join.
+  - The original leads, as in Array: a fillet or chamfer on it goes on the other side too.
 - Plane, Axis and Point work from what you click.
 
 ## Assemblies

@@ -5,12 +5,21 @@ import { fitting } from "@/model/fits";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
-import { closure, isArray, skippedIn, spread, type Spreading } from "@/state/repeating";
+import {
+  closure,
+  isRepeating,
+  isMirror,
+  MIRRORED,
+  skippedIn,
+  spread,
+  type Spreading,
+} from "@/state/repeating";
 
 import { solidOf, useLook } from "./look";
 import type { Draft } from "./state";
 
-/* The edges on copies that arrays made. A fillet or chamfer on the original goes on those too. */
+/* The edges on copies that arrays and mirrors made. A fillet or chamfer on the original goes on those
+ * too. */
 
 /** The arrays that a fillet of this part goes by: those before it, with the copies that are there. */
 function arraysBefore(
@@ -20,11 +29,13 @@ function arraysBefore(
 ): Spreading[] {
   const own = steps.findIndex((step) => step.id === id);
   return (own < 0 ? steps : steps.slice(0, own)).flatMap((step) => {
-    if (!isArray(step) || step.part === undefined || step.part !== part) return [];
+    if (!isRepeating(step) || step.part === undefined || step.part !== part) return [];
+    const inside = closure(steps, step);
+    if (isMirror(step)) return [{ id: step.id, inside, copies: [MIRRORED] }];
     const skipped = skippedIn(step);
     const made = arrays?.find((each) => each.id === step.id)?.copies ?? [];
     const copies = made.flatMap((copy) => (skipped.has(copy.id) ? [] : [copy.id]));
-    return [{ id: step.id, inside: closure(steps, step), copies }];
+    return [{ id: step.id, inside, copies }];
   });
 }
 

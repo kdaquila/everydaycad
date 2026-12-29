@@ -10,6 +10,8 @@ import { useLoft } from "@/loft/state";
 import { cancelArray, finishArray, whyNotDone as whyNotRepeated } from "@/array/mode";
 import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
 import { useArray } from "@/array/state";
+import { cancelMirror, finishMirror, whyNotDone as whyNotMirrored } from "@/mirror/mode";
+import { useMirroring } from "@/mirror/state";
 import { useShell } from "@/shell/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
@@ -97,6 +99,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotRepeated(array),
       finish: finishArray,
       drop: cancelArray,
+    };
+  const { draft: mirror } = useMirroring.getState();
+  if (mirror?.isTouched)
+    return {
+      what: "mirror",
+      whyNot: whyNotMirrored(mirror),
+      finish: finishMirror,
+      drop: cancelMirror,
     };
   const { draft: combine } = useCombine.getState();
   if (combine?.isTouched)

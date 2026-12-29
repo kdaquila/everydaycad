@@ -176,11 +176,17 @@ def all_in_place(measured: Measured, placing: Placing) -> Measured:
     )
 
 
-def location_of(placing: Placing) -> TopLoc_Location:
+def transformation_of(placing: Placing) -> gp_Trsf:
     x, y, z = zip(placing.matrix, placing.moved, strict=True)
     move = gp_Trsf()
     move.SetValues(*x[0], x[1], *y[0], y[1], *z[0], z[1])
-    return TopLoc_Location(move)
+    return move
+
+
+def location_of(placing: Placing) -> TopLoc_Location:
+    """Where Open CASCADE puts a shape. It has no such thing for a mirror image, so that
+    needs a shape of its own: see `combining.put`."""
+    return TopLoc_Location(transformation_of(placing))
 
 
 def _moved[T: Exact](shape: T, where: TopLoc_Location) -> T:

@@ -139,6 +139,7 @@ ALSO = {
 }
 ABOUT = "It turns about its middle. For another place, use about=."
 ACROSS = 'Say what to mirror across: about="l1", or "x-axis" or "y-axis".'
+FLAT = 'A part is mirrored across something flat: "YZ", "base/l2" or a plane.'
 HIGH = "Give its width, and its height follows."
 FADE = "Use fade, which goes the other way: 1 - opacity."
 RHO = "Use rho, which is weight / (1 + weight)."
@@ -685,6 +686,8 @@ class _Rules:
     def _unknown(self, name: str) -> ArgumentError:
         message = f'{self.called} has no "{name}".'
         hint = HINTS.get((self.called, name))
+        if hint is ACROSS and self.owner != "Sketch":
+            hint = FLAT
         if hint is None:
             near = closest(name, [it for it in self.kinds if it != "self"])
             also = ALSO.get(name)

@@ -52,6 +52,7 @@ import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
 import { editImport } from "@/importing/mode";
 import { editInsert } from "@/inserting/mode";
+import { editMirror } from "@/mirror/mode";
 import { type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon } from "@/pieces/Icon";
@@ -77,6 +78,7 @@ import {
   renameStep,
   useCurrentDocument,
 } from "@/state/file";
+import { isMirrorImage } from "@/state/repeating";
 import { isShown, useWindow } from "@/state/window";
 import { Said } from "@/pieces/Said";
 
@@ -100,7 +102,7 @@ const canPickAgain = ({ where, choices }: Problem, step: Step) =>
   step.kind === "import"
     ? /\/(?:file|solid)$/.test(where)
     : step.kind === "insert"
-      ? where.endsWith("/original")
+      ? where.endsWith("/original") || where.endsWith("/across")
       : step.kind === "combine"
         ? where.includes("/others/")
         : step.kind === "loft"
@@ -142,6 +144,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (kind === "shell") editShell(id);
   else if (kind === "array") editArray(id);
   else if (kind === "import") editImport(id);
+  else if (kind === "mirror" || isMirrorImage(step)) editMirror(id);
   else if (kind === "insert") editInsert(id);
   else if (kind === "combine") editCombine(id);
   else startPickAgain(where);
