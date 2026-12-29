@@ -984,6 +984,14 @@ export interface Shapes {
    */
   joints?: JointSeat[];
   /**
+   * Where the copies of every array go, also if they can't be made there. Left out if there are none.
+   */
+  arrays?: ArrayCopies[];
+  /**
+   * What has to change in the file so that each array of whole parts has its copies. The page does that, as part of what was changed last. Left out if nothing has to.
+   */
+  synced?: SyncedCopies[];
+  /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
@@ -1247,6 +1255,63 @@ export interface PlacedPart {
    * Where it is. Left out if that is where it was drawn.
    */
   place?: PartPlace;
+}
+export interface ArrayCopies {
+  /**
+   * The id of its step.
+   */
+  id: string;
+  /**
+   * The middle of the original, where it was drawn.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  middle: [number, number, number];
+  /**
+   * Also those that are skipped, but not the original.
+   */
+  copies: ArrayCopy[];
+}
+export interface ArrayCopy {
+  /**
+   * Its number, or the id of its point.
+   */
+  id: string;
+  /**
+   * Where it is, seen from the original. Left out if that is the same place.
+   */
+  place?: PartPlace;
+}
+/**
+ * First the ones to remove, and then those to add, one after another.
+ */
+export interface SyncedCopies {
+  document: string;
+  /**
+   * The ids of parts. Each goes with the step that makes it.
+   */
+  removed: string[];
+  added: AddedCopy[];
+}
+export interface AddedCopy {
+  /**
+   * Of the part, and of the step that makes it.
+   */
+  id: string;
+  name: string;
+  original: string;
+  array: string;
+  number: number | string;
+  place?: PartPlace;
+  /**
+   * The part that it comes after in the list.
+   */
+  after_part: string;
+  /**
+   * The step that it comes after in the list.
+   */
+  after_step: string;
 }
 /**
  * There are no shapes to show.

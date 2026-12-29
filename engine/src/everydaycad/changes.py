@@ -344,8 +344,12 @@ class _Words:
                 return " to ".join(map(self._section, value))
             case "matches", _:
                 return " and ".join(map(self._match, value or [])) or "nothing"
-            case "parts", _:
+            case "parts" | "repeats", list():
                 return _and(value)
+            case "skip", _:
+                return _and([f"copy {it}" for it in value]) if value else "none"
+            case "shape", _:
+                return self._array_shape(value)
             case "others", _:
                 said = [
                     f"{it['part']} ({self._part_place(it['place'])})"
@@ -385,6 +389,44 @@ class _Words:
                 return json.dumps(value, ensure_ascii=False)
             case _:
                 return str(value)
+
+    def _array_shape(self, shape: Fields) -> str:
+        """Where the copies of an array go."""
+
+        def many(apart: str = "one every") -> str:
+            if "count" in shape:
+                return f"{self._show('count', shape['count'])} times"
+            return f"{apart} {self._show('distance', shape['distance'], ' mm')}"
+
+        def by() -> str:
+            return f"by {self._show('by', shape['by'], ' mm')}"
+
+        match shape["kind"]:
+            case "line":
+                far = by()
+                if "axis" in shape:
+                    far = self._show("distance", shape.get("distance", 0), " mm")
+                    far += f" along {shape['axis']}"
+                each = "to the last one" if shape["to_last"] else "apart"
+                text = f"{many()} in a line, {far} {each}"
+            case "circle":
+                text = f"{many()} around {shape['axis']}"
+                if "angle" in shape:
+                    angle = self._show("angle", shape["angle"], " degrees")
+                    text += f", over {angle}"
+            case "curve":
+                along = ", ".join(item["on"] for item in shape["path"])
+                turned = "" if shape["align"] else ", all facing the same way"
+                text = f"{many()} along {along}{turned}"
+            case "transform":
+                each = [by()] if "by" in shape else []
+                if "angle" in shape:
+                    angle = self._show("angle", shape["angle"], " degrees")
+                    each.append(f"by {angle} around {shape['axis']}")
+                text = f"{many()}, each time {_and(each)}"
+            case _:
+                return f"at the points of {shape['sketch']}, from {shape['first']} on"
+        return f"{text}, the opposite way" if shape.get("reverse") else text
 
     def _helix(self, path: Fields) -> str:
         text = "left-handed " if path["left_handed"] else ""
@@ -581,6 +623,12 @@ class _Words:
                 through = self._show("sections", fields["sections"])
                 smooth = "smoothly " if fields.get("smooth") else ""
                 return f", which {verb}, {smooth}from {through}"
+            case "steps" if fields["kind"] == "array":
+                what = [*fields.get("repeats", []), *fields.get("parts", [])]
+                skip = fields.get("skip")
+                left = f", without {self._show('skip', skip)}" if skip else ""
+                shape = self._show("shape", fields["shape"])
+                return f", which repeats {_and(what)} {shape}{left}"
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'

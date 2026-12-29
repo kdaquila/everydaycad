@@ -252,13 +252,16 @@ def duplicate(
     seats: Mapping[str, Seat],
     ties: Mapping[str, "Tie"],
     into: Collection[str] = (),
+    arrays: Mapping[str, Mapping[str, Placing]] | None = None,
 ) -> Copies:
     """Add copies of these parts, so far from the originals. All joints between them
     come along, and of those to other parts the ones in `outside`. Rigid groups hold
     the copies as they do the originals. The copies are put in those of `into`, along
     with the parts there that aren't copied, and otherwise get groups of their own. The
     places in the file have to be where the parts are. Raises `CantFollow` before
-    anything changes."""
+    anything changes. `arrays` says where the copies of each array are, as one that is
+    copied has a place of its own from there on."""
+    arrays = arrays or {}
     every = _with_used(document, parts)
     originals = [part for part in document.parts if part.id in every]
     joints = [
@@ -319,11 +322,17 @@ def duplicate(
         for it in format.grounded(document)
         if it in parts and it in held | said and body[it] not in hanging
     }
+    in_arrays = {it.part: it for it in document.steps if isinstance(it, Insert)}
     new_parts: list[Part] = []
     for part in originals:
         copy = part.model_copy(deep=True)
         copy.id, copy.name = copies.parts[part.id], names["part"][part.id]
-        copy.place = _moved(part.place, by)
+        place = part.place
+        if (step := in_arrays.get(part.id)) and step.array:
+            number = str(step.number)
+            if at := arrays.get(step.array, {}).get(number):
+                place = at.then(Placing.of(place)).written()
+        copy.place = _moved(place, by)
         copy.grounded = part.id in grounded or None
         new_parts.append(copy)
     new_steps: list[Step] = []
@@ -331,6 +340,8 @@ def duplicate(
         copy = step.model_copy(deep=True)
         change_texts(copy, follow)
         copy.id = copies.steps[step.id]
+        if isinstance(copy, Insert):  # It has a place of its own from here on.
+            copy.array = copy.number = None
         if isinstance(step, (Insert, Import)):
             was = next((it.name for it in originals if it.id == step.part), None)
             if step.name == was:  # It goes by the name of its part.
@@ -553,7 +564,7 @@ def _follower(copies: Copies) -> Callable[[str, str], str]:
     def change(key: str, text: str) -> str:
         if key in {"part", "parts"}:
             return copies.parts.get(text, text)
-        if key == "sketch":
+        if key in format.STEPS:
             return copies.steps.get(text, text)
         if key in format.GEOMETRY:
             return format.STEP_IN_NAME.sub(

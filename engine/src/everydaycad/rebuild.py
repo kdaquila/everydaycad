@@ -377,6 +377,11 @@ class Rebuild:
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
 
+    @property
+    def copies(self) -> dict[str, list[str]]:
+        """The numbers of the copies of each array, as `sync` needs them."""
+        return {id: [it.id for it in array.copies] for id, array in self.arrays.items()}
+
 
 def rebuild(
     file: EcadFile,

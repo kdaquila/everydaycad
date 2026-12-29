@@ -29,6 +29,7 @@ DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
 JOB = {
     *("part", "parts", "original", "sketch", "around", "edges"),
+    *("repeats", "array", "first"),
     *("faces", "open"),
 }
 

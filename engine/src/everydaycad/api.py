@@ -49,8 +49,10 @@ from everydaycad import (
     pictures,
     removing,
     renaming,
+    repeating,
     reshape,
     saving,
+    syncing,
     working,
 )
 from everydaycad import format_types as ft
@@ -344,7 +346,191 @@ class CutWords(TypedDict, total=False):
     distance: Size
 
 
-class Model:
+class _Repeats[T]:
+    """What a part and a model share: repeating things, as the Array tool in the app
+    does. A part repeats its own steps, and a model whole parts."""
+
+    def array_line(
+        self,
+        what: "T | str | Iterable[T | str]",
+        along: "Straight | None" = None,
+        distance: Size | None = None,
+        *,
+        count: Size,
+        by: tuple[Size, Size, Size] | None = None,
+        to_last: bool = False,
+        reverse: bool = False,
+        skip: "Iterable[int]" = (),
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Array":
+        """Repeat something in a row.
+
+        On a part, `what` is one or several steps that add to it or cut it, and the
+        copies are part of that part. On a model it is one or several whole parts, and
+        each copy is a part of its own that follows the original. It can also be another
+        array, which makes a grid.
+
+        `along` is an axis, an edge, or "X", "Y" or "Z", and `distance` is how far from
+        one to the next. Or give `by=(20, 10, 0)` in place of both. With `to_last` that
+        is how far the last one is from the original. `count` is how many there are in
+        all, with the original. It can be a formula.
+
+        The original is number 1, and the copies go on from 2. A number stays with its
+        copy when the count changes. `skip=[3, 4]` leaves those out.
+
+        A fillet or chamfer on the original goes on every copy as well, whether you add
+        it before the array or after it. One on a copy is only there. `Array.called`
+        gives the names of faces and edges on copies.
+        """
+        _, home = self._array_home(what)
+        axis = None if along is None else _name(home, along)
+        shape = _make(
+            ft.LineArray,
+            kind="line",
+            count=count,
+            axis=axis,
+            distance=distance,
+            by=by,
+            to_last=_yes(to_last),
+            reverse=_yes(reverse),
+        )
+        return self._add_array(what, shape, skip, name, note)
+
+    def array_circle(
+        self,
+        what: "T | str | Iterable[T | str]",
+        around: "Straight",
+        *,
+        count: Size | None = None,
+        distance: Size | None = None,
+        angle: Size | None = None,
+        reverse: bool = False,
+        skip: "Iterable[int]" = (),
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Array":
+        """Repeat something around an axis, at the distance from it where the original
+        is. The copies turn along. `what` and the rest is as for `array_line`.
+
+        `around` is an axis, a straight edge, a round face, or "X", "Y" or "Z". They go
+        all the way around, or over an `angle`, by the right-hand rule. Give `count`, or
+        the `distance` between two along the circle.
+        """
+        _, home = self._array_home(what)
+        axis = _name(home, around)
+        shape = _make(
+            ft.CircleArray,
+            kind="circle",
+            axis=axis,
+            count=count,
+            distance=distance,
+            angle=angle,
+            reverse=_yes(reverse),
+        )
+        return self._add_array(what, shape, skip, name, note)
+
+    def array_curve(
+        self,
+        what: "T | str | Iterable[T | str]",
+        path: "Alongs",
+        *,
+        count: Size | None = None,
+        distance: Size | None = None,
+        align: bool = True,
+        reverse: bool = False,
+        skip: "Iterable[int]" = (),
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Array":
+        """Repeat something along lines, curves and edges, which are given as for
+        `Part.sweep`. `what` and the rest is as for `array_line`.
+
+        It starts at the place on the curve that is nearest to the original, and goes on
+        to its end. Give `count`, or the `distance` between two along the curve. With
+        `align` each copy turns the way the curve does, and without it they all face the
+        way the original does.
+        """
+        model, home = self._array_home(what)
+        along = _sweep_path(model, home, path, False)
+        assert isinstance(along, ft.AlongPath)
+        shape = _make(
+            ft.CurveArray,
+            kind="curve",
+            path=along.items,
+            count=count,
+            distance=distance,
+            align=_yes(align),
+            reverse=_yes(reverse),
+        )
+        return self._add_array(what, shape, skip, name, note)
+
+    def array_transform(
+        self,
+        what: "T | str | Iterable[T | str]",
+        *,
+        count: Size,
+        by: tuple[Size, Size, Size] | None = None,
+        around: "Straight | None" = None,
+        angle: Size | None = None,
+        skip: "Iterable[int]" = (),
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Array":
+        """Repeat something, with each copy turned and then moved from the one before
+        it. That makes a spiral or a stair. `what` and the rest is as for `array_line`.
+
+        `around` is what each one is turned around, by `angle`, and `by` how far it is
+        moved along X, Y and Z.
+        """
+        _, home = self._array_home(what)
+        axis = None if around is None else _name(home, around)
+        shape = _make(
+            ft.TransformArray,
+            kind="transform",
+            count=count,
+            by=by,
+            axis=axis,
+            angle=angle,
+        )
+        return self._add_array(what, shape, skip, name, note)
+
+    def array_points(
+        self,
+        what: "T | str | Iterable[T | str]",
+        sketch: "Sketch | str",
+        first: str,
+        *,
+        skip: "Iterable[str]" = (),
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Array":
+        """Repeat something at the points of a sketch. `what` is as for `array_line`.
+
+        `first` is the point where the original is, such as "p1". Every other point that
+        no line or curve ends at gets a copy. A copy goes by the id of its point, also
+        in `skip`: `skip=["p4"]`.
+        """
+        model, _ = self._array_home(what)
+        found = model.sketches[sketch] if isinstance(sketch, str) else sketch
+        shape = _make(ft.PointsArray, kind="points", sketch=found.id, first=first)
+        return self._add_array(what, shape, skip, name, note)
+
+    def _array_home(self, what: object) -> "tuple[Model, ft.EcadDocument]":
+        raise NotImplementedError
+
+    def _add_array(
+        self,
+        what: "T | str | Iterable[T | str]",
+        shape: "ArrayShape",
+        skip: "Iterable[int | str]",
+        name: str | None,
+        note: str | None,
+    ) -> "Array":
+        raise NotImplementedError
+
+
+class Model(_Repeats["Part | Array"]):
     """A file's data. `file` holds all of it, and can be edited directly too."""
 
     def __init__(
@@ -473,6 +659,11 @@ class Model:
         return self._find("combine", Combine)
 
     @property
+    def arrays(self) -> Lookup["Array"]:
+        """Everything that repeats steps or whole parts."""
+        return self._find("array", Array)
+
+    @property
     def imports(self) -> Lookup["Import"]:
         """Everything that comes from another CAD program, one for each solid."""
         return self._find("import", Import)
@@ -540,6 +731,7 @@ class Model:
             if variable.name == name:
                 variable.value = value
                 variable.note = variable.note if note is None else changed.note
+                self._follow_arrays()
                 return
         others = [it.name for it in self.file.variables if is_typo(name, it.name)]
         if others:
@@ -547,6 +739,12 @@ class Model:
             text += f'meant that one, use remove_variable("{name}") and set it instead.'
             warnings.warn(text, skip_file_prefixes=(HERE,))
         self.file.variables.append(changed)
+
+    def _follow_arrays(self) -> None:
+        """Add and take out the copies of whole parts, if how many can have changed."""
+        homes = self.file.documents
+        if any(repeating.is_of_parts(step) for home in homes for step in home.steps):
+            self.rebuild()
 
     def work_out(self, size: Size) -> float:
         """The number that a formula or a variable comes to, in mm or degrees."""
@@ -651,6 +849,62 @@ class Model:
         home.parts.append(made)
         home.steps.append(step)
         return Part(self, made, home)
+
+    @override
+    def _array_home(self, what: object) -> "tuple[Model, ft.EcadDocument]":
+        for it in self._repeated_parts(what):
+            return self, it._home
+        raise ValueError("Say what to repeat: one or several parts, or arrays of them.")
+
+    def _repeated_parts(self, what: object) -> "list[Part | Array]":
+        several = [what] if isinstance(what, str | Part | Array) else what
+        assert isinstance(several, Iterable)
+        found: list[Part | Array] = []
+        for it in several:
+            if isinstance(it, str):
+                it = self.arrays[it] if it in self.arrays else self.parts[it]
+            elif not isinstance(it, Part | Array):
+                message = "A model repeats whole parts, and arrays of them. To repeat "
+                raise TypeError(f"{message}steps, use the array methods of their part.")
+            if isinstance(it, Part):
+                self._check_original(it)
+            it._check_here()
+            found.append(it)
+        return found
+
+    @override
+    def _add_array(
+        self,
+        what: "Part | Array | str | Iterable[Part | Array | str]",
+        shape: "ArrayShape",
+        skip: "Iterable[int | str]",
+        name: str | None,
+        note: str | None,
+    ) -> "Array":
+        found = self._repeated_parts(what)
+        home = found[0]._home
+        for it in found:
+            if it._home is not home:
+                message = f'"{it.id}" is in another document. Repeat parts of one '
+                raise ValueError(f"{message}document at a time.")
+        name = name or _next_name(home, "Array")
+        repeats = [it.id for it in found if isinstance(it, Array)]
+        parts = [it.id for it in found if isinstance(it, Part)]
+        step = _make(
+            ft.Array,
+            id=format.new_id(self.file, "step", name),
+            name=name,
+            kind="array",
+            note=note,
+            repeats=repeats or None,
+            parts=parts or None,
+            shape=shape,
+            skip=_skips(skip),
+        )
+        _check_repeated(home, step)
+        home.steps.append(step)
+        self.rebuild()  # which adds the parts
+        return Array(self, step, home)
 
     def _check_original(self, part: "Part") -> None:
         """Refuse a part that there can't be a copy of."""
@@ -1698,6 +1952,8 @@ class Model:
             self._built = (key, copies)
             self._measured = {}
             self._in_place = {}
+        if syncing.sync(self.file, self._built[1].copies):
+            return self.rebuild()  # An array has more copies now, or fewer.
         self._built_from = now
         return self._built[1]
 
@@ -1762,6 +2018,11 @@ class Model:
         # A joint that goes lets go of its parts, and they stay where they are.
         places = [(part, part.place) for part in home.parts]
         grouped = [(group, group.parts) for group in home.rigid_groups or []]
+        arrays = [
+            (step, step.repeats, step.parts, step.skip)
+            for step in home.steps
+            if isinstance(step, ft.Array)
+        ]
         self._keep_places(home)
         gone_too = copies if dependents == "remove" else []
         for document, _ in gone_too:
@@ -1798,6 +2059,8 @@ class Model:
                 part.place = place
             for group, held in grouped:
                 group.parts = held
+            for array, repeats, repeated, skip in arrays:
+                array.repeats, array.parts, array.skip = repeats, repeated, skip
             said = "\n".join(map(str, steps_broken))
             raise ValueError(
                 f"{what} can't go without breaking something else.\n{said}"
@@ -2537,8 +2800,12 @@ class Document:
                     raise ValueError(message)
                 (into if is_group else kept).append(thing.id)
         try:
+            places = {
+                id: {it.id: it.placing for it in array.copies}
+                for id, array in built.arrays.items()
+            }
             made = duplicating.duplicate(
-                model.file, home, ids, by, kept, seats, built.ties, into
+                model.file, home, ids, by, kept, seats, built.ties, into, places
             )
         except duplicating.CantFollow as error:
             called = removing.word(error.joint).capitalize()
@@ -2617,7 +2884,7 @@ class Document:
             raise ValueError(f'Document "{self.id}" isn\'t in this model any more.')
 
 
-class Part:
+class Part(_Repeats["AnyStep"]):
     """One part of a model."""
 
     def __init__(self, model: Model, part: ft.Part, home: ft.EcadDocument) -> None:
@@ -3548,6 +3815,31 @@ class Part:
         self._home.steps.append(step)
         return Shell(self._model, step, self._home)
 
+    @override
+    def _array_home(self, what: object) -> "tuple[Model, ft.EcadDocument]":
+        self._check_here()
+        return self._model, self._home
+
+    @override
+    def _add_array(
+        self,
+        what: "AnyStep | str | Iterable[AnyStep | str]",
+        shape: "ArrayShape",
+        skip: "Iterable[int | str]",
+        name: str | None,
+        note: str | None,
+    ) -> "Array":
+        step = _make(
+            ft.Array,
+            **self._step_words("array", name, note),
+            repeats=_steps_to_repeat(self._model, what),
+            shape=shape,
+            skip=_skips(skip),
+        )
+        _check_repeated(self._home, step)
+        self._home.steps.append(step)
+        return Array(self._model, step, self._home)
+
     def _step_words(
         self, kind: str, name: str | None, note: str | None
     ) -> dict[str, object]:
@@ -4335,6 +4627,10 @@ type AnyStep = (
     | Combine
     | Import
     | Insert
+    | Array
+)
+type ArrayShape = (
+    ft.LineArray | ft.CircleArray | ft.CurveArray | ft.TransformArray | ft.PointsArray
 )
 type Operation = Literal["new", "add", "cut"]
 type Combining = Literal["join", "cut", "intersect"]
@@ -4358,6 +4654,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "combine": Combine,
         "import": Import,
         "insert": Insert,
+        "array": Array,
     }
     return kinds[data.kind](model, data, home)
 
@@ -6167,9 +6464,191 @@ class Insert(Step[ft.Insert]):
         self._check_here()
         part = self._model.parts[original] if isinstance(original, str) else original
         self._model._check_original(part)
+        if self.data.array is not None:
+            message = f'"{self.data.array}" says what this is a copy of. Change that '
+            raise ValueError(f"{message}array, or skip this copy and insert another.")
         if wrong := why_not_copy(self._model.file, self.id, part.id):
             raise ValueError(wrong)
         self.data.original = part.id
+
+
+def _skips(copies: "Iterable[int | str]") -> list[int | str] | None:
+    return removing.in_order({*copies}) or None
+
+
+def _steps_to_repeat(model: Model, what: object) -> list[str]:
+    is_one = isinstance(what, str | Part) or hasattr(what, "data")
+    several: object = [what] if is_one else what
+    assert isinstance(several, Iterable)
+    found: list[str] = []
+    for it in several:
+        if isinstance(it, Part):
+            message = "A part repeats its own steps. To repeat whole parts, use "
+            raise TypeError(f"{message}model.array_line and so on.")
+        step = model.steps[it] if isinstance(it, str) else it
+        if step._model is not model:
+            raise ValueError(f'Step "{step.id}" isn\'t in this model.')
+        step._check_here()
+        if step.id not in found:
+            found.append(step.id)
+    if not found:
+        raise ValueError("Say which steps to repeat.")
+    return found
+
+
+def _check_repeated(home: ft.EcadDocument, array: ft.Array) -> None:
+    """Refuse what `check` would find fault with, before anything changes."""
+    trial = home.model_copy()
+    trial.steps = [step for step in home.steps if step.id != array.id]
+    place = next(
+        (at for at, it in enumerate(home.steps) if it.id == array.id), len(trial.steps)
+    )
+    trial.steps.insert(place, array)
+    here = f"steps/{array.id}"
+    for problem in format.check_document(trial):
+        if problem.where.partition("/")[2].partition("/")[2].startswith(here):
+            raise ValueError(problem.message)
+
+
+class Array(Step[ft.Array]):
+    """Something that is repeated. See `Part.array_line`, and the other `array_...`
+    methods of a part and of the model."""
+
+    @property
+    def repeats(self) -> "list[AnyStep | Part]":
+        """The steps, or the whole parts, with the arrays among them."""
+        model = self._model
+        steps = [model.steps[id] for id in self.data.repeats or ()]
+        return [*(model.parts[id] for id in self.data.parts or ()), *steps]
+
+    def use(
+        self, what: "AnyStep | Part | str | Iterable[AnyStep | Part | str]"
+    ) -> None:
+        """Repeat these instead."""
+        self._check_here()
+        if self.data.part is not None:
+            self._change(repeats=_steps_to_repeat(self._model, what))
+            return
+        found = self._model._repeated_parts(what)
+        self._change(
+            repeats=[it.id for it in found if isinstance(it, Array)] or None,
+            parts=[it.id for it in found if isinstance(it, Part)] or None,
+        )
+
+    def _change(self, **fields: object) -> None:
+        self._check_here()
+        old = {name: getattr(self.data, name) for name in fields}
+        made = _make(ft.Array, **{**self.data.model_dump(warnings=False), **fields})
+        _check_repeated(self._home, made)
+        for name in old:
+            setattr(self.data, name, getattr(made, name))
+        if self.data.part is None:
+            self._model.rebuild()
+
+    def _set(self, **fields: object) -> None:
+        shape = self.data.shape.model_dump(warnings=False)
+        for name in fields:
+            if name not in shape:
+                message = f'"{self.id}" goes by a {shape["kind"]}, so it has no {name}.'
+                raise ValueError(message)
+        self._change(shape={**shape, **fields})
+
+    @property
+    def count(self) -> Size | None:
+        """How many there are, with the original, as the file has it. None if it goes by
+        a distance or by points."""
+        return getattr(self.data.shape, "count", None)
+
+    @count.setter
+    def count(self, count: Size) -> None:
+        if self.data.shape.kind in {"circle", "curve"}:
+            self._set(count=count, distance=None)
+        else:
+            self._set(count=count)
+
+    @property
+    def distance(self) -> Size | None:
+        """How far it is from one to the next."""
+        return getattr(self.data.shape, "distance", None)
+
+    @distance.setter
+    def distance(self, distance: Size) -> None:
+        if self.data.shape.kind in {"circle", "curve"}:
+            self._set(distance=distance, count=None)
+        else:
+            self._set(distance=distance)
+
+    @property
+    def angle(self) -> Size | None:
+        """How far around the last one is, or for a transform each one."""
+        return getattr(self.data.shape, "angle", None)
+
+    @angle.setter
+    def angle(self, angle: Size | None) -> None:
+        self._set(angle=angle)
+
+    @property
+    def by(self) -> tuple[Size, Size, Size] | None:
+        """How far it is from one to the next along X, Y and Z."""
+        return getattr(self.data.shape, "by", None)
+
+    @by.setter
+    def by(self, by: tuple[Size, Size, Size]) -> None:
+        self._set(by=by)
+
+    @property
+    def copies(self) -> list[int | str]:
+        """The numbers of all copies that are there, or the ids of their points. The
+        original is number 1, and isn't in here."""
+        found = self._model.rebuild().arrays.get(self.id)
+        if found is None:
+            return []
+        gone = {str(it) for it in self.data.skip or ()}
+        every = [it.id for it in found.copies if it.id not in gone]
+        return [int(it) if it.isdecimal() else it for it in every]
+
+    @property
+    def skipped(self) -> list[int | str]:
+        """The copies that are left out."""
+        return [*(self.data.skip or ())]
+
+    def skip(self, *copies: int | str) -> None:
+        """Leave out copies, by their numbers or the ids of their points. The others
+        keep theirs."""
+        self._change(skip=_skips({*self.skipped, *copies}))
+
+    def bring_back(self, *copies: int | str) -> None:
+        """Bring copies back that were left out. Without numbers, all of them."""
+        left = {*self.skipped} - {*copies} if copies else set[int | str]()
+        self._change(skip=_skips(left))
+
+    def parts_of(self, copy: int | str) -> list[Part]:
+        """The parts that are one copy, for an array of whole parts."""
+        self._model.rebuild()
+        return [
+            self._model.parts[step.part]
+            for step in self._home.steps
+            if isinstance(step, ft.Insert)
+            and step.array == self.id
+            and step.number == copy
+        ]
+
+    def called(self, thing: "str | Face | Edge", copy: int | str) -> str:
+        """What a face or edge on the original is called on a copy: `peg/top` is
+        `row/3(peg/top)` on number 3. In an array of whole parts, use `Part.called` of
+        the copy."""
+        if self.data.part is None:
+            message = "Each copy is a part here. Use Part.called of that part, such as "
+            raise ValueError(f'{message}parts_of({copy})[0].called("...").')
+        name = _name(self._home, thing)
+        steps = {step.id: step for step in self._home.steps}
+        inside = repeating.closure(steps, self.data)
+        found = repeating.renamed(name, inside, self.id, str(copy))
+        if found is None:
+            message = f'"{name}" isn\'t on anything that "{self.id}" repeats, so there '
+            raise ValueError(f"{message}are no copies of it.")
+        order = format.all_steps(self._home, format.homes_of(self._model.file))
+        return format.in_order(found, order)
 
 
 @dataclass(frozen=True)

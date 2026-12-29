@@ -29,8 +29,9 @@ from everydaycad.format_types import (
 
 REPEATABLE = (Extrude, Revolve, Sweep, Loft, Array)
 
-COPY = re.compile(r"([0-9]+|[a-z]+[0-9]+)\((.+)\)")
-"""What an array calls something on a copy, without its own id: `3(peg/top)`."""
+COPY = re.compile(r"([0-9]+|[a-z]+[0-9]+)\((.+/.+)\)")
+"""What an array calls something on a copy, without its own id: `3(peg/top)`. A sweep
+has names such as `p1(s2)`, without another name in there."""
 
 
 def on_repeat(array: str, copy: str, name: str) -> str:

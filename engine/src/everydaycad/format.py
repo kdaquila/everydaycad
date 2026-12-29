@@ -1336,6 +1336,12 @@ def _a(name: str) -> str:
     return f"{'an' if name[0] in 'aeio' else 'a'} {name}"
 
 
+def check_document(document: EcadDocument) -> list[Problem]:
+    """What `check` finds in one document, apart from ids that are there twice."""
+    data = document.model_dump(warnings=False)
+    return [*_check_document(document, data)]
+
+
 def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
     """`data` is what `model_dump` gives for it, as making that takes a while."""
     path = f"documents/{document.id}"

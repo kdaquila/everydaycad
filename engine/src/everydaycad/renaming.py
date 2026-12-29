@@ -102,7 +102,7 @@ def duplicate(
     def change(text: str, field: str) -> str:
         if field in {"part", "parts", "original"}:
             return parts.get(text, text)
-        if field == "sketch":
+        if field in format.STEPS:
             return steps.get(text, text)
         if field in format.GEOMETRY:
             return format.MAKER.sub(steps_in, text)

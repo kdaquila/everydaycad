@@ -605,6 +605,16 @@
           "items": { "$ref": "#/$defs/JointSeat" },
           "description": "Where every joint sits whose places were found. The others hold nothing. Left out if there are none."
         },
+        "arrays": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ArrayCopies" },
+          "description": "Where the copies of every array go, also if they can't be made there. Left out if there are none."
+        },
+        "synced": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SyncedCopies" },
+          "description": "What has to change in the file so that each array of whole parts has its copies. The page does that, as part of what was changed last. Left out if nothing has to."
+        },
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
@@ -624,6 +634,80 @@
         "place": {
           "$ref": "#/$defs/PartPlace",
           "description": "Where it is. Left out if that is where it was drawn."
+        }
+      }
+    },
+    "ArrayCopies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "middle", "copies"],
+      "properties": {
+        "id": { "type": "string", "description": "The id of its step." },
+        "middle": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "The middle of the original, where it was drawn."
+        },
+        "copies": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ArrayCopy" },
+          "description": "Also those that are skipped, but not the original."
+        }
+      }
+    },
+    "ArrayCopy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Its number, or the id of its point."
+        },
+        "place": {
+          "$ref": "#/$defs/PartPlace",
+          "description": "Where it is, seen from the original. Left out if that is the same place."
+        }
+      }
+    },
+    "SyncedCopies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document", "removed", "added"],
+      "description": "First the ones to remove, and then those to add, one after another.",
+      "properties": {
+        "document": { "type": "string" },
+        "removed": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The ids of parts. Each goes with the step that makes it."
+        },
+        "added": { "type": "array", "items": { "$ref": "#/$defs/AddedCopy" } }
+      }
+    },
+    "AddedCopy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "original", "array", "number", "after_part", "after_step"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Of the part, and of the step that makes it."
+        },
+        "name": { "type": "string" },
+        "original": { "type": "string" },
+        "array": { "type": "string" },
+        "number": { "anyOf": [{ "type": "integer" }, { "type": "string" }] },
+        "place": { "$ref": "#/$defs/PartPlace" },
+        "after_part": {
+          "type": "string",
+          "description": "The part that it comes after in the list."
+        },
+        "after_step": {
+          "type": "string",
+          "description": "The step that it comes after in the list."
         }
       }
     },

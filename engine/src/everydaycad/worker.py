@@ -30,6 +30,8 @@ from everydaycad.imports import ImportFiles, NotImported, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.joints import Tie
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
+from everydaycad.repeating import is_of_parts
+from everydaycad.syncing import sync
 
 if TYPE_CHECKING:
     from everydaycad.drawing import Drawing
@@ -37,7 +39,7 @@ if TYPE_CHECKING:
     from everydaycad.memory import Memory
     from everydaycad.naming import NamedSolid
     from everydaycad.placing import Placing
-    from everydaycad.rebuild import Rebuild
+    from everydaycad.rebuild import ArrayResult, Rebuild
 
 KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
@@ -466,6 +468,8 @@ def pack(
     placed: Sequence[mt.PlacedPart] = (),
     joints: Sequence[mt.JointSeat] = (),
     lofts: Sequence[mt.LoftShape] = (),
+    arrays: Sequence[mt.ArrayCopies] = (),
+    synced: Sequence[mt.SyncedCopies] = (),
     reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
@@ -483,6 +487,8 @@ def pack(
         lofts=list(lofts) or None,
         placed=list(placed) or None,
         joints=list(joints) or None,
+        arrays=list(arrays) or None,
+        synced=list(synced) or None,
         problems=to_messages(problems),
     )
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
@@ -508,10 +514,52 @@ def _range(ends: tuple[float, float] | None) -> mt.JointRange | None:
 
 
 def _placed(part: "Part", now: "Placing") -> mt.PlacedPart:
-    def told(place: "PartPlace | None") -> mt.PartPlace | None:
-        return mt.PartPlace.model_validate(place.model_dump()) if place else None
+    was, place = _told(part.place), _told(now.written())
+    return mt.PlacedPart(id=part.id, was=was, place=place)
 
-    return mt.PlacedPart(id=part.id, was=told(part.place), place=told(now.written()))
+
+def _told(place: "PartPlace | None") -> mt.PartPlace | None:
+    return mt.PartPlace.model_validate(place.model_dump()) if place else None
+
+
+def _array_copies(id: str, array: "ArrayResult") -> mt.ArrayCopies:
+    return mt.ArrayCopies(
+        id=id,
+        middle=(array.middle.X, array.middle.Y, array.middle.Z),
+        copies=[
+            mt.ArrayCopy(id=it.id, place=_told(it.placing.written()))
+            for it in array.copies
+        ],
+    )
+
+
+def _synced(file: "EcadFile", built: "Rebuild") -> list[mt.SyncedCopies]:
+    """What the arrays of whole parts add and take out. The file here stays as it is."""
+    if not any(is_of_parts(step) for home in file.documents for step in home.steps):
+        return []
+    found = sync(file.model_copy(deep=True), built.copies)
+    return [
+        mt.SyncedCopies(
+            document=it.document,
+            removed=it.removed,
+            added=[
+                mt.AddedCopy(
+                    id=part.id,
+                    name=part.name,
+                    original=step.original,
+                    array=step.array or "",
+                    number=step.number or "",
+                    place=_told(part.place),
+                    after_part=after_part,
+                    after_step=after_step,
+                )
+                for (after_part, part), (after_step, step) in zip(
+                    it.parts, it.steps, strict=True
+                )
+            ],
+        )
+        for it in found
+    ]
 
 
 def with_name(built: Built, name: str) -> Built:
@@ -698,6 +746,8 @@ class _Desk:
         points: list[mt.PointShape] = []
         ucs: list[mt.PlaneShape] = []
         placed: list[mt.PlacedPart] = []
+        arrays: list[mt.ArrayCopies] = []
+        synced: list[mt.SyncedCopies] = []
         joints: list[mt.JointSeat] = []
         lofts: list[mt.LoftShape] = []
         problems: list[Problem] = []
@@ -729,6 +779,8 @@ class _Desk:
                     if now != placings[part.id]:
                         placings[part.id] = now
                         placed.append(_placed(part, now))
+            arrays += [_array_copies(id, it) for id, it in built.arrays.items()]
+            synced += _synced(file, built)
             planes += [draw_plane(id, plane) for id, plane in built.planes.items()]
             axes += [draw_axis(id, axis) for id, axis in built.axes.items()]
             points += [draw_point(id, at) for id, at in built.points.items()]
@@ -766,6 +818,8 @@ class _Desk:
             placed,
             joints,
             lofts,
+            arrays,
+            synced,
             reply_to,
         )
         return _built(build, message)
