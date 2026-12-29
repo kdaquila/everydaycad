@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { TextField } from "@/pieces/fields";
+import { NumberField } from "@/pieces/fields";
 
 const [FEWEST, MOST] = [3, 100];
 
@@ -20,8 +20,9 @@ export function SidesField() {
   const { typed, sides } = useSides();
   const isGood = Number(typed) === sides;
   return (
-    <TextField
+    <NumberField
       label="Sides"
+      unit=""
       inputMode="numeric"
       value={typed}
       onChange={type}

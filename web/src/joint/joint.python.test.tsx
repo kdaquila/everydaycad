@@ -510,6 +510,17 @@ test("OK waits for the slider, and not for good if the engine refuses", async ()
   useServer.setState({ askJoints });
 });
 
+const refusal = () => screen.queryAllByText("They can't meet.", { selector: "p.sticky" });
+test("a problem that is found after OK is said in the panel", async () => {
+  await begin("revolute");
+  const { look } = useJoint.getState();
+  act(() => useJoint.setState({ isFinishing: true }));
+  expect(refusal()).toHaveLength(0);
+  act(() => useJoint.setState({ look: { ...look!, problem: "They can't meet." } }));
+  expect(joints()).toEqual([]);
+  expect(refusal()).toHaveLength(1);
+});
+
 test("a slider goes to round numbers, and to both ends", () => {
   const track = { min: -22.5, max: 90.3, step: 1, isEndless: false };
   expect([-22.4, 0.2, 44.6, 90.2].map((each) => tidied(each, track))).toEqual([

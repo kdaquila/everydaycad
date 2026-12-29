@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/pieces/NumberInput";
 import type { Position, Sketch } from "@/format";
 import { clamp, EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Icon } from "@/pieces/Icon";
@@ -185,7 +185,7 @@ function MoveBox(props: {
   }
 
   const field = (name: keyof Fields, label: string, placeholder = "0") => (
-    <Input
+    <NumberInput
       aria-label={label}
       placeholder={placeholder}
       inputMode="text"

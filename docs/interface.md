@@ -9,7 +9,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | For | Use |
 |---|---|
 | The panel of the current tool | `ToolPanel` |
-| A size, which may be a formula | `NumberField` |
+| A size, which may be a formula | `NumberField`, or `NumberInput` where its label doesn't fit |
 | Other text | `TextField` |
 | Any other control with a label | `LabelledRow` |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
@@ -269,9 +269,10 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
-3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
-4. The title is the name of the tool or step.
-5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing. If no problem is in sight in the panel by then, `ToolPanel` shows it at the top, until it changes.
+4. The first click into a size selects all of it, to type over, and the next one places the cursor. `NumberField` and `NumberInput` do that.
+5. The title is the name of the tool or step.
+6. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
 
 That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
 

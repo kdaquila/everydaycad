@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Input } from "@/components/ui/input";
+import { useClickSelects } from "@/pieces/NumberInput";
 import { Said } from "@/pieces/Said";
 
 /** A label with its control beside it, and what's wrong underneath. */
@@ -60,9 +61,9 @@ export function TextField({
   );
 }
 
-/** For any size. It holds text, because a size may be a formula. */
+/** For any size. It holds text, because a size may be a formula. The first click selects all of it. */
 export function NumberField({ unit = "mm", ...props }: FieldProps & { unit?: string }) {
-  return <TextField unit={unit} {...props} />;
+  return <TextField unit={unit} {...props} {...useClickSelects(props)} />;
 }
 
 type Options = (readonly [value: string, name: string])[];
