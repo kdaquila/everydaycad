@@ -2,6 +2,7 @@ import { whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
 import { whyNotBesideBlend } from "@/blend/state";
+import { whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
 import { whyNotBesideQuick } from "@/quick/state";
@@ -194,6 +195,7 @@ export function startVariable() {
   const problem =
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
+    whyNotBesideShell() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??
     whyNotBesideJoint() ??

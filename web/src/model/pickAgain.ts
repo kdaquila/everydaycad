@@ -2,6 +2,7 @@ import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -71,6 +72,10 @@ export function startPickAgain(where: string) {
   }
   if (isBlending()) {
     say(whyNotBesideBlend() ?? "");
+    return;
+  }
+  if (isShelling()) {
+    say(whyNotBesideShell() ?? "");
     return;
   }
   if (isDrilling()) {

@@ -44,6 +44,7 @@ import { allSteps, calledOnCopies, freePartName, homesOf, insertsOf, isOnCopy } 
 export const SIZES = new Set([
   "value",
   "distance",
+  "thickness",
   "back",
   "radius",
   "min",
@@ -72,6 +73,8 @@ export const GEOMETRY = new Set([
   "on",
   "face",
   "edges",
+  "faces",
+  "open",
   "items",
   "about",
   "measured_from",
@@ -1013,6 +1016,51 @@ export const changeRounds = (file: EcadFile, id: string, rounds: Rounds): EcadFi
       if (step.kind === "fillet" && rounds.kind === "fillet") return { ...step, ...rounds };
       if (step.kind === "chamfer" && rounds.kind === "chamfer") return { ...step, ...rounds };
       return step;
+    }),
+  );
+
+// Shells
+
+/** What there is to choose about a shell. What is empty isn't in the file. */
+export interface Hollow {
+  thickness: Size;
+  /** The faces that are taken away. */
+  open: string[];
+  /** Faces with walls of another thickness. */
+  walls: { faces: string[]; thickness: Size }[];
+  isOutward: boolean;
+}
+
+const isAny = <Item>(items: Item[]): items is [Item, ...Item[]] => items.length > 0;
+
+function toShell({ thickness, open, walls, isOutward }: Hollow) {
+  const others = walls.flatMap(({ faces, thickness: own }) =>
+    isAny(faces) ? [{ faces, thickness: own }] : [],
+  );
+  return {
+    thickness,
+    ...(isAny(open) && { open }),
+    ...(isAny(others) && { walls: others }),
+    ...(isOutward && { outward: true }),
+  };
+}
+
+/** Adds a shell at the end of a document's steps. */
+export function addShell(
+  file: EcadFile,
+  documentId: string,
+  { name, part, ...hollow }: { name: string; part: string } & Hollow,
+): EcadFile {
+  const id = newId(file, "step", name);
+  return addStep(file, documentId, { id, name, kind: "shell", part, ...toShell(hollow) });
+}
+
+export const changeShell = (file: EcadFile, id: string, hollow: Hollow): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.map((step) => {
+      if (step.id !== id || step.kind !== "shell") return step;
+      const { open: _open, walls: _walls, outward: _outward, ...rest } = step;
+      return { ...rest, ...toShell(hollow) };
     }),
   );
 

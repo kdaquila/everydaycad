@@ -1,4 +1,5 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { listed } from "@/deleting/words";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
@@ -45,6 +46,7 @@ export function whyNotNow() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isShelling()) return whyNotBesideShell();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
@@ -209,6 +211,7 @@ usePlane.subscribe(stopFor(isPlacing));
 useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
+useShell.subscribe(stopFor(isShelling));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));

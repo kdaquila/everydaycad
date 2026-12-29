@@ -1,0 +1,111 @@
+import { cn } from "cn";
+import { useEffect, useRef } from "react";
+
+import type { EcadFile } from "@/format";
+import { hover, type Picked } from "@/model/selection";
+import type { Thing } from "@/server/messages";
+
+interface RowProps {
+  thing: Picked & { kind: "face" | "edge" };
+  /** What to call one, by its name. */
+  describe: (name: string) => string;
+  /** What is wrong with it, and what to pick from instead if it is lost. */
+  trouble?: { message: string; choices: Thing[] };
+  /** Whether the next click is for this one. */
+  isReplacing: boolean;
+  onRemove: () => void;
+  onPickAgain: () => void;
+  onChoose: (thing: Thing) => void;
+}
+
+/** A face or an edge in a panel. A lost one can be picked again, in the view or from a list. */
+export function PickedRow(props: RowProps) {
+  const { thing, describe, trouble, isReplacing, onRemove, onPickAgain, onChoose } = props;
+  const { kind, name } = thing;
+  const isLost = Boolean(trouble?.choices.length);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (isReplacing) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [isReplacing]);
+  return (
+    <li ref={row} className="flex flex-col gap-1">
+      <div
+        className={cn(
+          "flex rounded-control bg-chosen py-1 pr-1 pl-2",
+          trouble && "bg-error text-on-accent",
+        )}
+        onPointerEnter={() => hover(thing)}
+        onPointerLeave={() => hover(null)}
+      >
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          {describe(name)}
+          <span className={cn("block text-small", !trouble && "text-muted")}>{name}</span>
+        </span>
+        <button
+          type="button"
+          aria-label={`Remove ${name}`}
+          title={`Remove this ${kind}`}
+          className="self-start rounded-control px-1.5 hover:bg-raised"
+          onClick={onRemove}
+        >
+          ✕
+        </button>
+      </div>
+      {trouble && <p className="text-small wrap-anywhere text-error-text">{trouble.message}</p>}
+      {isLost && (
+        <button
+          type="button"
+          aria-pressed={isReplacing}
+          className="min-h-control rounded-control bg-well px-2 py-1 text-left hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+          onClick={onPickAgain}
+        >
+          {isReplacing
+            ? `Click ${kind === "edge" ? "an edge" : "a face"} in the view`
+            : "Pick again"}
+        </button>
+      )}
+      {isLost && isReplacing && (
+        <fieldset
+          className="max-h-40 overflow-y-auto"
+          aria-label={`${kind === "edge" ? "Edges" : "Faces"} to pick from`}
+        >
+          {trouble?.choices.map((choice) => (
+            <button
+              key={choice.name}
+              type="button"
+              className="block w-full rounded-control px-1.5 py-1 text-left hover:bg-raised"
+              onPointerEnter={() => hover(choice)}
+              onPointerLeave={() => hover(null)}
+              onFocus={() => hover(choice)}
+              onBlur={() => hover(null)}
+              onClick={() => onChoose(choice)}
+            >
+              {describe(choice.name)}
+              <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
+            </button>
+          ))}
+        </fieldset>
+      )}
+    </li>
+  );
+}
+
+interface OutcomeProps {
+  wanted?: { file: EcadFile };
+  look?: { file: EcadFile; problem?: string; breaks: { name: string; message: string }[] };
+}
+
+/** What the engine says about a step that has no place of its own in the panel. */
+export const Outcome = ({ look, wanted }: OutcomeProps) => (
+  // Always here, because screen readers only notice changes to something that already was.
+  <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
+    {look?.problem && look.file === wanted?.file && (
+      <p className="text-error-text">{look.problem}</p>
+    )}
+    {look?.breaks.map(({ name, message }) => (
+      <p key={name} className="text-warning">
+        {name} won't work after this. {message}
+      </p>
+    ))}
+  </output>
+);

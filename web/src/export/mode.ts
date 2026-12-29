@@ -1,4 +1,5 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Part } from "@/format";
@@ -53,6 +54,7 @@ export function whyNotExport() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isShelling()) return whyNotBesideShell();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
@@ -201,6 +203,9 @@ useExtrude.subscribe(() => {
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelExport();
+});
+useShell.subscribe(() => {
+  if (isShelling()) cancelExport();
 });
 useHole.subscribe(() => {
   if (isDrilling()) cancelExport();

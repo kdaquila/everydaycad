@@ -943,6 +943,37 @@ bevel = arm.chamfer("arm/p1", 1.5, name="Chamfer 1")
 fillet = arm.fillet(["arm/top & " + bevel.side("arm/p1"), "arm/p2"], "pin / 4", name="Fillet 1")
 fillet.add_edges("arm/p3", 2)`,
   ],
+  "a shell with walls of several sizes": [
+    edits.addShell(plates, "two-plates", {
+      name: "Shell 1",
+      part: "arm",
+      thickness: "pin / 4",
+      open: ["arm/top", "arm/l1"],
+      walls: [{ faces: ["arm/bottom"], thickness: 2 }],
+      isOutward: true,
+    }),
+    `arm = model.parts["arm"]
+shell = arm.shell("pin / 4", ["arm/top", "arm/l1"], outward=True, name="Shell 1")
+shell.set_walls("arm/bottom", 2)`,
+  ],
+  "a shell that is closed again": [
+    edits.changeShell(
+      edits.addShell(plates, "two-plates", {
+        name: "Shell 1",
+        part: "arm",
+        thickness: 1,
+        open: ["arm/top"],
+        walls: [],
+        isOutward: true,
+      }),
+      "shell-1",
+      { thickness: 1.5, open: [], walls: [], isOutward: false },
+    ),
+    `shell = model.parts["arm"].shell(1, "arm/top", outward=True, name="Shell 1")
+shell.close_faces("arm/top")
+shell.resize(1.5)
+shell.outward = False`,
+  ],
   "a chamfer with another size and fewer edges": [
     edits.changeRounds(
       edits.addRounds(plates, "two-plates", {

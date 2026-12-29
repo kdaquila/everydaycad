@@ -116,5 +116,8 @@ export const isBuiltOn = ({ steps }: EcadDocument, part: string | undefined) =>
   steps.some(
     (step) =>
       step.part === part &&
-      (isFromSketch(step) || step.kind === "fillet" || step.kind === "chamfer"),
+      (isFromSketch(step) ||
+        step.kind === "fillet" ||
+        step.kind === "chamfer" ||
+        step.kind === "shell"),
   );

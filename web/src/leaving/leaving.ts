@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { useAreas } from "@/area/state";
 import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
+import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
+import { useShell } from "@/shell/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
@@ -70,6 +72,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotBlended(blend),
       finish: finishBlend,
       drop: cancelBlend,
+    };
+  const { draft: shell } = useShell.getState();
+  if (shell?.isTouched)
+    return {
+      what: "shell",
+      whyNot: whyNotHollowed(shell),
+      finish: finishShell,
+      drop: cancelShell,
     };
   const { draft: hole } = useHole.getState();
   if (hole?.isTouched)

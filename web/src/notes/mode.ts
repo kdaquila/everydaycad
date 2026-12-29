@@ -1,4 +1,5 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Note, NoteSpot } from "@/format";
@@ -31,6 +32,7 @@ export function whyNotNote() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isShelling()) return whyNotBesideShell();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();

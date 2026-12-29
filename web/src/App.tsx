@@ -23,6 +23,7 @@ import { NotePins } from "@/notes/NotePins";
 import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
+import { ShellTool } from "@/shell/ShellTool";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
 import { useSizing } from "@/sketch/dimensions/sizing";
@@ -125,6 +126,7 @@ export function App() {
       <PickAgainTool />
       <ExtrudeTool />
       <BlendTool />
+      <ShellTool />
       <HoleTool />
       <QuickTool />
       <JointTool />

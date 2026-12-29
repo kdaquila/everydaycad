@@ -1,5 +1,6 @@
 import { useAreas } from "@/area/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
@@ -64,6 +65,7 @@ export function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isShelling()) return whyNotBesideShell();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   return whyNotBesideHole() ?? whyNotBesideDeleting() ?? whyNotBesideSection();

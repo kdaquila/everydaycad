@@ -25,9 +25,9 @@ test("the joint tool is found by what it took the place of", () => {
 });
 
 test("a tool that isn't built yet says so instead of running", () => {
-  runCommand(commandOf("shell"));
+  runCommand(commandOf("pattern"));
 
-  expect(useWindow.getState().notice).toBe("Shell isn't built yet.");
+  expect(useWindow.getState().notice).toBe("Pattern isn't built yet.");
 });
 
 test("everything that draws in a sketch needs an open one", () => {

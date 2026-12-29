@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { isMoved } from "@/move/placing";
 import { isSame } from "@/isSame";
 import { isBlending, useBlend } from "@/blend/state";
+import { isShelling, useShell } from "@/shell/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
@@ -50,6 +51,7 @@ export const isAsDrawn = () =>
   isPlacing() ||
   isExtruding() ||
   isBlending() ||
+  isShelling() ||
   isDrilling() ||
   isQuick();
 
@@ -58,10 +60,17 @@ export function useAsDrawn() {
   const isPlacingNow = usePlane((state) => state.draft !== undefined);
   const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
   const isBlendingNow = useBlend((state) => state.draft !== undefined);
+  const isShellingNow = useShell((state) => state.draft !== undefined);
   const isDrillingNow = useHole((state) => state.draft !== undefined);
   const isQuickNow = useQuick((state) => state.draft !== undefined);
   return (
-    isSketching || isPlacingNow || isExtrudingNow || isBlendingNow || isDrillingNow || isQuickNow
+    isSketching ||
+    isPlacingNow ||
+    isExtrudingNow ||
+    isBlendingNow ||
+    isShellingNow ||
+    isDrillingNow ||
+    isQuickNow
   );
 }
 
@@ -74,7 +83,7 @@ export function onAsDrawn(tell: () => void) {
     before = now;
     tell();
   };
-  const stores = [useSketch, usePlane, useExtrude, useBlend, useHole, useQuick];
+  const stores = [useSketch, usePlane, useExtrude, useBlend, useShell, useHole, useQuick];
   for (const store of stores) store.subscribe(look);
 }
 

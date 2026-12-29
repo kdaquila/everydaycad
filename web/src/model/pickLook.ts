@@ -1,0 +1,200 @@
+import { create, type StoreApi, type UseBoundStore } from "zustand";
+
+import { before, isHolding, judge, stopHolding } from "@/extrude/look";
+import type { EcadDocument, EcadFile } from "@/format";
+import type { Problem, Thing } from "@/server/messages";
+import type { Edge, Face, Solid, Solids } from "@/server/shapes";
+import { useServer } from "@/server/store";
+import { currentDocument, openFile, useFile } from "@/state/file";
+
+import { makeAsker } from "./asking";
+import { fits } from "./fits";
+import { isSameShape } from "./isSameShape";
+import { usePreview } from "./preview";
+
+/*
+ * Lets the engine build a step that is in a panel, so that the view shows it before it is saved, and
+ * says what is wrong with it. What was picked can be gone then, as an edge that is rounded is. So this
+ * also keeps the solids from right before the step, and those are what a click picks from.
+ */
+
+/** What a panel has to say about its step. */
+interface Draft {
+  /** The step, if it is there already. */
+  id?: string;
+  /** The document it goes in. */
+  documentId: string;
+}
+
+interface Look<Trouble> {
+  /** What it is about. By now something else may have been chosen. */
+  file: EcadFile;
+  /** What is wrong with something that the panel shows. */
+  troubles: Trouble[];
+  /** What is wrong with the step otherwise. */
+  problem?: string;
+  /** Other steps that would no longer work, each with its name and why. */
+  breaks: { name: string; message: string }[];
+}
+
+export interface LookState<Trouble> {
+  /** The version that has to be built. Without a step, that is the one from before the step. */
+  wanted?: { file: EcadFile; step?: string };
+  look?: Look<Trouble>;
+  /** What there was before a step that is in the file already. */
+  base?: { file: EcadFile; solids: Solids };
+}
+
+/** A problem of the step, by its place in the step, such as `open/item 1`. */
+export interface Found {
+  at: string[];
+  message: string;
+  /** What to pick from instead, if something is lost. */
+  choices: Thing[];
+}
+
+function foundIn(problems: Problem[], documentId: string, step: string): Found[] {
+  const at = `documents/${documentId}/steps/${step}/`;
+  return problems.flatMap(({ where, message, choices }) =>
+    where.startsWith(at)
+      ? [{ at: where.slice(at.length).split("/"), message, choices: choices ?? [] }]
+      : [],
+  );
+}
+
+export function makePickLook<Panel extends Draft, Trouble extends { message: string }>({
+  useDraft,
+  fileWith,
+  troubleOf,
+}: {
+  useDraft: UseBoundStore<StoreApi<{ draft?: Panel }>>;
+  /** What the file would be with the panel, and which step it is there. Nothing while it isn't ready. */
+  fileWith: (
+    draft: Panel,
+    file: EcadFile,
+    document: EcadDocument,
+  ) => { file: EcadFile; step: string } | undefined;
+  /** Where the panel says it, or nothing if it has no place for that. */
+  troubleOf: (found: Found, draft: Panel) => Trouble | undefined;
+}) {
+  const useLook = create<LookState<Trouble>>(() => ({}));
+  const { getState: get, setState: set } = useLook;
+
+  /** The file as it was before the step, or nothing for a new one, as that is what is saved. */
+  function fileBefore({ id, documentId }: Panel, file: EcadFile) {
+    if (!id) return undefined;
+    const next = before(file, documentId, id);
+    const known = get().base?.file ?? get().wanted?.file;
+    return known && isSameShape(known, next) ? known : next;
+  }
+
+  function want(): LookState<Trouble>["wanted"] {
+    const { draft } = useDraft.getState();
+    const [file, document] = [openFile(), currentDocument()];
+    if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
+    const from = fileBefore(draft, file);
+    // First what there is to pick from.
+    if (from && from !== get().base?.file) return { file: from };
+    return fileWith(draft, file, document) ?? (from && { file: from });
+  }
+
+  const { ask, forget } = makeAsker(
+    () => get().wanted?.file,
+    (file, solids) => {
+      const { wanted } = get();
+      const { draft } = useDraft.getState();
+      if (!wanted || !draft) return;
+      if (typeof solids === "string") {
+        set({ look: { file, troubles: [], problem: solids, breaks: [] } });
+        return;
+      }
+      if (!wanted.step) {
+        if (file !== wanted.file) return;
+        set({ base: { file, solids } });
+        const next = want();
+        if (next?.file === file) usePreview.setState({ preview: { file, solids } });
+        else keepUp();
+        return;
+      }
+      usePreview.setState({ preview: { file, solids, step: wanted.step } });
+      // What is typed since then can have other rows.
+      if (file !== wanted.file) return;
+      const { problem, breaks } = judge(file, solids.problems, wanted.step);
+      const troubles = foundIn(solids.problems, draft.documentId, wanted.step).flatMap(
+        (found) => troubleOf(found, draft) ?? [],
+      );
+      set({ look: { file, troubles, problem: troubles.length ? undefined : problem, breaks } });
+    },
+  );
+
+  function keepUp() {
+    const { wanted, look, base } = get();
+    const next = want();
+    if (!next) {
+      if (!wanted && !look && !base) return;
+      forget();
+      const isOpen = useDraft.getState().draft !== undefined;
+      set({ wanted: undefined, look: undefined, ...(!isOpen && { base: undefined }) });
+      if (!isHolding()) usePreview.setState({ preview: undefined });
+      return;
+    }
+    stopHolding();
+    if (wanted && next.step === wanted.step && isSameShape(next.file, wanted.file)) {
+      ask();
+      return;
+    }
+    set({ wanted: next });
+    if (!next.step) {
+      set({ look: undefined });
+      // Nothing is picked any more, and this is known already.
+      if (base?.file === next.file) {
+        forget();
+        usePreview.setState({ preview: base });
+        return;
+      }
+    }
+    ask();
+  }
+
+  useDraft.subscribe(keepUp);
+  useFile.subscribe(keepUp);
+  useServer.subscribe((now, was) => {
+    if (now.connection !== was.connection) {
+      forget(); // An answer that was on its way is lost.
+      ask();
+    }
+    if (now.file !== was.file || now.solids !== was.solids) keepUp();
+  });
+
+  /** What is wrong with it as it is now, once the engine has looked. */
+  function problemNow({ wanted, look }: LookState<Trouble> = get()) {
+    if (!look || look.file !== wanted?.file) return undefined;
+    return look.troubles[0]?.message ?? look.problem;
+  }
+
+  /** The solids to pick from. */
+  function solidsBefore(): Solid[] {
+    const { draft } = useDraft.getState();
+    const solids = draft?.id ? get().base?.solids : useServer.getState().solids;
+    const ids = new Set(currentDocument()?.parts.map(({ id }) => id));
+    return solids?.parts.filter(({ id }) => ids.has(id)) ?? [];
+  }
+
+  const solidOf = (part: string | undefined) => solidsBefore().find(({ id }) => id === part);
+
+  /** The edge that a name is for, unless it is gone or there are more of them by now. */
+  function edgeCalled(name: string, part: string | undefined): Edge | undefined {
+    const solid = solidOf(part);
+    const [edge, ...others] = solid?.edges.filter((each) => fits(name, each, solid.faces)) ?? [];
+    return others.length ? undefined : edge;
+  }
+
+  /** The face that a name is for, in the same way. */
+  function faceCalled(name: string, part: string | undefined): Face | undefined {
+    const solid = solidOf(part);
+    const [face, ...others] = solid?.faces.filter((each) => fits(name, each, solid.faces)) ?? [];
+    return others.length ? undefined : face;
+  }
+
+  return { useLook, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
+}

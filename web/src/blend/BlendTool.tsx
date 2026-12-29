@@ -1,10 +1,9 @@
 import { cn } from "cn";
-import { useEffect, useRef } from "react";
 
 import type { EcadDocument } from "@/format";
 import { describeEdge } from "@/model/names";
-import { hover } from "@/model/selection";
 import { NumberField } from "@/pieces/fields";
+import { Outcome, PickedRow } from "@/pieces/picked";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -55,82 +54,6 @@ function KindSwitch({ draft }: { draft: Draft }) {
   );
 }
 
-interface EdgeProps {
-  draft: Draft;
-  document: EcadDocument;
-  name: string;
-  group: number;
-  place: number;
-  trouble?: Trouble;
-}
-
-/** One edge that was picked. A lost one can be picked again, in the view or from a list. */
-function EdgeRow({ draft, document, name, group, place, trouble }: EdgeProps) {
-  const isReplacing = draft.replacing?.group === group && draft.replacing.edge === place;
-  const part = draft.part ?? "";
-  const isLost = Boolean(trouble?.choices.length);
-  const row = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (isReplacing) row.current?.scrollIntoView?.({ block: "nearest" });
-  }, [isReplacing]);
-  return (
-    <li ref={row} className="flex flex-col gap-1">
-      <div
-        className={cn(
-          "flex rounded-control bg-chosen py-1 pr-1 pl-2",
-          trouble && "bg-error text-on-accent",
-        )}
-        onPointerEnter={() => hover({ kind: "edge", part, name })}
-        onPointerLeave={() => hover(null)}
-      >
-        <span className="min-w-0 flex-1 wrap-anywhere">
-          {describeEdge(name, document)}
-          <span className={cn("block text-small", !trouble && "text-muted")}>{name}</span>
-        </span>
-        <button
-          type="button"
-          aria-label={`Remove ${name}`}
-          title="Remove this edge"
-          className="self-start rounded-control px-1.5 hover:bg-raised"
-          onClick={() => removeEdge(group, place)}
-        >
-          ✕
-        </button>
-      </div>
-      {trouble && <p className="text-small wrap-anywhere text-error-text">{trouble.message}</p>}
-      {isLost && (
-        <button
-          type="button"
-          aria-pressed={isReplacing}
-          className="min-h-control rounded-control bg-well px-2 py-1 text-left hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
-          onClick={() => pickAgain(group, place)}
-        >
-          {isReplacing ? "Click an edge in the view" : "Pick again"}
-        </button>
-      )}
-      {isLost && isReplacing && (
-        <fieldset className="max-h-40 overflow-y-auto" aria-label="Edges to pick from">
-          {trouble?.choices.map((choice) => (
-            <button
-              key={choice.name}
-              type="button"
-              className="block w-full rounded-control px-1.5 py-1 text-left hover:bg-raised"
-              onPointerEnter={() => hover(choice)}
-              onPointerLeave={() => hover(null)}
-              onFocus={() => hover(choice)}
-              onBlur={() => hover(null)}
-              onClick={() => chooseEdge(choice)}
-            >
-              {describeEdge(choice.name, document)}
-              <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
-            </button>
-          ))}
-        </fieldset>
-      )}
-    </li>
-  );
-}
-
 interface GroupProps {
   draft: Draft;
   document: EcadDocument;
@@ -157,14 +80,15 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
           {edges.length > 0 && (
             <ul className="flex flex-col gap-1">
               {edges.map((name, place) => (
-                <EdgeRow
+                <PickedRow
                   key={name}
-                  draft={draft}
-                  document={document}
-                  name={name}
-                  group={at}
-                  place={place}
+                  thing={{ kind: "edge", part: draft.part ?? "", name }}
+                  describe={(each) => describeEdge(each, document)}
                   trouble={troubles.find(({ edge }) => edge === place)}
+                  isReplacing={draft.replacing?.group === at && draft.replacing.edge === place}
+                  onRemove={() => removeEdge(at, place)}
+                  onPickAgain={() => pickAgain(at, place)}
+                  onChoose={chooseEdge}
                 />
               ))}
             </ul>
@@ -199,24 +123,6 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
 }
 
 const NONE: Trouble[] = [];
-
-/** What the engine says about it otherwise. */
-function Outcome() {
-  const { look, wanted } = useLook();
-  return (
-    // Always here, because screen readers only notice changes to something that already was.
-    <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-      {look?.problem && look.file === wanted?.file && (
-        <p className="text-error-text">{look.problem}</p>
-      )}
-      {look?.breaks.map(({ name, message }) => (
-        <p key={name} className="text-warning">
-          {name} won't work after this. {message}
-        </p>
-      ))}
-    </output>
-  );
-}
 
 /** The panel of the fillet or chamfer that is being made or changed. */
 export function BlendTool() {
@@ -260,7 +166,7 @@ export function BlendTool() {
       >
         + Another size
       </button>
-      <Outcome />
+      <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );
 }

@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
+import { editShell } from "@/shell/mode";
+import { useShell } from "@/shell/state";
 import { commandOf, commands, runCommand } from "@/commands/commands";
 import { finishDeleting, startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
@@ -87,6 +89,7 @@ const file: EcadFile = {
           part: "plate",
           groups: [{ edges: ["plate/l1+plate/top"], radius: 1 }],
         },
+        { id: "thin", name: "Thin", kind: "shell", part: "plate", thickness: 1 },
         {
           id: "ball",
           name: "Ball",
@@ -164,6 +167,7 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
+  useShell.setState(useShell.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
   useQuick.setState(useQuick.getInitialState(), true);
   useJoint.setState(useJoint.getInitialState(), true);
@@ -215,6 +219,7 @@ const starts = {
   "a UCS": run("ucs"),
   "an extrude": run("extrude"),
   "a fillet": run("fillet"),
+  "a shell": run("shell"),
   "a hole": run("hole"),
   "a box": run("quickBox"),
   "a cylinder": run("quickCylinder"),
@@ -234,6 +239,7 @@ const starts = {
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
+  "changing a shell": () => editShell("thin"),
   "changing a revolve": () => editExtrude("ball"),
   "changing a sweep": () => editExtrude("coil"),
   "changing an import": () => editImport("motor"),
@@ -253,6 +259,8 @@ const open = {
   "an extrude": starts["changing an extrude"],
   "a new fillet": starts["a fillet"],
   "a fillet": starts["changing a fillet"],
+  "a new shell": starts["a shell"],
+  "a shell": starts["changing a shell"],
   "a revolve": starts["changing a revolve"],
   "a sweep": starts["changing a sweep"],
   "a hole": starts["a hole"],
@@ -273,6 +281,7 @@ const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
+  shell: useShell.getState().draft,
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,
   joint: useJoint.getState().draft,

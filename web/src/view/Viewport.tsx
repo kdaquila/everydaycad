@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
 import { BlendView } from "@/blend/BlendView";
+import { ShellView } from "@/shell/ShellView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
@@ -101,6 +102,7 @@ export function Viewport() {
           <AreaView />
           <ExtrudeView />
           <BlendView />
+          <ShellView />
           <HoleView />
           <QuickView />
           <JointView />

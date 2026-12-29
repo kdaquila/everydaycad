@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
@@ -61,6 +62,7 @@ function whyNotOpen() {
   return (
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
+    whyNotBesideShell() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??
     whyNotBesideJoint()
@@ -349,6 +351,7 @@ usePlane.subscribe(closeFor(isPlacing));
 useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
+useShell.subscribe(closeFor(isShelling));
 useHole.subscribe(closeFor(isDrilling));
 useQuick.subscribe(closeFor(isQuick));
 useJoint.subscribe(closeFor(isJointing));

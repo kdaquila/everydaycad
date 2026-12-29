@@ -5,6 +5,7 @@ import { hideAreas, isChosen, showAreas } from "@/area/mode";
 import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, whyNotBesideShell } from "@/shell/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -76,6 +77,7 @@ function whyNotNow() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isBlending()) return whyNotBesideBlend();
+  if (isShelling()) return whyNotBesideShell();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();

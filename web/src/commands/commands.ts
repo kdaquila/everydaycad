@@ -81,6 +81,8 @@ import {
 } from "@/sketch/mode";
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
+import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
+import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
 import { startMirror } from "@/sketch/tools/mirror";
@@ -681,7 +683,25 @@ const list = [
     whyNot: () => whyNotEditBlend(selectedStep()),
     run: () => editBlend(selectedStep()),
   },
-  later({ id: "shell", name: "Shell", menu: "Modify", icon: "shell" }),
+  {
+    id: "shell",
+    name: "Shell",
+    menu: "Modify",
+    icon: "shell",
+    help: "Hollows out a part and leaves walls. Click the faces to leave open.",
+    isOn: isShelling,
+    whyNot: whyNotShell,
+    run: startShell,
+  },
+  {
+    id: "editShell",
+    name: "Edit shell",
+    menu: "Modify",
+    icon: "shell",
+    help: "Opens the shell that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditShell(selectedStep()),
+    run: () => editShell(selectedStep()),
+  },
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
   {
     id: "mirror",
@@ -786,6 +806,7 @@ const list = [
       whyNoFile() ??
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
+      whyNotBesideShell() ??
       whyNotBesideHole() ??
       whyNotBesideQuick() ??
       whyNotBesideJoint() ??

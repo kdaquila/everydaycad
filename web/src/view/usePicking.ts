@@ -4,6 +4,8 @@ import { aimArea, clickArea } from "@/area/pickArea";
 import { isPickingAreas, useAreas } from "@/area/state";
 import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
+import { aimFace, clickFace } from "@/shell/pickFace";
+import { isShelling, useShell } from "@/shell/state";
 import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimAbout, clickAbout } from "@/extrude/pickAbout";
@@ -102,6 +104,7 @@ function takerOf() {
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (draft?.isPickingPath) return { aim: aimPath, click: clickPath };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
+  if (isShelling()) return { aim: aimFace, click: clickFace };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
@@ -219,6 +222,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopShell = useShell.subscribe((now, before) => {
+      if (!now.draft !== !before.draft) look();
+    });
     const stopHole = useHole.subscribe((now, before) => {
       if (now.draft?.spots !== before.draft?.spots) look();
     });
@@ -242,6 +248,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     return () => {
       listeners.abort();
       stopBlend();
+      stopShell();
       stopHole();
       stopQuick();
       stopJoint();

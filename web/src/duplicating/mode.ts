@@ -1,4 +1,5 @@
 import { isBlending, useBlend } from "@/blend/state";
+import { isShelling, useShell } from "@/shell/state";
 import { isDeleting, useDeleting } from "@/deleting/state";
 import { listed } from "@/deleting/words";
 import { useExport } from "@/export/state";
@@ -262,6 +263,7 @@ usePlane.subscribe(stopFor(isPlacing));
 useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
+useShell.subscribe(stopFor(isShelling));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));

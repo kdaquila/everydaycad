@@ -1,6 +1,7 @@
 import type { Vector3 } from "three";
 
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
@@ -74,6 +75,7 @@ function whyNotNow() {
     whyNotBesidePlacing() ??
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
+    whyNotBesideShell() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??
     whyNotBesideJoint() ??
@@ -466,6 +468,7 @@ usePlane.subscribe(stopFor(isPlacing));
 useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
+useShell.subscribe(stopFor(isShelling));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));

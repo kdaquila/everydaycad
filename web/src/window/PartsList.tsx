@@ -3,6 +3,7 @@ import { memo, type MouseEvent, useMemo } from "react";
 import { isMoved } from "@/move/placing";
 import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
+import { editShell } from "@/shell/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
 import { pieceAt, targetField } from "@/extrude/choices";
@@ -132,6 +133,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
     );
   else if (isFromSketch(step)) editExtrude(id);
   else if (isRounds(step)) editBlend(id);
+  else if (kind === "shell") editShell(id);
   else if (kind === "import") editImport(id);
   else if (kind === "insert") editInsert(id);
   else startPickAgain(where);

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Vector3 } from "three";
 
 import { useBlend } from "@/blend/state";
+import { useShell } from "@/shell/state";
 import { useHole } from "@/hole/state";
 import { useQuick } from "@/quick/state";
 import { useJoint } from "@/joint/state";
@@ -437,6 +438,7 @@ export function NotePins() {
   const isPlacing = usePlane((state) => state.draft !== undefined);
   const isExtruding = useExtrude((state) => state.draft !== undefined);
   const isBlending = useBlend((state) => state.draft !== undefined);
+  const isShelling = useShell((state) => state.draft !== undefined);
   const isDrilling = useHole((state) => state.draft !== undefined);
   const isQuick = useQuick((state) => state.draft !== undefined);
   const isJointing = useJoint((state) => state.draft !== undefined);
@@ -450,6 +452,7 @@ export function NotePins() {
     isPlacing ||
     isExtruding ||
     isBlending ||
+    isShelling ||
     isDrilling ||
     isQuick ||
     isJointing ||

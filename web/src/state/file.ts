@@ -11,6 +11,7 @@ import type {
   RigidGroup,
   Note,
   NoteSpot,
+  Shell,
   Sketch,
   Variable,
 } from "@/format";
@@ -466,7 +467,10 @@ export const roundsIn = (document: EcadDocument | undefined, id: string | undefi
       (step.kind === "fillet" || step.kind === "chamfer") && step.id === id,
   );
 
-/** Saves an extrude, revolve, fillet or chamfer that was worked out, and shown, before. */
+export const shellIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is Shell => step.kind === "shell" && step.id === id);
+
+/** Saves an extrude, revolve, fillet, chamfer or shell that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes, axes, points and coordinate systems
