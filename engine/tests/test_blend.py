@@ -517,7 +517,7 @@ def knob(inner: float, angle: float | None) -> tuple[ecad.Model, Part]:
 
 
 @pytest.mark.parametrize(
-    "angle", [None, dormant(30), 90, dormant(180), dormant(270), 359]
+    "angle", [None, dormant(30), dormant(90), dormant(180), dormant(270), 359]
 )
 @pytest.mark.parametrize("inner", [0, 5])
 def test_the_rim_of_what_was_turned(inner: float, angle: float | None):
