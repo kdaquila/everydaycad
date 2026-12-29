@@ -421,8 +421,11 @@ def test_a_blocked_save_keeps_the_old_file_and_cleans_up(
     def blocked(*_: object) -> None:
         raise PermissionError
 
+    def at_once(_: float) -> None:
+        pass
+
     monkeypatch.setattr(os, "replace", blocked)
-    monkeypatch.setattr("everydaycad.disk.time.sleep", lambda _: None)
+    monkeypatch.setattr("everydaycad.disk.time.sleep", at_once)
     with pytest.raises(PermissionError):
         format.write(bracket(), path)
 

@@ -204,11 +204,13 @@ const madeAndChanged = async (kind: Kind) => {
   act(() => void undo());
   expect(openFile()).toEqual(file);
 };
-const NAME = "a %s joint is made, changed, flipped and deleted, each as one step to undo";
-test.each<Kind>(["rigid", "slider", "ball"])(NAME, madeAndChanged);
+test.each<Kind>(["rigid", "slider", "ball"])(
+  "a %s joint is made, changed, flipped and deleted, each as one step to undo",
+  madeAndChanged,
+);
 // These go the same way as the ones above.
 test.each<Kind>(["revolute", "cylindrical", "pin-slot", "planar"])(
-  NAME,
+  "a %s joint is made, changed, flipped and deleted, each as one step to undo",
   { tags: "dormant" },
   madeAndChanged,
 );
