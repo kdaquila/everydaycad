@@ -162,8 +162,9 @@ export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
   const those = new Set(selected);
   const solved = solvedIn(saved);
   const { points } = solved;
+  const projected = projectedIn(saved);
   return keepMirrored(saved, points).shapes.flatMap((shape): Bulge[] => {
-    if (shape.kind !== "conic" || shape.drawing !== undefined) return [];
+    if (shape.kind !== "conic" || shape.drawing !== undefined || projected.has(shape.id)) return [];
     if (![shape.id, ...pointsOf(shape)].some((id) => those.has(id))) return [];
     const ends = endsOf(points, shape);
     if (!ends) return [];

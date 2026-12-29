@@ -423,7 +423,7 @@ def test_things_are_tied_to_a_projected_conic():
 def test_a_conic_is_seen_at_a_slant():
     arch = Arch()
     lean = arch.part.add_plane("Lean", toward_x=35, toward_y=20)
-    sketch = arch.sketch("Slanted", on=lean)
+    sketch = arch.part.add_sketch("Slanted", on=lean)
     id = sketch.project(arch.edge)
     now = arch.bow_in(sketch, id)
     assert now.weight == pytest.approx(0.3 / 0.7)

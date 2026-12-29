@@ -279,13 +279,14 @@ function freeWhereBent(sketch: Sketch, places: Places, mirror: Mirror, shared: s
  * from its edge, and that leads too.
  */
 export function keepMirrored(start: Sketch, places: Places, lead: string[] = []): Sketch {
-  const sketch = keepConics(keepProjected(start, places), lead);
+  const projected = new Set(projectedIn(start).keys());
+  const sketch = keepConics(keepProjected(start, places), lead, projected);
   if (!sketch.constraints.some(({ kind }) => kind === "symmetric")) return sketch;
   const curves = new Set(sketch.shapes.flatMap(({ id, kind }) => (kind === "curve" ? [id] : [])));
   const waiting = sketch.constraints.flatMap((rule) =>
     rule.kind === "symmetric" && rule.items.every((id) => curves.has(id)) ? [rule] : [],
   );
-  const done = new Set([...lead, ...projectedIn(sketch).keys()]);
+  const done = new Set([...lead, ...projected]);
   let next = sketch;
   while (waiting.length) {
     // One that is right already comes first, so that it reaches all of a row.
@@ -304,8 +305,8 @@ export function keepMirrored(start: Sketch, places: Places, lead: string[] = [])
   return keepMirrored(settle(next, places), places);
 }
 
-/** Gives every conic that mirrors another one its rho, in the same way. */
-function keepConics(sketch: Sketch, lead: string[]): Sketch {
+/** Gives every conic that mirrors another one its rho, in the same way. One that is projected always has that of its edge. */
+function keepConics(sketch: Sketch, lead: string[], projected: Set<string>): Sketch {
   const rho = new Map(
     sketch.shapes.flatMap((shape) =>
       shape.kind === "conic" ? [[shape.id, shape.rho] as const] : [],
@@ -315,15 +316,15 @@ function keepConics(sketch: Sketch, lead: string[]): Sketch {
     kind === "symmetric" && items.every((id) => rho.has(id)) ? [items] : [],
   );
   if (!waiting.length) return sketch;
-  const done = new Set(lead);
+  const done = new Set([...lead, ...projected]);
   while (waiting.length) {
     const index = waiting.findIndex((items) => items.some((id) => done.has(id)));
     const [items] = waiting.splice(Math.max(index, 0), 1);
     let [a, b] = items ?? [];
     if (!a || !b) break;
-    if (done.has(b) && !done.has(a)) [a, b] = [b, a];
+    if ((done.has(b) && !done.has(a)) || (projected.has(b) && !projected.has(a))) [a, b] = [b, a];
     done.add(a).add(b);
-    rho.set(b, rho.get(a)!);
+    if (!projected.has(b)) rho.set(b, rho.get(a)!);
   }
   return {
     ...sketch,
