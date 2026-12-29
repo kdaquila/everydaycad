@@ -205,6 +205,17 @@ test("clicking a number copies it", async () => {
   await vi.waitFor(() => expect(useWindow.getState().notice).toBe("Copied 100."));
 });
 
+test("clicking the name copies it, and the message has it letter for letter", async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  select(top);
+  render(<Footer />);
+  fireEvent.click(screen.getByTitle("Click to copy the name"));
+  vi.unstubAllGlobals();
+  expect(writeText).toHaveBeenCalledWith(top.name);
+  expect(await screen.findByText(`Copied ${top.name}.`)).toBeTruthy();
+});
+
 test("the icon says that a step cuts, whichever tool made it", () => {
   const [step] = file.documents[0]!.steps;
   if (step?.kind !== "extrude") throw new Error("It should be an extrude.");

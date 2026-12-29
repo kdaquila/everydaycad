@@ -59,6 +59,7 @@ function useIsLong(isGoingOn: boolean) {
 function Message() {
   const hovered = useSelection((state) => state.hovered);
   const said = useWindow((state) => state.hovered || state.notice);
+  const exact = useWindow((state) => state.exactNotice);
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
   const engine = useServer((state) => state.engine);
@@ -80,12 +81,7 @@ function Message() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
-  if (said)
-    return (
-      <span>
-        <Said text={said} />
-      </span>
-    );
+  if (said) return <span>{said === exact ? said : <Said text={said} />}</span>;
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
   const isTurned = goesRound(extruding);
   if (extruding?.isPickingTarget)
