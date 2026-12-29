@@ -16,10 +16,13 @@ from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_NurbsConv
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
 from nanocct.Geom import Geom_BSplineSurface, Geom_RectangularTrimmedSurface
+from nanocct.Geom2dAdaptor import Geom2dAdaptor_Curve
 from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
-from nanocct.gp import gp_Trsf
+from nanocct.gp import gp_Pnt2d, gp_Trsf, gp_Vec, gp_Vec2d
 from nanocct.GProp import GProp_GProps
 from nanocct.NCollection import NCollection_Array1
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from nanocct.TopExp import TopExp_Explorer
 from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.naming import NamedSolid
@@ -36,6 +39,11 @@ SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
 EVEN = 1.25
 EVEN_ENOUGH = 3.0
 MOST_SPLITS = 20
+# Where to look on a piece of a curve from -1 to 1, and how much each place counts.
+GAUSS = [
+    (float(at), float(by))
+    for at, by in np.transpose(np.polynomial.legendre.leggauss(12))
+]
 PIECES = 4
 NOT_MEASURED = (
     "One of its curved faces can't be measured exactly, so there is no volume or area. "
@@ -258,7 +266,56 @@ def length(edge: cad.Edge) -> float:
 def area(face: cad.Face) -> float:
     if _is_simple(face):
         return _quick_area(face.wrapped)
+    surface = BRepAdaptor_Surface(face.wrapped)
+    if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
+        return _extruded_area(face, surface)
     return _area(_in_pieces(face))
+
+
+def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
+    """Of a face that was extruded from a curve. Open CASCADE takes too few places along
+    a tall curve, and was up to 2% off.
+
+    It is added up along the outline: how far each bit of that goes along the curve,
+    times how high up it is. What is on the way back is taken away again. The height
+    counts from the middle of the face, as the ends of its edges don't quite meet, and
+    that would count for more from further away."""
+    curve, way = surface.BasisCurve(), surface.Direction()
+    base = (surface.FirstVParameter() + surface.LastVParameter()) / 2
+
+    def under(line: Geom2dAdaptor_Curve, start: float, end: float) -> float:
+        middle, half = (start + end) / 2, (end - start) / 2
+        found = 0.0
+        for place, weight in GAUSS:
+            at, along = gp_Pnt2d(), gp_Vec2d()
+            line.D1(middle + half * place, at, along)
+            pace = curve.DN(at.X(), 1).Crossed(gp_Vec(way)).Magnitude()
+            found += weight * (at.Y() - base) * along.X() * pace
+        return found * half
+
+    def closer(
+        line: Geom2dAdaptor_Curve, start: float, end: float, rough: float, depth: int
+    ) -> float:
+        middle = (start + end) / 2
+        halves = under(line, start, middle), under(line, middle, end)
+        if not depth or abs(sum(halves) - rough) <= close:
+            return sum(halves)
+        return closer(line, start, middle, halves[0], depth - 1) + closer(
+            line, middle, end, halves[1], depth - 1
+        )
+
+    close = PRECISE / 1000 * _quick_area(face.wrapped)
+    total = 0.0
+    explorer = TopExp_Explorer(face.wrapped, TopAbs_ShapeEnum.TopAbs_EDGE)
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        flat, start, end = BRep_Tool.CurveOnSurface_s(edge, face.wrapped)
+        line = Geom2dAdaptor_Curve(flat, start, end)
+        sum_ = closer(line, start, end, under(line, start, end), 30)
+        is_back = edge.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+        total += -sum_ if is_back else sum_
+        explorer.Next()
+    return abs(total)
 
 
 def _area(shape: TopoDS.TopoDS_Shape, exact: float = STRICT) -> float:
