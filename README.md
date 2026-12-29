@@ -12,40 +12,40 @@ A free, lightweight CAD app for hobbyists who design parts together with an AI a
 
 It is for making things as a hobby. It has no 2D drawings, sheet metal or simulation of its own. [Design decisions](docs/decisions.md) says what it is and isn't for.
 
-> [!NOTE]
-> **Release 0.1 isn't out yet**, so `npx everydaycad` doesn't work for now. You can already try everything on this page, [from a copy of this repo](#before-release-01).
-
 ## Install
 
-You need two free tools: [Node](https://nodejs.org) 26 or newer, which starts the app, and [uv](https://docs.astral.sh/uv/), which gets Python and the CAD libraries. On Windows, open PowerShell and paste these, one at a time. Skip what you have:
+EverydayCAD is for people who code: you clone this repo, and start the app from there. You need [Git](https://git-scm.com), [Node](https://nodejs.org) 26 or newer, and [uv](https://docs.astral.sh/uv/), which gets Python and the CAD libraries. On Windows, this installs them. Skip what you have, and open a **new** terminal afterwards:
 
 ```powershell
+winget install --exact --id Git.Git
 winget install --exact --id OpenJS.NodeJS.LTS
 winget install --exact --id astral-sh.uv
 ```
 
-On Linux, follow the two links above. Without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
+On Linux without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
 
-Then open a **new** terminal, so that it finds them, and start the app:
+Then:
 
 ```
-npx everydaycad
+git clone https://github.com/kdaquila/everydaycad
+cd everydaycad
+npm ci
+npm start
 ```
 
-The first time, `npx` asks if it may install EverydayCAD: press Enter. Then it downloads about 240 MB, which can take a few minutes. Your browser opens by itself when it's ready. Leave the terminal open while you use the app, and press Ctrl+C in it to stop.
+The first start downloads about 240 MB, which can take a few minutes. Your browser opens by itself when it's ready. Leave the terminal open while you use the app, and press Ctrl+C in it to stop.
 
-If PowerShell says that running scripts is disabled on this system, type `npx.cmd` in place of `npx`, everywhere on this page.
+If PowerShell says that running scripts is disabled on this system, type `npm.cmd` in place of `npm`.
 
 ## Your first part, in five minutes
 
 You make a tag for your keys: 50 x 20 mm, with round corners and a hole.
 
-**Start.** Make a folder for your parts, and start the app in it. If it's still running from before, press Ctrl+C first. The dot at the end means "this folder".
+**Start.** Make a folder for your parts beside the repo, and start the app on it. If it's still running from before, press Ctrl+C first.
 
 ```
-mkdir my-parts
-cd my-parts
-npx everydaycad .
+mkdir ../my-parts
+npm start ../my-parts
 ```
 
 **1. Draw the outline.**
@@ -75,7 +75,7 @@ That's your first part. All its steps are in the **Outline** on the right, where
 This works with any AI agent that can run commands on your computer, such as Claude Code. Leave the app open. Open a second terminal in the `my-parts` folder, start your agent there, and paste this:
 
 ```text
-Run `npx everydaycad python -m everydaycad` and read the guide that it prints. Then change "Key tag.ecad.json" in this folder: add a second hole, the same size as the first, at the other end.
+Run `uv run --project ../everydaycad/engine python -m everydaycad` and read the guide that it prints. Then change "Key tag.ecad.json" in this folder: add a second hole, the same size as the first, at the other end.
 ```
 
 The second hole appears in the app by itself. A line at the top says who did it and what changed, with an Undo button.
@@ -84,7 +84,7 @@ The agent can only see what is saved, so save a new part before you ask about it
 
 ## Run a Python script
 
-You can write scripts yourself, too. You don't have to install Python: `npx everydaycad python` runs a script with the one that came with the app. Save this as `thicker.py` in your `my-parts` folder:
+You can write scripts yourself, too. Save this as `thicker.py` in your `my-parts` folder:
 
 ```python
 import everydaycad as ecad
@@ -100,10 +100,10 @@ print("After:", tag.size)
 model.save(by="My script", note="Thicker, and in brass")
 ```
 
-Then run it in the second terminal, in that folder:
+Then run it in the second terminal, in that folder. What follows `--project` is the way to `engine` in the repo, so from another folder it is a different one:
 
 ```
-npx everydaycad python thicker.py
+uv run --project ../everydaycad/engine python thicker.py
 ```
 
 It prints the size before and after, and the tag in the app gets thicker and turns to brass.
@@ -112,55 +112,21 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 
 ## Good to know
 
-- `npx everydaycad` without anything behind it uses a folder called EverydayCAD in your Documents, and makes it the first time. You can also name a folder, or one file to open: `npx everydaycad "Key tag.ecad.json"`.
+- `npm start` without anything behind it uses a folder called EverydayCAD in your Documents, and makes it the first time. You can also name one file to open: `npm start "../my-parts/Key tag.ecad.json"`.
 - The app starts with an empty draft. **It isn't on the disk until you click Save.**
 - To go back to an older version of a file, open the **History** tab at the bottom. The versions are in a hidden folder called `.everydaycad` beside your file.
-- To get the newest release: `npx everydaycad@latest`.
-- Python and the CAD libraries take about 570 MB. They are in `%LOCALAPPDATA%\EverydayCAD` on Windows and `~/.local/share/everydaycad` on Linux. **To uninstall, delete that folder.** Your parts aren't in it. uv keeps two things of its own, which your other projects may use too: copies of the downloads, which `uv cache clean` removes, and Python itself, which `uv python uninstall 3.13` removes.
-- An install that was cut off is noticed, and done again the next time.
-- It uses port 4870, or another one if that is taken.
-- Three settings, as environment variables: `EVERYDAYCAD_HOME` is another folder for Python and the CAD libraries, best an empty one. `EVERYDAYCAD_DOCUMENTS` is a folder to use in place of your Documents. `BROWSER=none` only prints the address.
-
-## Before release 0.1
-
-Until it's published, make the package yourself. You need Node and uv, as [above](#install), and [Git](https://git-scm.com). Nothing is installed for the whole computer.
-
-```
-git clone https://github.com/kdaquila/everydaycad
-cd everydaycad
-npm ci
-npm pack
-cd ..
-```
-
-If PowerShell says that running scripts is disabled, type `npm.cmd` in place of `npm`.
-
-That makes `everydaycad-0.0.0.tgz` in the folder `everydaycad`, and the last line takes you out of that folder again. Now follow this page from [Your first part](#your-first-part-in-five-minutes), and make `my-parts` right here. Wherever the page says `npx everydaycad`, type `npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad`. So these two are:
-
-```
-npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad .
-npx --package ../everydaycad/everydaycad-0.0.0.tgz everydaycad python thicker.py
-```
-
-Change it in what you paste to your agent as well.
-
-This way, `npx` asks each time if it may install the package. Press Enter. To update, run `git pull`, `npm ci` and `npm pack` in the folder `everydaycad`.
+- **To update,** stop the app, then run `git pull` and `npm ci` in the repo.
+- If the first start was cut off and the app doesn't start after that, delete the folder `engine/.venv` and start it again.
+- **To uninstall,** delete the repo, and the small folder with the list of folders that you opened: `%LOCALAPPDATA%\EverydayCAD` on Windows, `~/.local/share/everydaycad` on Linux. uv keeps two things of its own, which your other projects may use too: copies of the downloads, which `uv cache clean` removes, and Python itself, which `uv python uninstall 3.13` removes.
+- Two settings, as environment variables: `EVERYDAYCAD_DOCUMENTS` is a folder to use in place of your Documents. `BROWSER=none` only prints the address.
 
 ## Working on EverydayCAD itself
 
-You need [Node](https://nodejs.org) 26 and [uv](https://docs.astral.sh/uv/). uv fetches the right Python by itself.
-
-```
-npm install
-npm run dev
-```
-
-- `npm start` opens the app from the repo, also with a folder or a file behind it, as `npx everydaycad` does. `uv run --project engine python my_part.py` runs a script with the engine of the repo.
-- `npm run dev` starts the page and the [local server](engine/src/everydaycad/server.py) that opens and saves files. The page opens files, draws, constrains and sizes sketches, changes documents and variables, pushes sketches out or turns them into solids, rounds and bevels their edges, exports parts, drags parts as far as their joints let them, keeps a draft until it is saved, and saves files by itself, with undo and redo. The server uses the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
-- GitHub runs a quick check for each pull request: format, lint, types and build. `npm run check -- package` does the same on a computer. After each merge, GitHub runs the tests on `main`, on Windows and Linux. `npm run check` runs all of that on a computer except `npm run check:package`, and `npm run check -- page` one part of the tests (`page`, `server` or `engine`). The first run downloads the CAD libraries, about 240 MB.
+- `npm start` runs the page from its source, so a change to it shows up right away. After a change to the Python code, start it again. `npm run dev` does the same with the files in `examples/`, or in the folder named by `EVERYDAYCAD_FOLDER`. Add `/gallery.html` to the page's address to see every shared piece of the interface.
+- GitHub runs a quick check for each pull request: format, lint, types and build. `npm run check -- package` does the same on a computer. After each merge, GitHub runs the tests on `main`, on Windows and Linux. `npm run check` runs all of that on a computer except `npm run check:package`, and `npm run check -- page` one part of the tests (`page`, `server` or `engine`).
 - `npm run dormant` runs the tests that are left out there, because those should take no more than 4 minutes. GitHub runs them every night. `npm run dormant -- saving` runs those of one area. [CLAUDE.md](CLAUDE.md) has the rules for the time that tests may take.
 - `npm run finish` says whether the current commit may be pushed: it needs the newest `main`, and nothing private in it. With the number of a pull request, it also asks GitHub for its check and for the tests on `main`, and can merge it.
-- `npm run check:package` packs the app, then installs and starts that copy in a temporary folder, runs a script with it, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute, and GitHub runs it with the tests.
+- `npm run check:package` packs the app as an npm package, which isn't published, then installs and starts that copy in a temporary folder, runs a script with it, cuts an install off to see that it recovers, and checks that stopping leaves nothing running. It takes about a minute, and GitHub runs it with the tests.
 - `npm run fix` fixes formatting and the simpler lint problems.
 - `npm run generate` remakes the Python and TypeScript types after a change to the [file format](docs/file-format.md) or to the [messages](schema/messages.schema.json) between the page and the server.
 

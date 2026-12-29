@@ -16,7 +16,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - React, Vite and TypeScript for the page. A Python engine behind a local server: build123d (on Open CASCADE) for solids and `planegcs` for checking constraints.
 - The page uses three.js through React Three Fiber, Zustand for state, Tailwind CSS for styling, and shadcn/ui (on Base UI) for its controls. [Interface](interface.md) says how to use them.
 - Checked with Vite+ (Vitest, Oxlint, Oxfmt) for the page, and Ruff, Pyrefly and pytest for the engine.
-- Installed and started through npm. uv fetches Python and the engine.
+- Release 0.1 is on GitHub only, for people who code. You clone the repo and start the app from there with npm, and uv fetches Python and the CAD libraries. It can also be packed as an npm package. That is still built and tested, but not published.
 - GitHub gives every pull request a quick check: format, lint, types and build. The tests run on `main` after each merge, on Windows and Linux, so that finished work doesn't wait for them. If they fail, nothing else lands until that is repaired.
 - The tests have a fixed number of machines. The slowest one has a budget of 4 minutes, and over 6 they fail. Tests that add the least are dormant: kept, and run every night. [The rules](../CLAUDE.md).
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.

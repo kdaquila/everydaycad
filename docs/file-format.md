@@ -492,7 +492,7 @@ That is all for a new field that can be left out, a new kind of something, a new
 `npm run generate` stops and says so when it can't work out what a change means:
 
 - **A rule changed**, such as a higher limit, another pattern, or a field that can now be left out. The same goes for a new function or unit in formulas, and for what a constraint or dimension that is there already can hold. Add it to `BY_HAND` in `engine/src/everydaycad/since.py`, with a function that says whether a file uses it.
-- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release. Until release 0.1 is out, something can also go without a new number, if older files still open and people are told what is left out. `left_out` there does that for `links` and `notes`.
+- **Something is gone**, or older files don't fit any more, such as when a new field is always needed. Raise `version` in the schema, and add a function to `UPGRADES` in `engine/src/everydaycad/format.py` that turns an older file into a new one. From then on, every file that is saved needs the new release. Before release 0.1, something could also go without a new number. `left_out` there still opens files with `links` or `notes`, and tells people what is left out.
 
 Nothing notices a change that is in neither the schema nor those lists, such as a new way to name a face. If older versions can't use a file with that, give it a line in `BY_HAND` as well, under any name with a colon in it, such as `"names: seam"`.
 

@@ -2,13 +2,13 @@
 
 EverydayCAD is a CAD app with a Python API. You build and change parts with Python scripts. A person works on the same `.ecad.json` file in the app, maybe right now. This page is all you need to start. The details are in [docs/python-api.md](https://github.com/kdaquila/everydaycad/blob/main/docs/python-api.md): search it for the word you need. `help(ecad.Part.fillet)` works too, as do `ecad.Model` and `ecad.Sketch`.
 
-Run a script with the Python that came with the app, from any folder. The first time also installs it, which can take a few minutes.
+Run a script with the engine in the person's clone of the repo, from any folder. The first time also installs what it needs, which can take a few minutes.
 
 ```
-npx everydaycad python path/to/script.py
+uv run --project path/to/everydaycad/engine python path/to/script.py
 ```
 
-If you were given a longer command in place of `npx everydaycad`, use that. In a copy of the repo, run `uv run --project engine python path/to/script.py` from the repo's folder.
+If you were given a command that printed this guide, use the same one, with your script in place of `-m everydaycad`.
 
 ## How to work
 

@@ -768,7 +768,7 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 
 ## Starting with npm
 
-`npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published. [The README](../README.md#before-release-01) says how to try it, and `npm run check:package` tests it on Windows and Linux.
+`npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published, and release 0.1 is [started from a clone](../README.md#install) instead. `npm run check:package` tests the packed copy on Windows and Linux.
 
 - **uv must already be installed.** There is no official uv package on npm. The launcher starts with a clear message. Later, it could offer to download a pinned uv release and check it against a known checksum.
 - **An interrupted install stays broken**, because uv reports it as fine. The launcher writes a note when an install finishes, and installs again in a new folder if that note is missing.
