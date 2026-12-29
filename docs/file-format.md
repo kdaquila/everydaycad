@@ -69,6 +69,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
     - If the piece is of a face that the edge lies on, as here, it has to lie on that very piece. Touching it at one end isn't enough.
     - Only one piece deep: `[near a[near b]]`, and never a third one inside.
     - When the housing gets so small, or moves so far to one side, that the halves become one, so do the edges, and both names fit that one.
+    - Between two housings, the piece is only known by the other one: `[near plate/top[near post/o1]]` is the edge that faces the post. If one change moves the post to the other side of the housing, that is the other edge, and nothing is flagged.
     - Edges that touch all the same pieces are only counted, as in `(1 of 2)`, and can't be used. That goes for the two long edges of a round bar that lies on a plate and ends within it.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.

@@ -306,8 +306,9 @@ class _Namer:
         # A coil has hundreds of faces that are all alike, so this has to be quick.
         if any(one >= self._all_around(thing) for one in around):
             return None
+        useless = set[str]().union(*around[:1]).intersection(*around)
         ways = [
-            _tell_apart(self._around(thing, at), around)
+            _tell_apart(self._in_order(self._around(thing, at), useless), around)
             for at in range(len(thing.pieces))
         ]
         return min((way for way in ways if way is not None), key=len, default=None)
@@ -316,19 +317,25 @@ class _Namer:
         """The same for all of its pieces together."""
         if thing.shape not in self._known_around:
             pieces = range(len(thing.pieces))
-            every = {it for at in pieces for it in self._around(thing, at)}
+            every = {
+                it for at in pieces for its in self._around(thing, at) for it in its
+            }
             self._known_around[thing.shape] = every
         return self._known_around[thing.shape]
 
-    def _around(self, thing: _Unnamed[Any], at: int) -> list[str]:
-        """What `_is_near` is true for, with each single thing that a face touches."""
+    def _around(self, thing: _Unnamed[Any], at: int) -> tuple[set[str], set[str]]:
+        """What `_is_near` is true for, with each single thing that a face touches:
+        pieces that it lies on, and others."""
         own = {name for face in thing.faces for name in self._names[face]}
         found = {it for face in thing.faces for it in self._pieces_of(face)}
         others = {it for face in thing.pieces[at][1] for it in self._pieces_of(face)}
-        others = {it for it in others if _split(it)[0] not in own}
+        return found, {it for it in others if _split(it)[0] not in own}
+
+    def _in_order(self, around: Iterable[set[str]], useless: Set[str]) -> list[str]:
         return [
-            *sorted(found, key=self._age_of_piece),
-            *sorted(others, key=self._age_of_piece),
+            it
+            for pieces in around
+            for it in sorted(pieces - useless, key=self._age_of_piece)
         ]
 
     def _is_near(self, thing: _Unnamed[Any], at: int, piece: str) -> bool:
