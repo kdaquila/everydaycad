@@ -18,6 +18,7 @@ import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { awake } from "@/state/combining";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -304,7 +305,7 @@ function follow() {
       ? {}
       : { ...choicesOf(step), active: "open" as const, replacing: undefined };
     set({ draft: { ...draft, before: step, part: step.part, ...next } });
-  } else if (!step && draft.part && !document.parts.some(({ id }) => id === draft.part)) {
+  } else if (!step && draft.part && !awake(document).parts.some(({ id }) => id === draft.part)) {
     const walls = draft.walls.map((wall) => ({ ...wall, faces: [] }));
     set({ draft: { ...draft, part: undefined, open: [], walls, replacing: undefined } });
   }

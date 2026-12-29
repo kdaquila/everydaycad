@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
-import type { EcadFile, Shell, Step } from "@/format";
+import type { Combine, EcadFile, Shell, Step } from "@/format";
 import { describe as nameOf } from "@/model/names";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
@@ -321,6 +321,17 @@ test("it follows a renamed variable, new ids and changes by others", () => {
   expect(draft().thickness).toBe("7");
   change({ ...openFile()!, documents: [{ ...home!, steps: theirs.slice(0, 2) }] });
   expect(isShelling()).toBe(false);
+});
+
+test("a part that somebody else uses up is let go of", () => {
+  run("shell");
+  face(TOP);
+  expect(draft().part).toBe("plate");
+  const others: Combine["others"] = [{ part: "plate" }];
+  const shared = { id: "one", name: "One", kind: "combine", part: "lid" } as const;
+  change(withStep({ ...shared, operation: "join", others }));
+  expect(draft().part).toBeUndefined();
+  expect(draft().open).toEqual([]);
 });
 
 test("the new faces are called after the shell", () => {

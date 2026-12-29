@@ -241,6 +241,28 @@ def test_faces_that_came_with_another_part():
     assert shell.inside(combine.called("post/l1")) in {it.name for it in part.faces}
 
 
+def test_a_hollow_part_is_used_on_another():
+    model, part, plate = block()
+    part.shell(2, plate.top, name="Hollow")
+    hollow = size_of(model)
+    peg = model.add_part("Peg")
+    sketch = peg.add_sketch("Peg outline")
+    sketch.rectangle(10, 10, at=(20, 20))
+    peg.extrude(sketch, 30, name="Post")
+    combine = peg.combine(part)
+    assert model.problems == []
+    # The post goes through the bottom of the box, and stands in the hollow.
+    assert peg.volume == pytest.approx(hollow + 10 * 10 * (30 - 2))
+    assert "hollow/inside(plate/l1)" in {face.name for face in peg.faces}
+    combine.keep = True
+    combine.operation = "cut"
+    assert model.problems == []
+    assert peg.volume == pytest.approx(10 * 10 * (30 - 2))
+    assert part.volume == pytest.approx(hollow)
+    cut = combine.called("hollow/inside(plate/bottom)")
+    assert cut in {face.name for face in peg.faces}
+
+
 def test_a_lost_face_is_flagged_and_can_be_picked_again():
     model, part, plate = block()
     shell = part.shell(2, plate.top)

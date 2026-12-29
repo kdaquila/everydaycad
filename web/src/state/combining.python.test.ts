@@ -65,6 +65,8 @@ compare("a join", join, add=["First", "peg", ["pin"], "join"])
 compare("a cut that keeps", cut, add=["Second", "base", ["peg", "lid"], "cut", True])
 compare("an intersect", intersect, add=["Third", "base", ["peg"], "intersect"])
 part("base").fillet("pin-plate/l1 & pin-plate/top", 0.5, name="Soft")
+hollow = part("base").shell(1, "peg-plate/top", name="Hollow")
+hollow.set_walls("pin-plate/l3", 2)
 part("base").move((0, 0, 30))
 data = now()
 [here] = data["documents"]
