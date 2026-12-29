@@ -359,6 +359,16 @@ test("the menu of a row works on that row", () => {
   expect(screen.getByRole("textbox", { name: "New name for Slab" })).toBeTruthy();
 });
 
+test("the menu of a row copies the id, as two parts can have the same name", async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  fireEvent.contextMenu(row("Arm"));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Copy name/ }));
+  vi.unstubAllGlobals();
+  expect(writeText).toHaveBeenCalledWith("arm");
+  await waitFor(() => expect(useWindow.getState().notice).toBe("Copied arm."));
+});
+
 const lid = (x: number): Solids["planes"] => [
   { id: "lid", plane: { at: [x, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } },
 ];

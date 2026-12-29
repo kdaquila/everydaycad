@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
-import type { EcadFile } from "@/format";
+import type { EcadFile, Step } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { iconOf } from "@/pieces/stepIcon";
@@ -205,6 +205,17 @@ test("clicking a number copies it", async () => {
   await vi.waitFor(() => expect(useWindow.getState().notice).toBe("Copied 100."));
 });
 
+test("clicking the name copies it, and the message has it letter for letter", async () => {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  select(top);
+  render(<Footer />);
+  fireEvent.click(screen.getByTitle("Click to copy the name"));
+  vi.unstubAllGlobals();
+  expect(writeText).toHaveBeenCalledWith(top.name);
+  expect(await screen.findByText(`Copied ${top.name}.`)).toBeTruthy();
+});
+
 test("the icon says that a step cuts, whichever tool made it", () => {
   const [step] = file.documents[0]!.steps;
   if (step?.kind !== "extrude") throw new Error("It should be an extrude.");
@@ -212,4 +223,63 @@ test("the icon says that a step cuts, whichever tool made it", () => {
   expect([step, turn].map(iconOf)).toEqual(["extrude", "revolve"]);
   const cuts = [step, turn].map((each) => ({ ...each, operation: "cut" as const }));
   expect(cuts.map(iconOf)).toEqual(["hole", "hole"]);
+});
+
+const isTagged = (name: string) => within(row(name)).queryByText("STEP") !== null;
+
+test("a part from a STEP file has a STEP tag, and so do its copies", () => {
+  const home = file.documents[0]!;
+  const copy = { kind: "insert", part: "copy", original: "motor" } as const;
+  const parts = [
+    { id: "motor", name: "Motor part" },
+    { id: "copy", name: "Copied part" },
+    { id: "third", name: "Third part" },
+    { id: "slab-2", name: "Slab copy" },
+  ];
+  const array: Step = {
+    id: "row",
+    name: "Row",
+    kind: "array",
+    parts: ["copy"],
+    shape: { kind: "line", count: 2, axis: "X", distance: 40 },
+  };
+  const document: EcadFile["documents"][0] = {
+    ...home,
+    parts: [...home.parts, ...parts],
+    steps: [
+      ...home.steps,
+      { id: "motor", name: "Motor", kind: "import", part: "motor", file: "m.step", solid: "M" },
+      { ...extrude, id: "cut", name: "Cut", part: "motor", operation: "cut" },
+      { ...copy, id: "copy", name: "Copy" },
+      array,
+      {
+        ...copy,
+        id: "third",
+        name: "Third",
+        part: "third",
+        original: "copy",
+        array: "row",
+        number: 2,
+      },
+      { ...copy, id: "slab-2", name: "Slab 2", part: "slab-2", original: "plate" },
+    ],
+  };
+  // One that is in another document than its original.
+  const other = {
+    ...home,
+    id: "other",
+    name: "Other",
+    parts: [{ id: "far", name: "Far part" }],
+    steps: [{ ...copy, id: "far", name: "Far", part: "far" }],
+  };
+  useServer.setState({ file: { ...file, documents: [document, other] }, solids: null });
+  openDocument("d");
+  render(<PartsList />);
+  expect(["Motor part", "Copied part", "Third part"].map(isTagged)).toEqual([true, true, true]);
+  expect(["Plate part", "Slab copy", "Motor$"].map(isTagged)).toEqual([false, false, false]);
+  // It is read out as what it means.
+  expect(screen.getByRole("button", { name: /^Motor part ?, from a STEP file$/i })).toBeTruthy();
+
+  act(() => openDocument("other"));
+  expect(isTagged("Far part")).toBe(true);
 });

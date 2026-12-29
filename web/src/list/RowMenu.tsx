@@ -100,6 +100,7 @@ export function RowMenu() {
             onClick={() => startRename(key, true)}
           />
         )}
+        {kind === "part" && <CommandAction id="copyName" />}
         {row.canFold && (
           <MenuAction
             icon={isFolded ? "down" : "up"}
