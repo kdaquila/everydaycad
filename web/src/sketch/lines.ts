@@ -1,9 +1,9 @@
 import type { Position, Sketch } from "@/format";
 
 import { type Solved, solvedIn } from "./built";
-import { conicAt, endsOf } from "./conic";
+import { conicAt, endsOf, rhoOf } from "./conic";
 import { handleAt } from "./handles";
-import { keepMirrored } from "./mirroring";
+import { asDrawn } from "./mirroring";
 
 const PIECES = 64; // in a whole circle, or a curve
 
@@ -46,7 +46,10 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
   });
 }
 
-const known = new WeakMap<Solved, { sketch: Sketch; lines: DrawnLine[] }>();
+/** Without the rhos, those are as they are written. */
+type Drawn = Omit<Solved, "rhos"> & Partial<Solved>;
+
+const known = new WeakMap<Drawn, { sketch: Sketch; lines: DrawnLine[] }>();
 
 /** How much of the length of two lines the first one has. */
 export function partOfFirst(sketch: Sketch, first: string, second: string) {
@@ -60,7 +63,7 @@ export function partOfFirst(sketch: Sketch, first: string, second: string) {
 }
 
 /** The shapes of a sketch as lines, in the sketch's own x and y. The last answer is remembered. */
-export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] {
+export function linesOf(sketch: Sketch, solved: Drawn = solvedIn(sketch)): DrawnLine[] {
   const last = known.get(solved);
   if (last?.sketch === sketch) return last.lines;
   const lines = workOut(sketch, solved);
@@ -68,9 +71,9 @@ export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] 
   return lines;
 }
 
-function workOut(saved: Sketch, solved: Solved): DrawnLine[] {
+function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
   const { points, radii } = solved;
-  const sketch = keepMirrored(saved, points);
+  const sketch = asDrawn(saved, points);
   return sketch.shapes.flatMap((shape): DrawnLine[] => {
     const line = { id: shape.id, isConstruction: shape.construction === true };
     if (shape.kind === "circle") {
@@ -91,7 +94,7 @@ function workOut(saved: Sketch, solved: Solved): DrawnLine[] {
       const ends = endsOf(points, shape);
       if (!ends) return [];
       const along = Array.from({ length: PIECES + 1 }, (_, index) =>
-        conicAt(ends, shape.rho, index / PIECES),
+        conicAt(ends, rhoOf(shape, solved), index / PIECES),
       );
       return [{ ...line, points: along }];
     }

@@ -3,8 +3,10 @@
 What is left keeps its id, so that whatever refers to it still does. If the piece was in
 the middle, two are left, and only one of them can have it. Nothing moves. Each new end
 is held to what it was cut against, and that is the only constraint that is added.
+What was tied to a curve is tied to the part of it that it is on.
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -19,7 +21,9 @@ from everydaycad.flat import (
     Round,
     Straight,
     TooClose,
+    cross,
     handle_of,
+    lined_up,
     meet,
     read_shapes,
 )
@@ -45,7 +49,7 @@ from everydaycad.format_types import (
 from everydaycad.mirroring import keep_mirrored
 from everydaycad.motion import look_at
 from everydaycad.outside import Outside
-from everydaycad.relations import Place, SketchError, Spot
+from everydaycad.relations import AXES, AXIS_ENDS, Place, SketchError, Spot
 from everydaycad.reshape import rho_of
 
 SAME = 2 * TOUCH  # mm. As near as this is the same place, as for areas.
@@ -78,11 +82,8 @@ class Trimmed:
     shapes: list[str]
     """What is left of the shape."""
     ends: dict[str, str | None]
-    """The new end points, and what each is held to. None for one that was cut against a
-    curve, as nothing can be held to a curve yet."""
-    loose: list[str]
-    """The ones of those that nothing keeps in place. A loop that was cut off leaves an
-    end that isn't held but isn't loose, as both halves share it."""
+    """The new end points, and what each is held to. None for one where a loop was cut
+    off, as nothing else is there."""
     constraints: list[str]
     """The ones that hold those ends."""
     picks: dict[str, list[list[str]]]
@@ -127,7 +128,7 @@ def trim(
         raise SketchError(f"There is no line, arc, circle or curve {id}.")
     solved = look_at(sketch, variables, outside).start
     places = {id: complex(*at) for id, at in solved.points.items()}
-    sketch = keep_mirrored(sketch, places)
+    sketch = keep_mirrored(lined_up(sketch, solved), places)
     flats = read_shapes(sketch, solved, guides=True)
     flat = flats[id]
     cuts = _find_cuts(sketch, flats, id)
@@ -253,7 +254,7 @@ class _Trimmer:
 
     def _cut(self, ids: list[str]) -> Trimmed:
         old, own = self.old, self.shape
-        points, held, loose = self._make_ends()
+        points, held = self._make_ends()
         after = points[-1].id if self.after else None
         before = points[0].id if self.before else None
         left = self._what_is_left(ids, before, after)
@@ -277,7 +278,7 @@ class _Trimmer:
             for kept in (
                 self._still_on(rule, is_split)
                 if rule.kind == "projected" and rule.items[0] == own.id
-                else [self._constraint_after(rule, reached, is_split)]
+                else [self._constraint_after(rule, reached, left)]
             )
             if kept
         ]
@@ -324,23 +325,20 @@ class _Trimmer:
             self.after.t if self.after else 1,
             [shape.id for shape in left],
             held,
-            loose,
             [rule.id for rule in added],
             self._follow(sketch, points),
         )
 
     # The shapes
 
-    def _make_ends(self) -> tuple[list[Point], dict[str, str | None], list[str]]:
-        """The points where what is left ends now, what each is held to, and which are
-        loose."""
+    def _make_ends(self) -> tuple[list[Point], dict[str, str | None]]:
+        """The points where what is left ends now, and what each is held to."""
         cuts = [cut for cut in (self.before, self.after) if cut]
         is_loop = len(cuts) == 2 and abs(cuts[0].place - cuts[1].place) <= SAME
         if is_loop:
             cuts.pop()  # A loop was cut off, so what is left stays joined there.
         points: list[Point] = []
         held: dict[str, str | None] = {}
-        loose: list[str] = []
         is_curve = isinstance(self.shape, Curve)
         for id, cut in zip(self.new_ids.points, cuts, strict=False):
             at = _spot(cut.place)
@@ -348,9 +346,7 @@ class _Trimmer:
                 Point(id=id, at=at, type="free") if is_curve else Point(id=id, at=at)
             )
             held[id] = self._holder(cut)
-            if not held[id] and (cut.others or not is_loop):
-                loose.append(id)
-        return points, held, loose
+        return points, held
 
     def _holder(self, cut: _Cut) -> str | None:
         """What an end can be held to: a point that is there, or else the line itself.
@@ -361,11 +357,7 @@ class _Trimmer:
             if point:
                 return point
         kinds = {shape.id: shape for shape in self.old.shapes}
-        fine = [
-            kinds[id]
-            for id, _ in cut.others
-            if not isinstance(kinds[id], Curve | Conic)
-        ]
+        fine = [kinds[id] for id, _ in cut.others]
         fine.sort(key=lambda shape: shape.construction)
         return fine[0].id if fine else None
 
@@ -520,18 +512,23 @@ class _Trimmer:
         return [*ties, tie(second, "equal", other)] if is_split else ties
 
     def _constraint_after(
-        self, rule: Constraint, reached: set[str], is_split: bool
+        self,
+        rule: Constraint,
+        reached: set[str],
+        left: Sequence[Line | Arc | Curve | Conic],
     ) -> Constraint | None:
         """The constraint, unless it isn't true any more for what is left.
 
         Constraints see a line as going on forever, and an arc as its whole circle. So
         most are as true for a part. `reached` is what the ends are held to now.
         """
-        own = self.shape
+        own, is_split = self.shape, len(left) == 2
         items = _items_of(rule)
         if own.id not in items:
             return rule
-        if isinstance(own, Curve | Conic) or isinstance(rule, PolygonConstraint):
+        if isinstance(own, Curve | Conic):
+            return self._on_what_is_left(rule, reached, left)
+        if isinstance(rule, PolygonConstraint):
             return None
         if isinstance(rule, LevelConstraint):
             # Two parts are only level together if their far ends are.
@@ -549,6 +546,75 @@ class _Trimmer:
                 return None if items & reached else rule
             case _:
                 return rule
+
+    def _on_what_is_left(
+        self,
+        rule: Constraint,
+        reached: set[str],
+        left: Sequence[Line | Arc | Curve | Conic],
+    ) -> Constraint | None:
+        """Nothing about a curve goes on past its ends. So what was tied to it stays
+        tied to the part where it is, unless that is the piece that goes."""
+        own, flat = self.shape, self.flat
+        if not isinstance(rule, PairConstraint) or not isinstance(flat, Bent | Bow):
+            return None
+        other = rule.items[1 if rule.items[0] == own.id else 0]
+        if rule.kind not in {"coincident", "tangent"} or other in reached:
+            return None
+        point = other if other in self.solved.points else self._meeting(other)
+        if point:
+            found = flat.nearest(complex(*self.solved.points[point]))
+        else:
+            found = touching(flat, self._shape_of(other))
+        if found is None:
+            return None
+        cuts = self.before, self.after
+        for index, part in enumerate(left):
+            is_first = cuts[0] is not None and index == 0
+            if (
+                (cuts[0] and found <= cuts[0].t)
+                if is_first
+                else (cuts[1] and found >= cuts[1].t)
+            ):
+                items = tuple(part.id if id == own.id else id for id in rule.items)
+                return rule.model_copy(update={"items": items})
+        return None
+
+    def _meeting(self, other: str) -> str | None:
+        """The point where another curve meets this one, which is an end of either."""
+        own = self.shape
+        curve = next((it for it in self.old.shapes if it.id == other), None)
+        if not isinstance(curve, Curve | Conic) or isinstance(own, Circle):
+            return None
+        at = self.solved.points
+        flats = read_shapes(self.old, self.solved, guides=True)
+        for point in (own.start, own.end, curve.start, curve.end):
+            spot = complex(*at[point])
+            if all(
+                abs(flat.at(flat.nearest(spot)) - spot) < TOUCH
+                for flat in (flats[own.id], flats[other])
+            ):
+                return point
+        return None
+
+    def _shape_of(self, id: str) -> Flat | None:
+        """As it goes on past its ends. Something outside the sketch counts too."""
+        shape = next((it for it in self.old.shapes if it.id == id), None)
+        points, radii = self.solved.points, self.solved.radii
+        if isinstance(shape, Circle | Arc):
+            return Round(complex(*points[shape.center]), radii[id], 0, math.tau)
+        ends: Sequence[Spot] = ()
+        if isinstance(shape, Line):
+            ends = points[shape.start], points[shape.end]
+        elif id in AXES:
+            ends = (0, 0), AXIS_ENDS[AXES[id][1]]
+        elif edge := self.outside.get(id):
+            if edge.radius is not None:
+                return Round(complex(*edge.points[0]), edge.radius, 0, math.tau)
+            ends = edge.points
+        return (
+            Straight(complex(*ends[0]), complex(*ends[1])) if len(ends) == 2 else None
+        )
 
     def _dimension_after(
         self, rule: Dimension, mine: Shape, is_split: bool
@@ -605,7 +671,9 @@ class _Trimmer:
                 self.new_ids.shape: self.flat.radius,
             }
         now = Place(
-            {**self.solved.points, **{point.id: point.at for point in points}}, radii
+            {**self.solved.points, **{point.id: point.at for point in points}},
+            radii,
+            self.solved.rhos,
         )
         try:
             before = find_areas(self.old, self.solved)
@@ -617,6 +685,29 @@ class _Trimmer:
             for step, names in self.picks.items()
         }
         return {step: names for step, names in found.items() if names is not None}
+
+
+def touching(flat: Bent | Bow, other: Flat | None) -> float | None:
+    """Where along a curve something touches it that goes on past its own ends."""
+    if isinstance(other, Straight):
+        way = other.end - other.start
+        found = flat.turns(way)
+
+        def off(t: float) -> float:
+            return abs(cross(way, flat.at(t) - other.start)) / abs(way)
+
+    elif isinstance(other, Round):
+        feet = flat.feet(other.center)
+        found = [it.real for it in feet if abs(it.imag) < 1e-9]
+
+        def off(t: float) -> float:
+            return abs(abs(flat.at(t) - other.center) - other.radius)
+
+    else:
+        return None
+    there = [min(max(t, 0.0), 1.0) for t in found if -1e-6 < t < 1 + 1e-6]
+    best = min(there, key=off, default=None)
+    return best if best is not None and off(best) < TOUCH else None
 
 
 def _names_after(

@@ -7,6 +7,7 @@ constraints hold, and nothing turns over: a line can't be pulled through its own
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 
@@ -39,6 +40,7 @@ from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
 from everydaycad.relations import (
     AXES,
     AXIS_ENDS,
+    ORIGIN,
     Held,
     Place,
     SketchError,
@@ -54,6 +56,7 @@ from everydaycad.relations import (
     with_drawings,
 )
 from everydaycad.solver import CLOSE_ENOUGH, solve
+from everydaycad.tracks import track_of
 
 FITS = math.cos(math.radians(45)) - 1e-6  # how well a freedom has to follow a pull
 
@@ -86,7 +89,15 @@ class _Island:
 def look_at(
     sketch: Sketch, variables: Sequence[Variable], outside: Outside | None = None
 ) -> "Motion":
-    """What can move in a sketch that may have mistakes in it. Raises `SketchError`.
+    """What can move in a sketch that may have mistakes in it. Raises `SketchError`."""
+    return Motion(checked(sketch, variables, outside), Formulas(variables))
+
+
+def checked(
+    sketch: Sketch, variables: Sequence[Variable], outside: Outside | None = None
+) -> Sketch:
+    """The same sketch with what it is tied to outside, ready to be solved. Raises
+    `SketchError` if it has mistakes in it.
 
     `outside` is what its constraints are tied to outside the sketch. One that is tied
     to anything else out there is left out.
@@ -111,7 +122,7 @@ def look_at(
         said = "\n".join(str(problem).replace(f"{here}/", "") for problem in wrong)
         plain = " ".join(dict.fromkeys(problem.message for problem in wrong))
         raise SketchError(said, plain=plain)
-    return Motion(with_outside(sketch, outside or {}), Formulas(variables))
+    return with_outside(sketch, outside or {})
 
 
 def try_new(
@@ -152,16 +163,17 @@ def try_new(
         if shape.id in about and size > CLOSE_ENOUGH:
             id = f"d{len(sizes) + 1_000_000}"
             sizes.append(Dimension(id=id, kind=kind, items=[shape.id], value=size))
-    if sizes:
-        held = [*sketch.dimensions, *sizes]
+    pins = _hold_curves(sketch, added, new, variables, outside)
+    for held in ([*pins, *sizes], pins, sizes) if pins else (sizes,):
+        if not held:
+            continue
+        more = {"dimensions": [*sketch.dimensions, *held]}
         try:
-            kept = look_at(
-                sketch.model_copy(update={"dimensions": held}), variables, outside
-            )
+            kept = look_at(sketch.model_copy(update=more), variables, outside)
         except SketchError:
-            pass  # They can't, as with two circles that have to be equal.
-        else:
-            sketch = _written_down(sketch, inside(kept.start))
+            continue  # They can't, as with two circles that have to be equal.
+        sketch = written_down(sketch, inside(kept.start))
+        break
     try:
         return look_at(sketch, variables, outside)
     except SketchError as error:
@@ -176,6 +188,62 @@ def try_new(
                 except SketchError:
                     pass
         raise
+
+
+def _hold_curves(
+    sketch: Sketch,
+    added: Sequence[Constraint],
+    new: Sequence[str],
+    variables: Sequence[Variable],
+    outside: Outside | None,
+) -> list[Dimension]:
+    """Dimensions that keep a curve where it is, so that whatever gets tied to it goes
+    there. Where a conic goes on from something, only its corner has to move."""
+    shapes = {shape.id: shape for shape in sketch.shapes}
+    still: dict[str, None] = {}
+    for rule in added:
+        mine = [shapes[id] for id in rule.items if id in shapes]
+        if rule.kind not in {"coincident", "tangent"} or not any(
+            isinstance(shape, Curve | Conic) for shape in mine
+        ):
+            continue
+        ends = [{*points_of(shape)} for shape in mine]
+        is_join = len(ends) == 2 and bool(ends[0] & ends[1])
+        for shape in mine:
+            if isinstance(shape, Curve):
+                # Its handles can go by what is beside it, too.
+                spots = {ORIGIN: (0.0, 0.0), **AXIS_ENDS}
+                spots |= {point.id: point.at for point in sketch.points}
+                if all(id in spots for id in points_of(shape)):
+                    track = track_of(sketch, spots, shape.id, 0)
+                    still |= dict.fromkeys(track.points)
+            elif is_join or isinstance(shape, Conic):
+                still |= dict.fromkeys(points_of(shape))
+        if is_join:
+            for shape in mine:
+                if isinstance(shape, Conic):
+                    still.pop(shape.corner, None)
+    if not still:
+        return []
+    others = {
+        "constraints": [it for it in sketch.constraints if it.id not in new],
+        "dimensions": [it for it in sketch.dimensions if it.id not in new],
+    }
+    try:
+        before = look_at(sketch.model_copy(update=others), variables, outside)
+    except SketchError:
+        return []
+    loose = {*before.loose}
+    ways: list[tuple[Literal["horizontal", "vertical"], str, float]] = [
+        (kind, id, abs(before.start.points[id][axis]))
+        for id in still
+        if id in loose
+        for axis, kind in ((0, "horizontal"), (1, "vertical"))
+    ]
+    return [
+        Dimension(id=f"d{n + 2_000_000}", kind=kind, items=[ORIGIN, id], value=size)
+        for n, (kind, id, size) in enumerate(ways)
+    ]
 
 
 def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketch]:
@@ -213,7 +281,7 @@ def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketc
         )
 
 
-def _written_down(sketch: Sketch, place: Place) -> Sketch:
+def written_down(sketch: Sketch, place: Place) -> Sketch:
     points = [
         point.model_copy(update={"at": place.points[point.id]})
         for point in sketch.points
@@ -300,12 +368,19 @@ class Motion:
         return max(across, *self.start.radii.values(), 1)
 
     def _find_spans(self) -> list[tuple[int, int]]:
-        """Whatever must not shrink to nothing or turn round: lines, and arcs."""
+        """Whatever must not shrink to nothing or turn round: lines, arcs, and the ways
+        that a conic goes at its ends, if something goes by those."""
         at = self.layout.points
+        tied = {id for rule in self.sketch.constraints for id in rule.items}
         spans = [(at[a], at[b]) for a, b in self._lines.values()]
         for arc in self._shapes.values():
             if isinstance(arc, Arc):
                 spans += [(at[arc.center], at[arc.start]), (at[arc.start], at[arc.end])]
+            elif isinstance(arc, Conic) and arc.id in tied:
+                spans += [
+                    (at[arc.start], at[arc.corner]),
+                    (at[arc.corner], at[arc.end]),
+                ]
         return spans
 
     def _find_islands(self) -> list[_Island]:
@@ -652,7 +727,23 @@ class Motion:
         off = np.abs(slides - ways @ (ways.T @ slides)).max(axis=0)
         # A line with one end that stays behind doesn't slide.
         rigid = [self.spans.change(self.coordinates, way) < STILL for way in slides.T]
-        return slides[:, (off < STILL) & rigid]
+        fine = (off < STILL) & rigid
+        for axis in np.flatnonzero(fine).tolist():
+            fine[axis] = self._goes_on(slides[:, axis] * math.sqrt(len(points)))
+        return slides[:, fine]
+
+    def _goes_on(self, way: Numbers) -> bool:
+        """Whether everything still holds a long way along. At the top of an arch, a
+        point can only slide sideways for a moment."""
+        step = np.zeros(self.equations.count + 1)
+        step[self.equations.unknown] = way
+        return all(
+            np.abs(self.equations.errors(self.unknowns + step[:-1] * far)).max(
+                initial=0
+            )
+            < CLOSE_ENOUGH
+            for far in (-self.size, self.size)
+        )
 
     # Dragging
 

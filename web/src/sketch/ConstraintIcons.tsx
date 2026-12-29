@@ -19,6 +19,7 @@ import { type Constraint, KINDS, ruleName } from "./rules";
 import { useShown } from "./SketchView";
 import { useSolving } from "./solving";
 import { useOpenSketch, useSketch } from "./state";
+import { sharedEnds } from "./tools/constraints/pairing";
 import { hoverItem, selectItems, useEditing } from "./tools/editing/editing";
 import { type Find, finder, middle, type Where } from "./where";
 
@@ -42,6 +43,17 @@ function touch(round: Where, other: Where): Position {
   return [ax + wx * part, ay + wy * part];
 }
 
+/** Where a curve touches something else: its place that is nearest to doing so. */
+function touchOn(along: Position[], other: Where): Position {
+  const [[ax, ay], [bx, by]] = other.ends ?? [other.at, other.at];
+  const far = Math.hypot(bx - ax, by - ay) || 1;
+  const off = ([x, y]: Position) =>
+    other.ends
+      ? Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / far
+      : Math.abs(Math.hypot(x - ax, y - ay) - (other.radius ?? 0));
+  return along.reduce((best, at) => (off(at) < off(best) ? at : best));
+}
+
 /** What the icon goes beside. */
 function spotOf(rule: Constraint, find: Find, sketch: Sketch): Where | undefined {
   const items = rule.items.map(find);
@@ -56,9 +68,16 @@ function spotOf(rule: Constraint, find: Find, sketch: Sketch): Where | undefined
   switch (rule.kind) {
     case "coincident":
     case "midpoint":
-      return there.find(({ ends, radius }) => !ends && radius === undefined) ?? first;
+      return (
+        there.find(({ ends, radius, along }) => !ends && !along && radius === undefined) ?? first
+      );
     case "tangent":
       if (!second) return first;
+      if (first.along ?? second.along) {
+        const [point] = sharedEnds(sketch, rule.items[0], rule.items[1]);
+        const [curve, other] = first.along ? [first, second] : [second, first];
+        return (point !== undefined && find(point)) || { at: touchOn(curve.along!, other) };
+      }
       return { at: first.radius === undefined ? touch(second, first) : touch(first, second) };
     case "symmetric":
       return { at: middle(first.at, last.at) };

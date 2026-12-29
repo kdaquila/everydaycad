@@ -309,7 +309,7 @@ Tested for [issue 24](https://github.com/kdaquila/everydaycad/issues/24).
 - **Two shapes count as touching within 0.000005 mm.** Curves are halved until they are that close to straight. Where two only just touch, that is one place and not two.
 - **Curves become solids as they are**, as Bézier edges. A curve that is straight makes a flat side, or a sketch couldn't go on it.
 - **Taking a piece out of a line** (`trim.py`) uses the same crossings as areas, and construction lines count too. What is left keeps its id. When two pieces are left, only one can, so that is the first one, unless solids are only built on the other. A plane that is measured from the line needs its start, so then it is always the first. Picked areas are followed by a place inside each. Areas that became one are only followed if all of them were picked. A bigger area can have the very same name as the one that was picked, about once in 600 random cuts, so that is refused.
-- **An end that was cut against a curve isn't held to it,** as the solver can't keep a point on a curve yet. A constraint that can't be solved would stop the whole sketch.
+- **An end that was cut against a curve stays on it** since [issue 117](https://github.com/kdaquila/everydaycad/issues/117). How is under [Curves in the solver](#curves-in-the-solver).
 - **Open CASCADE measures curved solids badly by default.** Asked for 0.0000001, volumes were up to 4 millionths off, and 20 millionths for a part in several pieces, though the solids were right. It is now asked for much more, one piece at a time.
 - **An edge between two sides that cross without a point** is named by those two. If the same two cross again, their edges are only counted, and a later step can't use them. A point where they cross fixes that.
 
@@ -412,7 +412,7 @@ What it does in the awkward cases:
 - Nothing jumps far in one pull. Near a dead point the drag lags behind the mouse instead.
 - **Perfectly lined-up links** start off sideways. A straight arm pulled exactly along itself doesn't move, although it could fold.
 
-`engine/tests/solver_speed.py` repeats the measurement. **Not tested:** slower PCs and curves.
+`engine/tests/solver_speed.py` repeats the measurement, with curves too. **Not tested:** slower PCs.
 
 ### In the page
 
@@ -448,7 +448,48 @@ The first four notes are for that. The others still hold.
 - Run `diagnose()` when constraints change, not on every move (40 ms on the large sketch).
 - Show a small solver indicator while sketching: quiet when solving is fast, noticeable when it struggles, with the timing and constraint count on hover. It covers slower PCs and very big sketches.
 
-**Not tested:** ellipses and splines, slower PCs.
+**Not tested:** slower PCs.
+
+### Curves in the solver
+
+Built for [issue 117](https://github.com/kdaquila/everydaycad/issues/117): points on a curve or conic, lines, circles and arcs that touch one along its length, and curves that go on smoothly.
+
+**What planegcs 0.9.6 can do.** It knows splines, and a curve or conic can be written as one.
+
+- `point_on_bspline` puts a point on a curve or conic to about 1e-13 mm in 0.1 to 0.4 ms, and counts what is loose correctly.
+- **It goes past the ends.** The point ended 5 to 8 mm off the drawn curve, and planegcs still said `Success`.
+- With a conic of rho 0.3 and a point beyond its ends, it failed.
+- `angle_via_point_and_param` makes a line touch, but moved one end of it a long way.
+- It has nothing for handles that are worked out, as those of automatic points are.
+
+So planegcs isn't used for curves. A sketch that ties something to one is solved by our own solver, and the count of what is loose is our own anyway.
+
+**How ours does it** (`tracks.py`):
+
+- Where on the curve something is, is never a number to solve. The nearest place, or the one that runs the right way, is found anew each time. So nothing can wander along the curve by itself.
+- Each tie has a second equation, which is only there past an end. That keeps things on the piece that is drawn. In a drag, what reaches an end is held right there for the rest of that pull, so it gets pushed along if the curve goes on moving.
+- Handles that are worked out move with their points in the sums as well, so they are right at every step.
+- **A joint of two curves is smooth by its type of point**, as before, and needs no equation. A constraint is only needed where a conic meets a line, an arc or another conic, or where more than two things meet.
+- While a handle or the dot of a conic is dragged, the ends of that curve hardly count as something that can move. So what is tied to it moves instead.
+- **Then something may have nowhere to go**, such as a level line on a hump that gets flat. The nearest answer can be far away. So a big step is done again in halves, and refused if nearly all of the movement is in one of them.
+
+Milliseconds on 2026-12-29, on the same PC while other work kept it busy. The sketch has 154 constraints and dimensions, 32 of them on curves or conics, and 199 ways to move:
+
+| | Typical | Slowest 1% | Slowest |
+|---|---|---|---|
+| A pull, in the engine | 1.5 | 24 | 29 |
+| A pull and its answer, through the server | 2.3 | 31 | 40 |
+| Bending a curve that things are tied to, in the engine | 14 | | 17 |
+
+- With a mouse script in the development page, a pull took 4 to 6 ms, and bending 25 to 41 ms with 98 at most. Nearly every movement of the mouse was shown. Nothing moved more than 0.5 mm from one to the next.
+- Every tie held to 1e-10 mm, checked by walking along the curve as it is drawn.
+- Sketches without curves are as quick as before.
+- Selecting a curve asks whether it can turn, which took 0.2 s there. A pull right after that waits for it. It can take a second when something in the sketch is squeezed to nearly nothing. So it does for a line of the large straight piece.
+
+- **At the very top of an arch a point can only go sideways for a moment.** Going by that alone, a drag slid it straight off, also on a plain circle. So before everything simply slides along, it is tried a long way out.
+- Giving a curve another rho, handle or type of point works as dragging does: the curve stays, and what is tied to it comes along. Only a variable goes through the ordinary solving, so then a loose curve can move a little too.
+
+**Not done:** dimensions to a curve, and ties to curved edges of parts other than round ones.
 
 ## Rebuilding only what changed
 

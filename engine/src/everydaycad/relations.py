@@ -7,11 +7,11 @@ part built from a half-solved sketch looks right and isn't.
 
 import math
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from everydaycad.format import SKETCH_AXES, WHOLE
+from everydaycad.format import LEAST_RHO, SKETCH_AXES, WHOLE
 from everydaycad.format_types import (
     Arc,
     Circle,
@@ -27,6 +27,9 @@ from everydaycad.format_types import (
 )
 from everydaycad.formulas import FormulaError, Formulas
 from everydaycad.projecting import NOT_ALIKE, pair_up
+
+if TYPE_CHECKING:
+    from everydaycad.tracks import Track
 
 type Spot = tuple[float, float]
 type Segment = tuple[str, str]
@@ -165,6 +168,57 @@ class Held:
     radii: dict[str, float]
 
 
+@dataclass(frozen=True)
+class OnCurve:
+    """On a curve or conic, and never past its ends."""
+
+    point: str
+    curve: "Track"
+
+
+@dataclass(frozen=True)
+class CurveTouches:
+    """A line, circle or arc that a curve or conic touches along its length."""
+
+    curve: "Track"
+    other: Segment | str
+
+
+@dataclass(frozen=True)
+class Toward:
+    """The way from one point to another."""
+
+    a: str
+    b: str
+
+    @property
+    def points(self) -> list[str]:
+        return [self.a, self.b]
+
+
+@dataclass(frozen=True)
+class CurveWay:
+    """The way that a curve or conic goes at a point on it."""
+
+    curve: "Track"
+    point: str
+    side: Literal["start", "end"] | None = None
+    """If the point is one of its ends."""
+
+    @property
+    def points(self) -> list[str]:
+        return [self.point, *self.curve.points]
+
+
+@dataclass(frozen=True)
+class RunsOn:
+    """The angle from one way to another, at a point where a curve meets something."""
+
+    a: Toward | CurveWay
+    b: Toward | CurveWay
+    angle: float
+
+
 type Relation = (
     Held
     | Gap
@@ -179,6 +233,9 @@ type Relation = (
     | SameRadius
     | LineTouches
     | CirclesTouch
+    | OnCurve
+    | CurveTouches
+    | RunsOn
 )
 
 
@@ -188,6 +245,8 @@ class Place:
 
     points: dict[str, Spot]
     radii: dict[str, float]
+    rhos: dict[str, float] = field(default_factory=dict[str, float])
+    """What the rho of each conic comes to. Solving doesn't change that."""
 
 
 def inside(place: Place) -> Place:
@@ -195,6 +254,7 @@ def inside(place: Place) -> Place:
     return Place(
         {id: at for id, at in place.points.items() if not is_fixed(id)},
         {id: radius for id, radius in place.radii.items() if not is_fixed(id)},
+        place.rhos,
     )
 
 
@@ -211,6 +271,22 @@ def drawn(sketch: Sketch) -> Place:
             ends = (math.dist(center, points[id]) for id in (shape.start, shape.end))
             radii[shape.id] = sum(ends) / 2
     return Place(points, radii)
+
+
+def rho_in(conic: Conic, formulas: Formulas) -> float:
+    try:
+        rho = formulas.number(conic.rho)
+    except FormulaError as error:
+        raise SketchError(f"The rho of {conic.id}: {error}") from error
+    if not LEAST_RHO <= rho <= 1 - LEAST_RHO:
+        message = f"The rho of {conic.id} has to be from 0.01 to 0.99, and is {rho:g}."
+        raise SketchError(message)
+    return rho
+
+
+def rhos_of(sketch: Sketch, formulas: Formulas) -> dict[str, float]:
+    conics = (shape for shape in sketch.shapes if isinstance(shape, Conic))
+    return {conic.id: rho_in(conic, formulas) for conic in conics}
 
 
 def centers(sketch: Sketch) -> dict[str, str]:
@@ -293,6 +369,13 @@ def ids_in(relation: Relation) -> set[str]:
             return {circle}
         case LineTouches(circle, line):
             return {circle, *line}
+        case OnCurve(point, curve):
+            return {point, *curve.points}
+        case CurveTouches(curve, other):
+            mine = [other] if isinstance(other, str) else other
+            return {*mine, *curve.points}
+        case RunsOn(a, b):
+            return {*a.points, *b.points}
 
 
 def relations(
@@ -339,6 +422,7 @@ class _Reader:
         curves = (shape for shape in sketch.shapes if isinstance(shape, Curve))
         self._curves = {curve.id: (curve.start, curve.end) for curve in curves}
         self._conics = {it.id: it for it in sketch.shapes if isinstance(it, Conic)}
+        self._tracks: dict[str, Track] = {}
         self._level: dict[frozenset[str], Literal[0, 1]] = {}
         self._same = {id: id for id in place.points}
         for rule in sketch.constraints:
@@ -362,7 +446,7 @@ class _Reader:
         for axis in AXES:
             add(axis, ORIGIN)
         for shape in self._sketch.shapes:
-            if isinstance(shape, Line | Arc):
+            if not isinstance(shape, Circle):
                 add(shape.id, shape.start)
                 add(shape.id, shape.end)
         for rule in self._sketch.constraints:
@@ -435,6 +519,9 @@ class _Reader:
             self._level[frozenset(pair)] = along
             yield Gap(1 if along == 0 else 0, *pair, 0)
             return
+        if any(self._is_bent(id) for id in items):
+            yield from self._with_curve(rule)
+            return
         points, lines, ends, rounds = self._sorted(items)
         if len(points) + len(lines) + len(rounds) < len(items):
             raise _not_yet(rule)
@@ -475,6 +562,87 @@ class _Reader:
                 yield self._circles_touch(a, b)
             case _:
                 raise _not_yet(rule)
+
+    # Curves and conics
+
+    def _is_bent(self, id: str) -> bool:
+        return id in self._curves or id in self._conics
+
+    def _track(self, id: str) -> "Track":
+        # Those need `flat.py`, which needs this.
+        from everydaycad.tracks import track_of
+
+        if id not in self._tracks:
+            conic = self._conics.get(id)
+            rho = rho_in(conic, self._formulas) if conic else 0
+            self._tracks[id] = track_of(self._sketch, self._place.points, id, rho)
+        return self._tracks[id]
+
+    def _with_curve(self, rule: Constraint) -> Iterator[Relation]:
+        a, b = rule.items
+        if rule.kind == "coincident":
+            if self._is_bent(a):
+                a, b = b, a
+            if a not in self._place.points:
+                raise _not_yet(rule)
+            yield OnCurve(a, self._track(b))
+        elif rule.kind != "tangent":
+            raise _not_yet(rule)
+        elif point := self._meeting(a, b):
+            yield self._run_on(a, b, point)
+        elif self._is_bent(a) and self._is_bent(b):
+            message = (
+                "Two curves can only be tangent where they meet. Join their ends "
+                "first, or put an end of one on the other."
+            )
+            raise SketchError(f"{rule.id}: {message}", plain=message)
+        else:
+            if self._is_bent(b):
+                a, b = b, a
+            yield CurveTouches(self._track(a), self._lines.get(b, b))
+
+    def _run_on(self, a: str, b: str, point: str) -> Relation:
+        """Where two things meet, they go the same way."""
+        (one, turn_a, side_a), (other, turn_b, side_b) = (
+            self._way(id, point) for id in (a, b)
+        )
+        angle = turn_a - turn_b
+        if side_a and side_b:  # One goes on where the other ends.
+            angle += math.pi if side_a == side_b else 0
+        elif math.cos(self._angle(other) - self._angle(one) - angle) < 0:
+            angle += math.pi
+        if isinstance(one, Toward) and isinstance(other, Toward):
+            return Turned((one.a, one.b), (other.a, other.b), angle)
+        return RunsOn(one, other, angle)
+
+    def _way(
+        self, id: str, point: str
+    ) -> tuple[Toward | CurveWay, float, Literal["start", "end"] | None]:
+        """How something goes at a point on it: a way, how far that has to turn for it,
+        and which end the point is, if any."""
+        shape = next((it for it in self._sketch.shapes if it.id == id), None)
+        side: Literal["start", "end"] | None = None
+        if shape is not None and not isinstance(shape, Circle):
+            first = self._first(point)
+            if first == self._first(shape.start):
+                side = "start"
+            elif first == self._first(shape.end):
+                side = "end"
+        if id in self._lines:
+            return Toward(*self._lines[id]), 0, side
+        if id in self._centers:
+            return Toward(self._centers[id], point), math.pi / 2, side
+        if isinstance(shape, Conic) and side:
+            ends = (shape.start, shape.corner), (shape.corner, shape.end)
+            a, b = ends[0 if side == "start" else 1]
+            if self._place.points[a] != self._place.points[b]:
+                return Toward(a, b), 0, side
+        return CurveWay(self._track(id), point, side), 0, side
+
+    def _angle(self, way: Toward | CurveWay) -> float:
+        from everydaycad.tracks import angle_of
+
+        return angle_of(way, self._place.points)
 
     def _project(self, rule: Constraint) -> Iterator[Relation]:
         """Every point of a shape where that of the edge is. `projecting.py` sees to

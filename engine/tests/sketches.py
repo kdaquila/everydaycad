@@ -10,7 +10,9 @@ from pydantic import TypeAdapter
 
 from everydaycad.format_types import (
     Arc,
+    Conic,
     Constraint,
+    Curve,
     Dimension,
     Line,
     Shape,
@@ -336,7 +338,10 @@ def each_error(
             yield shape.id, abs(math.dist(at[shape.center], at[shape.start]) - radius)
             yield shape.id, abs(math.dist(at[shape.center], at[shape.end]) - radius)
 
+    bent = {shape.id for shape in sketch.shapes if isinstance(shape, Curve | Conic)}
     for rule in sketch.constraints:
+        if bent.intersection(rule.items) and rule.kind in {"coincident", "tangent"}:
+            continue  # `curves.py` checks those.
         a, b = (*rule.items, rule.items[0])[:2]
         points = (
             ends(a) if len(rule.items) == 1 else tuple(at.get(i) for i in rule.items)

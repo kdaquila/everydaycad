@@ -24,6 +24,10 @@ export function endsOf(places: Places, { start, corner, end }: Conic): Ends | un
   return a && c && b && [a, c, b];
 }
 
+/** The rho of a conic as a number. A formula was worked out by the engine. */
+export const rhoOf = (shape: Conic, solved: { rhos?: ReadonlyMap<string, number> }) =>
+  typeof shape.rho === "number" ? shape.rho : (solved.rhos?.get(shape.id) ?? PARABOLA);
+
 /** A place `t` of the way along, with 1 as the weight of both ends. */
 export function conicAt([start, corner, end]: Ends, rho: number, t: number): Position {
   const weight = rho / (1 - rho);

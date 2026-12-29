@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aiohttp import ClientSession, web
+from curves import Bends
 from sketches import Drawing, flips, mixed, slanted, straight, worst
 
 from everydaycad.formulas import Formulas
@@ -81,12 +82,38 @@ async def through_the_server(drawing: Drawing) -> list[float]:
     return sorted(took)
 
 
+def with_curves() -> Drawing:
+    """The turned rectangles, with a conic and a curve from each to the next, and a
+    point, a line and a circle on those."""
+    drawing = Bends()
+    drawing.take(mixed(12))
+    last = ""
+    for n in range(8):
+        x, y = n * 40.0 + 10, 100.0 + 5 * (n % 3)
+        a, b, c = (drawing.point(x + dx, y) for dx in (0, 15, 34))
+        bow = drawing.conic(a, drawing.point(x + 8, y + 12), b, 0.4)
+        curve = drawing.bend(b, c, (4, -8), (-5, 9))
+        drawing.types[b] = "smooth"
+        drawing.rule("coincident", drawing.point(x + 7, y + 5), bow)
+        drawing.rule("coincident", drawing.point(x + 25, y), curve)
+        top = drawing.line(drawing.point(x, y + 7), drawing.point(x + 15, y + 6))
+        drawing.rule("tangent", top, bow)
+        drawing.rule("tangent", drawing.circle(drawing.point(x + 20, y + 9), 6), curve)
+        if last:
+            drawing.line(last, a)
+        else:
+            drawing.rule("vertical", "p1", a)
+        last = c
+    return drawing
+
+
 def main() -> None:
     print("                 rules  loose |  start   pick |  pull: typical  99%    max")
     for name, drawing in (
         ("straight", straight()),
         ("slanted", slanted()),
         ("mixed", mixed()),
+        ("curves", with_curves()),
     ):
         measure(name, drawing)
 
