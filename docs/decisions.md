@@ -183,8 +183,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - One Export: STEP, STL, 3MF, DXF, and glTF with parts named and pivoting at their joints.
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
-- Insert part places a part from another document in the same file.
-- Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own. No part follows another one in the same document.
+- Insert part places a copy of a part, from the same document or another one in the same file. It follows the original. A copy that its original needs, straight away or by way of others, is refused with the reason.
+- Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own, so it doesn't follow the one it was copied from.
   - A rigid group is copied along with its parts. If only some of them are copied, they go into the same group if that leads to what is grounded, and otherwise get one of their own.
 - An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
 - Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.

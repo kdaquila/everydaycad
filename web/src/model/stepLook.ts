@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { isHolding, judge, stopHolding } from "@/extrude/look";
+import { circleIn, isHolding, judge, stopHolding } from "@/extrude/look";
 import type { EcadFile, Sketch } from "@/format";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -77,6 +77,8 @@ export function makeLook<Field extends string>({
   const { getState: get, setState: set } = useLook;
 
   function lookAt({ file, plane, sketch, step }: Wanted, problems: Problem[]): Look<Field> {
+    const circle = circleIn(file);
+    if (circle) return { file, problem: circle, breaks: [] };
     const { problem, at = "", breaks } = judge(file, problems, step);
     const home = file.documents.find(({ id }) => id === currentDocument()?.id);
     const source = home?.steps.find(({ id }) => id === sketch);

@@ -270,6 +270,46 @@ last = model.insert_part(first, document="yard", name="Slab")
 first.fillet(["base-2/base/p1", "base-2/base/p2"], 1, name="Soft")
 last.chamfer("slab/base-2/base/p3", 1, name="Softer")
 `;
+/** The example with copies of the base beside it, a copy of one of those, and a hole in another that is
+ * drawn on the base. */
+const linked = [plates]
+  .map((file) => edits.addInsert(file, "two-plates", { original: "base" }))
+  .map((file) =>
+    edits.addInsert(file, "two-plates", { original: "base-2", place: { moved: [90, 0, 0] } }),
+  )
+  .map((file) =>
+    edits.addRounds(file, "two-plates", {
+      name: "Soft",
+      part: "base-2",
+      kind: "fillet",
+      groups: [{ edges: ["base-2/base/p1"], radius: 1 }],
+    }),
+  )
+  .map((file) =>
+    edits.addRounds(file, "two-plates", {
+      name: "Softer",
+      part: "base-3",
+      kind: "chamfer",
+      groups: [{ edges: ["base-3/base-2/base/p3"], distance: 1 }],
+    }),
+  )
+  .map((file) =>
+    edits.addSketch(file, "two-plates", { name: "Loose", on: "base/top", part: "base-3" }),
+  )[0]!;
+const linkedInPython = `
+first = model.insert_part("base")
+last = model.insert_part(first)
+last.move((90, 0, 0))
+first.fillet("base-2/base/p1", 1, name="Soft")
+last.chamfer("base-3/base-2/base/p3", 1, name="Softer")
+last.add_sketch("Loose", on="base/top")
+`;
+function withoutLinked(part: string, withCopies: boolean) {
+  const asked = { parts: [part] };
+  const next = carryOut(linked, "two-plates", planRemoval(linked.documents[0]!, asked), withCopies);
+  return withCopies ? carryOutCopies(next, planCopies(linked, [part], "two-plates", asked)) : next;
+}
+
 /** Without the base, and with or without its copies. */
 function withoutBase(withCopies: boolean) {
   const removal = planRemoval(worked.documents[0]!, { parts: ["base"] });
@@ -716,6 +756,19 @@ ids = ${JSON.stringify(newIds)}
 apart.rename(model.file, {tuple(each["where"]): each["id"] for each in ids})`,
   ],
   "copies of a part, and copies of those": [worked, workedInPython],
+  "copies of a part in the same document": [linked, linkedInPython],
+  "a copied document with copies of its own parts": [
+    edits.duplicateDocument(linked, "two-plates"),
+    `${linkedInPython}\nmodel.documents["two-plates"].duplicate()`,
+  ],
+  "a part that goes, with its copies in the same document": [
+    withoutLinked("base", true),
+    `${linkedInPython}\nmodel.parts["base"].remove("remove")`,
+  ],
+  "a copy that goes, without the copy of that": [
+    withoutLinked("base-2", false),
+    `${linkedInPython}\nmodel.parts["base-2"].remove("keep")`,
+  ],
   "a copy of another part": [
     edits.changeInsert(worked, "base-3", "arm"),
     `${workedInPython}\nmodel.inserts["base-3"].original = "arm"`,
@@ -1841,6 +1894,7 @@ const TO_MEND = [
   "a step without what needs it, which stays",
   "a part, but not its plane that another part uses",
   "a part that goes, without its copies",
+  "a copy that goes, without the copy of that",
 ];
 
 const script = `

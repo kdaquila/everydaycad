@@ -26,7 +26,7 @@ import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { usedUp } from "@/state/combining";
-import { changeIds } from "@/state/edits";
+import { addInsert, changeIds } from "@/state/edits";
 import { currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
@@ -216,6 +216,24 @@ test("a refusal is said, and nothing can be kept until that is solved", async ()
   expect(isCombining()).toBe(true);
   await press("Cancel");
   expect(openFile()).toEqual(file);
+});
+
+test("a part can't get its own copy, but the copy can get the part", async () => {
+  open(addInsert(file, "bench", { original: "base" }));
+  await start();
+  await pick("base", "base-2");
+  const why =
+    '"Base 2" can\'t be a copy of "Base", as neither could be built first: "Base" needs "Base 2" ' +
+    'for "Combine 1".';
+  expect(await screen.findAllByText(why)).not.toHaveLength(0);
+  await press("OK");
+  expect(notice()).toBe(why);
+  await press("Cancel");
+  await start();
+  await pick("base-2", "base");
+  await ready();
+  await press("OK");
+  expect(last()).toMatchObject({ part: "base-2", others: [{ part: "base" }] });
 });
 
 test("a part that can't be used says why", async () => {

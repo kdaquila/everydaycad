@@ -20,6 +20,7 @@ import type { Author } from "@/server/messages";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
+import { newCircle } from "./order";
 import * as removing from "./removing";
 import type { Removal } from "./removing";
 import { whoMade } from "./who";
@@ -139,12 +140,26 @@ let finish = () => {};
  * called before anything else changes the file, takes something back or opens something else. */
 export const finishFirst = (action: () => void) => (finish = action);
 
-/** Every change made here goes through this, so every change is saved and can be undone. */
-function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId, note?: string) {
+let refuse = (_why: string) => {};
+/** Says why a change was refused. It is called after whoever asked for it is done. */
+export const whenRefused = (action: (why: string) => void) => (refuse = action);
+
+/** Every change made here goes through this, so every change is saved and can be undone. One that would
+ * leave a copy of a part that its original needs is refused. */
+function change(edit: (file: EcadFile) => EcadFile, currentId = get().currentId) {
   finish();
   const file = openFile();
   const next = file && edit(file);
-  if (!next || isSame(next, file)) return;
+  if (!next) return;
+  const circle = newCircle(file, next);
+  if (circle) queueMicrotask(() => refuse(circle));
+  else put(next, currentId);
+}
+
+/** One more version, which can be undone. */
+function put(next: EcadFile, currentId: string, note?: string) {
+  const file = openFile();
+  if (!file || isSame(next, file)) return;
   const { past, currentId: from } = get();
   show(next, { currentId, past: [...past, { file, from, to: currentId }], future: [] }, note);
 }
@@ -210,8 +225,9 @@ export function takeMine(clash: OpenClash) {
 
 /** Goes back to an old version, as one more change. Gives back whether it was any different. */
 export function goBackTo(file: EcadFile, note: string) {
+  finish();
   const before = openFile();
-  change(() => file, undefined, note);
+  put(file, get().currentId, note);
   const isOther = openFile() !== before;
   if (isOther) useServer.setState({ clashes: [] }); // The choice is that whole version now.
   return isOther;
@@ -441,7 +457,7 @@ export const groupSteps = (ids: string[], group: string | undefined) =>
 export const carryOut = (
   removal: Removal,
   withDependents: boolean,
-  copies: removing.ElsewhereRemoval[] = [],
+  copies: removing.CopiesRemoval[] = [],
 ) =>
   change((file) => {
     const id = currentDocument()?.id ?? "";

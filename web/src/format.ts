@@ -1132,7 +1132,7 @@ export interface Import {
   solid: string;
 }
 /**
- * Makes a part that is a copy of one in another document of this file. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+ * Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
  */
 export interface Insert {
   id: Id;
@@ -1142,7 +1142,7 @@ export interface Insert {
   part: Id;
   group?: StepGroup;
   /**
-   * The part it is a copy of. That is in another document, which can't have a copy of anything in this one, straight away or by way of others.
+   * The part it is a copy of. It can come later in the list, but it can't need this copy, straight away or by way of others, as neither could be built first then.
    */
   original: Id;
 }

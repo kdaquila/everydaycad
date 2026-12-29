@@ -11,6 +11,7 @@ import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { currentDocument, openFile, useFile } from "@/state/file";
+import { newCircle } from "@/state/order";
 
 import { fileWith, pieceAt, targetField } from "./choices";
 import { useExtrude } from "./state";
@@ -75,8 +76,16 @@ const { ask, forget } = makeAsker(
   },
 );
 
+/** Why this can't be, if a part would need its own copy. Whatever else is wrong then comes from that. */
+export function circleIn(file: EcadFile) {
+  const saved = openFile();
+  return saved ? newCircle(saved, file) : undefined;
+}
+
 /** What the engine found wrong, that isn't wrong already in what is saved. */
 export function judge(file: EcadFile, problems: Problem[], step: string): Look {
+  const circle = circleIn(file);
+  if (circle) return { file, problem: circle, choices: [], breaks: [] };
   const home = file.documents.find(({ id }) => id === currentDocument()?.id);
   const at = `documents/${home?.id}/steps/`;
   const isAt = ({ where }: Problem, id: string) => `${where}/`.startsWith(`${at}${id}/`);

@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from pydantic import BaseModel
 
 from everydaycad import format, removing
-from everydaycad.format_types import EcadDocument, EcadFile, Variable
+from everydaycad.format_types import EcadDocument, EcadFile, Insert, Variable
 
 type Change = Callable[[str, str], str]
 """From a text and the name of the field it is in, to what it should be."""
@@ -78,7 +78,8 @@ def duplicate(
     file: EcadFile, original: EcadDocument, name: str | None = None
 ) -> EcadDocument:
     """Put a copy right after a document. It has ids of its own, and only refers to
-    itself."""
+    itself, also where it has copies of its own parts."""
+    copied = {it.id: it.original for it in original.steps if isinstance(it, Insert)}
     copy = original.model_copy(deep=True)
     copy.name = f"{original.name} copy" if name is None else name
     copy.id = format.new_id(file, "document", copy.name)
@@ -88,16 +89,23 @@ def duplicate(
     joints = _new_ids(file, "joint", ((it.id, it.name) for it in copy.joints))
     grouped = _new_ids(file, "group", ((it.id, it.name) for it in groups))
 
-    def step_in(match: re.Match[str]) -> str:
-        return f"{steps.get(match[1], match[1])}/"
+    def steps_in(match: re.Match[str]) -> str:
+        """After the step of a copy come those of its original, which can be from
+        here too."""
+        names = match[0][:-1].split("/")
+        for index, name in enumerate(names):
+            names[index] = steps.get(name, name)
+            if copied.get(name) not in parts:
+                break
+        return f"{'/'.join(names)}/"
 
     def change(text: str, field: str) -> str:
-        if field in {"part", "parts"}:
+        if field in {"part", "parts", "original"}:
             return parts.get(text, text)
         if field == "sketch":
             return steps.get(text, text)
         if field in format.GEOMETRY:
-            return format.STEP_IN_NAME.sub(step_in, text)
+            return format.MAKER.sub(steps_in, text)
         return text
 
     for thing in (*copy.steps, *copy.joints, *groups):
