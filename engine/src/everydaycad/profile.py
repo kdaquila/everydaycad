@@ -321,7 +321,7 @@ class _Builder:
                     there.setdefault(stretch.number, []).append((part, index))
                 elif not part.loop.is_left_out(index, part.section):
                     self._side([(part, index)], part.section)
-            self._name_rising(part)
+            self._name_rising(part, only_whole=True)
         for both in there.values():
             self._side(both, section)
 
@@ -384,10 +384,15 @@ class _Builder:
         ]
         self._face(surface, [way], names, is_forward=not run.is_backward)
 
-    def _name_rising(self, part: "_Part") -> None:
+    def _name_rising(self, part: "_Part", *, only_whole: bool = False) -> None:
+        """Name the edges at the corners. With `only_whole`, not where a straight bit is
+        in between: its other half has the name then, and no two edges can have it."""
         loop, section = part.loop, part.section
         for corner, made in zip(loop.corners, part.rising, strict=False):
-            if not corner.is_drawn:
+            beside = corner.before, corner.after
+            if not corner.is_drawn or (
+                only_whole and any(it.is_extra for it in beside)
+            ):
                 continue
             sides = {*corner.before.run.ids, *corner.after.run.ids}
             for point, ending in self._areas.names.get(corner.after.run.start, ()):
