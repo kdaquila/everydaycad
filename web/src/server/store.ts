@@ -231,7 +231,7 @@ export interface ServerState {
 /** A file for other programs. */
 export interface ExportedFile {
   data: Uint8Array<ArrayBuffer>;
-  /** How many there are, for STL. */
+  /** How many there are, for STL and glTF. */
   triangles?: number;
 }
 /** Why there is no such file. */

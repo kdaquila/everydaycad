@@ -28,7 +28,7 @@ const FORMATS: [Format, string, string][] = [
   ],
   ["glb", "glTF", "Triangles with colors, materials, names and joints. For Blender and Godot."],
 ];
-/** The numbers are those in `stl.py`. */
+/** The numbers are those in `meshing.py`. */
 const FINENESS: [Fineness, string, number, number][] = [
   ["coarse", "Coarse", 0.5, 30],
   ["normal", "Normal", 0.1, 15],
@@ -64,7 +64,8 @@ export function ExportTool() {
   if (!draft || !document) return null;
   const { parts, empty } = partsFor(document, selected, draft);
   const about = FORMATS.find(([each]) => each === format)?.[2];
-  const [, , within, turn] = FINENESS.find(([each]) => each === fineness) ?? [];
+  const chosen = format === "step" ? undefined : fineness[format];
+  const [, , within, turn] = FINENESS.find(([each]) => each === chosen) ?? [];
   const { refusal, isBusy } = draft;
   return (
     <ToolPanel
@@ -109,15 +110,15 @@ export function ExportTool() {
           </p>
         )}
       </div>
-      {format === "stl" && (
+      {format !== "step" && chosen && (
         <div>
           <SelectField
             label="Fineness"
-            value={fineness}
+            value={chosen}
             options={FINENESS.map(([each, name]) => [each, name])}
-            onChange={(chosen) => {
-              const found = FINENESS.find(([each]) => each === chosen);
-              if (found) choose({ fineness: found[0] });
+            onChange={(picked) => {
+              const found = FINENESS.find(([each]) => each === picked);
+              if (found) choose({ fineness: { ...fineness, [format]: found[0] } });
             }}
           />
           <p className="mt-1 ml-21.5 text-small text-muted">

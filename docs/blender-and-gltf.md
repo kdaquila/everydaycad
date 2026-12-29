@@ -8,7 +8,7 @@ import everydaycad as ecad
 ecad.open("examples/two-plates.ecad.json").export("plates.glb")
 ```
 
-Exporting again replaces the file. In the app it is in the File menu: Export, then glTF. Blender isn't needed for the rest of EverydayCAD. The script below is tried with Blender 5.3.
+Exporting again replaces the file. In the app it is in the File menu: Export, then glTF. How finely curves are cut into triangles is [Coarse, Normal or Fine](python-api.md#how-fine-the-triangles-are), and it starts on Fine. Blender isn't needed for the rest of EverydayCAD. The script below is tried with Blender 5.3.
 
 ## A picture from Blender
 
@@ -26,7 +26,7 @@ That is where Blender's installer puts it. For another version, change the numbe
 
 The finished picture uses the graphics card if Blender can. Without one it can take a few minutes. It says which one it uses. Warnings that CUEW or HIPEW failed only mean that there is no NVIDIA or AMD card.
 
-The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file. Parts without a material get satin paint, a bit deeper than the color in the file. Sharp edges catch the light a bit softer. The shapes stay exactly as exported.
+The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file. Parts without a material get satin paint, a bit deeper than the color in the file. The shapes stay exactly as exported, so a sharp edge looks sharp. For rounded edges, add a fillet or chamfer to the model.
 
 ## What is in the file
 
