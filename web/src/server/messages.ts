@@ -268,6 +268,35 @@ export interface Export {
    * Only for stl. Normal if left out.
    */
   fineness?: "coarse" | "normal" | "fine";
+  /**
+   * Only for glb.
+   */
+  motion?: ExportMotion;
+}
+/**
+ * A ready-made motion: a joint goes from one place to another, and all that hangs together with it goes along.
+ */
+export interface ExportMotion {
+  /**
+   * Its id.
+   */
+  joint: string;
+  /**
+   * What it does, in degrees or mm.
+   */
+  moves: "turn" | "slide";
+  /**
+   * A number, or a formula. Left out, it is the lowest limit, or 0 for a turn without limits.
+   */
+  start?: number | string;
+  /**
+   * The same for where it ends. That is 360 for a turn without limits.
+   */
+  end?: number | string;
+  /**
+   * 2 if left out.
+   */
+  seconds?: number;
 }
 /**
  * Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.

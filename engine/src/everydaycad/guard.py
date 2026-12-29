@@ -75,6 +75,7 @@ WORDS = {
     "Corner": "a corner, from part.corners",
     "Width": "Width(depth, diameter=...)",
     "Helix": "Helix(around, pitch, turns=...)",
+    "Motion": "Motion(joint, angle=(0, 90))",
     "Path": "a path",
     "PathPoint": "PathPoint(x, y, ahead=(0, 10))",
     "str": "text",

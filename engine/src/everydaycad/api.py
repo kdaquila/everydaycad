@@ -56,7 +56,7 @@ from everydaycad import format_types as ft
 from everydaycad.apart import change_texts
 from everydaycad.brought import let_names_follow
 from everydaycad.closest import closest, instead, is_typo, quoted
-from everydaycad.format import FormatError, NotFound, Problem
+from everydaycad.format import FormatError, ImpossibleMotion, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.freeing import Turns
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
 
     from everydaycad.areas import SketchAreas
     from everydaycad.assembling import Assembly, Loose
+    from everydaycad.baking import Course
     from everydaycad.cutaway import Axis as CutAxis
     from everydaycad.cutaway import Cut
     from everydaycad.effects import Effects
@@ -83,7 +84,8 @@ if TYPE_CHECKING:
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
-    from everydaycad.motion import Motion, Sway
+    from everydaycad.motion import Motion as SketchMotion
+    from everydaycad.motion import Sway
     from everydaycad.outside import Outside
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
@@ -2126,6 +2128,7 @@ class Model:
         parts: Iterable["Part"] | None = None,
         *,
         fineness: "Fineness | float | None" = None,
+        motion: "Motion | None" = None,
     ) -> Path:
         """Save every part for other programs, replacing any older file of that name.
 
@@ -2134,8 +2137,9 @@ class Model:
         and has the joints too: see `docs/blender-and-godot.md`.
 
         `parts` exports only those. `fineness` is for STL: "coarse", "normal", "fine",
-        or how many mm the triangles may stray. If a part has a problem, this raises
-        `BuildError` and writes nothing.
+        or how many mm the triangles may stray. `motion` is for Blender and Godot: a
+        `Motion` that both can play, such as `ecad.Motion(pin, angle=(0, 90))`. If a
+        part has a problem, this raises `BuildError` and writes nothing.
         """
         from everydaycad.exporting import KINDS, export
 
@@ -2149,6 +2153,7 @@ class Model:
             kind,
             self._these(parts),
             fineness=fineness,
+            motion=motion,
             name=path.stem,
             is_all=parts is None,
         )
@@ -4152,6 +4157,78 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint | ft.CustomJoint]):
             counted = self._model._angle(self._home, self.id) or 0
             wanted["angle"] -= counted - (assembly.value(self.id, "angle") or 0)
         self._model._go_on(self._home, *assembly.drive(self.id, wanted))
+
+
+@dataclass(frozen=True)
+class Motion:
+    """A ready-made motion for `Model.export` to a `.glb` file. One joint goes from one
+    place to another, and all that hangs together with it goes along, also in a loop or
+    by a Motion Link. The model itself stays as it is.
+
+    Say from where to where with `angle`, in degrees, or with `distance`, in mm. None
+    for one of the two is the joint's limit there. Without either it is all the way from
+    limit to limit. An angle without limits goes from 0 to 360. Full turns count, as in
+    `Joint.drive`, so (0, 720) is two turns.
+    """
+
+    joint: Joint
+    _: KW_ONLY
+    angle: Span | None = None
+    distance: Span | None = None
+    seconds: float = 2
+    """How long it takes."""
+    name: str | None = None
+    """What the other programs call it. The name of the joint, if left out."""
+
+    def _course(self, model: Model) -> "Course":
+        """The same, with every size worked out."""
+        from everydaycad.baking import Course
+
+        joint = self.joint
+        if joint._model is not model:
+            raise ImpossibleMotion(f'Joint "{joint.id}" isn\'t in this model.')
+        joint._check_here()
+        if not (math.isfinite(self.seconds) and self.seconds > 0):
+            raise ImpossibleMotion("The seconds of a motion have to be above 0.")
+        can = joint._values()
+        if not can:
+            raise ImpossibleMotion(
+                f'"{joint.data.name}" is a {joint.kind} joint, which has no angle or '
+                "distance to go through. Take another joint."
+            )
+        asked: dict[Value, Span] = {}
+        if self.angle is not None:
+            asked["angle"] = self.angle
+        if self.distance is not None:
+            asked["distance"] = self.distance
+        if len(asked) > 1 or (not asked and len(can) > 1):
+            raise ImpossibleMotion(
+                "Say from where to where: with angle or with distance."
+            )
+        [(what, span)] = asked.items() or [(can[0], (None, None))]
+        if what not in can:
+            raise ImpossibleMotion(f"A {joint.kind} joint has no {what} to go through.")
+        formulas = Formulas(model.file.variables)
+        work_out = formulas.angle if what == "angle" else formulas.length
+        ends = model.rebuild().limits.get(joint.id, {}).get(what)
+        if ends is None:
+            ends = (0.0, 360.0) if what == "angle" else (-math.inf, math.inf)
+        start, end = (
+            limit if size is None else work_out(size)
+            for size, limit in zip(span, ends, strict=True)
+        )
+        if math.isinf(start) or math.isinf(end):
+            raise ImpossibleMotion(
+                f'"{joint.data.name}" doesn\'t stop at both ends, so say from where to '
+                "where it goes."
+            )
+        if what == "angle":  # The assembly itself starts within one turn.
+            now = model._assembly(joint._home).value(joint.id, "angle") or 0
+            turned = (model._angle(joint._home, joint.id) or 0) - now
+        else:
+            turned = 0
+        name = self.name or joint.data.name
+        return Course(joint.id, name, what, start, end, self.seconds, turned)
 
 
 class RigidGroup:
@@ -7794,7 +7871,7 @@ class Sketch(Step[ft.Sketch]):
         alike = keep_mirrored(self.data, _complex(body.place), items)
         self.data.points, self.data.shapes = alike.points, alike.shapes
 
-    def _motion(self) -> "Motion":
+    def _motion(self) -> "SketchMotion":
         from everydaycad.motion import look_at
 
         return look_at(self.data, self._model.file.variables, self._outside())

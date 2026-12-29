@@ -294,25 +294,33 @@ class Previewed(BaseModel):
     """
 
 
-class Export(BaseModel):
+class ExportMotion(BaseModel):
     """
-    Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+    A ready-made motion: a joint goes from one place to another, and all that hangs together with it goes along.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["export"]
-    id: int
-    file: Content
-    format: Literal["step", "stl", "glb"]
-    parts: Annotated[list[str], Field(min_length=1)]
+    joint: str
     """
-    Their ids.
+    Its id.
     """
-    fineness: Literal["coarse", "normal", "fine"] | None = None
+    moves: Literal["turn", "slide"]
     """
-    Only for stl. Normal if left out.
+    What it does, in degrees or mm.
+    """
+    start: float | str | None = None
+    """
+    A number, or a formula. Left out, it is the lowest limit, or 0 for a turn without limits.
+    """
+    end: float | str | None = None
+    """
+    The same for where it ends. That is 360 for a turn without limits.
+    """
+    seconds: Annotated[float | None, Field(gt=0.0)] = None
+    """
+    2 if left out.
     """
 
 
@@ -1491,6 +1499,32 @@ class Measure(BaseModel):
     The one that came with the shapes.
     """
     items: tuple[Thing, Thing]
+
+
+class Export(BaseModel):
+    """
+    Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["export"]
+    id: int
+    file: Content
+    format: Literal["step", "stl", "glb"]
+    parts: Annotated[list[str], Field(min_length=1)]
+    """
+    Their ids.
+    """
+    fineness: Literal["coarse", "normal", "fine"] | None = None
+    """
+    Only for stl. Normal if left out.
+    """
+    motion: ExportMotion | None = None
+    """
+    Only for glb.
+    """
 
 
 class NotExported(BaseModel):

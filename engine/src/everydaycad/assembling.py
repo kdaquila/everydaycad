@@ -627,11 +627,8 @@ class Assembly:
         turns = group.mechanism.turns(group.pose, pose)
         return {group.joints[it].id: math.degrees(by) for it, by in turns.items()}
 
-    def drive(
-        self, joint: str, wanted: Mapping[Value, float]
-    ) -> tuple[dict[str, Placing], dict[str, float]]:
-        """Where parts are once a joint is at an angle, in degrees, or a distance, and
-        how far each joint turned that a Motion Link turns."""
+    def moving(self, joint: str) -> tuple[_Group, int]:
+        """What moves with a joint, and its number there. Raises if it can't move."""
         if joint in self._inside:
             parts = next(it.parts for it in self.document.joints if it.id == joint)
             called = _called_together(self.document, parts)
@@ -643,7 +640,14 @@ class Assembly:
                 message = f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
                 raise Stuck(message)
             raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
-        group, number = found
+        return found
+
+    def drive(
+        self, joint: str, wanted: Mapping[Value, float]
+    ) -> tuple[dict[str, Placing], dict[str, float]]:
+        """Where parts are once a joint is at an angle, in degrees, or a distance, and
+        how far each joint turned that a Motion Link turns."""
+        group, number = self.moving(joint)
         values: dict[Value, float] = {}
         for what, value in wanted.items():
             low, high = self._limits.get(joint, {}).get(what, (-math.inf, math.inf))
@@ -656,7 +660,9 @@ class Assembly:
             if not low - 1e-9 <= value <= high + 1e-9:
                 unit = "°" if what == "angle" else " mm"
                 message = f'Joint "{joint}" can\'t go to {value:g}{unit}, as its limits'
-                raise Stuck(f"{message} {_span(low, high, unit)}. Nothing was moved.")
+                raise Stuck(
+                    f"{message} {called_span(low, high, unit)}. Nothing was moved."
+                )
             values[what] = math.radians(value) if what == "angle" else value
         pose = group.mechanism.drive(group.pose, number, values)
         if pose is None:
@@ -709,16 +715,16 @@ class Assembly:
         return {each for id in found for each in self._bodies.all_of(id)}
 
 
+type Mark = tuple[Pose, dict[Value, float]]
+
+
 class Swing:
     """A joint that is turned or slid with a slider, and all that hangs together with
     it. Nothing is written down."""
 
     def __init__(self, assembly: Assembly, joint: str) -> None:
-        found = assembly._joint(joint)
-        if found is None:
-            raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
         self._assembly = assembly
-        self._group, self._number = found
+        self._group, self._number = assembly.moving(joint)
         link = self._group.mechanism.links[self._number]
         self._limits = link.limits
         pose = self._group.pose
@@ -726,7 +732,7 @@ class Swing:
             what: self._group.mechanism.value(pose, self._number, what)
             for what in values_of(link.kind)
         }
-        self._kept: tuple[Pose, dict[Value, float]] = (pose, now)
+        self._kept: Mark = (pose, now)
         self._now = self._kept
         """Where it is, with full turns counted."""
 
@@ -770,11 +776,29 @@ class Swing:
         return {what: _shown(value, what) for what, value in self._now[1].items()}
 
     @property
-    def places(self) -> dict[str, PartPlace | None]:
-        """Where the file would have all parts that hang together with it."""
+    def placings(self) -> dict[str, Placing]:
+        """Where all parts are that hang together with it."""
         group, before = self._group, self._assembly.placings
         found = _read(before, group.parts, group.mechanism, self._now[0])
-        return _places(self._assembly.document, self._assembly.whole(found))
+        return self._assembly.whole(found)
+
+    @property
+    def places(self) -> dict[str, PartPlace | None]:
+        """The same, as the file would have it."""
+        return _places(self._assembly.document, self.placings)
+
+    def mark(self) -> "Mark":
+        """Where it is now, to come back to."""
+        return self._now
+
+    def back_to(self, mark: "Mark") -> None:
+        self._now = mark
+
+    def most_turned(self, since: "Mark") -> float:
+        """The farthest that a joint turned that a Motion Link turns, in degrees and
+        with full turns."""
+        turns = self._group.mechanism.turns(since[0], self._now[0])
+        return math.degrees(max(map(abs, turns.values()), default=0))
 
 
 def _shown(value: float, what: Value) -> float:
@@ -792,7 +816,7 @@ def _in_radians(limits: Ranges, kind: str) -> Ranges:
     }
 
 
-def _span(low: float, high: float, unit: str) -> str:
+def called_span(low: float, high: float, unit: str) -> str:
     if math.isinf(low):
         return f"end at {high:g}{unit}"
     if math.isinf(high):

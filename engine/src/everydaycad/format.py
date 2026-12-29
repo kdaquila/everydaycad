@@ -129,6 +129,10 @@ class Stuck(ValueError):
     """Joints don't let a part, or another joint, go somewhere."""
 
 
+class ImpossibleMotion(ValueError):
+    """A ready-made motion for an export that can't be made as it was asked for."""
+
+
 class NotFound(KeyError, ValueError):
     """Nothing, or more than one thing, has this id or name."""
 

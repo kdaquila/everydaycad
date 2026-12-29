@@ -505,7 +505,30 @@
         "fineness": {
           "enum": ["coarse", "normal", "fine"],
           "description": "Only for stl. Normal if left out."
+        },
+        "motion": {
+          "$ref": "#/$defs/ExportMotion",
+          "description": "Only for glb."
         }
+      }
+    },
+    "ExportMotion": {
+      "type": "object",
+      "description": "A ready-made motion: a joint goes from one place to another, and all that hangs together with it goes along.",
+      "additionalProperties": false,
+      "required": ["joint", "moves"],
+      "properties": {
+        "joint": { "type": "string", "description": "Its id." },
+        "moves": { "enum": ["turn", "slide"], "description": "What it does, in degrees or mm." },
+        "start": {
+          "type": ["number", "string"],
+          "description": "A number, or a formula. Left out, it is the lowest limit, or 0 for a turn without limits."
+        },
+        "end": {
+          "type": ["number", "string"],
+          "description": "The same for where it ends. That is 360 for a turn without limits."
+        },
+        "seconds": { "type": "number", "exclusiveMinimum": 0, "description": "2 if left out." }
       }
     },
     "StopExport": {

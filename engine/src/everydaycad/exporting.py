@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from everydaycad.api import BuildError, Model, Part
+from everydaycad.api import BuildError, Model, Motion, Part
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile
 from everydaycad.looks import dressed, look_of
@@ -41,19 +41,22 @@ def export(
     parts: Sequence[Part],
     *,
     fineness: "Fineness | float | None" = None,
+    motion: Motion | None = None,
     name: str = "Parts",
     is_all: bool = False,
 ) -> Exported:
     """`name` is what to call the parts together, if they are from several documents.
     With `is_all`, joints with a problem are in the way of a glTF file too."""
     fineness = _checked(fineness, kind)
+    if motion and kind != "glb":
+        raise ValueError("Only a .glb file can have a motion.")
     if not parts:
         raise ValueError("There is nothing to export yet.")
     _check_parts(parts)
     if kind == "stl":
         return _stl(parts, fineness)
     if kind == "glb":
-        return _glb(model, parts, is_all=is_all)
+        return _glb(model, parts, motion, is_all=is_all)
     return _step(parts, name)
 
 
@@ -145,7 +148,9 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
     return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))
 
 
-def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
+def _glb(
+    model: Model, parts: Sequence[Part], motion: Motion | None, *, is_all: bool
+) -> Exported:
     from everydaycad.gltf import to_glb
 
     ids = {part.id for part in parts}
@@ -165,9 +170,9 @@ def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
         raise BuildError(problems)
     solids = {id: solid for id, solid in built.parts.items() if id in ids}
     assemblies = {home.id: model._assembly(home) for home in model.file.documents}
-    return Exported(
-        to_glb(file, solids, built.joints, built.limits, assemblies), len(parts)
-    )
+    course = motion._course(model) if motion else None
+    data = to_glb(file, solids, built.joints, built.limits, assemblies, course)
+    return Exported(data, len(parts))
 
 
 def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:
