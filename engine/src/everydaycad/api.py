@@ -93,6 +93,7 @@ if TYPE_CHECKING:
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
     from everydaycad.stl import Fineness
+    from everydaycad.whereabouts import JointWhere, RelationshipWhere
 
 type Dependents = Literal["refuse", "remove", "keep"]
 """What to do with the steps that need one that is taken out."""
@@ -3770,6 +3771,50 @@ class _Between[T: ft.Joint]:
         has a problem."""
         return self._model._assembly(self._home).left_between(self.id)
 
+    @property
+    def problem(self) -> str | None:
+        """What is wrong with it, in words, or why it is off. None if it is fine. Raises
+        `BuildError` if something is wrong with the file as a whole."""
+        found = self._found()
+        return found if isinstance(found, str) else None
+
+    def _found(self) -> "tuple[Assembly, Rebuild] | str":
+        """What says where it is, or why that isn't known."""
+        self._check_here()
+        here = f"documents/{self._home.id}/joints/{self.id}"
+
+        def own(problems: Iterable[Problem]) -> str | None:
+            found = (it for it in problems if f"{it.where}/".startswith(f"{here}/"))
+            return next((it.message for it in found), None)
+
+        # Not `Model.problems`, which checks the whole file again for each joint.
+        built = self._model.rebuild()
+        if message := own(built.problems):
+            return message
+        # Those of the file as a whole, such as an id that is there twice.
+        if whole := [it for it in built.problems if "/" not in it.where]:
+            raise BuildError(whole)
+        assembly = self._model._assembly(self._home)
+        if message := own(assembly.problems) or assembly.why_off(self.id):
+            return message
+        if behind := self._wrong_behind(assembly, built):
+            return f"{behind} Fix that first, as this joint could be elsewhere then."
+        return assembly, built
+
+    def _wrong_behind(self, assembly: "Assembly", built: "Rebuild") -> Problem | None:
+        """What is wrong with the parts that say where it is, if anything. A face can
+        have its name and be elsewhere, as one of the steps that shape it is broken."""
+        parts, joints = assembly.around(self.id)
+        for part in self._home.parts:
+            where = f"documents/{self._home.id}/parts/{part.id}/place"
+            if part.id in parts and (wrong := format.place_problem(part, where)):
+                return format.in_words(self._model.file, [wrong])[0]
+        if not any("/steps/" in it.where for it in built.problems):
+            return None  # This is quick, and what follows isn't.
+        steps = {id for joint in joints for id in format.uses(joint)}
+        steps = Part._steps_behind(self._home, steps, parts)
+        return next(iter(self._model._blocking(self._home, steps)), None)
+
     def remove(self) -> None:
         """Take it out. The parts stay where they are."""
         self._check_here()
@@ -3815,6 +3860,21 @@ class Relationship(_Between[ft.Relationship]):
     @reverse.setter
     def reverse(self, reverse: bool) -> None:
         self._change("reverse", reverse)
+
+    @property
+    def where(self) -> "RelationshipWhere | None":
+        """What it holds, and where that is on both parts now, in numbers for other
+        programs. None if it has a `problem`. Raises as that does. Reading it changes
+        nothing."""
+        from everydaycad.whereabouts import where_relationship
+
+        found = self._found()
+        if isinstance(found, str):
+            return None
+        assembly, built = found
+        return where_relationship(
+            self.data, assembly, built.joints, built.ties[self.id]
+        )
 
     def _change(self, field: str, value: object) -> None:
         """Change one field, or raise and change nothing."""
@@ -3899,6 +3959,19 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint | ft.CustomJoint]):
         """How far the second part has slid from the first, in mm. None for a joint that
         doesn't slide one way, or has a problem."""
         return self._value("distance")
+
+    @property
+    def where(self) -> "JointWhere | None":
+        """Where it is and which way it points, with the parts where they are now, in
+        numbers for other programs. None if it has a `problem`. Raises as that
+        does. Reading it changes nothing."""
+        from everydaycad.whereabouts import where_joint
+
+        found = self._found()
+        if isinstance(found, str):
+            return None
+        assembly, built = found
+        return where_joint(self.data, assembly, built.joints)
 
     def _values(self) -> "list[Value]":
         from everydaycad.joints import values_of

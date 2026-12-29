@@ -32,7 +32,7 @@ from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
-from everydaycad.assembling import Assembly, Limits, Seats, seat_of
+from everydaycad.assembling import Assembly, Seats, turning_axis
 from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
 from everydaycad.freeing import free_in
@@ -57,7 +57,6 @@ def to_glb(
     file: EcadFile,
     solids: Mapping[str, NamedSolid],
     seats: Seats,
-    limits: Limits,
     assemblies: Mapping[str, Assembly],
 ) -> bytes:
     """The whole file, with the solid of each part by the part's id.
@@ -66,7 +65,7 @@ def to_glb(
     every joint has to hold. `assemblies` are by the document's id, and can have joints
     that the file leaves out.
     """
-    return _Writer(solids, seats, limits, assemblies).write(file)
+    return _Writer(solids, seats, assemblies).write(file)
 
 
 @dataclass(frozen=True)
@@ -86,12 +85,10 @@ class _Writer:
         self,
         solids: Mapping[str, NamedSolid],
         seats: Seats,
-        limits: Limits,
         assemblies: Mapping[str, Assembly],
     ) -> None:
         self._solids = solids
         self._seats = seats
-        self._limits = limits
         self._assemblies = assemblies
         self._data = bytearray()
         self._views: list[Json] = []
@@ -234,11 +231,12 @@ class _Writer:
     def _swing(self, joint: Joint, part: str, seat: Plane, assembly: Assembly) -> Json:
         """Which way a hinge points, and how far the part can turn from where it is.
         `seat` is where the hinge is on the part, as that was drawn."""
-        axis = seat_of(joint, seat).ways[:, 2]
+        axis = turning_axis(joint, seat)
+        assert axis is not None  # as it is a hinge
         if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
             axis = 0 - axis
         swing: Json = {"axis": _y_up(axis).tolist()}
-        if limits := self._limits.get(joint.id, {}).get("angle"):
+        if limits := assembly.stops_at(joint.id, "angle"):
             # A node turns on from where the part is now.
             least, most = limits
             now = round(assembly.value(joint.id, "angle") or 0, 9)

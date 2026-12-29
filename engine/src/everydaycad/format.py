@@ -739,8 +739,9 @@ def steps_used(key: str, text: str) -> list[str]:
     return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
 
 
-def uses(step: Step) -> set[str]:
-    """The ids of the steps that this one mentions: its sketch, and those in names."""
+def uses(step: Step | Joint) -> set[str]:
+    """The ids of the steps that a step or a joint mentions: its sketch, and those in
+    names."""
     texts = strings(step.model_dump(warnings=False))
     return {id for _, key, text in texts for id in steps_used(key, text)}
 

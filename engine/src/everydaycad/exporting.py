@@ -165,9 +165,7 @@ def _glb(model: Model, parts: Sequence[Part], *, is_all: bool) -> Exported:
         raise BuildError(problems)
     solids = {id: solid for id, solid in built.parts.items() if id in ids}
     assemblies = {home.id: model._assembly(home) for home in model.file.documents}
-    return Exported(
-        to_glb(file, solids, built.joints, built.limits, assemblies), len(parts)
-    )
+    return Exported(to_glb(file, solids, built.joints, assemblies), len(parts))
 
 
 def _with_joints_between(parts: set[str], file: EcadFile) -> EcadFile:
