@@ -5,11 +5,16 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from build123d import Plane, Solid
+from build123d import Plane, Shape, Solid
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
+from nanocct.BRepGProp import BRepGProp
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.GProp import GProp_GProps
 from test_pipeline import build
 
 import everydaycad as ecad
 from everydaycad import format_types as ft
+from everydaycad import measure
 from everydaycad.api import Model, Part
 from everydaycad.overlaps import find_overlaps
 
@@ -223,3 +228,74 @@ def test_split_and_renamed_faces(tmp_path: Path):
         assert path.read_bytes() == by_point.read_bytes()
     with pytest.raises(ValueError, match='"plate/top" is now 2 faces'):
         part.face("plate/top")
+
+
+def by_triangles(solid: Shape, turn: float) -> float:
+    """The volume inside a mesh, which is a little less than that of the round shape.
+    From one triangle to the next, it turns by at most so much."""
+    bare = BRepBuilderAPI_Copy(solid.wrapped, True, False).Shape()
+    BRepMesh_IncrementalMesh(bare, 2 * turn**2, False, turn)
+    found = GProp_GProps()
+    BRepGProp.VolumeProperties_s(bare, found, False, False, True)
+    return found.Mass()
+
+
+@pytest.mark.parametrize(("at", "length", "size"), [(12, 60, 0.5), (11, 56, 0.3)])
+def test_a_ring_with_a_rounded_cut(at: float, length: float, size: float):
+    model = ecad.new("Test")
+    part = model.add_part("Ring")
+    outline = part.add_sketch("Outline", on="XZ")
+    outline.circle(20, at=(25, 30))
+    part.revolve(outline, "Z", name="Ring")
+    side = part.add_sketch("Side", on="XY")
+    side.rectangle(20, length, at=(at, -length / 2))
+    part.cut(side, name="Cut")
+    sharp = part.volume
+    part.fillet("ring/o1 & cut/l3", size)
+    assert model.problems == []
+    assert part.volume < sharp
+    # With triangles of half the size, a quarter of what is missing is still missing.
+    rough, fine = (by_triangles(part.solid, turn) for turn in (0.2, 0.1))
+    assert part.volume == close(fine + (fine - rough) / 3, rel=3e-4)
+    # And the page and Python can list its faces.
+    assert sum(face.area for face in part.faces) == close(part.solid.area, rel=1e-4)
+
+
+def test_a_round_bar_with_a_slot_from_a_conic():
+    part = ecad.new("Test").add_part("Bar")
+    outline = part.add_sketch("Outline")
+    outline.circle(40)
+    part.extrude(outline, 40, name="Bar")
+    slot = part.add_sketch("Slot")
+    conic = slot.conic((-10, 0), (10, 0), (0, 15), 0.95)
+    slot.path([conic.start, conic.end])
+    part.cut(slot, name="Slot")
+    left = math.pi * 20**2 - slot.areas[0].size
+    assert part.volume == close(40 * left, rel=2e-8)
+
+
+def test_a_hollow_part_with_a_side_from_a_conic():
+    part = ecad.new("Test").add_part("Cup")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 40), 0.85)
+    outline.path([conic.start, conic.end])
+    part.extrude(outline, 20, name="Cup")
+    part.shell(1, "cup/top")
+    # Its floor and all of its walls, by the flat faces at their ends.
+    floor = part.face("cup/bottom").area
+    rim = part.face("cup/top").area
+    assert part.volume == close(floor + 19 * rim, rel=1e-4)
+
+
+def test_what_cant_be_measured_is_said_in_plain_words(monkeypatch: pytest.MonkeyPatch):
+    def refuse(*_: object) -> None:
+        raise RuntimeError("Convert_TorusToBSplineSurface")
+
+    part = ecad.new("Test").add_part("Cap")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((0, 0), (20, 0), (5, 15), 0.95)
+    outline.path([conic.start, conic.end])
+    part.extrude(outline, 10)
+    monkeypatch.setattr(measure, "BRepBuilderAPI_NurbsConvert", refuse)
+    with pytest.raises(RuntimeError, match="can't be measured exactly"):
+        _ = part.volume
