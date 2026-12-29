@@ -69,6 +69,7 @@ import { editSketch, startTool } from "@/sketch/mode";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { rulesOf } from "@/sketch/rules";
 import { openSketch } from "@/sketch/state";
+import { importedIn } from "@/state/copies";
 import { isFromSketch, isMarker } from "@/state/edits";
 import { canMove, stayingIn } from "@/state/bodies";
 import {
@@ -151,6 +152,8 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
 }
 
 const NONE: Problem[] = [];
+const STEP_TAG = { text: "STEP", meaning: "From a STEP file" };
+const NO_PARTS: ReadonlySet<string> = new Set();
 
 /** Things by the step, joint or part that they are about, so that no row has to look through all of them. */
 function byOwner(problems: Problem[]) {
@@ -400,6 +403,7 @@ const HeadingRow = memo(function HeadingRow({
   isFolded,
   isRenaming,
   isStaying,
+  isImported,
   detail,
   ...state
 }: RowState & {
@@ -407,6 +411,8 @@ const HeadingRow = memo(function HeadingRow({
   detail?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
+  /** Whether it comes from a STEP file, or is a copy of a part that does. */
+  isImported?: boolean;
   depth: 0 | 1;
   problems?: Problem[];
   /** How many steps in it have a problem. */
@@ -440,6 +446,7 @@ const HeadingRow = memo(function HeadingRow({
       description={description}
       detail={detail}
       isHeading={!group}
+      tag={isImported ? STEP_TAG : undefined}
       marks={[
         ...(isStaying ? [{ icon: "ground" as const, name: "Stays still" }] : []),
         ...("place" in of && detail === undefined && isMoved(of)
@@ -507,6 +514,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     }),
     [document],
   );
+  const file = useServer((state) => state.file);
+  const imported = useMemo(() => (file ? importedIn(file) : NO_PARTS), [file]);
   const used = usedUp(document);
   const wrong = useMemo(() => byOwner(problems), [problems]);
   const chosen = new Set(selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])));
@@ -610,6 +619,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
               isStaying={staying.has(part.id)}
+              isImported={imported.has(part.id)}
               detail={usedBy(part.id)}
               {...heading(steps, isFolded)}
               {...stateOf(key)}
