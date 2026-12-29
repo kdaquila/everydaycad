@@ -19,6 +19,7 @@ from build123d import Edge
 
 from everydaycad.blend import Group, NotBlended, blend
 from everydaycad.combining import put, ready_to_mirror
+from everydaycad.doubting import WrongResult
 from everydaycad.format_types import (
     Chamfer,
     Extrude,
@@ -93,6 +94,8 @@ class Tool:
     """Whether to measure if Open CASCADE did it right."""
     pieces: Callable[[NamedSolid, Item], list[NamedSolid]]
     """What is added or cut there, by the names of the original."""
+    closely: Callable[[NamedSolid, Item], list[NamedSolid] | None]
+    """The same, but stopping right where the part ends. None if that can't be."""
 
 
 @dataclass(frozen=True)
@@ -179,7 +182,6 @@ class Making:
         is_cut = step.operation == "cut"
         operation = "cut" if is_cut else "add"
         keep = not is_cut and step.keep_lines
-        changed = combine(operation, part, pieces, keep_lines=keep)
         self.keep_going()
         missed = self._say(
             "Open CASCADE can't work out where the copies meet the part. Move them a "
@@ -187,6 +189,22 @@ class Making:
             "Open CASCADE can't work out where the other side meets the part. Move the "
             "plane a little.",
         )
+        try:
+            changed = combine(operation, part, pieces, keep_lines=keep)
+        except WrongResult:
+            closer: list[NamedSolid] = []
+            for item in items:
+                self.keep_going()
+                found = tool.closely(part, item)
+                if found is None:
+                    raise missed from None
+                closer += [self._called(it, item) for it in found]
+            pieces = closer
+            try:
+                changed = combine(operation, part, pieces, keep_lines=keep)
+            except WrongResult:
+                raise missed from None
+        self.keep_going()
         if tool.is_checked and not adds_up(operation, part, pieces, changed):
             raise missed
         if changed is None:
@@ -318,7 +336,11 @@ def other_half(
         steps=(id,),
     )
     keep_going()
-    whole = combine("add", part, [image])
+    try:
+        whole = combine("add", part, [image])
+    except WrongResult:
+        message = "Open CASCADE can't work out where the two halves meet. Move the "
+        raise NotRepeated(f"{message}plane a little.") from None
     keep_going()
     if whole is not None and has_loose_piece(whole, part):
         message = "The other half wouldn't touch the part. Pick a plane that the part "

@@ -26,6 +26,7 @@ from nanocct.BRepTools import BRepTools
 from nanocct.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from nanocct.TopAbs import TopAbs_ShapeEnum
 
+from everydaycad.doubting import check, check_split
 from everydaycad.faces import FlatFace
 from everydaycad.naming import (
     THINNEST,
@@ -213,6 +214,7 @@ def push_to_next(push: Push, parts: Sequence[NamedSolid]) -> list[NamedSolid]:
     long = push.toward(far)
     work = BRepAlgoAPI_Cut()
     _do(work, [long.raw], [part.raw for part in parts])
+    check(work, [long.raw], [part.raw for part in parts])
     pieces = _pieces(work, push, long, _faces_of(parts))
     started = [piece for piece in pieces if piece.starts]
     if not started:
@@ -238,6 +240,7 @@ def push_through_next(push: Push, part: NamedSolid) -> list[NamedSolid]:
     long = push.toward(length)
     work = BRepAlgoAPI_Common()
     _do(work, [long.raw], [part.raw])
+    check(work, [long.raw], [part.raw])
     pieces = list(_pieces(work, push, long, _faces_of([part])))
     if not pieces:
         raise Misses
@@ -291,6 +294,7 @@ def _started(push: Push, long: NamedSolid, end: Face) -> list[_Piece]:
     """What touches the sketch, once a face has split a long push."""
     work = BRepAlgoAPI_Splitter()
     _do(work, [long.raw], [end])
+    check_split(work, long.raw)
     return [it for it in _pieces(work, push, long, [end]) if it.starts]
 
 
