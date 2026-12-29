@@ -29,6 +29,7 @@ def test_the_python_api_examples(
     copying, duplicating, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
+    combining, *others = others
     rounding, planes, markers, importing, updating, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
@@ -55,6 +56,7 @@ def test_the_python_api_examples(
     run(linking)
     run(duplicating)
     run(relating)
+    run(combining)
     run(rounding)
     run(areas)
     run(turned)

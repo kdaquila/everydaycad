@@ -549,7 +549,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   /** One that a combine used up is only here for its steps, and for going back. */
   const usedBy = (part: string) => {
     const by = used.get(part);
-    return by && `Used in ${parts.get(by.part) ?? "a part that is gone"} by ${by.name}`;
+    return by && `Used by ${by.name}`;
   };
   const isResting = (joint: string) =>
     document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));

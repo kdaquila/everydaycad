@@ -282,7 +282,7 @@ test("taking out the part that stays says which parts come back", async () => {
 test("a part that is used up is only a piece of another one for the other tools", async () => {
   open(withStep(joined));
   const row = screen.getByRole("button", { name: /^Peg/ });
-  expect(row.textContent).toContain("Used in Base by Combine 1");
+  expect(row.textContent).toContain("Used by Combine 1");
   expect(screen.getByRole("button", { name: /^Hinge/ }).textContent).toContain("Off · ");
   act(() => editJoint("hinge"));
   expect(notice()).toMatch(/Hinge is off, as Combine 1 used up a part of it/);

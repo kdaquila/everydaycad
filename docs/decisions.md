@@ -142,6 +142,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
 - One Fillet / Chamfer tool, with a switch between the two that keeps the picked edges and sizes. In the file and in Python they are two kinds of step, and each is named after its kind: Fillet 1, Chamfer 1. A step that is there already can't be switched, as what goes by its faces could break or move without a word.
 - Shell, Combine and Move/Copy.
+- Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
+  - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
+  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups, notes and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
+  - The used parts can be kept too, as with a tool that cuts several others.
 - One Pattern tool for rows, circles and paths. Mirror is separate.
 - Plane, Axis and Point work from what you click.
 
