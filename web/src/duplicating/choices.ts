@@ -192,7 +192,14 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     const original = from?.parts.find(({ id }) => id === insert?.original)?.name;
     if (!insert) drawn.push(part);
     else
-      followers.push({ part, original: original ? `${original} in ${from?.name}` : "a lost part" });
+      followers.push({
+        part,
+        original: !original
+          ? "a lost part"
+          : from === home
+            ? original
+            : `${original} in ${from?.name}`,
+      });
   }
   return {
     drawn,

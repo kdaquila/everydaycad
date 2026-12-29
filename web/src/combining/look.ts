@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { isWaiting } from "@/duplicating/look";
-import { isHolding, stopHolding } from "@/extrude/look";
+import { circleIn, isHolding, stopHolding } from "@/extrude/look";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
@@ -61,6 +61,8 @@ const { ask, forget } = makeAsker(
 
 /** What is wrong with it, and what else it would break. What is wrong already isn't news. */
 function judge(file: EcadFile, problems: Problem[], step: string): Look {
+  const circle = circleIn(file);
+  if (circle) return { file, problem: circle, breaks: [] };
   const own = problems.find((problem) => stepOf(problem) === step);
   const other = /\/others\/item (\d+)/.exec(own?.where ?? "")?.[1];
   const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));

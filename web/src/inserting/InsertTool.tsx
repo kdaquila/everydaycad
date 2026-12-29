@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import type { Part } from "@/format";
 import { TextField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -10,38 +12,44 @@ import { problemNow, useLook } from "./look";
 import { cancelInsert, choose, finishInsert, isLosing, whyNotReady } from "./mode";
 import { type Draft, useInsert } from "./state";
 
-function Choice({ part, isOn, isOff }: { part: Part; isOn: boolean; isOff: boolean }) {
-  return (
+function Choice({ part, isOn, whyNot }: { part: Part; isOn: boolean; whyNot?: string }) {
+  const reason = useId();
+  const choice = (
     <label className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-raised has-checked:bg-selected-row has-disabled:text-muted has-disabled:opacity-60 has-disabled:hover:bg-transparent has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
       <input
         type="radio"
         name="original"
         className="sr-only"
         checked={isOn}
-        disabled={isOff}
+        disabled={whyNot !== undefined}
+        aria-describedby={whyNot && reason}
         onChange={() => choose({ original: part.id })}
       />
       <Icon name="part" />
       <span className="min-w-0 wrap-anywhere">{part.name}</span>
     </label>
   );
+  if (!whyNot) return choice;
+  return (
+    <>
+      {choice}
+      <p id={reason} className="mb-1 pr-2 pl-8 text-small wrap-anywhere text-muted">
+        {whyNot}
+      </p>
+    </>
+  );
 }
 
-/** The parts of one document, or why there can't be a copy of them here. */
+/** The parts of one document. */
 function PartsOf({ source, draft }: { source: Source; draft: Draft }) {
-  const { document, parts, whyNot } = source;
+  const { document, isHere, parts } = source;
+  const title = isHere ? "This document" : document.name;
   return (
-    <fieldset aria-label={`Parts of ${document.name}`} className="-mx-2">
-      <h3 className="mb-0.5 px-2 text-small text-muted">{document.name}</h3>
-      {parts.map((part) => (
-        <Choice
-          key={part.id}
-          part={part}
-          isOn={part.id === draft.original}
-          isOff={whyNot !== undefined}
-        />
+    <fieldset aria-label={`Parts of ${isHere ? "this document" : title}`} className="-mx-2">
+      <h3 className="mb-0.5 px-2 text-small text-muted">{title}</h3>
+      {parts.map(({ part, whyNot }) => (
+        <Choice key={part.id} part={part} isOn={part.id === draft.original} whyNot={whyNot} />
       ))}
-      {whyNot && <p className="px-2 text-small text-muted">{whyNot}</p>}
     </fieldset>
   );
 }
@@ -80,7 +88,7 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
   );
 }
 
-/** The panel that puts copies of a part from another document into this one. */
+/** The panel that puts copies of a part into this document. */
 export function InsertTool() {
   const { draft } = useInsert();
   const file = useServer((state) => state.file);
@@ -94,7 +102,7 @@ export function InsertTool() {
       onOk={finishInsert}
       onCancel={cancelInsert}
     >
-      <Panel draft={draft} sources={sourcesFor(file, document)} />
+      <Panel draft={draft} sources={sourcesFor(file, document, draft.step)} />
     </ToolPanel>
   );
 }

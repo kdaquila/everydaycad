@@ -998,8 +998,8 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         found = FROM_OTHER.fullmatch(item)
         return kind_of(document, found[1]) if found else None
     if isinstance(made, Insert):
-        # What the original calls it. That is in another document, so this goes by what
-        # points are called everywhere.
+        # What the original calls it. That can be in another document, so this goes by
+        # what points are called everywhere.
         own = item[found.end() :] if (found := MAKER.match(item)) else item
         while behind := BEHIND.fullmatch(own) or FROM_OTHER.fullmatch(own):
             own = MAKER.sub("", behind[1], count=1)

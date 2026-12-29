@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from everydaycad.format import Problem
-from everydaycad.format_types import EcadDocument, Extrude
+from everydaycad.format_types import EcadDocument, Extrude, Insert
 from everydaycad.relations import is_fixed
 
 if TYPE_CHECKING:
@@ -42,8 +42,16 @@ def compare_builds(
     sketch: str | None = None,
 ) -> Effects:
     """What is different in this document, which is the one from after the change.
-    `parts` are those whose shape was changed on purpose, and `sketch` is the one whose
-    lines were."""
+    `parts` are those whose shape was changed on purpose, which counts for their copies
+    too, and `sketch` is the one whose lines were."""
+    meant, size = set(parts), -1
+    while size != len(meant):
+        size = len(meant)
+        meant |= {
+            step.part
+            for step in document.steps
+            if isinstance(step, Insert) and step.original in meant
+        }
     known = {(problem.where, problem.message) for problem in before.problems}
     there = {problem.where for problem in before.problems}
     reaching = {
@@ -60,7 +68,7 @@ def compare_builds(
         reshaped=[
             part.id
             for part in document.parts
-            if part.id not in parts
+            if part.id not in meant
             and _is_reshaped(before, after, part.id, reaches=part.id in reaching)
         ],
         broken=[

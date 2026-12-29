@@ -31,7 +31,16 @@ import type { Places } from "@/move/state";
 
 import { namesAfter } from "./brought";
 import { bringBack, usedUp } from "./combining";
-import { allSteps, calledOnCopies, freePartName, homesOf, insertsOf, isOnCopy } from "./copies";
+import {
+  allSteps,
+  calledOnCopies,
+  freePartName,
+  homesOf,
+  insertsOf,
+  isOnCopy,
+  MAKER,
+  splitName,
+} from "./copies";
 
 /*
  * Every change the page makes to a file, as a function from one file to the next. Whatever
@@ -160,14 +169,16 @@ export function takenIds(file: EcadFile, kind: Kind) {
   return taken;
 }
 
-/** Makes a permanent id from a name. The steps are in the same order as in `format.new_id`. */
-export function pickId(taken: Set<string>, name: string) {
+/** A name as an id, if nothing has that yet. The steps are in the same order as in `format.slug`. */
+function slugOf(name: string) {
   const plain = name.toLowerCase().replaceAll("ß", "ss").normalize("NFKD");
-  const slug =
-    plain
-      .replace(/\P{ASCII}/gu, "")
-      .match(/[a-z0-9]+/g)
-      ?.join("-") ?? "item";
+  const words = plain.replace(/\P{ASCII}/gu, "").match(/[a-z0-9]+/g);
+  return words?.join("-") ?? "item";
+}
+
+/** Makes a permanent id from a name. */
+export function pickId(taken: Set<string>, name: string) {
+  const slug = slugOf(name);
   let id = slug;
   for (let number = 2; taken.has(id); number++) id = `${slug}-${number}`;
   return id;
@@ -179,6 +190,15 @@ export const newId = (file: EcadFile, kind: Kind, name: string) =>
 /** One id for both a copy of a part and the step that makes it, like `format.new_copy_id`. */
 const newCopyId = (file: EcadFile, name: string) =>
   pickId(new Set([...takenIds(file, "part"), ...takenIds(file, "step")]), name);
+
+/** What to call another copy of a part with this name, and its id. They have the same number if that is
+ * free. As `format.name_copy`. */
+function nameCopy(file: EcadFile, document: EcadDocument, original: string) {
+  const name = freePartName(document, original);
+  const id = newCopyId(file, name);
+  // bar-3, and not bar-2-2
+  return { name, id: id === slugOf(name) ? id : newCopyId(file, splitName(original)[0]) };
+}
 
 /** Text such as p1, wherever it stands in something longer. */
 const ITEM_IN_NAME = /(?<![a-z0-9])[a-z]+[0-9]+(?![a-z0-9])/g;
@@ -265,7 +285,8 @@ export const removeDocument = (file: EcadFile, id: string): EcadFile => ({
   documents: file.documents.filter((document) => document.id !== id),
 });
 
-/** Puts a copy right after the original. It has ids of its own, and only refers to itself. */
+/** Puts a copy right after the original. It has ids of its own, and only refers to itself, also where it
+ * has copies of its own parts. */
 export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const index = file.documents.findIndex((document) => document.id === id);
   const original = file.documents[index];
@@ -288,11 +309,24 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const { rigid_groups: groups } = original;
   const group = newIds("rigid_group", groups ?? []);
 
+  const own = new Set(original.parts.map((each) => each.id));
+  const copied = new Map(insertsOf(original).map((each) => [each.id, each.original]));
+  /** After the step of a copy come those of its original, which can be from here too. */
+  const stepsIn = (names: string) => {
+    let isOwn = true;
+    const said = names.slice(0, -1).split("/");
+    const now = said.map((each) => {
+      const next = isOwn ? step(each) : each;
+      isOwn &&= own.has(copied.get(each) ?? "");
+      return next;
+    });
+    return `${now.join("/")}/`;
+  };
   const follow = <Data>(data: Data) =>
     mapText(data, (text, field) => {
-      if (PARTS.has(field)) return part(text);
+      if (PARTS.has(field) || field === "original") return part(text);
       if (STEPS.has(field)) return step(text);
-      return GEOMETRY.has(field) ? text.replace(STEP_IN_NAME, step) : text;
+      return GEOMETRY.has(field) ? text.replace(MAKER, stepsIn) : text;
     });
   const name = `${original.name} copy`;
   const copy: EcadDocument = {
@@ -698,7 +732,7 @@ export const changeSketch = (
 
 // Copies of parts
 
-/** Adds a part that is a copy of one in another document, like `Model.insert_part`. */
+/** Adds a part that is a copy of another one, like `Model.insert_part`. */
 export function addInsert(
   file: EcadFile,
   documentId: string,
@@ -707,9 +741,10 @@ export function addInsert(
   const home = file.documents.find(({ id }) => id === documentId);
   const made = file.documents.flatMap(({ parts }) => parts).find(({ id }) => id === original);
   if (!home || !made) return file;
-  const name = given ?? freePartName(home, made.name);
-  // "Bar 2" gets bar-2 or bar-3, not bar-2-2.
-  const id = newCopyId(file, given ?? made.name);
+  const { name, id } =
+    given === undefined
+      ? nameCopy(file, home, made.name)
+      : { name: given, id: newCopyId(file, given) };
   const part: Part = { id, name, ...(place && { place }) };
   const added = {
     ...file,
@@ -821,7 +856,7 @@ export function updateImports(
       : all,
   );
   const elsewhere = new Map(Object.entries(newer.elsewhere ?? {}));
-  // Copies of these parts in other documents have those faces too.
+  // Copies of these parts have those faces too, also in other documents.
   const homes = new Set([
     documentId,
     ...steps.flatMap(({ id, part }) =>

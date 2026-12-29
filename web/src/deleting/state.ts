@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import type { Effects } from "@/model/effects";
-import type { ElsewhereRemoval, Removal } from "@/state/removing";
+import type { CopiesRemoval, Removal } from "@/state/removing";
 
 /** Steps, parts, joints and rigid groups that are about to be deleted. */
 export interface Deletion {
@@ -9,8 +9,9 @@ export interface Deletion {
   /** What was asked for. The rest is worked out from this again if the file changes. */
   asked: { steps: string[]; parts: string[]; joints: string[]; groups: string[] };
   removal: Removal;
-  /** The copies of those parts, in other documents. They go or stay with what needs the rest. */
-  copies: ElsewhereRemoval[];
+  /** The copies of those parts, here and in other documents. They go or stay with what needs the
+   * rest. */
+  copies: CopiesRemoval[];
   /** Whether the steps that need them go too. Otherwise they stay, with a problem to fix. */
   withDependents: boolean;
   /** What else it changes, once the engine has tried it. */

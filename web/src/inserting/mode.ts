@@ -31,7 +31,7 @@ import { problemNow, want } from "./look";
 import { type Draft, isInserting, useInsert } from "./state";
 
 /*
- * Copies of a part from another document of this file. They follow the original, and each has a place
+ * Copies of a part of this document or another one. They follow the original, and each has a place
  * and a name of its own. Nothing is in the file until OK.
  */
 
@@ -59,18 +59,15 @@ export function whyNotNow() {
   return undefined;
 }
 
-/** The parts that the open document can have copies of. */
-export function sources() {
+/** The parts that the open document can have copies of, or this copy in it can be one of. */
+function parts(step?: string) {
   const [file, document] = [files.openFile(), files.currentDocument()];
-  return file && document ? sourcesFor(file, document) : [];
+  return file && document ? sourcesFor(file, document, step).flatMap((it) => it.parts) : [];
 }
 
 export function whyNotInsert() {
   if (whyNotNow()) return whyNotNow();
-  const there = sources();
-  if (!there.length)
-    return "There's no part in another document yet. Copies come from another document of this file.";
-  return there.some(({ whyNot }) => !whyNot) ? undefined : there[0]?.whyNot;
+  return parts().length ? undefined : "There's no part to copy yet. Make one first.";
 }
 
 function open(draft: Partial<Draft>) {
@@ -87,9 +84,9 @@ export function startInserting() {
     say(problem);
     return;
   }
-  const free = sources().flatMap(({ parts, whyNot }) => (whyNot ? [] : parts));
+  const [only, ...others] = parts();
   // With one to pick from, there is nothing to pick.
-  open({ original: free.length === 1 ? free[0]?.id : undefined });
+  open({ original: others.length ? undefined : only?.part.id });
 }
 
 /** Opens the panel for a copy, to make it one of another part. */
@@ -121,7 +118,7 @@ export function isLosing({ step, original }: Draft) {
 // Leaving
 
 export function whyNotReady(draft: Draft) {
-  const there = sources().find(({ parts }) => parts.some(({ id }) => id === draft.original));
+  const there = parts(draft.step).find(({ part }) => part.id === draft.original);
   if (!there) return "Pick a part first.";
   return there.whyNot ?? manyProblem(draft) ?? problemNow();
 }
@@ -153,8 +150,8 @@ export function finishInsert() {
   useSelection.setState({
     selected: done.parts.map((part) => ({ kind: "part", part, name: "" })),
   });
-  const parts = files.currentDocument()?.parts ?? [];
-  const names = parts.filter(({ id }) => done.parts.includes(id)).map(({ name }) => name);
+  const now = files.currentDocument()?.parts ?? [];
+  const names = now.filter(({ id }) => done.parts.includes(id)).map(({ name }) => name);
   if (step !== undefined) say(`${listed(names)} is a copy of another part now.`);
   else if (names.length === 1) say(`Inserted ${listed(names)}. Press M to move it.`);
   else say(`Inserted ${listed(names)}. Select one and press M to move it.`);

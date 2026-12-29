@@ -12,7 +12,7 @@ from everydaycad import format
 from everydaycad import rebuild as module
 from everydaycad.apart import rename
 from everydaycad.api import Extrude
-from everydaycad.format_types import DistanceExtent, EcadFile, Insert, Step
+from everydaycad.format_types import DistanceExtent, EcadFile, Insert
 from everydaycad.memory import Memory
 from everydaycad.merge import merge
 from everydaycad.order import Order
@@ -448,8 +448,8 @@ def test_only_what_follows_is_built_again(
 
     def counted(
         self: module._Builder,
-        step: Step,
-        key: object,
+        step: Any,
+        key: Any,
         before: Any,
         build: Callable[[Any], Any],
         *more: Any,

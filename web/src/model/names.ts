@@ -7,7 +7,7 @@ import type { Picked } from "./selection";
 
 /**
  * The steps that a face, edge or corner is named after: base and hole in `hole/o1 & base/top`. On a
- * copy of a part it is only the copy's own step, as the others are in another document.
+ * copy of a part it is only the copy's own step, as the others are those of its original.
  */
 export const stepsIn = (name: string) =>
   [...name.matchAll(/(?<![a-z\d/-])([a-z\d]+(?:-[a-z\d]+)*)\//g)].map((match) => match[1]);
@@ -65,7 +65,7 @@ export function describe(
   if (kind === "corner") return `Corner of ${partName}`;
   if (kind !== "step") {
     const original = onOriginal(useServer.getState().file, document, name);
-    if (original.document && original.document !== document) {
+    if (original.document && original.name !== name) {
       const said = describe({ kind, part, name: original.name }, original.document);
       const copy = partOn(name, document) ?? partName;
       return said.endsWith(` of ${copy}`) ? said : `${said} on ${copy}`;
@@ -123,7 +123,7 @@ export function describeEdge(called: string, document: EcadDocument | undefined)
   const name = onOther(called);
   const base = name.replace(/\[near .+\]$/, "");
   const original = onOriginal(useServer.getState().file, document, base);
-  if (original.document && original.document !== document)
+  if (original.document && original.name !== base)
     return `${describeEdge(original.name, original.document)} on ${partOn(name, document)}`;
   const nameOf = (id: string | undefined) =>
     document?.steps.find((step) => step.id === id)?.name ?? id ?? name;

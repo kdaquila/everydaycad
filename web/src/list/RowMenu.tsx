@@ -34,7 +34,7 @@ function CommandAction({ id, name }: { id: CommandId; name?: string }) {
   );
 }
 
-/** Shows the part that a copy was made of, in its own document. */
+/** Shows the part that a copy was made of, also if that is in another document. */
 function GoToOriginal({ original }: { original: string }) {
   const file = openFile();
   const home = file && homesOf(file).get(original);
@@ -43,7 +43,11 @@ function GoToOriginal({ original }: { original: string }) {
     <MenuAction
       icon="part"
       name="Go to original"
-      help={`Opens ${home.name}. What you change there changes in every copy.`}
+      help={
+        home.id === currentDocument()?.id
+          ? "Selects it. What you change on it changes on every copy."
+          : `Opens ${home.name}. What you change there changes in every copy.`
+      }
       onClick={() => {
         showDocument(home);
         if (currentDocument()?.id === home.id) select(partThing(original));
