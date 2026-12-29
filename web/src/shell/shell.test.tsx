@@ -328,4 +328,5 @@ test("the new faces are called after the shell", () => {
   const called = (name: string) => nameOf({ kind: "face", part: "plate", name }, home);
   expect(called("thin/inside(plate/top)")).toBe("Inside of Thin");
   expect(called("thin/outside(plate/l1)")).toBe("Outside of Thin");
+  expect(called("thin/side(plate/p1)")).toBe("Face of Thin");
 });

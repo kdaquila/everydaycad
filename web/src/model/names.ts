@@ -52,8 +52,11 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
   const round = document?.steps.find(({ id }) => id === name.split("/")[0]);
   if (kind === "face" && (round?.kind === "fillet" || round?.kind === "chamfer"))
     return `Face of ${round.name}`;
-  if (kind === "face" && round?.kind === "shell")
-    return `${/\/(inside|outside)\(/.exec(name)?.[1] === "outside" ? "Outside" : "Inside"} of ${round.name}`;
+  if (kind === "face" && round?.kind === "shell") {
+    const way = /^[^/]+\/(inside|outside)\(/.exec(name)?.[1];
+    // What goes round a corner as an arc is neither.
+    return `${way === "inside" ? "Inside" : way === "outside" ? "Outside" : "Face"} of ${round.name}`;
+  }
   const [stepId, tagged] = name.replace(/\[.*| \(\d+ of \d+\)$/, "").split("/");
   const side = tagged?.replace(TAG, "");
   const step = document?.steps.find(({ id }) => id === stepId);

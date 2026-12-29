@@ -169,6 +169,27 @@ def test_outward_names():
     assert outside in {face.name for face in part.faces}
 
 
+def test_a_face_with_two_names_has_two_inside():
+    model, part, plate = block()
+    sketch = part.add_sketch("Post")
+    sketch.rectangle(10, 10, at=(20, 20))
+    post = part.extrude(sketch, 30, name="Tower")
+    shell = part.shell(2, post.top)
+    names = {name for face in part.faces for name in face.names}
+    assert {shell.inside(plate.bottom), shell.inside(post.bottom)} <= names
+    assert model.problems == []
+
+
+def test_an_inside_edge_on_an_inserted_copy():
+    model, part, plate = block()
+    part.shell(2, plate.top, name="Hollow")
+    copy = model.insert_part(part, document=model.add_document("Other"), name="Copy")
+    copy.fillet("copy/hollow/inside(copy/plate/p1)", 1)
+    assert model.problems == []
+    with pytest.raises(ValueError, match="isn't an edge"):
+        copy.fillet("copy/hollow/inside(copy/plate/l1)", 1)
+
+
 def test_a_lost_face_is_flagged_and_can_be_picked_again():
     model, part, plate = block()
     shell = part.shell(2, plate.top)

@@ -832,6 +832,8 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         # What the original calls it. That is in another document, so this goes by what
         # points are called everywhere.
         own = item[found.end() :] if (found := MAKER.match(item)) else item
+        while behind := BEHIND.fullmatch(own):
+            own = MAKER.sub("", behind[1], count=1)
         is_edge = own.startswith("edge ") or re.fullmatch("p[0-9]+", untagged(own)[0])
         return "edge" if is_edge else "face"
     if isinstance(made, Import):

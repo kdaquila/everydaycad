@@ -222,7 +222,9 @@ class Namer:
             self._add(names, made, "corner", around)
         for made, faces in walls:
             for face in faces:
-                self._add(names, made, self.WALL, [self._oldest(face)])
+                # All of them, as any can be used for the first side too.
+                for name in self._solid.raw_names[face]:
+                    self._add(names, made, self.WALL, [name])
 
     def _add(
         self,

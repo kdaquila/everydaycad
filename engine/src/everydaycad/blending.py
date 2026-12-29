@@ -595,7 +595,7 @@ class _Walls:
         # With a hole in it for the hollow, or without one if that is open.
         shells = number(self._solid, SHELL).Extent()
         if number(result, SHELL).Extent() != shells + is_closed:
-            raise Failed("pieces")
+            raise Failed("broken")
 
         news = number(result, FACE)
         kept = [_became(work, face, news) for face in self._faces]
@@ -605,6 +605,7 @@ class _Walls:
             )
             for face in self._faces
         ]
+        self._give_back(made, news)
         edges = number(self._solid, EDGE)
         arcs = _made(work, edges, news)
         balls = _made(work, number(self._solid, VERTEX), news)
@@ -629,11 +630,29 @@ class _Walls:
         }
         return reply, result
 
+    def _give_back(self, made: list[list[int]], news: Numbered) -> None:
+        """Of two faces that lie flush, Open CASCADE can say that one made what is
+        behind the other."""
+        for place, places in enumerate(made):
+            if len(places) < 2:
+                continue
+            for at in [*places]:
+                spots = _spots_on(TopoDS.Face(news.FindKey(at + 1)), 3)
+                near = self._near(spots[0].at) if spots else {}
+                right = [
+                    other
+                    for other, it in near.items()
+                    if not it.on and abs(it.far - self._walls[other]) < LOOSE
+                ]
+                if place not in right and len(right) == 1 and not made[right[0]]:
+                    places.remove(at)
+                    made[right[0]].append(at)
+
     def _around_hollow(self, other: TopoDS_Shape) -> TopoDS_Shape:
         """The solid between two closed skins. Open CASCADE only gives the new one."""
         skins = [list(each(number(it, SHELL))) for it in (self._solid, other)]
         if [len(it) for it in skins] != [1, 1]:
-            raise Failed("pieces")
+            raise Failed("broken")
         [old], [new] = skins
         inner, outer = (old, new) if self._is_outward else (new, old)
         if _volume(inner, gp_Pnt()) <= 0 or _volume(outer, gp_Pnt()) <= 0:
