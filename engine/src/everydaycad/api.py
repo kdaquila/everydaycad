@@ -3712,7 +3712,8 @@ class _Between[T: ft.Joint]:
 
     @property
     def problem(self) -> str | None:
-        """What is wrong with it, in words, or why it is off. None if it is fine."""
+        """What is wrong with it, in words, or why it is off. None if it is fine. Raises
+        `BuildError` if something is wrong with the file or the place of a part."""
         found = self._found()
         return found if isinstance(found, str) else None
 
@@ -3786,7 +3787,8 @@ class Relationship(_Between[ft.Relationship]):
     @property
     def where(self) -> "RelationshipWhere | None":
         """What it holds, and where that is on both parts now, in numbers for other
-        programs. None if it has a `problem`. Reading it changes nothing."""
+        programs. None if it has a `problem`. Raises as that does. Reading it changes
+        nothing."""
         from everydaycad.whereabouts import where_relationship
 
         found = self._found()
@@ -3884,8 +3886,8 @@ class Joint(_Between[ft.Revolute | ft.OtherJoint | ft.CustomJoint]):
     @property
     def where(self) -> "JointWhere | None":
         """Where it is and which way it points, with the parts where they are now, in
-        numbers for other programs. None if it has a `problem`. Reading it changes
-        nothing."""
+        numbers for other programs. None if it has a `problem`. Raises as that
+        does. Reading it changes nothing."""
         from everydaycad.whereabouts import where_joint
 
         found = self._found()

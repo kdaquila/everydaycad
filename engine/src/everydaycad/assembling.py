@@ -471,8 +471,9 @@ class Assembly:
         """Why it rests though nothing is wrong with it: a combine used up a part."""
         used = format.used_up(self.document)
         parts = next(it.parts for it in self.document.joints if it.id == joint)
-        by = next((used[id] for id in parts if id in used), None)
-        return by and f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
+        if by := next((used[id] for id in parts if id in used), None):
+            return f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
+        return None
 
     def stops_at(self, joint: str, what: Value) -> tuple[float, float] | None:
         """The limits of a joint, in degrees or mm, if they stop anything."""

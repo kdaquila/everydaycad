@@ -14,6 +14,7 @@ from test_relationships import pin, plate, plates
 
 import everydaycad as ecad
 from everydaycad.api import Joint, JointPlace, Part, Relationship
+from everydaycad.freeing import Turns
 from everydaycad.joints import TieKind
 from everydaycad.placing import Placing, moving, turning
 from everydaycad.whereabouts import KINDS as KINDS_OF_SIDES
@@ -68,7 +69,9 @@ def assert_same(a: Placing, b: Placing) -> None:
         assert a.point(spot) == close(b.point(spot), abs=1e-5)
 
 
-def joined(slides: str, turns, *, over: bool, swapped: bool, copies: bool) -> Joint:
+def joined(
+    slides: str, turns: Turns, *, over: bool, swapped: bool, copies: bool
+) -> Joint:
     """A joint between two parts that were moved and turned, at places that lean."""
     model, one, two = two_plates()
     rims = ["one-hole/o1 & one-plate/top", "two-hole/o2 & two-plate/bottom"]
@@ -93,7 +96,7 @@ def joined(slides: str, turns, *, over: bool, swapped: bool, copies: bool) -> Jo
 
 
 @pytest.mark.parametrize(("slides", "turns"), KINDS)
-def test_moving_the_second_part_by_the_numbers(slides: str, turns):
+def test_moving_the_second_part_by_the_numbers(slides: str, turns: Turns):
     for number, (over, swapped) in enumerate(
         itertools.product((False, True), repeat=2)
     ):
@@ -118,9 +121,10 @@ def test_moving_the_second_part_by_the_numbers(slides: str, turns):
         assert joint.left == (len(slides), {None: 0, "free": 3}.get(turns, 1))
         loose = first if swapped else second
         for way in there(joint).slides:
-            before = loose._placing
-            loose.move([4 * each for each in way])
-            assert_same(loose._placing, before.then(moving([4 * it for it in way])))
+            before, (x, y, z) = loose._placing, way
+            by = (4 * x, 4 * y, 4 * z)
+            loose.move(by)
+            assert_same(loose._placing, before.then(moving(by)))
         where = there(joint)
         if where.axis:
             before = loose._placing
@@ -140,7 +144,7 @@ def side_by_side(where: JointWhere) -> tuple[np.ndarray, np.ndarray]:
 
 
 @pytest.mark.parametrize(("slides", "turns"), [("x", "z"), ("y", "x"), ("z", "y")])
-def test_the_two_places_give_the_angle_and_the_distance(slides: str, turns):
+def test_the_two_places_give_the_angle_and_the_distance(slides: str, turns: Turns):
     """So the other program can also start from the places, without our numbers."""
     for over, swapped in itertools.product((False, True), repeat=2):
         joint = joined(slides, turns, over=over, swapped=swapped, copies=False)
@@ -153,7 +157,7 @@ def test_the_two_places_give_the_angle_and_the_distance(slides: str, turns):
         assert apart @ where.slides[0] == close(6)
         assert np.linalg.norm(apart) == close(6)
         assert where.slides[0] == getattr(where.first, slides)
-        assert where.axis == getattr(where.first, turns)
+        assert where.axis == getattr(where.first, str(turns))
         turn = turning(40, where.axis)
         for a, b in zip(first.T, second.T, strict=True):
             assert turn.way(a.tolist()) == close(tuple(b), abs=1e-9)
