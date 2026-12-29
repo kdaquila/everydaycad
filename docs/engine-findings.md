@@ -386,6 +386,20 @@ One mistake is left, and it isn't about reuse: an add that changes nothing is ac
 - **Turning half a turn needs help.** Two faces that look exactly the wrong way give the solver no direction to turn. So it first lines the parts up by whole angles, only if there are relationships.
 - **A distance is always one equation,** above 0 when the two are apart. A relationship that can open would make that a stop, as limits are, in place of an equation.
 
+**Custom joints** were built for [issue 223](https://github.com/kdaquila/everydaycad/issues/223). Each picks its rows from the ones that the solver had. Measured on 2026-12-28 with `joint_speed.py`, a move of the mouse while dragging:
+
+| | Before | After |
+|---|---|---|
+| Linkage of 10 parts | 3.9 ms | 3.9 ms |
+| Chain of 10 parts | 6.4 ms | 6.5 ms |
+| Linkage of 10 parts, with relationships | 4.1 ms | 4.2 ms |
+| Chain of 10 parts, with relationships | 6.6 ms | 6.7 ms |
+| Geared linkage | 4.4 ms | 4.4 ms |
+| Chain of 100 parts | 23.7 ms | 23.9 ms |
+| Chain of custom joints | | 2.6 ms, 4.7 ms for the slowest 5% |
+
+The differences are no more than between two runs of the same code.
+
 **Rigid groups** were built for [issue 130](https://github.com/kdaquila/everydaycad/issues/130). To the solver, all parts of a group are one body. Measured on 2026-12-28 with a gear on a shaft that is dragged by 2 degrees at a time, and turns a second gear through a Motion Link:
 
 | Second gear turns | Gear held to the shaft by a rigid joint | By a rigid group |

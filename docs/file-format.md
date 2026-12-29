@@ -164,7 +164,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Which way each one points, and where its 0, 0 is, is under the places in the schema, and under `StraightName`.
   - If a name in a place no longer fits exactly one thing, the step is a problem at that field, and isn't built. The same goes for places that can't be worked out, such as three points in a line.
   - A version from before these can't open a file that has one, or a plane of the new kinds. Other files stay as they were.
-- **Joints** are in a document's `joints`. Each holds two `parts` together. Its `kind` is `rigid`, `revolute`, `slider`, `cylindrical`, `pin-slot`, `planar` or `ball`:
+- **Joints** are in a document's `joints`. Each holds two `parts` together. Its `kind` is `rigid`, `revolute`, `slider`, `cylindrical`, `pin-slot`, `planar`, `ball` or `custom`:
 
   ```json
   {
@@ -182,6 +182,25 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 
   - `places` has one place on each part, in the order of `parts`. Each is written like the `place` of a `ucs` step, and is found on the part as it was drawn. The joint brings the two together: their z point the same way, so of two flat faces that meet, one has `"reverse": true`. A single place is on both parts, where that was drawn.
   - The parts turn around z and slide along it. In a `pin-slot`, they slide along x of the first place. An angle is how far x of the second place is turned from x of the first, and a distance how far the second is along from the first.
+  - A place can have `between` in place of `at`, with two flat things: `{ "between": ["block/l1", "block/l3"] }`. It is halfway between their middles, and z goes the way that the first one faces.
+  - **`z_is`** is for a joint that goes by another direction of its places than z. With `"z_is": "x"`, a `revolute` turns around the x of its places. A `pin-slot` also has `x_is`, the direction that it slides along. Left out, they are z and x.
+  - **`custom`** is for what none of the other kinds does. `slides` lists the directions of the first place that the second part can slide along, and `turns` is the one it can turn around, or `free` for every way. What is left out is held:
+
+    ```json
+    {
+      "id": "stage",
+      "name": "Stage",
+      "kind": "custom",
+      "parts": ["table", "stop"],
+      "places": [
+        { "at": { "kind": "center", "on": "table/top" }, "z": "table/top" },
+        { "at": { "kind": "center", "on": "stop/bottom" }, "z": "stop/bottom", "reverse": true }
+      ],
+      "slides": ["x", "y"]
+    }
+    ```
+
+  - There is one way to write each joint. A `custom` that has a name, such as one that only leaves a turn, isn't valid, and nor is one that leaves everything free. A `custom` has no limits, and can't be in a Motion Link.
   - What a place names has to be on its own part. Planes, axes, points and coordinate systems can be on another part, or on none.
   - A `revolute` can have `at` and `direction` in place of `places`: a point and a way in numbers, for the parts as they were drawn.
   - `limits` are the lowest and the highest angle in degrees, for a `revolute`, `cylindrical`, `pin-slot` or `planar`. They need both `min` and `max`. If those are 360 or more apart, the joint doesn't stop, as nothing counts full turns.
@@ -190,7 +209,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - **`place` of each part is where they were left,** and that fits the joints. After a size changed it may not, until someone moves something. Then the engine puts the parts together again starting from there, each time the file is opened, and always with the same result. A program that only reads the file sees the old places. `document.settle()` in Python writes the new ones.
   - A part with `"grounded": true` stays, and joints move the others. If none has that, it is the first part of the document, unless that says `"grounded": false`.
   - A joint that names something that is gone is a problem, and holds nothing. The same goes for the last of several joints that can't all be met. A gap of up to 0.01 mm at each joint, or about 0.01 degrees, still fits.
-  - A version from before these can't open a file with `places`, `grounded` or one of the new kinds. Older files stay as they were.
+  - A version from before these can't open a file with `places`, `grounded` or one of the new kinds. The same goes for `custom`, `between`, `z_is` and `x_is`, which came later. Older files stay as they were.
 - **Relationships** are in `joints` too, with the `kind` `align`, `angle`, `center` or `tangent`. Each says one thing about two parts, and leaves them free in every other way:
 
   ```json

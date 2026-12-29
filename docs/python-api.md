@@ -359,6 +359,7 @@ print(lever.moved[2])  # 23.0
 | `add_pin_slot` | Turns around z, and slides along the x of the first place, which has the slot | `angle`, `distance` |
 | `add_planar` | Slides over a flat face, and turns on it | `angle` |
 | `add_ball` | Turns every way around a point | |
+| `add_joint` | What you say: see [Free what you want](#free-what-you-want) | As the kind it makes |
 
 - **Where a joint sits** is a pair with something on each part: a face, an edge, a corner, a point, a plane or a UCS. A round edge or a round face has its middle and its axis, and a flat face its middle and the way it faces. A point or a corner has no direction, so there z is up.
 - For anything else there is `JointPlace`, which works as `add_ucs` does: `ecad.JointPlace(at, z=..., x=..., reverse=True, turn=30, offset=(0, 0, 2))`. A slot needs one, to say which way it goes: `ecad.JointPlace("slide/top", z="slide/top", x="slide/l1 & slide/top")`.
@@ -375,6 +376,40 @@ print(lever.moved[2])  # 23.0
 - `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180, unless a Motion Link counts its turns.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
+
+### Free what you want
+
+`add_joint` holds two parts together, apart from what you say is free. It makes any joint, also those that have no name:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Stage")
+
+def block(name, wide, deep, high):
+    part = model.add_part(name)
+    outline = part.add_sketch(f"{name} outline")
+    outline.rectangle(wide, deep)
+    part.extrude(outline, high, name=name)
+    return part
+
+table, stop, flap = block("Table", 100, 60, 10), block("Stop", 20, 20, 15), block("Flap", 40, 10, 5)
+stop.move((5, 7, 40))
+
+stage = model.add_joint("Stage", table, stop, ("table/top", "stop/bottom"), slides="xy")
+print(stage.kind, stage.left)  # custom (2, 0)
+print(stop.moved)  # (5.0, 7.0, 10.0)
+
+middle = ecad.JointPlace(("table/l1", "table/l3"))
+hinge = model.add_joint("Hinge", table, flap, (middle, "flap/l1"), turns="x")
+print(hinge.kind, hinge.turns)  # revolute x
+```
+
+- **`slides`** has the directions of the first place that the second part can slide along, such as `"x"` or `"xy"`. **`turns`** is the one that it can turn around, or `"free"` for every way. What you leave out is held, so without both the joint is rigid. If you leave everything free, it raises `ValueError`.
+- **If what is free has a name,** the joint is of that `kind`, as if it was made with `add_revolute` or the like. It then has the same limits, `drive` and Motion Links. Any other is `custom`, which has none of these. `move` and `drag` work for all.
+- **The parts move as little as they can.** Along what is free, they stay where they are. Two flat faces are only turned against each other if that is nearer, and `flip` says it yourself. This is not like the other functions, which always bring the two places together, face to face.
+- **`JointPlace` with two flat faces** is halfway between them: `ecad.JointPlace(("table/l1", "table/l3"))`. Its z goes the way that the first one faces. Every joint can take it.
+- `joint.slides` and `joint.turns` say what is free, and `joint.left` in how many ways the two parts can still slide and turn, with everything else that holds them.
 
 ### Rigid groups: several parts as one
 
@@ -445,7 +480,7 @@ print(round(big.angle, 6))  # -45.0
 
 ### Relationships: one thing at a time
 
-A relationship says one thing about how two parts are to each other, and leaves them free to move in every other way. Add as many as you need. Use one when no joint fits, or when you know what has to touch or line up and not which joint that makes.
+A relationship says one thing about how two parts are to each other, and leaves them free to move in every other way. In the app they are in the Joint tool, too. Add as many as you need. Use one when no joint fits, or when you know what has to touch or line up and not which joint that makes.
 
 ```python
 import everydaycad as ecad

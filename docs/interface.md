@@ -114,11 +114,13 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - A joint can be outside of a limit that was just typed. It then goes to the nearest one, and the view shows that.
   - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
-- **Relationship** is the same tool as Joint, with another panel. A relationship is a joint in the file and in the engine, so whatever takes `useJoint` or `joints` has both. `isRelated(kind)` and `isRelationship(joint)` tell them apart.
-  - `relating.ts` has what is different: what can be picked, `withRelatedPick`, and how it is written. A side is a whole face or line, or a point, and has no directions. For a center, a side can have two faces, and slots 2 and 3 are for the other one of each.
-  - Which way round a new one goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. For an angle between two faces it never flips. Flip turns off `isNearest`, and picking something else turns it on again.
-  - The answer also has `left`, which `leftInWords` turns into the sentence at the bottom.
-  - The engine sends what a relationship holds as the `tie` of its seat. It has to go back with every question about joints, or the relationship is left out.
+  - **What is held and free** is `slides` and `turns` in `Choice`, and `Switches.tsx` shows them. `freeing.ts` says which kind that makes, and which directions of the places it goes by. It is the same as `freeing.py`, and `freeing.python.test.ts` compares the two for every mix. Never look at `kind` to know what can move: ask `freeIn`.
+  - A place halfway between two faces has the other face in `slot` 2 or 3, and the red line is slot `"x"`. The file has it as `between`.
+  - Which way round a new joint goes is up to the engine (`draft.isNearest`): the page asks for `nearest`, and the answer has `flips`. OK writes that down. For an angle between two faces it never flips. Flip turns off `isNearest`, and picking something else turns it on again.
+  - **Angle, Tangent and Edge on a face** are under Special in the same panel. In the file they are `angle`, `tangent`, and `align` or `center`. `relating.ts` has what is different for them: what can be picked, `withRelatedPick`, and how it is written. A side is a whole face or line, or a point, and has no directions. `isRelated(kind)` and `isRelationship(joint)` tell them from the others.
+  - An `align` or `center` from a file keeps its kind until a switch or the kind is changed. `withFree` in `choice.ts` then turns its sides into places.
+  - The answer has `left` for every joint, which `leftInWords` turns into the sentence at the bottom.
+  - The engine sends what one with `sides` holds as the `tie` of its seat. It has to go back with every question about joints, or that one is left out.
 - **Rigid group** is in `web/src/grouping/`. The selected parts are the ones in it, so the view and the list both pick them. `state/bodies.ts` says what groups make one and what stays, by the same rules as `format.py`. Ask it instead of looking at `grounded` or `rigid_groups` yourself.
   - A group is selected as a `Picked` with the kind `rigid_group`. `Parts.tsx` lights up all of its parts.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
@@ -139,7 +141,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
 - Motion links have a list under the joints, with the kind `link`, and rigid groups one under that, with the kind `rigid_group`. What goes for joints here goes for them too.
-- Joints have a list of their own under the steps, and relationships another one under that. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
+- Joints have one list of their own under the steps, with relationships in it, in the order of the file. `nameOfKind` says what kind each is. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.
 - What no row can show is above the list. Problems in another document are under its name, with the names of the things they are about, and a click goes there.
 
 **Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
@@ -266,13 +268,13 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
 - Deleting a part names its copies in other documents. They go along, or stay with a mark.
 
-**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints, relationships and motion links between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
+**The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints and motion links between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
 
 - It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
 - `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.
-- A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Relationships have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
+- A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Those with `sides` have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
 - A rigid group with parts that aren't copied has such a box too, above the joints. It puts the copies in that group. It is on if the group leads to what is grounded, and then the joints of those copies start out off, as the group holds them already. If it is off, two or more copies get a group of their own.
-- `freeSpot` in `choices.ts` finds the first distance: along the hinge if all those joints turn around the same axis, as keys on a rail do, and otherwise beside the parts, or above them if more relationships still hold there. It goes past everything in the way. A distance can be typed as a formula, but the copies keep only the number.
+- `freeSpot` in `choices.ts` finds the first distance: along the hinge if all those joints turn around the same axis, as keys on a rail do, and otherwise beside the parts, or above them if more of those still hold there. A joint to a single place halfway between two faces can't be copied away from there, and says so. It goes past everything in the way. A distance can be typed as a formula, but the copies keep only the number.
 
 **A DXF or SVG file** goes through the same command, but into a sketch. `web/src/sketch/bringing/` has that part.
 

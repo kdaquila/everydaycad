@@ -146,13 +146,22 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Assemblies
 
 - A UCS (user coordinate system) is a point with its own directions. Joints attach to it, and sketches can start on it. Ready-made ones appear while picking.
-- One Joint tool: Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball. A switch says whether parts move into place or stay where they are.
-- The joint's panel has limits, offset, a slider and a play button. Motion Link ties movements together.
+- One Joint tool, for everything that holds two parts to each other. Its panel says for each way to move whether it is held or free: a slide along x, y and z, and a turn around none, one or all of them. Until issue 223 there were two tools, Joint and Create Relationships, and it was hard to tell which one was needed.
+  - Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball are presets that set the switches, and the name follows from the switches. What has no name is Custom.
+  - With everything free a joint would do nothing, so OK is off and says why.
+  - Center is a way to pick a place, halfway between two flat faces, for any joint. Angle, Tangent and Edge on a face are in the same tool, under Special, as they aren't about slides and turns.
+  - A new joint starts with everything held. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later.
+  - A switch says whether parts move into place or stay where they are.
+- How a joint is written: there is one way for each. What has a name is saved under that name, also if it turns or slides along another axis than z. Then `z_is` and `x_is` say which directions of its places those are. Only what has no name is `custom`, with a list of what is free.
+  - `z_is` is in the joint, and not worked into its places, as a place that was picked has to stay as it was picked: the panel shows it again, and the switches keep their colors.
+  - `custom` lists what is free and not what is held, as the Python functions and the names say what can still move. What is left out is held.
+  - Older files and scripts are the same as before, as z is what counts if nothing else is said. The older Python functions still turn two flat faces against each other.
+- `align`, `angle`, `center` and `tangent` stay kinds in the file, with their Python functions. They open in the same panel and are written back as they were. An `align` or `center` only becomes a joint once a switch or its kind is changed. An edge on a face is saved as one of these two.
+- The solver has one row for each way that is held, so a custom joint needs nothing of its own: it picks its rows from the same ones. Places are turned by `z_is` once, when the parts are put together, and never while dragging. So the other joints are as quick as before.
+- The joint's panel has limits, offset, a slider and a play button. Planar has no limits for its slides, and Custom has no limits at all. Motion Link ties movements together.
 - A Motion Link counts from where the parts are in the file, so nothing jumps when it is made or opened, and the file needs no number of turns.
-- Create Relationships (Align, Angle, Center, Tangent) removes freedom one step at a time.
-  - They are kept in the same list as joints, and the newest one of either is the problem if several can't be met together.
-  - A new one turns the parts whichever way is nearer. That is written down, so it never changes by itself later.
-  - Faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
+- All joints are in one list, and the newest one is the problem if several can't be met together.
+  - For Angle, Tangent and Edge on a face, faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
   - A rigid group holds its parts as the file has them, and has no places of its own. To the solver it is one body.
   - A part can be in several groups. All parts of those are then one.
