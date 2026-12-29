@@ -1,5 +1,7 @@
-"""Cuts and joins that Open CASCADE gets wrong without an error. See "Cuts that go wrong"
-in `docs/engine-findings.md`."""
+"""Cuts and joins that Open CASCADE gets wrong without an error.
+
+See "Cuts that go wrong" in `docs/engine-findings.md`.
+"""
 
 from typing import Any
 
@@ -22,21 +24,30 @@ def free(x: float, y: float, **handles: tuple[float, float]) -> ecad.PathPoint:
     return ecad.PathPoint(x, y, type="free", **handles)
 
 
-# With these, one corner of the hole came out loose by 1.6 mm. A hole that gets wider
-# took away 99 mm3 too little.
+# Each has a taper with which Open CASCADE gets the cut wrong by itself.
+# 18 mm3 too little is taken away.
 LOOSE = [
     free(25.24, -3.93, ahead=(4.55, 3.67), behind=(-0.02, -0.04)),
     free(-0.32, 19.76, ahead=(-7.08, -4.89)),
     (-22.59, 8.83),
     (-2.97, -16.37),
 ]
-# With these, nothing was taken away at all, and it said that the cut misses the part.
+# 354 mm3 too much.
+WIDE = [
+    (29.15, 3.08),
+    free(18.56, 19.87, ahead=(-1.83, 2.73), behind=(2.5, -0.03)),
+    (-15.66, 17.07),
+    free(-25.98, -4.66, ahead=(0.01, -0.02), behind=(-3.23, 1.94)),
+    free(-8.7, -17.35, ahead=(2.68, -0.26), behind=(-5.73, 4.44)),
+    free(17.99, -19.34, ahead=(3.81, 0.6), behind=(0.65, -8.75)),
+]
+# Nothing at all, and it said that the cut misses the part.
 LOST = [
-    free(17.74, -1.95, ahead=(4.25, 4.1)),
-    free(3.95, 15.84, ahead=(-0.03, 0.01), behind=(6.44, 4.21)),
-    (-22.22, 15.99),
-    free(-13.39, -7.6, ahead=(1.82, -2.8)),
-    free(0.87, -17.18, ahead=(2.53, -0.16), behind=(-0.3, -0.23)),
+    free(17.7412, -1.9484, ahead=(4.2455, 4.1046)),
+    free(3.9478, 15.8431, ahead=(-0.0326, 0.0081), behind=(6.4407, 4.2079)),
+    (-22.2174, 15.9864),
+    free(-13.3893, -7.598, ahead=(1.8238, -2.8002)),
+    free(0.8746, -17.1799, ahead=(2.5293, -0.1555), behind=(-0.2958, -0.2305)),
 ]
 
 
@@ -73,7 +84,7 @@ def size(part: Part) -> float:
 
 @pytest.mark.parametrize(
     ("points", "taper", "distance"),
-    [(LOOSE, -9.4, HIGH + 3), (LOST, -3.2, None)],
+    [(LOOSE, -9, HIGH + 3), (WIDE, -4.87, None), (LOST, -3.2, None)],
 )
 def test_a_slanted_cut_through_a_plate_takes_away_the_right_amount(
     points: Any, taper: float, distance: float | None
@@ -90,16 +101,16 @@ def test_from_a_sketch_above_the_plate():
     """It goes past the plate on both sides then."""
     _, part = plate()
     above = part.add_plane("Above", "plate/top", offset=5)
-    part.cut(outline(part, LOOSE, above), 5 + HIGH + 2, taper=-9.4, reverse=True)
-    want = pushed(LOOSE, 5 + HIGH, -9.4) - pushed(LOOSE, 5, -9.4)
+    part.cut(outline(part, LOOSE, above), 5 + HIGH + 2, taper=-9, reverse=True)
+    want = pushed(LOOSE, 5 + HIGH, -9) - pushed(LOOSE, 5, -9)
     assert size(part) == pytest.approx(FULL - want, abs=0.05)
 
 
 def test_copies_of_such_a_cut():
     _, part = plate(160)
-    cut = part.cut(outline(part, LOOSE, "plate/top"), taper=-9.4)
+    cut = part.cut(outline(part, LOOSE, "plate/top"), taper=-9)
     part.array_line(cut, count=2, by=(80, 0, 0))
-    want = 2 * (FULL - pushed(LOOSE, HIGH, -9.4))
+    want = 2 * (FULL - pushed(LOOSE, HIGH, -9))
     assert size(part) == pytest.approx(want, abs=0.1)
 
 
