@@ -59,16 +59,13 @@ function KindField({ draft }: { draft: Draft }) {
   // These two are only for files that have them. Anything new is a joint with places.
   const isOld = !onFace && (kind === "align" || kind === "center");
   return (
-    <div>
-      <SelectField
-        label="Kind"
-        value={value}
-        options={kind === "custom" ? [...NAMED, optionOf(kind)] : NAMED}
-        more={{ title: "Special", options: isOld ? [...SPECIAL, optionOf(kind)] : SPECIAL }}
-        onChange={(next) => isKind(next) && chooseKind(next)}
-      />
-      <p className="mt-1.5 text-small text-muted">{saysOf(draft)}</p>
-    </div>
+    <SelectField
+      label="Kind"
+      value={value}
+      options={kind === "custom" ? [...NAMED, optionOf(kind)] : NAMED}
+      more={{ title: "Special", options: isOld ? [...SPECIAL, optionOf(kind)] : SPECIAL }}
+      onChange={(next) => isKind(next) && chooseKind(next)}
+    />
   );
 }
 
@@ -157,7 +154,7 @@ function Slots({ draft }: { draft: Draft }) {
 type Placed = "offset" | "turn" | "x" | "y" | "angle";
 const LABELS: Record<Placed, [string, string?]> = {
   offset: ["Offset"],
-  turn: ["Turn", "°"],
+  turn: ["Turned", "°"],
   x: ["Move x"],
   y: ["Move y"],
   angle: ["Angle", "°"],
@@ -281,6 +278,8 @@ function Panel({ draft }: { draft: Draft }) {
     <>
       <KindField draft={draft} />
       <Switches draft={draft} />
+      {/* Below the switches, or they would move away from the mouse when this gets longer. */}
+      <p className="text-small text-muted">{saysOf(draft)}</p>
       <Slots draft={draft} />
       {!hasFields && (
         <p className="text-small text-muted">

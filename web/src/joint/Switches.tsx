@@ -22,12 +22,15 @@ const Direction = ({ axis, isOn }: { axis: Axis; isOn?: boolean }) => (
 /** One of a few things that exclude each other. */
 export function Segment({
   isOn,
+  isWide,
   label,
   help,
   onPick,
   children,
 }: {
   isOn: boolean;
+  /** As wide as the others, whatever is in it. */
+  isWide?: boolean;
   label: string;
   help?: string;
   onPick: () => void;
@@ -38,7 +41,10 @@ export function Segment({
       type="button"
       aria-pressed={isOn}
       aria-label={label}
-      className="h-control flex-auto px-1 text-small hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
+      className={cn(
+        "h-control min-w-0 flex-auto px-0.5 text-small hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent",
+        isWide && "flex-1",
+      )}
       onClick={onPick}
     >
       {children}
@@ -66,10 +72,10 @@ function Slide({ axis, slides }: { axis: Axis; slides: Axis[] }) {
         Slide <Direction axis={axis} />
       </span>
       <ToolGroup label={along}>
-        <Segment isOn={!isFree} label={`Hold ${axis}`} onPick={() => isFree && flip()}>
+        <Segment isWide isOn={!isFree} label={`Hold ${axis}`} onPick={() => isFree && flip()}>
           Held
         </Segment>
-        <Segment isOn={isFree} label={`Free ${axis}`} onPick={() => isFree || flip()}>
+        <Segment isWide isOn={isFree} label={`Free ${axis}`} onPick={() => isFree || flip()}>
           Free
         </Segment>
       </ToolGroup>
@@ -82,7 +88,7 @@ export function Switches({ draft }: { draft: Draft }) {
   if (!free) return null;
   const { slides, turns } = free;
   return (
-    <fieldset aria-label="What is held and what is free" className="flex flex-col gap-1.5">
+    <fieldset aria-label="What is held and what is free" className="flex min-w-0 flex-col gap-1.5">
       {AXES.map((axis) => (
         <Slide key={axis} axis={axis} slides={slides} />
       ))}
@@ -117,18 +123,18 @@ export function Switches({ draft }: { draft: Draft }) {
       </div>
       <div className="mt-0.5 flex gap-2">
         <Button
-          className="flex-1 bg-raised px-1 text-text"
+          className="min-w-0 flex-1 bg-raised px-0.5 text-text"
           aria-disabled={!slides.length && !turns}
           onClick={() => setFree(NOTHING)}
         >
-          Hold everything
+          <span className="text-small">Hold everything</span>
         </Button>
         <Button
-          className="flex-1 bg-raised px-1 text-text"
+          className="min-w-0 flex-1 bg-raised px-0.5 text-text"
           aria-disabled={isAllFree(free)}
           onClick={() => setFree(EVERYTHING)}
         >
-          Free everything
+          <span className="text-small">Free everything</span>
         </Button>
       </div>
     </fieldset>
