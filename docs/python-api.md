@@ -884,6 +884,7 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 | `part.corner("base/l1 & base/l2 & base/top")` | the faces that meet there | `at` |
 
 - Names stay the same when sizes change. When a face is cut in two, each piece is named by what it touches, such as `plate/top[near plate/l4]`.
+- Two edges can lie between the same two faces, as where a wide round housing cuts the top of a plate in two. Then each says which piece it is at: `plate/top & housing/o1[near plate/top[near plate/l4]]`. Take these names from `part.edges`, and pick by where the edges are. One that faces another housing goes by that, as in `[near plate/top[near post/o1]]`, so it is the other edge if that housing moves to the other side. Where such an edge was rounded, `fillet.side(name)` says it too.
 - A name holds as long as what it says is true for exactly one thing, even if that goes by another name now. So after a big change, `plate/top[near groove/l4]` is whichever piece touches that side.
 - A name that no longer fits exactly one thing raises an error that lists what there is instead. It never picks one for you.
 - A sketch on a face that is lost is a problem in `model.problems`, and its `choices` are the faces it can go on at that step, with the likeliest first. Look at what was meant, then move it: `sketch.put_on("plate/top[near plate/l4]")`. The app asks the person the same thing.

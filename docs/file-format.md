@@ -65,6 +65,12 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A piece of a face that was split says what it touches, such as `plate/top[near plate/l4]`.
   - An edge is named after the two faces that meet there, such as `plate/l1 & plate/top`. An edge between two sides of the same extrude or revolve is named after the sketch point it starts from, such as `plate/p2`, and keeps that name when other steps change the faces beside it. Where two lines cross without a point, it goes by the two sides: `plate/l1 & plate/o1`.
   - If an edge is cut in two, each piece says what it touches: `plate/l1 & plate/top[near plate/l2]`. What a name says can come to fit another piece of the same line, if the first one is cut away.
+  - What it touches can be one piece of a face, and then says so in the same way. A round housing that is as wide as its plate cuts the top in two, and meets both halves. The edge at the half with side l4 is `plate/top & housing/o1[near plate/top[near plate/l4]]`, and the other one has `plate/l2` there.
+    - If the piece is of a face that the edge lies on, as here, it has to lie on that very piece. Touching it at one end isn't enough.
+    - Only one piece deep: `[near a[near b]]`, and never a third one inside.
+    - When the housing gets so small, or moves so far to one side, that the halves become one, so do the edges, and both names fit that one.
+    - Between two housings, the piece is only known by the other one: `[near plate/top[near post/o1]]` is the edge that faces the post. If one change moves the post to the other side of the housing, that is the other edge, and nothing is flagged.
+    - Edges that touch all the same pieces are only counted, as in `(1 of 2)`, and can't be used. That goes for the two long edges of a round bar that lies on a plate and ends within it.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.

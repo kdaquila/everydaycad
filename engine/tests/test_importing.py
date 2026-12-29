@@ -215,6 +215,21 @@ def test_faces_that_nothing_tells_apart_still_have_a_name(make: Make):
     assert len(tops) == 3
 
 
+def test_edges_keep_the_longer_names_that_older_files_use(make: Make):
+    # A round housing meets both halves of its plate, and an edge can say which half.
+    # Before that, the place was in the name.
+    plate = Box(60, 20, 4, align=(Align.MIN, Align.MIN, Align.MIN))
+    plate += Pos(30, 10, -10) * Cylinder(
+        15, 30, align=(Align.CENTER,) * 2 + (Align.MIN,)
+    )
+    _, part = imported(make("plate", plate.solid()))
+    lines = ("18.82 0 2", "41.18 0 2", "18.82 20 2", "41.18 20 2")
+    for at in lines:
+        edge = part.edge(f"plate/edge at {at} size 4")
+        assert edge.lasting
+        assert edge.length == pytest.approx(4)
+
+
 def _found(part: Part):
     from everydaycad.shapes import find_shapes
 
