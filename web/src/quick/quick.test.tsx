@@ -133,8 +133,8 @@ const button = (name: string) => screen.getByRole("button", { name });
 const said = (text: string) => screen.queryByText(text, { ignore: "[hidden]" });
 /** The plane of a pipe along these, or why there is none. */
 function from(...items: string[]) {
-  const start = startOfPath(items.map((item) => ({ on: `route/${item}` })));
-  return typeof start === "string" ? start : start.place;
+  const begin = startOfPath(items.map((item) => ({ on: `route/${item}` })));
+  return typeof begin === "string" ? begin : begin.place;
 }
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 
@@ -472,21 +472,25 @@ test("a coil stands on what was clicked, on a plane of its own", () => {
 test("sizes of a coil or a pipe that can't be are explained at their field", () => {
   start("quickCoil");
   type("Wire", "5");
-  expect(said("The turns would run into each other. It has to be more than the wire, which is 5.");
+  expect(
+    said("The turns would run into each other. It has to be more than the wire, which is 5."),
+  ).not.toBeNull();
   // Less than one turn can't run into itself.
   type("Turns", "0.5");
   expect(box("Pitch").getAttribute("aria-invalid")).toBe("false");
   type("Wire", "20");
-  expect(said("It has to be thinner than the diameter of the coil, which is 20.");
+  expect(said("It has to be thinner than the diameter of the coil, which is 20.")).not.toBeNull();
   type("Turns", "201");
-  expect(said("It can be 200 at most.");
+  expect(said("It can be 200 at most.")).not.toBeNull();
   act(cancelQuick);
   act(() => open(withRoute, [cube()]));
   start("quickPipe");
   type("Wall", "3");
-  expect(said("It has to be less than half the diameter, which is 3. For a solid rod, make it 0.");
+  expect(
+    said("It has to be less than half the diameter, which is 3. For a solid rod, make it 0."),
+  ).not.toBeNull();
   type("Wall", "-1");
-  expect(said("It can't be less than 0.");
+  expect(said("It can't be less than 0.")).not.toBeNull();
   for (const none of ["0", ""]) {
     type("Wall", none);
     expect(box("Wall").getAttribute("aria-invalid")).toBe("false");
@@ -570,7 +574,7 @@ test("what the engine says about a pipe or its plane is in the words of the pane
   ]);
   act(() => choosePath({ path: [{ id: "s1", on: "route/a1" }] }));
   await settle();
-  expect(said("Make the bend wider, or the pipe smaller.");
+  expect(said("Make the bend wider, or the pipe smaller.")).not.toBeNull();
   answer = solidsWith([
     { where: `${at}/plane-1/place/on`, message: "That face is gone." },
     { where: `${at}/sketch-2/on`, message: "Plane 1 has a problem." },
