@@ -280,6 +280,24 @@ def test_changing_what_a_copy_is_mirrored_across():
     assert plain.volume == pytest.approx(BRACKET)
 
 
+def test_another_original_for_a_mirrored_copy():
+    model, right = bracket()
+    left = right.mirrored_copy("YZ", name="Left")
+    step = model.inserts["left"]
+    home = next(iter(model.documents.values()))
+    far = model.add_part("Far", document=model.add_document("Other"))
+    sketch = far.add_sketch("Far foot")
+    sketch.rectangle(40, 10, at=(0, 0))
+    far.extrude(sketch, 5, name="Block")
+    before = left._part.place
+    with pytest.raises(ValueError, match="is in another document"):
+        step.original = far
+    assert (step.data.original, left._part.place) == ("bracket", before)
+    step.original = model.insert_part(far, document=home, name="Near")
+    assert left.volume == pytest.approx(2000)
+    assert model.problems == []
+
+
 def test_copies_of_a_mirrored_copy_stay_flipped():
     model, right = bracket()
     left = right.mirrored_copy("YZ", name="Left")

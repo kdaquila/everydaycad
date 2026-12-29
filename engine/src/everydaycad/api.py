@@ -6697,6 +6697,10 @@ def _mirror_image(
 ) -> None:
     """Make a copy the mirror image of a part, on the other side of `across` as things
     are now. Changes nothing if that can't be."""
+    if all(part.id != original for part in home.parts):
+        message = f'Part "{original}" is in another document. A mirror image needs its '
+        message += "original beside it, so put a copy of that part in this document "
+        raise ValueError(f"{message}with insert_part, and use that.")
     was = step.original, step.across
     model._keep_places(home)
     step.original, step.across = original, across
