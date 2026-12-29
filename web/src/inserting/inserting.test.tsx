@@ -13,6 +13,7 @@ import { describe as say, describeEdge } from "@/model/names";
 import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
+import { openedUp } from "@/section/shown";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -345,4 +346,32 @@ test("faces and edges of a copy have the words of the original", () => {
     "Top of bar plate on Bar 2",
   );
   expect(describeEdge("bar-3/bar-plate/p1", document)).toBe("Corner of bar plate on Bar 2");
+});
+
+/** The parts in the view, which have to be the ones that a click can be on. */
+function shownIds() {
+  const ids = shownParts().map(({ solid }) => solid.id);
+  const solids = useServer.getState().solids!.parts;
+  const there = new Set(currentDocument()?.parts.map(({ id }) => id));
+  expect(openedUp(solids).flatMap(({ id }) => (there.has(id) ? [id] : []))).toEqual(ids);
+  return ids;
+}
+test("with a tool open, a copy that is clicked in the list takes the place of its original", async () => {
+  open(addInsert(file, "bars", { original: "bar" }));
+  act(() => showDocument(openFile()!.documents[1]!));
+  const all = shownIds();
+  expect(all).toContain("bar-2");
+  await act(async () => runCommand(commandOf("fillet")));
+  expect(shownIds()).toEqual(all.filter((id) => id !== "bar-2"));
+  act(() => select({ kind: "part", part: "bar-2", name: "" }));
+  expect(shownIds()).toEqual(all.filter((id) => id !== "bar"));
+  await key("Escape");
+  expect(shownIds()).toEqual(all);
+  // What was selected before the tool opened counts too, but not after it is done.
+  act(() => select({ kind: "part", part: "bar-2", name: "" }));
+  await act(async () => runCommand(commandOf("fillet")));
+  expect(shownIds()).toEqual(all.filter((id) => id !== "bar"));
+  await key("Escape");
+  await act(async () => runCommand(commandOf("fillet")));
+  expect(shownIds()).toEqual(all.filter((id) => id !== "bar-2"));
 });

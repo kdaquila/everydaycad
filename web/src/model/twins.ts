@@ -1,3 +1,5 @@
+import { create } from "zustand";
+
 import { useBlend } from "@/blend/state";
 import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
@@ -11,10 +13,13 @@ import { homesOf, insertOf } from "@/state/copies";
 import { PARTS, stepsNamedIn, textsIn } from "@/state/edits";
 import { builds } from "@/state/removing";
 
+import { type Picked, useSelection } from "./selection";
+
 /*
  * While something is being made, every part is where it was drawn. A copy of a part is then right
  * inside its original, where nobody could tell which of them a click is on. So the view has only one of
- * them then: the one that is being worked on, or the original as long as that is neither.
+ * them then: the one that is being worked on, or else the one that is selected, such as by a click in
+ * the list. If that is none of them, it is the original.
  */
 
 /** Steps and parts that these things have to do with, in one text, so that a store can compare it. */
@@ -35,11 +40,20 @@ const STORES = [usePlane, useExtrude, useBlend, useLoft, useShell, useHole, useQ
 
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
 
-/** What the open tool is about. */
+/** The parts that are selected, or that something is selected on. */
+const picked = (selected: Picked[]) =>
+  [...new Set(selected.flatMap(({ part }) => (part ? [`picked ${part}`] : [])))].join("\n");
+
+/** What was selected when the tool opened. `leftOn.ts` keeps this. */
+export const useLeftOn = create<{ selected: Picked[] }>(() => ({ selected: [] }));
+
+/** What the open tool is about, and what is selected. */
 export const atWork = () =>
   together([
     idsIn({ sketch: useSketch.getState().open?.id }),
     ...STORES.map((store) => idsIn(store.getState().draft)),
+    picked(useSelection.getState().selected),
+    picked(useLeftOn.getState().selected),
   ]);
 
 export function useAtWork() {
@@ -52,6 +66,8 @@ export function useAtWork() {
     useShell(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
     useQuick(({ draft }) => idsIn(draft)),
+    useSelection(({ selected }) => picked(selected)),
+    useLeftOn(({ selected }) => picked(selected)),
   ]);
 }
 
@@ -99,12 +115,14 @@ export function hiddenTwins(
     families.set(first, [...(families.get(first) ?? []), id]);
   }
   const busy = partsAt(document, work);
+  const lines = new Set(work.split("\n"));
   for (const [original, family] of families) {
-    const isBusy = family.some((id) => busy.has(id));
+    const atWorkOn = family.filter((id) => busy.has(id));
+    const wanted = atWorkOn.length ? atWorkOn : family.filter((id) => lines.has(`picked ${id}`));
     // Without the original in the view, the first of the copies stands for it.
     const first = family.includes(original) ? original : family[0];
     for (const id of family)
-      if (isBusy ? !busy.has(id) : id !== first && !isBuiltOn(id)) hidden.add(id);
+      if (wanted.length ? !wanted.includes(id) : id !== first && !isBuiltOn(id)) hidden.add(id);
   }
   return hidden;
 }

@@ -330,7 +330,8 @@ def test_deleting_an_original_takes_its_copies_along(model: ecad.Model):
     copy.cut(extra, name="Hole")
     put_on(lid, copy.called("arm-body/top"), "Knob", at=(35, 5))
     model.add_rigid("Bolt", copy, lid, on=(copy.called("arm-body/p1"), "lid-body/p1"))
-    with pytest.raises(ValueError, match='part "arm-2" in document "bench"'):
+    named = 'part "arm-2"(?! in document)'
+    with pytest.raises(ValueError, match=named):
         arm.remove()
     kept = copied(model)
     removed = arm.remove("remove")

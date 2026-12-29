@@ -1757,7 +1757,8 @@ class Model:
         if dependents == "refuse":
             inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
             others = [it for it in removing.named(home, removal) if it not in inside]
-            _refuse_if_used(what, [*inside, *others, *removing.named_copies(copies)])
+            named = removing.named_copies(copies, home)
+            _refuse_if_used(what, [*inside, *others, *named])
         # A joint that goes lets go of its parts, and they stay where they are.
         places = [(part, part.place) for part in home.parts]
         grouped = [(group, group.parts) for group in home.rigid_groups or []]

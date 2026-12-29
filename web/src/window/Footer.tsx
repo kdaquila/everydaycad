@@ -133,7 +133,8 @@ function AsDrawn() {
         {isOne ? `${moved[0].name} is` : "Moved parts are"} shown where{" "}
         {isOne ? "it was" : "they were"} drawn. {isOne ? "It goes" : "They go"} back to{" "}
         {isOne ? "its place" : "their places"}, the thin outline, when you're done here.
-        {isHiding && " Copies are right inside each other there, so you see one of them."}
+        {isHiding &&
+          " Copies are right inside each other there, so you see one of them. Click another one in the list to see that."}
       </span>
     </p>
   );

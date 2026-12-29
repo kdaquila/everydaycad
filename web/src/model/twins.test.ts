@@ -45,6 +45,9 @@ test("copies are left out while they are inside their original, or the other way
   expect(hidden("part arm-2")).toEqual(["arm", "arm-3", "arm-4"]);
   expect(hidden("step soft")).toEqual(["arm", "arm-2", "arm-3"]);
   expect(hidden("part lid")).toEqual(["arm-2", "arm-3"]);
+  // One that is selected is shown, unless something else is being worked on.
+  expect(hidden("picked arm-2")).toEqual(["arm", "arm-3", "arm-4"]);
+  expect(hidden("part arm\npicked arm-2")).toEqual(["arm-2", "arm-3", "arm-4"]);
   // Without the original, the first copy stands for it.
   expect(hidden("", ["lid", "arm-2", "arm-3"])).toEqual(["arm-3"]);
 });

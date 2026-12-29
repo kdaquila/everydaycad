@@ -149,10 +149,12 @@ def _more(
     )
 
 
-def named_copies(found: Collection[tuple[EcadDocument, Removal]]) -> list[str]:
-    """The copies among those, for a message."""
+def named_copies(
+    found: Collection[tuple[EcadDocument, Removal]], home: EcadDocument | None = None
+) -> list[str]:
+    """The copies among those, for a message about something in `home`."""
     return [
-        f'part "{part}" in document "{document.id}"'
+        f'part "{part}"' + ("" if document is home else f' in document "{document.id}"')
         for document, removal in found
         for part in removal.parts
     ]

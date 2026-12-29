@@ -247,6 +247,15 @@ export function shownParts() {
   return isAsDrawn() ? apart(parts, file, document, atWork()) : parts;
 }
 
+/** Which of these solids can be clicked: not those of copies that are left out of the view now. */
+export function notInside(solids: Solid[]) {
+  const [file, document] = [useServer.getState().file, currentDocument()];
+  if (!file || !document || !isAsDrawn()) return solids;
+  const ids = solids.map(({ id }) => id);
+  const hidden = hiddenTwins(file, document, ids, atWork());
+  return hidden.size ? solids.filter(({ id }) => !hidden.has(id)) : solids;
+}
+
 /** The parts as they are saved, without what a preview adds. */
 export function shownNow() {
   const { file, solids } = useServer.getState();
