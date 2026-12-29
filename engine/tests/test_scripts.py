@@ -92,6 +92,7 @@ def test_answering_notes(
     assert len([*tmp_path.glob("*.png")]) == 3
 
 
+@pytest.mark.dormant  # `test_joints.py` has a four-bar that is awake.
 def test_the_four_bar(
     play: Callable[[str, Path], None],
     tmp_path: Path,

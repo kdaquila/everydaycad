@@ -1,7 +1,7 @@
 import { chosenIn, whyNotAreas } from "@/area/mode";
 import { areasOf, isUpToDate, keyOf } from "@/area/areas";
 import { type Picking, useAreas } from "@/area/state";
-import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch } from "@/format";
+import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch, Sweep } from "@/format";
 import { isSame } from "@/isSame";
 import { useBuilt } from "@/sketch/built";
 import { ORIGIN_PLANES } from "@/sketch/plane";
@@ -17,7 +17,7 @@ import {
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
 
-import type { Draft, Typed } from "./state";
+import { type Draft, goesRound, type Typed } from "./state";
 import { shapeFor, whyNotWidths } from "./tapering";
 
 /* What the choices in the panel come to: what can be chosen, and what the file would be with it. */
@@ -25,20 +25,25 @@ import { shapeFor, whyNotWidths } from "./tapering";
 export const PICK_SKETCH = "Pick a sketch.";
 export const PICK_FACE = "Pick the face that it goes up to.";
 export const PICK_AXIS = "Pick a line, an edge or an axis to turn around.";
+export const PICK_PATH = "Pick the lines, curves or edges that it goes along.";
 
-/** What a step goes up to or turns around. */
+/** What a step goes up to or around. */
 export function targetIn(step: FromSketch) {
   if (step.kind === "revolve") return step.axis;
+  if (step.kind === "sweep") return step.path.kind === "helix" ? step.path.axis : undefined;
   return step.extent.kind === "face" ? step.extent.face : undefined;
 }
 
 /** The field that has it. */
-export const targetField = (kind: FromSketch["kind"]) =>
-  kind === "revolve" ? "axis" : "extent/face";
+const FIELDS = { extrude: "extent/face", revolve: "axis", sweep: "path/axis" };
+export const targetField = (kind: FromSketch["kind"]) => FIELDS[kind];
+
+/** The piece of a path that a problem is about, from where that is. */
+export const pieceAt = (where: string) => /(?:^|\/)path\/items\/([^/]+)/.exec(where)?.[1];
 
 /** Whether there has to be one. */
-export const hasTarget = ({ kind, goes }: Pick<Draft, "kind" | "goes">) =>
-  kind === "revolve" || goes === "face";
+export const hasTarget = (draft: Pick<Draft, "kind" | "goes" | "follows">) =>
+  goesRound(draft) || (draft.kind === "extrude" && draft.goes === "face");
 
 /** The parts that something can be added to, or cut out of, at a step or at the end. */
 export function madeBefore(document: EcadDocument | undefined, id?: string) {
@@ -82,7 +87,8 @@ export const usualReverse = (
 export const canTurnRound = ({ kind, goes, turns, widths }: Draft, sketch: Sketch | undefined) =>
   kind === "revolve"
     ? turns === "angle"
-    : goes !== "all" || widths.length > 0 || (sketch !== undefined && !isOnPlane(sketch));
+    : kind === "extrude" &&
+      (goes !== "all" || widths.length > 0 || (sketch !== undefined && !isOnPlane(sketch)));
 
 const lengthProblem = (typed: string) => {
   const size: Size = toSize(typed);
@@ -97,10 +103,21 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   const { kind, goes, turns, distance, back, angle } = draft;
   if (kind === "revolve")
     return turns === "full" ? {} : { angle: valueProblem(angle) ?? angleProblem(angle) };
+  if (kind === "sweep") return helixProblems(draft);
   if (goes !== "distance") return {};
   return {
     distance: valueProblem(distance) ?? lengthProblem(distance),
     back: back.trim() ? lengthProblem(back) : undefined,
+  };
+}
+
+function helixProblems({ follows, measures, pitch, coils, height }: Draft) {
+  if (follows === "along") return {};
+  return {
+    pitch: valueProblem(pitch) ?? lengthProblem(pitch),
+    ...(measures === "turns"
+      ? { coils: valueProblem(coils) ?? lengthProblem(coils) }
+      : { height: valueProblem(height) ?? lengthProblem(height) }),
   };
 }
 
@@ -127,11 +144,13 @@ export function whyNotReady(
   return (
     whyNotSketch(sketch) ??
     whyNotAreas(picking, areasOf(picking.sketch)) ??
-    (hasTarget(draft) && !draft.target
-      ? draft.kind === "revolve"
-        ? PICK_AXIS
-        : PICK_FACE
+    (hasTarget(draft) && !draft.target ? (goesRound(draft) ? PICK_AXIS : PICK_FACE) : undefined) ??
+    (draft.kind === "sweep" && draft.follows === "along" && !draft.path.length
+      ? PICK_PATH
       : undefined) ??
+    problems.pitch ??
+    problems.coils ??
+    problems.height ??
     problems.distance ??
     problems.back ??
     problems.angle ??
@@ -140,7 +159,7 @@ export function whyNotReady(
 }
 
 /** What the panel is called, and what a new step is named after. */
-export const NAMES = { extrude: "Extrude", revolve: "Revolve" };
+export const NAMES = { extrude: "Extrude", revolve: "Revolve", sweep: "Sweep" };
 
 const names = (areas: string[][]) => [...new Set(areas.map(keyOf))].toSorted();
 
@@ -169,6 +188,26 @@ const turnFor = ({ turns, angle }: Draft): Revolve["extent"] =>
     ? { kind: "full" }
     : { kind: "angle", angle: toSize(angle), ...(turns === "both" && { both_ways: true }) };
 
+function pathFor(draft: Draft): Sweep["path"] | undefined {
+  const { follows, path, corners, target = "", pitch, coils, height } = draft;
+  if (follows === "helix")
+    return {
+      kind: "helix",
+      axis: target,
+      pitch: toSize(pitch),
+      ...(draft.measures === "turns" ? { turns: toSize(coils) } : { height: toSize(height) }),
+      ...(draft.leftHanded && { left_handed: true }),
+      ...(draft.reverse && { reverse: true }),
+    };
+  const [first, ...others] = path.map(({ id, on }) => ({ id, on }));
+  if (!first) return undefined;
+  return {
+    kind: "along",
+    items: [first, ...others],
+    ...(corners === "round" && { corners }),
+  };
+}
+
 /** What the file would be with this, and which step it is there. Nothing while it isn't ready. */
 export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const { picking } = useAreas.getState();
@@ -176,11 +215,16 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   if (!sketch || !picking || whyNotReady(draft, document, picking)) return undefined;
   const { before, operation } = draft;
   const areas = areasFor(picking, before);
+  const path = pathFor(draft);
+  if (draft.kind === "sweep" && !path) return undefined;
+  const was = before && "reverse" in before ? before.reverse : undefined;
+  const reverse = canTurnRound(draft, sketch) ? draft.reverse : (was ?? false);
   const push = {
-    ...(draft.kind === "revolve"
-      ? { axis: draft.target ?? "", extent: turnFor(draft) }
-      : { extent: extentFor(draft), ...shapeFor(draft) }),
-    reverse: canTurnRound(draft, sketch) ? draft.reverse : (before?.reverse ?? false),
+    ...(draft.kind === "sweep" && path
+      ? { path }
+      : draft.kind === "revolve"
+        ? { axis: draft.target ?? "", extent: turnFor(draft), reverse }
+        : { extent: extentFor(draft), ...shapeFor(draft), reverse }),
     keep_lines: draft.keepsLines,
     areas: areas && toAreas(areas),
   };

@@ -404,15 +404,21 @@ export const putOn = (sketch: string, on: string) =>
 export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
   change((file) => edits.putTrimmed(file, sketch, picks));
 
-/** Changes the lines of a sketch, and lets the extrudes that take some of its areas follow. */
+/**
+ * Changes the lines of a sketch, and lets the extrudes that take some of its areas follow, and the
+ * sweeps that go along a line that was split or joined.
+ */
 export const changeLines = (
   id: string,
   edit: (sketch: Sketch, file: EcadFile) => Sketch,
   follow: (around: string[]) => string[],
+  remade: () => edits.Remade | undefined = () => undefined,
 ) =>
   change((file) => {
     const next = edits.changeSketch(file, id, (sketch) => edit(sketch, file));
-    return edits.followAreas(next, id, follow);
+    const made = remade();
+    const along = made ? edits.followPaths(next, id, made) : next;
+    return edits.followAreas(along, id, follow);
   });
 
 // Steps and parts, for the list

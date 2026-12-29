@@ -3,8 +3,25 @@
 import json
 from pathlib import Path
 
+import pytest
 from test_folders import Computer, run
-from test_server import BRACKET, NAME, Message, ask, hear, hear_nothing, with_width
+from test_server import (
+    BRACKET,
+    NAME,
+    Browser,
+    Message,
+    Showing,
+    ask,
+    hear,
+    hear_nothing,
+    shapes,
+    strange_engine,
+    with_width,
+)
+from test_server import run as run_with_engine
+
+import everydaycad as ecad
+from everydaycad.format import to_text
 
 ANY = "draft:"
 WORK = json.loads(BRACKET)
@@ -213,3 +230,53 @@ def test_a_page_brings_its_draft_back_after_the_server_stopped(tmp_path: Path):
         assert (await ask(old, kind="open", name=ANY))["name"] == other["name"]
 
     run(tmp_path, draw, go_on)
+
+
+@pytest.mark.dormant  # The engine starts slowly, and the page has one awake.
+def test_a_sweep_in_a_draft(tmp_path: Path):
+    """Its preview, then the draft as a file, and then without it again."""
+    model = ecad.new("Test")
+    wire = model.add_sketch("Wire")
+    wire.rectangle(2, 2)
+    route = model.add_sketch("Route", on="XZ")
+    route.path([(0, 0), (0, 20), (30, 20)])
+    without = json.loads(to_text(model.file))
+    model.add_part("Pipe").sweep(wire, route, name="Pipe")
+    with_it = json.loads(to_text(model.file))
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser, ANY)
+
+        async def say(**message: object) -> Message:
+            page.last_id += 1
+            await page.ws.send_json({"id": page.last_id, "name": page.name, **message})
+            return await page.reply()
+
+        async def save(file: Message) -> list[float]:
+            reply = await say(kind="save", file=file, base=page.file)
+            page.file, page.revision = file, reply["revision"]
+            head = await page.shapes()
+            assert head["problems"] == []
+            return [part["volume"] for part in head["parts"]]
+
+        assert await save(without) == []
+        before = on_disk(tmp_path)
+        page.last_id += 1
+        look = {"kind": "preview", "id": page.last_id, "name": page.name}
+        await page.ws.send_json({**look, "file": with_it})
+        while (head := (await shapes(page.ws))[0]).get("reply_to") != page.last_id:
+            pass
+        [part] = head["parts"]
+        assert part["volume"] > 100
+        assert await save(with_it) == [part["volume"]]
+        assert on_disk(tmp_path) == before
+
+        to = "pipe.ecad.json"
+        reply = await say(kind="save_draft", path=str(tmp_path), to=to)
+        assert reply["kind"] == "draft_saved"
+        assert json.loads((tmp_path / to).read_text("utf-8")) == with_it
+        page.name = to
+        assert (await say(kind="open"))["file"] == with_it
+        assert await save(without) == []
+
+    run_with_engine(tmp_path, test, strange_engine)

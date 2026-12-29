@@ -16,6 +16,8 @@ from everydaycad.format import FormatError, parse, to_text
 from everydaycad.merge import merge
 from everydaycad.pictures import NotAPicture, find, keep, look, name_for
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 
 def png(width: int = 40, height: int = 20, shade: int = 128) -> bytes:
     def chunk(kind: bytes, data: bytes) -> bytes:

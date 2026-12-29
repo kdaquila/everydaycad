@@ -385,7 +385,7 @@ def test_a_long_arm_bends_as_far_as_all_its_limits():
     free = chain(10)
     machine = limited(free, dict.fromkeys(range(9), (-20, 20)))
     drag, spot = grab(machine, drawn(machine), 9, (160, 0))
-    poses = follow(drag, spot, line((160, 0), (0, 60), 30))
+    poses = follow(drag, spot, line((160, 0), (0, 60), 20))
     assert not machine.past(drag.pose, 1e-5)
     steps = [np.abs(machine.between(a, b)).max() for a, b in itertools.pairwise(poses)]
     assert max(steps) < 60

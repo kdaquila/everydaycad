@@ -27,6 +27,7 @@ from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
     AlongAxis,
+    AlongPath,
     Arc,
     AxisStep,
     BasedOn,
@@ -42,6 +43,7 @@ from everydaycad.format_types import (
     FaceExtent,
     Fillet,
     FilletGroup,
+    HelixPath,
     Import,
     Insert,
     Joint,
@@ -73,6 +75,7 @@ from everydaycad.format_types import (
     SquareAxis,
     SquarePlace,
     Step,
+    Sweep,
     SymmetryConstraint,
     ThroughAxis,
     ThroughPlace,
@@ -450,11 +453,16 @@ NO_RATIO = "The ratio can't be 0, as nothing would move."
 TURNED_ROUND = "min is more than max. Swap them."
 ANGLES = {*LEANS, "angle", "turn", "taper"}
 WIDE = {"depth", "out", "diameter"}
+COILED = {"pitch", "height"}
 PERCENT = {"end_size"}
+COUNTS = {"turns"}
+"""Plain numbers, like percents."""
 SIZES = {
     *("value", "distance", "back", "radius", "min", "max", "at", "offset", "ratio"),
     *WIDE,
+    *COILED,
     *PERCENT,
+    *COUNTS,
     *ANGLES,
 }
 GEOMETRY = {
@@ -659,12 +667,16 @@ nothing solid. Each is named after its kind, such as `pin-plane/plane` and
 `hinge/axis`."""
 
 
-type FromSketch = Extrude | Revolve
-FROM_SKETCH = (Extrude, Revolve)
+type FromSketch = Extrude | Revolve | Sweep
+FROM_SKETCH = (Extrude, Revolve, Sweep)
 """Steps that make something solid out of the areas of a sketch. The sides they make are
 named after its lines, and the edges between those after its points."""
 
-ENDS = {"extrude": {"top", "bottom"}, "revolve": {"start", "end"}}
+ENDS = {
+    "extrude": {"top", "bottom"},
+    "revolve": {"start", "end"},
+    "sweep": {"start", "end"},
+}
 """What each of those calls the faces that no line made. Nothing in a sketch can have
 one of these names."""
 ALWAYS = {"extrude"}
@@ -676,8 +688,12 @@ BACK = "back"
 """What stands in place of a width's id on the side that an extrude goes back to."""
 LEDGE = "ledge"
 """The flat ring where one width ends and another starts, as in `ledge(w1)`."""
-TAGGED = re.compile(rf"([a-z]+[0-9]+|{LEDGE})\(([a-z]+[0-9]+|{BACK})\)")
-"""What an extrude calls something on one of its widths, such as `l1(w1)`."""
+TAGGED = re.compile(
+    rf"([a-z]+[0-9]+|{LEDGE})\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|{BACK})\)"
+)
+"""What an extrude calls something on one of its widths, such as `l1(w1)`, and a sweep
+what is on a piece of its path, such as `l1(s1)`, or goes round the turn between two, as
+in `l1(s1-s2)`."""
 
 
 TIP = "tip"
@@ -699,7 +715,8 @@ def untagged(item: str) -> tuple[str, str]:
 def width_ids(file: EcadFile, document: EcadDocument) -> set[str]:
     """Those in use, and those that a name still mentions after they were deleted. A new
     width can't have one of these, or that name would come to mean another face. Another
-    document can only mention them on copies of parts."""
+    document can only mention them on copies of parts. The pieces of paths are in here
+    too, as names have them in the same place."""
     texts = [
         text
         for home in file.documents
@@ -707,9 +724,22 @@ def width_ids(file: EcadFile, document: EcadDocument) -> set[str]:
         for _, key, text in strings(thing.model_dump(warnings=False))
         if key in GEOMETRY and (home is document or is_on_copy(text))
     ]
-    mentioned = {found[2] for text in texts for found in TAGGED.finditer(text)}
-    steps = [step for step in document.steps if isinstance(step, Extrude)]
-    return mentioned | {width.id for step in steps for width in step.widths or []}
+    mentioned = {
+        id
+        for text in texts
+        for found in TAGGED.finditer(text)
+        for id in found[2].split("-")
+    }
+    return mentioned.union(*(tags_of(step) for step in document.steps))
+
+
+def tags_of(step: Step) -> list[str]:
+    """The ids of its widths, or of the pieces of its path."""
+    if isinstance(step, Extrude):
+        return [width.id for width in step.widths or []]
+    if isinstance(step, Sweep) and isinstance(step.path, AlongPath):
+        return [item.id for item in step.path.items]
+    return []
 
 
 def is_plane(on: str) -> bool:
@@ -781,6 +811,12 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         item = part[1]
         if item == LEDGE:
             return None if tip else "face"
+    if isinstance(made, Sweep) and item not in ENDS["sweep"]:
+        # Along a path every side is on a piece of it, and along a helix none is.
+        item, tag = untagged(item)
+        is_along = isinstance(made.path, AlongPath)
+        if is_along != bool(tag) or not {*tag.split("-")} <= {"", *tags_of(made)}:
+            return None
     if not tip and any(point.id == item for point in sketch.points):
         return "edge"
     faces = (set() if tip else ENDS[made.kind]) | {shape.id for shape in sketch.shapes}
@@ -882,6 +918,21 @@ class _Checker:
     def straight(self, on: str, where: str) -> Iterator[Problem]:
         yield from self._wrong_kind(on, where, "axis", "ucs")
         yield from self._drawn(on, where, Line, Arc, Circle)
+
+    def path(self, on: str, where: str) -> Iterator[Problem]:
+        """Something that a sweep can go along."""
+        yield from self._wrong_kind(on, where)
+        step, item = self._maker(on)
+        if isinstance(step, Sketch):
+            there = [shape.id for shape in step.shapes]
+            if item in SKETCH_AXES:
+                yield Problem(where, not_an_axis(item))
+            elif item not in there:
+                message = f'Sketch "{step.id}" has no line or curve "{item}".'
+                yield Problem(where, f"{message} {instead(item, there)}")
+        elif kind_of(self._document, on) == "face":
+            message = f'"{on}" is a face. Pick an edge, or a line of a sketch.'
+            yield Problem(where, message)
 
     def direction(self, on: str, where: str) -> Iterator[Problem]:
         yield from self._wrong_kind(on, where, "plane", "axis", "ucs")
@@ -1100,6 +1151,8 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         elif isinstance(step, FROM_SKETCH):
             if isinstance(step, Revolve):
                 yield from checker.straight(step.axis, f"{here}/axis")
+            elif isinstance(step, Sweep):
+                yield from _check_path(step, checker, f"{here}/path")
             else:
                 yield from _check_widths(step, here)
                 yield from _check_end_size(step, here)
@@ -1622,6 +1675,31 @@ def _check_widths(step: Extrude, here: str) -> Iterator[Problem]:
             yield Problem(f"{there}/taper", wrong)
 
 
+def _check_path(step: Sweep, checker: _Checker, here: str) -> Iterator[Problem]:
+    path = step.path
+    if isinstance(path, HelixPath):
+        yield from checker.straight(path.axis, f"{here}/axis")
+        if (path.turns is None) == (path.height is None):
+            message = "Say how far it goes with either turns or height"
+            both = ", but not both" if path.turns is not None else ""
+            yield Problem(here, f"{message}{both}.")
+        for name in ("pitch", "turns", "height"):
+            size = getattr(path, name)
+            if size is not None:
+                yield from _above_zero(size, f"{here}/{name}")
+        return
+    for id in _repeated(item.id for item in path.items):
+        message = f'Two pieces of the path have the id "{id}". Change one.'
+        yield Problem(f"{here}/items", message)
+    seen: set[str] = set()
+    for item in path.items:
+        where = f"{here}/items/{item.id}/on"
+        yield from checker.path(item.on, where)
+        if item.on in seen:
+            yield Problem(where, f'"{item.on}" is in the path twice. Take one out.')
+        seen.add(item.on)
+
+
 def _check_blend(
     document: EcadDocument, step: Fillet | Chamfer, here: str
 ) -> Iterator[Problem]:
@@ -1699,7 +1777,8 @@ def shape_name_problem(name: str, kinds: Collection[str] = tuple(ENDS)) -> str |
             message = f'"{name}" is what the ends of {_a(kind)} are called.'
             return f"{message} Pick another."
     if TAGGED.fullmatch(name) or TIP_OF.fullmatch(name):
-        return f'"{name}" is what an extrude calls one of its faces. Pick another.'
+        message = f'"{name}" is what an extrude or a sweep calls one of its faces.'
+        return f"{message} Pick another."
     if re.fullmatch("[a-z]+[0-9]+", name):
         return f'"{name}" looks like an id. Put a space in it, or pick another.'
     return None

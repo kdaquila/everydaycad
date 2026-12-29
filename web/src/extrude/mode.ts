@@ -40,6 +40,7 @@ import { hasDraft, say, useWindow } from "@/state/window";
 import {
   fileWith,
   hasTarget,
+  pieceAt,
   madeBefore,
   targetField,
   targetIn,
@@ -48,15 +49,23 @@ import {
   whyNotReady,
 } from "./choices";
 import { holdPreview, problemNow } from "./look";
-import { type Draft, type Goes, isExtruding, useExtrude, whyNotBesideExtrude } from "./state";
+import {
+  type Draft,
+  type Goes,
+  goesRound,
+  isExtruding,
+  useExtrude,
+  whyNotBesideExtrude,
+} from "./state";
 import { typedWidths } from "./tapering";
 
-/* Making an extrude, a revolve or a cut, and changing one. Nothing is in the file until OK. */
+/* Making an extrude, a revolve, a sweep or a cut, and changing one. Nothing is in the file until OK. */
 
 const { getState: get, setState: set } = useExtrude;
 
 const DISTANCE = "10";
 const ANGLE = "90";
+const HELIX = { pitch: "5", coils: "5", height: "25" };
 
 // Starting
 
@@ -83,7 +92,10 @@ export const whyNotExtrude = () =>
 const start = (kind: Draft["kind"]) => () => {
   const document = files.currentDocument();
   const selected = files.sketchIn(document, selectedStep());
-  const [unused, ...others] = sketches().filter(({ id }) => !isUsed(id, document));
+  const canBe = ({ id }: Sketch) => kind !== "sweep" || areasOf(id).length > 0;
+  const [unused, ...others] = sketches().filter(
+    (sketch) => !isUsed(sketch.id, document) && canBe(sketch),
+  );
   begin({
     kind,
     documentId: document?.id ?? "",
@@ -95,17 +107,21 @@ const start = (kind: Draft["kind"]) => () => {
     angle: ANGLE,
     ...narrowingOf(),
     widths: [],
+    ...pathOf(),
     reverse: false,
     keepsLines: false,
+    isPickingPath: false,
     isPickingTarget: false,
     isPickingAbout: false,
     isTouched: false,
   });
-  const sketch = selected ?? (others.length ? undefined : unused);
+  const chosen = selected && canBe(selected) ? selected : undefined;
+  const sketch = chosen ?? (others.length ? undefined : unused);
   if (sketch) chooseSketch(sketch.id);
 };
 export const startExtrude = start("extrude");
 export const startRevolve = start("revolve");
+export const startSweep = start("sweep");
 
 function begin(draft: Draft) {
   // Only one thing at a time can be picked for.
@@ -121,11 +137,11 @@ function begin(draft: Draft) {
 export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) {
   const step = files.extrudeIn(files.currentDocument(), id);
   const isRight = step && (!kind || step.kind === kind);
-  const what = kind === "revolve" ? "a revolve" : "an extrude";
+  const what = kind === "revolve" || kind === "sweep" ? `a ${kind}` : "an extrude";
   return whyNotNow() ?? (isRight ? undefined : `Select ${what} in the list first.`);
 }
 
-/** Opens an extrude, a revolve or a cut. If its face or axis is lost, it asks for another one. */
+/** Opens an extrude, a revolve, a sweep or a cut. If what it needs is lost, it asks for another one. */
 export function editExtrude(id: string | undefined) {
   const problem = whyNotEditExtrude(id);
   const document = files.currentDocument();
@@ -134,20 +150,26 @@ export function editExtrude(id: string | undefined) {
     say(problem ?? "");
     return;
   }
-  const where = `documents/${document.id}/steps/${step.id}/${targetField(step.kind)}`;
-  const trouble = useServer.getState().solids?.problems.find((each) => each.where === where);
+  const at = `documents/${document.id}/steps/${step.id}/`;
+  const problems = useServer.getState().solids?.problems ?? [];
+  const trouble = problems.find(({ where }) => where === at + targetField(step.kind));
+  const piece = problems.find(
+    ({ where, choices }) => where.startsWith(at) && pieceAt(where) && choices?.length,
+  );
   const target = targetIn(step) ?? "";
   // It can also be there and not work, like when it is behind the sketch.
   const isThere =
     trouble?.choices?.some(({ name }) => name === target) ||
-    (step.kind === "revolve"
+    (step.kind !== "extrude"
       ? straightAt(target) !== undefined
       : shownParts().some(({ solid }) =>
           solid.faces.some((each) => fits(target, each, solid.faces)),
         ));
   const isLost = trouble && !isThere;
   const draft = draftOf(step, document.id);
-  begin(isLost ? { ...draft, target: undefined, lost: target, isPickingTarget: true } : draft);
+  if (isLost) begin({ ...draft, target: undefined, lost: target, isPickingTarget: true });
+  else if (piece) begin({ ...draft, isPickingPath: true, replacing: pieceAt(piece.where) });
+  else begin(draft);
   showAreas(step.sketch, listed(step));
 }
 
@@ -174,8 +196,10 @@ function draftOf(step: FromSketch, documentId: string): Draft {
     angle: turn?.kind === "angle" ? String(turn.angle) : ANGLE,
     ...narrowingOf(step),
     widths: step.kind === "extrude" ? typedWidths(step.widths) : [],
-    reverse: step.reverse ?? false,
+    ...pathOf(step),
+    reverse: ("path" in step ? "reverse" in step.path && step.path.reverse : step.reverse) ?? false,
     keepsLines: step.keep_lines ?? false,
+    isPickingPath: false,
     isPickingTarget: false,
     isPickingAbout: false,
     isTouched: false,
@@ -194,6 +218,27 @@ function narrowingOf(step?: FromSketch): Pick<Draft, "narrowsBy" | "taper" | "en
   };
 }
 
+/** What a sweep goes along. */
+function pathOf(
+  step?: FromSketch,
+): Pick<
+  Draft,
+  "follows" | "path" | "corners" | "measures" | "leftHanded" | "pitch" | "coils" | "height"
+> {
+  const path = step?.kind === "sweep" ? step.path : undefined;
+  const helix = path?.kind === "helix" ? path : undefined;
+  return {
+    follows: path?.kind ?? "along",
+    path: path?.kind === "along" ? path.items : [],
+    corners: (path?.kind === "along" && path.corners) || "sharp",
+    measures: helix?.height === undefined ? "turns" : "height",
+    leftHanded: helix?.left_handed ?? false,
+    pitch: String(helix?.pitch ?? HELIX.pitch),
+    coils: String(helix?.turns ?? HELIX.coils),
+    height: String(helix?.height ?? HELIX.height),
+  };
+}
+
 // Choosing
 
 /** Changes something in the panel. */
@@ -201,9 +246,9 @@ export function choose(chosen: Partial<Draft>) {
   const { draft } = get();
   if (!draft) return;
   // A click can only pick one thing.
-  const one = chosen.isPickingTarget ? { isPickingAbout: false } : {};
-  const other = chosen.isPickingAbout ? { isPickingTarget: false } : {};
-  set({ draft: { ...draft, isTouched: true, ...one, ...other, ...chosen } });
+  const isPicking = chosen.isPickingTarget || chosen.isPickingAbout || chosen.isPickingPath;
+  const none = { isPickingTarget: false, isPickingAbout: false, isPickingPath: false };
+  set({ draft: { ...draft, isTouched: true, ...(isPicking && none), ...chosen } });
 }
 
 /** What an end size starts with, so that it shows at once. */
@@ -217,7 +262,7 @@ export function chooseNarrowing(narrowsBy: Draft["narrowsBy"]) {
   choose({ narrowsBy, endSize, isPickingAbout: false });
 }
 
-/** What a revolve turns around for a start: the center line of its sketch, if it has only one. */
+/** What a revolve or a helix goes around for a start: the center line of its sketch, if it has only one. */
 function axisFor({ target, sketch: before }: Draft, sketch: Sketch) {
   const { id, shapes } = sketch;
   if (target && !target.startsWith(`${before}/`) && liesIn(sketch, target)) return target;
@@ -237,7 +282,7 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const own = made.find((part) => part.id === sketch.part);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
-  const axis = draft.kind === "revolve" ? axisFor(draft, sketch) : undefined;
+  const axis = goesRound(draft) ? axisFor(draft, sketch) : undefined;
   const next = {
     ...draft,
     isTouched: draft.isTouched || isTouched,
@@ -250,7 +295,12 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
     about: draft.sketch === id ? draft.about : undefined,
     // They were for another outline.
     widths: draft.sketch === undefined || draft.sketch === id ? draft.widths : [],
-    ...(draft.kind === "revolve" && { target: axis, lost: undefined, isPickingTarget: !axis }),
+    ...(goesRound(draft) && { target: axis, lost: undefined, isPickingTarget: !axis }),
+    // A path is square to its outline, so it is never in the same sketch.
+    ...(draft.kind === "sweep" && {
+      path: draft.path.filter(({ on }) => !on.startsWith(`${id}/`)),
+      isPickingPath: draft.follows === "along",
+    }),
   } as const;
   // The only one there is stays the whole sketch, whatever is drawn in it later.
   const isAll = area?.is_in_whole && areasOf(id).filter((each) => each.is_in_whole).length === 1;
@@ -283,6 +333,22 @@ export function chooseGoes(goes: Goes) {
   const { draft } = get();
   if (draft) choose({ goes, isPickingTarget: goes === "face" && !draft.target });
   turnToFace();
+}
+
+/** Along what is picked, or round an axis. */
+export function chooseFollows(follows: Draft["follows"]) {
+  const { draft } = get();
+  if (!draft || draft.follows === follows) return;
+  const sketch = files.sketchIn(files.currentDocument(), draft.sketch);
+  const isHelix = follows === "helix";
+  const target = isHelix && sketch ? (draft.target ?? axisFor(draft, sketch)) : draft.target;
+  choose({
+    follows,
+    target,
+    isPickingTarget: isHelix && sketch !== undefined && !target,
+    isPickingPath: !isHelix && sketch !== undefined && !draft.path.length,
+    replacing: undefined,
+  });
 }
 
 /** A face is on one side only, so that says which way to go. */
@@ -346,8 +412,8 @@ export function chooseTarget(name: string) {
   hover(null);
 }
 
-const TWINS =
-  "Something else looks just like this, so an extrude couldn't tell them apart. Pick another.";
+export const TWINS =
+  "Something else looks just like this, so the file couldn't tell them apart. Pick another.";
 
 export const TOO_LATE = "That was made by this step or a later one. Pick something from before.";
 
@@ -473,6 +539,14 @@ function takeOver(draft: Draft, step: FromSketch): Draft {
     back: pick("back"),
     turns: pick("turns"),
     angle: pick("angle"),
+    follows: pick("follows"),
+    path: pick("path"),
+    corners: pick("corners"),
+    measures: pick("measures"),
+    leftHanded: pick("leftHanded"),
+    pitch: pick("pitch"),
+    coils: pick("coils"),
+    height: pick("height"),
     narrowsBy: pick("narrowsBy"),
     taper: pick("taper"),
     endSize: pick("endSize"),
@@ -490,7 +564,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const { draft } = get();
   const home = was?.documents.find(({ id }) => id === draft?.documentId);
   if (!draft || !home) return;
-  const { id, sketch, part, target, lost, about, before } = draft;
+  const { id, sketch, part, target, lost, about, path, before } = draft;
   const stepId = (old: string | undefined) =>
     old && newIdOf(ids, "documents", home.id, "steps", old);
   const nameOf = (name: string | undefined) =>
@@ -508,6 +582,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
       target: nameOf(target),
       lost: nameOf(lost),
       about: nameOf(about),
+      path: withNewIds(path, home, ids),
       // Only ids are different.
       before: before && (files.extrudeIn(now, stepId(id)) ?? before),
     },
@@ -520,12 +595,13 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
   for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
     const { draft } = get();
     if (!draft) return;
-    const { distance, back, angle, taper, endSize, widths } = draft;
+    const { distance, back, angle, taper, endSize, widths, pitch, coils, height } = draft;
     // As the file calls them, or it wouldn't know that they are sizes.
-    const typed = { distance, back, angle, taper, end_size: endSize, widths };
+    const sizes = { distance, back, angle, taper, end_size: endSize, widths };
+    const typed = { ...sizes, pitch, turns: coils, height };
     const before = draft.before && renameInFormulas(draft.before, old, name);
-    const { end_size: size, ...others } = renameInFormulas(typed, old, name);
-    set({ draft: { ...draft, before, ...others, endSize: size } });
+    const { end_size: size, turns, ...others } = renameInFormulas(typed, old, name);
+    set({ draft: { ...draft, before, ...others, endSize: size, coils: turns } });
   }
 }
 

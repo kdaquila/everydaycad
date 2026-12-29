@@ -9,6 +9,7 @@ sketch. After a full turn there is neither. What lies on the axis makes no side.
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 from build123d import Axis, Edge, Face, Plane, Solid, Vector
@@ -62,6 +63,9 @@ class FlatAxis:
                 return Straight(self.settle(ends[0]), self.settle(ends[1])), 0.0, 1.0
         return shape, self._until(shape, t0), self._until(shape, t1)
 
+    def cuts(self, shape: Flat, t0: float, t1: float) -> list[float]:
+        return []
+
     def wants_spline(self, shape: Round, t0: float, t1: float) -> bool:
         """If a circle ends on the axis it is turned around, Open CASCADE saves it as
         STEP and then opens something else, such as all that is around a lens. That
@@ -106,12 +110,12 @@ def lay_flat(axis: Axis, plane: Plane) -> FlatAxis | None:
 
 def crosses(region: Region, axis: FlatAxis) -> bool:
     """Whether an area has something on both sides of the axis. Touching it is fine."""
-    offs = [
+    found = [
         off
         for run in region.outside
-        for off in _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
+        for off in distances(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
     ]
-    return min(offs) < -TOUCH and max(offs) > TOUCH
+    return min(found) < -TOUCH and max(found) > TOUCH
 
 
 def join_along(region: Region, axis: FlatAxis) -> Region:
@@ -119,7 +123,7 @@ def join_along(region: Region, axis: FlatAxis) -> Region:
     Open CASCADE can't turn a corner between two of them."""
 
     def is_on(run: Run) -> bool:
-        offs = _offs(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
+        offs = distances(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), axis)
         return all(abs(off) <= TOUCH for off in offs)
 
     outside = region.outside
@@ -141,7 +145,26 @@ def _ends(run: Run) -> tuple[complex, complex]:
     return ends[::-1] if run.is_backward else ends
 
 
-def _offs(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
+def crossings(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> list[float]:
+    """Where a stretch goes from one side of the axis to the other, in order. A place
+    where it only touches the axis isn't one."""
+    ts = np.linspace(t0, t1, 257).tolist()
+    offs = [axis.off(shape.at(t)) for t in ts]
+    found: list[float] = []
+    for (low, high), (a, b) in zip(pairwise(ts), pairwise(offs), strict=True):
+        if (a > 0) == (b > 0):
+            continue
+        for _ in range(60):
+            half = (low + high) / 2
+            if (axis.off(shape.at(half)) > 0) == (a > 0):
+                low = half
+            else:
+                high = half
+        found.append((low + high) / 2)
+    return found
+
+
+def distances(shape: Flat, t0: float, t1: float, axis: FlatAxis) -> Iterator[float]:
     """How far from the axis a stretch is, at its ends and wherever it turns back."""
     yield axis.off(shape.at(t0))
     yield axis.off(shape.at(t1))

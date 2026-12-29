@@ -15,6 +15,8 @@ from everydaycad.api import Sketch
 from everydaycad.format import FormatError, parse, to_text
 from everydaycad.format_types import Curve, Line, Revolute
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 
 def plate(length: float = 60) -> ecad.Model:
     model = ecad.new("Test")
@@ -357,7 +359,7 @@ def test_notes_on_parts_and_dimensions(tmp_path: Path):
         ("a & b", "mean something"),
         ("Top", "ends of an extrude"),
         ("l3", "looks like an id"),
-        ("tip(s1)", "what an extrude calls one of its faces"),
+        ("tip(s1)", "calls one of its faces"),
         ("seat2", "looks like an id"),
     ],
 )

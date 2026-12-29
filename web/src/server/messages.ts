@@ -505,7 +505,7 @@ export interface NewItemIds {
   constraints: [string, string, string, string];
 }
 /**
- * The areas of a sketch that each extrude or revolve takes, by the id of that step. An area goes by the shapes around it.
+ * The areas of a sketch that each extrude, revolve or sweep takes, by the id of that step. An area goes by the shapes around it.
  */
 export interface AreaPicks {
   [k: string]: string[][];
@@ -1163,7 +1163,7 @@ export interface OutlineEdge {
  */
 export interface AreaShape {
   /**
-   * Its name, ready to go in the areas of an extrude or a revolve.
+   * Its name, ready to go in the areas of an extrude, a revolve or a sweep.
    */
   around: string[];
   /**
@@ -1175,7 +1175,7 @@ export interface AreaShape {
    */
   outlines: Spot[][];
   /**
-   * Whether an extrude or a revolve that names no areas takes it. None are where lines cross, as it can't do without names there.
+   * Whether an extrude, a revolve or a sweep that names no areas takes it. None are where lines cross, as it can't do without names there.
    */
   is_in_whole: boolean;
   /**
@@ -1603,7 +1603,7 @@ export interface TrimCut {
    */
   sketch: SketchContent;
   /**
-   * The extrudes and revolves whose areas go by other names then, with all the areas they take.
+   * The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
    */
   picks: AreaPicks;
   /**

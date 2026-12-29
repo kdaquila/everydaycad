@@ -18,7 +18,7 @@ export type Id = string;
  */
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step =
-  Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Fillet | Chamfer | Import | Insert;
+  Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Sweep | Fillet | Chamfer | Import | Insert;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -84,6 +84,10 @@ export type Extent = DistanceExtent | FaceExtent | OpenExtent;
  * How far a revolve turns.
  */
 export type RevolveExtent = FullExtent | AngleExtent;
+/**
+ * What a sweep goes along.
+ */
+export type SweepPath = AlongPath | HelixPath;
 export type Joint = Revolute | OtherJoint | CustomJoint | Relationship;
 /**
  * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
@@ -834,6 +838,90 @@ export interface AngleExtent {
    * True to go half of the angle each way from the sketch.
    */
   both_ways?: boolean;
+}
+/**
+ * Moves areas of a sketch along a path. The sketch has to be square to the path, at one of its ends, or anywhere on a path that is closed. With a helix, it lies in one plane with the axis.
+ */
+export interface Sweep {
+  id: Id;
+  name: string;
+  kind: "sweep";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * "new" makes the part. "add" and "cut" change it.
+   */
+  operation: "add" | "cut" | "new";
+  sketch: Id;
+  /**
+   * As in an extrude. Left out, it takes the whole sketch.
+   *
+   * @minItems 1
+   */
+  areas?: [Area, ...Area[]];
+  path: SweepPath;
+  /**
+   * As in an extrude: true to keep the lines where an add meets the part.
+   */
+  keep_lines?: boolean;
+}
+/**
+ * Lines, curves and edges that meet end to end. They can be of several sketches and parts, in any order. Where the last one gets back to the first one, the path is closed.
+ */
+export interface AlongPath {
+  kind: "along";
+  /**
+   * @minItems 1
+   */
+  items: [PathItem, ...PathItem[]];
+  /**
+   * What happens where the path turns sharply. "sharp" cuts both sides at an angle, so that they meet as in a picture frame. "round" goes round the outside.
+   */
+  corners?: "sharp" | "round";
+}
+/**
+ * One piece of a path.
+ */
+export interface PathItem {
+  /**
+   * The faces along it are named after this, such as pipe/l1(s1), and those of a rounded turn after both pieces, such as pipe/l1(s1-s2).
+   */
+  id: ItemId;
+  /**
+   * A line, arc, circle or curve of a sketch, such as route/l1, or an edge.
+   */
+  on: GeometryName;
+}
+/**
+ * Round an axis while going along it, as a coil spring or a thread does. How far it is from the axis comes from the sketch. Give turns or height, but not both.
+ */
+export interface HelixPath {
+  kind: "helix";
+  /**
+   * This has to lie in the plane of the sketch.
+   */
+  axis: StraightName;
+  /**
+   * How far it goes along the axis in one turn.
+   */
+  pitch: Size;
+  /**
+   * How many times it goes round. It doesn't have to be a whole number.
+   */
+  turns?: Size;
+  /**
+   * How far it goes along the axis in all, from the middle of the outline at the start to its middle at the end.
+   */
+  height?: Size;
+  /**
+   * Most screws are right-handed. True for the opposite.
+   */
+  left_handed?: boolean;
+  /**
+   * True to go against the axis. It stays right-handed or left-handed.
+   */
+  reverse?: boolean;
 }
 /**
  * Rounds edges.

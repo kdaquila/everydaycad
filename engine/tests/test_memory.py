@@ -30,7 +30,13 @@ from everydaycad.worker import Build, _Desk
 
 type Data = dict[str, Any]
 
-SOLID = {"extrude", "revolve"}  # the steps that make something solid
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_memory() -> None:
+    """Nothing is shared here, as building it is what these test."""
+
+
+SOLID = {"extrude", "revolve", "sweep"}  # the steps that make something solid
 
 
 class NoPipe:
@@ -373,6 +379,12 @@ def an_edge(dice: random.Random, extrudes: list[Data]) -> str:
     """One that a rectangle has. It may be gone, or never have been there."""
     made = dice.choice(extrudes)
     step = made["id"]
+    if made["kind"] == "sweep" and dice.random() < 0.8:
+        tag = "" if made["path"]["kind"] == "helix" else "(s1)"
+        line = f"{step}/l{dice.randint(1, 4)}{tag}"
+        return dice.choice(
+            [f"{step}/p{dice.randint(1, 4)}{tag}", f"{line} & {step}/end"]
+        )
     if made["kind"] == "revolve" and dice.random() < 0.7:
         return f"{step}/p{dice.randint(1, 4)}"  # The others aren't there after a turn.
     line = f"{step}/l{dice.randint(1, 4)}"
@@ -425,9 +437,45 @@ def around(dice: random.Random, steps: list[Data], sketch: Data) -> str:
     return fresh["place"]["on"]
 
 
+def route(dice: random.Random, steps: list[Data], id: str) -> tuple[list[Data], Data]:
+    """Something to go along for an outline on XY, and the sketch that it is in, if it
+    needs one."""
+    if dice.random() < 0.3:
+        path = {"kind": "helix", "axis": dice.choice(["X", "X", "Y", "Z"])}
+        path |= {"pitch": dice.choice([25, "a * 5", 3]), "reverse": dice.random() < 0.5}
+        far = {"turns": dice.choice([0.5, 1.2, "a / 6"])}
+        return [], path | (far if dice.random() < 0.7 else {"height": "b * 2"})
+    corners = {"corners": dice.choice(["sharp", "round"])}
+    made = [step["id"] for step in steps if step["kind"] in SOLID]
+    if made and dice.random() < 0.3:
+        item = {"id": "s1", "on": f"{dice.choice(made)}/p{dice.randint(1, 4)}"}
+        return [], {"kind": "along", "items": [item], **corners}
+    x, up, out = dice.randint(1, 9), dice.randint(8, 20), dice.choice([-1, 1]) * 20
+    ends = [[x, 0], [x, up], [x + out, up + dice.choice([0, 6])]]
+    sketch: Data = {
+        **{"id": f"{id}-r", "name": f"{id} route", "kind": "sketch", "on": "XZ"},
+        "points": [{"id": f"p{i}", "at": at} for i, at in enumerate(ends, 1)],
+        "shapes": [
+            {"id": "l1", "kind": "line", "start": "p1", "end": "p2"},
+            {"id": "l2", "kind": "line", "start": "p2", "end": "p3"},
+        ],
+        "constraints": [
+            {"id": "c1", "kind": "vertical", "items": ["l1"]},
+            {"id": "c2", "kind": "coincident", "items": ["p1", "x-axis"]},
+        ],
+        "dimensions": [
+            {"id": "d1", "kind": "distance", "items": ["l1"], "value": "b + 8"}
+        ],
+    }
+    items = [{"id": f"s{i}", "on": f"{id}-r/l{i}"} for i in (1, 2)]
+    items = items[: dice.choice([1, 2, 2])]
+    return [sketch], {"kind": "along", "items": items, **corners}
+
+
 def with_ends(document: Data) -> None:
-    """The ends of a revolve have other names than those of an extrude."""
-    revolves = {step["id"] for step in document["steps"] if step["kind"] == "revolve"}
+    """The ends of a revolve or a sweep have other names than those of an extrude."""
+    others = {"revolve", "sweep"}
+    revolves = {step["id"] for step in document["steps"] if step["kind"] in others}
     other = {"top": "end", "bottom": "start"}
 
     def swap(name: re.Match[str]) -> str:
@@ -508,6 +556,24 @@ def new_steps(
         **drawn,
     }
     has_areas = any(shape["id"] == "o1" for shape in drawn["shapes"][1:])
+    if dice.random() < 0.15:
+        needed, path = route(dice, steps, id)
+        sketch["on"] = "XY" if dice.random() < 0.9 else on
+        return [
+            sketch,
+            *needed,
+            {
+                "id": id,
+                "name": id,
+                "kind": "sweep",
+                "part": part,
+                "operation": operation,
+                "sketch": f"{id}-s",
+                "areas": some_areas(dice, sketch, variables) if has_areas else None,
+                "path": path,
+                "keep_lines": dice.random() < 0.2,
+            },
+        ]
     if dice.random() < 0.25:
         return [
             sketch,
@@ -641,7 +707,13 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
             distance = {"kind": "distance", "distance": size(dice)}
             step = dice.choice(extrudes)
             drawn = next((it for it in steps if it["id"] == step.get("sketch")), {})
-            if step["kind"] == "revolve":
+            if step["kind"] == "sweep":
+                path = step["path"]
+                if path["kind"] == "helix":
+                    path["pitch"] = dice.choice([22, "a * 4", 40])
+                else:
+                    path["corners"] = dice.choice(["sharp", "round"])
+            elif step["kind"] == "revolve":
                 if dice.random() < 0.6:
                     step["extent"] = turned(dice)
                 else:
@@ -651,7 +723,8 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                 step["extent"] = distance if dice.random() < 0.6 else other
         case 6:
             step = dice.choice(extrudes)
-            step["reverse"] = not step.get("reverse", False)
+            if step["kind"] != "sweep":
+                step["reverse"] = not step.get("reverse", False)
         case 7:
             step = dice.choice(extrudes)
             step["operation"] = dice.choice(["add", "cut", "new"])
@@ -853,7 +926,8 @@ class Counter:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.memory = Memory()
         self._done: list[str] = []
-        watched = ((reach, "extrude"), (module, "revolve"), (module, "blend"))
+        makers = ((module, name) for name in ("revolve", "along", "around", "blend"))
+        watched = ((reach, "extrude"), *makers)
         for where, name in watched:
             monkeypatch.setattr(where, name, self._counted(getattr(where, name)))
 
@@ -928,6 +1002,33 @@ def test_only_what_changed_is_built_again(counter: Counter):
     model.steps["outline"].group = model.steps["base"].group = "Bottom"
     model.sketches["post-spot"].data.part = None
     assert counter.build(model)[1] == []
+
+
+def test_a_sweep_is_built_again_when_its_path_changes(counter: Counter):
+    model = two_parts()
+    base = model.parts["base"]
+    route = model.add_sketch("Route", on="XZ")
+    route.path([(3, 5), (3, 20), (10, 20)])
+    route.dimension("p1", "origin", value=5, kind="vertical")
+    route.dimension("p1", "origin", value=3, kind="horizontal")
+    route.vertical("l1")
+    route.horizontal("l2")
+    route.dimension("l2", value="post")
+    ring = model.add_sketch("Ring", on=model.extrudes["base"].top)
+    ring.circle(2, at=(3, 5))
+    base.sweep(ring, [route.line_name("l1"), route.line_name("l2")], name="Rail")
+    ring.set_dimension("d1", 2)
+    first, done = counter.build(model)
+    assert [str(problem) for problem in first.problems] == []
+    assert done == ["base", "post", "pin", "lid", "rail"]
+    assert counter.build(model)[1] == []
+
+    model.set_variable("lid", 4)  # another part
+    assert counter.build(model)[1] == ["lid"]
+    model.sweeps["rail"].round_corners = True
+    assert counter.build(model)[1] == ["rail"]
+    model.set_variable("post", 7)  # what a line of the path goes by
+    assert counter.build(model)[1] == ["post", "pin", "rail"]
 
 
 def test_a_fillet_is_built_again_when_its_edges_or_sizes_change(counter: Counter):

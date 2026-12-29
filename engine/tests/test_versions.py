@@ -22,6 +22,8 @@ from everydaycad.folder import Folder
 from everydaycad.format_types import EcadFile, Line, Sketch
 from everydaycad.merge import Conflict, Side, _Merge, merge
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 EXAMPLES = Path(__file__).parents[2] / "examples"
 
 type Json = dict[str, Any]

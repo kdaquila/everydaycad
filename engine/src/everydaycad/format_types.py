@@ -680,6 +680,59 @@ class AngleExtent(BaseModel):
     """
 
 
+class PathItem(BaseModel):
+    """
+    One piece of a path.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    """
+    The faces along it are named after this, such as pipe/l1(s1), and those of a rounded turn after both pieces, such as pipe/l1(s1-s2).
+    """
+    on: GeometryName
+    """
+    A line, arc, circle or curve of a sketch, such as route/l1, or an edge.
+    """
+
+
+class HelixPath(BaseModel):
+    """
+    Round an axis while going along it, as a coil spring or a thread does. How far it is from the axis comes from the sketch. Give turns or height, but not both.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["helix"]
+    axis: StraightName
+    """
+    This has to lie in the plane of the sketch.
+    """
+    pitch: Size
+    """
+    How far it goes along the axis in one turn.
+    """
+    turns: Size | None = None
+    """
+    How many times it goes round. It doesn't have to be a whole number.
+    """
+    height: Size | None = None
+    """
+    How far it goes along the axis in all, from the middle of the outline at the start to its middle at the end.
+    """
+    left_handed: bool = False
+    """
+    Most screws are right-handed. True for the opposite.
+    """
+    reverse: bool = False
+    """
+    True to go against the axis. It stays right-handed or left-handed.
+    """
+
+
 type AroundItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
 
 
@@ -1104,6 +1157,22 @@ How far a revolve turns.
 """
 
 
+class AlongPath(BaseModel):
+    """
+    Lines, curves and edges that meet end to end. They can be of several sketches and parts, in any order. Where the last one gets back to the first one, the path is closed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["along"]
+    items: Annotated[list[PathItem], Field(min_length=1)]
+    corners: Literal["sharp", "round"] = "sharp"
+    """
+    What happens where the path turns sharply. "sharp" cuts both sides at an angle, so that they meet as in a picture frame. "round" goes round the outside.
+    """
+
+
 type Extent = Annotated[
     DistanceExtent | FaceExtent | OpenExtent, Field(discriminator="kind")
 ]
@@ -1426,9 +1495,45 @@ class Revolve(BaseModel):
     """
 
 
+type SweepPath = Annotated[AlongPath | HelixPath, Field(discriminator="kind")]
+"""
+What a sweep goes along.
+"""
+
+
 type Joint = Annotated[
     Revolute | OtherJoint | CustomJoint | Relationship, Field(discriminator="kind")
 ]
+
+
+class Sweep(BaseModel):
+    """
+    Moves areas of a sketch along a path. The sketch has to be square to the path, at one of its ends, or anywhere on a path that is closed. With a helix, it lies in one plane with the axis.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["sweep"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    operation: Literal["add", "cut", "new"]
+    """
+    "new" makes the part. "add" and "cut" change it.
+    """
+    sketch: Id
+    areas: Annotated[list[Area] | None, Field(min_length=1)] = None
+    """
+    As in an extrude. Left out, it takes the whole sketch.
+    """
+    path: SweepPath
+    keep_lines: bool = False
+    """
+    As in an extrude: true to keep the lines where an add meets the part.
+    """
 
 
 type Step = Annotated[
@@ -1439,6 +1544,7 @@ type Step = Annotated[
     | UcsStep
     | Extrude
     | Revolve
+    | Sweep
     | Fillet
     | Chamfer
     | Import

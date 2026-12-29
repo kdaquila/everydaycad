@@ -53,7 +53,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Step | What Open CASCADE reports | Names in the trial |
 |---|---|---|
 | Revolve | The side each line makes. **After a full turn, flat faces are missing**, but they can be found for certain by the circles their ends make | `ring/l1`, `ring/start`, `ring/end` |
-| Sweep | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
+| Sweep ([built since](#sweeps), with other names) | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
 | Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
 | Shell | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
@@ -77,7 +77,7 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a shell or copy, a helix, a sweep that isn't flat, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** edge names after a shell or copy, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
 
 ## Fillets and chamfers
 
@@ -169,6 +169,49 @@ Built for [issue 123](https://github.com/kdaquila/everydaycad/issues/123). The p
 - **One piece can't go from wider than the sketch to narrower** here, as its corners open on one side of the sketch and close on the other. It says so.
 
 **Not tested:** handles shorter than 0.001 mm. They are rounded in the file, so they can point the wrong way.
+
+## Sweeps
+
+Tried out for [issue 204](https://github.com/kdaquila/everydaycad/issues/204), before and while [sweep.py](../engine/src/everydaycad/sweep.py) was made. Everything goes through `BRepOffsetAPI_MakePipeShell`. The volume of a sweep is known without it: the area times the way that its middle goes, plus or minus what the turns make. About 950 random ones, with rectangles, circles and tubes along lines and arcs, were built and compared with that. The others were refused with a plain message.
+
+**"Valid" isn't enough.** Open CASCADE calls many sweeps valid that run into themselves, or that miss half of their volume. So each one is checked in three ways: the volume, that every face has a name, and `BRepAlgoAPI_Check`, which finds a shape that crosses itself. That takes 0.01 to 1.5 seconds along a path. On a coil of 30 turns it took over 40 seconds, so a helix is checked by its outline instead: whether the next turn touches it, in the plane through the axis.
+
+### Along a path
+
+- **The setting for turns has to be given.** The default is silently wrong at every sharp turn. "Right corner" (cut at an angle) and "round corner" are exact between straight lines.
+- **A turn cut at an angle beside an arc or a curve comes out broken**, so that is refused. A rounded one works, also beside an arc. Beside a curve it works with a rectangle, but not always with a circle.
+- **Below 0.573 degrees no turn is made**, and the pieces just come apart. From 0.05 degrees on that is refused. Smaller ones count as smooth.
+- **An outline that crosses the line that a rounded turn pivots on** can come out broken, and so can a side with both ends on that line. Such sides are cut there first, and halfway in between, and get one name again after it. For a circle with its middle on the path, it depends on where its seam is. If the best place fails, up to three others are tried.
+- **A circle that crosses that line off its middle** keeps two faces on each rounded turn. They share their name, so nothing can go by one of them alone, and the message says so. Joining them breaks the solid.
+- **Rounded turns come as trimmed revolved surfaces**, even where they are plain cylinders. Those of straight lines are made real cylinders, so that a sketch or an axis can go by them. `ShapeCustom_SweptToElementary` should do that, but leaves them alone, or crashes the process if the surface isn't trimmed.
+- **A closed path** works if it is flat, or if the outline comes back as it left. Going around some paths in space turns it a bit, so the ends don't fit, and that is refused.
+- **An edge of a coil can be a path too.** A circle or a tube along it took about a second. A rectangle ended within 0.013 mm of where the least twist would put it.
+- **A curve that comes back exactly the way it went**, like the top of a handle, makes nothing. At 179.9 and 180.1 degrees it works. So it is swept in two halves.
+- **A curve without a handle** has no direction at its end, so it is refused with that reason.
+- **On a closed path of curves, the sides of the longest one are in two faces**, as it starts in the middle of that. Those share a name, so no later step can use them. Another size can make another one the longest.
+- **Known gap:** with a rectangle on a closed path of just two pieces with rounded turns, two edges on the inside can't be told apart. Both are refused as names.
+
+### Along a helix
+
+- **It has to be told which way is up** (`SetMode` with the axis). With the default, the outline slowly tips over, and at 50 turns nothing was built. With it, 10 to 30 turns are exact to 0.00000004 of the volume.
+- **A helix has to be made in quarter turns.** Each line of the outline then makes a face for every quarter. With longer pieces Open CASCADE often misses where a side meets something else:
+  - As one long face, a thread that ran out of the end of a rod or a nut mostly wasn't cut at all. A rod that ended inside a coil went wrong 8 times out of 8. All of it was "valid", and in some cases "what is left" and "what is shared" still added up to the whole.
+  - With a face for each turn, a flat cut through a round coil was off by half a turn in 3 of 10 cases.
+  - With quarter turns, all of about 70 cuts and adds came out right, or as something that isn't valid and is refused. It is also faster. Tolerance, turning the rod's seam away and making the coil turn by turn into one curve didn't help.
+  - One long edge also loses turns by itself: at 50 turns, 42% of the volume was gone.
+- **Every add and cut of a helix is measured**: what is left has to be the part without what the two share. If it isn't, the step is refused. So is any other step where the volume stays the same although the two overlap.
+- **The seams between the quarters don't show in the app** (a picture from Python still has them), as they are treated like the seam of a round face (`first_piece` in [naming.py](../engine/src/everydaycad/naming.py)). So edges along a coil are whole and have lasting names. Its sides are only counted, as in `coil/o1 (3 of 32)`.
+- **A thread leaves a strip of the rod for each turn, and Open CASCADE ends each one at the seam of the round face.** They can't be joined into one face, as that would go round more than once. So those ends are hidden in the same way, and the long edges of a thread are whole. An edge that is such a seam has two curves on its surface (`BRep_Tool.IsClosed`).
+- **A ridge whose foot lies exactly on the rod** only touches it along a curve. That often gives a broken solid, and is refused. With the foot a little inside the rod it works.
+- **A coil that was drawn crashes the converter** that is used to measure it exactly (`BRepBuilderAPI_NurbsConvert`), and the engine with it. A copy without its triangles works.
+- **Adding it to something, or cutting it out, is the slow part.** With a rod through the middle, by the number of turns, and with measuring it:
+
+| Outline | 3.3 turns | 12 turns | 50 turns |
+|---|---|---|---|
+| Thread shape, straight lines | 0.6 to 0.8 s | 2.5 s | 11 s |
+| Circle | 1.2 s | 4.4 s | 20 s |
+
+- A coil on its own takes about 1 second for 200 turns. A hollow one of 50 turns takes 1.3 seconds, as the hollow is put into the solid as a shell. Cutting it out took 14. Drawing takes seconds more for long ones.
 
 ## Areas and curved outlines
 

@@ -194,6 +194,12 @@ def shared_parts(
     ]
 
 
+def _tags(cell: Any) -> set[str]:
+    """The ids of widths, or of the pieces of a path."""
+    items = cell.get("items") if isinstance(cell, dict) else cell
+    return {item["id"] for item in items or []}
+
+
 class _Merge:
     """Works on cells: single fields, by their path.
 
@@ -391,9 +397,11 @@ class _Merge:
                 yield part
 
     def _lost_widths(self) -> Iterator[set[Key]]:
-        """A width that one side took out, and what the other builds on its faces.
+        """A width or a piece of a path that one side took out, and what the other
+        builds on its faces.
 
-        All widths of an extrude are one cell, so there is no thing to tie this to.
+        All widths of an extrude are one cell, and so is all of a path, so there is no
+        thing to tie this to.
         """
         for side, other in (SIDES, SIDES[::-1]):
             for cell in self.changed[side] & self.cells[side].keys():
@@ -403,16 +411,23 @@ class _Merge:
                 for _, key, text in strings:
                     if key not in format.GEOMETRY:
                         continue
-                    for step, _, width in ON_WIDTH.findall(text):
+                    for step, _, tag in ON_WIDTH.findall(text):
                         # On a copy of a part, the step is in another document.
                         for path in self.sides[side].steps_called(step):
-                            widths = (*path, "widths")
-                            ours, theirs = (
-                                {it["id"] for it in cells.get(widths) or []}
-                                for cells in (self.cells[side], self.cells[other])
-                            )
-                            if width in ours - theirs and widths in self.changed[other]:
-                                yield {self.units[cell], self.units[widths]}
+                            yield from self._lost_tag(cell, path, tag, side, other)
+
+    def _lost_tag(
+        self, cell: Key, step: Key, tag: str, side: Side, other: Side
+    ) -> Iterator[set[Key]]:
+        for name in ("widths", "path"):
+            tags = (*step, name)
+            ours, theirs = (
+                _tags(cells.get(tags))
+                for cells in (self.cells[side], self.cells[other])
+            )
+            lost = {*tag.split("-")} & (ours - theirs)
+            if lost and tags in self.changed[other]:
+                yield {self.units[cell], self.units[tags]}
 
     def _half_changes(self) -> Iterator[set[Key]]:
         """Fields that belong together, with one changed by each side."""

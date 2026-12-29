@@ -123,6 +123,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - Extrude, Revolve, Sweep and Loft all start with the same choice: Add, Cut or New part. The panel shows only what fits that choice, with the rest under More.
 - Sweep can follow a helix.
+- The sketch of a sweep has to be square to its path. What can't be built for certain is refused with the reason, such as a turn cut at an angle beside a curve, or a closed path that twists.
 - Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
 - A step is named after its tool, whatever it does: Extrude 1, Extrude 2, Revolve 1. So a cut made with Extrude is an Extrude too, and its name stays right when it changes from Add to Cut. The icon in the outline shows whether it cuts.
 - "Quick" is the prefix of every tool that only runs other tools for you, such as Quick hole. They stand among the other tools, under no heading of their own.

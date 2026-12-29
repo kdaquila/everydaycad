@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import atan2, cos, hypot, pi
 
-from build123d import Compound, Face, GeomType, Plane, Solid, Vector
+from build123d import Compound, Edge, Face, GeomType, Plane, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
 from nanocct.BRepAlgoAPI import (
@@ -124,6 +124,11 @@ class WrongFace(NotReached):
 def own_copy(face: Face) -> Face:
     """One that shares nothing with the solid it is on."""
     return as_face(BRepBuilderAPI_Copy(face.wrapped).Shape())
+
+
+def own_edge(edge: Edge) -> Edge:
+    """The same for an edge."""
+    return Edge(TopoDS.Edge(BRepBuilderAPI_Copy(edge.wrapped).Shape()))
 
 
 def push_to_face(push: Push, target: Face) -> NamedSolid:

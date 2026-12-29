@@ -21,6 +21,13 @@ from everydaycad.rebuild import Outdated, rebuild
 from everydaycad.shapes import find, find_shapes
 
 WIDE, DEEP, HIGH = 60, 40, 8
+
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_memory() -> None:
+    """Nothing is shared here, as building it is what these test."""
+
+
 CORNER = 1 - pi / 4
 """What rounding a corner by 1 mm takes away from its square."""
 

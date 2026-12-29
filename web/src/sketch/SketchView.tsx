@@ -1,7 +1,7 @@
 import { memo, useMemo } from "react";
 
 import { useDeleting } from "@/deleting/state";
-import { turnedSketch, useExtrude } from "@/extrude/state";
+import { keptSketches, useExtrude } from "@/extrude/state";
 import type { Position, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { usePlaces } from "@/model/open";
@@ -228,12 +228,12 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   );
 }
 
-/** Sketches that nothing has been made from yet, and those that are selected or being turned. */
+/** Sketches that nothing has been made from yet, and those that a tool needs. */
 function OtherSketches() {
   const document = useCurrentDocument();
   const built = useShownBuilt();
   const selected = useSelection((state) => state.selected);
-  const turned = useExtrude(turnedSketch);
+  const kept = useExtrude(keptSketches);
   const openId = useSketch((state) => state.open?.id);
   const doomed = useDeleting((state) => state.doomed);
   const partAt = usePlaces();
@@ -241,7 +241,7 @@ function OtherSketches() {
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
     if (step.kind !== "sketch" || step.id === openId) return null;
-    if (!doomed.has(step.id) && !isShown(step, document, selected, turned)) return null;
+    if (!doomed.has(step.id) && !isShown(step, document, selected, kept)) return null;
     const place = placeOf(step, built);
     if (!place) return null;
     return (
