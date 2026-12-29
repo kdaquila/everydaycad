@@ -581,6 +581,8 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | 
         soft = ask({**job, "is_soft": True}, shape, seconds)
         if isinstance(soft, Yes):
             return soft
+        if soft["why"] == "uneven":
+            found = soft
     edge = found.get("edge")
     return _No(found["why"], None if edge is None else edges[edge])
 

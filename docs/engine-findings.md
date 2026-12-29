@@ -150,6 +150,9 @@ Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The p
 - **A bevel along a curve is often refused as uneven**, with handles too. That has nothing to do with this.
 - **A short handle doesn't help.** The curve's own edge does worse with one of 1 or 5 mm than with none. A smooth point does help, so that is what the message says.
 - **Two such curves that meet in a corner,** as at the tip of a drop, look as if they ran on into each other smoothly. So that refusal is tried again too.
+- **A hole all the way through** has other curves at its rims. The cut goes on past the face there, so Open CASCADE works them out again, in 86 points instead of 4. They get the curve of the side back first. A hole with a depth doesn't need that.
+- **Turned parts** work in the same way. An end on the axis stays as it is, as with another one Open CASCADE calls the tip there broken.
+- **Still refused:** the curve's own rim in a loft, and where the end has another size, and mostly with a taper. The message names the curve, or a size that works.
 - **What is left of a changed curve** can still be used in a sketch, which gets its old points, and its side can still be cut through.
 
 ## Arrays

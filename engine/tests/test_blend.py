@@ -10,7 +10,7 @@ from dormant import dormant
 from nanocct import TopoDS
 from test_blend_names import rod
 from test_naming_trials import box
-from test_tapering import ARCH, CURVE, TURN, new_arch
+from test_tapering import ARCH, CURVE, TURN, arch, new_arch
 
 import everydaycad as ecad
 from everydaycad import helper
@@ -663,15 +663,54 @@ def test_beside_a_curve_without_a_handle(
     assert step_file(model, tmp_path) == pytest.approx(after, rel=1e-5)
 
 
-def test_the_curve_itself_with_a_taper():
+def test_the_curve_itself_with_a_taper_says_why_not():
     model, part, step = new_arch(10)
-    step.taper = -4
+    step.taper = 4
+    part.fillet("arch/bottom & arch/s1", 0.5)
+    assert "A curve ends here without a handle" in problem(model)[1]
+
+
+@pytest.mark.parametrize("edge", ["block/top & hole/s1", "hole/p3"])
+def test_a_hole_with_such_curves_all_the_way_through(edge: str, tmp_path: Any):
+    """Open CASCADE works out its edges again, as other curves."""
+    after: list[float] = []
+    for deep in (None, 10):
+        model = ecad.new("Test")
+        part = model.add_part("Part")
+        base = part.add_sketch("Base")
+        base.rectangle(80, 80, at=(-20, -20))
+        part.extrude(base, 10, name="Block")
+        outline = part.add_sketch("Outline")
+        arch(outline, 0)
+        part.cut(outline, deep, name="Hole")
+        part.fillet(edge, 1)
+        after.append(size_of(model))
+        assert step_file(model, tmp_path) == pytest.approx(after[-1], abs=1e-3)
+    assert after[0] == pytest.approx(after[1], abs=1e-4)
+
+
+def test_a_corner_of_such_a_curve_that_is_turned(tmp_path: Any):
+    model, part, _ = new_arch(10)
     before = size_of(model)
-    part.fillet("arch/top & arch/s1", 0.5)
-    # Both curves, as they run on into each other. The top is wider than the
-    # bottom, so more is taken away than from an upright side.
-    upright = CORNER * 0.5**2 * 2 * CURVE
-    assert upright < before - size_of(model) < 1.25 * upright
+    part.fillet("arch/p3", 1)
+    upright = (before - size_of(model)) / 10
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline", on="XZ")
+    arch(outline, 0)
+    part.revolve(outline, "Z", name="Arch")
+    before = size_of(model)
+    part.fillet("arch/p3", 1)
+    # What is taken away there goes round at 40 mm from the axis.
+    lost = before - size_of(model)
+    assert lost == pytest.approx(upright * 2 * pi * 40, rel=0.02)
+    assert step_file(model, tmp_path) == pytest.approx(before - lost, abs=0.01)
+
+
+def test_a_bevel_along_such_a_curve_says_that_it_is_uneven():
+    model, part, _ = new_arch(10)
+    part.chamfer("arch/s1 & arch/top", 1)
+    assert "makes that wider at one end than at the other" in problem(model)[1]
 
 
 def test_a_curve_without_a_handle_that_gets_smaller():
