@@ -78,7 +78,7 @@ godot --path tools/godot -- C:/full/path/to/plates.glb
 
 Drag a part to swing it, within its hinge's limits. Drag the background to look around, and scroll to zoom. To see another file, or a newer export, drop it on the window. Godot needs the full path, because `--path` changes the folder it looks in.
 
-If there is a motion in the file, Space plays it, and the slider at the bottom brings it to any place from 0 to 100 %. A motion of full turns goes round and round, and any other to and fro.
+If there is a motion in the file, Space plays it, and the slider at the bottom brings it to any place from 0 to 100 %. A motion that ends where it starts goes round and round, and any other to and fro.
 
 This tries every hinge with a pretend mouse, and the motion, without opening a window:
 
