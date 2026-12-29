@@ -3,11 +3,12 @@
 import math
 
 import pytest
+from build123d import Vector
 
 import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad.api import Part, Sketch
-from everydaycad.flat import Bent, Flat, Round, Straight, read_shapes
+from everydaycad.flat import Bent, Bow, Flat, Round, Straight, read_shapes
 from everydaycad.format import check, parse, to_text
 from everydaycad.merge import merge
 from everydaycad.relations import SketchError
@@ -316,3 +317,290 @@ def test_what_really_clashes_with_a_projected_arc_is_still_said():
     [problem] = model.problems
     assert "can't all be true at once" in problem.message
     assert "d1" in problem.message
+
+
+# Conics
+
+
+class Arch:
+    """A block with a conic for its back, and a sketch on top of it."""
+
+    def __init__(self, rho: float = 0.3) -> None:
+        self.model = ecad.new("Arch")
+        self.part = self.model.add_part("Arch")
+        self.base = self.part.add_sketch("Base")
+        self.bow = self.base.conic((60, 0), (0, 0), (20, 50), rho)
+        self.base.path([self.bow.end, (0, -20), (60, -20), self.bow.start])
+        self.arch = self.part.extrude(self.base, 10, name="Arch")
+        self.edge = f"arch/{self.bow.conic_id} & {self.arch.top}"
+
+    def sketch(self, name: str = "Top", on: str | None = None) -> Sketch:
+        return self.part.add_sketch(name, on=on or self.arch.top)
+
+    def shape(self, sketch: Sketch, id: str) -> Flat:
+        result = self.model.rebuild().sketches[sketch.id]
+        return read_shapes(result.flat.source, result.solved, guides=True)[id]
+
+    def bow_in(self, sketch: Sketch, id: str) -> Bow:
+        found = self.shape(sketch, id)
+        assert isinstance(found, Bow)
+        return found
+
+
+def lies_along(part: Bow, whole: Flat) -> bool:
+    places = [part.at(t / 8) for t in range(9)]
+    return all(abs(whole.at(whole.nearest(at)) - at) < 1e-5 for at in places)
+
+
+@pytest.mark.parametrize("rho", [0.02, 0.3, 0.5, 0.8, 0.98])
+def test_a_conic_edge_becomes_a_conic(rho: float):
+    arch = Arch(rho)
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    assert id == "k1"
+    shape = top.shape(id)
+    assert isinstance(shape, ft.Conic) and shape.rho == pytest.approx(rho, abs=1e-8)
+    assert lies_along(arch.bow_in(top, id), arch.shape(arch.base, arch.bow.conic_id))
+    assert top.freedoms == []
+    assert check(arch.model.file) == []
+    assert arch.model.problems == []
+
+
+def test_a_step_on_a_conic_edge_survives_when_its_top_is_dragged():
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    shape = top.shape(id)
+    assert isinstance(shape, ft.Conic)
+    top.path([shape.end, shape.start])
+    lid = arch.part.extrude(top, 5, name="Lid")
+    assert arch.model.problems == []
+    # Past a parabola, which Open CASCADE has as another kind of curve, and back.
+    for rho in (0.45, 0.5, 0.7, 0.2):
+        arch.base.set_rho(arch.bow.conic_id, rho)
+        assert arch.model.problems == []
+        now = arch.bow_in(top, id)
+        assert now.weight == pytest.approx(rho / (1 - rho), rel=1e-6)
+        assert lies_along(now, arch.shape(arch.base, arch.bow.conic_id))
+        assert lid.top in {name for face in arch.part.faces for name in face.names}
+    [tall] = [
+        it.id
+        for it in arch.base.data.dimensions
+        if arch.bow.corner in it.items and it.kind == "vertical"
+    ]
+    arch.base.set_dimension(tall, 70)
+    assert arch.model.problems == []
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    assert lies_along(arch.bow_in(top, id), whole)
+
+
+def test_a_projected_conic_cannot_be_changed_by_hand():
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    before = to_text(arch.model.file)
+    with pytest.raises(SketchError, match="is projected from"):
+        top.set_rho(id, 0.6)
+    assert to_text(arch.model.file) == before
+
+
+@pytest.mark.parametrize("take_out", ["remove_constraint", "remove_items"])
+def test_without_its_constraint_it_keeps_the_shape_that_it_had(take_out: str):
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    arch.base.set_rho(arch.bow.conic_id, 0.7)
+    getattr(top, take_out)("c1")
+    assert arch.bow_in(top, id).weight == pytest.approx(0.7 / 0.3)
+    plate = Plate()
+    curve = plate.top.project(bent_plate(plate))
+    plate.base.set_handle(plate.outline.shapes[2], "start", (10, 60))
+    before = plate.shape(plate.top, curve).at(0.5)
+    getattr(plate.top, take_out)("c1")
+    assert plate.shape(plate.top, curve).at(0.5) == near(before)
+
+
+def test_things_are_tied_to_a_projected_conic():
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    point = top.point((30, 12))
+    for size in [*top.dimensions]:
+        top.remove_dimension(size)
+    top.coincident(point, id)
+    arch.base.set_rho(arch.bow.conic_id, 0.7)
+    assert arch.model.problems == []
+    result = arch.model.rebuild().sketches[top.id].solved
+    at = complex(*result.points[point])
+    now = arch.bow_in(top, id)
+    assert abs(now.at(now.nearest(at)) - at) < 1e-6
+
+
+def test_a_conic_is_seen_at_a_slant():
+    arch = Arch()
+    lean = arch.part.add_plane("Lean", toward_x=35, toward_y=20)
+    sketch = arch.part.add_sketch("Slanted", on=lean)
+    id = sketch.project(arch.edge)
+    now = arch.bow_in(sketch, id)
+    assert now.weight == pytest.approx(0.3 / 0.7)
+    plane = arch.model.rebuild().places[sketch.id].plane
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    for t in (0, 0.2, 0.5, 0.9, 1):
+        way = Vector(whole.at(t).real, whole.at(t).imag, 10) - plane.origin
+        at = complex(way.dot(plane.x_dir), way.dot(plane.y_dir))
+        assert abs(now.at(now.nearest(at)) - at) < 1e-5
+    side = arch.sketch("Side", on="XZ")
+    assert isinstance(arch.shape(side, side.project(arch.edge)), Straight)
+
+
+@pytest.mark.parametrize("rho", [0.3, 0.5, 0.9])
+def test_a_conic_that_is_cut_short(rho: float):
+    arch = Arch(rho)
+    cutter = arch.part.add_sketch("Cutter")
+    cutter.rectangle(25, 200, at=(50, 0))
+    arch.part.cut(cutter, 30, name="Cut")
+    assert arch.model.problems == []
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    part = arch.bow_in(top, id)
+    assert lies_along(part, whole)
+    assert {part.start.real, part.end.real} == {0, 50}
+    arch.base.set_rho(arch.bow.conic_id, 0.6)
+    assert arch.model.problems == []
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    assert lies_along(arch.bow_in(top, id), whole)
+
+
+@pytest.mark.parametrize("rho", [0.05, 0.5, 0.95])
+@pytest.mark.parametrize("rise", [0, 5])
+def test_where_a_step_cuts_across_the_wall_of_a_conic(rho: float, rise: float):
+    arch = Arch(rho)
+    side = arch.sketch("Side", on="XZ")
+    side.path([(-9, 3), (99, 3 + rise), (99, 30), (-9, 30)], closed=True)
+    arch.part.cut(side, 99, back=99, name="Cut")
+    [edge] = [it for it in arch.part.edges if "cut/" in it.name and "/k1" in it.name]
+    above = arch.sketch("Above", on="XY")
+    id = above.project(edge)
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    assert arch.model.problems == []
+    assert lies_along(arch.bow_in(above, id), whole)
+
+
+def test_a_wall_along_a_curve_that_is_cut_across_is_no_conic(plate: Plate):
+    bent_plate(plate)
+    side = plate.part.add_sketch("Side", on="XZ")
+    side.path([(-9, 3), (99, 8), (99, 30), (-9, 30)], closed=True)
+    plate.part.cut(side, 199, back=199, name="Cut")
+    [edge] = [it for it in plate.part.edges if "cut/" in it.name and "/l3" in it.name]
+    above = plate.model.add_sketch("Above", on="XY")
+    with pytest.raises(SketchError, match="kind of curve"):
+        above.project(edge)
+
+
+def test_a_parabola_stays_a_conic_when_its_block_is_rounded():
+    arch = Arch(0.5)
+    top = arch.sketch("Above", on="XY")
+    id = top.project(arch.edge)
+    top.remove()
+    arch.part.fillet(f"arch/{arch.bow.conic_id} & {arch.arch.bottom}", 1)
+    late = arch.sketch("Late")
+    id = late.project(arch.edge)
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    for rho in (0.5, 0.6):
+        arch.base.set_rho(arch.bow.conic_id, rho)
+        assert arch.model.problems == []
+        whole = arch.shape(arch.base, arch.bow.conic_id)
+        assert lies_along(arch.bow_in(late, id), whole)
+
+
+def test_a_curve_that_happens_to_be_a_parabola_stays_a_curve(plate: Plate):
+    side = plate.outline.shapes[2]
+    plate.base.bend(side)
+    plate.base.set_handle(side, "start", (-80 / 3, 20))
+    plate.base.set_handle(side, "end", (80 / 3, 20))
+    curve = plate.top.project(plate.edge(side))
+    assert isinstance(plate.shape(plate.top, curve), Bent)
+    plate.base.set_handle(side, "end", (10, 30))
+    assert plate.model.problems == []
+
+
+def test_what_was_projected_as_a_curve_from_a_parabola_still_works():
+    arch = Arch(0.5)
+    top = arch.sketch()
+    points = [ft.Point(id=f"p{n}", at=at) for n, at in ((1, (60, 0)), (2, (0, 0)))]
+    top.data.points += points
+    top.data.shapes.append(ft.Curve(id="s1", kind="curve", start="p1", end="p2"))
+    top.data.constraints.append(
+        ft.PairConstraint(id="c1", kind="projected", items=("s1", arch.edge))
+    )
+    assert arch.model.problems == []
+    now = arch.shape(top, "s1")
+    assert isinstance(now, Bent)
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    assert all(abs(whole.at(whole.nearest(now.at(t))) - now.at(t)) < 1e-5 for t in T)
+
+
+T = (0, 0.1, 0.4, 0.5, 0.8, 1)
+
+
+def test_the_mirror_image_of_a_projected_conic_follows_too():
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    [line] = top.path([(70, -20), (70, 60)]).shapes
+    [image] = top.mirror([id], line)
+    arch.base.set_rho(arch.bow.conic_id, 0.7)
+    assert arch.model.problems == []
+    weights = [arch.bow_in(top, each).weight for each in (id, image)]
+    assert weights == [pytest.approx(0.7 / 0.3)] * 2
+    with pytest.raises(SketchError, match="k2 mirrors k1, which is projected"):
+        top.set_rho(image, 0.4)
+
+
+# Round edges that look like ellipses
+
+
+def test_part_of_a_circle_at_a_slant_becomes_a_conic(plate: Plate):
+    plate.part.fillet(plate.edge("l2", "l3"), 6, name="Round")
+    plate.model.set_variable("lean", 40)
+    lean = plate.part.add_plane("Lean", toward_x="lean")
+    sketch = plate.part.add_sketch("Slanted", on=lean)
+    arc = sketch.project(edge_between(plate, "round", "top"))
+    now = plate.shape(sketch, arc)
+    assert isinstance(now, Bow)
+    # A quarter of a circle has this one, however it is seen.
+    assert now.weight == pytest.approx(math.sqrt(0.5))
+    assert plate.model.problems == []
+    # Also once the sketch lies flat, where it is an arc again.
+    plate.model.set_variable("lean", 0)
+    assert plate.model.problems == []
+    now = plate.shape(sketch, arc)
+    assert isinstance(now, Bow) and now.weight == pytest.approx(math.sqrt(0.5))
+    assert abs(now.at(0.5) - (74 + 44j)) == pytest.approx(6)
+
+
+def test_part_of_an_ellipse_becomes_a_conic():
+    model = ecad.new("Pin")
+    part = model.add_part("Pin")
+    base = part.add_sketch("Base")
+    arc = base.arc((10, 0), (0, 10), 10)
+    base.path([arc.end, (0, 0), arc.start])
+    part.extrude(base, 30, name="Pin")
+    side = part.add_sketch("Side", on="XZ")
+    side.path([(-20, 10), (20, 20), (20, 40), (-20, 40)], closed=True)
+    part.cut(side, 40, back=40, name="Cut")
+    assert model.problems == []
+    [edge] = [it for it in part.edges if "pin/a1" in it.name and "cut/" in it.name]
+    flat = model.add_sketch("Flat", on="XY")
+    lean = model.add_sketch(
+        "Lean", on=next(f.name for f in part.faces if "cut/l1" in f.name)
+    )
+    # From above it is the circle again.
+    for sketch in (flat, lean):
+        id = sketch.project(edge)
+        result = model.rebuild().sketches[sketch.id]
+        now = read_shapes(result.flat.source, result.solved)[id]
+        assert isinstance(now, Bow)
+        assert now.weight == pytest.approx(math.sqrt(0.5))
+        assert sketch.freedoms == []

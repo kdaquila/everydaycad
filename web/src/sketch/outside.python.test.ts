@@ -53,6 +53,21 @@ bent.path([
     (12, 30),
 ], closed=True)
 part.extrude(bent, 7)
+# Conics of three kinds, and an ellipse where a round pin is cut at an angle.
+for number, rho in enumerate((0.3, 0.5, 0.8)):
+    part = bends.add_part(f"Bow {number}")
+    outline = part.add_sketch(f"Bow {number}")
+    bow = outline.conic((20, 0), (0, 0), (5, 18), rho)
+    outline.path([bow.end, bow.start])
+    part.extrude(outline, 4)
+part = bends.add_part("Pin")
+outline = part.add_sketch("Pin")
+arc = outline.arc((10, 0), (0, 10), 10)
+outline.path([arc.end, (0, 0), arc.start])
+part.extrude(outline, 30)
+side = part.add_sketch("Side", on="XZ")
+side.path([(-20, 10), (20, 20), (20, 40), (-20, 40)], closed=True)
+part.cut(side, 40, back=40)
 bent_drawings = [draw(f"bends-{id}", part) for id, part in rebuild(bends.file).parts.items()]
 drawings += bent_drawings
 
@@ -102,7 +117,7 @@ fits = [{kind: fitting(kind, it) for kind in ("faces", "edges", "corners")} for 
 def plain(fixed):
     if isinstance(fixed, str):
         return fixed
-    return fixed and {"points": fixed.points, "radius": fixed.radius}
+    return fixed and {"points": fixed.points, "radius": fixed.radius, "rho": fixed.rho}
 
 seen = [
     {
@@ -137,7 +152,11 @@ interface Answer {
   }[];
 }
 
-const numbersOf = (shape: OutsideShape) => [...shape.points.flat(), shape.radius ?? 0];
+const numbersOf = (shape: OutsideShape) => [
+  ...shape.points.flat(),
+  shape.radius ?? 0,
+  shape.rho ?? 0,
+];
 
 /**
  * The page measures on a drawing that was rounded, so it is only nearly the same. Least of all where
@@ -179,7 +198,7 @@ test("a name fits the same things here as in the engine", () => {
 
 test("edges and faces are seen from a sketch as the engine sees them", () => {
   const wrong: unknown[] = [];
-  const count = { faces: 0, edges: 0, round: 0, wholes: 0, curves: 0, arcs: 0 };
+  const count = { faces: 0, edges: 0, round: 0, wholes: 0, curves: 0, arcs: 0, conics: 0 };
   for (const { at, x, y, out, faces, edges, wholes } of answer.seen) {
     const [a, b, c, d] = [at, x, y, out].map((place) => new Vector3(...place));
     const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
@@ -204,7 +223,8 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
         if (typeof all === "string") continue;
         count.wholes++;
         if (all.points.length === 4) count.curves++;
-        if (all.points.length === 3) count.arcs++;
+        if (all.rho !== undefined) count.conics++;
+        else if (all.points.length === 3) count.arcs++;
         // Nothing can move the ends of an arc, so the engine can't solve one that is off its circle.
         const [center, ...ends] = all.points;
         const off = ends.map((end) => Math.hypot(end[0] - center[0], end[1] - center[1]));
@@ -220,4 +240,5 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   expect(count.wholes).toBeGreaterThan(20);
   expect(count.curves).toBeGreaterThan(5);
   expect(count.arcs).toBeGreaterThan(9);
+  expect(count.conics).toBeGreaterThan(20);
 }, 60_000);

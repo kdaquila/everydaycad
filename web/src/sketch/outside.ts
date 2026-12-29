@@ -75,13 +75,27 @@ export function seenFrom(plane: Plane, edge: Edge): OutsideShape | undefined {
   return { points: [center], radius };
 }
 
+/** All of a conic edge. However it leans, it is one with the same rho. Nothing if it is seen from its side. */
+function conicFrom(plane: Plane, { conic }: Edge): OutsideShape | undefined {
+  if (!conic) return undefined;
+  // The engine sends these, so they are exact, and rounding could make a very short one straight.
+  const [a, c, b] = conic.points.map((point): Position => {
+    const way = new Vector3(...point).sub(plane.at);
+    return [way.dot(plane.x), way.dot(plane.y)];
+  });
+  const [across, up] = [b![0] - a![0], b![1] - a![1]];
+  const beside = Math.abs(across * (c![1] - a![1]) - up * (c![0] - a![0]));
+  if (beside <= LEVEL * (across ** 2 + up ** 2)) return undefined;
+  return { points: [a!, c!, b!], rho: conic.rho };
+}
+
 /** An edge that looks shorter than this stands up from the sketch, in millimeters. */
 const SEEN_LEAST = 1e-4;
 
 /**
  * All of an edge as it is seen from straight above this plane, as `all_of` in the engine has it: the
- * ends of a line, the ends of a curve with its handles in between, a circle, or the center, start and
- * end of an arc, going counter-clockwise. Or why a sketch can't have it.
+ * ends of a line, the ends of a curve with its handles in between, the start, corner and end of a conic,
+ * a circle, or the center, start and end of an arc, going counter-clockwise. Or why a sketch can't have it.
  */
 export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
   const spot = (at: Vector3): Position => {
@@ -95,7 +109,8 @@ export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
   if (radius !== undefined) {
     const flat = seenFrom(plane, edge);
     const center = flat?.points[0];
-    if (!flat || !center) return "Seen from this sketch, that round edge isn't round.";
+    if (!flat || !center)
+      return conicFrom(plane, edge) ?? "Seen from this sketch, that round edge isn't round.";
     if (edge.closed) return flat;
     const turn = ([x, y]: Position) => Math.atan2(y - center[1], x - center[0]);
     const after = (at: Position) => (turn(at) - turn(first) + 4 * Math.PI) % (2 * Math.PI);
@@ -117,6 +132,8 @@ export function wholeFrom(plane: Plane, edge: Edge): OutsideShape | string {
   // The places along it are rounded ones.
   const isStraight = Math.max(...off) <= Math.max(LEVEL * size, 2e-4) * length;
   if (length > SEEN_LEAST && isStraight) return pointing(first, last);
+  const conic = conicFrom(plane, edge);
+  if (conic) return conic;
   if (!edge.poles) return "That edge is a kind of curve that a sketch can't have.";
   const [a, b, c, d] = edge.poles.map((pole) => spot(new Vector3(...pole)));
   return { points: [a!, b!, c!, d!] };

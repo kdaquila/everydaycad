@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from everydaycad.format import WHOLE, goes_outside
-from everydaycad.format_types import Circle, Line, Point, Sketch
+from everydaycad.format_types import Circle, Conic, Line, Point, Sketch
 from everydaycad.relations import Spot
 
 
@@ -17,15 +17,29 @@ class Fixed:
     """A point, or a line between two points, or a circle around one.
 
     With `WHOLE` after its name it is all of an edge: the ends of a line, the four poles
-    of a cubic curve, or the center, start and end of an arc, going counter-clockwise.
+    of a cubic curve, the start, corner and end of a conic, or the center, start and end
+    of an arc, going counter-clockwise.
     """
 
     points: Sequence[Spot]
     radius: float | None = None
+    rho: float | None = None
+    """Of a conic."""
 
     @property
     def is_point(self) -> bool:
         return self.radius is None and len(self.points) == 1
+
+
+TOP = "|top"
+"""After the name of all of a conic edge, the top of it. That says what its rho is,
+wherever only the places of points are known."""
+
+
+def top_of(points: Sequence[Spot], rho: float) -> Spot:
+    (ax, ay), (cx, cy), (bx, by) = points
+    x, y = (ax + bx) / 2, (ay + by) / 2
+    return x + (cx - x) * rho, y + (cy - y) * rho
 
 
 type Outside = Mapping[str, Fixed]
@@ -43,6 +57,7 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
     ):
         return sketch
     points, shapes = list(sketch.points), list(sketch.shapes)
+    rhos: dict[str, float] = {}
     # Their ids aren't like those of a sketch, so nothing can be mixed up. That is also
     # why they can't be checked like the others.
     for name, fixed in outside.items():
@@ -54,6 +69,10 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
             Point.model_construct(id=id, at=at)
             for id, at in zip(ids, fixed.points, strict=True)
         ]
+        if fixed.rho is not None:
+            top = top_of(fixed.points, fixed.rho)
+            points.append(Point.model_construct(id=f"{name}{TOP}", at=top))
+            rhos[name] = fixed.rho
         if name.endswith(WHOLE) and fixed.radius is None:
             continue  # Only its points are used.
         shapes.append(
@@ -63,6 +82,19 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
                 id=name, kind="circle", center=ids[0], radius=fixed.radius
             )
         )
+    # How far a conic goes towards its corner is nothing to solve, so it is put in here.
+    bows = {
+        rule.items[0]: rhos[edge]
+        for rule in sketch.constraints
+        if rule.kind == "projected" and (edge := f"{rule.items[1]}{WHOLE}") in rhos
+    }
+    if bows:
+        shapes = [
+            shape.model_copy(update={"rho": bows[shape.id]})
+            if isinstance(shape, Conic) and shape.id in bows
+            else shape
+            for shape in shapes
+        ]
     found = {
         "points": points,
         "shapes": shapes,
