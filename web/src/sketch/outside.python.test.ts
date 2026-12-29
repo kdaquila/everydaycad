@@ -158,6 +158,7 @@ const answer: Answer = JSON.parse(
     cwd: path.join(root, "engine"),
     encoding: "utf8",
     maxBuffer: 1e9,
+    timeout: 60_000,
   }),
 );
 const { parts } = readShapes(new Uint8Array(Buffer.from(answer.message, "base64")).buffer);

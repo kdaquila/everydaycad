@@ -79,7 +79,8 @@ class Shapes:
     one."""
 
 
-def find_shapes(solid: NamedSolid) -> Shapes:
+def find_shapes(solid: NamedSolid, *, by_piece: bool = True) -> Shapes:
+    """`by_piece` is whether a name can say near which piece of a face something is."""
     names = _best_first(solid.names)
     edge_names = _best_first(solid.edge_names)
     edges = {edge: faces for edge, faces in solid.beside.items() if len(faces) == 2}
@@ -124,7 +125,7 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         return {face for vertex in ends[edge] for face in around.get(vertex, ())}
 
     places = {face: place for place, face in enumerate(names)}
-    namer = _Namer(solid, names, next_to)
+    namer = _Namer(solid, names, next_to, by_piece=by_piece)
 
     def of_points(pieces: Sequence[Edge]) -> list[str]:
         found = [name for it in pieces for name in edge_names.get(it, ())]
@@ -211,13 +212,17 @@ class _Namer:
         solid: NamedSolid,
         names: Mapping[Face, tuple[str, ...]],
         next_to: Mapping[Face, Set[Face]],
+        *,
+        by_piece: bool,
     ) -> None:
         self._age = solid.age
         self._names = names
         self._places = {face: place for place, face in enumerate(names)}
         self._next_to = next_to
+        self._by_piece = by_piece
         self._touching: dict[Face, set[str]] = {}
         self._as_piece: dict[Face, set[str]] = {}
+        self._known_around: dict[Face | Edge | Vertex, set[str]] = {}
 
     def name[T: (Face, Edge, Vertex)](
         self, things: list[_Unnamed[T]]
@@ -251,7 +256,7 @@ class _Namer:
                 group = group or [index]
                 others = [things[i] for i in group if i != index]
                 near = self._near(thing, others)
-                if near is None or self._is_by_seam(near, others):
+                if self._by_piece and (near is None or self._is_by_seam(near, others)):
                     near = self._near_a_piece(thing, others) or near
                 if near is not None and "?" not in oldest:
                     told = f"{base}[near {', '.join(near)}]" if near else base
@@ -297,15 +302,23 @@ class _Namer:
     ) -> list[str] | None:
         """The same with pieces of faces: `plate/top[near plate/l4]`. Those that it lies
         on come first, as they are the nearest."""
-        around = [
-            {it for at in range(len(other.pieces)) for it in self._around(other, at)}
-            for other in others
-        ]
+        around = [self._all_around(other) for other in others]
+        # A coil has hundreds of faces that are all alike, so this has to be quick.
+        if any(one >= self._all_around(thing) for one in around):
+            return None
         ways = [
             _tell_apart(self._around(thing, at), around)
             for at in range(len(thing.pieces))
         ]
         return min((way for way in ways if way is not None), key=len, default=None)
+
+    def _all_around(self, thing: _Unnamed[Any]) -> set[str]:
+        """The same for all of its pieces together."""
+        if thing.shape not in self._known_around:
+            pieces = range(len(thing.pieces))
+            every = {it for at in pieces for it in self._around(thing, at)}
+            self._known_around[thing.shape] = every
+        return self._known_around[thing.shape]
 
     def _around(self, thing: _Unnamed[Any], at: int) -> list[str]:
         """What `_is_near` is true for, with each single thing that a face touches."""
