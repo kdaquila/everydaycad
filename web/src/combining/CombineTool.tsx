@@ -121,10 +121,9 @@ function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }
   const file = useServer((state) => state.file);
   if (!file || draft.keep || !draft.others.length) return null;
   const rests: Resting = restingWith(draft, file, document);
-  const { joints, links, groups, smaller, notes, repainted } = rests;
+  const { joints, groups, smaller, notes, repainted } = rests;
   const things = [
     ...joints.map((name) => ({ icon: "joint" as const, name })),
-    ...links.map((name) => ({ icon: "link" as const, name })),
     ...groups.map((name) => ({ icon: "rigidGroup" as const, name })),
   ];
   const [stays] = namesOf([draft.part ?? ""], document.parts);

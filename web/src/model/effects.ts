@@ -133,6 +133,3 @@ export const jointOf = ({ where }: Problem) =>
 /** The rigid group that a problem is about. */
 export const rigidGroupOf = ({ where }: Problem) =>
   /^documents\/[^/]+\/rigid_groups\/([^/]+)/.exec(where)?.[1];
-
-/** The Motion Link that a problem is about. */
-export const linkOf = ({ where }: Problem) => /^documents\/[^/]+\/links\/([^/]+)/.exec(where)?.[1];

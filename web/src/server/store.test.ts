@@ -39,7 +39,7 @@ const isSaved = () => until(() => expect(state().saved).toBe(true));
 const files = async () => (await readdir(folder)).filter((name) => name !== ".everydaycad");
 const onDisk = async (name = "a.ecad.json") =>
   width(JSON.parse(await readFile(path.join(folder, name), "utf8")));
-const write = (file: EcadFile, name = "a.ecad.json") =>
+const write = (file: object, name = "a.ecad.json") =>
   writeFile(path.join(folder, name), JSON.stringify(file));
 /** Windows refuses while the server is looking at a file, so this tries again for a while. */
 const remove = (name = "") =>
@@ -116,6 +116,31 @@ test("shows what another program wrote", async () => {
 
   expect(await onDisk()).toBe(8);
   expect(await files()).toEqual(["a.ecad.json"]);
+});
+
+test("says what is left out of an old file, and of an old version", async () => {
+  const now: EcadFile = { ...wide(5), documents: [empty] };
+  const ends = { joints: ["a", "b"], moves: ["turn", "turn"], ratio: 2 };
+  const old = { ...now, documents: [{ ...empty, links: [{ id: "l", name: "Gears", ...ends }] }] };
+  const warning: unknown = expect.stringContaining('"Gears" is left out');
+  await write(old);
+  // It was open already, so this is news.
+  await until(() => expect(state().notice).toMatchObject({ kind: "news", warning }));
+  expect(state().file).toEqual(now);
+
+  const page = createServerStore(`ws://127.0.0.1:${port}/ws`);
+  const stop = page.getState().connect();
+  page.getState().open("a.ecad.json");
+  await until(() => expect(page.getState().notice).toEqual({ kind: "warning", text: warning }));
+  stop();
+
+  state().change({ ...now, variables: [{ name: "width", value: 6 }] });
+  await isSaved();
+  expect(await readFile(path.join(folder, "a.ecad.json"), "utf8")).not.toContain("links");
+  state().dismissNotice();
+  const { versions = [] } = (await state().listVersions(9)) ?? {};
+  expect(await state().readVersion(versions[1]!.id)).toEqual(now);
+  expect(state().notice).toEqual({ kind: "warning", text: warning });
 });
 
 test("combines with what another program wrote, and says what that was", async () => {

@@ -6,8 +6,7 @@ import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
-import { editLink } from "@/linking/mode";
-import { jointOf, linkOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
@@ -22,7 +21,6 @@ import { say, showPanel } from "@/state/window";
 import {
   groupKey,
   jointKey,
-  linkKey,
   parentsOf,
   partKey,
   rigidGroupKey,
@@ -41,8 +39,7 @@ const rowsNow = () => {
   return document ? rowsOf(document) : [];
 };
 const selectedNow = () => useSelection.getState().selected;
-const isListed = ({ kind }: Picked) =>
-  ["step", "part", "joint", "rigid_group", "link"].includes(kind);
+const isListed = ({ kind }: Picked) => ["step", "part", "joint", "rigid_group"].includes(kind);
 
 /** Whether the row and all that is in it is selected. */
 export const isWhole = (things: Picked[], selected: Picked[]) =>
@@ -136,15 +133,11 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
-/** Opens the step, joint, rigid group or motion link that is selected. Gives back whether there is one. */
+/** Opens the step, joint or rigid group that is selected. Gives back whether there is one. */
 export function editSelected() {
   const [thing, ...others] = selectedNow();
   if (thing?.kind === "joint" && !others.length) {
     editJoint(thing.name);
-    return true;
-  }
-  if (thing?.kind === "link" && !others.length) {
-    editLink(thing.name);
     return true;
   }
   if (thing?.kind === "rigid_group" && !others.length) {
@@ -267,8 +260,6 @@ export function flaggedRows(rows: Row[], problems: Problem[]) {
   const wrong = new Set(
     problems.flatMap((problem) => {
       const [step, part, joint] = [stepOf(problem), partOf(problem), jointOf(problem)];
-      const link = linkOf(problem);
-      if (link !== undefined) return [linkKey(link)];
       const group = rigidGroupOf(problem);
       if (group !== undefined) return [rigidGroupKey(group)];
       if (step !== undefined) return [stepKey(step)];

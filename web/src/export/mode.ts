@@ -9,7 +9,6 @@ import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isGrouping, useGrouping } from "@/grouping/state";
-import { isLinking, useLinking } from "@/linking/state";
 import { useImport } from "@/importing/state";
 import { useDuplicate } from "@/duplicating/state";
 import { useInsert } from "@/inserting/state";
@@ -223,9 +222,6 @@ useQuick.subscribe(() => {
 });
 useJoint.subscribe(() => {
   if (isJointing()) cancelExport();
-});
-useLinking.subscribe(() => {
-  if (isLinking()) cancelExport();
 });
 useGrouping.subscribe(() => {
   if (isGrouping()) cancelExport();

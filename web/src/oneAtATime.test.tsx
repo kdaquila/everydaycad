@@ -23,10 +23,8 @@ import { useInsert } from "@/inserting/state";
 import { useHole } from "@/hole/state";
 import { editJoint } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
-import { editLink } from "@/linking/mode";
 import { editRigidGroup } from "@/grouping/mode";
 import { useGrouping } from "@/grouping/state";
-import { useLinking } from "@/linking/state";
 import { startPickAgain, usePickAgain } from "@/model/pickAgain";
 import { solidForTest } from "@/model/solidForTest";
 import { useMove } from "@/move/state";
@@ -147,15 +145,6 @@ const file: EcadFile = {
           places: [{ at: { kind: "center", on: "plate/top" }, z: "plate/top" }],
         },
       ],
-      links: [
-        {
-          id: "thread",
-          name: "Thread",
-          joints: ["screwed", "screwed"],
-          moves: ["turn", "slide"],
-          ratio: 1,
-        },
-      ],
       rigid_groups: [{ id: "frame", name: "Frame", parts: ["plate", "motor"] }],
       notes: [note],
     },
@@ -183,7 +172,6 @@ beforeEach(() => {
   useHole.setState(useHole.getInitialState(), true);
   useQuick.setState(useQuick.getInitialState(), true);
   useJoint.setState(useJoint.getInitialState(), true);
-  useLinking.setState(useLinking.getInitialState(), true);
   useGrouping.setState(useGrouping.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
@@ -238,7 +226,6 @@ const starts = {
   "a revolve": run("revolve"),
   "a sweep": run("sweep"),
   "a joint": run("joint"),
-  "a motion link": run("motionLink"),
   "a rigid group": run("rigidGroup"),
   "a note": run("note"),
   "a variable": run("newVariable"),
@@ -260,7 +247,6 @@ const starts = {
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
   "changing a joint": () => editJoint("held"),
-  "changing a motion link": () => editLink("thread"),
   "changing a rigid group": () => editRigidGroup("frame"),
   "changing a note": () => editNote("n"),
   "picking a lost face again": () => startPickAgain(LOST),
@@ -283,7 +269,6 @@ const open = {
   "a box": starts["a box"],
   "a new joint": starts["a joint"],
   "a joint": starts["changing a joint"],
-  "a motion link": starts["changing a motion link"],
   "a rigid group": starts["changing a rigid group"],
   "a sketch": starts["changing a sketch"],
   "a section": openSection,
@@ -302,7 +287,6 @@ const now = () => ({
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,
   joint: useJoint.getState().draft,
-  link: useLinking.getState().draft,
   group: useGrouping.getState().draft,
   export: useExport.getState().draft,
   import: useImport.getState().draft,
@@ -357,7 +341,6 @@ test.each([
   "an export",
   "a plane",
   "a joint",
-  "a motion link",
   "a rigid group",
   "moving a part",
   "a combine",

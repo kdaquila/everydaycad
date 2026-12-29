@@ -59,9 +59,6 @@ const file: EcadFile = {
         { id: "jack", name: "Jack", kind: "insert", part: "jack", original: "bar" },
       ],
       joints: [hinge("swing", "Swing", "frame", "hammer"), hinge("lift", "Lift", "hammer", "jack")],
-      links: [
-        { id: "tie", name: "Tie", joints: ["swing", "lift"], moves: ["turn", "turn"], ratio: 2 },
-      ],
     },
     {
       id: "library",
@@ -139,7 +136,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
   expect(following.getAllByRole("listitem").map((it) => it.textContent)).toEqual([
     "Jack of Bar in Library",
   ]);
-  expect(panel()?.textContent).toContain("1 joint and 1 motion link between them come along.");
+  expect(panel()?.textContent).toContain("1 joint between them comes along.");
   expect(box(/Swing to Frame/).checked).toBe(true);
   // Along the hinge, however much of the frame is there.
   expect(far()).toEqual(["0", "20", "0"]);
@@ -147,7 +144,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
   expect(files.openFile()).toEqual(file);
   await press("OK");
   expect(panel()).toBeNull();
-  const { parts, steps, joints, links } = action();
+  const { parts, steps, joints } = action();
   expect(parts.slice(3)).toEqual([
     { id: "hammer-2", name: "Hammer 2", material: "wood", place: { moved: [0, 20, 0] } },
     { id: "jack-2", name: "Jack 2", place: { moved: [0, 20, 0] } },
@@ -160,7 +157,6 @@ test("parts come with their joints beside the originals, in one step to undo", a
     limits: { min: -10, max: 50 },
   });
   expect(joints[3]).toMatchObject({ places: [{}, on("jack-2/bar-plate/l1")] });
-  expect(links?.[1]).toMatchObject({ id: "tie-2", joints: ["swing-2", "lift-2"], ratio: 2 });
   expect(useSelection.getState().selected.map(({ part }) => part)).toEqual(["hammer-2", "jack-2"]);
   expect(said()).toBe("Added Hammer 2 and Jack 2.");
   act(() => void files.undo());
@@ -220,7 +216,7 @@ test("a rigid group gets a copy, or the copies go into it", async () => {
   expect(panel()?.textContent).not.toContain("rigid group");
   await act(async () => void fireEvent.click(box(/Stand to Frame/)));
   expect(box(/Swing to Frame/).checked).toBe(true);
-  expect(panel()?.textContent).toContain("1 joint, 1 motion link and 1 rigid group between them");
+  expect(panel()?.textContent).toContain("1 joint and 1 rigid group between them");
   await press("OK");
   expect(action().rigid_groups).toEqual([
     held.documents[0]!.rigid_groups![0],
@@ -307,10 +303,7 @@ test("a relationship comes along where it still holds, and is off with the reaso
   };
   const related: EcadFile = {
     ...file,
-    documents: [
-      { ...file.documents[0]!, joints: [flat, side], links: undefined },
-      file.documents[1]!,
-    ],
+    documents: [{ ...file.documents[0]!, joints: [flat, side] }, file.documents[1]!],
   };
   openForTest(related);
   const level: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -354,7 +347,7 @@ test("problems that the copies would have are said, but not those of the origina
   problems = [
     known,
     { ...known, where: "documents/action/joints/lift-2" },
-    { ...known, where: "documents/action/links/tie-2", message: "It can't move." },
+    { ...known, where: "documents/action/joints/swing-2", message: "It can't move." },
   ];
   choose("hammer", "jack");
   await start();
@@ -410,7 +403,6 @@ test("it follows new ids, and parts that go", async () => {
     parts: document!.parts.slice(0, 2),
     steps: document!.steps.slice(0, 2),
     joints: [],
-    links: [],
   };
   await act(async () =>
     useServer.setState({ file: { ...file, documents: [without, library!] }, newIds: [] }),

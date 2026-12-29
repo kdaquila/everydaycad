@@ -202,13 +202,6 @@ const drawings = {
       <path d="M10 10V3M10 10l6 4M10 10l-6 4" />
     </>
   ),
-  link: (
-    <>
-      <circle cx="6.5" cy="12.5" r="4.5" />
-      <circle {...f} cx="14.5" cy="6.5" r="3.2" />
-      <path d="M6.5 12.5h.01M6.5 6.5V8M6.5 17v1.5M.8 12.5H2M14.5 1.8v1.5M17.7 6.5h1.5" />
-    </>
-  ),
   combine: (
     <>
       <path {...f} d="M3 3h9v5h5v9H8v-5H3z" />

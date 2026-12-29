@@ -486,9 +486,10 @@ function serverState(
     }
 
     /** Take over what is on disk. Changes that weren't sent are gone after this. */
-    function show({ name, file, problems, revision, news }: Opened | Changed) {
+    function show({ name, file, problems, revision, news, left_out }: Opened | Changed) {
       const before = get();
       const untouched = name === before.name && !unsent;
+      const warned: Notice | null = left_out ? { kind: "warning", text: left_out } : null;
       unsent = false;
       note = "";
       // Another program may only have changed the layout.
@@ -496,13 +497,17 @@ function serverState(
         settled(before.file, revision);
         set({ revision, problems, saved: !asides.length, stuck: false });
         clearNotice();
+        if (warned) set({ notice: warned });
         return;
       }
       settled(file, revision);
       const isOther = name !== before.name;
       // With nothing open before, there can be a file that couldn't be opened to tell about.
-      const kept = before.file ? null : before.notice;
-      const notice = untouched && before.file ? newsOf(before.file, file, news) : kept;
+      const kept = warned ?? (before.file ? null : before.notice);
+      const notice =
+        untouched && before.file
+          ? newsOf(before.file, file, news, left_out ? { warning: left_out } : {})
+          : kept;
       const solids = isOther ? null : before.solids;
       const isBuilding = solids?.revision !== revision;
       if (isOther) asides = [];
@@ -1004,7 +1009,9 @@ function serverState(
         const reply = name && (await askAnything({ kind: "get_version", name, version }));
         if (reply && reply.kind === "failed")
           return reply.problems.map((it) => it.message).join(" ");
-        return reply && reply.kind === "version_contents" ? reply.file : null;
+        if (!reply || reply.kind !== "version_contents") return null;
+        if (reply.left_out) set({ notice: { kind: "warning", text: reply.left_out } });
+        return reply.file;
       },
 
       async nameVersion(version, called) {

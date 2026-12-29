@@ -13,9 +13,7 @@ import { PICK_START } from "@/quick/choices";
 import { useQuick } from "@/quick/state";
 import { askFor as askForPlace } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
-import { askFor as askForJoint } from "@/linking/mode";
 import { useGrouping } from "@/grouping/state";
-import { useLinking } from "@/linking/state";
 import { useSelection } from "@/model/selection";
 import { askFor, isChanged } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
@@ -66,7 +64,6 @@ function Message() {
   const drilling = useHole((state) => state.draft);
   const quick = useQuick((state) => state.draft);
   const jointing = useJoint((state) => state.draft);
-  const linking = useLinking((state) => state.draft);
   const grouping = useGrouping((state) => state.draft);
   const isSectioning = useSection((state) => state.isOpen);
   const isMoving = useMove((state) => state.isOn);
@@ -102,7 +99,6 @@ function Message() {
       ? "Drag an arrow to change a size, or click somewhere else to move it."
       : PICK_START;
   if (jointing) return askForPlace(jointing) ?? "Enter keeps the joint. ✗ cancels.";
-  if (linking) return askForJoint(linking) ?? "Enter keeps the link. ✗ cancels.";
   if (grouping)
     return grouping.parts.length < 2
       ? "Click the parts to hold together."
