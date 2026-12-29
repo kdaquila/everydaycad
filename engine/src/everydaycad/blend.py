@@ -12,7 +12,7 @@ between those can be in Open CASCADE's way, though nobody sees them. Then it is 
 the joined shape, and the lines are put back afterwards.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
@@ -389,10 +389,19 @@ class Seams:
     away. If anything about that isn't certain, it isn't done.
     """
 
-    def __init__(self, namer: Namer, solid: NamedSolid, found: Yes) -> None:
+    def __init__(
+        self,
+        namer: Namer,
+        solid: NamedSolid,
+        found: Yes,
+        moved: Collection[Face] = (),
+    ) -> None:
+        """`moved` are faces of `shape` that are beside where they were by now, so no
+        line goes through them. They keep the names of all their pieces."""
         self._namer = namer
         self._solid = solid
         self._found = found
+        self._moved = moved
 
     def put_back(self) -> NamedSolid | None:
         solid, found = self._solid, self._found
@@ -418,6 +427,10 @@ class Seams:
         names: dict[Face, list[str]] = {face: [] for face in news}
         for joined, raws in faces_in.items():
             for piece in pieces(found.faces[joined], news):
+                if joined in self._moved:
+                    own = [name for raw in raws for name in solid.raw_names[raw]]
+                    names[piece] += dict.fromkeys(own)
+                    continue
                 owner = _owner(piece, raws)
                 if owner is None:
                     return None

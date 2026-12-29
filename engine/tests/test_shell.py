@@ -122,6 +122,40 @@ def test_rounded_corners():
     assert size_of(model) == pytest.approx(solid - hollow)
 
 
+def test_a_bottom_rounding_half_as_big_as_the_part():
+    model, part = rod(20)
+    part.fillet("rod/bottom & rod/o1", 5)
+
+    def cup(across: float, soft: float, high: float) -> float:
+        flat = across - soft
+        bottom = flat**2 * soft + pi * flat * soft**2 / 2 + 2 * soft**3 / 3
+        return pi * (across**2 * (high - soft) + bottom)
+
+    part.shell(2, "rod/top")
+    assert size_of(model) == pytest.approx(cup(10, 5, HIGH) - cup(8, 3, HIGH - 2))
+
+
+def test_outward_around_two_flush_extrudes():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    for name, wide, deep in (("Long", 60, 20), ("Up", 20, 60)):
+        sketch = part.add_sketch(f"{name} outline")
+        sketch.rectangle(wide, deep)
+        part.extrude(sketch, 20, name=name)
+    part.shell(2, "long/bottom", outward=True, name="Hollow")
+    assert size_of(model) == pytest.approx(14912)
+    [rim] = [face for face in part.faces if "long/bottom" in face.names]
+    assert "up/bottom" in rim.names
+
+
+def test_edges_can_be_rounded_after_outward_walls():
+    model, part, plate = block()
+    part.shell(2, plate.top, outward=True)
+    part.fillet("shell-1/outside(plate/p1)", 1)
+    before = 64 * 44 * 22 - BLOCK
+    assert size_of(model) == pytest.approx(before - (4 - pi) / 4 * 22)
+
+
 # Names
 
 
@@ -235,6 +269,19 @@ def test_a_rounding_as_big_as_the_wall():
         "which doesn't work with a wall of 4 mm."
     )
     assert "It works up to about 3.9 mm." in message
+
+
+def test_a_curve_that_ends_without_a_handle():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    bow = ecad.PathPoint(30, 20, ahead=(0, 10))
+    sketch.path([(0, 0), bow, (0, 40)], closed=True)
+    leaf = part.extrude(sketch, 20, name="Leaf")
+    part.shell(1, leaf.top)
+    where, message = problem(model)
+    assert where == "shell-1/thickness"
+    assert message.startswith('"leaf/s1" has a curve that ends at a point without')
 
 
 def test_smooth_neighbours_need_the_same_wall():

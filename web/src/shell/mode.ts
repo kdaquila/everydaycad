@@ -144,6 +144,7 @@ export function choosePart(part: string) {
   const { draft } = get();
   if (!draft || draft.id || !part || part === draft.part) return;
   const walls = draft.walls.map((wall) => ({ ...wall, faces: [] }));
+  say(""); // It can be about the other part.
   choose({ part, open: [], walls, replacing: undefined });
 }
 

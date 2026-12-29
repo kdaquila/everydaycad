@@ -40,6 +40,7 @@ from nanocct.BRepGProp import BRepGProp
 from nanocct.BRepLProp import BRepLProp_SLProps
 from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
 from nanocct.BRepTools import BRepTools
+from nanocct.Geom import Geom_OffsetSurface, Geom_ToroidalSurface
 from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_JoinType, GeomAbs_SurfaceType
 from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
@@ -56,6 +57,7 @@ from nanocct.STEPControl import (
 )
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum, TopAbs_State
 from nanocct.TopExp import TopExp
+from nanocct.TopLoc import TopLoc_Location
 from nanocct.TopoDS import (
     TopoDS_Edge,
     TopoDS_Face,
@@ -588,10 +590,15 @@ class _Walls:
         except Exception as error:  # Any of Open CASCADE's
             raise Failed("failed") from error
         if not work.IsDone():
-            raise Failed("failed")
+            bad = work.GetBadShape()
+            at = 0 if bad.IsNull() else self._numbered.FindIndex(bad)
+            raise Failed("failed", face=at - 1 if at else None)
         result = self._around_hollow(work.Shape()) if is_closed else work.Shape()
         if result.ShapeType() != SOLID:
             raise Failed("broken")
+        result = _upright(result)
+        for face in each(number(result, FACE)):
+            _make_plain(TopoDS.Face(face))
         # With a hole in it for the hollow, or without one if that is open.
         shells = number(self._solid, SHELL).Extent()
         if number(result, SHELL).Extent() != shells + is_closed:
@@ -616,7 +623,10 @@ class _Walls:
         if len(known) != news.Extent():
             raise Failed("broken")
         new = [news.FindKey(at + 1) for some in (*made, *round_ones) for at in some]
-        _check(result, list(each(news)), new, is_measured=True)
+        try:
+            _check(result, list(each(news)), new, is_measured=True)
+        except Failed as failure:
+            raise Failed(failure.reply["why"], face=_bad_one(made, news)) from failure
         self._check_old(kept, news)
         self._check_new([*made, *round_ones], news)
         self._check_walls(result)
@@ -899,6 +909,9 @@ class _Walls:
                     tightest = left, room
         if tightest:
             return tightest[1]
+        for place, face in enumerate(self._faces):
+            if self._walls[place] and _has_dead_end(face):
+                return Failed("end", face=place)
         # A rounding that is as big as the wall leaves a corner there. With exactly the
         # same size, or nearly, Open CASCADE often fails.
         rounds: list[tuple[float, int, float]] = []
@@ -909,7 +922,7 @@ class _Walls:
         if rounds:
             _, place, radius = min(rounds)
             return Failed("round", face=place, far=radius)
-        if failure.reply.get("face") is None:
+        if failure.reply["why"] != "wall":
             tight = [
                 (bend / self._walls[place], place)
                 for place in range(len(self._faces))
@@ -958,6 +971,82 @@ class _Walls:
             if apart.IsDone() and apart.Value() < radius + step / 2:
                 return radius
         return None
+
+
+def _bad_one(made: list[list[int]], news: Numbered) -> int | None:
+    """The face whose wall has something wrong with it by itself, if there is one."""
+    for own, places in enumerate(made):
+        for at in places:
+            face = news.FindKey(at + 1)
+            if not BRepCheck_Analyzer(face).IsValid() or _widest_gap([face]) > LOOSE:
+                return own
+    return None
+
+
+def _upright(solid: TopoDS_Shape) -> TopoDS_Shape:
+    """The same solid without being marked as reversed as a whole. Open CASCADE does
+    that with outward walls and an open face, and then can't round the edges."""
+    if solid.Orientation() != TopAbs_Orientation.TopAbs_REVERSED:
+        return solid
+    result = TopoDS_Solid()
+    builder = BRep_Builder()
+    builder.MakeSolid(result)
+    for shell in each(number(solid, SHELL)):  # each as it is in the solid
+        builder.Add(result, shell)
+    return result
+
+
+def _make_plain(face: TopoDS_Face) -> None:
+    """Makes a torus of one that Open CASCADE only describes as so far from another one.
+    It does that if the two radii of that were the same, as where the bottom rounding is
+    half as big as that of the corners. A STEP file can't hold that."""
+    place = TopLoc_Location()
+    surface = BRep_Tool.Surface_s(face, place)
+    if not isinstance(surface, Geom_OffsetSurface):
+        return
+    basis = surface.BasisSurface()
+    if not isinstance(basis, Geom_ToroidalSurface):
+        return
+    axes = basis.Position()
+    # With left-handed axes, the normal of a torus points into it.
+    small = basis.MinorRadius() + surface.Offset() * (1 if axes.Direct() else -1)
+    if small < LOOSE:
+        return
+    torus = Geom_ToroidalSurface(axes, basis.MajorRadius(), small)
+    # Both go by the same angles, so the lines on it stay as they are.
+    forward, back = (
+        TopAbs_Orientation.TopAbs_FORWARD,
+        TopAbs_Orientation.TopAbs_REVERSED,
+    )
+    builder = BRep_Builder()
+    for shape in each(number(face, EDGE)):
+        edge = TopoDS.Edge(shape.Oriented(forward))
+        line, *_ = BRep_Tool.CurveOnSurface_s(edge, surface, place)
+        loose = BRep_Tool.Tolerance_s(edge)
+        if BRep_Tool.IsClosed_s(edge, face):  # the seam, which is on both ends of it
+            turned = TopoDS.Edge(shape.Oriented(back))
+            other, *_ = BRep_Tool.CurveOnSurface_s(turned, surface, place)
+            builder.UpdateEdge(edge, line, other, torus, place, loose)
+        else:
+            builder.UpdateEdge(edge, line, torus, place, loose)
+    builder.UpdateFace(face, torus, place, BRep_Tool.Tolerance_s(face))
+
+
+def _has_dead_end(face: TopoDS_Face) -> bool:
+    """Whether a curve stops moving where it ends, so that nothing tells which way out
+    is there. One without a handle at its end does."""
+    surface = BRepAdaptor_Surface(face)
+    for shape in each(number(face, EDGE)):
+        edge = TopoDS.Edge(shape)
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        line = BRepAdaptor_Curve2d(edge, face)
+        at = line.Value((line.FirstParameter() + line.LastParameter()) / 2)
+        along_u, along_v = gp_Vec(), gp_Vec()
+        surface.D1(at.X(), at.Y(), gp_Pnt(), along_u, along_v)
+        if min(along_u.Magnitude(), along_v.Magnitude()) < 1e-9:
+            return True
+    return False
 
 
 def _spots_on(face: TopoDS_Face, across: int) -> list[Spot]:

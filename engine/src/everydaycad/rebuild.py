@@ -2267,6 +2267,10 @@ class _Hollowing:
             case "bend":
                 message = f"{name} bends too tightly for a wall of {wall:g} mm."
                 return Wrong(field, message + self._works(error, field))
+            case "end":
+                message = f"{name} has a curve that ends at a point without a handle, "
+                message += "and no wall can be made along that. Give the curve a "
+                return Wrong(field, f"{message}handle at both ends.")
             case "slow":
                 message = (
                     "Open CASCADE doesn't finish with walls of this thickness, so "

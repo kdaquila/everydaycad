@@ -137,6 +137,8 @@ Built for [issue 206](https://github.com/kdaquila/everydaycad/issues/206), in [s
 - **Random outlines:** 355 prisms with 3 to 8 sides, uneven walls, inward and outward, with the top open, were compared with walls that were worked out from moved lines. All had the right volume, or were refused where the lines leave no room. Forty of them are in `test_shell.py`. The others were run once, by hand.
 - **Curved ones** were only tried one by one: rods, balls, rings, cones, ellipses, tees and rounded boxes, about 60 shapes. The volumes that could be worked out by hand were right.
 - **A rounding with the same radius as the wall** fails, up to about 0.01 mm apart. It is refused, and says so. Clearly thinner or thicker works.
+- **A curve that ends at a point without a handle** can't have a wall, as nothing tells which way it goes there. That is refused too, with the curve.
+- **Two things had to be put right afterwards.** With outward walls and an open face, the solid comes back marked as reversed, and then none of its edges can be rounded. And where a bottom rounding is half as big as that of the corners, its inside comes back as a surface that a STEP file can't hold, although it is a plain torus.
 - **Refused, although it could be thought of:** faces that run on smoothly into each other with different walls, or with one of them open. Also a part in several pieces, one that is hollow already, and one that would fall apart, such as a blind hole in a face that is opened.
 - **Time:** mostly 60 to 250 ms. Rounded boxes take 0.4 to 1.4 seconds and curves like an ellipse up to 3, as measuring those is slow. It is stopped after 8 seconds, or a bit more for many faces.
 

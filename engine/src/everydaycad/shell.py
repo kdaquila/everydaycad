@@ -36,6 +36,7 @@ type Why = Literal[
     "room",  # two walls meet in the middle
     "round",  # a rounding is about as big as the wall
     "bend",  # a face bends more tightly than the wall is thick
+    "end",  # a curve has no direction where it ends
     "wall",  # a wall came out too thin, too thick or not at all
     "failed",
     "broken",
@@ -92,7 +93,7 @@ def hollow(
     done = work.attempt(walls.thickness)
     if isinstance(done, NamedSolid):
         return done
-    if done.why not in {*CERTAIN, "room", "crashed"}:
+    if done.why not in {*CERTAIN, "room", "end", "crashed"}:
         done.works = work.largest(walls.thickness)
     done.ran_out_of_time = done.why == "slow"
     raise done
@@ -125,7 +126,10 @@ class _Shell(Namer):
         whole = self._ask(solid.shape, thickness, {face: face for face in thickness})
         if isinstance(whole, NotHollowed):
             return found if found.face else whole
-        return Seams(self, solid, whole).put_back() or found
+        # The rim of walls that go outward is around what was open.
+        rims = [face for face, wall in thickness.items() if not wall]
+        moved = rims if self._is_outward else []
+        return Seams(self, solid, whole, moved).put_back() or found
 
     def _ask(
         self,
