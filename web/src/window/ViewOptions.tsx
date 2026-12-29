@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Icon } from "@/pieces/Icon";
+import { useView } from "@/view/view";
 
 import { useCommandState } from "./useCommandState";
 
@@ -54,6 +55,32 @@ function Option({
   );
 }
 
+/** How strong the lines are. For none at all there is Shaded. */
+function EdgeOpacity() {
+  const percent = useView((view) => Math.round(view.edgeOpacity * 100));
+  return (
+    <div className="grid h-control grid-cols-[78px_minmax(0,1fr)_2.5rem] items-center pr-2">
+      <span aria-hidden className="pl-2 text-muted">
+        Opacity
+      </span>
+      <input
+        type="range"
+        aria-label="Edge opacity"
+        aria-valuetext={`${percent}%`}
+        className="w-full accent-accent"
+        min={10}
+        max={100}
+        step={5}
+        value={percent}
+        onChange={({ target }) => useView.setState({ edgeOpacity: Number(target.value) / 100 })}
+      />
+      <span aria-hidden className="text-right tabular-nums">
+        {percent}%
+      </span>
+    </div>
+  );
+}
+
 /** The rest of how the view looks. It stays open while things change, and never changes the mode. */
 export function ViewOptions() {
   return (
@@ -65,6 +92,9 @@ export function ViewOptions() {
         <Section title="Show">
           <Option type="checkbox" id="showGrid" />
           <Option type="checkbox" id="showAxes" />
+        </Section>
+        <Section title="Shaded with edges">
+          <EdgeOpacity />
         </Section>
         <Section title="Material preview">
           <div className="grid grid-cols-[78px_minmax(0,1fr)]">

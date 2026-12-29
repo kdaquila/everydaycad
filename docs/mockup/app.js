@@ -60,7 +60,7 @@ const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, ri
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
 // Layouts saved by an earlier version may name panels that no longer exist.
 const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (t === 'vars') L[a].closed = true; } return L; };
-let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', xray: false, grid: true, axes: true, sketches: true,
+let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, axes: true, sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
@@ -297,7 +297,7 @@ function paint() {
   if (pv && partSel.size) { const pts = []; for (const e of geo.edges) if (partSel.has(e.part)) for (let i = 1; i < e.pts.length; i++) pts.push(e.pts[i - 1], e.pts[i]); ring3 = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: lin('#ff9142'), toneMapped: false })); scene.add(ring3); }
   scene.environment = pv ? env1.texture : null; plainLight.visible = !pv; pvLight.visible = pv; R.outputEncoding = pv ? THREE.sRGBEncoding : THREE.LinearEncoding; R.toneMapping = pv ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; grid.material.color.setScalar(pv ? .16 : 1);
   for (const m of body.children) {
-    if (m.isLineSegments) { m.visible = S.shade === 'edges' || S.shade === 'wire'; m.material.color.set(S.shade === 'wire' ? '#dfe4e8' : '#15181b'); continue; }
+    if (m.isLineSegments) { m.visible = S.shade === 'edges' || S.shade === 'wire'; m.material.color.set(S.shade === 'wire' ? '#dfe4e8' : '#15181b'); m.material.opacity = m.userData.o * (S.shade === 'edges' ? S.edgeOp : 1); continue; }
     const f = m.userData, s = faceSel.has(f.id) || featSel.has(f.ext) || (!pv && partSel.has(f.part)), h = hover?.t === 'face' && hover.id === f.id;
     m.material?.dispose?.();
     const o = { side: 2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: S.xray, opacity: S.xray ? .42 : 1, depthWrite: !S.xray };
@@ -1020,7 +1020,7 @@ $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { s
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {
-  const p = $('#pop'); let fs = []; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
+  const p = $('#pop'); let fs = []; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : i.slide ? `<div class="sl"><label><span>${esc(i.slide)}</span><input type="range" min="10" max="100" step="5" value="${S.edgeOp * 100}"></label></div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
   p.hidden = false; const q = p.getBoundingClientRect(); p.style.left = clamp(x, 6, innerWidth - q.width - 6) + 'px'; p.style.top = clamp(y, 6, innerHeight - q.height - 6) + 'px';
   p.onclick = e => { const mo = e.target.closest('[data-more]'); if (mo) { const q = mo.getBoundingClientRect(); return fs[mo.dataset.more].more(q.left, q.bottom); } const b = e.target.closest('[data-n]'); if (b) { closePop(); fs[b.dataset.n].f(); if (o.keep) { o.keep(); p.querySelector(`[data-n="${b.dataset.n}"]`)?.focus(); } } };
   const s = p.querySelector('#pq'); if (s) { s.oninput = () => p.querySelectorAll('.m').forEach(b => { b.parentNode.hidden = !b.textContent.toLowerCase().includes(s.value.toLowerCase()) && !b.textContent.includes('New document'); }); s.onkeydown = e => { if (e.key === 'Enter') [...p.querySelectorAll('.m')].find(b => !b.parentNode.hidden)?.click(); }; s.focus(); }
@@ -1074,7 +1074,8 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Material preview' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
+  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Material preview' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
+  $('#pop .sl').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
 }
 function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {
@@ -1116,7 +1117,7 @@ $('#layouts').onclick = e => {
 /* ---------- mockup strip ---------- */
 const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Press ✓'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
-$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', xray: false, grid: true, axes: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
+$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, axes: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
 /* ---------- keyboard ---------- */
 let pieKey = null;
