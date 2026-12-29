@@ -67,9 +67,9 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
   });
   // The sketches are all drawn over the parts, so the closest one is the one to take. Of those in one
   // plane it is the smallest, as the others can be clicked beside that.
-  const closest = Math.min(...found.map(({ distance }) => distance));
+  const least = Math.min(...found.map(({ distance }) => distance));
   return found
-    .filter(({ distance }) => distance - closest < 1e-6 * closest)
+    .filter(({ distance }) => distance - least < 1e-6 * least)
     .toSorted((a, b) => a.area.size - b.area.size)[0];
 }
 
