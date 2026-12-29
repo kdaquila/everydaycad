@@ -1,6 +1,8 @@
 import { flushSync } from "react-dom";
 
 import { escapeBlend, finishBlend } from "@/blend/mode";
+import { escapeCombine, finishCombine } from "@/combining/mode";
+import { isCombining } from "@/combining/state";
 import { isBlending } from "@/blend/state";
 import { escapeShell, finishShell } from "@/shell/mode";
 import { isShelling } from "@/shell/state";
@@ -130,6 +132,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeExtrude() ||
         escapeBlend() ||
         escapeShell() ||
+        escapeCombine() ||
         escapeHole() ||
         escapeQuick() ||
         escapeJoint() ||
@@ -154,6 +157,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isExtruding() ||
     isBlending() ||
     isShelling() ||
+    isCombining() ||
     isDrilling() ||
     isQuick() ||
     isJointing() ||
@@ -178,6 +182,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isShelling()) finishShell();
+    else if (isCombining()) finishCombine();
     else if (isDrilling()) finishHole();
     else if (isQuick()) finishQuick();
     else if (isJointing()) finishJoint();

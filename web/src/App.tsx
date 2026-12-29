@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
+import { CombineTool } from "@/combining/CombineTool";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BlendTool } from "@/blend/BlendTool";
@@ -127,6 +128,7 @@ export function App() {
       <ExtrudeTool />
       <BlendTool />
       <ShellTool />
+      <CombineTool />
       <HoleTool />
       <QuickTool />
       <JointTool />

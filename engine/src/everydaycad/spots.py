@@ -18,7 +18,7 @@ import build123d as cad
 from build123d import Vector
 
 from everydaycad.drawing import FLATNESS
-from everydaycad.format import Problem, wrong_spot
+from everydaycad.format import Problem, used_up, wrong_spot
 from everydaycad.format_types import EcadDocument, NoteSpot
 from everydaycad.measure import Corner, Edge, Face, Measured, Place, triple
 from everydaycad.places import cylinder_axis, face_plane
@@ -113,12 +113,16 @@ def find_notes(
     """Where each note is, by id, and a problem for each one that has lost its spot.
 
     `measured` gives a part, if there is one. `problems` are those of the whole file. A
-    note that is done has had its use, so nobody has to hear that its spot is gone.
+    note that is done has had its use, so nobody has to hear that its spot is gone. One
+    on a part that a combine used up rests.
     """
     places: dict[str, Place] = {}
     lost: list[Problem] = []
+    used = used_up(document)
     for note in document.notes or []:
         spot = note.spot
+        if spot.part in used:
+            continue
         try:
             part = measured(spot.part)
             if part is None:

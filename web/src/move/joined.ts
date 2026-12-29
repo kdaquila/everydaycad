@@ -2,6 +2,7 @@ import type { Vector3 } from "three";
 import { create } from "zustand";
 
 import type { EcadDocument, PartPlace } from "@/format";
+import { awake } from "@/state/combining";
 import { isSame } from "@/isSame";
 import { places } from "@/model/open";
 import type { JointedDocument, JointSeat, LinkRate, PartShift, PullPart } from "@/server/messages";
@@ -30,7 +31,8 @@ const seatsNow = () => seatsIn(currentDocument(), useServer.getState().solids?.j
 /** Whether a joint or a rigid group holds this part to another one. */
 export function isJoined(part: string) {
   const held = new Set(seatsNow().map(({ id }) => id));
-  const document = currentDocument();
+  const open = currentDocument();
+  const document = open && awake(open);
   return Boolean(
     document?.joints.some(({ id, parts }) => held.has(id) && parts.includes(part)) ||
     document?.rigid_groups?.some(({ parts }) => parts.includes(part)),
@@ -42,11 +44,12 @@ export const isStaying = (part: string, document = currentDocument()) =>
   document !== undefined && stayingIn(document).has(part);
 
 /** What the engine goes by, with every part where the view has it. */
-function asked(document: EcadDocument): {
+function asked(whole: EcadDocument): {
   document: JointedDocument;
   seats: JointSeat[];
   links?: LinkRate[];
 } {
+  const document = awake(whole);
   const { links } = useServer.getState().solids ?? {};
   const placeOf = places();
   const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));

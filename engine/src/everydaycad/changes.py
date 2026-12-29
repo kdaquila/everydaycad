@@ -133,6 +133,11 @@ class Snapshot:
                         {k: v for k, v in side.items() if v is not None}
                         for side in sides
                     ]
+                if others := item.get("others"):  # those of a combine
+                    item["others"] = [
+                        {**it, "place": _tidy_place(it.get("place") or {})}
+                        for it in others
+                    ]
                 place = item.get("place") or {}
                 for each in (place, *(item.get("places") or [])):
                     for field in ("at", "offset"):
@@ -340,6 +345,14 @@ class _Words:
                 return " with ".join(value)
             case "parts", _:
                 return _and(value)
+            case "others", _:
+                said = [
+                    f"{it['part']} ({self._part_place(it['place'])})"
+                    if it.get("place")
+                    else it["part"]
+                    for it in value
+                ]
+                return f"part{'s' if value[1:] else ''} {_and(said)}"
             case "moves", _:
                 return " with ".join(value)
             case "places", list():
@@ -567,6 +580,17 @@ class _Words:
                 if fields.get("open"):
                     text += f", open at {self._show('open', fields['open'])}"
                 return text + (", outward" if fields.get("outward") else "")
+            case "steps" if fields["kind"] == "combine":
+                others, part = self._show("others", fields["others"]), fields["part"]
+                kept = " and keeps those too" if fields.get("keep") else ""
+                match fields["operation"]:
+                    case "join":
+                        what = f"joins {others} to part {part}"
+                    case "cut":
+                        what = f"cuts {others} out of part {part}"
+                    case _:
+                        what = f"keeps what part {part} shares with {others}"
+                return f", which {what}{kept}"
             case "steps":
                 return f", {self._show('groups', fields['groups'])}"
             case "parts" if fields.get("place"):
@@ -696,6 +720,9 @@ class _Words:
         if field == "construction":
             now = "is now" if b else "is no longer"
             return f"{_capital(thing)} {now} a construction line."
+        if field == "keep":
+            now = "now keeps" if b else "no longer keeps"
+            return f"{_capital(thing)} {now} the parts that it uses."
         if field == "keep_lines":
             now = "now keeps" if b else "no longer keeps"
             return f"{_capital(thing)} {now} the lines where it meets the part."

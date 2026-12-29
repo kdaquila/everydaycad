@@ -199,6 +199,7 @@ CHANGES = {
     "picture": ["trace"],
     "turned": ["place"],
     "variables": ["set_variable"],
+    "parts": ["use"],
     "dimensions": ["set_dimension"],
 }
 """The methods that change what can't be set, if the class has them."""

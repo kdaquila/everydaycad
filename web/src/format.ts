@@ -30,7 +30,8 @@ export type Step =
   | Chamfer
   | Shell
   | Import
-  | Insert;
+  | Insert
+  | Combine;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -1059,6 +1060,45 @@ export interface Insert {
    * The part it is a copy of. That is in another document, which can't have a copy of anything in this one, straight away or by way of others.
    */
   original: Id;
+}
+/**
+ * Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups, notes and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
+ */
+export interface Combine {
+  id: Id;
+  name: string;
+  kind: "combine";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * "join" adds the others, "cut" takes them away, and "intersect" keeps what is in this part and in all of the others.
+   */
+  operation: "join" | "cut" | "intersect";
+  /**
+   * The parts that are used on this one, one after another.
+   *
+   * @minItems 1
+   */
+  others: [OtherPart, ...OtherPart[]];
+  /**
+   * True to keep the others as parts of their own as well. Then this part gets a copy of each, and calls its faces combine-1/from(peg/top).
+   */
+  keep?: boolean;
+  /**
+   * As in an extrude: true to keep the lines where a join meets the part.
+   */
+  keep_lines?: boolean;
+}
+/**
+ * A part that a combine uses, with the shape that it has after the steps before.
+ */
+export interface OtherPart {
+  part: Id;
+  /**
+   * Where it is on the part that it is combined with, seen from where each was drawn. This is written down when they are combined, so moving a part or a joint later doesn't change the shape. Left out if both are as they were drawn, or were moved together.
+   */
+  place?: PartPlace;
 }
 /**
  * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.

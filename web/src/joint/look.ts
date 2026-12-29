@@ -1,4 +1,5 @@
 import type { EcadDocument, EcadFile, Joint } from "@/format";
+import { awake } from "@/state/combining";
 import { makeAsker } from "@/model/asking";
 import { savedPlaces } from "@/model/open";
 import type { Places } from "@/move/state";
@@ -85,15 +86,16 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
   );
   if (own.length) return { file, problem: textOf(own), warnings: [] };
   const placeOf = savedPlaces();
-  const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
+  const now = awake(document);
+  const parts = now.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
   // An align that became a joint has no places from before.
   const isSameSort = draft.before && isRelationship(draft.before) === isRelationship(joint);
   const seated = useServer.getState().solids?.joints?.find(({ id }) => id === draft.id);
   const was = isSameSort ? seated?.on : undefined;
-  const there = new Set(document.joints.map(({ id }) => id));
+  const there = new Set(now.joints.map(({ id }) => id));
   const { to } = draft;
   const reply = await useServer.getState().askJoints("meet_joint", {
-    document: { ...document, parts, steps: [], notes: [] },
+    document: { ...now, parts, steps: [], notes: [] },
     seats: seats.filter(({ id }) => there.has(id)),
     ...(links && { links }),
     joint: joint.id,

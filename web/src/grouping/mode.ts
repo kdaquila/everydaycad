@@ -1,4 +1,5 @@
 import type { RigidGroup } from "@/format";
+import { awake, usedUp } from "@/state/combining";
 import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
 import { cancelPickAgain } from "@/model/pickAgain";
@@ -22,15 +23,21 @@ const { getState: get, setState: set } = useGrouping;
 
 // Starting
 
+/** Without those that a combine used up, as they hold nothing now. */
+const partsNow = () => {
+  const document = files.currentDocument();
+  return document ? awake(document).parts : [];
+};
+
 export const whyNotRigidGroup = () =>
   whyNotNow() ??
-  ((files.currentDocument()?.parts.length ?? 0) < 2
+  (partsNow().length < 2
     ? "A rigid group holds parts together, so make another part first."
     : undefined);
 
 const inOrder = (ids: Iterable<string>) => {
   const chosen = new Set(ids);
-  return (files.currentDocument()?.parts ?? []).flatMap(({ id }) => (chosen.has(id) ? [id] : []));
+  return partsNow().flatMap(({ id }) => (chosen.has(id) ? [id] : []));
 };
 const partThings = (parts: string[]): Picked[] =>
   parts.map((part) => ({ kind: "part", part, name: "" }));
@@ -121,7 +128,10 @@ export function finishRigidGroup() {
   const name = before?.name ?? nextName(files.currentDocument()?.rigid_groups);
   const id = before?.id ?? newId(file, "rigid_group", name);
   cancelRigidGroup(); // First, or it would follow its own change.
-  files.putRigidGroup({ ...before, id, name, parts });
+  // Those that a combine used up are out of it for now, but come back into it.
+  const document = files.currentDocument();
+  const resting = document && before?.parts.filter((part) => usedUp(document).has(part));
+  files.putRigidGroup({ ...before, id, name, parts: [...parts, ...(resting ?? [])] });
   leaveOn(id);
 }
 

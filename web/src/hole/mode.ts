@@ -1,4 +1,5 @@
 import { useAreas } from "@/area/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
@@ -66,6 +67,7 @@ export function whyNotNow() {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isShelling()) return whyNotBesideShell();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   return whyNotBesideHole() ?? whyNotBesideDeleting() ?? whyNotBesideSection();

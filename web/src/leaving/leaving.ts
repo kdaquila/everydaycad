@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
 import { useAreas } from "@/area/state";
+import { cancelCombine, finishCombine, whyNotReady as whyNotCombined } from "@/combining/mode";
+import { useCombine } from "@/combining/state";
 import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
 import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
@@ -80,6 +82,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotHollowed(shell),
       finish: finishShell,
       drop: cancelShell,
+    };
+  const { draft: combine } = useCombine.getState();
+  if (combine?.isTouched)
+    return {
+      what: "combine",
+      whyNot: whyNotCombined(combine),
+      finish: finishCombine,
+      drop: cancelCombine,
     };
   const { draft: hole } = useHole.getState();
   if (hole?.isTouched)

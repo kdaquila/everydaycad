@@ -935,6 +935,45 @@ model.picture("pin.png", "front", cut={"y": 20}, close_up=overlap.center, across
 - Everything is measured where the parts are now, also after [moving them](#moving-parts). Hinges don't turn yet, so an overlap that only happens partway round isn't found.
 - A face, edge or corner is a measurement of the model at that moment. After a change, ask the part for it again, or you get the old answer.
 
+## Combining whole parts
+
+Parts that touch stay apart. To make them one, or to use one on another, combine them:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Bracket")
+base = model.add_part("Base")
+outline = base.add_sketch("Outline")
+outline.rectangle(40, 20)
+base.extrude(outline, 5, name="Plate")
+peg = model.add_part("Peg")
+ring = peg.add_sketch("Ring")
+ring.circle(8)
+rod = peg.extrude(ring, 20, name="Rod")
+peg.move((20, 10, 0))
+
+joined = base.combine(peg)
+print(round(base.volume, 3))  # 4753.982
+print(peg.used_by.name)  # Combine 1
+print(base.face(rod.top).center)  # (20.0, 10.0, 20.0)
+
+# A hole instead, and the peg stays as a part to go through it.
+joined.operation = "cut"
+joined.keep = True
+print(round(base.volume, 3))  # 3748.673
+print(round(peg.volume, 3))  # 1005.31
+```
+
+- `base.combine([peg, pin], "cut")` takes several. The operation is `"join"`, `"cut"` or `"intersect"`, and `base` is the part that stays.
+- They are used where they are now, also if joints put them there. Moving a part or a joint later doesn't change the shape.
+- A part that is used up has no solid, and its joints, rigid groups, notes and material are off. `joined.remove()` brings all of it back, where it is on the whole then.
+- `keep=True` keeps the used parts too. Then `joined.called(rod.top)` is what a face is called on `base`, and `joined.place_again()` uses the parts where they are now.
+- `joined.use([pin])` takes other parts instead. `model.combines` finds a step again.
+- What would leave nothing or change nothing, or a join that doesn't touch, is in `model.problems`, and the solids stay as they were. Until you fix or remove the step, the others still count as used up.
+- A cut or an intersect can leave a part in several pieces, as with any other cut.
+- If you switch `keep` later, what was built on those faces follows.
+
 ## Rounding and bevelling edges
 
 ```python

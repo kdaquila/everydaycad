@@ -34,6 +34,7 @@ from everydaycad.format_types import (
     BasedOn,
     Chamfer,
     Circle,
+    Combine,
     Constraint,
     Curve,
     CustomJoint,
@@ -63,6 +64,7 @@ from everydaycad.format_types import (
     OtherJoint,
     PairConstraint,
     Part,
+    PartPlace,
     PlaneStep,
     PointRef,
     PointStep,
@@ -796,6 +798,56 @@ def on_copy(step: str, name: str) -> str:
     return MAKER.sub(lambda found: f"{step}/{found[0]}", name)
 
 
+def from_other(step: str, name: str) -> str:
+    """What a combine calls something on a part that is also kept, as there are two of
+    it then: `combine-1/from(peg/top)` for `peg/top`."""
+    return f"{step}/from({name})"
+
+
+FROM_OTHER = re.compile(r"from\((.+)\)")
+
+
+CALLED_COMBINING = {"join": "Join", "cut": "Cut", "intersect": "Intersect"}
+
+
+def combined(step: Step) -> list[str]:
+    """The parts that a step uses on its own one."""
+    return [it.part for it in step.others] if isinstance(step, Combine) else []
+
+
+def used_up(document: EcadDocument, gone: Collection[str] = ()) -> dict[str, Combine]:
+    """The parts that a combine has made part of another one, with that step. They are
+    only there for the steps before it, and all that is about them rests. `gone` are
+    steps that don't count."""
+    found: dict[str, Combine] = {}
+    for step in document.steps:
+        if isinstance(step, Combine) and not step.keep and step.id not in gone:
+            for part in combined(step):
+                found.setdefault(part, step)
+    return found
+
+
+def whole_of(part: str, used: Mapping[str, Combine]) -> str:
+    """The part that this one is a piece of by now, which is itself if nothing used it
+    up. `used` is what `used_up` gives."""
+    seen: set[str] = set()  # A file by hand could go around in a circle.
+    while part in used and part not in seen:
+        seen.add(part)
+        part = used[part].part
+    return part
+
+
+def within(document: EcadDocument) -> dict[str, set[str]]:
+    """For each part, the parts whose faces can be on it by their own names: itself, and
+    all that combines have used up for it."""
+    found = {part.id: {part.id} for part in document.parts}
+    for step in document.steps:
+        if isinstance(step, Combine) and not step.keep and step.part in found:
+            for part in combined(step):
+                found[step.part] |= found.get(part, set())
+    return found
+
+
 def makes_part(step: Step) -> bool:
     """Whether this is what a part starts with."""
     return isinstance(step, (Import, Insert)) or (
@@ -828,11 +880,14 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         # The other side of a wall is what the first side is, a face or an edge.
         behind = BEHIND.fullmatch(name.partition("[")[0].partition("/")[2])
         return kind_of(document, behind[1]) if behind else "face"
+    if isinstance(made, Combine):
+        found = FROM_OTHER.fullmatch(item)
+        return kind_of(document, found[1]) if found else None
     if isinstance(made, Insert):
         # What the original calls it. That is in another document, so this goes by what
         # points are called everywhere.
         own = item[found.end() :] if (found := MAKER.match(item)) else item
-        while behind := BEHIND.fullmatch(own):
+        while behind := BEHIND.fullmatch(own) or FROM_OTHER.fullmatch(own):
             own = MAKER.sub("", behind[1], count=1)
         is_edge = own.startswith("edge ") or re.fullmatch("p[0-9]+", untagged(own)[0])
         return "edge" if is_edge else "face"
@@ -877,9 +932,11 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
     import gave comes first, as it only gives one where the others don't do."""
     step, _, own = name.partition("/")
     if nested := MAKER.match(own):  # on a copy, which knows the steps of the original
-        within, own = f"{step}/{nested[0][:-1]}", own[nested.end() :]
-        step = within if within in steps else step
+        inner, own = f"{step}/{nested[0][:-1]}", own[nested.end() :]
+        step = inner if inner in steps else step
     place = steps.index(step) if step in steps else -1
+    while other := FROM_OTHER.fullmatch(own):
+        own = other[1].partition("/")[2]
     if tip := TIP_OF.fullmatch(own):
         own = tip[1]
     has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
@@ -1145,6 +1202,7 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
     checker = _Checker(document)
     earlier: set[str] = set()
     made: set[str] = set()
+    used: dict[str, Combine] = {}
     # Steps that make a part which isn't there. The others in it are fine.
     lost = {
         step.part
@@ -1186,6 +1244,14 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
             made.add(step.part)
         elif builds(step) and step.part not in made and not lost:
             yield Problem(f"{here}/part", _not_made(step, document))
+        if builds(step) and step.part in used:
+            by = used[step.part]
+            message = f'Part "{step.part}" is used up by "{by.id}" before this. Build '
+            yield Problem(f"{here}/part", f'{message}on part "{by.part}" instead.')
+        if isinstance(step, Combine):
+            yield from _check_combine(document, step, made, lost, used, here)
+            if not step.keep:
+                used |= {it: step for it in combined(step) if it not in used}
 
         if isinstance(step, Sketch):
             yield from checker.sketch_on(step.on, f"{here}/on")
@@ -1236,8 +1302,10 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
             yield wrong
 
+    inside = within(document) if document.joints else {}
     for joint in document.joints:
-        yield from _check_joint(document, checker, joint, f"{path}/joints/{joint.id}")
+        there = f"{path}/joints/{joint.id}"
+        yield from _check_joint(document, checker, joint, inside, there)
     for group in document.rigid_groups or []:
         yield from _check_group(document, group, f"{path}/rigid_groups/{group.id}")
     for link in document.links or []:
@@ -1320,6 +1388,11 @@ def called_on_copies(
     while waiting:
         original, called = waiting.pop()
         for document in file.documents:
+            for by in document.steps:  # That part has those faces from there on.
+                if original in combined(by) and by.part and by.part not in done:
+                    done.add(by.part)
+                    waiting.append((by.part, called))
+        for document in file.documents:
             for it in document.steps:
                 if not isinstance(it, Insert) or it.original != original:
                     continue
@@ -1378,8 +1451,13 @@ def why_not_from(
 
 
 def _check_joint(
-    document: EcadDocument, checker: _Checker, joint: Joint, here: str
+    document: EcadDocument,
+    checker: _Checker,
+    joint: Joint,
+    inside: Mapping[str, Collection[str]],
+    here: str,
 ) -> Iterator[Problem]:
+    """`inside` is what `within` gives."""
     parts = {part.id for part in document.parts}
     for part in joint.parts:
         if part not in parts:
@@ -1396,16 +1474,19 @@ def _check_joint(
     for number, place in enumerate(places, 1):
         there = f"{here}/{'sides' if is_related else 'places'}/item {number}"
         own = joint.parts if len(places) == 1 else (joint.parts[number - 1],)
+        on_own = {it for part in own for it in inside.get(part, ())}
         for where, key, text in strings(place.model_dump(warnings=False), there):
             if key not in GEOMETRY:
                 continue
             yield from _check_name(document, text, where)
+            # What is inside of `from(...)` is on another part.
+            outer = steps_used(key, re.sub(r"/from\(.*?(?= & |$)", "/from", text))
             for id in steps_used(key, text):
                 step = steps.get(id)
                 if step is None:
                     near = instead(id, [it for it in steps if steps[it].part in own])
                     yield Problem(where, f'There is no step "{id}". {near}')
-                elif builds(step) and step.part not in own:
+                elif builds(step) and id in outer and step.part not in on_own:
                     message = f'"{text}" is on part "{step.part}". This side of the'
                     names = '" or "'.join(own)
                     message += f' {called} is part "{names}". Pick something on that.'
@@ -1556,10 +1637,21 @@ def _check_limits(joint: Joint, here: str) -> Iterator[Problem]:
 
 def grounded(document: EcadDocument) -> list[str]:
     """The parts that stay where they are when joints move the others."""
-    chosen = [part.id for part in document.parts if part.grounded]
-    if chosen or not document.parts or document.parts[0].grounded is False:
+    parts = document.parts
+    chosen = [part.id for part in parts if part.grounded]
+    if not chosen and parts and parts[0].grounded is not False:
+        chosen = [parts[0].id]
+    used = used_up(document)
+    if not used:
         return chosen
-    return [document.parts[0].id]
+    # What a combine used up holds the part that it is in now, unless that says no.
+    no = {part.id for part in parts if part.grounded is False}
+    found = {
+        whole_of(id, used)
+        for id in chosen
+        if whole_of(id, used) == id or whole_of(id, used) not in no
+    }
+    return [part.id for part in parts if part.id in found]
 
 
 def bodies(document: EcadDocument) -> dict[str, str]:
@@ -1567,8 +1659,9 @@ def bodies(document: EcadDocument) -> dict[str, str]:
     which is itself if none does. Groups that share a part hold together as one."""
     order = [part.id for part in document.parts]
     first = {id: id for id in order}
+    used = used_up(document)
     for group in document.rigid_groups or []:
-        held = {first[id] for id in group.parts if id in first}
+        held = {first[id] for id in group.parts if id in first and id not in used}
         if len(held) > 1:
             least = min(held, key=order.index)
             first = {id: least if on in held else on for id, on in first.items()}
@@ -1649,7 +1742,11 @@ def _not_made(step: Step, document: EcadDocument) -> str:
 
 def place_problem(part: Part, where: str) -> Problem | None:
     """What is wrong with where a part is, if anything."""
-    turned = part.place.turned if part.place else None
+    return _turned_wrong(part.place, where)
+
+
+def _turned_wrong(place: PartPlace | None, where: str) -> Problem | None:
+    turned = place.turned if place else None
     if turned and not any(turned.around):
         message = "This points nowhere, as x, y and z are all 0. To turn it around z, "
         message += "give [0, 0, 1]."
@@ -1745,6 +1842,39 @@ def _check_path(step: Sweep, checker: _Checker, here: str) -> Iterator[Problem]:
         if item.on in seen:
             yield Problem(where, f'"{item.on}" is in the path twice. Take one out.')
         seen.add(item.on)
+
+
+def _check_combine(
+    document: EcadDocument,
+    step: Combine,
+    made: Collection[str],
+    lost: Collection[str],
+    used: Mapping[str, Combine],
+    here: str,
+) -> Iterator[Problem]:
+    """`made` and `used` are the parts that are there before it, and that aren't any
+    more. `lost` is what `_check_document` found."""
+    there = {part.id: part for part in document.parts}
+    others = combined(step)
+    for number, (id, other) in enumerate(zip(others, step.others, strict=True), 1):
+        where = f"{here}/others/item {number}"
+        if id not in there:
+            message = f'There is no part "{id}". {_no_part(id, document)}'
+            yield Problem(f"{where}/part", message)
+        elif id == step.part:
+            message = "A part can't be combined with itself. Pick another one."
+            yield Problem(f"{where}/part", message)
+        elif id in others[: number - 1]:
+            yield Problem(f"{where}/part", f'"{id}" is in this twice. Take one out.')
+        elif id in used:
+            by = used[id]
+            message = f'Part "{id}" is used up by "{by.id}" before this. Use part '
+            yield Problem(f"{where}/part", f'{message}"{by.part}", or keep it there.')
+        elif id not in made and not lost:
+            message = f'No earlier step makes part "{id}". Move the one that does up.'
+            yield Problem(f"{where}/part", message)
+        if wrong := _turned_wrong(other.place, f"{where}/place"):
+            yield wrong
 
 
 def _check_blend(

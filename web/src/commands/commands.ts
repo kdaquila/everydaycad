@@ -1,4 +1,6 @@
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
+import { startCombine, whyNotCombine } from "@/combining/mode";
+import { isCombining, whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
@@ -702,6 +704,17 @@ const list = [
     whyNot: () => whyNotEditShell(selectedStep()),
     run: () => editShell(selectedStep()),
   },
+  {
+    id: "combine",
+    name: "Combine",
+    menu: "Modify",
+    icon: "combine",
+    also: "join cut intersect boolean union subtract difference merge",
+    help: "Joins whole parts, cuts one with another, or keeps only what they share.",
+    isOn: isCombining,
+    whyNot: whyNotCombine,
+    run: startCombine,
+  },
   later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
   {
     id: "mirror",
@@ -807,6 +820,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
+      whyNotBesideCombine() ??
       whyNotBesideHole() ??
       whyNotBesideQuick() ??
       whyNotBesideJoint() ??

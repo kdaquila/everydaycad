@@ -57,6 +57,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
 | Shell ([built since](#shells)) | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
+| Combine ([built since](#combining-whole-parts)) | The same as for an add or a cut | `peg/top` |
 | Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
 
 - **Revolve is built since.** It uses `BRepSweep_Revol` and not `BRepPrimAPI_MakeRevol`, which refuses curves that end on the axis without a handle, and circles past it by even 0.000001 mm. It also says which line made each flat face after a full turn. Three things still have to be done around it, in [revolve.py](../engine/src/everydaycad/revolve.py):
@@ -570,6 +571,17 @@ Looked up on 2026-12-27, for Python 3.13:
 | python-solvespace, py-slvs | GPL | | | Ruled out by the license |
 
 **Not tested:** limits, contacts that open, real CAD parts, drawing in the page, many mechanisms in one file, slower PCs, Linux, and MuJoCo after a change of sizes.
+
+## Combining whole parts
+
+A combine goes the same way as an add or a cut: on `raw`, with what Open CASCADE reports for each face. So faces keep the names they had on their own parts. The code is in [combining.py](../engine/src/everydaycad/combining.py).
+
+**Tried:** 440 joins, cuts and intersections of random boxes, cylinders, tubes and boxes with a boss, at random places and angles. Each result was compared with the two parts at 60 random points. None was wrong, and no face was without a name.
+
+- **A cylinder that only touches a flat face along a line** can't be joined. Open CASCADE gives a broken solid, with a wrong or negative volume, and doesn't say so. The check of the result finds it, and it is refused. That happened twice.
+- **Flush faces of parts that were turned become one.** Two blocks on a leaning plane were put flush by three aligns, at 120 random places. All of them joined to 6 faces and exactly the right volume, although their places are rounded numbers.
+
+**Not tried:** large imported parts, faces that are almost but not quite flush, and spline surfaces that cross at a very flat angle.
 
 ## Imported STEP files
 

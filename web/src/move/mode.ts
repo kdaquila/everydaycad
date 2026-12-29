@@ -1,4 +1,6 @@
 import type { Vector3 } from "three";
+import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
+import { usedUp } from "@/state/combining";
 
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
@@ -76,6 +78,7 @@ function whyNotNow() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideCombine() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??
     whyNotBesideJoint() ??
@@ -374,7 +377,9 @@ async function shiftJoined({ solid: { id }, drawn }: ShownPart, shift: PartShift
 
 /** The selected parts that were moved. */
 const movedParts = () =>
-  partsWith(useSelection.getState().selected).filter((id) => isMoved(partIn(id) ?? {}));
+  partsWith(useSelection.getState().selected).filter(
+    (id) => isMoved(partIn(id) ?? {}) && !usedUp(files.currentDocument()!).has(id),
+  );
 
 export const whyNotPutBack = () =>
   whyNotNow() ?? (movedParts().length ? undefined : "Select a part that was moved.");
@@ -469,6 +474,7 @@ useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useShell.subscribe(stopFor(isShelling));
+useCombine.subscribe(stopFor(isCombining));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));

@@ -354,18 +354,28 @@ def extrude(
     return NamedSolid(solid, names, (step,), rising)
 
 
+type Operation = Literal["add", "join", "cut", "intersect"]
+
+
 def combine(
-    operation: Literal["add", "cut"],
+    operation: Operation,
     first: NamedSolid,
     others: Sequence[NamedSolid],
     *,
     keep_lines: bool = False,
 ) -> NamedSolid | None:
-    """Join solids, or cut the others out of the first. None if nothing is left.
+    """Join solids, cut the others out of the first, or keep what they share with it.
+    None if nothing is left.
 
     `keep_lines` keeps the lines where the others meet the first, between flush faces.
     """
-    work = BRepAlgoAPI_Fuse() if operation == "add" else BRepAlgoAPI_Cut()
+    match operation:
+        case "add" | "join":
+            work = BRepAlgoAPI_Fuse()
+        case "cut":
+            work = BRepAlgoAPI_Cut()
+        case "intersect":
+            work = BRepAlgoAPI_Common()
     if not carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
 
@@ -405,15 +415,18 @@ def combine(
 
 
 def does_something(
-    operation: Literal["add", "cut"], first: NamedSolid, others: Sequence[NamedSolid]
+    operation: Operation, first: NamedSolid, others: Sequence[NamedSolid]
 ) -> bool:
-    """Whether an add has something outside the first solid, or a cut something inside.
+    """Whether an add has something outside the first solid, a cut something inside, or
+    the first solid something outside those that it is to share all of.
 
     This looks at that piece itself. Next to a big part, a small change in volume can't
     be told from rounding error.
     """
-    if operation == "add":
+    if operation in {"add", "join"}:
         work, one, other = BRepAlgoAPI_Cut(), others, [first]
+    elif operation == "intersect":
+        work, one, other = BRepAlgoAPI_Cut(), [first], others
     else:
         work, one, other = BRepAlgoAPI_Common(), [first], others
     if not carry_out(work, _shapes(one), _shapes(other)):
@@ -424,7 +437,7 @@ def does_something(
 
 
 def adds_up(
-    operation: Literal["add", "cut"],
+    operation: Operation,
     first: NamedSolid,
     others: Sequence[NamedSolid],
     changed: NamedSolid | None,
@@ -433,13 +446,15 @@ def adds_up(
     CASCADE can miss where they meet, and then gives back one of them, or half of it."""
     from everydaycad.measure import volume
 
-    work = BRepAlgoAPI_Common()
+    # What an intersect has to leave is seen from what a cut takes away.
+    is_shared = operation == "intersect"
+    work = BRepAlgoAPI_Cut() if is_shared else BRepAlgoAPI_Common()
     if not carry_out(work, _shapes([first]), _shapes(others)):
         return False
     shared = Compound(TopoDS.Compound(work.Shape())).solids()
     common = sum(volume(it) for it in shared)
     old, more = volume(first.raw), sum(volume(it.raw) for it in others)
-    want = old - common + (more if operation == "add" else 0)
+    want = old - common + (more if operation in {"add", "join"} else 0)
     now = volume(changed.raw) if changed else 0.0
     return abs(now - want) <= 1e-3 + 1e-7 * old + 1e-5 * more
 

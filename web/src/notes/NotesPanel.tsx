@@ -8,6 +8,7 @@ import { useProblems } from "@/model/open";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
+import { usedUp } from "@/state/combining";
 import { changeNote, useCurrentDocument } from "@/state/file";
 import { isShown, useWindow } from "@/state/window";
 
@@ -47,6 +48,7 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
     if (isSelected && isSeen) row.current?.scrollIntoView({ block: "nearest" });
   }, [isSelected, isSeen]);
   const where = describe({ kind: spot.kind, part: spot.part, name: spot.on }, document);
+  const isOff = document && usedUp(document).has(spot.part);
   return (
     <li
       ref={row}
@@ -70,6 +72,7 @@ function Row({ note, number, problem }: Numbered & { problem?: string }) {
               {text}
             </span>
             <span className="block text-small text-muted">
+              {isOff && "Off · "}
               {where}
               {by && `, from ${by}`}
             </span>

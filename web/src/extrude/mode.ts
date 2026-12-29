@@ -1,4 +1,5 @@
 import { whyNotBesideDeleting } from "@/deleting/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { Vector3 } from "three";
 
 import { hideAreas, isChosen, showAreas } from "@/area/mode";
@@ -35,6 +36,7 @@ import {
   renameInFormulas,
   withNewIds,
 } from "@/state/edits";
+import { wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 
@@ -78,6 +80,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isBlending()) return whyNotBesideBlend();
   if (isShelling()) return whyNotBesideShell();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
@@ -281,7 +284,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
-  const own = made.find((part) => part.id === sketch.part);
+  const home = sketch.part && document ? wholeOf(document, sketch.part) : undefined;
+  const own = made.find((part) => part.id === home);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
   const axis = goesRound(draft) ? axisFor(draft, sketch) : undefined;

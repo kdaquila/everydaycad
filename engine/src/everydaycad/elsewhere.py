@@ -31,6 +31,8 @@ NEAR = 0.002  # mm. Names are in thousandths, so what shares one can be this far
 LEAST = 0.01  # of the smaller one has to lie on the other
 
 SIZED = re.compile(r" at .* size ")
+FROM = re.compile(r"((?:[a-z0-9-]+/)+from\()((?:[^()]|\([^()]*\))*)\)")
+"""What a combine calls something on a part that it keeps: `combine-1/from(peg/top)`."""
 
 type Thing = Face | Edge | Vertex
 
@@ -58,7 +60,8 @@ def elsewhere(
 
 
 def _own(step: str, name: str) -> list[str]:
-    return [found[0] for found in NAME_PART.finditer(name) if found[1] == step]
+    inner = [it for found in FROM.finditer(name) for it in _own(step, found[2])]
+    return [found[0] for found in NAME_PART.finditer(name) if found[1] == step] + inner
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,7 @@ def _found_again(step: str, name: str, new: _Side) -> str | None:
 
 
 def _replace(name: str, names: Mapping[str, str]) -> str:
+    name = FROM.sub(lambda it: f"{it[1]}{_replace(it[2], names)})", name)
     return NAME_PART.sub(lambda it: names.get(it[0], it[0]), name)
 
 

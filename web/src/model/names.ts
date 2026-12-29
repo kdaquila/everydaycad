@@ -31,8 +31,27 @@ function partOn(name: string, document: EcadDocument | undefined) {
   return document?.parts.find(({ id }) => id === step?.part)?.name;
 }
 
+/** What a combine calls something on a part that it keeps, as in `combine-1/from(peg/top)`. */
+const FROM_OTHER = /[a-z\d-]+\/from\(/;
+
+/** The same name without that: what it is called on the part that it comes from. */
+function onOther(name: string): string {
+  const start = FROM_OTHER.exec(name);
+  if (!start) return name;
+  const from = start.index + start[0].length;
+  let depth = 1;
+  let end = from;
+  for (; end < name.length && depth; end++)
+    depth += Number(name[end] === "(") - Number(name[end] === ")");
+  return onOther(name.slice(0, start.index) + name.slice(from, end - 1) + name.slice(end));
+}
+
 /** What to call something, such as "Top of Base plate". */
-export function describe({ kind, part, name }: Picked, document: EcadDocument | undefined): string {
+export function describe(
+  { kind, part, name: called }: Picked,
+  document: EcadDocument | undefined,
+): string {
+  const name = onOther(called);
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
   if (kind === "part") return partName;
   if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
@@ -90,7 +109,8 @@ export function describe({ kind, part, name }: Picked, document: EcadDocument | 
 }
 
 /** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
-export function describeEdge(name: string, document: EcadDocument | undefined): string {
+export function describeEdge(called: string, document: EcadDocument | undefined): string {
+  const name = onOther(called);
   const base = name.replace(/\[near .+\]$/, "");
   const original = onOriginal(useServer.getState().file, document, base);
   if (original.document && original.document !== document)

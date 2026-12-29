@@ -122,6 +122,15 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Faces that run on smoothly into each other need the same thickness, and are open together or not at all.
   - If a wall doesn't fit, the whole step is a problem at that thickness, and isn't built.
   - A version from before shells can't open a file that has one.
+- **A combine uses whole parts on another one**: `{ "id": "combine-1", "name": "Combine 1", "kind": "combine", "part": "base", "operation": "join", "others": [{ "part": "peg", "place": { "moved": [10, 0, 5] } }] }`. A `join` makes them one, a `cut` takes the others out of `part`, and an `intersect` keeps only what is in all of them.
+  - `place` is where the other part is, seen from `part` as it was drawn. It is written down when they are combined, and doesn't follow when a part or a joint moves later. Left out, both are where they were drawn.
+  - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints, motion links and notes that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
+  - With `"keep": true`, they stay parts of their own too, and nothing is off.
+  - A part can be used up only once, and no step after that can build on it. Build on `part` instead.
+  - Faces keep their names, such as `peg/top`. With `keep` there are two of each, so those on `part` are `combine-1/from(peg/top)`. Whoever changes `keep` has to change those names as well, in later steps, joints and notes, as the app and Python do.
+  - `"keep_lines": true` keeps the lines where a join meets the part, between flush faces.
+  - If nothing would be left, nothing would change, or a join doesn't touch, it is a problem at that part, such as `others/item 1/part`, and the step isn't built.
+  - A version from before combines can't open a file that has one. Other files stay as they were.
 - **A revolve turns areas of a sketch around an axis**, and adds, cuts or makes a part, as an extrude does: `"kind": "revolve"` with `"axis": "pulley-side/l9"`.
   - `axis` is anything straight or round that a step can go by: a line of a sketch, an edge, an axis step (`hinge/axis`), or `X`, `Y` or `Z`. All of them are under `StraightName` in the schema. It has to lie in the plane of the sketch. The areas can touch it, but not cross it. The sketch's own `x-axis` and `y-axis` are only for its constraints and dimensions, so draw a construction line along one instead.
   - `extent` is `{ "kind": "full" }`, or `{ "kind": "angle", "angle": 90 }` with at least 0.001 and less than 360 degrees. With `"both_ways": true`, half of that goes each way.

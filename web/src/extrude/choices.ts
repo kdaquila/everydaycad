@@ -1,4 +1,5 @@
 import { chosenIn, whyNotAreas } from "@/area/mode";
+import { usedUp } from "@/state/combining";
 import { areasOf, isUpToDate, keyOf } from "@/area/areas";
 import { type Picking, useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch, Sweep } from "@/format";
@@ -45,6 +46,8 @@ export const pieceAt = (where: string) => /(?:^|\/)path\/items\/([^/]+)/.exec(wh
 export const hasTarget = (draft: Pick<Draft, "kind" | "goes" | "follows">) =>
   goesRound(draft) || (draft.kind === "extrude" && draft.goes === "face");
 
+const idOf = ({ id }: { id: string }) => id;
+
 /** The parts that something can be added to, or cut out of, at a step or at the end. */
 export function madeBefore(document: EcadDocument | undefined, id?: string) {
   const { parts = [], steps = [] } = document ?? {};
@@ -52,7 +55,9 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
   const made = new Set(
     (end < 0 ? steps : steps.slice(0, end)).flatMap((step) => (makesPart(step) ? [step.part] : [])),
   );
-  return parts.filter((part) => made.has(part.id));
+  // One that a combine used up before is only a piece of another part there.
+  const used = document && usedUp(document, new Set(end < 0 ? [] : steps.slice(end).map(idOf)));
+  return parts.filter((part) => made.has(part.id) && !used?.has(part.id));
 }
 
 /** Why it can't add, cut or make a new part, or nothing when it can. */

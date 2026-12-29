@@ -1,9 +1,19 @@
-import type { EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
+import type { Combine, EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
 import { withCopies } from "./copies";
-import { GEOMETRY, isMarker, makesPart, STEPS, stepsNamedIn, textsIn } from "./edits";
+import { makersOf, wrapped } from "./brought";
+import { bringBack, combinedIn, usedUp } from "./combining";
+import {
+  GEOMETRY,
+  isMarker,
+  letNamesFollow,
+  makesPart,
+  STEPS,
+  stepsNamedIn,
+  textsIn,
+} from "./edits";
 
 /*
  * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
@@ -27,6 +37,9 @@ export interface Removal {
   /** Motion Links that were asked to go, and those of the joints. */
   links: string[];
   notes: string[];
+  /** The parts that a combine had used up, and that are parts of their own again if all of this
+   * goes. */
+  back: string[];
 }
 
 /** Whether a step changes a solid. */
@@ -49,21 +62,44 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
 }
 
 /** These steps, and every step that can't be there without them. */
-export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<string> {
+export function needing(document: EcadDocument, gone: Iterable<string>): Set<string> {
+  const { steps } = document;
   const found = new Set(gone);
   const makes = new Map(
     steps.toReversed().flatMap((step) => (makesPart(step) ? [[step.part, step.id]] : [])),
   );
+  const isMade = (part = "") => !found.has(makes.get(part) ?? "");
   // Once is enough if they are in a working order.
   for (let before = -1; before !== found.size;) {
     before = found.size;
     for (const step of steps) {
-      const madeBy = builds(step) ? makes.get(step.part ?? "") : undefined;
-      if ((madeBy && found.has(madeBy)) || [...usesOfStep(step)].some((id) => found.has(id)))
-        found.add(step.id);
+      const isLost = builds(step) && ![step.part, ...combinedIn(step)].every(isMade);
+      if (isLost || [...usesOfStep(step)].some((id) => found.has(id))) found.add(step.id);
     }
+    for (const step of steps)
+      if (found.has(step.id) && step.kind === "combine")
+        for (const id of leaningOn(document, step)) found.add(id);
   }
   return found;
+}
+
+/** The later steps that use a face or edge which a combine brought. */
+function leaningOn(document: EcadDocument, { id, keep, others }: Combine) {
+  if (keep) return []; // Then its id is in their names.
+  const makers = makersOf(
+    document,
+    id,
+    others.map(({ part }) => part),
+  );
+  const place = document.steps.findIndex((step) => step.id === id);
+  return document.steps
+    .slice(place + 1)
+    .filter((step) =>
+      textsIn(step).some(
+        ({ text, field }) => GEOMETRY.has(field) && wrapped(text, id, makers) !== text,
+      ),
+    )
+    .map(idOf);
 }
 
 /** What goes when these steps and parts are taken out. */
@@ -114,7 +150,14 @@ export function planRemoval(
       .filter((it) => asked.links?.includes(it.id) || it.joints.some((id) => joints.includes(id)))
       .map(idOf),
     notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
+    back: comingBack(document, going).filter((id) => !parts.has(id)),
   };
+}
+
+/** The parts that aren't used up any more without these steps. */
+export function comingBack(document: EcadDocument, gone: ReadonlySet<string>) {
+  const left = usedUp(document, gone);
+  return [...usedUp(document).keys()].filter((id) => !left.has(id));
 }
 
 /** What goes from another document. */
@@ -190,20 +233,27 @@ export function carryOut(
       const groups = held && without(held, removal.groups).map(lose);
       const links = tied && without(tied, removal.links);
       const notes = before && without(before, removal.notes);
-      return {
+      return bringBack(document, {
         ...rest,
         parts: without(document.parts, removal.parts),
-        steps: document.steps
+        steps: withoutBrought(document, gone)
           .filter(({ id }) => !gone.has(id))
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
         ...(groups?.length && { rigid_groups: groups }),
         ...(links?.length && { links }),
         ...(notes?.length && { notes }),
-      };
+      });
     }),
   };
 }
+
+/** The steps, in which the names of what these combines brought are lost. They would come to mean the
+ * other part's own faces. */
+const withoutBrought = (document: EcadDocument, gone: ReadonlySet<string>) =>
+  document.steps
+    .filter((step): step is Combine => step.kind === "combine" && gone.has(step.id))
+    .reduce((now, step) => letNamesFollow(now, step, undefined), document).steps;
 
 function withoutPart(step: Step): Step {
   if (step.kind !== "sketch" && !isMarker(step)) return step;

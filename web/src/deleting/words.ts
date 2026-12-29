@@ -1,4 +1,5 @@
 import type { EcadDocument } from "@/format";
+import { comingBack } from "@/state/removing";
 import { jointOf, linkOf, stepOf } from "@/model/effects";
 
 import type { Deletion } from "./state";
@@ -49,6 +50,13 @@ export function whatGoes(deletion: Deletion, document: EcadDocument) {
   return listed(counts.filter((each): each is string => Boolean(each)));
 }
 
+/** The parts that a combine had used up, and that are parts of their own again after this. */
+export function partsBack({ removal, withDependents }: Deletion, document: EcadDocument) {
+  if (withDependents || !removal.back.length) return removal.back;
+  const back = comingBack(document, new Set(removal.steps));
+  return back.filter((id) => !removal.parts.includes(id));
+}
+
 /** What the message at the bottom says once it is done. `document` is the one from before. */
 export function inWords(
   deletion: Deletion,
@@ -95,6 +103,7 @@ export function inWords(
     ),
   );
   const left = withDependents ? [...broken] : [...new Set([...dependents, ...broken])];
+  const back = partsBack(deletion, document);
   const everywhere = documents.flatMap(({ steps }) => steps);
   const names = (ids: string[]) =>
     listed(namesOf(ids, [...everywhere, ...document.parts, ...document.steps]));
@@ -104,6 +113,8 @@ export function inWords(
     looks.length && `${listed(looks)} ${looks.length === 1 ? "needs" : "need"} a look.`,
     freed.length &&
       `${names(freed)} stayed, as other parts use ${freed.length === 1 ? "it" : "them"}.`,
+    back.length > 0 &&
+      `${names(back)} ${back.length === 1 ? "is a part of its" : "are parts of their"} own again.`,
     effects?.moved.length && `${names(effects.moved)} moved.`,
     effects?.reshaped.length && `${names(effects.reshaped)} changed shape.`,
   ]

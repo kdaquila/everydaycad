@@ -10,10 +10,10 @@ where the numbers jump or get less exact, as three angles would.
 """
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from everydaycad.format_types import PartPlace, Turn
+from everydaycad.format_types import Combine, EcadDocument, PartPlace, Turn
 
 type Triple = tuple[float, float, float]
 
@@ -121,6 +121,21 @@ class Placing:
 
 
 DRAWN = Placing()
+
+
+def in_wholes(
+    document: EcadDocument, placings: Mapping[str, Placing]
+) -> dict[str, Placing]:
+    """Where the parts are that combines have used up: on the part that each is in now.
+    `placings` is where the parts are."""
+    found: dict[str, Placing] = {}
+    for step in reversed(document.steps):  # A whole can be used up itself later.
+        if not isinstance(step, Combine) or step.keep:
+            continue
+        whole = found.get(step.part) or placings.get(step.part, DRAWN)
+        for other in step.others:
+            found[other.part] = Placing.of(other.place).then(whole)
+    return found
 
 
 def turning(

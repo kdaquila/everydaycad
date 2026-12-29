@@ -224,6 +224,23 @@ def test_an_inside_edge_on_an_inserted_copy():
         copy.fillet("copy/hollow/inside(copy/plate/l1)", 1)
 
 
+def test_faces_that_came_with_another_part():
+    model, part, plate = block()
+    peg = model.add_part("Peg")
+    sketch = peg.add_sketch("Peg outline")
+    sketch.rectangle(10, 10, at=(20, 20))
+    post = peg.extrude(sketch, 30, name="Post")
+    combine = part.combine(peg)
+    shell = part.shell(2, post.top, name="Hollow")
+    shell.set_walls(plate.top, 3)
+    names = {face.name for face in part.faces}
+    assert shell.inside("post/l1") in names
+    combine.keep = True
+    assert shell.opened == [combine.called("post/top")]
+    assert model.problems == []
+    assert shell.inside(combine.called("post/l1")) in {it.name for it in part.faces}
+
+
 def test_a_lost_face_is_flagged_and_can_be_picked_again():
     model, part, plate = block()
     shell = part.shell(2, plate.top)

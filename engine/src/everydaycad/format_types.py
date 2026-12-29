@@ -1225,6 +1225,21 @@ How far an extrude goes.
 """
 
 
+class OtherPart(BaseModel):
+    """
+    A part that a combine uses, with the shape that it has after the steps before.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    part: Id
+    place: PartPlace | None = None
+    """
+    Where it is on the part that it is combined with, seen from where each was drawn. This is written down when they are combined, so moving a part or a joint later doesn't change the shape. Left out if both are as they were drawn, or were moved together.
+    """
+
+
 type JointPlaces = Annotated[list[JointPlace], Field(max_length=2, min_length=1)]
 """
 Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
@@ -1545,6 +1560,38 @@ What a sweep goes along.
 """
 
 
+class Combine(BaseModel):
+    """
+    Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups, notes and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["combine"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    operation: Literal["join", "cut", "intersect"]
+    """
+    "join" adds the others, "cut" takes them away, and "intersect" keeps what is in this part and in all of the others.
+    """
+    others: Annotated[list[OtherPart], Field(min_length=1)]
+    """
+    The parts that are used on this one, one after another.
+    """
+    keep: bool = False
+    """
+    True to keep the others as parts of their own as well. Then this part gets a copy of each, and calls its faces combine-1/from(peg/top).
+    """
+    keep_lines: bool = False
+    """
+    As in an extrude: true to keep the lines where a join meets the part.
+    """
+
+
 type Joint = Annotated[
     Revolute | OtherJoint | CustomJoint | Relationship, Field(discriminator="kind")
 ]
@@ -1593,7 +1640,8 @@ type Step = Annotated[
     | Chamfer
     | Shell
     | Import
-    | Insert,
+    | Insert
+    | Combine,
     Field(discriminator="kind"),
 ]
 

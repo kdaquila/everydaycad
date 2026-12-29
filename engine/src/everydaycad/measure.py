@@ -116,14 +116,14 @@ def measure(solid: NamedSolid) -> Measured:
 def in_place[T: Exact](shape: T, placing: Placing) -> T:
     """A shape of a part where that part is now. It shares its surfaces with the one
     that was drawn, so nothing is worked out again."""
-    return shape if placing.is_drawn else _moved(shape, _location(placing))
+    return shape if placing.is_drawn else _moved(shape, location_of(placing))
 
 
 def all_in_place(measured: Measured, placing: Placing) -> Measured:
     """Everything on a part, where the part is now."""
     if placing.is_drawn:
         return measured
-    where = _location(placing)
+    where = location_of(placing)
     faces = [_moved(face.exact, where) for face in measured.faces]
     edges = [_moved(edge.exact, where) for edge in measured.edges]
     corners = [_moved(corner.exact, where) for corner in measured.corners]
@@ -160,7 +160,7 @@ def all_in_place(measured: Measured, placing: Placing) -> Measured:
     )
 
 
-def _location(placing: Placing) -> TopLoc_Location:
+def location_of(placing: Placing) -> TopLoc_Location:
     x, y, z = zip(placing.matrix, placing.moved, strict=True)
     move = gp_Trsf()
     move.SetValues(*x[0], x[1], *y[0], y[1], *z[0], z[1])

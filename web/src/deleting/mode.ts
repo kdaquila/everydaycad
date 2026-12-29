@@ -1,5 +1,6 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
@@ -49,6 +50,7 @@ export function whyNotDelete(things = useSelection.getState().selected) {
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
   if (isShelling()) return whyNotBesideShell();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
@@ -80,12 +82,16 @@ export function startDeleting(things = useSelection.getState().selected) {
   hover(null);
   const wanted = asked(things);
   const planned = plan(document, wanted);
-  const { dependents, joints, groups, links, notes } = planned.removal;
+  const { dependents, joints, groups, links, notes, back } = planned.removal;
   const others =
     joints.length > wanted.joints.length ||
     groups.length > wanted.groups.length ||
     links.length > wanted.links.length;
-  const isShown = others || [dependents, notes, planned.copies].some(({ length }) => length > 0);
+  const isShown =
+    others ||
+    [dependents, notes, planned.copies].some(({ length }) => length > 0) ||
+    // Whoever takes a combine out expects that, but not whoever takes out the part that it made.
+    (back.length > 0 && wanted.parts.length > 0);
   put({ documentId: document.id, asked: wanted, ...planned, withDependents: true, isShown });
   clearTimeout(timer);
   // Nothing is ever built on a joint.

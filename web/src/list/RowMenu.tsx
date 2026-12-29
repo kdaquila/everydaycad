@@ -12,6 +12,7 @@ import { editJoint } from "@/joint/mode";
 import { editLink } from "@/linking/mode";
 import { showDocument } from "@/leaving/moves";
 import { select } from "@/model/selection";
+import { usedUp } from "@/state/combining";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 
@@ -74,7 +75,9 @@ export function RowMenu() {
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };
   const made = document.parts.find(({ id }) => key === partKey(id))?.id;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);
-  const canPutBack = document.parts.some((part) => isMoved(part) && key === partKey(part.id));
+  const canPutBack = document.parts.some(
+    (part) => isMoved(part) && key === partKey(part.id) && !usedUp(document).has(part.id),
+  );
   const isFolded = folded.has(key);
   return (
     <DropdownMenu

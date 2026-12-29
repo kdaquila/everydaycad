@@ -1,5 +1,6 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { useAreas } from "@/area/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
@@ -42,6 +43,7 @@ function whyNotNow() {
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   return (
     whyNotBesideBlend() ?? whyNotBesideShell() ?? whyNotBesideDeleting() ?? whyNotBesideSection()
   );

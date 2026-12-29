@@ -1,6 +1,8 @@
 import { memo, type MouseEvent, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
+import { editCombine } from "@/combining/mode";
+import { usedUp } from "@/state/combining";
 import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
 import { editShell } from "@/shell/mode";
@@ -100,13 +102,15 @@ const canPickAgain = ({ where, choices }: Problem, step: Step) =>
     ? /\/(?:file|solid)$/.test(where)
     : step.kind === "insert"
       ? where.endsWith("/original")
-      : isFromSketch(step)
-        ? where.endsWith(`/${targetField(step.kind)}`) ||
-          (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
-          (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-        : Boolean(choices?.length) ||
-          (isMarker(step) && LOST.test(where)) ||
-          (step.kind === "sketch" && lostRule(where, step) !== undefined);
+      : step.kind === "combine"
+        ? where.includes("/others/")
+        : isFromSketch(step)
+          ? where.endsWith(`/${targetField(step.kind)}`) ||
+            (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
+            (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
+          : Boolean(choices?.length) ||
+            (isMarker(step) && LOST.test(where)) ||
+            (step.kind === "sketch" && lostRule(where, step) !== undefined);
 
 /** The constraint or dimension that a problem is about, if what it was tied to is gone. */
 function lostRule(where: string, sketch: Sketch) {
@@ -136,6 +140,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (kind === "shell") editShell(id);
   else if (kind === "import") editImport(id);
   else if (kind === "insert") editInsert(id);
+  else if (kind === "combine") editCombine(id);
   else startPickAgain(where);
 }
 
@@ -304,10 +309,11 @@ const PLACE =
 const JointRow = memo(function JointRow({
   joint,
   between,
+  isResting,
   problems,
   isRenaming,
   ...state
-}: RowState & { joint: Joint; between: string; problems: Problem[] }) {
+}: RowState & { joint: Joint; between: string; isResting: boolean; problems: Problem[] }) {
   const { id, name } = joint;
   const [key, things] = [jointKey(id), [jointThing(joint)]];
   if (isRenaming)
@@ -324,7 +330,7 @@ const JointRow = memo(function JointRow({
       icon="joint"
       name={name}
       depth={0}
-      detail={`${nameOfKind(joint)} · ${between}`}
+      detail={`${isResting ? "Off · " : ""}${nameOfKind(joint)} · ${between}`}
       problems={messagesOf(problems)}
       fix={lost.length ? { name: "Pick again", run: () => editJoint(id, lost) } : undefined}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
@@ -342,10 +348,11 @@ const ratioOf = ({ moves: [one, two], ratio, reverse }: MotionLink) =>
 const LinkRow = memo(function LinkRow({
   link,
   between,
+  isResting,
   problems,
   isRenaming,
   ...state
-}: RowState & { link: MotionLink; between: string; problems: Problem[] }) {
+}: RowState & { link: MotionLink; between: string; isResting: boolean; problems: Problem[] }) {
   const { id, name } = link;
   const [key, things] = [linkKey(id), [linkThing(link)]];
   if (isRenaming)
@@ -359,7 +366,7 @@ const LinkRow = memo(function LinkRow({
       icon="link"
       name={name}
       depth={0}
-      detail={`${between} · ${ratioOf(link)}`}
+      detail={`${isResting ? "Off · " : ""}${between} · ${ratioOf(link)}`}
       problems={messagesOf(problems)}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={open}
@@ -412,9 +419,11 @@ const HeadingRow = memo(function HeadingRow({
   isFolded,
   isRenaming,
   isStaying,
+  detail,
   ...state
 }: RowState & {
   of: Part | Group;
+  detail?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
   depth: 0 | 1;
@@ -439,10 +448,11 @@ const HeadingRow = memo(function HeadingRow({
       {...state}
       icon={group ? "group" : "part"}
       name={name}
+      detail={detail}
       isHeading={!group}
       marks={[
         ...(isStaying ? [{ icon: "ground" as const, name: "Stays still" }] : []),
-        ...("place" in of && isMoved(of)
+        ...("place" in of && detail === undefined && isMoved(of)
           ? [{ icon: "move" as const, name: "Moved from where it was drawn" }]
           : []),
       ]}
@@ -516,6 +526,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     }),
     [document],
   );
+  const used = usedUp(document);
   const wrong = useMemo(() => byOwner(problems), [problems]);
   const chosen = new Set(selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])));
   const chosenParts = new Set(
@@ -538,6 +549,13 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     isRenaming: key === renaming,
   });
   const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;
+  /** One that a combine used up is only here for its steps, and for going back. */
+  const usedBy = (part: string) => {
+    const by = used.get(part);
+    return by && `Used by ${by.name}`;
+  };
+  const isResting = (joint: string) =>
+    document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
   const stepRow = (step: Step, depth: 0 | 1 | 2) => {
     const homes = alsoUsedBy(step, users.get(step.id), parts);
     return (
@@ -612,6 +630,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
               isStaying={staying.has(part.id)}
+              detail={usedBy(part.id)}
               {...heading(steps, isFolded)}
               {...stateOf(key)}
             />
@@ -630,6 +649,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               between={joint.parts
                 .map((id) => parts.get(id) ?? "a part that is gone")
                 .join(" and ")}
+              isResting={isResting(joint.id)}
               problems={wrong.get(jointKey(joint.id)) ?? NONE}
               isSelected={selected.some(
                 (thing) => thing.kind === "joint" && thing.name === joint.id,
@@ -648,6 +668,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
             <LinkRow
               key={link.id}
               link={link}
+              isResting={link.joints.some(isResting)}
               between={[...new Set(link.joints)]
                 .map((id) => joints.get(id) ?? "a joint that is gone")
                 .join(" and ")}
@@ -669,7 +690,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
             <RigidGroupRow
               key={group.id}
               group={group}
-              holds={group.parts.map((id) => parts.get(id) ?? "a part that is gone").join(", ")}
+              holds={
+                (group.parts.filter((id) => !used.has(id)).length < 2 &&
+                group.parts.some((id) => used.has(id))
+                  ? "Off · "
+                  : "") + group.parts.map((id) => parts.get(id) ?? "a part that is gone").join(", ")
+              }
               problems={wrong.get(rigidGroupKey(group.id)) ?? NONE}
               isSelected={selected.some(
                 (thing) => thing.kind === "rigid_group" && thing.name === group.id,

@@ -22,6 +22,7 @@ import { placingOf, pointIn, undone, wayIn } from "@/move/placing";
 import type { JointSeat } from "@/server/messages";
 
 import { bodiesIn, groundedIn, stayingIn } from "./bodies";
+import { awake, usedUp } from "./combining";
 import { allSteps, homesOf } from "./copies";
 import {
   GEOMETRY,
@@ -73,17 +74,27 @@ const countIn = ({ parts }: Joint, chosen: Set<string>) =>
   parts.filter((part) => chosen.has(part)).length;
 
 /** The joints that hold one of these parts to another one. */
-export const outsideJoints = ({ joints }: EcadDocument, parts: Set<string>) =>
-  joints.filter((joint) => countIn(joint, parts) === 1);
+export const outsideJoints = (document: EcadDocument, parts: Set<string>) =>
+  awake(document).joints.filter((joint) => countIn(joint, parts) === 1);
 
 /** The rigid groups that hold some of these parts, and other ones too. */
-export const outsideGroups = ({ rigid_groups: groups = [] }: EcadDocument, parts: Set<string>) =>
-  groups.filter(
+export const outsideGroups = (document: EcadDocument, parts: Set<string>) =>
+  (awake(document).rigid_groups ?? []).filter(
     (group) => group.parts.some((it) => parts.has(it)) && group.parts.some((it) => !parts.has(it)),
   );
 
+/** These parts, and those that combines have used up for them. Those are copied as well, without
+ * anything that rests, as the copies are made of steps of their own. */
+function withUsed(document: EcadDocument, parts: Set<string>) {
+  const found = new Set(parts);
+  for (const [id, step] of [...usedUp(document)].toReversed())
+    if (found.has(step.part)) found.add(id);
+  return found;
+}
+
 /** What stays, and all that hangs on that without these parts. */
-function reachedFrom(document: EcadDocument, parts: Set<string>) {
+function reachedFrom(all: EcadDocument, parts: Set<string>) {
+  const document = awake(all);
   const reached = new Set([...stayingIn(document)].filter((id) => !parts.has(id)));
   // It gets longer on the way.
   for (const id of reached) {
@@ -167,7 +178,9 @@ export function ownGroups(document: EcadDocument, parts: Set<string>, into: stri
   const { body } = hangingTogether(document, parts);
   const chosenOf = (group: RigidGroup) => group.parts.filter((id) => parts.has(id));
   const joined = outsideGroups(document, parts).filter(({ id }) => into.includes(id));
-  const others = (document.rigid_groups ?? []).filter((group) => !joined.includes(group));
+  const others = (awake(document).rigid_groups ?? []).filter(
+    ({ id }) => !joined.some((group) => group.id === id),
+  );
   const found = new Map(
     others.flatMap((group) => {
       const chosen = chosenOf(group);
@@ -559,13 +572,14 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const own = new Set(joints.map(({ id }) => id));
   const joined = outsideGroups(document, parts).filter(({ id }) => wanted.into.includes(id));
   const groups = ownGroups(document, parts, wanted.into);
+  const every = withUsed(document, parts);
   const copied: Copied = {
-    part: document.parts.filter(({ id }) => parts.has(id)),
+    part: document.parts.filter(({ id }) => every.has(id)),
     joint: joints,
     link: document.links?.filter((link) => link.joints.every((id) => own.has(id))) ?? [],
     rigid_group: groups.map(({ group }) => group),
   };
-  const owners = stepsToCopy(document, parts, joints);
+  const owners = stepsToCopy(document, every, joints);
   const steps = document.steps.filter(({ id }) => owners.has(id));
   const names = newNames(document, copied);
   const ids = newIds(file, names, copied, steps, spots);
@@ -575,7 +589,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     if (typeof there !== "string") places.set(joint.id, there);
   }
   const get = (kind: keyof Ids, id: string) => ids[kind].get(id) ?? id;
-  const leaning = leaningOn(document, parts);
+  const leaning = leaningOn(document, every);
   /** For the part that stays: only what is on a copied part is another one there. */
   const followLeaning = <Data>(place: Data) =>
     mapText(place, (text, field) =>
@@ -623,7 +637,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   const newSteps = steps.map((step): Step => {
     const next = { ...follow(step), id: get("step", step.id) };
     const { part } = step;
-    if (part !== undefined && !parts.has(part)) next.part = get("part", owners.get(step.id)!);
+    if (part !== undefined && !every.has(part)) next.part = get("part", owners.get(step.id)!);
     // It goes by the name of its part.
     const was = document.parts.find(({ id }) => id === part)?.name;
     if ((step.kind === "insert" || step.kind === "import") && step.name === was)
@@ -679,7 +693,7 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     originals.flatMap((id) => (parts.has(id) ? [get("part", id)] : []));
   const allGroups = [
     ...(document.rigid_groups ?? []).map((group) =>
-      joined.includes(group)
+      joined.some(({ id }) => id === group.id)
         ? { ...group, parts: [...group.parts, ...copiesOf(group.parts)] }
         : group,
     ),
