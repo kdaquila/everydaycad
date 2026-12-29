@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 
 import type { PartPlace } from "@/format";
-import { savedPlaces } from "@/model/open";
+import { places, savedPlaces } from "@/model/open";
 import { andThen, placingOf, pointIn, undone, wayIn, writtenOf } from "@/move/placing";
 import { madePlanes, placedPlane } from "@/plane/bases";
 import { ORIGIN_PLANES, type Plane, planeOf } from "@/sketch/plane";
@@ -20,6 +20,13 @@ function flatAt(on: string): { plane: Plane; part?: string } | undefined {
     if (plane) return { plane: planeOf(plane), part: id };
   }
   return undefined;
+}
+
+/** What a mirror goes across, where the view has it. The preview can have lost it, as the two halves
+ * are one there. */
+export function planeNow(on: string): Plane | undefined {
+  const flat = flatAt(on);
+  return flat && placedPlane(flat.plane, places()(flat.part));
 }
 
 const flipped = ({ at, out }: { at: Vector3; out: Vector3 }, spot: Vector3) =>

@@ -1,10 +1,10 @@
 import { usePreview } from "@/model/preview";
-import { frameOf } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { squareOf } from "@/sketch/originPlanes";
 import { Planes, Square } from "@/sketch/Planes";
 import { useView } from "@/view/view";
 
+import { planeNow } from "./across";
 import { useLook } from "./look";
 import { useAimedPlane, useMirroring } from "./state";
 
@@ -20,6 +20,6 @@ export function MirrorView() {
   if (!draft) return null;
   if (draft.picking === "across") return <Planes aimed={aimed?.on} made={[]} />;
   const on = draft.across;
-  const plane = on === undefined ? undefined : frameOf({ as: "flat", on });
+  const plane = on === undefined ? undefined : planeNow(on);
   return plane ? <Square square={squareOf({ on: "", plane }, distance)} look="aimed" /> : null;
 }
