@@ -802,7 +802,7 @@ def test_one_width_that_goes_from_wider_to_narrower(
     sides = [name for name in names(two) if re.fullmatch(r"[a-z]+\d+\(w2\)", name)]
     assert len(one.faces) == len(two.faces) - len(sides)
     # A corner has one edge of its name, where both sides of the sketch meet.
-    corners = [str(edge.name) for edge in one.edges]
+    corners = [edge.name for edge in one.edges]
     corners = [name for name in corners if re.match(r"plate/p\d+\(w1\)", name)]
     assert corners and not any("[near" in it for it in corners)
 
