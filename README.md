@@ -7,7 +7,7 @@ A free, lightweight CAD app for hobbyists who design parts together with an AI a
 - **You draw an outline and turn it into a solid.** Every step stays in a list, so you can go back and change a size later.
 - **Your agent can do all of it too.** You see what it changed, with an Undo button.
 - **Parts can move.** Join them with hinges and slides, and drag them to see how far they go.
-- **Take your parts further**, into simulations, Blender, game engines or other CAD programs. It exports STEP, glTF, STL, 3MF and DXF.
+- **Take your parts further**, into simulations, Blender, game engines or other CAD programs. It exports STEP, STL and glTF.
 - **It runs on your own computer**, on Windows or Linux, in your browser. Your parts are plain files in a folder of yours.
 
 It is for making things as a hobby. It has no 2D drawings, sheet metal or simulation of its own. [Design decisions](docs/decisions.md) says what it is and isn't for.
@@ -24,7 +24,7 @@ winget install --exact --id OpenJS.NodeJS.LTS
 winget install --exact --id astral-sh.uv
 ```
 
-On Linux, follow the two links above.
+On Linux, follow the two links above. Without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
 
 Then open a **new** terminal, so that it finds them, and start the app:
 
