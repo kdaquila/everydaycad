@@ -18,7 +18,7 @@ from nanocct import TopoDS
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
 
 from everydaycad.format import from_other
-from everydaycad.measure import location_of, volume
+from everydaycad.measure import transformation_of, volume
 from everydaycad.naming import (
     NamedSolid,
     adds_up,
@@ -27,7 +27,8 @@ from everydaycad.naming import (
     does_something,
     has_loose_piece,
 )
-from everydaycad.placing import Placing
+from everydaycad.placing import DRAWN, Placing
+from everydaycad.round_faces import measure_from, same_way_around
 
 type Operation = Literal["join", "cut", "intersect"]
 
@@ -52,20 +53,47 @@ class NotCombined(ValueError):
 
 
 def put(solid: NamedSolid, place: Placing) -> NamedSolid:
-    """A solid somewhere else. It shares nothing with the old one, as two copies of one
-    solid can't always be told apart where they meet."""
-    where = location_of(place).Transformation()
+    """A solid somewhere else, or its mirror image. It shares nothing with the old one,
+    as two copies of one solid can't always be told apart where they meet."""
+    where = transformation_of(place)
     work = BRepBuilderAPI_Transform(solid.raw.wrapped, where, True)
+    if place.flipped:
+        return _to_fit(solid, work)
+    return _changed(solid, work.Shape(), work.ModifiedShape)
+
+
+def ready_to_mirror(solid: NamedSolid) -> NamedSolid:
+    """The same solid, so that its round faces can become one with those of an image."""
+    where = transformation_of(DRAWN)
+    return _to_fit(solid, BRepBuilderAPI_Transform(solid.raw.wrapped, where, True))
+
+
+def _to_fit(solid: NamedSolid, work: BRepBuilderAPI_Transform) -> NamedSolid:
+    same_way = same_way_around(work.Shape())
+
+    def there(old: TopoDS.TopoDS_Shape) -> TopoDS.TopoDS_Shape:
+        return same_way.ModifiedShape(work.ModifiedShape(old))
+
+    for face in solid.raw_names:
+        measure_from(TopoDS.Face(there(face.wrapped)), face.wrapped)
+    return _changed(solid, same_way.ModifiedShape(work.Shape()), there)
+
+
+def _changed(
+    solid: NamedSolid,
+    shape: TopoDS.TopoDS_Shape,
+    there: Callable[[TopoDS.TopoDS_Shape], TopoDS.TopoDS_Shape],
+) -> NamedSolid:
+    """The solid that this shape is now. `there` finds what became of a piece of it."""
 
     def edge(old: Edge) -> Edge:
-        return Edge(TopoDS.Edge(work.ModifiedShape(old.wrapped)))
+        return Edge(TopoDS.Edge(there(old.wrapped)))
 
-    shape = work.Shape()
     is_one = isinstance(solid.raw, Solid)
     return NamedSolid(
         Solid(TopoDS.Solid(shape)) if is_one else Compound(TopoDS.Compound(shape)),
         {
-            as_face(work.ModifiedShape(face.wrapped)): [*names]
+            as_face(there(face.wrapped)): [*names]
             for face, names in solid.raw_names.items()
         },
         solid.steps,

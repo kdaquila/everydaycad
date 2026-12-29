@@ -272,6 +272,9 @@
         },
         {
           "$ref": "#/$defs/Array"
+        },
+        {
+          "$ref": "#/$defs/Mirror"
         }
       ],
       "discriminator": {
@@ -2192,6 +2195,10 @@
         "number": {
           "$ref": "#/$defs/CopyNumber",
           "description": "Goes with array: which of its copies this is."
+        },
+        "across": {
+          "$ref": "#/$defs/FlatName",
+          "description": "Makes it a mirror image of the original, such as a left bracket of a right one: the flat face, plane or UCS that it is mirrored across, where that was drawn. It doesn't go with array."
         }
       }
     },
@@ -2248,6 +2255,46 @@
           },
           "minItems": 1,
           "description": "The copies to leave out, by their numbers. The others keep theirs."
+        }
+      }
+    },
+    "Mirror": {
+      "type": "object",
+      "description": "Makes the other half of a part, or puts steps of it on the other side as well, and stays live. Without repeats, it mirrors all that the part is by then, and joins the two without a line between them. A fillet or chamfer on the original goes on the other side too, whether it comes before or after this. A face on the other side is named after the original: mirror-1/2(peg/top). For a mirror image that is a part of its own, use an insert step with across.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "across"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "mirror"
+        },
+        "description": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "across": {
+          "$ref": "#/$defs/FlatName",
+          "description": "The flat face, plane or UCS that it is mirrored across."
+        },
+        "repeats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "description": "The ids of the steps to mirror: those that add to this part or cut it, arrays, and other mirrors that have repeats. Left out to mirror the whole part. A fillet or chamfer can't be in here. Add it to the original, and it goes on the other side too."
         }
       }
     },

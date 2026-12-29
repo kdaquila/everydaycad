@@ -795,6 +795,37 @@ There is one method for each shape. All of them are on a part, for steps of it, 
 - **A fillet or chamfer can't be repeated.** Put it on the original, before the array or after it, and it goes on every copy. One on a copy is only there.
 - Change it with `array.count`, `distance`, `angle`, `by`, `reverse`, `to_last` and `align`, and `array.use(...)` for what it repeats. `array.go_along("Y", 15)` gives a line another axis, and `go_along(route)` a curve another path. `array.go_around(...)` is for the axis of a circle or a transform, and `array.start_at("p2")` for the point where the original is. For another shape, remove the array and add a new one.
 - For copies of different sizes, use a loop in your script. An array only makes the same thing again.
+
+## Mirror a part or its features
+
+Draw one half, or one side, and mirror it:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Brackets")
+right = model.add_part("Right")
+foot = right.add_sketch("Foot")
+foot.rectangle(30, 20, at=(0, -10))
+base = right.extrude(foot, 5, name="Base")
+spot = right.add_sketch("Spot", on=base.top)
+spot.circle(6, at=(20, 5))
+hole = right.cut(spot, name="Hole")
+
+right.mirror("XZ", hole, name="Two holes")  # the hole on the other side as well
+left = right.mirrored_copy("YZ", name="Left")  # a part of its own
+right.mirror("base/l2", name="Whole")  # the other half, joined to the part
+print(len(right.faces), round(left.volume) == round(right.volume))  # 10 True
+```
+
+- **What to mirror across** is something flat: `"XY"`, `"XZ"`, `"YZ"`, a flat face, or a plane or UCS that you added. It doesn't have to be on the part.
+- **`part.mirror(across)`** makes the other half of all that the part is by then. The two are one solid, without a line between them.
+- **`part.mirror(across, what)`** puts one step or several on the other side too. These are the same ones that an array can repeat, and arrays.
+- **`part.mirrored_copy(across)`** makes a linked part. It changes along with its original, and lies on the other side of where that is now. After that it has a place of its own.
+- **A fillet or chamfer can't be mirrored by itself.** Put it on the original, before the mirror or after it, and it goes on the other side.
+- `mirror.called(name)` says what the other side calls a face or edge of the original: `flip/2(peg/top)` for `peg/top`. An edge where what you mirror meets the rest of the part can be on another face there, so look those up in `part.edges`. On a mirrored copy, use `left.called(name)`.
+- Change it with `mirror.across` and `mirror.use(...)`. For a mirrored copy, that is `model.inserts["left"].across`. `model.mirrors` has all of the first kind.
+- What turns one way comes out the other way: the image of a right-handed thread is left-handed.
 - **It takes longer with many.** On a plate, 100 holes take about a quarter of a second and 400 about one. A bevel on each of them makes that five seconds.
 
 ## More of the same mechanism

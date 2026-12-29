@@ -1,4 +1,5 @@
 import type {
+  Mirror,
   Area,
   Array1,
   AxisStep,
@@ -95,6 +96,7 @@ export const GEOMETRY = new Set([
   "between",
   "through",
   "axis",
+  "across",
   "x",
   "z",
 ]);
@@ -753,11 +755,17 @@ export const changeSketch = (
 
 // Copies of parts
 
-/** Adds a part that is a copy of another one, like `Model.insert_part`. */
+/** Adds a part that is a copy of another one, like `Model.insert_part`. With `across`, it is a mirror
+ * image. */
 export function addInsert(
   file: EcadFile,
   documentId: string,
-  { original, name: given, place }: { original: string; name?: string; place?: Part["place"] },
+  {
+    original,
+    name: given,
+    place,
+    across,
+  }: { original: string; name?: string; place?: Part["place"]; across?: string },
 ): EcadFile {
   const home = file.documents.find(({ id }) => id === documentId);
   const made = file.documents.flatMap(({ parts }) => parts).find(({ id }) => id === original);
@@ -773,7 +781,14 @@ export function addInsert(
       document.id === documentId ? { ...document, parts: [...document.parts, part] } : document,
     ),
   };
-  return addStep(added, documentId, { id, name, kind: "insert", part: id, original });
+  return addStep(added, documentId, {
+    id,
+    name,
+    kind: "insert",
+    part: id,
+    original,
+    ...(across !== undefined && { across }),
+  });
 }
 
 /** Makes it a copy of another part. A copy in an array goes by that. */
@@ -813,6 +828,63 @@ export const addArray = (
 
 export const changeArray = (file: EcadFile, id: string, chosen: Repeated): EcadFile =>
   changeSome(file, [id], (step) => (step.kind === "array" ? arrayFrom(step, chosen) : step));
+
+// Mirrors
+
+/** All there is to choose about a mirror. Without `repeats`, it is of the whole part. */
+export type Mirrored = Pick<Mirror, "part" | "repeats" | "across">;
+
+const mirrorFrom = (
+  { id, name, description, group }: Pick<Mirror, "id" | "name" | "description" | "group">,
+  { part, repeats, across }: Mirrored,
+): Mirror => ({
+  id,
+  name,
+  kind: "mirror",
+  ...(description !== undefined && { description }),
+  part,
+  ...(group !== undefined && { group }),
+  across,
+  ...(repeats && { repeats }),
+});
+
+/** Makes the other half of a part, or puts steps of it on the other side too, like `Part.mirror`. */
+export const addMirror = (
+  file: EcadFile,
+  documentId: string,
+  { name, ...chosen }: { name: string } & Mirrored,
+): EcadFile =>
+  addStep(file, documentId, mirrorFrom({ id: newId(file, "step", name), name }, chosen));
+
+export const changeMirror = (file: EcadFile, id: string, chosen: Mirrored): EcadFile =>
+  changeSome(file, [id], (step) => (step.kind === "mirror" ? mirrorFrom(step, chosen) : step));
+
+/** Makes another part the original of a mirror image, or puts it across something else. That gives it
+ * another place too. */
+export function changeMirrorImage(
+  file: EcadFile,
+  id: string,
+  { original, across, place }: { original: string; across: string; place?: Part["place"] },
+): EcadFile {
+  const home = file.documents.find(({ steps }) => steps.some((step) => step.id === id));
+  const made = home?.steps.find((step) => step.id === id);
+  if (made?.kind !== "insert") return file;
+  const next = changeSome(file, [id], (step) =>
+    step.kind === "insert" ? { ...step, original, across } : step,
+  );
+  return {
+    ...next,
+    documents: next.documents.map((document) => {
+      if (document.id !== home?.id) return document;
+      const parts = document.parts.map((part) => {
+        if (part.id !== made.part) return part;
+        const { place: _place, ...rest } = part;
+        return place ? { ...rest, place } : rest;
+      });
+      return { ...document, parts };
+    }),
+  };
+}
 
 // Imports
 

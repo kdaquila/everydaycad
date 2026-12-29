@@ -3,6 +3,7 @@ import { whyNotBesideCombine } from "@/combining/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, whyNotBesideArray } from "@/array/state";
+import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
@@ -70,6 +71,7 @@ export function whyNotNow() {
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
   if (isArraying()) return whyNotBesideArray();
+  if (isMirroring()) return whyNotBesideMirror();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();

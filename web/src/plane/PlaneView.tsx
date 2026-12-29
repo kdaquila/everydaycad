@@ -3,6 +3,7 @@ import { DoubleSide, Quaternion, Vector3 } from "three";
 
 import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, Position } from "@/format";
+import { useAimedPlane, useMirroring } from "@/mirror/state";
 import { usePlaces } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
@@ -233,7 +234,9 @@ function Made() {
   // Looked up only once, as this is drawn again for every bit that a part moves.
   const users = useMemo(() => usersIn(document), [document]);
   const draft = usePlane((state) => state.draft);
-  const aimed = usePlane((state) => state.aimed);
+  const isMirrorAsking = useMirroring((state) => state.draft?.picking === "across");
+  const aimedByMirror = useAimedPlane((state) => state.aimed);
+  const aimed = usePlane((state) => state.aimed) ?? aimedByMirror;
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
@@ -243,7 +246,7 @@ function Made() {
   const lookOf = ({ id, on }: { id: string; on: string }) => {
     if (id === draft?.id) return undefined;
     if (doomed.has(id)) return "doomed";
-    if (draft) return aimed?.on === on ? "aimed" : "plain";
+    if (draft || isMirrorAsking) return aimed?.on === on ? "aimed" : "plain";
     if (selected.some(({ kind, name }) => kind === "step" && name === id)) return "selected";
     const isUsed = [...(users.get(on) ?? [])].some((user) => user !== id);
     return isUsed ? undefined : "faint";

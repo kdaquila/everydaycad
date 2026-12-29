@@ -5,6 +5,7 @@ import { Box2, MathUtils, Vector2, Vector3 } from "three";
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideLoft } from "@/loft/state";
 import { whyNotBesideArray } from "@/array/state";
+import { whyNotBesideMirror } from "@/mirror/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
@@ -100,6 +101,7 @@ export const whyNotStart = () =>
   whyNotBesideBlend() ??
   whyNotBesideShell() ??
   whyNotBesideArray() ??
+  whyNotBesideMirror() ??
   whyNotBesideLoft() ??
   whyNotBesideCombine() ??
   whyNotBesideHole() ??

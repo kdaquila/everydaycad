@@ -3,6 +3,8 @@ import { type RefObject, useEffect } from "react";
 import { aimArea, clickArea } from "@/area/pickArea";
 import { aimArray, clickArray } from "@/array/pick";
 import { isArraying, useArray } from "@/array/state";
+import { aimMirror, clickMirror } from "@/mirror/pick";
+import { isMirroring, useMirroring } from "@/mirror/state";
 import { pickPart as pickCombined } from "@/combining/mode";
 import { isCombining, useCombine } from "@/combining/state";
 import { isPickingAreas, useAreas } from "@/area/state";
@@ -110,6 +112,7 @@ function takerOf() {
   if (isLofting()) return { aim: aimLoft, click: clickLoft };
   if (isShelling()) return { aim: aimFace, click: clickFace };
   if (isArraying()) return { aim: aimArray, click: clickArray };
+  if (isMirroring()) return { aim: aimMirror, click: clickMirror };
   if (isCombining()) return { aim: aimPart, click: clickCombined };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isQuick()) {
@@ -232,6 +235,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopArray = useArray.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
+    const stopMirror = useMirroring.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopLoft = useLoft.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -260,6 +266,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopBlend();
       stopShell();
       stopArray();
+      stopMirror();
       stopLoft();
       stopCombine();
       stopHole();

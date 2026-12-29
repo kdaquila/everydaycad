@@ -361,6 +361,35 @@ A step of the kind `array` repeats something, and stays live. With a `part`, it 
 
 A version from before arrays can't open a file that has one. Other files stay as they were.
 
+## Mirrors
+
+A step of the kind `mirror` makes the other side of a part, and stays live:
+
+```json
+{ "id": "whole", "name": "Whole", "kind": "mirror", "part": "plate", "across": "plate/l2" }
+{ "id": "flip", "name": "Flip", "kind": "mirror", "part": "plate", "across": "YZ", "repeats": ["peg"] }
+```
+
+- **`across`** is the name of something flat: a face, `XY`, `XZ`, `YZ`, or a plane or UCS that a step made. It doesn't have to be on the part. It goes by where that was drawn, as every step does.
+- **Without `repeats`, it mirrors all that the part is by then,** and joins the two halves without a line between them. If the part crosses the plane, the halves overlap and are still one solid.
+- **With `repeats`, it puts those steps on the other side too.** They are what an array can repeat: steps that add or cut, arrays, and other mirrors that have `repeats`. An array can repeat such a mirror as well.
+- **It has the rules of an array with one copy, number 2.** A face on the other side is `flip/2(peg/top)`. The original leads, so a fillet or chamfer on it goes on the other side too, whether it comes before or after the mirror.
+- What goes up to a face, or through everything, does the same on the other side. So it can be longer or shorter there.
+
+**A mirror image that is a part of its own** is an `insert` step with `across`:
+
+```json
+{ "id": "left", "name": "Left", "kind": "insert", "part": "left", "original": "right", "across": "YZ" }
+```
+
+- It follows its original as any copy does, and its faces have the same names, such as `left/hole/o1`.
+- The solid is flipped where the original was drawn. The `place` of the part puts it on the other side of where the original is now. The app and Python work that out when they make it. After that it has a place of its own, and doesn't go along when the original is moved.
+- It can't have `array` too.
+
+What turns one way comes out turning the other way, so a right-handed thread is left-handed on the other side.
+
+A version from before mirrors can't open a file that has either of these.
+
 ## Imports
 
 A step of the kind `import` makes a part from one solid of a STEP file:

@@ -35,6 +35,7 @@ from build123d import (
     Vector,
 )
 from nanocct import TopoDS
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
 from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
@@ -45,11 +46,13 @@ from everydaycad.arraying import (
     NotRepeated,
     Tool,
     Within,
+    edges_on_copy,
     moved,
+    other_half,
 )
 from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_after
 from everydaycad.closest import instead, quoted
-from everydaycad.combining import NotCombined, Other, called_from, combine_parts
+from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.faces import make_face
 from everydaycad.flat import lined_up, read_shapes
 from everydaycad.format import (
@@ -114,6 +117,7 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
+    Mirror,
     OpenExtent,
     OutlineSection,
     PathItem,
@@ -153,7 +157,7 @@ from everydaycad.loft import (
     lines_between,
     loft,
 )
-from everydaycad.measure import location_of
+from everydaycad.measure import location_of, transformation_of
 from everydaycad.meeting import Pin, Spot
 from everydaycad.memory import (
     Candidates,
@@ -207,7 +211,7 @@ from everydaycad.places import (
     square_plane,
     touching_plane,
 )
-from everydaycad.placing import DRAWN, Placing, in_wholes
+from everydaycad.placing import DRAWN, Placing, in_wholes, mirroring
 from everydaycad.projecting import NOT_ALIKE, fits
 from everydaycad.reach import (
     MISSES,
@@ -228,9 +232,12 @@ from everydaycad.reach import (
 from everydaycad.relating import NO_MIDDLE, Side, aligned, angled, touching
 from everydaycad.relations import inside
 from everydaycad.repeating import (
+    MIRRORED,
+    Repeating,
     closure,
     first_part,
     is_of_parts,
+    is_of_whole,
     loose_points,
     renamed,
     skipped,
@@ -373,6 +380,8 @@ class Rebuild:
     """Every loft whose outlines were found, by step id, to ask which corners meet."""
     arrays: MutableMapping[str, ArrayResult] = field(default_factory=dict)
     """Where the copies of each array go, by step id, also if they can't be made."""
+    flips: dict[str, Placing] = field(default_factory=dict)
+    """For each mirror and mirrored copy, to the other side of what it goes across."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -688,6 +697,8 @@ class _Builder:
                 for where, key, text in strings(shape, "shape"):
                     if key in GEOMETRY:
                         self._add_choices(here, where, text)
+            elif isinstance(step, (Mirror, Insert)) and step.across:
+                self._add_choices(here, ACROSS, step.across)
             return
         try:
             self._carry_out(step)
@@ -729,7 +740,7 @@ class _Builder:
             problems[index] = replace(problems[index], choices=found)
         self._index = len(self._document.steps)
         for id, array in self._arrays.items():
-            if id in self._result.arrays:
+            if id in self._result.arrays or isinstance(array.step, Mirror):
                 continue
             here = f"documents/{self._document.id}/steps/{id}"
             try:
@@ -1139,6 +1150,8 @@ class _Builder:
                 self._insert(step)
             case Array():
                 self._array(step)
+            case Mirror():
+                self._mirror(step)
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
@@ -1772,6 +1785,7 @@ class _Builder:
 
     def _insert(self, step: Insert) -> None:
         home = self._homes[step.original]  # `check` made sure
+        flip, plane = self._flip(step, step.across) if step.across else (None, None)
         original = self._bench.original(step.original)
         if original is None:
             name = next(it.name for it in home.parts if it.id == step.original)
@@ -1790,10 +1804,13 @@ class _Builder:
         key = key_of(
             *("insert", step.id, original.key, tuple(sorted(given))),
             *((place.turn, place.moved) if place else ()),
+            *(("across", plane) if plane else ()),
         )
 
         def build(_: NamedSolid | None) -> NamedSolid:
             solid = self._bench.solid(original)
+            if flip:
+                return put(solid.as_copy(step.id, given), flip)
             if place is None:
                 return solid.as_copy(step.id, given)
             return solid.as_copy(step.id, given, location_of(place))
@@ -1831,6 +1848,11 @@ class _Builder:
                 array.all_copies()
             self._arrays[step.id] = array
             return
+        self._repeat(step, array, given_key)
+
+    def _repeat(self, step: Repeating, array: "_Array", given_key: Plain) -> None:
+        """Put the copies of steps on their part. `given_key` stands for what says where
+        they go."""
         assert step.part is not None
         before = self._part(step.part)
         if before is None:
@@ -1843,13 +1865,15 @@ class _Builder:
                 raise StepError(f'"{name}" has a problem. Fix that first.')
         left = skipped(step)
         copies = [it for it in array.all_copies() if it.id not in left]
-        laid = Laid(step.id, inside, tuple(it.id for it in copies))
+        flip = copies[0].placing if isinstance(step, Mirror) else None
+        laid = Laid(step.id, inside, tuple(it.id for it in copies), flip)
         originals = [it for id in step.repeats or () for it in self._items(id)]
         if len(originals) * len(copies) > MOST_IN_ALL:
             message = f"That makes {len(originals) * len(copies):,} copies, and an "
             raise StepError(f"{message}array can make up to {MOST_IN_ALL:,}.")
-        middle = array.middle()
-        self._result.arrays[step.id] = ArrayResult(middle, array.all_copies())
+        if isinstance(step, Array):
+            middle = array.middle()
+            self._result.arrays[step.id] = ArrayResult(middle, array.all_copies())
         array.laid = laid
         array.copies = [Within(step.id, it.id, it.placing) for it in copies]
 
@@ -1872,7 +1896,8 @@ class _Builder:
                 keys.append(shaped.key)
         left_out = _given_names(self._document)
         making = Making(
-            laid, ahead, work, left_out, self._formulas.length, self._keep_going
+            *(laid, ahead, work, left_out, self._formulas.length, self._keep_going),
+            is_mirror=isinstance(step, Mirror),
         )
         places = tuple(
             (it.copy, it.placing.turn, it.placing.moved) for it in array.copies
@@ -1885,6 +1910,44 @@ class _Builder:
         if refused:
             raise StepError(refused.why)
         self._arrays[step.id] = array
+
+    def _mirror(self, step: Mirror) -> None:
+        """An array with one copy, on the other side. Of a whole part that is all that
+        it is by now, so nothing has to be made again."""
+        flip, plane = self._flip(step, step.across)
+        array = _Array(step, Given(), self._formulas, lambda: self._middle(step))
+        array.put_at([Copy(MIRRORED, flip)])
+        if not is_of_whole(step):
+            self._repeat(step, array, plane)
+            return
+        before = self._part(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        left_out = _given_names(self._document)
+        key = key_of(
+            *("mirror", step.id, before.key, plane, tuple(sorted(left_out))),
+        )
+
+        def build(part: NamedSolid | None) -> NamedSolid:
+            assert part
+            return other_half(step.id, part, flip, left_out, self._keep_going)
+
+        if refused := self._change(step, key, before, build):
+            raise StepError(refused.why)
+        inside = frozenset(closure(self._steps, step))
+        array.laid = Laid(step.id, inside, (MIRRORED,), flip)
+        self._arrays[step.id] = array
+
+    def _flip(self, step: Mirror | Insert, across: str) -> tuple[Placing, Plain]:
+        """To the other side of a flat face or a plane, and what stands for that."""
+        plane, _ = self._way(across, ACROSS)
+        if not isinstance(plane, Plane):
+            message = f'"{across}" isn\'t flat, so nothing can be mirrored across it.'
+            raise PickAgain(ACROSS, across, f"{message} Pick a flat face or a plane.")
+        flip = mirroring(tuple(plane.origin), tuple(plane.z_dir))
+        self._result.flips[step.id] = flip
+        return flip, (flip.turn, flip.moved)
 
     def _array_given(self, step: Array) -> tuple[Given, Plain]:
         """What an array goes by that is in the model. For whole parts that is where
@@ -1956,8 +2019,13 @@ class _Builder:
 
         def pieces(part: NamedSolid, item: Item) -> list[NamedSolid]:
             if isinstance(solid, _Extruding) and not solid.is_fixed:
-                # How far this goes depends on what is there.
-                there = solid.elsewhere(item)
+                # How far this goes depends on what is there. A sketch can't be flipped,
+                # so for a mirror image all the rest is, and then what comes of it.
+                place = item.placing
+                back = place.undone if place.flipped else DRAWN
+                there = solid if place.flipped else solid.elsewhere(item)
+                if place.flipped:
+                    part = put(part, back)
                 if isinstance(step.extent, FaceExtent):
                     # That comes along if it is on something that is repeated too.
                     on = {*steps_used("face", step.extent.face)}
@@ -1965,15 +2033,19 @@ class _Builder:
                         lambda array: not on.isdisjoint(self._inside(array))
                     )
                     assert isinstance(there.given, Face)
-                    face = there.given.wrapped.Moved(location_of(by))
-                    there = replace(there, given=Face(TopoDS.Face(face)))
+                    where = transformation_of(by.then(back))
+                    face = BRepBuilderAPI_Transform(there.given.wrapped, where, True)
+                    there = replace(there, given=Face(TopoDS.Face(face.Shape())))
                 try:
-                    return there.pieces(part)
+                    found = there.pieces(part)
+                    return [put(it, place) for it in found] if place.flipped else found
                 except (StepError, NotReached) as error:
                     if str(error) == solid.MISSES:
                         return []
-                    which = item.within[-1].copy
-                    message = f'Copy {which} of "{step.name}" doesn\'t work: {error}'
+                    which = f"Copy {item.within[-1].copy} of"
+                    if place.flipped:
+                        which = "On the other side,"
+                    message = f'{which} "{step.name}" doesn\'t work: {error}'
                     raise NotRepeated(message) from error
             if not made:
                 before = self._bench.solid(shaped.before) if shaped.before else None
@@ -1984,12 +2056,12 @@ class _Builder:
 
     def _inside(self, array: str) -> set[str]:
         step = self._steps[array]
-        assert isinstance(step, Array)
+        assert isinstance(step, (Array, Mirror))
         return closure(self._steps, step)
 
-    def _middle(self, step: Array) -> Vector:
+    def _middle(self, step: Repeating) -> Vector:
         """The middle of what an array repeats, from the first thing in it."""
-        if is_of_parts(step):
+        if isinstance(step, Array) and is_of_parts(step):
             first = first_part(self._steps, step)
             made = self._bench.original(first) if first in self._bench.homes else None
             if first is None or made is None:
@@ -1997,7 +2069,7 @@ class _Builder:
             center = self._bench.solid(made).raw.center(CenterOf.MASS)
             return Vector(*self._placed[first].point(tuple(center)))
         first = (step.repeats or [""])[0]
-        while isinstance(inner := self._steps[first], Array):
+        while isinstance(inner := self._steps[first], (Array, Mirror)):
             first = (inner.repeats or [""])[0]
         shaped = self._shaped[first]
         if isinstance(shaped.solid, _Extruding):
@@ -2012,7 +2084,14 @@ class _Builder:
 
     def _change(
         self,
-        step: MakesSolid | Fillet | Chamfer | Shell | Combine | Import | Insert | Array,
+        step: MakesSolid
+        | Fillet
+        | Chamfer
+        | Shell
+        | Combine
+        | Import
+        | Insert
+        | Repeating,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
@@ -2095,6 +2174,7 @@ type _Stop = Face | Callable[[], list[NamedSolid]] | None
 
 FIX_MAKER = "Fix the step that makes it."
 ARRAY_AXIS = "shape/axis"
+ACROSS = "across"
 MOST_IN_ALL = 2500
 """How many solids one array can add or cut, with those of the arrays in it."""
 
@@ -2110,9 +2190,9 @@ class _Shaped:
 
 @dataclass
 class _Array:
-    """An array and where its copies go."""
+    """An array and where its copies go, or a mirror as one."""
 
-    step: Array
+    step: Repeating
     given: Given
     formulas: Formulas
     middle: Callable[[], Vector]
@@ -2122,8 +2202,12 @@ class _Array:
     """Those that aren't skipped, of one that repeats steps of a part."""
     _all: list[Copy] | None = None
 
+    def put_at(self, copies: list[Copy]) -> None:
+        self._all = copies
+
     @property
     def needs_middle(self) -> bool:
+        assert isinstance(self.step, Array)
         shape = self.step.shape
         return isinstance(shape, CurveArray) or (
             isinstance(shape, CircleArray) and shape.distance is not None
@@ -2132,6 +2216,7 @@ class _Array:
     def all_copies(self) -> list[Copy]:
         """Also those that are skipped."""
         if self._all is None:
+            assert isinstance(self.step, Array)
             try:
                 self._all = lay(self.step.shape, self.given, self.formulas, self.middle)
             except NotLaid as error:
@@ -2833,12 +2918,23 @@ class _Blending:
         the size that it has there."""
         taken = {edge for group in groups for edge in group.edges}
         arrays = [it.for_spread for it in self.arrays]
+        made_by = {
+            other: array
+            for array in self.arrays
+            if array.flip
+            for _, _, names in self._groups()
+            for name in names
+            for copy in array.copies
+            if (other := renamed(name, array.inside, array.id, copy))
+        }
         for (_, _, names), group, own in zip(
             self._groups(), groups, called, strict=True
         ):
             for place, name in enumerate(names, 1):
                 for copy in spread([name], arrays):
-                    for edge in finder.on_copy(copy) if copy != name else ():
+                    if copy == name:
+                        continue
+                    for edge in edges_on_copy(finder, name, copy, made_by.get(copy)):
                         if edge not in taken:
                             taken.add(edge)
                             group.edges.append(edge)

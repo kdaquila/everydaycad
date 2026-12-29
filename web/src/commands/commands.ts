@@ -85,10 +85,12 @@ import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { editArray, startArray, whyNotEditArray, whyNotArray } from "@/array/mode";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
 import { isArraying, whyNotBesideArray } from "@/array/state";
+import { editMirror, startMirror, whyNotEditMirror, whyNotMirror } from "@/mirror/mode";
+import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
-import { startMirror } from "@/sketch/tools/mirror";
+import { startMirror as startSketchMirror } from "@/sketch/tools/mirror";
 import type { ToolId } from "@/sketch/tools/constraints/pairing";
 import { drawingTools, toolCalled } from "@/sketch/tools";
 import { askToSave } from "@/state/askToSave";
@@ -778,11 +780,20 @@ const list = [
     name: "Mirror",
     menu: "Modify",
     icon: "mirror",
-    help: "Copies shapes of a sketch to the other side of a line, and keeps both sides alike.",
-    whyNot: () =>
-      whyNotSketching() && "Open a sketch first. Mirroring a whole part isn't built yet.",
-    isOn: () => useSketch.getState().tool === "mirror",
-    run: startMirror,
+    also: "flip reflect symmetric other half left right hand opposite",
+    help: "Makes the other half of a part, a left part from a right one, or features on the other side. In a sketch, it mirrors shapes across a line.",
+    whyNot: () => (whyNotSketching() ? whyNotMirror() : undefined),
+    isOn: () => isMirroring() || useSketch.getState().tool === "mirror",
+    run: () => (whyNotSketching() ? startMirror() : startSketchMirror()),
+  },
+  {
+    id: "editMirror",
+    name: "Edit mirror",
+    menu: "Modify",
+    icon: "mirror",
+    help: "Opens the mirror that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditMirror(selectedStep()),
+    run: () => editMirror(selectedStep()),
   },
   {
     id: "dimension",
@@ -878,6 +889,7 @@ const list = [
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
       whyNotBesideArray() ??
+      whyNotBesideMirror() ??
       whyNotBesideLoft() ??
       whyNotBesideCombine() ??
       whyNotBesideHole() ??

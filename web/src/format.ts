@@ -33,7 +33,8 @@ export type Step =
   | Import
   | Insert
   | Combine
-  | Array1;
+  | Array1
+  | Mirror;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -1162,6 +1163,10 @@ export interface Insert {
    * Goes with array: which of its copies this is.
    */
   number?: CopyNumber;
+  /**
+   * Makes it a mirror image of the original, such as a left bracket of a right one: the flat face, plane or UCS that it is mirrored across, where that was drawn. It doesn't go with array.
+   */
+  across?: FlatName;
 }
 /**
  * Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
@@ -1357,6 +1362,27 @@ export interface PointsArray {
    * The point where the original is. The others get a copy each, at the same place from their point as the original is from this one.
    */
   first: ItemId;
+}
+/**
+ * Makes the other half of a part, or puts steps of it on the other side as well, and stays live. Without repeats, it mirrors all that the part is by then, and joins the two without a line between them. A fillet or chamfer on the original goes on the other side too, whether it comes before or after this. A face on the other side is named after the original: mirror-1/2(peg/top). For a mirror image that is a part of its own, use an insert step with across.
+ */
+export interface Mirror {
+  id: Id;
+  name: string;
+  kind: "mirror";
+  description?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * The flat face, plane or UCS that it is mirrored across.
+   */
+  across: FlatName;
+  /**
+   * The ids of the steps to mirror: those that add to this part or cut it, arrays, and other mirrors that have repeats. Left out to mirror the whole part. A fillet or chamfer can't be in here. Add it to the original, and it goes on the other side too.
+   *
+   * @minItems 1
+   */
+  repeats?: [Id, ...Id[]];
 }
 /**
  * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.

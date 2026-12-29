@@ -107,6 +107,9 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `state/repeating.ts` has the rules for names on copies, for what an array repeats and for which edges a fillet goes on. `repeating.py` has the same ones, and `repeating.python.test.ts` and `array.python.test.ts` compare them.
   - Only the engine knows which copies of whole parts there have to be. It says so in `synced`, with every build and preview. `withSynced` puts that in the file, for a preview in `model/pickLook.ts`, and for the file itself in `state/file.ts`, as part of the last change. So it is never something to undo by itself.
   - Parts are moved with `placedIn`, which brings the copies along that arrays make of them.
+- **The Mirror panel** is in `web/src/mirror/`, and the Mirror button opens it when no sketch is open. It mirrors a part or features of one.
+  - Join and features are a `mirror` step, and go by where the parts were drawn. So the view has them there while the panel is open. New part is an `insert` step with `across`, and goes by where the parts are now.
+  - `across.ts` works out where a mirror image goes, and `mirror.python.test.ts` compares that with Python.
   - Dots show where copies are, up to 200 of them. Skipped ones always have one, as there is nothing else to click.
   - In Fillet / Chamfer, `blend/copies.ts` lights up the edges on copies that a picked edge brings along, and the panel says how many there are.
 - **The Quick hole panel** is in `web/src/hole/`, and is only a shortcut for a sketch with circles and an extrude that cuts them out. OK adds both as one undo step (`addHoles` in `state/edits.ts`). They have ordinary names and open in their own panels, so there is no panel for a hole that is there already, and nothing in the file says "hole".

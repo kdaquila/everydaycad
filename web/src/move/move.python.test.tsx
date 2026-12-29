@@ -368,7 +368,8 @@ test("a drag goes on after the connection was gone for a moment", async () => {
   const { askJoints } = useServer.getState();
   const spy = vi.fn<typeof askJoints>(askJoints);
   act(() => useServer.setState({ askJoints: spy, connection: "connected" }));
-  expect(spy).toHaveBeenCalledWith("hold_part", expect.anything());
+  // The engine can still be at work on the last pull, and then this comes after it.
+  await waitFor(() => expect(spy).toHaveBeenCalledWith("hold_part", expect.anything()));
   mouse("pointerMove", 40, 20);
   await waitFor(() => expect(distance("lower", [65, 5], 40, 20)).toBeLessThan(0.01));
   press("Escape");

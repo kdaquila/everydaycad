@@ -631,11 +631,19 @@ class _Words:
                 left = f", without {self._show('skip', skip)}" if skip else ""
                 shape = self._show("shape", fields["shape"])
                 return f", which repeats {_and(what)} {shape}{left}"
+            case "steps" if fields["kind"] == "mirror":
+                what = _and(fields.get("repeats") or [f"part {fields['part']}"])
+                return f", which mirrors {what} across {fields['across']}"
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'
             case "steps" if fields["kind"] == "insert":
                 part, original = fields["part"], fields["original"]
+                if across := fields.get("across"):
+                    return (
+                        f", which makes part {part}, part {original} mirrored across "
+                        f"{across}"
+                    )
                 return f", which makes part {part}, a copy of part {original}"
             case "steps" if fields["kind"] == "shell":
                 walls = self._show("thickness", fields["thickness"], " mm")
@@ -772,6 +780,12 @@ class _Words:
         if field == "construction":
             now = "is now" if b else "is no longer"
             return f"{_capital(thing)} {now} a construction line."
+        if field == "across":
+            if a and b:
+                said = f"Changed what {thing} is mirrored across"
+                return f"{said} from {a} to {b}."
+            now = f"is now mirrored across {b}" if b else "is no longer mirrored"
+            return f"{_capital(thing)} {now}."
         if field == "keep":
             now = "now keeps" if b else "no longer keeps"
             return f"{_capital(thing)} {now} the parts that it uses."

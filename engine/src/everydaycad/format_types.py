@@ -930,6 +930,30 @@ class Import(BaseModel):
     """
 
 
+class Mirror(BaseModel):
+    """
+    Makes the other half of a part, or puts steps of it on the other side as well, and stays live. Without repeats, it mirrors all that the part is by then, and joins the two without a line between them. A fillet or chamfer on the original goes on the other side too, whether it comes before or after this. A face on the other side is named after the original: mirror-1/2(peg/top). For a mirror image that is a part of its own, use an insert step with across.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["mirror"]
+    description: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    across: FlatName
+    """
+    The flat face, plane or UCS that it is mirrored across.
+    """
+    repeats: Annotated[list[Id] | None, Field(min_length=1)] = None
+    """
+    The ids of the steps to mirror: those that add to this part or cut it, arrays, and other mirrors that have repeats. Left out to mirror the whole part. A fillet or chamfer can't be in here. Add it to the original, and it goes on the other side too.
+    """
+
+
 type CopyNumber1 = Annotated[int, Field(ge=2)]
 """
 Which copy of an array: a number from 2 on, or with points the id of its point.
@@ -1373,6 +1397,10 @@ class Insert(BaseModel):
     number: CopyNumber | None = None
     """
     Goes with array: which of its copies this is.
+    """
+    across: FlatName | None = None
+    """
+    Makes it a mirror image of the original, such as a left bracket of a right one: the flat face, plane or UCS that it is mirrored across, where that was drawn. It doesn't go with array.
     """
 
 
@@ -1877,7 +1905,8 @@ type Step = Annotated[
     | Import
     | Insert
     | Combine
-    | Array,
+    | Array
+    | Mirror,
     Field(discriminator="kind"),
 ]
 
