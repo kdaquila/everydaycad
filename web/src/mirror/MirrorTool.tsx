@@ -69,7 +69,7 @@ function WhatPart({ draft, document, trouble }: RowProps) {
             {isPicking ? "Click a part" : (name ?? "Pick a part")}
           </button>
         )}
-        {trouble && <Problem>{trouble.message}</Problem>}
+        <Problem text={trouble?.message} />
       </div>
     </div>
   );
@@ -122,7 +122,7 @@ function WhatSteps({ draft, document, trouble }: RowProps) {
               ? "Click more, or here when done"
               : "Change what it mirrors"}
         </button>
-        {trouble && <Problem>{trouble.message}</Problem>}
+        <Problem text={trouble?.message} />
       </div>
     </section>
   );
@@ -178,7 +178,7 @@ function Across({ draft, document, trouble }: RowProps) {
             })}
           </ToolGroup>
         )}
-        {trouble && <Problem>{trouble.message}</Problem>}
+        <Problem text={trouble?.message} />
         {trouble && trouble.choices.length > 0 && (
           <fieldset className="max-h-40 overflow-y-auto" aria-label="What to pick instead">
             {trouble.choices.map((choice) => (

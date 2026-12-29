@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 import type { EcadDocument } from "@/format";
 import { describe, describeEdge } from "@/model/names";
 import { hover } from "@/model/selection";
@@ -16,6 +14,7 @@ import { sketchIn, useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { PathRow } from "@/sweep/SweepFields";
 import { arrayAs } from "@/sweep/pickPath";
+import { Said } from "@/pieces/Said";
 
 import { ASK_WHAT, isEmpty, SHAPES, sizeProblem } from "./choices";
 import { type Trouble, type TroubleField, useLook } from "./look";
@@ -73,9 +72,12 @@ export function Choices<Value extends string>({
   );
 }
 
-export const Problem = ({ children }: { children: ReactNode }) => (
-  <p className="text-small wrap-anywhere text-error-text">{children}</p>
-);
+export const Problem = ({ text }: { text?: string }) =>
+  text && (
+    <p className="text-small wrap-anywhere text-error-text">
+      <Said text={text} />
+    </p>
+  );
 
 /** What it repeats. A click in the view or in the list adds to it. */
 function What({
@@ -147,7 +149,7 @@ function What({
               ? "Click more, or here when done"
               : "Change what it repeats"}
         </button>
-        {trouble && <Problem>{trouble}</Problem>}
+        <Problem text={trouble} />
       </div>
     </section>
   );
@@ -233,7 +235,7 @@ function AxisRow({
             Don't turn them
           </button>
         )}
-        {trouble && <Problem>{trouble.message}</Problem>}
+        <Problem text={trouble?.message} />
         {trouble && trouble.choices.length > 0 && (
           <fieldset className="max-h-40 overflow-y-auto" aria-label="What to pick instead">
             {trouble.choices.map((choice) => (
@@ -315,7 +317,7 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
           }}
         />
       ))}
-      {messageOf("by") && <Problem>{messageOf("by")}</Problem>}
+      <Problem text={messageOf("by")} />
     </>
   );
   const spacing = (
@@ -376,7 +378,7 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
             if (isPickingPath !== (draft.picking === "path")) pickFor("path");
           }}
         />
-        {lost && <Problem>{lost.message}</Problem>}
+        <Problem text={lost?.message} />
         {spacing}
         {goesBy === "count" ? counted : spaced("Distance")}
         <CheckField
@@ -425,7 +427,7 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
         <p className="text-small text-muted">
           A copy goes to each other point of the sketch that nothing is drawn with.
         </p>
-        {messageOf("point") && <Problem>{messageOf("point")}</Problem>}
+        <Problem text={messageOf("point")} />
       </div>
     </div>
   );

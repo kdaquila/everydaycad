@@ -10,6 +10,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Said } from "@/pieces/Said";
 
 import { Icon, type IconName } from "./Icon";
 
@@ -185,7 +186,7 @@ export function ListRow({
             )}
             {problems.map((problem) => (
               <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
-                {problem}
+                <Said text={problem} />
               </span>
             ))}
           </button>

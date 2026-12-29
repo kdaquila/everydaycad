@@ -2,6 +2,7 @@ import { cn } from "cn";
 
 import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
+import { Said } from "@/pieces/Said";
 
 import { startRattle, stepRattle, stopRattle, useRattle } from "./rattle";
 import { rulesInWords } from "./rules";
@@ -133,9 +134,11 @@ export function SolvingRows() {
       </div>
       {problem && (
         <p className="text-small text-error-text">
-          {sketch && clashing.length
-            ? `These can't all be true: ${rulesInWords(sketch, clashing)}. Remove one of them.`
-            : problem}
+          {sketch && clashing.length ? (
+            `These can't all be true: ${rulesInWords(sketch, clashing)}. Remove one of them.`
+          ) : (
+            <Said text={problem} />
+          )}
         </p>
       )}
     </div>

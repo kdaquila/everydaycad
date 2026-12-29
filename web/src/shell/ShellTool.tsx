@@ -7,6 +7,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import { facesIn, hasFaces, sizeProblem } from "./choices";
 import { solidsBefore, type Trouble, useLook } from "./look";
@@ -68,7 +69,11 @@ function Faces({ draft, document, list, label, troubles }: FacesProps) {
         >
           {faces.length ? "Click to add more" : "Click faces in the model"}
         </button>
-        {own && <p className="text-small wrap-anywhere text-error-text">{own}</p>}
+        {own && (
+          <p className="text-small wrap-anywhere text-error-text">
+            <Said text={own} />
+          </p>
+        )}
       </div>
     </div>
   );

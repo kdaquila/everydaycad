@@ -4,6 +4,7 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import type { EcadDocument, Part } from "@/format";
 import { useCurrentDocument } from "@/state/file";
+import { Said } from "@/pieces/Said";
 
 import {
   cancelExport,
@@ -135,7 +136,9 @@ export function ExportTool() {
             {stepAt(document, where) && (
               <span className="block text-muted">{stepAt(document, where)}</span>
             )}
-            <span className="text-error-text">{message}</span>
+            <span className="text-error-text">
+              <Said text={message} />
+            </span>
           </p>
         ))}
       </output>

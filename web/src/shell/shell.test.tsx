@@ -295,7 +295,9 @@ test("a lost face is flagged, and can be picked again", async () => {
   expect(draft().replacing).toEqual({ list: 0, place: 0 });
   await settle();
   await settle();
-  expect(panel("Thin")?.textContent).toContain('There is no face "plate/l9" at this point.');
+  expect(panel("Thin")?.textContent).toContain(
+    'The face "Side of Slab" isn\'t there at this point.',
+  );
   answer = solidsWith();
   const list = screen.getByRole("group", { name: "Faces to pick from" });
   fireEvent.click(list.querySelector("button")!);

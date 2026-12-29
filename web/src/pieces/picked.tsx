@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { EcadFile } from "@/format";
 import { hover, type Picked } from "@/model/selection";
 import type { Thing } from "@/server/messages";
+import { Said } from "@/pieces/Said";
 
 interface RowProps {
   thing: Picked & { kind: "face" | "edge" };
@@ -51,7 +52,11 @@ export function PickedRow(props: RowProps) {
           ✕
         </button>
       </div>
-      {trouble && <p className="text-small wrap-anywhere text-error-text">{trouble.message}</p>}
+      {trouble && (
+        <p className="text-small wrap-anywhere text-error-text">
+          <Said text={trouble.message} />
+        </p>
+      )}
       {isLost && (
         <button
           type="button"
@@ -100,11 +105,13 @@ export const Outcome = ({ look, wanted }: OutcomeProps) => (
   // Always here, because screen readers only notice changes to something that already was.
   <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
     {look?.problem && look.file === wanted?.file && (
-      <p className="text-error-text">{look.problem}</p>
+      <p className="text-error-text">
+        <Said text={look.problem} />
+      </p>
     )}
     {look?.breaks.map(({ name, message }) => (
       <p key={name} className="text-warning">
-        {name} won't work after this. {message}
+        {name} won't work after this. <Said text={message} />
       </p>
     ))}
   </output>

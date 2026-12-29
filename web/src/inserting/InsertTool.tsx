@@ -6,6 +6,7 @@ import { Icon } from "@/pieces/Icon";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
+import { Said } from "@/pieces/Said";
 
 import { manyProblem, type Source, sourcesFor } from "./choices";
 import { problemNow, useLook } from "./look";
@@ -79,7 +80,9 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
           gets a mark in the list.
         </p>
       )}
-      <output className="text-small text-error-text empty:hidden">{problem}</output>
+      <output className="text-small text-error-text empty:hidden">
+        {problem && <Said text={problem} />}
+      </output>
       <p className="text-small text-muted">
         {draft.step === undefined ? "Copies follow the original" : "It follows the original"} when
         that changes.

@@ -40,7 +40,7 @@ function partOn(name: string, document: EcadDocument | undefined) {
 const FROM_OTHER = /[a-z\d-]+\/from\(/;
 
 /** The same name without that: what it is called on the part that it comes from. */
-function onOther(name: string): string {
+export function onOther(name: string): string {
   const start = FROM_OTHER.exec(name);
   if (!start) return name;
   const from = start.index + start[0].length;

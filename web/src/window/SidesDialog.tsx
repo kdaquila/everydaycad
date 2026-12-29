@@ -4,6 +4,7 @@ import { WideDialog } from "@/components/ui/dialog";
 import type { Pictures } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 type Side = Pictures["sides"][number];
 
@@ -20,12 +21,12 @@ function SideCard({ side: { title, picture, problems, changes } }: { side: Side 
       )}
       {problems.map(({ where, message }) => (
         <p key={`${where} ${message}`} className="mt-1.5 text-small text-error-text">
-          {message}
+          <Said isAboutFile text={message} />
         </p>
       ))}
       {changes.map((change) => (
         <p key={change} className="mt-1.5 text-small text-muted">
-          {change}
+          <Said isAboutFile text={change} />
         </p>
       ))}
     </section>

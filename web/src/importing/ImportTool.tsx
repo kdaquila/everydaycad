@@ -4,6 +4,7 @@ import { SelectField } from "@/pieces/fields";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import type { FoundSolid } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
+import { Said } from "@/pieces/Said";
 
 import {
   cameAs,
@@ -139,9 +140,15 @@ export function ImportTool() {
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
         {isReading && <p className="text-muted">Reading the file…</p>}
-        {problem && <p className="text-error-text">{problem}</p>}
+        {problem && (
+          <p className="text-error-text">
+            <Said text={problem} />
+          </p>
+        )}
         {!isReading && found && called && draft.compared?.problem && (
-          <p className="text-error-text">{draft.compared.problem}</p>
+          <p className="text-error-text">
+            <Said text={draft.compared.problem} />
+          </p>
         )}
         {found && called && replaces && draft.isOldLost && (
           <p>
