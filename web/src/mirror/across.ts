@@ -22,6 +22,9 @@ function flatAt(on: string): { plane: Plane; part?: string } | undefined {
   return undefined;
 }
 
+const flipped = ({ at, out }: { at: Vector3; out: Vector3 }, spot: Vector3) =>
+  spot.clone().addScaledVector(out, -2 * spot.clone().sub(at).dot(out));
+
 /** What puts a mirror image of a part on the other side of something flat, as things are now. The
  * image itself is flipped where the part was drawn. */
 export function placeAcross(part: string, on: string): PartPlace | undefined {
@@ -33,8 +36,6 @@ export function placeAcross(part: string, on: string): PartPlace | undefined {
   // The plane as the part sees it. To flip twice is to turn.
   const back = undone(own);
   const now = { at: pointIn(back, point), out: wayIn(back, out) };
-  const flipped = ({ at, out: way }: { at: Vector3; out: Vector3 }, spot: Vector3) =>
-    spot.clone().addScaledVector(way, -2 * spot.clone().sub(at).dot(way));
   const { x, y, z } = flat.plane.out.clone().cross(now.out);
   const turn = new Quaternion(x, y, z, flat.plane.out.dot(now.out)).normalize();
   const moved = flipped(now, flipped(flat.plane, new Vector3()));

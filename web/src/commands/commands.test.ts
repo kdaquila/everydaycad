@@ -31,7 +31,8 @@ test("a tool that isn't built yet says so instead of running", () => {
 });
 
 test("everything that draws in a sketch needs an open one", () => {
-  const drawing = commands.filter(({ id }) => drawingTools.has(id));
+  // Outside a sketch, Mirror is for parts and features.
+  const drawing = commands.filter(({ id }) => drawingTools.has(id) && id !== "mirror");
   const drawn = drawing.map(({ name }) => name);
   expect(drawn).toEqual(expect.arrayContaining(["Pen", "Rectangle", "Circle", "Arc", "Slot"]));
 

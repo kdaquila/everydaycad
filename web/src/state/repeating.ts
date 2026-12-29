@@ -97,10 +97,7 @@ const usedUpBy = (step: Step): Combine["others"][number][] =>
 
 /** The steps that an array or a mirror repeats, with those that the arrays in it repeat, and those
  * arrays. */
-export function closure(
-  steps: Step[],
-  array: Mirror | { repeats?: string[] },
-): Set<string> {
+export function closure(steps: Step[], array: Mirror | { repeats?: string[] }): Set<string> {
   if ("kind" in array && !array.repeats) return allOf(steps, array);
   const byId = new Map(steps.map((step) => [step.id, step]));
   const found = new Set<string>(array.repeats);

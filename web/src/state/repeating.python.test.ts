@@ -9,7 +9,16 @@ import type { Array1, EcadDocument, PartPlace, Sketch, Step } from "@/format";
 import type { Places } from "@/move/state";
 
 import { itemIds } from "./edits";
-import { closure, loosePoints, originalsOf, placedIn, renamedOn, spread } from "./repeating";
+import {
+  closure,
+  isArray,
+  isRepeating,
+  loosePoints,
+  originalsOf,
+  placedIn,
+  renamedOn,
+  spread,
+} from "./repeating";
 
 const script = `
 import json, sys
@@ -32,12 +41,12 @@ for asked in given["places"]:
         part.id: part.place.model_dump(exclude_none=True) if part.place else None
         for part in moved.parts
     })
-arrays = [step for step in document.steps if step.kind == "array"]
+arrays = [step for step in document.steps if step.kind in ("array", "mirror")]
 print(json.dumps({
     "names": [repeating.renamed(name, set(given["inside"]), "row", "3") for name in given["names"]],
     "spread": repeating.spread(given["edges"], [tuple(it) for it in given["arrays"]]),
     "closures": {it.id: sorted(repeating.closure(steps, it)) for it in arrays},
-    "originals": {it.id: repeating.originals(document, it) for it in arrays if it.part is None},
+    "originals": {it.id: repeating.originals(document, it) for it in arrays if it.kind == "array" and it.part is None},
     "loose": repeating.loose_points(steps["spots"]),
     "places": places,
 }))
@@ -93,6 +102,17 @@ const document: EcadDocument = {
     copy("bolt-3", "bolt", "row", 3),
     array("grid", { repeats: ["row"], parts: ["nut"] }),
     copy("bolt-2-2", "bolt-2", "grid", 2),
+    { id: "flip", name: "flip", kind: "mirror", part: "nut", across: "YZ", repeats: ["inner"] },
+    array("again", { part: "nut", repeats: ["flip"] }),
+    {
+      id: "join",
+      name: "join",
+      kind: "combine",
+      part: "nut",
+      operation: "join",
+      others: [{ part: "bolt" }],
+    },
+    { id: "whole", name: "whole", kind: "mirror", part: "nut", across: "YZ" },
   ],
   joints: [],
 };
@@ -127,6 +147,8 @@ const NAMES = [
   "peg/l1[2] & plate/top",
   "peg/top [2]",
   "bolt-2/peg/top",
+  "peg/again/top",
+  "peg/again/l1 & plate/top",
   "XY",
 ];
 
@@ -158,7 +180,7 @@ test("the page and the engine agree about what arrays repeat, and the names on c
     input: JSON.stringify(asked),
     encoding: "utf8",
   });
-  const all = document.steps.filter((step) => step.kind === "array");
+  const all = document.steps.filter(isRepeating);
   const spreading = arrays.map((each) => ({ ...each, inside: new Set(each.inside) }));
   const ours = {
     names: NAMES.map((name) => renamedOn(name, new Set(inside), "row", "3") ?? null),
@@ -167,7 +189,9 @@ test("the page and the engine agree about what arrays repeat, and the names on c
       all.map((each) => [each.id, [...closure(document.steps, each)].toSorted()]),
     ),
     originals: Object.fromEntries(
-      all.flatMap((each) => (each.part ? [] : [[each.id, originalsOf(document, each)]])),
+      all
+        .filter(isArray)
+        .flatMap((each) => (each.part ? [] : [[each.id, originalsOf(document, each)]])),
     ),
     loose: loosePoints(spots),
     places: PLACES.map((places) =>
@@ -190,6 +214,8 @@ test("the page and the engine agree about what arrays repeat, and the names on c
     grid: ["bolt", "bolt-2", "bolt-3", "nut"],
   });
   expect(ours.loose).toEqual(["p3", "p5"]);
+  expect(ours.closures.again).toEqual(["flip", "inner", "peg"]);
+  expect(ours.closures.whole).toEqual(["again", "flip", "inner", "join", "outer"]);
 }, 60_000);
 
 test("a new point doesn't get the id of one that an array goes by", () => {

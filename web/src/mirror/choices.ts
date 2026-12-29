@@ -80,7 +80,8 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     // It may have been moved since, and that is only lost if it goes somewhere else.
     const saved = document.parts.find((it) => it.id === own?.part)?.place;
     const place = isSame ? saved : placeAcross(part, across);
-    if (id) return { file: changeMirrorImage(file, id, { original: part, across, place }), step: id };
+    if (id)
+      return { file: changeMirrorImage(file, id, { original: part, across, place }), step: id };
     return last(addInsert(file, document.id, { original: part, across, place }));
   }
   const [first, ...others] = draft.repeats;
