@@ -211,7 +211,7 @@ export function offArrays(name: string) {
     const from = start.index + start[0].length;
     const end = endOf(text, from);
     const inner = strip(text.slice(from, end));
-    const [, array, copy] = start as unknown as [string, string, string];
+    const [, array = "", copy = ""] = start;
     if (!copies.some((it) => it.array === array && it.copy === copy)) copies.push({ array, copy });
     return text.slice(0, start.index) + inner + strip(text.slice(end + 1));
   };
@@ -290,12 +290,14 @@ export interface Spreading {
  * with the one of `names` that it comes from. The arrays go from old to new. */
 export function spread(names: string[], arrays: Spreading[]): Map<string, string> {
   const found = new Map(names.map((name) => [name, name]));
-  for (const { id, inside, copies } of arrays)
-    for (const [name, source] of [...found])
+  for (const { id, inside, copies } of arrays) {
+    const before = [...found]; // What this array adds isn't repeated by it once more.
+    for (const [name, source] of before)
       for (const copy of copies) {
         const other = renamedOn(name, inside, id, copy);
         if (other === undefined) break;
         if (!found.has(other)) found.set(other, source);
       }
+  }
   return found;
 }

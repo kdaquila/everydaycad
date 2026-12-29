@@ -32,7 +32,7 @@ import {
   whyNotDone,
 } from "./mode";
 import { aimAt } from "./pick";
-import { type Draft, type ShapeKind, useArray } from "./state";
+import { type Draft, useArray } from "./state";
 
 const row = "grid grid-cols-[78px_minmax(0,1fr)] gap-2";
 const part = "h-control flex-1 hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent";
@@ -308,9 +308,11 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
           label={each.toUpperCase()}
           value={by[at]!}
           problem={sizeProblem(draft, each)}
-          onChange={(typed) =>
-            choose({ by: by.map((was, index) => (index === at ? typed : was)) as Draft["by"] })
-          }
+          onChange={(typed) => {
+            const next: Draft["by"] = [...by];
+            next[at] = typed;
+            choose({ by: next });
+          }}
         />
       ))}
       {messageOf("by") && <Problem>{messageOf("by")}</Problem>}
@@ -507,7 +509,10 @@ export function ArrayTool() {
         label="Shape"
         value={kind}
         options={SHAPES.map((each) => [each.id, each.name] as const)}
-        onChange={(chosen) => chooseKind(chosen as ShapeKind)}
+        onChange={(chosen) => {
+          const shape = SHAPES.find((each) => each.id === chosen);
+          if (shape) chooseKind(shape.id);
+        }}
       />
       <p className="-mt-1.5 ml-21.5 text-small text-muted">
         {SHAPES.find((each) => each.id === kind)?.does}

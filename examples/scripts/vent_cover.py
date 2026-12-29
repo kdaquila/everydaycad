@@ -28,12 +28,14 @@ vent = cover.cut(opening, name="Vent")
 row = cover.array_line(vent, "X", 10, count=5, name="Row")
 grid = cover.array_line(row, "Y", 18, count=3, name="Grid")
 
-# One hole, and the rest around the middle. The chamfer on the first goes on all of them.
+# One hole, and the rest around the middle. The chamfer on the first goes on all.
 spot = cover.add_sketch("Hole outline", on=plate.top)
 rim = spot.circle(5.5, at=("ring / 2", 0))
 hole = cover.cut(spot, name="Hole")
 holes = cover.array_circle(hole, "Z", count="bolts", name="Holes")
-cover.chamfer(f"{hole.side(rim.circle_id)} & {plate.top}", 0.8, name="Edges of the holes")
+cover.chamfer(
+    f"{hole.side(rim.circle_id)} & {plate.top}", 0.8, name="Edges of the holes"
+)
 
 # Whole parts go the same way. Each copy is a part of its own, linked to the first.
 bolt = model.add_part("Bolt", material="brass")
@@ -48,6 +50,9 @@ ring = model.array_circle(bolt, "Z", count="bolts", name="Bolts")
 assert not model.problems, model.problems
 print("Vents:", int(row.count * grid.count))
 print("Parts:", ", ".join(part.name for part in model.parts.values()))
-print("Top of the hole of copy 3:", holes.called(f"{hole.side(rim.circle_id)} & {plate.top}", 3))
+print(
+    "Top of the hole of copy 3:",
+    holes.called(f"{hole.side(rim.circle_id)} & {plate.top}", 3),
+)
 
 model.save(folder / "vent-cover.ecad.json", by="Agent", note="First version")

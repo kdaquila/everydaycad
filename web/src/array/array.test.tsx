@@ -166,15 +166,16 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
     repeats: ["peg"],
     shape: { kind: "line", count: 5, axis: "X", distance: "gap * 2" },
   });
-  act(() => undo());
+  act(() => void undo());
   expect(steps()).toHaveLength(7);
 });
+
+const shape = () => want()?.file.documents[0]?.steps.at(-1);
 
 test("every shape has its own sizes", async () => {
   await start();
   await pickStep("peg");
   await pickStep("hole");
-  const shape = () => want()?.file.documents[0]?.steps.at(-1);
 
   await click("X, Y and Z");
   await type("Y", "7");
@@ -282,7 +283,7 @@ test("copies of whole parts are parts of their own, in the same step to undo", a
   ]);
   expect(steps().at(-2)).not.toHaveProperty("part");
   expect(currentDocument()!.parts.map(({ id }) => id)).toEqual(["plate", "bolt", "bolt-2"]);
-  act(() => undo());
+  act(() => void undo());
   expect(currentDocument()).toEqual(base.documents[0]);
 });
 
@@ -296,11 +297,12 @@ test("a problem of the array is said in its panel, and holds up OK", async () =>
   expect(button("OK").ariaDisabled).toBe("true");
 });
 
+const at = (id: string) => ({
+  id,
+  place: { moved: [Number(id) * 10, 0, 0] as [number, number, number] },
+});
+
 test("a fillet on the original says how many edges of copies it goes on", async () => {
-  const at = (id: string) => ({
-    id,
-    place: { moved: [Number(id) * 10, 0, 0] as [number, number, number] },
-  });
   arrays = [{ id: "row", middle: [0, 0, 0], copies: ["2", "3", "4"].map(at) }];
   openForTest(withStep(row));
   const names = [
@@ -319,14 +321,15 @@ test("a fillet on the original says how many edges of copies it goes on", async 
   expect(screen.queryByText(/Also goes on/)).toBeNull();
 });
 
+const face = (name: string) => ({ kind: "face" as const, part: "plate", name });
+const onRow = (name: string) => copyOf(face(name), "row", base.documents[0]);
+
 test("a face says which copy it is on, also inside another name", () => {
-  const face = (name: string) => ({ kind: "face" as const, part: "plate", name });
-  const of = (name: string) => copyOf(face(name), "row", base.documents[0]);
-  expect(of("row/3(peg/top)")).toBe(3);
-  expect(of("soft/side(row/p2(peg/o1)+row/p2(peg/top))")).toBe("p2");
-  expect(of("grid/2(row/4(peg/top))")).toBe(4);
-  expect(of("arrow/3(peg/top)")).toBeUndefined();
-  expect(of("peg/top")).toBeUndefined();
+  expect(onRow("row/3(peg/top)")).toBe(3);
+  expect(onRow("soft/side(row/p2(peg/o1)+row/p2(peg/top))")).toBe("p2");
+  expect(onRow("grid/2(row/4(peg/top))")).toBe(4);
+  expect(onRow("arrow/3(peg/top)")).toBeUndefined();
+  expect(onRow("peg/top")).toBeUndefined();
 });
 
 test("it is found by the words that people have for it", () => {

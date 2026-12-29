@@ -344,9 +344,8 @@ function follow() {
     return;
   }
   const there = new Set([...document.steps, ...document.parts].map(({ id }) => id));
-  const [repeats, parts] = [draft.repeats, draft.parts].map((ids) =>
-    ids.filter((id) => there.has(id)),
-  ) as [string[], string[]];
+  const repeats = draft.repeats.filter((it) => there.has(it));
+  const parts = draft.parts.filter((it) => there.has(it));
   if (repeats.length === draft.repeats.length && parts.length === draft.parts.length) return;
   const next = { ...draft, repeats, parts };
   if (isEmpty(next) && !draft.id) next.part = undefined;
@@ -385,16 +384,16 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
     const { draft } = get();
     if (!draft) return;
     const { count, distance, angle, turn, by } = draft;
-    const follow = (typed: string) => renameInFormulas({ distance: typed }, old, name).distance;
+    const renamed = (typed: string) => renameInFormulas({ distance: typed }, old, name).distance;
     const [x, y, z] = by;
     set({
       draft: {
         ...draft,
-        count: follow(count),
-        distance: follow(distance),
-        angle: follow(angle),
-        turn: follow(turn),
-        by: [follow(x), follow(y), follow(z)],
+        count: renamed(count),
+        distance: renamed(distance),
+        angle: renamed(angle),
+        turn: renamed(turn),
+        by: [renamed(x), renamed(y), renamed(z)],
         before: draft.before && renameInFormulas(draft.before, old, name),
       },
     });

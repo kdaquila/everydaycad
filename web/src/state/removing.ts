@@ -68,7 +68,7 @@ function usesFully(step: Step): ReadonlySet<string> {
   if (!isArray(step)) return usesOfStep(step);
   const { repeats: _repeats, ...rest } = step;
   const uses = new Set(usesOfStep(step));
-  for (const id of step.repeats ?? []) if (!usesOfStep(rest as Step).has(id)) uses.delete(id);
+  for (const id of step.repeats ?? []) if (!usesOfStep(rest).has(id)) uses.delete(id);
   return uses;
 }
 
@@ -139,11 +139,11 @@ function withArrayCopies(document: EcadDocument, { steps = [], parts = [] }: Ask
     const inside = document.steps.filter(({ part }) => part !== undefined && found.has(part));
     const going = needing(document, [...steps, ...inside.map(({ id }) => id)], found);
     const numberOf = ({ array, number }: (typeof copies)[number]) => `${array}/${number}`;
-    const leftOut = new Set(
+    const skipping = new Set(
       copies.filter((it) => found.has(it.part) && !found.has(it.original)).map(numberOf),
     );
     for (const copy of copies)
-      if (going.has(copy.array) || leftOut.has(numberOf(copy))) found.add(copy.part);
+      if (going.has(copy.array) || skipping.has(numberOf(copy))) found.add(copy.part);
   }
   return found;
 }
@@ -331,10 +331,11 @@ function leftOut(steps: Step[], gone: ReadonlySet<string>, all: Part[], going: s
   });
 }
 
+const some = <Id extends string>([first, ...others]: Id[]): [Id, ...Id[]] | undefined =>
+  first === undefined ? undefined : [first, ...others];
+
 function withLeft(step: ArrayStep, left: { repeats?: string[]; parts?: string[] }): ArrayStep {
   const { repeats: _repeats, parts: _parts, ...rest } = step;
-  const some = <Id extends string>([first, ...others]: Id[]): [Id, ...Id[]] | undefined =>
-    first === undefined ? undefined : [first, ...others];
   const [repeats, parts] = [some(left.repeats ?? []), some(left.parts ?? [])];
   return { ...rest, ...(repeats && { repeats }), ...(parts && { parts }) };
 }

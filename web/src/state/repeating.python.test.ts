@@ -51,7 +51,7 @@ const array = (id: string, more: Partial<Array1>): Array1 => ({
   shape: line,
   ...more,
 });
-const copy = (id: string, original: string, from: string, number: number): Step => ({
+const copy = (id: string, original: string, from: string, number: number | string): Step => ({
   id,
   name: id,
   kind: "insert",
@@ -193,7 +193,7 @@ test("the page and the engine agree about what arrays repeat, and the names on c
 }, 60_000);
 
 test("a new point doesn't get the id of one that an array goes by", () => {
-  const spots: Sketch = {
+  const dots: Sketch = {
     id: "spots",
     name: "Spots",
     kind: "sketch",
@@ -203,22 +203,22 @@ test("a new point doesn't get the id of one that an array goes by", () => {
     constraints: [],
     dimensions: [],
   };
-  const document: EcadDocument = {
+  const home: EcadDocument = {
     id: "home",
     name: "Home",
     parts: [],
     joints: [],
     steps: [
-      spots,
+      dots,
       array("row", {
         parts: ["bolt"],
         shape: { kind: "points", sketch: "spots", first: "p2" },
         skip: ["p3"],
       }),
-      { ...copy("bolt-2", "bolt", "row", 2), number: "p4" } as Step,
+      copy("bolt-2", "bolt", "row", "p4"),
     ],
   };
-  const next = itemIds({ version: 1, variables: [], documents: [document] }, spots);
+  const next = itemIds({ version: 1, variables: [], documents: [home] }, dots);
 
   expect([next("p"), next("p")]).toEqual(["p5", "p6"]);
 });
