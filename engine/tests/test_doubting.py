@@ -9,8 +9,10 @@ import pytest
 from build123d import Box, Cylinder, Pos, Solid, Sphere
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from nanocct.ShapeFix import ShapeFix_ShapeTolerance
+from nanocct.TopAbs import TopAbs_ShapeEnum
 
 import everydaycad as ecad
+from everydaycad import doubting, measure
 from everydaycad.api import Part, Sketch
 from everydaycad.doubting import check, is_doubtful
 from everydaycad.measure import volume
@@ -109,7 +111,8 @@ def test_from_a_sketch_above_the_plate():
 def test_copies_of_such_a_cut():
     _, part = plate(160)
     cut = part.cut(outline(part, LOOSE, "plate/top"), taper=-9)
-    part.array_line(cut, count=2, by=(80, 0, 0))
+    # The third one is beside the plate.
+    part.array_line(cut, count=3, by=(80, 0, 0))
     want = 2 * (FULL - pushed(LOOSE, HIGH, -9))
     assert size(part) == pytest.approx(want, abs=0.1)
 
@@ -162,7 +165,8 @@ def test_ordinary_shapes_are_never_doubted(name: str):
 
 
 def loosened(solid: Solid, by: float) -> Solid:
-    ShapeFix_ShapeTolerance().SetTolerance(solid.wrapped, by)
+    corner = TopAbs_ShapeEnum.TopAbs_VERTEX
+    ShapeFix_ShapeTolerance().SetTolerance(solid.wrapped, by, corner)
     return solid
 
 
@@ -171,4 +175,33 @@ def test_a_part_that_came_with_loose_corners_can_be_cut():
     tool = Cylinder(3, 30).solids()[0]
     work = BRepAlgoAPI_Cut()
     assert carry_out(work, list_of([whole]), list_of([tool]))
+    check(work, [whole], [tool])
+
+
+def test_a_loose_corner_from_before_does_not_hide_a_new_one():
+    whole = loosened(Box(20, 20, 10).solids()[0], 0.2)
+    work = BRepAlgoAPI_Cut()
+    tool = Cylinder(3, 30).solids()[0]
+    assert carry_out(work, list_of([whole]), list_of([tool]))
+    assert not is_doubtful(work, [whole, tool])
+    fresh = Box(20, 20, 10).solids()[0]  # as if none of them had been loose before
+    assert is_doubtful(work, [fresh, tool])
+
+
+def test_a_part_that_cannot_be_measured_can_still_be_cut(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def real_or_not(shape: Any) -> float:
+        if shape.bounding_box().size.X > 15:
+            raise measure.NotMeasured
+        return volume(shape)
+
+    def always(*_: Any) -> bool:
+        return True
+
+    whole, tool = Box(20, 20, 10).solids()[0], Cylinder(3, 30).solids()[0]
+    work = BRepAlgoAPI_Cut()
+    assert carry_out(work, list_of([whole]), list_of([tool]))
+    monkeypatch.setattr(doubting, "is_doubtful", always)
+    monkeypatch.setattr(measure, "volume", real_or_not)
     check(work, [whole], [tool])

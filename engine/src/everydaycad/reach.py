@@ -26,7 +26,7 @@ from nanocct.BRepTools import BRepTools
 from nanocct.gp import gp_Dir, gp_Pln, gp_Pnt, gp_Vec
 from nanocct.TopAbs import TopAbs_ShapeEnum
 
-from everydaycad.doubting import check, check_split
+from everydaycad.doubting import WrongResult, check, check_split
 from everydaycad.faces import FlatFace
 from everydaycad.naming import (
     THINNEST,
@@ -142,7 +142,11 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
     else:
         length, ends = _length_past(start, way, [target]), [target]
     long = push.toward(length)
-    found, cuts = _stopped_by(push, long, ends, target)
+    found, cuts, wrong = None, False, None
+    try:
+        found, cuts = _stopped_by(push, long, ends, target)
+    except WrongResult as error:
+        wrong = error
     if not found and push.corners(length) != push.corners():
         # Where a leaning side just happens to end on the edge of what stops it, Open
         # CASCADE can miss that they meet. Then going on a bit farther helps.
@@ -150,6 +154,8 @@ def push_to_face(push: Push, target: Face) -> NamedSolid:
         found, _ = _stopped_by(push, longer, ends, target)
     if found:
         return found
+    if wrong:
+        raise wrong
     if far := push.closes_before(length):
         message = f"With this taper, it closes up after about {far:.3g} mm, before it "
         raise ClosesUp(message + "gets there. Make the taper smaller.")

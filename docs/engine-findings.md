@@ -702,14 +702,14 @@ Built for [issue 261](https://github.com/kdaquila/everydaycad/issues/261), in [d
 | Sign | Wrong results with it |
 |---|---|
 | A warning that Open CASCADE keeps to itself, other than `UnableToOrientTheShape` | all 5 above |
-| A corner that is loose by more than 0.01 mm, and more than those that were given | all of them, and 2 more that had no warning |
+| A corner that is loose by more than 0.01 mm, and wasn't there before | all of them, and 2 more that had no warning |
 
 `UnableToOrientTheShape` is common with whole balls and rounded corners, and all 26 results with it were right. Of 136 cuts that were measured, the ones with no corner looser than 0.01 mm were right to 0.0015 mm³.
 
 A sign alone doesn't mean that it is wrong: many with a corner loose by up to 0.19 mm are right. So only then, more is done:
 
 1. **A cut is made again with a solid that stops right at the flat face where the part ends.** That solid has an edge there already, so there is nothing to find. This was right each time.
-2. **If that can't be, or is doubtful too, it is measured.** What is only in the one, only in the other and in both has to add up. Open CASCADE knows already where the solids meet, so that takes two or three quick steps, but measuring curved sides can take seconds. What is right is kept.
+2. **If that can't be, or is doubtful too, it is measured.** What is left and what both have in common has to add up to the part. Open CASCADE knows already where the solids meet, so making those is quick, but measuring curved sides can take seconds. If the part can't be measured, the solid that is cut away has to add up instead. What is right is kept.
 3. **What is wrong is refused**, with a message to change the taper, the widths or the size.
 
 A cut that is made again takes about a second longer, and one that is measured up to about 3 seconds. Both are remembered like any other step.

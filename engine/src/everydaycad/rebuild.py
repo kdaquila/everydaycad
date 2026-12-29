@@ -715,8 +715,6 @@ class _Builder:
             self._result.problems.append(Problem(f"{here}/areas", str(error)))
         except (StepError, NoPlace, SketchError, FormulaError) as error:
             self._result.problems.append(Problem(here, str(error)))
-        except WrongResult:
-            self._result.problems.append(Problem(here, _missed(step)))
         except (
             RuntimeError,
             ValueError,
@@ -2066,7 +2064,10 @@ class _Builder:
             if isinstance(solid.step.extent, FaceExtent):
                 return None
             closer = solid.elsewhere(item).closely(part)
-            return closer.pieces(part) if closer else None
+            try:
+                return closer.pieces(part) if closer else None
+            except (StepError, NotReached, WrongWidth, WrongResult) as error:
+                return [] if str(error) == solid.MISSES else None
 
         return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces, closely)
 
@@ -2154,6 +2155,8 @@ class _Builder:
                 is_taper = isinstance(error, ClosesUp)
                 wrong = (Wrong("taper", str(error)),) if is_taper else ()
                 refused = Refused("" if wrong else str(error), wrong=wrong)
+            except WrongResult:
+                refused = Refused(_missed(step))
             # Any other error is Open CASCADE's. Those are tried again every time.
             if not has_run_out:
                 self._memory.made.put(key, refused)
@@ -2317,7 +2320,7 @@ class _Solid[S: MakesSolid]:
             changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
             return pieces, changed
         if closer := self.closely(part):
-            with suppress(WrongResult, NotReached, WrongFields, WrongWidth):
+            with suppress(WrongResult, NotReached, StepError, WrongWidth):
                 others = closer.pieces(part)
                 return others, combine(operation, part, others, keep_lines=keep)
         # Now it is worth measuring, which can take seconds.
