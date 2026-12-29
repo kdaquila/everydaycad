@@ -158,12 +158,14 @@ def skipped(array: Array) -> set[str]:
 
 _STEP = re.compile(r"(?<![a-z0-9/-])(?:[a-z0-9-]+/)+")
 _AROUND = re.compile(r"(?:side|corner|inside|outside)\(")
+_COPY = re.compile(r"[a-z]*[0-9]+\(")
 
 
 def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | None:
     """A name on an original as a copy has it, or None if nothing in it is on what is
-    repeated. `inside` is what `closure` gives. What a fillet made says which edge it
-    went on, so that is looked into: `soft/side(peg/l1+peg/top)`.
+    repeated. An edge where a copy of it meets something is only there, so that has no
+    other one either. `inside` is what `closure` gives. What a fillet made says which
+    edge it went on, so that is looked into: `soft/side(peg/l1+peg/top)`.
 
     What an array or a combine calls something is taken as a whole. The names in there
     are of something else."""
@@ -183,6 +185,10 @@ def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | 
         name = text[step.start() : end]
         if step[0][:-1] in inside:
             name, is_changed = on_repeat(array, copy, name), True
+        elif (own := _COPY.match(text, step.end())) and renamed(
+            text[own.end() : end - 1], inside, array, copy
+        ):
+            return None
         found += name
         at = end
     return found + text[at:] if is_changed else None

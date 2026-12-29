@@ -595,6 +595,59 @@ def test_a_problem_in_another_array_is_not_in_the_way():
     assert rows[0].count == 3
 
 
+def test_a_fillet_between_the_original_and_a_copy_is_only_there():
+    model, part, base = plate()
+    sketch = part.add_sketch("B", on=base.top)
+    sketch.rectangle(40, 6, at=(-20, -3))
+    bar = part.extrude(sketch, 5, name="Bar")
+    part.array_circle(bar, "Z", count=5, angle=144, name="Row")
+    part.fillet("bar/l1 & row/2(bar/l3)", 0.5, name="F")
+    assert model.problems == []
+    made = [face.name for face in part.faces if face.name.startswith("f/")]
+    assert made == ["f/side(bar/l1+row/2(bar/l3))"]
+
+
+def test_a_distance_that_no_copy_fits_in_says_so():
+    model, part, hole = with_hole((-20, 0))
+    part.array_circle(hole, "Z", distance=200, name="Row")
+    where, message = problem(model)
+    assert where == "row/shape/distance"
+    assert "only 125.7 mm" in message
+
+
+def test_every_choice_can_be_changed_later():
+    model, part, hole = with_hole()
+    row = part.array_line(hole, "X", 10, count=3, name="Row")
+    row.reverse = True
+    row.by = (0, 10, 0)
+    assert spots(model, "row", (-40, -20)) == {"2": (-40, -10), "3": (-40, 0)}
+    row.go_along("X", 30)
+    row.to_last = True
+    assert spots(model, "row", (-40, -20)) == {"2": (-25, -20), "3": (-10, -20)}
+    with pytest.raises(ValueError, match="has no copy 9"):
+        row.called(hole.side("o1"), 9)
+    row.remove()
+    ring = part.array_circle(hole, "Z", count=2, name="Ring")
+    ring.go_around("Y")
+    assert ring.data.shape.axis == "Y"  # pyrefly: ignore
+    ring.remove()
+    route = part.add_sketch("Route")
+    route.path([(-40, -20), (0, -20)])
+    other = part.add_sketch("Other")
+    other.path([(-40, -20), (-40, 20)])
+    curve = part.array_curve(hole, route, count=2, name="Curve")
+    curve.go_along(other)
+    assert spots(model, "curve", (-40, -20)) == {"2": (-40, 20)}
+    curve.align = False
+    assert not curve.align
+    curve.remove()
+    dots = part.add_sketch("Dots")
+    points = [dots.point((x, -20)) for x in (-40, -20)]
+    at = part.array_points(hole, dots, points[0])
+    at.start_at(points[1])
+    assert at.copies == [points[0]]
+
+
 def test_there_is_a_limit_to_the_points(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("everydaycad.laying.MOST", 3)
     model, part, hole = with_hole((-40, -20))

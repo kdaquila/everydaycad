@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 
 import type { EcadDocument } from "@/format";
+import { fitting } from "@/model/fits";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { closure, isArray, skippedIn, spread, type Spreading } from "@/state/repeating";
 
-import { edgeCalled, solidOf, useLook } from "./look";
+import { solidOf, useLook } from "./look";
 import type { Draft } from "./state";
 
 /* The edges on copies that arrays made. A fillet or chamfer on the original goes on those too. */
@@ -41,10 +42,13 @@ export function useOnCopies(names: string[], draft: Draft | undefined) {
     if (!arrays.length) return [];
     const picked = new Set(key.split("\n"));
     // There can be a thousand of them, so most have to be found by their exact names.
-    const byName = new Map(solidOf(part)?.edges.map((edge) => [edge.name, edge]));
+    const { edges = [], faces = [] } = solidOf(part) ?? {};
+    const byName = new Map(edges.map((edge) => [edge.name, edge]));
     return [...spread([...picked], arrays).keys()].flatMap((name) => {
-      const edge = picked.has(name) ? undefined : (byName.get(name) ?? edgeCalled(name, part));
-      return edge ? [{ name, line: edge.line }] : [];
+      if (picked.has(name)) return [];
+      const edge = byName.get(name);
+      const found = edge ? [edge] : fitting(name, edges, faces);
+      return found.map((each) => ({ name: each.name, line: each.line }));
     });
   }, [document, solids, key, id, part]);
 }

@@ -790,10 +790,10 @@ There is one method for each shape. All of them are on a part, for steps of it, 
 
 - **`what`** is one thing or several. Another array makes a grid: `lid.array_line(row, "Y", 20, count=3)`.
 - **`count` is with the original,** which is number 1. The copies go on from 2, and at points they go by the id of the point. A number stays with its copy when the count changes.
-- **Leave some out** with `skip=[3, 4]`, or later with `array.skip(3)`. `array.bring_back(3)` undoes that, and `array.copies` has those that are there.
+- **Leave some out** with `skip=[3, 4]`, or later with `array.skip(3)`. `array.bring_back(3)` undoes that, and `array.copies` has those that are there. In a grid, a copy is a whole row or a whole column, so one spot in the middle can't be left out.
 - **`array.called(name, 3)`** says what copy 3 calls a face or edge of the original. For whole parts, `array.parts_of(3)` gives the parts of that copy.
 - **A fillet or chamfer can't be repeated.** Put it on the original, before the array or after it, and it goes on every copy. One on a copy is only there.
-- Change it with `array.count`, `distance`, `angle` and `by`, and `array.use(...)` for what it repeats.
+- Change it with `array.count`, `distance`, `angle`, `by`, `reverse`, `to_last` and `align`, and `array.use(...)` for what it repeats. `array.go_along("Y", 15)` gives a line another axis, and `go_along(route)` a curve another path. `array.go_around(...)` is for the axis of a circle or a transform, and `array.start_at("p2")` for the point where the original is. For another shape, remove the array and add a new one.
 - For copies of different sizes, use a loop in your script. An array only makes the same thing again.
 - **It takes longer with many.** On a plate, 100 holes take about a quarter of a second and 400 about one. A bevel on each of them makes that five seconds.
 

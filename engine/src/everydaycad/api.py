@@ -6721,7 +6721,69 @@ class Array(Step[ft.Array]):
 
     @by.setter
     def by(self, by: tuple[Size, Size, Size]) -> None:
-        self._set(by=by)
+        if self.data.shape.kind == "line":
+            self._set(by=by, axis=None, distance=None, reverse=False)
+        else:
+            self._set(by=by)
+
+    @property
+    def reverse(self) -> bool:
+        """Whether it goes the opposite way."""
+        return getattr(self.data.shape, "reverse", False)
+
+    @reverse.setter
+    def reverse(self, reverse: bool) -> None:
+        self._set(reverse=_yes(reverse))
+
+    @property
+    def to_last(self) -> bool:
+        """Whether a line's distance is how far the last one is from the original."""
+        return getattr(self.data.shape, "to_last", False)
+
+    @to_last.setter
+    def to_last(self, to_last: bool) -> None:
+        self._set(to_last=_yes(to_last))
+
+    @property
+    def align(self) -> bool:
+        """Whether copies turn the way a curve does."""
+        return getattr(self.data.shape, "align", False)
+
+    @align.setter
+    def align(self, align: bool) -> None:
+        self._set(align=_yes(align))
+
+    def go_along(
+        self, along: "Straight | Alongs", distance: Size | None = None
+    ) -> None:
+        """Send a line along another axis or edge, or a curve along another path, which
+        are given as for `array_line` and `array_curve`. Without a `distance` it keeps
+        the one that it has."""
+        self._check_here()
+        if self.data.shape.kind == "curve":
+            path = _sweep_path(self._model, self._home, along, False)  # pyrefly: ignore
+            assert isinstance(path, ft.AlongPath)
+            fields: dict[str, object] = {"path": path.items}
+            if distance is not None:
+                fields |= {"distance": distance, "count": None}
+            self._set(**fields)
+            return
+        if self.data.shape.kind != "line":
+            raise ValueError(
+                f'"{self.id}" goes by a {self.data.shape.kind}, not along.'
+            )
+        far = self.distance if distance is None else distance
+        self._set(axis=_name(self._home, along), distance=far, by=None)  # pyrefly: ignore
+
+    def go_around(self, around: "Straight") -> None:
+        """Turn a circle or a transform around another axis, edge or round face."""
+        if self.data.shape.kind == "line":
+            raise ValueError(f'"{self.id}" goes along a line. Use go_along.')
+        self._set(axis=_name(self._home, around))
+
+    def start_at(self, first: str) -> None:
+        """Say which point of the sketch the original is at."""
+        self._set(first=first)
 
     @property
     def copies(self) -> list[int | str]:
@@ -6774,6 +6836,9 @@ class Array(Step[ft.Array]):
         if found is None:
             message = f'"{name}" isn\'t on anything that "{self.id}" repeats, so there '
             raise ValueError(f"{message}are no copies of it.")
+        if copy not in (there := self.copies):
+            message = f'"{self.id}" has no copy {copy}. It has: '
+            raise ValueError(f"{message}{', '.join(map(str, there)) or 'none'}.")
         order = format.all_steps(self._home, format.homes_of(self._model.file))
         return format.in_order(found, order)
 

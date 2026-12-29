@@ -220,11 +220,13 @@ export function offArrays(name: string) {
 
 const STEP = /(?<![a-z0-9/-])(?:[a-z0-9-]+\/)+/g;
 const AROUND = /(?:side|corner|inside|outside)\(/y;
+const ON_COPY = /[a-z]*[0-9]+\(/y;
 
 /**
  * A name on an original as a copy has it, or nothing if nothing in it is on what is repeated.
  * `inside` is what `closure` gives. What a fillet made says which edge it went on, so that is looked
- * into. What an array or a combine calls something is taken as a whole.
+ * into. What an array or a combine calls something is taken as a whole. An edge where a copy meets
+ * something is only there, so that has no other one either.
  */
 export function renamedOn(
   text: string,
@@ -254,6 +256,10 @@ export function renamedOn(
     }
     const end = endOf(text, after);
     const name = text.slice(start, end);
+    ON_COPY.lastIndex = after;
+    const own = isOn ? null : ON_COPY.exec(text);
+    if (own && renamedOn(text.slice(after + own[0].length, end - 1), inside, array, copy))
+      return undefined;
     found += isOn ? onRepeat(array, copy, name) : name;
     isChanged ||= isOn;
     at = end;

@@ -124,6 +124,13 @@ def _apart(size: float | str, formulas: Formulas) -> float:
     return distance
 
 
+def _too_far(distance: float, there: float) -> NotLaid:
+    message = (
+        f"The distance is {distance:g} mm, and there is only {there:.4g} mm to go "
+    )
+    return NotLaid(f"{message}along, so no copy fits.", "shape/distance")
+
+
 def _by(by: Sequence[float | str] | None, formulas: Formulas) -> Vector:
     return Vector(
         *(
@@ -174,6 +181,8 @@ def _circle(
             raise NotLaid(message, "shape/distance")
         step = math.degrees(distance / radius)
         fit = math.floor(all_round / step + SAME)
+        if not fit:
+            raise _too_far(distance, math.radians(all_round) * radius)
         count = _few(max(fit, 1) if is_full else fit + 1, "shape/distance")
         if is_full:
             step = all_round / count
@@ -281,6 +290,8 @@ def _curve(
         assert shape.distance is not None
         step = _apart(shape.distance, formulas)
         fit = math.floor(left / step + SAME)
+        if not fit:
+            raise _too_far(step, left)
         count = _few(max(fit, 1) if is_closed else fit + 1, "shape/distance")
         if is_closed:
             step = left / count
