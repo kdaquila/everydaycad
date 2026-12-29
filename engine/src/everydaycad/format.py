@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import unicodedata
+import warnings
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
@@ -91,6 +92,9 @@ from everydaycad.freeing import is_all_free, named
 type Json = dict[str, Any]
 type Kind = Literal["document", "part", "step", "joint", "group", "note"]
 
+HERE = str(Path(__file__).parent)
+"""So that warnings point at the script, not in here."""
+
 # The first entry turns version 1 into version 2, and so on.
 UPGRADES: list[Callable[[Json], Json]] = []
 
@@ -154,8 +158,17 @@ class TooNew(FormatError):
 
 
 def read(path: str | Path) -> tuple[EcadFile, list[Problem]]:
-    """Open a file. See `parse`."""
-    return parse(patiently(Path(path).read_bytes))
+    """Open a file. See `parse`. What is left out of it is a warning."""
+    data = patiently(Path(path).read_bytes)
+    found = parse(data)
+    say_left_out(Path(path), data)
+    return found
+
+
+def say_left_out(path: Path, data: bytes) -> None:
+    """Warn about what this file has that EverydayCAD doesn't have any more."""
+    if text := left_out(data):
+        warnings.warn(f"{path.name}: {text}", skip_file_prefixes=(HERE,))
 
 
 def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:

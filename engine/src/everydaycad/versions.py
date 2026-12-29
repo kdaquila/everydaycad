@@ -7,7 +7,7 @@ from pathlib import Path
 
 from everydaycad import changes, disk, format, saving
 from everydaycad.apart import in_words, set_apart
-from everydaycad.api import Model, say_left_out
+from everydaycad.api import Model
 from everydaycad.changes import Change
 from everydaycad.format_types import EcadFile
 from everydaycad.guard import guard_all
@@ -99,7 +99,7 @@ class PastVersion:
         """
         data = self._data()
         file = format.parse(data)[0]
-        say_left_out(self.path, data)
+        format.say_left_out(self.path, data)
         if not self.path.exists():
             return Model(file, folder=self.path.parent)
         model = Model(file, look(self.path))
@@ -125,7 +125,7 @@ class PastVersion:
         file, conflicts = merge([self._read()], before[0]._read(), now, choose)
         if file is None:
             raise ConflictError(conflicts)
-        say_left_out(self.path, seen.data)
+        format.say_left_out(self.path, seen.data)
         model = Model(file, seen)
         model.path = self.path
         return model
@@ -288,7 +288,9 @@ def combine(
 
 
 def _file(source: str | Path | Model) -> EcadFile:
-    return source.file if isinstance(source, Model) else format.read(source)[0]
+    if isinstance(source, Model):
+        return source.file
+    return format.parse(look(Path(source)).data)[0]
 
 
 def _other_file(mine: Seen) -> Path:

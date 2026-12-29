@@ -205,7 +205,7 @@ export interface ServerState {
   /** The newest versions of the open file. Null if that didn't work, as with the next ones. */
   listVersions: (count: number) => Promise<Versions | null>;
   /** A text says why it can't be read. */
-  readVersion: (version: string) => Promise<EcadFile | string | null>;
+  readVersion: (version: string) => Promise<{ file: EcadFile; leftOut?: string } | string | null>;
   /** Without a name, it loses the one it has. Gives back whether that worked. */
   nameVersion: (version: string, called: string) => Promise<boolean>;
   /** Pictures of both sides of a combined version, and of the two together. */
@@ -1009,8 +1009,7 @@ function serverState(
         if (reply && reply.kind === "failed")
           return reply.problems.map((it) => it.message).join(" ");
         if (!reply || reply.kind !== "version_contents") return null;
-        if (reply.left_out) set({ notice: { kind: "warning", text: reply.left_out } });
-        return reply.file;
+        return { file: reply.file, ...(reply.left_out && { leftOut: reply.left_out }) };
       },
 
       async nameVersion(version, called) {

@@ -80,6 +80,28 @@ def test_saving_drops_them_and_the_history_keeps_them(
     assert b'"links"' not in path.read_bytes()
 
 
+def test_reading_only_the_data_says_so_too(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    path.write_bytes(with_links(LINK))
+    with pytest.warns(UserWarning, match='"Gears" is left out') as told:
+        format.read(path)
+    assert [it.filename for it in told] == [__file__]
+
+
+def test_a_save_says_what_came_in_meanwhile_and_is_left_out(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    machine().save(path)
+    model = ecad.open(path)
+    changed = machine()
+    changed.set_variable("pitch", 2)
+    path.write_bytes(with_links(LINK, model=changed))
+    model.set_variable("teeth", 30)
+    with pytest.warns(UserWarning) as told:
+        model.save()
+    assert any('"Gears" is left out' in str(it.message) for it in told)
+    assert "pitch" in model.variables
+
+
 def test_other_files_are_not_mistaken_for_one():
     assert format.left_out(format.to_text(machine().file)) == ""
     assert format.left_out(with_links()) == ""
@@ -138,6 +160,11 @@ def test_the_page_is_told_once(tmp_path: Path):
         first = listed["versions"][-1]["id"]
         old = await ask(ws, kind="get_version", name=path.name, version=first)
         assert '"Gears" is left out' in old["left_out"]
+        # It has links again by now, which this page hasn't seen.
+        path.write_bytes(with_links({**LINK, "name": "Late"}))
+        save = {"kind": "save", "name": path.name, "seen": saved["revision"]}
+        late = await ask(ws, **save, file=with_width(file, 40), base=file)
+        assert '"Late" is left out' in late["warning"]
         path.write_bytes(with_links({**LINK, "name": "Again"}))
         while (news := await hear(ws))["kind"] != "changed":
             pass

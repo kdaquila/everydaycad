@@ -42,16 +42,18 @@ const titleOf = ({ by, called }: PastVersion) =>
   called || (by.length ? capital(whoMade(by)) : "Starting point");
 
 async function goBack({ id, time, called }: PastVersion) {
-  const file = await useServer.getState().readVersion(id);
+  const found = await useServer.getState().readVersion(id);
   // The date and not "Today", as the history shows this on other days as well.
   const date = new Date(time).toLocaleDateString([], { day: "numeric", month: "long" });
   const which = called ? `“${called}”` : `the version of ${date}, ${timeOf(time)}`;
-  if (!file || typeof file === "string") {
-    say(`This version can't be read, so nothing has changed.${file ? ` ${file}` : ""}`);
+  if (!found || typeof found === "string") {
+    say(`This version can't be read, so nothing has changed.${found ? ` ${found}` : ""}`);
     return;
   }
+  const { file, leftOut } = found;
   showVersion(file, () => {
     const isOther = goBackTo(file, `Went back to ${which}.`);
+    if (isOther && leftOut) useServer.setState({ notice: { kind: "warning", text: leftOut } });
     say(isOther ? `This is ${which}. Ctrl+Z undoes that.` : `This is the same as ${which}.`);
   });
 }

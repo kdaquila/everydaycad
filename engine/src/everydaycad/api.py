@@ -235,16 +235,10 @@ def open(path: str | Path, *, by: str = "") -> "Model":
     """
     seen = look(Path(path))
     model = Model(format.parse(seen.data)[0], seen)
-    say_left_out(seen.path, seen.data)
+    format.say_left_out(seen.path, seen.data)
     working.mark(seen.path, by.strip())
     model.path = Path(path)
     return model
-
-
-def say_left_out(path: Path, data: bytes) -> None:
-    """Warn about what this file has that EverydayCAD doesn't have any more."""
-    if text := format.left_out(data):
-        warnings.warn(f"{path.name}: {text}", skip_file_prefixes=(HERE,))
 
 
 def _source(seen: Seen) -> ft.BasedOn:
@@ -2260,6 +2254,8 @@ class Model:
                 about = f'{name} has what you chose "theirs" for, and whatever else '
                 about += "others changed while you worked. So in this model:"
             said.append(about + "".join(f"\n  {it}" for it in saved.came_in))
+        if saved.left_out:
+            said.append(f"{name} was changed while you worked. {saved.left_out}")
         said += apart.in_words(saved.renamed)
         if saved.theirs and base:
             said += shared_parts(base, ours, saved.theirs, saved.file)

@@ -139,8 +139,9 @@ test("says what is left out of an old file, and of an old version", async () => 
   expect(await readFile(path.join(folder, "a.ecad.json"), "utf8")).not.toContain("links");
   state().dismissNotice();
   const { versions = [] } = (await state().listVersions(9)) ?? {};
-  expect(await state().readVersion(versions[1]!.id)).toEqual(now);
-  expect(state().notice).toEqual({ kind: "warning", text: warning });
+  expect(await state().readVersion(versions[1]!.id)).toEqual({ file: now, leftOut: warning });
+  // Nothing has changed yet.
+  expect(state().notice).toBeNull();
 });
 
 test("combines with what another program wrote, and says what that was", async () => {
@@ -223,7 +224,7 @@ test("lists the history, reads an old version and names it", async () => {
   ]);
   const old = versions[1]?.id ?? "";
 
-  expect(await state().readVersion(old)).toEqual(wide(2));
+  expect(await state().readVersion(old)).toEqual({ file: wide(2) });
   expect(await state().readVersion("none")).toBe("This version isn't in the history any more.");
   expect(await state().nameVersion(old, "Two")).toBe(true);
   expect((await state().listVersions(2))?.versions[1]?.called).toBe("Two");

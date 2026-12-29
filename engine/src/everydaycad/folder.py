@@ -486,6 +486,8 @@ def saved_reply(
     warnings: list[str] = []
     if saved.theirs and saved.ours and base:
         warnings += shared_parts(base, saved.ours, saved.theirs, saved.file)
+    if saved.left_out:
+        warnings.append(saved.left_out)
     if not saved.is_kept:
         warnings.append(
             "The history of this folder can't be written, so there is no going "
