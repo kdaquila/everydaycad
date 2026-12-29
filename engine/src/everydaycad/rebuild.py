@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
 from everydaycad.blend import Group, NotBlended, bend_after, blend
 from everydaycad.closest import instead, quoted
+from everydaycad.combining import NotCombined, Other, called_from, combine_parts
 from everydaycad.faces import make_face
 from everydaycad.flat import read_shapes
 from everydaycad.format import (
@@ -43,6 +44,7 @@ from everydaycad.format import (
     FromSketch,
     Problem,
     check,
+    combined,
     goes_outside,
     homes_of,
     in_words,
@@ -54,6 +56,7 @@ from everydaycad.format import (
     outside_fields,
     steps_used,
     strings,
+    used_up,
 )
 from everydaycad.format_types import (
     AlongAxis,
@@ -64,6 +67,7 @@ from everydaycad.format_types import (
     AxisStep,
     Chamfer,
     Circle,
+    Combine,
     DistanceExtent,
     EcadDocument,
     EcadFile,
@@ -159,6 +163,7 @@ from everydaycad.places import (
     square_plane,
     touching_plane,
 )
+from everydaycad.placing import Placing
 from everydaycad.projecting import NOT_ALIKE, fits
 from everydaycad.reach import (
     MISSES,
@@ -354,7 +359,13 @@ def _rebuild(
     for document in _in_order(file):
         builder = _Builder(document, formulas, result, bench, is_outdated, homes)
         builder.build()
+        used = used_up(document)
+        resting = {
+            it.id for it in document.joints if not used.keys().isdisjoint(it.parts)
+        }
         for joint in document.joints:
+            if joint.id in resting:
+                continue
             here = f"documents/{document.id}/joints/{joint.id}"
             builder.seat(joint, here)
             limits, problems = _limits_of(joint, formulas, here)
@@ -362,6 +373,8 @@ def _rebuild(
             if limits:
                 result.limits[joint.id] = limits
         for link in document.links or []:
+            if not resting.isdisjoint(link.joints):
+                continue
             here = f"documents/{document.id}/links/{link.id}"
             rate = _rate_of(link, formulas, here, result.problems)
             if rate is not None:
@@ -467,6 +480,9 @@ class _Bench:
         self.memory = memory
         self.imports = imports
         self.parts: dict[str, _Made] = {}
+        self.used: dict[str, _Made] = {}
+        """Those that a combine used up, as they were then. Copies of them in other
+        documents stay."""
         self.sketch_keys: dict[str, Key] = {}
         self._held: dict[Key, NamedSolid] = {}
 
@@ -769,12 +785,27 @@ class _Builder:
         where = f"{here}/{wrong.field}"
         if not wrong.lost:
             return Problem(where, wrong.why)
-        for maker in steps_used("on", wrong.lost):
-            if self._has_problem(maker):  # It may come back by itself.
-                message = f'Step "{maker}" has a problem. Fix that first.'
-                return Problem(where, message)
+        if maker := self._broken_maker(wrong.lost):  # It may come back by itself.
+            message = f'Step "{maker}" has a problem. Fix that first.'
+            return Problem(where, message)
         choices = self._choices(step, wrong.field, wrong.lost)
         return Problem(where, wrong.why, choices)
+
+    def _broken_maker(self, name: str) -> str | None:
+        """A step that can't be built, and without which nothing has this name: one of
+        those in it, or the combine that brings what they made to where it is used."""
+        makers = steps_used("on", name)
+        if found := next(filter(self._has_problem, makers), None):
+            return found
+        parts = {self._steps[it].part for it in makers if it in self._steps}
+        return next(
+            (
+                step.id
+                for step in self._document.steps
+                if not parts.isdisjoint(combined(step)) and self._has_problem(step.id)
+            ),
+            None,
+        )
 
     def _has_problem(self, step: str, fine: Collection[str] = ()) -> bool:
         """Apart from those in the fields in `fine`."""
@@ -936,6 +967,8 @@ class _Builder:
                     self._make(step, _Sweeping, pieces, keys)
             case Fillet() | Chamfer():
                 self._blend(step)
+            case Combine():
+                self._combine(step)
             case Import():
                 self._import(step)
             case Insert():
@@ -1055,10 +1088,9 @@ class _Builder:
             else:
                 fixed = seen_from(plane, find_edge(name, solids)[0])
         except NameLost as error:
-            for step in steps_used("items", name):
-                if self._has_problem(step):
-                    message = f'Step "{step}" has a problem. Fix that first.'
-                    raise StepError(message) from error
+            if step := self._broken_maker(name):
+                message = f'Step "{step}" has a problem. Fix that first.'
+                raise StepError(message) from error
             message = f"What this is tied to can't be found: {error} Remove this, or "
             raise StepError(f"{message}tie it to something else.") from error
         if fixed is None and is_face:
@@ -1099,9 +1131,8 @@ class _Builder:
 
     def _lost(self, on: str, field: str, error: NameLost) -> StepError:
         # Picking another one is no help if this one comes back by itself.
-        for step in steps_used("on", on):
-            if self._has_problem(step):
-                return StepError(f'Step "{step}" has a problem. Fix that first.')
+        if step := self._broken_maker(on):
+            return StepError(f'Step "{step}" has a problem. Fix that first.')
         return PickAgain(field, on, str(error))
 
     def _made_by[T](self, on: str, made: Mapping[str, T]) -> T:
@@ -1450,6 +1481,58 @@ class _Builder:
         if refused:
             raise WrongFields(refused.wrong)
 
+    def _combine(self, step: Combine) -> None:
+        parts = self._bench.parts
+        named = {part.id: part.name for part in self._document.parts}
+        before = parts.get(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        wrong = [
+            Wrong(f"others/item {number}/part", f"{named[id]} wasn't made. {FIX_MAKER}")
+            for number, id in enumerate(combined(step), 1)
+            if id not in parts
+        ]
+        if wrong:
+            raise WrongFields(wrong)
+        others = [parts[id] for id in combined(step)]
+        given = _given_names(self._document) if step.keep else frozenset[str]()
+        key = key_of(
+            self._text(step),
+            before.key,
+            tuple(it.key for it in others),
+            tuple(named[id] for id in combined(step)),  # Refusals have them.
+            tuple(sorted(given)),
+        )
+
+        def build(part: NamedSolid | None) -> NamedSolid:
+            assert part
+            used: list[Other] = []
+            for other, made in zip(step.others, others, strict=True):
+                solid = self._bench.solid(made)
+                if step.keep:
+                    solid = called_from(solid, step.id, given)
+                used.append(Other(named[other.part], solid, Placing.of(other.place)))
+            try:
+                return combine_parts(
+                    step.operation,
+                    part,
+                    used,
+                    keep_lines=step.keep_lines,
+                    keep_going=self._keep_going,
+                )
+            except NotCombined as error:
+                where = f"others/item {error.other + 1}/part"
+                raise WrongFields([Wrong(where, str(error))]) from error
+
+        brought = frozenset[str]().union(*(it.steps for it in others if not step.keep))
+        refused = self._change(step, key, before, build, brought)
+        if refused:
+            raise WrongFields(refused.wrong)
+        if not step.keep:
+            for id in combined(step):
+                self._bench.used[id] = parts.pop(id)
+
     def _import(self, step: Import) -> None:
         try:
             # What came of it isn't remembered here, as the file can come back.
@@ -1466,22 +1549,14 @@ class _Builder:
 
     def _insert(self, step: Insert) -> None:
         home = self._homes[step.original]  # `check` made sure
-        original = self._bench.parts.get(step.original)
+        parts = self._bench.parts | self._bench.used
+        original = parts.get(step.original)
         if original is None:
             name = next(it.name for it in home.parts if it.id == step.original)
             message = f'"{name}" in "{home.name}" has no shape, so there is nothing to '
             message += "copy. Look at the steps that make it there."
             raise WrongFields([Wrong("original", message)])
-        # Names that people gave to lines can change, and only ids go in a file.
-        given = frozenset(
-            f"{made.id}/{shape.name}"
-            for sketch in home.steps
-            if isinstance(sketch, Sketch)
-            for shape in sketch.shapes
-            if shape.name
-            for made in home.steps
-            if isinstance(made, FROM_SKETCH) and made.sketch == sketch.id
-        )
+        given = _given_names(home)
         # Its own solid is in the key by what it was made of, and all else that can tell
         # two of these apart is the step.
         key = key_of("insert", step.id, original.key, tuple(sorted(given)))
@@ -1494,13 +1569,15 @@ class _Builder:
 
     def _change(
         self,
-        step: FromSketch | Fillet | Chamfer | Import | Insert,
+        step: FromSketch | Fillet | Chamfer | Combine | Import | Insert,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
+        brought: frozenset[str] = frozenset(),
     ) -> Refused | None:
-        """Carry out a step that changes a part, or say why it can't be."""
-        steps = (before.steps if before else frozenset()) | {step.id}
+        """Carry out a step that changes a part, or say why it can't be. `brought` are
+        the steps of other parts whose names are on it from now on."""
+        steps = (before.steps if before else frozenset()) | brought | {step.id}
         made = _Made(key, before, steps, build)
         solid = None
         has_run_out = False
@@ -1563,6 +1640,23 @@ class _Builder:
 
 type _Stop = Face | Callable[[], list[NamedSolid]] | None
 """A face, or the other parts. Those are only fetched when they are needed."""
+
+
+FIX_MAKER = "Fix the step that makes it."
+
+
+def _given_names(home: EcadDocument) -> frozenset[str]:
+    """What the sides are called by the names that people gave to lines. Those can
+    change, and only ids go in a file, so no copy has them."""
+    return frozenset(
+        f"{made.id}/{shape.name}"
+        for sketch in home.steps
+        if isinstance(sketch, Sketch)
+        for shape in sketch.shapes
+        if shape.name
+        for made in home.steps
+        if isinstance(made, FROM_SKETCH) and made.sketch == sketch.id
+    )
 
 
 class _WrongAxis(ValueError):

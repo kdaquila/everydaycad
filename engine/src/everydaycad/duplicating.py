@@ -102,20 +102,35 @@ class Copies:
 
 def outside_joints(document: EcadDocument, parts: Collection[str]) -> list[Joint]:
     """The joints that hold one of these parts to another one."""
-    return [it for it in document.joints if parts_in(it, parts) == 1]
+    return [it for it in _awake(document).joints if parts_in(it, parts) == 1]
+
+
+def _awake(document: EcadDocument) -> EcadDocument:
+    """The document without the joints that rest, as a combine used up one of their
+    parts, and with only the parts in rigid groups that are still parts."""
+    used = format.used_up(document)
+    if not used:
+        return document
+    groups = [
+        it.model_copy(update={"parts": [id for id in it.parts if id not in used]})
+        for it in document.rigid_groups or []
+    ]
+    joints = [it for it in document.joints if used.keys().isdisjoint(it.parts)]
+    return document.model_copy(update={"joints": joints, "rigid_groups": groups})
 
 
 def outside_groups(document: EcadDocument, parts: Collection[str]) -> list[RigidGroup]:
     """The rigid groups that hold some of these parts, and other ones too."""
     return [
         group
-        for group in document.rigid_groups or []
+        for group in _awake(document).rigid_groups or []
         if 0 < sum(it in parts for it in group.parts) < len(group.parts)
     ]
 
 
 def _reached(document: EcadDocument, parts: Collection[str]) -> list[str]:
     """What stays, and all that hangs on that without these parts."""
+    document = _awake(document)
     order = [part.id for part in document.parts]
     staying = format.staying(document)
     reached = [it for it in order if it in staying and it not in parts]
@@ -206,7 +221,7 @@ def _own_groups(
     """The groups that the copies get for themselves, with which of these parts each is
     for. What was one stays one, also if only something that isn't copied made it so."""
     body, _ = _hanging_together(document, parts)
-    groups = document.rigid_groups or []
+    groups = _awake(document).rigid_groups or []
     joined = [it for it in outside_groups(document, parts) if it.id in into]
     others = [it for it in groups if it not in joined]
     chosen = {it.id: [id for id in it.parts if id in parts] for it in groups}
@@ -250,7 +265,8 @@ def duplicate(
     with the parts there that aren't copied, and otherwise get groups of their own. The
     places in the file have to be where the parts are. Raises `CantFollow` before
     anything changes."""
-    originals = [part for part in document.parts if part.id in parts]
+    every = _with_used(document, parts)
+    originals = [part for part in document.parts if part.id in every]
     joints = [
         joint
         for joint in document.joints
@@ -259,7 +275,7 @@ def duplicate(
     ]
     own = {joint.id for joint in joints}
     links = [link for link in document.links or [] if own.issuperset(link.joints)]
-    owners = _steps_to_copy(document, parts, joints)
+    owners = _steps_to_copy(document, every, joints)
     steps = [step for step in document.steps if step.id in owners]
 
     partly = {it.id for it in outside_groups(document, parts)}
@@ -281,7 +297,7 @@ def duplicate(
         if any(place.between for place in joint.places or ()):
             raise CantFollow(joint, HALFWAY)
     copies = _new_ids(file, names, originals, steps, joints, links, own_groups, spots)
-    leaning = _leaning(document, parts)
+    leaning = _leaning(document, every)
     places = {
         joint.id: _places_there(
             document, joint, parts, by, seats.get(joint.id), copies.spots.get(joint.id)
@@ -327,7 +343,7 @@ def duplicate(
             was = next((it.name for it in originals if it.id == step.part), None)
             if step.name == was:  # It goes by the name of its part.
                 copy.name = names["part"][step.part]
-        elif step.part is not None and step.part not in parts:
+        elif step.part is not None and step.part not in every:
             copy.part = copies.parts[owners[step.id]]
         new_steps.append(copy)
     for joint in spots:
@@ -384,6 +400,16 @@ def duplicate(
         document.rigid_groups = [*(document.rigid_groups or []), *new_groups]
     _sort_names(file, document, [*new_steps, *new_joints])
     return copies
+
+
+def _with_used(document: EcadDocument, parts: Collection[str]) -> set[str]:
+    """These parts, and those that combines have used up for them. Those are copied as
+    well, without anything that rests, as the copies are made of steps of their own."""
+    found = set(parts)
+    for id, step in reversed(format.used_up(document).items()):
+        if step.part in found:
+            found.add(id)
+    return found
 
 
 def _is_to_build_on(step: Step) -> bool:

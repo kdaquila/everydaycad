@@ -63,7 +63,7 @@ from everydaycad.imports import ImportFiles
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 from everydaycad.mirroring import keep_mirrored, leading
-from everydaycad.placing import AXES, DRAWN, Placing, moving, turning
+from everydaycad.placing import AXES, DRAWN, Placing, in_wholes, moving, turning
 
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
@@ -455,6 +455,12 @@ class Model:
     @property
     def chamfers(self) -> Lookup["Chamfer"]:
         return self._find("chamfer", Chamfer)
+
+    @property
+    def combines(self) -> Lookup["Combine"]:
+        """Every step that joins parts, cuts one with another, or keeps what they
+        share."""
+        return self._find("combine", Combine)
 
     @property
     def imports(self) -> Lookup["Import"]:
@@ -1403,6 +1409,7 @@ class Model:
         for part in (first, second):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+            part._check_own()
         if first._home is not second._home:
             raise ValueError("Both parts have to be in the same document.")
         if first.id == second.id:
@@ -1514,6 +1521,7 @@ class Model:
         for part in parts:
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
+            part._check_own()
         ids = list(dict.fromkeys(part.id for part in parts))
         if len(ids) < 2:
             raise ValueError("A rigid group needs at least two different parts.")
@@ -1868,6 +1876,7 @@ class Model:
             }
         )
         in_parts = {step.id: step.part for step in home.steps}
+        were_used = [it for it in format.used_up(home) if it not in removal.parts]
         is_all = dependents != "keep"
         removing.carry_out(home, removal, with_dependents=is_all)
         for document, more in gone_too:
@@ -1904,6 +1913,8 @@ class Model:
                 *(id for it in others for id in it.groups),
             ],
             links=[*removal.links, *(id for it in others for id in it.links)],
+            back=[id for id in were_used if id not in format.used_up(home)]
+            + [id for it in others for id in it.back],
             notes=[*removal.notes, *(id for it in others for id in it.notes)],
             freed=[*removal.freed, *(id for it in others for id in it.freed)],
             moved=effects.moved,
@@ -2089,7 +2100,9 @@ class Model:
     def _these(self, parts: Iterable["Part"] | None) -> list["Part"]:
         """The parts asked for, or every part that has something in it."""
         if parts is None:
-            return [part for part in self.parts.values() if part._has_steps()]
+            used = {id for home in self.file.documents for id in format.used_up(home)}
+            every = [it for id, it in self.parts.items() if id not in used]
+            return [part for part in every if part._has_steps()]
         asked = list(parts)
         for part in asked:
             if not isinstance(part, Part):  # a script may pass an id
@@ -2571,6 +2584,7 @@ class Document:
             if part._model is not model or part._home is not home:
                 raise ValueError(f'Part "{part.id}" isn\'t in this document.')
             part._check_here()
+            part._check_own()
         ids = {part.id for part in chosen}
         by = chosen[0]._lengths(moved)
         there = [it.id for it in duplicating.outside_joints(home, ids)]
@@ -2691,6 +2705,7 @@ class Document:
                 *(i for it in others for i in it.links),
             ],
             notes=[*(it.id for it in notes), *(i for it in others for i in it.notes)],
+            back=[id for it in others for id in it.back],
             freed=[id for it in others for id in it.freed],
             moved=[],
             reshaped=[],
@@ -2864,8 +2879,13 @@ class Part:
         if wrong := format.place_problem(self._part, where):
             raise BuildError(format.in_words(self._model.file, [wrong]))
         if _joins_as_drawn(self._home):
-            return Placing.of(self._part.place)
-        return self._model._assembly(self._home).placings[self.id]
+            placings = {it.id: Placing.of(it.place) for it in self._home.parts}
+        else:
+            placings = self._model._assembly(self._home).placings
+        # One that is used up is where it is on the whole.
+        if self.id in format.used_up(self._home):
+            return in_wholes(self._home, placings)[self.id]
+        return placings[self.id]
 
     @property
     def _is_joined(self) -> bool:
@@ -2877,6 +2897,7 @@ class Part:
         """What is joined to it comes along. If the joints don't let it, this raises,
         and nothing moves."""
         self._check_here()
+        self._check_own()
         if self._is_joined:
             assembly = self._model._assembly(self._home)
             self._model._write_places(self._home, assembly.put(self.id, placing))
@@ -2931,6 +2952,20 @@ class Part:
     def _check_here(self) -> None:
         if not self._is_here():
             raise ValueError(f'Part "{self.id}" isn\'t in this model any more.')
+
+    @property
+    def used_by(self) -> "Combine | None":
+        """The step that made it part of another one, or None. It has no solid of its
+        own from there on, and its joints, rigid groups, notes and material rest. All of
+        that is back once that step is gone, or keeps its parts."""
+        step = format.used_up(self._home).get(self.id)
+        return None if step is None else Combine(self._model, step, self._home)
+
+    def _check_own(self) -> None:
+        """Refuse one that is only a piece of another part now."""
+        if by := self.used_by:
+            message = f'Part "{self.id}" is used up by "{by.id}", so it is a piece of '
+            raise ValueError(f'{message}part "{by.data.part}" now. Use that one.')
 
     # Copies in other documents
 
@@ -3469,6 +3504,55 @@ class Part:
         self._home.steps.append(step)
         return Chamfer(self._model, step, self._home)
 
+    def combine(
+        self,
+        others: "Part | Iterable[Part]",
+        operation: "Combining" = "join",
+        *,
+        keep: bool = False,
+        keep_lines: bool = False,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Combine":
+        """Use other parts on this one: "join" makes them one, "cut" takes the others
+        out of it, and "intersect" keeps only what is in all of them.
+
+        They are used where they are now, also if joints put them there. Moving parts or
+        joints later doesn't change that. The others are used up, unless you `keep` them
+        as parts of their own too. A part that is used up has no solid any more, and its
+        joints, rigid groups, notes and material rest. `remove` this step to have it all
+        back. `Part.used_by` says whether a part is.
+
+        Faces of a part that is used up keep their names, such as `peg/top`. While it is
+        kept there are two of each, so `Combine.called` gives those on this part.
+        `keep_lines` keeps the lines where a join meets the part, between flush faces.
+        """
+        self._check_here()
+        self._check_own()
+        if operation not in format.CALLED_COMBINING:
+            message = 'operation has to be "join", "cut" or "intersect"'
+            raise ValueError(f'{message}, not "{operation}".')
+        if _yes(keep_lines) and operation != "join":
+            raise ValueError("Only a join has lines to keep.")
+        model, home = self._model, self._home
+        used = _others(self, others)
+        model._keep_places(home)  # Joints of what is used up don't hold any more.
+        name = name or _next_name(home, "Combine")
+        step = _make(
+            ft.Combine,
+            id=format.new_id(model.file, "step", name),
+            name=name,
+            kind="combine",
+            note=note,
+            part=self.id,
+            operation=operation,
+            others=[_other_part(self, it) for it in used],
+            keep=_yes(keep),
+            keep_lines=keep_lines,
+        )
+        home.steps.append(step)
+        return Combine(model, step, home)
+
     def _blend_words(
         self, kind: str, name: str | None, note: str | None
     ) -> dict[str, object]:
@@ -3500,6 +3584,11 @@ class Part:
         blocking = self._model._blocking(self._home, self._depends_on())
         if blocking:
             raise BuildError(blocking)
+        if self.id not in built.parts and (by := self.used_by):
+            message = f'It is used up by "{by.id}", so it is a piece of part '
+            message += f'"{by.data.part}" now. Measure that one.'
+            nothing = [Problem(f"parts/{self.id}", message)]
+            raise BuildError(format.in_words(self._model.file, nothing))
         if self.id not in built.parts:
             message = "Nothing makes it yet. Add an extrude, a revolve or a sweep."
             nothing = [Problem(f"parts/{self.id}", message)]
@@ -3522,6 +3611,7 @@ class Part:
         for step in reversed(home.steps):  # a step only uses earlier ones
             if step.id in found or (format.builds(step) and step.part in parts):
                 used = format.uses(step)
+                parts.update(format.combined(step))
                 found |= {step.id, *used}
                 parts |= {
                     by_id[id].part or ""
@@ -4246,7 +4336,8 @@ def _joint_places(
         if isinstance(on, str):  # It can be on either part.
             id = on.partition("/")[0]
             maker = next((step for step in home.steps if step.id == id), None)
-            thing = found(on, parts[bool(maker and maker.part == parts[1].id)])
+            second = format.within(home).get(parts[1].id, set())
+            thing = found(on, parts[bool(maker and maker.part in second)])
         return [_joint_place(model, home, thing)]
     if len(on) != 2:
         raise ValueError(f"A joint sits on one place, or on two, and not on {len(on)}.")
@@ -4547,10 +4638,12 @@ type AnyStep = (
     | Sweep
     | Fillet
     | Chamfer
+    | Combine
     | Import
     | Insert
 )
 type Operation = Literal["new", "add", "cut"]
+type Combining = Literal["join", "cut", "intersect"]
 
 
 def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
@@ -4566,6 +4659,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "sweep": Sweep,
         "fillet": Fillet,
         "chamfer": Chamfer,
+        "combine": Combine,
         "import": Import,
         "insert": Insert,
     }
@@ -5796,6 +5890,117 @@ class Chamfer(_Blend[ft.Chamfer]):
                 )
 
 
+def _others(part: Part, others: "Part | Iterable[Part]") -> list[Part]:
+    """What to use on this part, once it is known that it can be."""
+    found = [others] if isinstance(others, Part) else list(others)
+    if not found:
+        raise ValueError("Say which parts to use on it.")
+    for it in found:
+        if it._model is not part._model or it._home is not part._home:
+            raise ValueError(f'Part "{it.id}" isn\'t in the same document.')
+        it._check_here()
+        if it.id == part.id:
+            raise ValueError("A part can't be combined with itself. Pass another one.")
+    return list({it.id: it for it in found}.values())
+
+
+def _other_part(part: Part, other: Part) -> ft.OtherPart:
+    """One of them where it is now, seen from the part."""
+    other._check_own()
+    place = other._placing.then(part._placing.undone).written()
+    return ft.OtherPart(part=other.id, place=place)
+
+
+class Combine(Step[ft.Combine]):
+    """Parts that are used on another one. See `Part.combine`."""
+
+    @property
+    def operation(self) -> Combining:
+        return self.data.operation
+
+    @operation.setter
+    def operation(self, operation: Combining) -> None:
+        self._check_here()
+        if operation not in format.CALLED_COMBINING:
+            message = 'The operation has to be "join", "cut" or "intersect"'
+            raise ValueError(f'{message}, not "{operation}".')
+        self.data.operation = operation
+        if operation != "join":
+            self.data.keep_lines = False
+
+    @property
+    def parts(self) -> list[Part]:
+        """The parts that are used, in order. Change them with `use`."""
+        return [self._model.parts[it.part] for it in self.data.others]
+
+    def use(self, others: "Part | Iterable[Part]") -> None:
+        """Use these parts instead. Those that it had already stay where they are on the
+        part, and new ones are used where they are now."""
+        self._check_here()
+        part = self._model.parts[self.data.part]
+        now = {it.part: it for it in self.data.others}
+        found = _others(part, others)
+        self._model._keep_places(self._home)
+        chosen = [now.get(it.id) or _other_part(part, it) for it in found]
+        were = removing.whereabouts(self._home)
+        self.data.others = chosen
+        removing.bring_back(self._home, were)
+
+    def place_again(self) -> None:
+        """Use the parts where they are now. Only for parts that are kept, as others
+        aren't anywhere else."""
+        self._check_here()
+        if not self.data.keep:
+            raise ValueError("Only parts that are kept can be somewhere else since.")
+        part = self._model.parts[self.data.part]
+        self.data.others = [
+            it
+            if (other := self._model.parts[it.part]).used_by
+            else _other_part(part, other)
+            for it in self.data.others
+        ]
+
+    @property
+    def keep(self) -> bool:
+        """Whether the parts that it uses stay parts of their own too. That changes what
+        their faces are called on this part, so what was built on those has to be picked
+        again."""
+        return self.data.keep
+
+    @keep.setter
+    def keep(self, keep: bool) -> None:
+        self._check_here()
+        self._model._keep_places(self._home)
+        were = removing.whereabouts(self._home)
+        self.data.keep = _yes(keep)
+        removing.bring_back(self._home, were)
+
+    @property
+    def keep_lines(self) -> bool:
+        """Whether the lines stay where a join meets the part, between flush faces."""
+        return self.data.keep_lines
+
+    @keep_lines.setter
+    def keep_lines(self, keep_lines: bool) -> None:
+        self._check_here()
+        if _yes(keep_lines) and self.data.operation != "join":
+            raise ValueError("Only a join has lines to keep.")
+        self.data.keep_lines = keep_lines
+
+    def called(self, thing: "str | Face | Edge") -> str:
+        """What a face or edge of a part that it uses is called on this one. That is the
+        same, unless the part is kept: then `peg/top` is `combine-1/from(peg/top)`."""
+        name = _name(self._home, thing)
+        if not self.data.keep:
+            return name
+        # Each face that is in it: `peg/l1 & peg/top[near peg/l2]` has three.
+        return re.sub(
+            r"[^&,\[\]\s/]+/[^&,\[\]]*[^&,\[\]\s]",
+            lambda found: format.from_other(self.id, found[0]),
+            name,
+        )
+
+
 class Import(Step[ft.Import]):
     """A solid from another CAD program. See `Model.import_file`."""
 
@@ -6056,6 +6261,8 @@ class Removed:
     """Those with fewer than two parts left. Others only lost the parts that went."""
     links: list[str]
     notes: list[str]
+    back: list[str]
+    """Parts that a combine had used up, and that are parts of their own again."""
     freed: list[str]
     """Sketches, planes and so on that were in a part that went. Other parts use them,
     so they stayed, and aren't in a part any more."""

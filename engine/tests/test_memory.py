@@ -800,6 +800,31 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
     with_ends(document)
 
 
+def combined(dice: random.Random, data: Data, number: int) -> None:
+    """Use one part on the other, or change or undo that."""
+    steps: list[Data] = data["documents"][0]["steps"]
+    if made := [it for it in steps if it["kind"] == "combine"]:
+        step = dice.choice(made)
+        match dice.randrange(5):
+            case 0:
+                steps.remove(step)
+            case 1:
+                step["keep"] = not step.get("keep", False)
+            case 2:
+                step["others"][0]["place"] = {"moved": [dice.randint(-4, 4), 0, 2]}
+            case _:
+                step["operation"] = dice.choice(["join", "cut", "intersect"])
+        return
+    a, b = dice.sample(["one-a", "one-b"], 2)
+    kind = {"kind": "combine", "operation": dice.choice(["join", "join", "cut"])}
+    turned = {"angle": dice.choice([0, 30, 90]), "around": [0, 1, 0]}
+    others = [{"part": b, "place": {"moved": [2, 1, 1], "turned": turned}}]
+    kept = {"keep": dice.random() < 0.4}
+    step = {"id": f"combine-{number}", "name": "Combine", **kind, **kept}
+    at = len(steps) if dice.random() < 0.6 else dice.randrange(len(steps) // 2 + 1)
+    steps.insert(at, {**step, "part": a, "others": others})
+
+
 def write(data: Data) -> bytes | None:
     """The file, or None if the schema doesn't allow it."""
     try:
@@ -811,10 +836,16 @@ def write(data: Data) -> bytes | None:
     return text
 
 
-def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
+def session(
+    seed: int,
+    edits: int,
+    make: Callable[[], Memory] = Memory,
+    *,
+    combines: bool = False,
+) -> int:
     """Edit a file for a while, with undo and going back further, and compare after
     each step. Returns how many files were compared."""
-    dice = random.Random(seed)
+    dice, more = random.Random(seed), random.Random(seed)
     data = new_file(dice)
     desk = _Desk(NoPipe())
     desk._memory = memory = make()
@@ -830,7 +861,10 @@ def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
                 assert text
                 data = format.parse(text)[0].model_dump(mode="json", exclude_none=True)
             else:
-                edit(dice, data, number)
+                if combines and more.random() < 0.6:
+                    combined(more, data, number)
+                else:
+                    edit(dice, data, number)
                 if write(data) is None:
                     data = format.parse(before)[0].model_dump(
                         mode="json", exclude_none=True
@@ -852,6 +886,11 @@ def session(seed: int, edits: int, make: Callable[[], Memory] = Memory) -> int:
 @pytest.mark.parametrize("seed", only_awake((2,), range(12)))
 def test_random_edits_give_the_same_as_from_scratch(seed: int):
     session(seed, 8)
+
+
+@pytest.mark.parametrize("seed", only_awake((3,), range(8)))
+def test_the_same_while_parts_are_combined(seed: int):
+    session(seed, 7, combines=True)
 
 
 def test_all_that_is_measured_from_a_part_follows_it():

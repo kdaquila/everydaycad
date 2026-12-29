@@ -4,17 +4,21 @@
 Keep this free of the CAD libraries.
 """
 
-from collections.abc import Collection, Iterable
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from everydaycad import format
 from everydaycad.format_types import (
+    Chamfer,
     EcadDocument,
     EcadFile,
+    Fillet,
     Joint,
     MotionLink,
     Sketch,
 )
+from everydaycad.placing import Placing, in_wholes
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,9 @@ class Removal:
     """The Motion Links of the joints that go. They go too."""
     notes: list[str]
     """Those on the parts that go. They go too."""
+    back: list[str]
+    """The parts that a combine had used up, and that are parts of their own again if
+    all of this goes."""
 
 
 def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
@@ -50,13 +57,40 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
         if format.makes_part(step)
     }
     uses = {step.id: format.uses(step) for step in document.steps}
+    on_part = _on_part(document)
     before = -1
     while before != len(found):  # Once is enough if they are in a working order.
         before = len(found)
         for step in document.steps:
-            made_by = makes.get(step.part or "") if format.builds(step) else None
-            if made_by in found or uses[step.id] & found:
+            own = [step.part or "", *format.combined(step)]
+            made_by = {makes.get(id) for id in own} if format.builds(step) else set()
+            if made_by & found or uses[step.id] & found:
                 found.add(step.id)
+        if on_part:
+            there = _on_part(document, found)
+            found |= {
+                step.id
+                for step in document.steps
+                if isinstance(step, (Fillet, Chamfer))
+                and uses[step.id] & on_part[step.part] - there[step.part]
+            }
+    return found
+
+
+def _on_part(
+    document: EcadDocument, gone: Collection[str] = ()
+) -> defaultdict[str, set[str]]:
+    """The steps whose faces are on each part. Edges of what a combine brought are named
+    without it, so this is what tells that a fillet there needs the combine. Empty if
+    there is none."""
+    found: defaultdict[str, set[str]] = defaultdict(set)
+    if not any(map(format.combined, document.steps)):
+        return found
+    steps: defaultdict[str, set[str]] = defaultdict(set)
+    for step in document.steps:
+        steps[step.part or ""].add(step.id)
+    for part, others in format.within(document, gone).items():
+        found[part] = set[str]().union(*(steps[id] for id in others))
     return found
 
 
@@ -92,6 +126,11 @@ def plan(
         ],
         links=[it.id for it in links_of(document, joints)],
         notes=[it.id for it in document.notes or [] if it.spot.part in parts],
+        back=[
+            it
+            for it in format.used_up(document)
+            if it not in parts and it not in format.used_up(document, going)
+        ],
     )
 
 
@@ -131,6 +170,7 @@ def carry_out(
     document: EcadDocument, removal: Removal, *, with_dependents: bool
 ) -> None:
     """Take it all out. Without the dependents, those stay, with a problem to fix."""
+    were = whereabouts(document)
     gone = {*removal.steps, *(removal.dependents if with_dependents else ())}
     for step in document.steps:
         if step.id in removal.freed and isinstance(step, (Sketch, *format.MARKERS)):
@@ -150,6 +190,23 @@ def carry_out(
     if document.notes:
         notes = set(removal.notes)
         document.notes = [it for it in document.notes if it.id not in notes] or None
+    bring_back(document, were)
+
+
+def whereabouts(document: EcadDocument) -> dict[str, Placing]:
+    """Where the parts are that are used up. The places in the file have to be where the
+    parts are."""
+    placings = {part.id: Placing.of(part.place) for part in document.parts}
+    return in_wholes(document, placings)
+
+
+def bring_back(document: EcadDocument, were: Mapping[str, Placing]) -> None:
+    """Put the parts that aren't used up any more where they are on the whole, which can
+    have moved since. `were` is from before that changed."""
+    used = format.used_up(document)
+    for part in document.parts:
+        if part.id in were and part.id not in used:
+            part.place = were[part.id].written()
 
 
 def named(document: EcadDocument, removal: Removal) -> list[str]:
