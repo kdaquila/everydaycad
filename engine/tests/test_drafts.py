@@ -149,7 +149,7 @@ def test_a_draft_that_can_not_be_saved_stays(tmp_path: Path):
         # Even the same contents are another file.
         (computer.other / "same.ecad.json").write_text(json.dumps(work), "utf-8")
         # One from a later release. This one can't read it, and leaves it alone.
-        newer = {**work, "needs": "99.1", "waves": []}
+        newer = {**work, "needs": "99.1", "waves": 3}
         (computer.other / "newer.ecad.json").write_text(json.dumps(newer), "utf-8")
         # One that is gone, with its history.
         gone = computer.first / "gone.ecad.json"
