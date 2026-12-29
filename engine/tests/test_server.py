@@ -228,8 +228,10 @@ def test_a_file_that_breaks_goes_away_and_comes_back(tmp_path: Path):
     run(tmp_path, test)
 
 
-@pytest.mark.parametrize("how", ["open", "save"])
-def test_tells_when_a_file_that_came_back_is_deleted_at_once(tmp_path: Path, how: str):
+@pytest.mark.parametrize(("how", "wait"), [("open", 0), ("save", 0), ("save", 0.2)])
+def test_tells_when_a_file_that_came_back_is_deleted_at_once(
+    tmp_path: Path, how: str, wait: float
+):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
         patiently(browser.path.unlink)
@@ -247,6 +249,8 @@ def test_tells_when_a_file_that_came_back_is_deleted_at_once(tmp_path: Path, how
                 save = {"name": NAME, "file": file, "base": file, "make": True}
                 reply = await ask(ws, kind="save", **save)
             assert reply["kind"] in {"opened", "saved"}
+            # With a wait, it compares the file after a look that didn't find it yet.
+            await asyncio.sleep(wait)
             patiently(browser.path.unlink)
         assert await news(ws) == {"kind": "removed", "name": NAME}
 
