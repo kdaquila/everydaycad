@@ -6,6 +6,8 @@ page does the same in `web/src/sketch/projecting.ts`, which `edits.python.test.t
 checks.
 """
 
+import cmath
+import math
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
@@ -93,12 +95,23 @@ def tidy_rho(rho: float) -> float:
 def seen_as(shape: Shape, seen: "Fixed") -> "Fixed":
     """The same edge, in the way that this shape goes by it. A parabola is both a conic
     and a cubic curve. So a conic stays one when its rho gets to be 0.5, and what was
-    projected as a curve still is one there."""
+    projected as a curve still is one there. Part of a circle is one too, for a sketch
+    that leaned and lies flat now."""
     from everydaycad.outside import Fixed
 
-    if seen.radius is not None:
-        return seen
     at = [complex(*point) for point in seen.points]
+    if seen.radius is not None:
+        if not isinstance(shape, Conic) or len(at) != 3:
+            return seen
+        center, start, end = at
+        half = cmath.phase((end - center) / (start - center)) % math.tau / 2
+        weight = math.cos(half)
+        rho = weight / (1 + weight)
+        if rho < LEAST_RHO:
+            return seen
+        corner = center + (start - center) * cmath.rect(1 / weight, half)
+        points = [seen.points[1], (corner.real, corner.imag), seen.points[2]]
+        return Fixed(points, rho=rho)
     if isinstance(shape, Curve) and seen.rho is not None:
         if abs(seen.rho - PARABOLA) > 1e-9:
             return seen
@@ -191,6 +204,24 @@ def edge_of(sketch: Sketch, id: str) -> str | None:
     """The edge that a shape is projected from."""
     rules = [it for it in sketch.constraints if it.kind == "projected"]
     return next((it.items[1] for it in rules if it.items[0] == id), None)
+
+
+def original_of(sketch: Sketch, id: str) -> str | None:
+    """What gives this its shape and is projected: itself, or what it is a mirror image
+    of."""
+    pairs = [it.items for it in sketch.constraints if it.kind == "symmetric"]
+    found = [id]
+    for each in found:
+        if edge_of(sketch, each):
+            return each
+        found += [
+            other
+            for pair in pairs
+            if each in pair
+            for other in pair
+            if other not in found
+        ]
+    return None
 
 
 def add_projected(

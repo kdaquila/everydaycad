@@ -6,7 +6,7 @@ import { conicAt, endsOf, rhoOf } from "@/sketch/conic";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import { keepMirrored, asDrawn } from "@/sketch/mirroring";
-import { projectedIn } from "@/sketch/projecting";
+import { followingEdges } from "@/sketch/projecting";
 import { openSketch, useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { newItemIdOf } from "@/state/edits";
@@ -132,8 +132,8 @@ export function handlesShown(saved: Sketch, selected: string[]): Handle[] {
   const those = new Set(selected);
   const { points } = solvedIn(saved);
   const sketch = asDrawn(saved, points);
-  // One that is projected goes by its edge.
-  const projected = projectedIn(saved);
+  // One that is projected goes by its edge, and so does its mirror image.
+  const projected = followingEdges(saved);
   return sketch.shapes.flatMap((shape) =>
     shape.kind === "curve" && shape.drawing === undefined && !projected.has(shape.id)
       ? (["start", "end"] as const).flatMap((side): Handle[] => {
@@ -162,7 +162,7 @@ export function bulgesShown(saved: Sketch, selected: string[]): Bulge[] {
   const those = new Set(selected);
   const solved = solvedIn(saved);
   const { points } = solved;
-  const projected = projectedIn(saved);
+  const projected = followingEdges(saved);
   return keepMirrored(saved, points).shapes.flatMap((shape): Bulge[] => {
     if (shape.kind !== "conic" || shape.drawing !== undefined || projected.has(shape.id)) return [];
     if (![shape.id, ...pointsOf(shape)].some((id) => those.has(id))) return [];

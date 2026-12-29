@@ -472,6 +472,32 @@ def test_a_conic_that_is_cut_short(rho: float):
     assert lies_along(arch.bow_in(top, id), whole)
 
 
+@pytest.mark.parametrize("rho", [0.05, 0.5, 0.95])
+@pytest.mark.parametrize("rise", [0, 5])
+def test_where_a_step_cuts_across_the_wall_of_a_conic(rho: float, rise: float):
+    arch = Arch(rho)
+    side = arch.sketch("Side", on="XZ")
+    side.path([(-9, 3), (99, 3 + rise), (99, 30), (-9, 30)], closed=True)
+    arch.part.cut(side, 99, back=99, name="Cut")
+    [edge] = [it for it in arch.part.edges if "cut/" in it.name and "/k1" in it.name]
+    above = arch.sketch("Above", on="XY")
+    id = above.project(edge)
+    whole = arch.shape(arch.base, arch.bow.conic_id)
+    assert arch.model.problems == []
+    assert lies_along(arch.bow_in(above, id), whole)
+
+
+def test_a_wall_along_a_curve_that_is_cut_across_is_no_conic(plate: Plate):
+    bent_plate(plate)
+    side = plate.part.add_sketch("Side", on="XZ")
+    side.path([(-9, 3), (99, 8), (99, 30), (-9, 30)], closed=True)
+    plate.part.cut(side, 199, back=199, name="Cut")
+    [edge] = [it for it in plate.part.edges if "cut/" in it.name and "/l3" in it.name]
+    above = plate.model.add_sketch("Above", on="XY")
+    with pytest.raises(SketchError, match="kind of curve"):
+        above.project(edge)
+
+
 def test_a_parabola_stays_a_conic_when_its_block_is_rounded():
     arch = Arch(0.5)
     top = arch.sketch("Above", on="XY")
@@ -528,6 +554,8 @@ def test_the_mirror_image_of_a_projected_conic_follows_too():
     assert arch.model.problems == []
     weights = [arch.bow_in(top, each).weight for each in (id, image)]
     assert weights == [pytest.approx(0.7 / 0.3)] * 2
+    with pytest.raises(SketchError, match="k2 mirrors k1, which is projected"):
+        top.set_rho(image, 0.4)
 
 
 # Round edges that look like ellipses
@@ -535,7 +563,8 @@ def test_the_mirror_image_of_a_projected_conic_follows_too():
 
 def test_part_of_a_circle_at_a_slant_becomes_a_conic(plate: Plate):
     plate.part.fillet(plate.edge("l2", "l3"), 6, name="Round")
-    lean = plate.part.add_plane("Lean", toward_x=40, toward_y=0)
+    plate.model.set_variable("lean", 40)
+    lean = plate.part.add_plane("Lean", toward_x="lean")
     sketch = plate.part.add_sketch("Slanted", on=lean)
     arc = sketch.project(edge_between(plate, "round", "top"))
     now = plate.shape(sketch, arc)
@@ -543,6 +572,12 @@ def test_part_of_a_circle_at_a_slant_becomes_a_conic(plate: Plate):
     # A quarter of a circle has this one, however it is seen.
     assert now.weight == pytest.approx(math.sqrt(0.5))
     assert plate.model.problems == []
+    # Also once the sketch lies flat, where it is an arc again.
+    plate.model.set_variable("lean", 0)
+    assert plate.model.problems == []
+    now = plate.shape(sketch, arc)
+    assert isinstance(now, Bow) and now.weight == pytest.approx(math.sqrt(0.5))
+    assert abs(now.at(0.5) - (74 + 44j)) == pytest.approx(6)
 
 
 def test_part_of_an_ellipse_becomes_a_conic():

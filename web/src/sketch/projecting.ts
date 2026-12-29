@@ -30,6 +30,17 @@ export const projectedIn = (sketch: Sketch) =>
     ),
   );
 
+/** Those that get their shape from an edge: what is projected, and all that mirrors it. */
+export function followingEdges(sketch: Sketch): ReadonlySet<string> {
+  const found = new Set(projectedIn(sketch).keys());
+  // What is added on the way comes round too.
+  for (const each of found)
+    for (const { kind, items } of sketch.constraints)
+      if (kind === "symmetric" && items.some((id) => id === each))
+        for (const id of items) found.add(id);
+  return found;
+}
+
 export const IS_THERE = "That edge is in the sketch already.";
 
 const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");

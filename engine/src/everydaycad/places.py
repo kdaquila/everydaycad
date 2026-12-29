@@ -3,7 +3,7 @@ sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
 from itertools import pairwise
-from math import atan2, cos, dist, hypot, radians, sin, sqrt, tan, tau
+from math import atan2, cos, dist, hypot, log, radians, sin, sqrt, tan, tau
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from nanocct.BRep import BRep_Tool
@@ -175,12 +175,16 @@ CONICS = {GeomType.CIRCLE, GeomType.ELLIPSE, GeomType.HYPERBOLA, GeomType.PARABO
 def conic(edge: Edge) -> ConicEdge | None:
     """An edge as a conic of a sketch, if it is one: along such a conic, or part of an
     ellipse, circle, parabola or hyperbola. Half an ellipse or more is too much for
-    one. A curve of a sketch stays a curve, also if it happens to be a parabola."""
+    one. A curve of a sketch stays a curve, also if it happens to be a parabola.
+
+    Where a step cuts across a wall along a conic, Open CASCADE makes another kind of
+    spline, which comes within about 1e-7 mm. So places along it say what it is."""
     kind = edge.geom_type
     if kind not in {*CONICS, GeomType.BEZIER, GeomType.BSPLINE} or edge.is_closed:
         return None
     curve = BRepAdaptor_Curve(edge.wrapped)
-    if kind not in CONICS and not (curve.IsRational() or curve.Degree() == 2):
+    is_exact = kind in CONICS or curve.IsRational() or curve.Degree() == 2
+    if not is_exact and cubic(edge):
         return None
     first, last = curve.FirstParameter(), curve.LastParameter()
     ends = list[Vector]()
@@ -206,7 +210,7 @@ def conic(edge: Edge) -> ConicEdge | None:
         return None
     # A place on it is a mix of the three points, and how much there is of each says
     # what the weight of the corner is. That is the same all along a conic.
-    weights = list[float]()
+    found = list[tuple[float, float, float]]()
     for part in range(1, 8):
         spot = Vector(curve.Value(first + (last - first) * part / 8))
         there = spot - start
@@ -216,14 +220,22 @@ def conic(edge: Edge) -> ConicEdge | None:
         mixed = start * a + corner * b + end * c
         if min(a, b, c) <= 0 or (mixed - spot).length > ON_CONIC:
             return None
-        weights.append(b / (2 * sqrt(a * c)))
-    rhos = [weight / (1 + weight) for weight in weights]
-    rho = sorted(rhos)[len(rhos) // 2]
-    reach = (corner - (start + end) * 0.5).length
-    if any(abs(it - rho) * reach > ON_CONIC for it in rhos):
-        return None
+        found.append((a, b, c))
+    # Near an end, the least bit off says something else.
+    a, b, c = min(found, key=lambda it: abs(log(it[0] / it[2])))
+    weight = b / (2 * sqrt(a * c))
+    rho = weight / (1 + weight)
     if not LEAST_RHO <= rho <= 1 - LEAST_RHO:
         return None
+    # On that conic b² is 4 w² a c. How far off a place is, is how far off that is, by
+    # how fast it changes there.
+    more_b, more_c = gap.cross(whole) / flat, whole.cross(corner - start) / flat
+    more_a = -(more_b + more_c)
+    times = 4 * weight**2
+    for a, b, c in found:
+        change = more_b * (2 * b) - (more_a * c + more_c * a) * times
+        if abs(b * b - times * a * c) > ON_CONIC * change.length:
+            return None
     return ConicEdge((start, corner, end), round(rho, 12))
 
 

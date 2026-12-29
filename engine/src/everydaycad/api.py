@@ -7931,11 +7931,15 @@ class Sketch(Step[ft.Sketch]):
             return place
 
     def _check_own(self, id: str) -> None:
-        from everydaycad.projecting import edge_of
+        from everydaycad.projecting import edge_of, original_of
         from everydaycad.relations import SketchError
 
-        if edge := edge_of(self.data, id):
-            message = f"{id} is projected from {edge}, so it has the shape of that."
+        if first := original_of(self.data, id):
+            edge = edge_of(self.data, first)
+            if first == id:
+                message = f"{id} is projected from {edge}, so it has the shape of that."
+            else:
+                message = f"{id} mirrors {first}, which is projected from {edge}."
             raise SketchError(f"{message} Take out that constraint first.")
 
     def set_rho(self, conic: str, rho: Size) -> Edited:

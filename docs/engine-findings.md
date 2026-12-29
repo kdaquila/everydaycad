@@ -490,7 +490,7 @@ Milliseconds on 2026-12-29, on the same PC while other work kept it busy. The sk
 - Giving a curve another rho, handle or type of point works as dragging does: the curve stays, and what is tied to it comes along. Only a variable goes through the ordinary solving, so then a loose curve can move a little too.
 
 - **A projected conic gets its rho before anything is solved** ([issue 161](https://github.com/kdaquila/everydaycad/issues/161)), as what is tied to it goes by that. `with_outside` puts it in, along with the top of the edge as a point. Where only the places of points are known, that point says what the rho is.
-- **An edge is a conic if places along it say so**, and not by what Open CASCADE calls it. The ends and the ways they leave give the corner, and seven places in between have to agree on the rho to 1e-6 mm. That covers a conic that was cut short, one with extra knots, and parts of circles, ellipses, parabolas and hyperbolas. Seen at a slant, the rho stays the same.
+- **An edge is a conic if places along it say so**, and not by what Open CASCADE calls it. The ends and the ways they leave give the corner, and seven places in between have to be within 1e-6 mm of that conic. That covers a conic that was cut short, one with extra knots, the splines of degree 7 or 8 that Open CASCADE makes where a step cuts across a wall along a conic, and parts of circles, ellipses, parabolas and hyperbolas. Seen at a slant, the rho stays the same.
 - A parabola is a cubic curve too. An edge from a conic with rho 0.5 comes in as a conic, so that it still fits when the rho changes. One from a curve comes in as a curve.
 
 **Not done:** dimensions to a curve, and ties to curved edges of parts other than round ones.

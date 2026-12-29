@@ -68,9 +68,10 @@ test("a projected conic goes as far towards its corner as its edge does, and so 
   expect(rhos(keepMirrored(sketch, places, ["k2"]))).toEqual([0.7, 0.7]);
 });
 
-test("nothing to pull at is shown on a projected conic", () => {
+test("nothing to pull at is shown on a projected conic or its image", () => {
   see(conic);
   expect(bulgesShown(sketch, ["k1"])).toEqual([]);
+  expect(bulgesShown(sketch, ["k2"])).toEqual([]);
   expect(bulgesShown({ ...sketch, constraints: [] }, ["k1"])).toHaveLength(1);
 });
 

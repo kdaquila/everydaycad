@@ -13,7 +13,7 @@ import { labelsOf } from "@/sketch/dimensions/labels";
 import { linesOf } from "@/sketch/lines";
 import { meet, toPixel } from "@/sketch/plane";
 import { outsideOf } from "@/sketch/outside";
-import { projectedIn } from "@/sketch/projecting";
+import { followingEdges } from "@/sketch/projecting";
 import { useRattle } from "@/sketch/rattle";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -159,7 +159,7 @@ function MoveBox(props: {
   const [only] = items;
   const conic = items.length === 1 && sketch.shapes.find(({ id }) => id === only);
   // One that is projected goes by its edge.
-  const isOwn = conic && conic.kind === "conic" && !projectedIn(sketch).has(conic.id);
+  const isOwn = conic && conic.kind === "conic" && !followingEdges(sketch).has(conic.id);
   const rho = isOwn ? conic.rho : undefined;
   const form = useRef<HTMLFormElement>(null);
 
