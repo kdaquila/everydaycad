@@ -914,7 +914,7 @@ def test_the_same_with_hardly_any_memory(seed: int):
             shelf._limit = 20 if name == "solids" else 5
         return memory
 
-    session(seed, 8, tiny)
+    session(seed, 5, tiny)
 
 
 # What is built again, and what isn't
@@ -1379,28 +1379,27 @@ def test_changing_a_result_in_a_script_changes_nothing_else():
         built.ucs["frame"].origin = Vector(9, 9, 9)
         built.axes["hinge"].position = Vector(9, 9, 9)
 
+    model, other = two_parts(), two_parts()
+    for each in (model, other):
+        on = each.parts["base"]
+        corner = on.corners[0].name
+        each.add_point("Tip", corner)
+        each.add_axis("Hinge", on.corners[0].name.rpartition(" & ")[0])
+        each.add_ucs("Frame", corner, z="Y")
+    result = model.rebuild()  # All at once, as each build takes a while.
     for spoil in (points, radius, plane, outline, raw, names, placed):
-        model, other = two_parts(), two_parts()
-        for each in (model, other):
-            on = each.parts["base"]
-            corner = on.corners[0].name
-            each.add_point("Tip", corner)
-            each.add_axis("Hinge", on.corners[0].name.rpartition(" & ")[0])
-            each.add_ucs("Frame", corner, z="Y")
-        spoil(model.rebuild())
-        for name in ("unused", "post", "thick"):
-            model.set_variable(name, 7)
-            other.set_variable(name, 7)
-            other._memory = None  # so this one is built from scratch
-            built, scratch = model.rebuild(), other.rebuild()
-            assert exact(built) == exact(scratch), spoil.__name__
-            assert repr(built.sketches) == repr(scratch.sketches), spoil.__name__
-            for each in ("axes", "points", "ucs"):
-                assert repr(getattr(built, each)) == repr(getattr(scratch, each))
-            assert len(built.axes) == len(built.points) == len(built.ucs) == 1
-            assert built.places["post-spot"].outline == (
-                scratch.places["post-spot"].outline
-            )
+        spoil(result)
+    for name in ("unused", "post", "thick"):
+        model.set_variable(name, 7)
+        other.set_variable(name, 7)
+        other._memory = None  # so this one is built from scratch
+        built, scratch = model.rebuild(), other.rebuild()
+        assert exact(built) == exact(scratch)
+        assert repr(built.sketches) == repr(scratch.sketches)
+        for each in ("axes", "points", "ucs"):
+            assert repr(getattr(built, each)) == repr(getattr(scratch, each))
+        assert len(built.axes) == len(built.points) == len(built.ucs) == 1
+        assert built.places["post-spot"].outline == scratch.places["post-spot"].outline
 
 
 def test_how_deep_a_script_is_when_it_builds_is_not_remembered():

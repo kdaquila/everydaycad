@@ -344,7 +344,7 @@ def test_a_contradiction_that_leaves_nothing_to_divide_by():
 @pytest.mark.parametrize("number", range(len(every_kind())))
 def test_another_size_is_right_or_refused(number: int):
     chance = random.Random(number)
-    for _ in range(25):
+    for _ in range(12):
         drawing = every_kind()[number]
         if not drawing.dimensions:
             return

@@ -261,6 +261,8 @@ def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch):
     # All of them, as Windows can take 16 ms to notice that the time is up.
     edges = [edge.shape for edge in find_shapes(part).edges]
     monkeypatch.setattr("everydaycad.blend.PATIENCE", 0.001 - 12 / 50)
+    # Each edge that it tries to find out why would start the process again.
+    monkeypatch.setattr("everydaycad.blend.BUDGET", 0)
     with pytest.raises(NotBlended) as caught:
         blend("soft", "fillet", part, [Group(1, edges)])
     assert caught.value.why == "slow"

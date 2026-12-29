@@ -63,6 +63,7 @@ def test_the_bracket(
     assert model.parts["bracket"].size == (90, 50, 80)
 
 
+@pytest.mark.dormant  # The bracket is awake, and goes the same way.
 def test_the_knob(
     play: Callable[[str, Path], None],
     tmp_path: Path,

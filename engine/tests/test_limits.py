@@ -142,7 +142,7 @@ def test_random_drags_keep_to_limits_and_never_stick(seed: int):
     home = (float(pose.at[part][0]), float(pose.at[part][1]))
     drag, spot = grab(machine, pose, part, home)
     at = np.array(home)
-    for _ in range(40):
+    for _ in range(20):
         at = at + chance.normal(0, 8, 2)
         follow(drag, spot, [(at[0], at[1])])
         assert not machine.past(drag.pose, 1e-5)

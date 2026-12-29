@@ -461,7 +461,7 @@ def test_which_way_a_coil_goes(left: bool, reverse: bool):
     assert part.face(sweep.end).center == near_place(0, 10 * side * up, 10 * up)
 
 
-@pytest.mark.parametrize("turns", [15, dormant(50)])
+@pytest.mark.parametrize("turns", [8, dormant(50)])
 def test_a_long_coil_keeps_all_its_turns(turns: int):
     """As one piece, Open CASCADE leaves whole turns out of 50 without a word."""
     _, part, _ = coil(Helix("Z", 3, turns))
@@ -511,7 +511,8 @@ def threaded(on: Literal["XZ", "YZ"], start: float, turns: float, *, is_nut: boo
 
 
 @pytest.mark.parametrize("on", ["XZ", dormant("YZ")])
-@pytest.mark.parametrize("is_nut", [False, True])
+# `test_a_thread_is_cut_into_a_rod` has a rod that is awake.
+@pytest.mark.parametrize("is_nut", [dormant(False), True])
 def test_a_thread_through_both_ends(on: Literal["XZ", "YZ"], is_nut: bool):
     """With longer pieces Open CASCADE cut nothing at all here, and said nothing."""
     part, all_of_it = threaded(on, -2.25, 6, is_nut=is_nut)

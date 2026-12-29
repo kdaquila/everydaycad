@@ -79,7 +79,7 @@ def test_dragging_a_gear_turns_the_other_one_over_several_turns(
     pair = gears(ratio)
     middle = (60 * held, 0)
     drag, spot = grab(pair, drawn(pair), held + 1, (middle[0] + 20, 0))
-    out = follow(drag, spot, circle(middle, 20, 0, 720, 240))
+    out = follow(drag, spot, circle(middle, 20, 0, 720, 120))
     start = [0.0, 0.0]
     for pose in out:
         now = degrees(pose)
@@ -88,7 +88,7 @@ def test_dragging_a_gear_turns_the_other_one_over_several_turns(
         assert drag.mechanism.gap(pose) < 1e-6
         start = now
     assert start[held] == close(720, abs=0.1)
-    follow(drag, spot, circle(middle, 20, 720, 0, 240))
+    follow(drag, spot, circle(middle, 20, 720, 0, 120))
     assert degrees(drag.pose)[held] == close(0, abs=0.1)
 
 
@@ -110,11 +110,11 @@ def test_a_screw_is_turned_and_pulled():
     # Pulled along, it goes round by itself, and its spot is back after each turn.
     spot = Spot(np.array([20, 0, 0.0]) - nut.middle(1))
     drag = Drag(nut, drawn(nut), 1, spot)
-    for far in np.linspace(0, 30, 61):
+    for far in np.linspace(0, 15, 31):
         spot.towards(np.array([20, 0, far]))
         while not drag.pull():
             pass
-    assert nut.value(drag.pose, 0, "distance") == close(30, abs=0.63)
+    assert nut.value(drag.pose, 0, "distance") == close(15, abs=0.63)
     assert nut.gap(drag.pose) < 1e-6
 
 

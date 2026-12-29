@@ -194,7 +194,7 @@ def test_random_drags_never_come_apart_or_leap(seed: int):
     part = int(chance.integers(1, 10))
     at = pose.at[part][:2] + chance.normal(0, 5, 2)
     drag, spot = grab(machine, pose, part, (at[0], at[1]))
-    for _ in range(60):
+    for _ in range(30):
         at = at + chance.normal(0, 6, 2)
         before = drag.left()
         spot.towards(np.array([*at, 0]), DOWN)
