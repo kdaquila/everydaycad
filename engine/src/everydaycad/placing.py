@@ -23,11 +23,17 @@ ORIGIN: Triple = (0, 0, 0)
 
 @dataclass(frozen=True)
 class Placing:
-    """First turned around 0, 0, 0, then moved."""
+    """First turned around 0, 0, 0, then moved.
+
+    A mirror image is one too, though no part is ever placed like that: only what steps
+    make can be flipped, and `written` knows nothing of it."""
 
     turn: tuple[float, float, float, float] = (1, 0, 0, 0)
     """The cosine, and then x, y and z. Together they have a length of 1."""
     moved: Triple = ORIGIN
+    flipped: bool = False
+    """Whether all of it goes to the other side of 0, 0, 0 before the turn. That and the
+    right turn make any mirror image."""
 
     @staticmethod
     def of(place: PartPlace | None) -> "Placing":
@@ -54,7 +60,8 @@ class Placing:
             (2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)),
             (2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)),
         )
-        a, b, c = (_rounded(row, 15) for row in rows)
+        way = -1 if self.flipped else 1
+        a, b, c = (_rounded((way * it for it in row), 15) for row in rows)
         return a, b, c
 
     def way(self, way: Sequence[float]) -> Triple:
@@ -81,15 +88,16 @@ class Placing:
         )
         long = math.hypot(*turn)
         w, x, y, z = (each / long for each in turn)
-        return Placing((w, x, y, z), other.point(self.moved))
+        flipped = self.flipped != other.flipped
+        return Placing((w, x, y, z), other.point(self.moved), flipped)
 
     @property
     def undone(self) -> "Placing":
         """What puts things back where they were drawn."""
         w, x, y, z = self.turn
-        back = Placing((w, -x, -y, -z))
+        back = Placing((w, -x, -y, -z), flipped=self.flipped)
         a, b, c = back.way(self.moved)
-        return Placing(back.turn, (-a, -b, -c))
+        return Placing(back.turn, (-a, -b, -c), self.flipped)
 
     @property
     def turned(self) -> tuple[float, Triple] | None:
@@ -156,6 +164,15 @@ def turning(
 
 def moving(by: Sequence[float]) -> Placing:
     return Placing(moved=(by[0], by[1], by[2]))
+
+
+def mirroring(at: Sequence[float], out: Sequence[float]) -> Placing:
+    """To the other side of the plane through `at` that faces along `out`."""
+    # Half a turn around that way, and all of it through one point, is a mirror image.
+    half = turning(180, out)
+    flip = Placing(half.turn, flipped=True)
+    a, b, c = (it - now for it, now in zip(at, flip.point(at), strict=True))
+    return Placing(half.turn, (a, b, c), flipped=True)
 
 
 def _rounded(numbers: Iterable[float], places: int) -> Triple:

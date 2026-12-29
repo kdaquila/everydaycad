@@ -7,6 +7,9 @@ CAD libraries. `web/src/state/repeating.ts` has the same rules.
 A name on a copy says which copy it is, and then what the original calls it:
 `row/3(peg/top)`. For an edge, that goes for each of its faces that is on what is
 repeated: `row/3(peg/l1) & plate/top`.
+
+A mirror goes by the same rules, as an array with one copy, number 2. It repeats steps of
+a part, or else all that the part is by then.
 """
 
 import re
@@ -15,11 +18,13 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from everydaycad.format_types import (
     Array,
     Chamfer,
+    Combine,
     EcadDocument,
     Extrude,
     Fillet,
     Insert,
     Loft,
+    Mirror,
     PointsArray,
     Revolve,
     Sketch,
@@ -28,7 +33,12 @@ from everydaycad.format_types import (
 )
 from everydaycad.placing import Placing
 
-REPEATABLE = (Extrude, Revolve, Sweep, Loft, Array)
+REPEATABLE = (Extrude, Revolve, Sweep, Loft, Array, Mirror)
+
+MIRRORED = "2"
+"""Which copy the other side of a mirror is. The original is number 1, as in an array."""
+
+type Repeating = Array | Mirror
 
 COPY = re.compile(r"([0-9]+|[a-z]+[0-9]+)\((.+/.+)\)")
 """What an array calls something on a copy, without its own id: `3(peg/top)`. A sweep
@@ -45,9 +55,33 @@ def is_of_parts(step: Step | None) -> bool:
     return isinstance(step, Array) and step.part is None
 
 
-def closure(steps: Mapping[str, Step], array: Array) -> set[str]:
-    """The steps that an array repeats, with those that the arrays in it repeat, and
-    those arrays. Every name on an original starts with one of these."""
+def is_of_whole(step: Step | None) -> bool:
+    """Whether this mirrors a whole part, and joins the two halves."""
+    return isinstance(step, Mirror) and step.repeats is None
+
+
+def _all_of(steps: Mapping[str, Step], mirror: Mirror) -> set[str]:
+    """The steps that a part is made of where this mirrors it, also those of parts that
+    combines have used up for it. `steps` are in the order of the document."""
+    found: dict[str, set[str]] = {}
+    for step in steps.values():
+        if step.id == mirror.id:
+            break
+        if step.part is None:
+            continue
+        own = found.setdefault(step.part, set())
+        own.add(step.id)
+        if isinstance(step, Combine) and not step.keep:
+            for other in step.others:
+                own |= found.pop(other.part, set())
+    return found.get(mirror.part, set())
+
+
+def closure(steps: Mapping[str, Step], array: Repeating) -> set[str]:
+    """The steps that an array or a mirror repeats, with those that the arrays in it
+    repeat, and those arrays. Every name on an original starts with one of these."""
+    if isinstance(array, Mirror) and is_of_whole(array):
+        return _all_of(steps, array)
     found: set[str] = set()
     waiting = [*(array.repeats or ())]
     while waiting:
@@ -56,7 +90,7 @@ def closure(steps: Mapping[str, Step], array: Array) -> set[str]:
             continue
         found.add(id)
         step = steps.get(id)
-        if isinstance(step, Array):
+        if isinstance(step, (Array, Mirror)):
             waiting += step.repeats or ()
     return found
 
@@ -149,8 +183,8 @@ def sketch_of(array: Array) -> str | None:
     return array.shape.sketch if isinstance(array.shape, PointsArray) else None
 
 
-def skipped(array: Array) -> set[str]:
-    return {str(it) for it in array.skip or ()}
+def skipped(array: Repeating) -> set[str]:
+    return {str(it) for it in array.skip or ()} if isinstance(array, Array) else set()
 
 
 # Names
@@ -173,7 +207,9 @@ def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | 
     while step := _STEP.search(text, at):
         found += text[at : step.start()]
         around = _AROUND.match(text, step.end())
-        if step[0][:-1] not in inside and around:
+        # After the step of a copied part come those of its original.
+        is_on = step[0].partition("/")[0] in inside
+        if not is_on and around:
             end = _end(text, around.end())
             own = renamed(text[around.end() : end], inside, array, copy)
             is_changed = is_changed or own is not None
@@ -183,7 +219,7 @@ def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | 
             continue
         end = _end(text, step.end())
         name = text[step.start() : end]
-        if step[0][:-1] in inside:
+        if is_on:
             name, is_changed = on_repeat(array, copy, name), True
         elif (own := _COPY.match(text, step.end())) and renamed(
             text[own.end() : end - 1], inside, array, copy

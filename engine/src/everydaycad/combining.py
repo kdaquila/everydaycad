@@ -18,7 +18,7 @@ from nanocct import TopoDS
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
 
 from everydaycad.format import from_other
-from everydaycad.measure import location_of, volume
+from everydaycad.measure import transformation_of, volume
 from everydaycad.naming import (
     NamedSolid,
     adds_up,
@@ -52,9 +52,9 @@ class NotCombined(ValueError):
 
 
 def put(solid: NamedSolid, place: Placing) -> NamedSolid:
-    """A solid somewhere else. It shares nothing with the old one, as two copies of one
-    solid can't always be told apart where they meet."""
-    where = location_of(place).Transformation()
+    """A solid somewhere else, or its mirror image. It shares nothing with the old one,
+    as two copies of one solid can't always be told apart where they meet."""
+    where = transformation_of(place)
     work = BRepBuilderAPI_Transform(solid.raw.wrapped, where, True)
 
     def edge(old: Edge) -> Edge:

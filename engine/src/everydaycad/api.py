@@ -666,6 +666,12 @@ class Model(_Repeats["Part | Array"]):
         return self._find("array", Array)
 
     @property
+    def mirrors(self) -> Lookup["Mirror"]:
+        """The mirrors of parts and of steps by id, in every document. A mirror image
+        that is a part of its own is in `inserts`."""
+        return self._find("mirror", Mirror)
+
+    @property
     def imports(self) -> Lookup["Import"]:
         """Everything that comes from another CAD program, one for each solid."""
         return self._find("import", Import)
@@ -3852,6 +3858,89 @@ class Part(_Repeats["AnyStep"]):
         self._home.steps.append(step)
         return Shell(self._model, step, self._home)
 
+    def mirror(
+        self,
+        across: "Flat",
+        what: "AnyStep | str | Iterable[AnyStep | str] | None" = None,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> "Mirror":
+        """Make the other half of this part, and join the two without a line between
+        them. Or, with `what`, put one or several steps on the other side as well: those
+        that add to the part or cut it, arrays, and other mirrors of steps.
+
+        `across` is a flat face, such as `plate.right`, a plane, a UCS, or "XY", "XZ" or
+        "YZ". The half that is there has to reach it. A part can also go past it. Then
+        whatever is on either side is on both.
+
+        A fillet or chamfer on the original goes on the other side too, whether you add
+        it before this or after it. One on the other side is only there. A step after
+        this, such as a hole, is only where you put it. `Mirror.called` gives the names
+        of faces and edges on the other side.
+
+        For a mirror image that is a part of its own, use `mirrored_copy`.
+        """
+        self._check_here()
+        self._check_own()
+        step = _make(
+            ft.Mirror,
+            **self._step_words("mirror", name, description),
+            across=_name(self._home, across),
+            repeats=None if what is None else _steps_to_mirror(self._model, what),
+        )
+        _check_repeated(self._home, step)
+        self._home.steps.append(step)
+        return Mirror(self._model, step, self._home)
+
+    def mirrored_copy(
+        self,
+        across: "Flat",
+        *,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> "Part":
+        """Make a part that is the mirror image of this one, such as a left bracket of a
+        right one. It always has the shape of this part, flipped, as in
+        `Model.insert_part`, and lies on the other side of `across`, as things are now.
+        After that it has a place of its own.
+
+        `across` is as for `mirror`, and can be anywhere. What goes round comes out the
+        other way, so a right-handed thread is a left-handed one on the copy.
+        """
+        self._check_here()
+        model, home = self._model, self._home
+        model._check_original(self)
+        on = _name(home, across)
+        model._keep_places(home)
+        made = model.insert_part(
+            self, document=home.id, name=name, description=description
+        )
+        step = made._insert
+        assert step is not None
+        step.across = on
+        try:
+            _check_repeated(home, step)
+            built = model.rebuild()
+            if (flip := built.flips.get(step.id)) is None:
+                here = f"documents/{home.id}/steps/{step.id}"
+                found = (it for it in built.problems if it.where.startswith(here))
+                wrong = next(found, None) or next(iter(built.problems))
+                raise ValueError(wrong.message)
+        except ValueError:
+            made.remove()
+            raise
+        # The copy is flipped where the original was drawn, and has the place that puts
+        # it on the other side of where that is now.
+        places = {part.id: Placing.of(part.place) for part in home.parts}
+        places |= in_wholes(home, places)
+        maker = on.partition("/")[0]
+        owner = next((it.part for it in home.steps if it.id == maker), None)
+        at = places.get(owner or "", DRAWN)
+        there = at.undone.then(flip).then(at)
+        made._part.place = flip.then(places[self.id]).then(there).written()
+        return made
+
     @override
     def _array_home(self, what: object) -> "tuple[Model, ft.EcadDocument]":
         self._check_here()
@@ -4755,6 +4844,7 @@ type AnyStep = (
     | Import
     | Insert
     | Array
+    | Mirror
 )
 type ArrayShape = (
     ft.LineArray | ft.CircleArray | ft.CurveArray | ft.TransformArray | ft.PointsArray
@@ -4782,6 +4872,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "import": Import,
         "insert": Insert,
         "array": Array,
+        "mirror": Mirror,
     }
     return kinds[data.kind](model, data, home)
 
@@ -6598,6 +6689,11 @@ class Insert(Step[ft.Insert]):
             raise ValueError(wrong)
         self.data.original = part.id
 
+    @property
+    def across(self) -> str | None:
+        """What it is mirrored across, for a copy that `Part.mirrored_copy` made."""
+        return self.data.across
+
 
 def _skips(copies: "Iterable[int | str]") -> list[int | str] | None:
     return removing.in_order({*copies}) or None
@@ -6623,7 +6719,16 @@ def _steps_to_repeat(model: Model, what: object) -> list[str]:
     return found
 
 
-def _check_repeated(home: ft.EcadDocument, array: ft.Array) -> None:
+def _steps_to_mirror(model: Model, what: object) -> list[str]:
+    if isinstance(what, Part):
+        message = "This mirrors steps of the part. Leave it out to mirror all of it, or"
+        raise TypeError(f"{message} use the mirror method of the other part.")
+    return _steps_to_repeat(model, what)
+
+
+def _check_repeated(
+    home: ft.EcadDocument, array: ft.Array | ft.Mirror | ft.Insert
+) -> None:
     """Refuse what `check` would find fault with, before anything changes."""
     trial = home.model_copy()
     trial.steps = [step for step in home.steps if step.id != array.id]
@@ -6839,6 +6944,52 @@ class Array(Step[ft.Array]):
         if copy not in (there := self.copies):
             message = f'"{self.id}" has no copy {copy}. It has: '
             raise ValueError(f"{message}{', '.join(map(str, there)) or 'none'}.")
+        order = format.all_steps(self._home, format.homes_of(self._model.file))
+        return format.in_order(found, order)
+
+
+class Mirror(Step[ft.Mirror]):
+    """The other half of a part, or steps of it on the other side as well. See
+    `Part.mirror`."""
+
+    @property
+    def across(self) -> str:
+        """The name of what it is mirrored across. Set it to mirror across another face,
+        plane or UCS."""
+        return self.data.across
+
+    @across.setter
+    def across(self, across: "Flat") -> None:
+        self._change(across=_name(self._home, across))
+
+    @property
+    def repeats(self) -> "list[AnyStep]":
+        """The steps that it mirrors. Empty if it mirrors the whole part."""
+        return [self._model.steps[id] for id in self.data.repeats or ()]
+
+    def use(self, what: "AnyStep | str | Iterable[AnyStep | str] | None") -> None:
+        """Mirror these steps instead, or with None the whole part."""
+        self._change(
+            repeats=None if what is None else _steps_to_mirror(self._model, what)
+        )
+
+    def _change(self, **fields: object) -> None:
+        self._check_here()
+        made = _make(ft.Mirror, **{**self.data.model_dump(warnings=False), **fields})
+        _check_repeated(self._home, made)
+        for name in fields:
+            setattr(self.data, name, getattr(made, name))
+
+    def called(self, thing: "str | Face | Edge") -> str:
+        """What a face or edge on the original is called on the other side: `peg/top` is
+        `mirror-1/2(peg/top)` there."""
+        name = _name(self._home, thing)
+        steps = {step.id: step for step in self._home.steps}
+        inside = repeating.closure(steps, self.data)
+        found = repeating.renamed(name, inside, self.id, repeating.MIRRORED)
+        if found is None:
+            message = f'"{name}" isn\'t on anything that "{self.id}" mirrors, so there '
+            raise ValueError(f"{message}is no other one.")
         order = format.all_steps(self._home, format.homes_of(self._model.file))
         return format.in_order(found, order)
 

@@ -8,6 +8,8 @@ before the array is made again on the copies by the array itself, and one from a
 goes on all of them in its own step. `Spreading` finds the edges for both, by their
 names. Where the shape is different at a copy, such as at the rim of the plate, an edge
 can be missing. Then that copy goes without it.
+
+A mirror that repeats steps is made here too, as an array with one copy that is flipped.
 """
 
 from collections.abc import Callable, Collection, Sequence
@@ -34,7 +36,7 @@ from everydaycad.naming import (
     has_loose_piece,
 )
 from everydaycad.placing import DRAWN, Placing
-from everydaycad.repeating import on_repeat, renamed, spread
+from everydaycad.repeating import MIRRORED, on_repeat, renamed, spread
 from everydaycad.shapes import EdgeFinder, find_shapes
 
 
@@ -121,6 +123,11 @@ class Making:
     """Names that people gave. Those can change, so no copy has them."""
     size_of: Callable[[float | str], float]
     keep_going: Callable[[], None]
+    is_mirror: bool = False
+    """Whether what it makes is the other side of something."""
+
+    def _say(self, of_array: str, of_mirror: str) -> NotRepeated:
+        return NotRepeated(of_mirror if self.is_mirror else of_array)
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
@@ -133,7 +140,8 @@ class Making:
                 now = self._add_or_cut(now, *work)
                 is_changed = True
         if is_changed and not now.raw.is_valid:
-            message = "Open CASCADE makes a broken solid here. Move the copies a "
+            message = "Open CASCADE makes a broken solid here. Move the "
+            message += "plane a " if self.is_mirror else "copies a "
             raise NotRepeated(message + "little, so that round faces don't just touch.")
         return now
 
@@ -147,31 +155,44 @@ class Making:
         for item in items:
             self.keep_going()
             pieces += [self._called(it, item) for it in tool.pieces(part, item)]
+        misses = self._say(
+            f'None of the copies of "{step.name}" meet the part.',
+            f'On the other side, "{step.name}" doesn\'t meet the part.',
+        )
         if not pieces:
-            raise NotRepeated(f'None of the copies of "{step.name}" meet the part.')
+            raise misses
         is_cut = step.operation == "cut"
         operation = "cut" if is_cut else "add"
         keep = not is_cut and step.keep_lines
         changed = combine(operation, part, pieces, keep_lines=keep)
         self.keep_going()
-        missed = "Open CASCADE can't work out where the copies meet the part. Move "
-        missed += "them a little."
+        missed = self._say(
+            "Open CASCADE can't work out where the copies meet the part. Move them a "
+            "little.",
+            "Open CASCADE can't work out where the other side meets the part. Move the "
+            "plane a little.",
+        )
         if tool.is_checked and not adds_up(operation, part, pieces, changed):
-            raise NotRepeated(missed)
+            raise missed
         if changed is None:
-            raise NotRepeated("The copies cut the whole part away.")
+            raise self._say(
+                "The copies cut the whole part away.", "This cuts the whole part away."
+            )
         if not is_cut and has_loose_piece(changed, part):
             raise NotRepeated(self._loose(changed))
         volume = part.raw.volume
         if abs(changed.raw.volume - volume) <= 1e-9 * max(volume, 1):
             if not does_something(operation, part, pieces):
                 if is_cut:
-                    message = f'None of the copies of "{step.name}" meet the part.'
-                    raise NotRepeated(message)
-                message = f'The copies of "{step.name}" are all inside the part, so '
-                raise NotRepeated(f"{message}they add nothing.")
+                    raise misses
+                raise self._say(
+                    f'The copies of "{step.name}" are all inside the part, so they add '
+                    "nothing.",
+                    f'On the other side, "{step.name}" is all inside the part, so it '
+                    "adds nothing.",
+                )
             if not adds_up(operation, part, pieces, changed):
-                raise NotRepeated(missed)
+                raise missed
         return changed
 
     def _called(self, solid: NamedSolid, item: Item) -> NamedSolid:
@@ -191,6 +212,9 @@ class Making:
     def _loose(self, changed: NamedSolid) -> str:
         """Which copies don't touch the part, by the solids that have nothing else on
         them."""
+        if self.is_mirror:
+            message = "The other side doesn't touch the part. Pick another plane, or "
+            return f"{message}mirror less."
         start = f"{self.laid.id}/"
         found: list[str] = []
         for solid in changed.raw.solids():
@@ -232,6 +256,9 @@ class Making:
         except NotBlended as error:
             name = called[error.group][error.edge]
             message = f'"{step.name}" is on the original, but it can\'t go on "{name}"'
+            if self.is_mirror:
+                message += " as well. Change the size, or pick another plane."
+                raise NotRepeated(message) from error
             message += " as well. Skip that copy, or change the size or where the "
             raise NotRepeated(f"{message}copies are.") from error
 
@@ -247,3 +274,44 @@ def listed(copies: Sequence[str]) -> str:
 def moved(solids: Sequence[NamedSolid], item: Item) -> list[NamedSolid]:
     place = item.placing
     return [put(solid, place) for solid in solids]
+
+
+def other_half(
+    id: str,
+    part: NamedSolid,
+    across: Placing,
+    left_out: Collection[str],
+    keep_going: Callable[[], None],
+) -> NamedSolid:
+    """A part made one with its mirror image, by the step with this id. `left_out` are
+    names that people gave."""
+
+    def names[T](things: dict[T, list[str]]) -> dict[T, list[str]]:
+        return {
+            thing: [on_repeat(id, MIRRORED, it) for it in own if it not in left_out]
+            for thing, own in things.items()
+        }
+
+    image = put(part, across)
+    image = replace(
+        image,
+        raw_names=names(image.raw_names),
+        raw_edges=names(image.raw_edges),
+        steps=(id,),
+    )
+    keep_going()
+    whole = combine("add", part, [image])
+    keep_going()
+    if whole is not None and has_loose_piece(whole, part):
+        message = "The other half wouldn't touch the part. Pick a plane that the part "
+        raise NotRepeated(f"{message}reaches, or make a new part of it.")
+    if not does_something("add", part, [image]):
+        message = "The part is the same on both sides of this already, so there is "
+        raise NotRepeated(f"{message}nothing to add.")
+    if whole is None or not adds_up("add", part, [image], whole):
+        message = "Open CASCADE can't work out where the two halves meet. Move the "
+        raise NotRepeated(f"{message}plane a little.")
+    if not whole.raw.is_valid:
+        message = "Open CASCADE makes a broken solid here. Move the plane a little, so "
+        raise NotRepeated(f"{message}that round faces don't just touch.")
+    return whole
