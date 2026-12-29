@@ -68,7 +68,7 @@ While a script has the open file open, the app shows a border around the view, a
 - **The app** looks at the markers when it looks for changed files, four times a second. One that is held is a script at work. Once nobody holds it, the script has ended, and the app says for 60 more seconds that it was just working. An agent runs one script after another, and the next one takes over from there. A script that came and went between two looks shows too, by the time of its marker. The next script deletes markers that are over.
 - **Only `ecad.open` does this.** The server reads files in its own way, so the app never shows itself.
 - **A file without a history** gets its `.everydaycad` folder when a script opens it. Otherwise the first script on a file would never show. The history itself still starts with the first change.
-- **Renamed:** the marker keeps the old name. The app remembers which file it was about, and goes on showing it under the new name. An app that is started after that doesn't know, and shows nothing.
+- **Renamed:** the marker keeps the old name. If the app renames the file, or sees that something else did, it goes on showing the script under the new name. It only sees that for a file that is open in it and has a history. Otherwise there is no label until the next script.
 - **Trouble** never stops a script. If the marker can't be made, such as in a read-only folder, there is just no label.
 - On Windows, a folder can't be renamed or moved while a script that opened a file in it still runs. It can be deleted.
 

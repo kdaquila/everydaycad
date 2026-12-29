@@ -768,7 +768,7 @@ test("an empty folder is only called empty once the server has answered", () => 
 const saysOf = (by: Author[], is_over = false, name = "test.ecad.json") => {
   const working = { [name]: { kind: "working", name, by, is_over } as const };
   act(() => useServer.setState({ working }));
-  return screen.queryByText(/working on this file/)?.textContent;
+  return screen.queryByText(/working on this file/)?.closest("p")?.textContent;
 };
 
 test("says that scripts work on the open file, and on no other", () => {

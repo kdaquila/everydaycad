@@ -28,10 +28,16 @@ export function ScriptLabel() {
     // Always here, because screen readers only notice changes to something that already was.
     <p
       aria-live="polite"
-      className="mb-1.5 w-fit max-w-full truncate rounded-control bg-bar/90 px-2.5 py-1.5 text-link empty:hidden"
+      className="mb-1.5 flex w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 text-link empty:hidden"
     >
-      {scripts &&
-        `${capital(whoMade(scripts.by))} ${scripts.is_over ? "was just" : now} working on this file`}
+      {scripts && (
+        <>
+          <span className="truncate">{capital(whoMade(scripts.by))}</span>
+          <span className="shrink-0 whitespace-pre">
+            {` ${scripts.is_over ? "was just" : now} working on this file`}
+          </span>
+        </>
+      )}
     </p>
   );
 }
