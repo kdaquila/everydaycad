@@ -495,6 +495,7 @@ def test_the_page_asks_where_a_new_joint_puts_the_parts():
     assert moved
     assert moved.moved == close((0, 0, 54))
 
+    ask.document["parts"][1]["place"] = None
     stays = hand.desk.answer(ask.model_copy(update={"stays": True}))
     assert isinstance(stays, mt.JointMet)
     assert stays.parts == []

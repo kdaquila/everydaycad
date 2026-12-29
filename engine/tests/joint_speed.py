@@ -18,6 +18,7 @@ from everydaycad.joints import (
     Link,
     Mechanism,
     Motion,
+    free_of,
     matrix,
     quaternions,
 )
@@ -158,6 +159,12 @@ if __name__ == "__main__":
     # What the same costs when it is put together with relationships.
     drag("Linkage, related", related(warm), 1, np.array([0, 130.0, 0]), 180)
     drag("Chain, related", related(chain(10)), 9, np.array([200.0, 0, 0]), 180)
+    loose = [
+        Link(it.id, free_of("xy", "around z"), it.a, it.b, it.on_a, it.on_b)
+        for it in chain(10).links
+    ]
+    custom = Mechanism(10, loose, {0})
+    drag("Chain, custom", custom, 9, np.array([200.0, 0, 0]), 180)
     drag("Two gears", gears(2, -0.5), 1, np.array([20.0, 0, 0]), 540)
     drag("Ten gears in a row", gears(10, -1), 1, np.array([20.0, 0, 0]), 180)
     drag("Linkage of 10 with a gear", geared_linkage(), 1, np.array([0, 130.0, 0]), 180)
