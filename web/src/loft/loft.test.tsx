@@ -124,7 +124,7 @@ let answer: Solids | string | null;
 
 const panel = (name = "Loft") => screen.queryByRole("form", { name });
 const draft = () => useLoft.getState().draft!;
-const ids = () => draft().sections.map(({ id }) => id);
+const order = () => draft().sections.map(({ id }) => id);
 const steps = () => openFile()!.documents[0]!.steps;
 const last = () => steps().at(-1);
 const notice = () => useWindow.getState().notice;
@@ -217,12 +217,12 @@ test("the order can be changed, and each outline keeps its id", () => {
   open(withStep(vase));
   act(() => editLoft("vase"));
   click("Move Neck up");
-  expect(ids()).toEqual(["s1", "s3", "s2"]);
+  expect(order()).toEqual(["s1", "s3", "s2"]);
   expect(panel("Vase")?.textContent).toContain("Not used now");
   click("Remove Belly");
   expect(draft().matches).toEqual([]);
   add("belly");
-  expect(ids()).toEqual(["s1", "s3", "s2"]);
+  expect(order()).toEqual(["s1", "s3", "s2"]);
   press("Enter");
   expect(last()).toEqual({
     ...vase,
@@ -242,10 +242,10 @@ test("it can end in a point, which stays at the end or goes to the start", () =>
   expect(draft().sections).toEqual([outline("s1", "foot"), outline("s3", "belly"), point]);
   expect(placeAfter(draft(), 1, 1)).toBeUndefined();
   click("Move Point of Neck up");
-  expect(ids()).toEqual(["s2", "s1", "s3"]);
+  expect(order()).toEqual(["s2", "s1", "s3"]);
   click("End in a point");
   act(() => choosePoint({ as: "spot", at: "point", on: "origin" }));
-  expect(ids()).toEqual(["s2", "s1", "s3", "s4"]);
+  expect(order()).toEqual(["s2", "s1", "s3", "s4"]);
   // There is only room for one at the end.
   click("End in another point");
   act(() => choosePoint({ as: "spot", at: "point", on: "neck/p1" }));
@@ -373,7 +373,7 @@ test("a sketch that comes later can't be used by a loft that is there", () => {
   open({ ...file, documents: [{ ...home!, steps: later }] });
   act(() => editLoft("vase"));
   add("neck");
-  expect(ids()).toEqual(["s1", "s2"]);
+  expect(order()).toEqual(["s1", "s2"]);
   expect(notice()).not.toBe("");
 });
 
@@ -399,7 +399,7 @@ test("a sketch that goes away takes its outline and matches along", () => {
       steps: each.steps.filter(({ id }) => id !== "belly"),
     })),
   });
-  expect(ids()).toEqual(["s1"]);
+  expect(order()).toEqual(["s1"]);
   expect(draft().matches).toEqual([]);
 });
 
