@@ -119,7 +119,7 @@ def place_parts(document: EcadDocument, placings: Mapping[str, Placing]) -> None
     for id in parts:
         look(id)
     for id, placing in now.items():
-        if placing is not were[id]:
+        if placing is not were[id] or id in placings:  # which also tidies it up
             parts[id].place = placing.written()
 
 

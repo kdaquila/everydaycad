@@ -1886,8 +1886,8 @@ class _Builder:
         self._arrays[step.id] = array
 
     def _array_given(self, step: Array) -> tuple[Given, Plain]:
-        """What an array goes by that is in the model. For whole parts that is where they
-        are now, and otherwise where they were drawn."""
+        """What an array goes by that is in the model. For whole parts that is where
+        they are now, and otherwise where they were drawn."""
         shape = step.shape
         placed = self._placed if is_of_parts(step) else {}
 
