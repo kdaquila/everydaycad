@@ -60,6 +60,20 @@ A note that is still marked as under way says that a save was cut off. The next 
 - If the folder of a page is gone, the server hangs up on it. The page keeps what isn't saved, says so, and tries to connect until the folder is back. Then it saves.
 - Nothing is saved during a drag.
 
+## Scripts at work
+
+While a script has the open file open, the app shows a border around the view, and who it is. So a person can hold off while changes are on their way. It is a hint and not a lock: both go on as usual, and changes are combined. This is in `working.py`.
+
+- **The marker:** `ecad.open` makes a small file in `.everydaycad/open`, with the name of the file and the script's own name, `by`. The script holds it through the operating system, like the lock for saving. So it ends with the script, also if that crashes. A script that opens a file more than once has one marker for it.
+- **The app** looks at the markers when it looks for changed files, four times a second. One that is held is a script at work. Once nobody holds it, the script has ended, and the app says for 60 more seconds that it was just working. An agent runs one script after another, and the next one takes over from there. A script that came and went between two looks shows too, by the time of its marker. The next script deletes markers that are over.
+- **Only `ecad.open` does this.** The server reads files in its own way, so the app never shows itself.
+- **A file without a history** gets its `.everydaycad` folder when a script opens it. Otherwise the first script on a file would never show. The history itself still starts with the first change.
+- **Renamed:** the marker keeps the old name. If the app renames the file, or sees that something else did, it goes on showing the script under the new name. It only sees that for a file that is open in it and has a history. Otherwise there is no label until the next script.
+- **Trouble** never stops a script. If the marker can't be made, such as in a read-only folder, there is just no label.
+- On Windows, a folder can't be renamed or moved while a script that opened a file in it still runs. It can be deleted.
+
+Not shown: an agent that is thinking, for longer than those 60 seconds or before its first script, and a program that writes the file directly. A script that only looks at the file is shown too, and so is a Python session that stays open.
+
 ## Drafts
 
 A draft is a file that isn't saved yet (`engine/src/everydaycad/drafts.py`, and `web/src/server/drafts.ts` in the page). It is only in the server's memory. [Design decisions](decisions.md#documents) has the reasons.

@@ -49,6 +49,7 @@ from everydaycad import (
     renaming,
     reshape,
     saving,
+    working,
 )
 from everydaycad import format_types as ft
 from everydaycad.apart import change_texts
@@ -224,10 +225,15 @@ def new(name: str) -> "Model":
     return Model(file)
 
 
-def open(path: str | Path) -> "Model":
-    """Open a file, to look at it or change it. `save` puts the changes back in it."""
+def open(path: str | Path, *, by: str = "") -> "Model":
+    """Open a file, to look at it or change it. `save` puts the changes back in it.
+
+    Until your script ends, the app shows that it is working on the file. `by` is your
+    name, for that.
+    """
     seen = look(Path(path))
     model = Model(format.parse(seen.data)[0], seen)
+    working.mark(seen.path, by.strip())
     model.path = Path(path)
     return model
 

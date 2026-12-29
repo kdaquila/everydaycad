@@ -763,3 +763,20 @@ test("an empty folder is only called empty once the server has answered", () => 
   act(() => useServer.setState({ files: [] }));
   expect(screen.getByText("There are no files in this folder yet.")).toBeDefined();
 });
+
+/** What the view says when this comes from the server. */
+const saysOf = (by: Author[], is_over = false, name = "test.ecad.json") => {
+  const working = { [name]: { kind: "working", name, by, is_over } as const };
+  act(() => useServer.setState({ working }));
+  return screen.queryByText(/working on this file/)?.closest("p")?.textContent;
+};
+
+test("says that scripts work on the open file, and on no other", () => {
+  expect(saysOf([{ kind: "script" }])).toBe("A script is working on this file");
+  expect(saysOf([claude, { kind: "script", name: "Codex" }])).toBe(
+    "Claude and Codex are working on this file",
+  );
+  expect(saysOf([claude], true)).toBe("Claude was just working on this file");
+  expect(saysOf([], true)).toBeUndefined();
+  expect(saysOf([claude], false, "other.ecad.json")).toBeUndefined();
+});

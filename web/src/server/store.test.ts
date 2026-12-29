@@ -648,3 +648,20 @@ test("says why a file can't be opened", async () => {
   await until(() => expect(state().notice?.kind).toBe("failed"));
   expect(state().name).toBe("a.ecad.json");
 });
+
+test("hears of a script that works on the file, also under a new name", async () => {
+  const markers = path.join(folder, ".everydaycad", "open");
+  await mkdir(markers, { recursive: true });
+  // What a script leaves that has just ended.
+  const marker = JSON.stringify({ file: "a.ecad.json", by: "Claude" });
+  await writeFile(path.join(markers, "a.json"), marker);
+
+  const message = { by: [{ kind: "script", name: "Claude" }], is_over: true };
+  await until(() => expect(state().working).toMatchObject({ "a.ecad.json": message }));
+  await state().rename("b.ecad.json");
+  expect(state().working).toMatchObject({ "b.ecad.json": message });
+  expect(state().working).not.toHaveProperty(["a.ecad.json"]);
+
+  disconnect();
+  expect(state().working).toEqual({});
+});

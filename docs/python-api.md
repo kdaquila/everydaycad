@@ -55,7 +55,7 @@ print(arm.volume)  # 5486.902664
 model.save("two-plates.ecad.json")
 
 # Later, or in another script: open it, change it, look at it.
-model = ecad.open("two-plates.ecad.json")
+model = ecad.open("two-plates.ecad.json", by="Claude")
 model.set_variable("length", 90)
 print(model.parts["base"].size)  # (90.0, 40.0, 4.0)
 model.picture("two-plates.png")
@@ -69,6 +69,7 @@ Before the change, the file it saves is [two-plates.ecad.json](../examples/two-p
 You and the person in the app work on the same file. `save()` changes the file you opened, and every version of it is kept in its history. So don't save numbered copies.
 
 - Say who you are and what you did: `model.save(by="Claude", note="Longer base")`. The app shows that, with an Undo button. Always use the same name. Scripts that don't give one all count as the same.
+- The app shows that a script is working on the file, from `ecad.open` until the script ends. With `ecad.open(path, by="Claude")` it says who. It is only a hint for the person, and nothing waits for it.
 - **What others changed since you opened the file stays.** It is in the file and in your model afterwards, and a warning says what it was. Read it: two changes can each be fine and still not go together, and the warning also says when something can't be built any more, or when both changed the steps of one part.
 - **If you both changed the same thing, `save()` raises `ConflictError` and saves nothing.** It shows both values:
 

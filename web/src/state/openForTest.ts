@@ -22,6 +22,7 @@ export function openForTest(file: EcadFile = newFile("Document 1")) {
     stuck: false,
     opening: null,
     notice: null,
+    working: {},
     clashes: [],
     revision: "",
   });
