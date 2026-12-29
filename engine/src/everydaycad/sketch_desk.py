@@ -301,6 +301,8 @@ def _read(
         is_whole = name.endswith(WHOLE)
         if shape.radius is None:
             count = {2, 4} if is_whole else {1, 2}
+            if shape.rho is not None:
+                count = {3} if is_whole and 0 < shape.rho < 1 else set[int]()
         else:
             count = {1, 3} if is_whole else {1}
         if (
@@ -313,7 +315,7 @@ def _read(
             wrong = f'"{called}" is not something outside that can be used.'
             raise SketchError(wrong)
     outside = {
-        name: Fixed(shape.points, shape.radius)
+        name: Fixed(shape.points, shape.radius, shape.rho)
         for name, shape in (message.outside or {}).items()
     }
     return sketch, variables, outside

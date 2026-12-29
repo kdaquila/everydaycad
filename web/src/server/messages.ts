@@ -341,7 +341,7 @@ export interface Outside {
   [k: string]: OutsideShape;
 }
 /**
- * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
+ * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, the start, corner and end of a conic, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
  */
 export interface OutsideShape {
   /**
@@ -353,6 +353,10 @@ export interface OutsideShape {
    * Of a circle, or part of one.
    */
   radius?: number;
+  /**
+   * Of a conic.
+   */
+  rho?: number;
 }
 /**
  * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.
@@ -1082,6 +1086,7 @@ export interface EdgeShape {
    * @maxItems 4
    */
   poles?: [Place, Place, Place, Place];
+  conic?: EdgeConic;
   /**
    * Whether it goes all the way round.
    */
@@ -1102,6 +1107,19 @@ export interface EdgeShape {
    * Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
    */
   pieces?: FacePlaces[];
+}
+/**
+ * An edge that a sketch could draw as a conic curve, such as less than half of a circle or an ellipse.
+ */
+export interface EdgeConic {
+  /**
+   * Its start, corner and end.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  points: [Place, Place, Place];
+  rho: number;
 }
 export interface CornerShape {
   name: ShapeName;

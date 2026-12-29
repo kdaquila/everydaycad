@@ -3,7 +3,7 @@ sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
 from itertools import pairwise
-from math import atan2, cos, dist, hypot, radians, sin, tan, tau
+from math import atan2, cos, dist, hypot, radians, sin, sqrt, tan, tau
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from nanocct.BRep import BRep_Tool
@@ -11,10 +11,11 @@ from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.Geom import Geom_BezierCurve, Geom_BSplineCurve, Geom_TrimmedCurve
 from nanocct.GeomAPI import GeomAPI_ProjectPointOnCurve
 from nanocct.GeomConvert import GeomConvert
-from nanocct.gp import gp_Pnt
+from nanocct.gp import gp_Pnt, gp_Vec
 from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
 
+from everydaycad.format import LEAST_RHO
 from everydaycad.outside import Fixed
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
@@ -23,6 +24,7 @@ AXES = {"X": Axis.X, "Y": Axis.Y, "Z": Axis.Z}
 LEVEL = 1e-6  # how much an edge may rise, for its size, and still lie flat
 SEEN_LEAST = 1e-4  # mm. An edge that looks shorter stands up from the sketch.
 SOFTENED = 1e-5  # mm. More than `blending.py` moves the ends of a curve.
+ON_CONIC = 1e-6  # mm. As far as an edge can be off a conic, and be one.
 PIECES = 64  # in a round edge of an outline
 
 type Spot = tuple[float, float]
@@ -160,9 +162,74 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     return None
 
 
+@dataclass(frozen=True)
+class ConicEdge:
+    points: tuple[Vector, Vector, Vector]
+    """Its start, corner and end."""
+    rho: float
+
+
+CONICS = {GeomType.CIRCLE, GeomType.ELLIPSE, GeomType.HYPERBOLA, GeomType.PARABOLA}
+
+
+def conic(edge: Edge) -> ConicEdge | None:
+    """An edge as a conic of a sketch, if it is one: along such a conic, or part of an
+    ellipse, circle, parabola or hyperbola. Half an ellipse or more is too much for
+    one. A curve of a sketch stays a curve, also if it happens to be a parabola."""
+    kind = edge.geom_type
+    if kind not in {*CONICS, GeomType.BEZIER, GeomType.BSPLINE} or edge.is_closed:
+        return None
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    if kind not in CONICS and not (curve.IsRational() or curve.Degree() == 2):
+        return None
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    ends = list[Vector]()
+    ways = list[Vector]()
+    for at in (first, last):
+        spot, way = gp_Pnt(), gp_Vec()
+        curve.D1(at, spot, way)
+        if way.Magnitude() < 1e-12:
+            return None
+        ends.append(Vector(spot))
+        ways.append(Vector(way).normalized())
+    # Both ends leave towards the corner.
+    (start, end), (out, back) = ends, ways
+    square, gap = out.cross(back), end - start
+    size = square.dot(square)
+    if size < 1e-14:  # They run the same way, as at the ends of half a circle.
+        return None
+    along = gap.cross(back).dot(square) / size
+    corner = start + out * along
+    whole = (corner - start).cross(gap)
+    flat = whole.dot(whole)
+    if along <= 0 or not flat:
+        return None
+    # A place on it is a mix of the three points, and how much there is of each says
+    # what the weight of the corner is. That is the same all along a conic.
+    weights = list[float]()
+    for part in range(1, 8):
+        spot = Vector(curve.Value(first + (last - first) * part / 8))
+        there = spot - start
+        b = there.cross(gap).dot(whole) / flat
+        c = (corner - start).cross(there).dot(whole) / flat
+        a = 1 - b - c
+        mixed = start * a + corner * b + end * c
+        if min(a, b, c) <= 0 or (mixed - spot).length > ON_CONIC:
+            return None
+        weights.append(b / (2 * sqrt(a * c)))
+    rhos = [weight / (1 + weight) for weight in weights]
+    rho = sorted(rhos)[len(rhos) // 2]
+    reach = (corner - (start + end) * 0.5).length
+    if any(abs(it - rho) * reach > ON_CONIC for it in rhos):
+        return None
+    if not LEAST_RHO <= rho <= 1 - LEAST_RHO:
+        return None
+    return ConicEdge((start, corner, end), round(rho, 12))
+
+
 def cubic(edge: Edge) -> list[Vector] | None:
     """The ends of an edge with its handles in between, if it is a curve that a sketch
-    could have."""
+    could have. `conic` comes first."""
     if edge.geom_type not in {GeomType.BEZIER, GeomType.BSPLINE} or edge.is_closed:
         return None
     curve, first, last = BRep_Tool.Curve_s(edge.wrapped)
@@ -221,6 +288,20 @@ def _without_tiny_ends(spline: Geom_BSplineCurve) -> Geom_BSplineCurve | None:
     return whole
 
 
+def _as_conic(plane: Plane, edge: Edge) -> Fixed | None:
+    """All of an edge that is a conic, seen from straight above this plane. However it
+    leans, it is one with the same rho."""
+    if not (bow := conic(edge)):
+        return None
+    ways = [point - plane.origin for point in bow.points]
+    a, c, b = ((way.dot(plane.x_dir), way.dot(plane.y_dir)) for way in ways)
+    across, up = b[0] - a[0], b[1] - a[1]
+    beside = abs(across * (c[1] - a[1]) - up * (c[0] - a[0]))
+    if beside <= LEVEL * (across**2 + up**2):
+        return None  # It is seen from its side.
+    return Fixed([(_exact(x), _exact(y)) for x, y in (a, c, b)], rho=bow.rho)
+
+
 def all_of(plane: Plane, edge: Edge) -> Fixed | str:
     """All of an edge, as it is seen from straight above this plane, or why a sketch
     can't have it."""
@@ -231,6 +312,8 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
 
     if edge.geom_type == GeomType.CIRCLE:
         flat = seen_from(plane, edge)
+        if flat is None and (leaning := _as_conic(plane, edge)):
+            return leaning
         if flat is None:
             return "Seen from this sketch, that round edge isn't round."
         if edge.is_closed:
@@ -250,6 +333,8 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
     off = [abs(across * (y - along[0][1]) - up * (x - along[0][0])) for x, y in along]
     if hypot(across, up) > SEEN_LEAST and max(off) <= LEVEL * hypot(across, up) * size:
         return _pointing(along[0], along[-1])
+    if bow := _as_conic(plane, edge):
+        return bow
     if poles := cubic(edge):
         return Fixed([spot(pole) for pole in poles])
     return "That edge is a kind of curve that a sketch can't have."

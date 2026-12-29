@@ -7946,6 +7946,7 @@ class Sketch(Step[ft.Sketch]):
         shape = self.shape(conic)
         if not isinstance(shape, ft.Conic):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
+        self._check_own(shape.id)
         _check_rho(rho, self._model)
         new = bending.with_shape(
             self.data,
@@ -8539,9 +8540,10 @@ class Sketch(Step[ft.Sketch]):
         it, and give back their ids. They follow the part when it changes.
 
         A straight edge becomes a line, a round one that lies flat a circle or an arc,
-        and one along a curve of a sketch a curve. Raises `SketchError` for anything
-        else, and then nothing changes. A `projected` constraint holds each of them. If
-        that is taken out, it is a shape by itself.
+        and one along a curve of a sketch a curve. One along a conic of a sketch, or
+        that looks like less than half of an ellipse from there, becomes a conic. Raises
+        `SketchError` for anything else, and then nothing changes. A `projected`
+        constraint holds each of them. If that is taken out, it is a shape by itself.
         """
         from everydaycad.measure import Edge
         from everydaycad.projecting import add_projected
