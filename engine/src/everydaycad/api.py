@@ -7225,9 +7225,11 @@ class Sketch(Step[ft.Sketch]):
         return self._edit(reshape.remove(now, gone), place, [], None)
 
     def _as_shown(self, place: "Place") -> ft.Sketch:
-        """With the handles that mirrored curves have there, which can be other ones
-        than were written."""
-        return keep_mirrored(self.data, _complex(place))
+        """With the handles that curves have there, which can be other ones than were
+        written: those that are mirrored, or in line with something that moved."""
+        from everydaycad.flat import lined_up
+
+        return keep_mirrored(lined_up(self.data, place), _complex(place))
 
     def _edit(
         self,

@@ -179,6 +179,10 @@ function isKeptSmooth(sketch: Sketch, id: string) {
   );
 }
 
+/** Whether this has the shape of an edge that it is projected from. */
+const isProjection = (sketch: Sketch, id: string) =>
+  sketch.constraints.some(({ kind, items }) => kind === "projected" && items[0] === id);
+
 // Lines and curves
 
 function toCurve(sketch: Sketch, { id, name, drawing, start, end, construction }: Line): Sketch {
@@ -313,6 +317,8 @@ export function whyNotType(sketch: Sketch, id: string, type: PointType) {
   const ends = endsAt(sketch, id);
   if (isKeptSmooth(sketch, id))
     return "A constraint keeps the lines tangent here. Delete that first.";
+  if (ends.some(({ shape }) => shape.kind === "curve" && isProjection(sketch, shape.id)))
+    return "The curve here is projected, so it has the shape of its edge.";
   if (type === "corner") return undefined;
   if (type !== "free" && ends.length > 2) return "Only works where no more than two lines meet.";
   if (!ends.some(({ shape }) => shape.kind === "curve" || canBend(sketch, shape)))

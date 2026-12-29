@@ -23,6 +23,7 @@ from everydaycad.flat import (
     TooClose,
     cross,
     handle_of,
+    lined_up,
     meet,
     read_shapes,
 )
@@ -127,7 +128,7 @@ def trim(
         raise SketchError(f"There is no line, arc, circle or curve {id}.")
     solved = look_at(sketch, variables, outside).start
     places = {id: complex(*at) for id, at in solved.points.items()}
-    sketch = keep_mirrored(sketch, places)
+    sketch = keep_mirrored(lined_up(sketch, solved), places)
     flats = read_shapes(sketch, solved, guides=True)
     flat = flats[id]
     cuts = _find_cuts(sketch, flats, id)
@@ -560,10 +561,11 @@ class _Trimmer:
         other = rule.items[1 if rule.items[0] == own.id else 0]
         if rule.kind not in {"coincident", "tangent"} or other in reached:
             return None
-        at = self.solved.points.get(other)
-        found = (
-            flat.nearest(complex(*at)) if at else touching(flat, self._shape_of(other))
-        )
+        point = other if other in self.solved.points else self._meeting(other)
+        if point:
+            found = flat.nearest(complex(*self.solved.points[point]))
+        else:
+            found = touching(flat, self._shape_of(other))
         if found is None:
             return None
         cuts = self.before, self.after
@@ -576,6 +578,23 @@ class _Trimmer:
             ):
                 items = tuple(part.id if id == own.id else id for id in rule.items)
                 return rule.model_copy(update={"items": items})
+        return None
+
+    def _meeting(self, other: str) -> str | None:
+        """The point where another curve meets this one, which is an end of either."""
+        own = self.shape
+        curve = next((it for it in self.old.shapes if it.id == other), None)
+        if not isinstance(curve, Curve | Conic) or isinstance(own, Circle):
+            return None
+        at = self.solved.points
+        flats = read_shapes(self.old, self.solved, guides=True)
+        for point in (own.start, own.end, curve.start, curve.end):
+            spot = complex(*at[point])
+            if all(
+                abs(flat.at(flat.nearest(spot)) - spot) < TOUCH
+                for flat in (flats[own.id], flats[other])
+            ):
+                return point
         return None
 
     def _shape_of(self, id: str) -> Flat | None:

@@ -192,6 +192,15 @@ test("where a constraint keeps a curve tangent, it stays smooth", () => {
   expect(setType(tangent, places, "p2", "corner")).toBe(tangent);
 });
 
+test("a curve that is projected keeps the types of its points", () => {
+  const projected: Sketch = {
+    ...tangent,
+    constraints: [{ id: "c1", kind: "projected", items: ["s1", "e1.top & e1.side"] }],
+  };
+  expect(whyNotType(projected, "p2", "smooth")).toContain("is projected");
+  expect(setType(projected, placesOf(projected), "p2", "smooth")).toBe(projected);
+});
+
 test("bending a line goes on smoothly from its other end", () => {
   const joined = sketchForTest({ p1: [0, 30], p2: [0, 0], p3: [30, 0], p4: [60, 30] }, [
     line("l1", "p1", "p2"),

@@ -335,12 +335,14 @@ function keepConics(sketch: Sketch, lead: string[]): Sketch {
   };
 }
 
-/** The sketch with the handles that mirrored curves are shown with, which can be other ones than were written. */
-export const asShown = (sketch: Sketch) => keepMirrored(sketch, solvedIn(sketch).points);
-
-/** The same, and with handles in line with what they go on from, as `lined_up` in Python has them. */
+/**
+ * The sketch with the handles that curves are shown with, which can be other ones than were written:
+ * those that are mirrored, or in line with something that moved. `_as_shown` does it in Python.
+ */
 export const asDrawn = (sketch: Sketch, places: Places) =>
   keepMirrored(settle(sketch, places), places);
+
+export const asShown = (sketch: Sketch) => asDrawn(sketch, solvedIn(sketch).points);
 
 /** What leads after one handle was pulled: its curve, and the one across the point, unless that is the mirror image. */
 export function leading(sketch: Sketch, id: string, side: Side): string[] {

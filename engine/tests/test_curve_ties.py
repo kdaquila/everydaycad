@@ -35,6 +35,7 @@ from everydaycad.relations import (
     relations,
 )
 from everydaycad.solver import follow, solve
+from everydaycad.trim import NewIds, trim
 
 type Making = Callable[[Bends], str]
 
@@ -571,3 +572,47 @@ def test_only_what_is_linked_to_a_curve_is_solved_when_it_is_bent() -> None:
     place = follow(after, Formulas(), before)
     assert off_curve(after, place, point, curve) < GOOD
     assert [place.points[id] for id in away] == [(100, 0), (140, 3)]
+
+
+NEW = NewIds(("p90", "p91", "p92", "p93"), "k90", ("c90", "c91", "c92", "c93"))
+
+
+@pytest.mark.parametrize("is_on", [False, True])
+def test_two_conics_stay_smooth_when_the_far_end_of_one_is_trimmed(is_on: bool):
+    d = Bends()
+    if is_on:  # the end of the other one lies somewhere along it
+        first = d.conic(d.point(0, 0), d.point(30, 40), d.point(60, 0))
+        joint = d.point(20, 18.5)
+        second = d.conic(joint, d.point(0, 18), d.point(-10, 40))
+        d.rule("coincident", joint, first)
+        gone, x, at = first, 50, (58, 2)
+    else:
+        joint = d.point(30, 20)
+        first = d.conic(d.point(0, 0), d.point(10, 20), joint)
+        second = d.conic(joint, d.point(50, 20), d.point(70, 0))
+        gone, x, at = second, 60, (68, 2)
+    tie = d.rule("tangent", first, second)
+    d.line(d.point(x, -5), d.point(x, 40))
+    found = trim(d.sketch(), [], {}, gone, at, NEW)
+    assert found
+    assert tie in [rule.id for rule in found.sketch.constraints]
+
+
+def test_a_curve_is_trimmed_as_it_is_shown_after_the_line_beside_it_turned():
+    d = Bends()
+    first, joint, last = d.point(-20, 0), d.point(0, 0), d.point(60, 0)
+    d.line(first, joint)
+    curve = d.bend(joint, last, (20, 0), (-20, 30))
+    d.types[joint] = "smooth"
+    d.line(d.point(30, -40), d.point(30, 60))
+    d.fix(first, last)
+    d.size("horizontal", 20, "origin", joint)
+    d.size("vertical", "drop", joint, first)  # it was 0 when the handle was written
+    sketch, variables = d.sketch(), [Variable(name="drop", value=10)]
+    place = look_at(sketch, variables).start
+    shown = shapes_at(sketch, place)[curve]
+    found = trim(sketch, variables, {}, curve, (50, 10), NEW)
+    assert found
+    left = shapes_at(found.sketch, look_at(found.sketch, variables).start)[curve]
+    for t in (0.25, 0.5, 0.75, 1):
+        assert abs(shown.at(shown.nearest(left.at(t))) - left.at(t)) < 2e-5

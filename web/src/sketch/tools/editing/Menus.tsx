@@ -158,7 +158,9 @@ export function deleteItems(
           : `the ${NAMES[kind]}`;
   const isJoining = closeGap && isPoint && ids.length === 1;
   const edit = (now: Sketch) =>
-    isJoining ? dissolve(now, solvedIn(now).points, ids[0]!) : also(remove(now, ids, kept));
+    isJoining
+      ? dissolve(asShown(now), solvedIn(now).points, ids[0]!)
+      : also(remove(now, ids, kept));
   if (isJoining)
     apply(edit, sketch, what, ids, aroundJoined(sketch, ids[0]!), joinedAt(sketch, ids[0]!));
   else apply(edit, sketch, what, ids);
@@ -359,7 +361,7 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
     change(
       (now, file) => {
         const { points, rhos } = solvedIn(now);
-        halves = split(file, now, points, id, along, rhos);
+        halves = split(file, asShown(now), points, id, along, rhos);
         return halves?.sketch ?? now;
       },
       (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),
@@ -387,7 +389,7 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
           name={shape.kind === "line" ? "Make it a curve" : "Make it straight"}
           whyNot={whyNotBend(sketch, id)}
           onClick={() => {
-            change((now) => bendOrStraighten(now, solvedIn(now).points, id));
+            change((now) => bendOrStraighten(asShown(now), solvedIn(now).points, id));
             selectItems([id]);
           }}
         />

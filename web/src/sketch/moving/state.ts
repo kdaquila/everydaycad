@@ -53,16 +53,22 @@ export async function rhoChange(id: string, typed: string): Promise<Edit | undef
   return (now) => withRho(now, id, Number.isNaN(number) ? typed : number);
 }
 
+const CANT_BEND = "What is tied to this curve can't follow that. Nothing was changed.";
+
+function bend(sketch: Sketch, edit: Edit) {
+  const before = asSolved(sketch);
+  return bringAlong(before, edit(before));
+}
+
 /** Does this to the open sketch, along with all that is tied to the curves it changes. Says whether it did. */
 export function bendBy({ id }: Sketch, edit: Edit) {
   const isStale = watchIds();
   return inLine(async () => {
     const sketch = openSketch();
     if (!sketch || sketch.id !== id || isStale()) return false;
-    const before = asSolved(sketch);
-    const found = await bringAlong(before, edit(before));
+    const found = await bend(sketch, edit);
     if (typeof found === "string") {
-      say("What is tied to this curve can't follow that. Nothing was changed.");
+      say(CANT_BEND);
       return false;
     }
     if (!isStill(sketch)) {
@@ -143,8 +149,14 @@ const CHANGED = "The sketch was changed meanwhile. Try that again.";
 
 async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed, also?: Edit) {
   const isMoved = Boolean(x || y);
+  const bent = also && (await bend(sketch, also));
+  if (typeof bent === "string") {
+    say(CANT_BEND);
+    return false;
+  }
+  const from = bent?.sketch ?? sketch;
   const shifted = await useServer.getState().askSketch("shift", {
-    ...aboutSketch(sketch),
+    ...aboutSketch(from),
     items,
     ...(isMoved && { by: [x || 0, y || 0] as [string | number, string | number] }),
     ...(turn && { turn }),
@@ -169,11 +181,11 @@ async function shiftNow(sketch: Sketch, items: string[], { x, y, turn }: Typed, 
   dim();
   const { points, radii } = shifted.place;
   const next = withPlaces(
-    turnAlong(also ? also(sketch) : asShown(sketch), items, shifted.angle ?? 0),
+    turnAlong(bent?.sketch ?? asShown(sketch), items, shifted.angle ?? 0),
     shifted.place,
     items,
   );
-  const moves = [...Object.keys(points), ...Object.keys(radii)];
+  const moves = [...Object.keys(points), ...Object.keys(radii), ...(bent?.moves ?? [])];
   dropPiece();
   if (moves.length || also)
     changeSketch(sketch.id, () => (moves.length ? withAllPlaces(next, moves) : next));

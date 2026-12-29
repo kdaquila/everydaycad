@@ -197,3 +197,28 @@ test("rho can be a variable, and the drawing follows that", async () => {
   expect(message()).toContain("The rho of this curve is fullness.");
   expect(sketchNow().shapes.find(({ id }) => id === "k1")).toMatchObject({ rho: "fullness" });
 });
+
+test("a rho that is typed along with a move brings along what is tied to the curve", async () => {
+  await openInPage({ ...bent, constraints: [{ id: "c1", kind: "tangent", items: ["l1", "k1"] }] });
+  await act(settled);
+  act(() => selectItems(["k1"]));
+  act(() => screen.getByLabelText(/How far the curve goes/).focus());
+  await user.keyboard("0.7");
+  act(() => screen.getByLabelText("Move along X, in mm").focus());
+  await user.keyboard("5{Enter}");
+  await act(settled);
+  const conic = sketchNow().shapes.find(({ id }) => id === "k1");
+  expect(conic).toMatchObject({ rho: 0.7 });
+  // As it is written, so before anything is solved again.
+  const at = new Map(sketchNow().points.map((point) => [point.id, point.at]));
+  const [a, b] = [at.get("p5")!, at.get("p6")!];
+  const way = minus(b, a);
+  const sides = linesOf(sketchNow(), { points: at, radii: new Map() })
+    .find(({ id }) => id === "k1")!
+    .points.map((spot) => {
+      const [x, y] = minus(spot, a);
+      return (way[0] * y - way[1] * x) / lengthOf(way);
+    });
+  expect(Math.max(...sides)).toBeCloseTo(0, 1);
+  expect(at.get("p1")![0]).toBeCloseTo(-35, 0);
+});
