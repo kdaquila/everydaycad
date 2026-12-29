@@ -20,6 +20,7 @@ import {
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
 
+import { type NewItem, pinned, withGuide } from "./guide";
 import { runOf, startOfPath } from "./pipe";
 import { type Draft, SIZES, type Sizes, type Spot } from "./state";
 
@@ -118,29 +119,6 @@ export const about = (typed: string, otherwise = 10) => {
   return size !== undefined && size > 0 ? size : otherwise;
 };
 
-/** Holds a point where it is, measured from the origin. As `_place` in `api.py` does it. */
-function pinned(
-  sketch: Sketch,
-  point: string,
-  [x, y]: Position,
-  newItem: (prefix: string) => string,
-) {
-  const { constraints, dimensions } = sketch;
-  if (!x && !y)
-    constraints.push({ id: newItem("c"), kind: "coincident", items: [point, "origin"] });
-  else
-    for (const [kind, across, value] of [
-      ["horizontal", "vertical", x],
-      ["vertical", "horizontal", y],
-    ] as const) {
-      const items: [string, string] = ["origin", point];
-      // Nothing can be 0 apart, but it can be level.
-      if (value) dimensions.push({ id: newItem("d"), kind, items, value: Math.abs(value) });
-      else constraints.push({ id: newItem("c"), kind: across, items });
-    }
-  return sketch;
-}
-
 /** Half a circle, closed by a line through its middle to turn it around. */
 function halfCircle(drawing: Drawing, [x, y]: Position, draft: Draft, newItem: NewItem) {
   const { sketch } = drawing;
@@ -225,8 +203,6 @@ function wireRound(drawing: Drawing, draft: Draft, newItem: NewItem) {
   return sketch;
 }
 
-type NewItem = (prefix: string) => string;
-
 /**
  * The outline, with a dimension for each size, and its middle held where it was clicked. The middle of
  * a rectangle is on a construction line between two corners, so it grows the same way on all sides.
@@ -281,16 +257,28 @@ const homeOf = ([first]: Draft["path"]) => first && runOf(first.on)?.home;
 export const homeIn = ({ kind, path, spot }: Pick<Draft, "kind" | "path" | "spot">) =>
   kind === "pipe" ? homeOf(path) : spot?.home;
 
-/** What a pipe or a coil needs a plane for: an outline that isn't in what was clicked. */
-function standsOn({ kind, path, spot }: Draft): PlanePlace | undefined {
+/**
+ * What a pipe or a coil needs a plane for: an outline that isn't in what was clicked. A pipe can need
+ * a line for that plane as well, which is in the file then.
+ */
+function standsOn(
+  { kind, path, spot }: Draft,
+  file: EcadFile,
+  document: EcadDocument,
+): { file: EcadFile; place?: PlanePlace } {
   if (kind === "pipe") {
     const start = startOfPath(path);
-    return typeof start === "string" ? undefined : start.place;
+    if (typeof start === "string") return { file };
+    const { by } = start;
+    return "place" in by ? { file, ...by } : withGuide(file, document, by.guide);
   }
-  if (kind !== "coil" || !spot) return undefined;
+  if (kind !== "coil" || !spot) return { file };
   const at: Position = [tidy(spot.at[0]), tidy(spot.at[1])];
   // Its y goes straight up from there.
-  return { kind: "lean", on: spot.on, ...(at.some(Boolean) && { at }), toward_y: -90 };
+  return {
+    file,
+    place: { kind: "lean", on: spot.on, ...(at.some(Boolean) && { at }), toward_y: -90 },
+  };
 }
 
 function pathOf({ path, corners }: Draft): AlongPath | undefined {
@@ -331,14 +319,15 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const part = operation !== "new" ? draft.part : home && !made.has(home) ? home : "";
   if (part === undefined) return undefined;
   const partName = nextName(document, "Part");
-  const place = standsOn(draft);
+  const { file: guided, place } = standsOn(draft, file, document);
   const planeName = nextName(document, "Plane");
-  const plane = place && newId(file, "step", planeName);
+  const plane = place && newId(guided, "step", planeName);
   const based = place
-    ? addMarker(file, document.id, { name: planeName, part: home, kind: "plane", place })
-    : file;
+    ? addMarker(guided, document.id, { name: planeName, part: home, kind: "plane", place })
+    : guided;
   const on = plane ? `${plane}/plane` : (spot?.on ?? "");
-  const sketchName = nextName(document, "Sketch");
+  // The line can have a sketch of its own.
+  const sketchName = nextName(documentIn(guided, document.id) ?? document, "Sketch");
   const sketch = newId(based, "step", sketchName);
   const added = addSketch(based, document.id, { name: sketchName, on, part: home });
   const at: Position = plane || !spot ? [0, 0] : [tidy(spot.at[0]), tidy(spot.at[1])];

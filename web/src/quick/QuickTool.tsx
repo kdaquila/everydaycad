@@ -21,7 +21,7 @@ import {
   isTurned,
   whyNotDone,
 } from "./mode";
-import { startOfPath } from "./pipe";
+import { type Guide, startOfPath } from "./pipe";
 import { type Draft, type Kind, SIZES, type Sizes, useQuick } from "./state";
 
 const TITLES: Record<Kind, string> = {
@@ -42,14 +42,26 @@ const LABELS: Record<keyof Sizes, string> = {
   turns: "Turns",
 };
 
+/** What is added so that a pipe can start at a curve, and what that doesn't do. */
+function whatHolds({ on, edge, isCopied }: Guide, { steps }: EcadDocument) {
+  const line = edge
+    ? "a construction line in a sketch of its own"
+    : `a construction line that is added to ${steps.find(({ id }) => id === on.split("/")[0])?.name}`;
+  const what = `The pipe starts by ${line}.`;
+  if (!isCopied) return what;
+  return `${what} If the curve starts another way later, change that line too.`;
+}
+
 /** What it goes along, and what is wrong with that. */
 function Along({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const { path, corners } = draft;
   const start = path.length ? startOfPath(path) : undefined;
+  const guide = typeof start === "object" && "guide" in start.by ? start.by.guide : undefined;
   return (
     <>
       <PathRow draft={draft} document={document} onChoose={choosePath} />
       {typeof start === "string" && <p className="text-small text-error-text">{start}</p>}
+      {guide && <p className="text-small text-muted">{whatHolds(guide, document)}</p>}
       {path.length > 1 && (
         <SelectField
           label="Sharp turns"

@@ -5,31 +5,51 @@ import { savedSolids } from "@/hole/look";
 import { fits } from "@/model/fits";
 import { isOnlyCounted } from "@/model/selection";
 import { itemIn } from "@/plane/bases";
-import { endsOf, leaning } from "@/plane/lean";
+import { endsOf, leaning, linePlane } from "@/plane/lean";
 import { squarePlane, upward } from "@/plane/maths";
+import type { OutsideShape } from "@/server/messages";
+import type { Solid } from "@/server/shapes";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { handleAt } from "@/sketch/handles";
 import { type Plane, planeOf, toSketch, toSpace } from "@/sketch/plane";
-import { tidySpot } from "@/sketch/snap";
 
 /*
  * Where a pipe starts: at an end of its path that a plane can be put square to, as the outline of a
- * sweep has to be. The plane goes by the path wherever it can, and so follows it.
+ * sweep has to be. The plane always goes by the path, and so follows it. At a curve, it needs a
+ * construction line for that: see `guide.ts`.
  */
 
-/** A plane square to the path, as the file has it and as the view needs it. */
+/** A plane square to the path, as the view needs it and as the file gets it. */
 export interface Start {
-  place: PlanePlace;
   plane: Plane;
+  /** The plane in the file, or the line that it needs first. */
+  by: { place: PlanePlace } | { guide: Guide };
 }
+
+/**
+ * A line in a sketch, from where a pipe starts. It goes to the center of a circle or an arc, and
+ * along any other curve.
+ */
+export interface Guide {
+  /** The circle or curve of a sketch, such as route/a1, or the edge. */
+  on: string;
+  /** For an edge: its part, the flat face for a sketch to have it in, and what it is there. */
+  edge?: { part: string; face: string; seen: OutsideShape };
+  /** The end that it starts at. A circle has none. */
+  side?: Side;
+  from: Position;
+  to: Position;
+  /** True along the handle of a curve, which it only has the numbers of. */
+  isCopied?: boolean;
+}
+
+type Side = "start" | "end";
 
 /** One place on a path. */
 interface End {
   at: Vector3;
   /** Nothing if no plane can be put there. */
   start?: Start;
-  /** Whether that plane goes by the path. If not, it only has numbers. */
-  follows: boolean;
 }
 
 /** One line, curve or edge. */
@@ -43,56 +63,41 @@ interface Run {
 
 /** As far apart as two ends can be and still meet. The points of the view are only this exact. */
 const NEAR = 1e-3;
-/** How far off, in radians, a curve can be from the x or y of what it is drawn on. */
-const ALONG = 1e-4;
-
-/** Something flat that the file has a name for. */
-interface Flat {
-  on: string;
-  plane: Plane;
-}
-
-/** Straight up from something flat, and square to a curve on it that goes along its x or y there. */
-function standing({ on, plane }: Flat, spot: Position, way: Position): Start | undefined {
-  const length = Math.hypot(...way);
-  const [x, y] = [Math.abs(way[0]), Math.abs(way[1])];
-  if (!length || Math.min(x, y) / length > ALONG) return undefined;
-  const at = tidySpot(spot);
-  const lean = x > y ? { toward_x: 90 } : { toward_y: 90 };
-  return {
-    place: { kind: "lean", on, ...(at.some(Boolean) && { at }), ...lean },
-    plane: leaning(plane, at, lean.toward_x ?? 0, lean.toward_y ?? 0),
-  };
-}
 
 const straight = (on: string, way: Vector3, at: Vector3, through: PointRef): End => ({
   at,
-  start: { place: { kind: "square", on, through }, plane: squarePlane({ at, way }, at) },
-  follows: true,
+  start: { plane: squarePlane({ at, way }, at), by: { place: { kind: "square", on, through } } },
 });
 
-const curved = (flat: Flat, spot: Position, way: Position | undefined): End => ({
-  at: toSpace(flat.plane, spot),
-  start: way && standing(flat, spot, way),
-  follows: false,
-});
+/** At a circle or an arc, whose middle the line goes to. */
+function round(plane: Plane, guide: Guide): End {
+  const line = linePlane(plane, guide.from, guide.to);
+  const start = line && { plane: leaning(line, [0, 0], 0, 90), by: { guide } };
+  return { at: toSpace(plane, guide.from), start };
+}
 
-/** Square to the way from one place to another. */
-const across = ([ax, ay]: Position, [bx, by]: Position): Position => [ay - by, bx - ax];
+/** At any other curve, which leaves that end the way that the line goes. */
+function bent(plane: Plane, guide: Guide): End {
+  const [at, to] = [toSpace(plane, guide.from), toSpace(plane, guide.to)];
+  const way = to.sub(at);
+  // One without a handle doesn't say which way it goes.
+  if (way.length() < NEAR) return { at };
+  return { at, start: { plane: squarePlane({ at, way: way.normalize() }, at), by: { guide } } };
+}
 
 /** A shape of a sketch. */
 function runInSketch(on: string): Run | undefined {
   const { sketch, shape } = itemIn(on) ?? {};
   const plane = sketch && placeOf(sketch)?.plane;
   if (!sketch || !shape || !plane) return undefined;
-  const flat = { on: sketch.on, plane };
   const { points, radii } = solvedIn(sketch);
   const home = sketch.part;
   if (shape.kind === "circle") {
     const center = points.get(shape.center);
     const radius = radii.get(shape.id) ?? shape.radius;
     if (!center) return undefined;
-    return { home, ends: [], between: curved(flat, [center[0] + radius, center[1]], [0, 1]) };
+    const from: Position = [center[0] + radius, center[1]];
+    return { home, ends: [], between: round(plane, { on, from, to: center }) };
   }
   const [start, end] = [points.get(shape.start), points.get(shape.end)];
   if (!start || !end) return undefined;
@@ -106,15 +111,17 @@ function runInSketch(on: string): Run | undefined {
       between: straight(on, way, a.clone().lerp(b, 0.5), { kind: "middle", on }),
     };
   }
-  /** The way it leaves an end, whichever way round. */
-  const wayAt = (side: "start" | "end"): Position | undefined => {
-    const spot = side === "start" ? start : end;
-    if (shape.kind === "curve") return handleAt(sketch, points, { shape, side });
-    const other = points.get(shape.kind === "arc" ? shape.center : shape.corner);
-    if (!other) return undefined;
-    return shape.kind === "arc" ? across(other, spot) : [other[0] - spot[0], other[1] - spot[1]];
+  const endAt = (side: Side): End => {
+    const from = side === "start" ? start : end;
+    if (shape.kind === "curve") {
+      const [x, y] = handleAt(sketch, points, { shape, side });
+      return bent(plane, { on, side, from, to: [from[0] + x, from[1] + y], isCopied: true });
+    }
+    const to = points.get(shape.kind === "arc" ? shape.center : shape.corner);
+    if (!to) return { at: toSpace(plane, from) };
+    return (shape.kind === "arc" ? round : bent)(plane, { on, side, from, to });
   };
-  return { home, ends: [curved(flat, start, wayAt("start")), curved(flat, end, wayAt("end"))] };
+  return { home, ends: [endAt("start"), endAt("end")] };
 }
 
 /** An edge of a part, as it is saved. */
@@ -134,7 +141,7 @@ function runOnPart(on: string): Run | undefined {
       // One that can't be told apart from others has no name for the file.
       return corner && !isOnlyCounted(corner.name)
         ? straight(on, way, at, { kind: "corner", on: corner.name })
-        : { at, follows: false };
+        : { at };
     };
     const middle = ends[0].clone().lerp(ends[1], 0.5);
     return {
@@ -143,22 +150,61 @@ function runOnPart(on: string): Run | undefined {
       between: straight(on, way, middle, { kind: "middle", on }),
     };
   }
-  const { line, center, closed } = edge;
-  const places = [0, line.length - 3].map((index) => new Vector3().fromArray(line, index));
   const face = edge.faces
     .map((index) => solid.faces[index])
     .find((each) => each?.plane && !isOnlyCounted(each.name));
-  if (!face?.plane || !center)
-    return { home, ends: closed ? [] : places.map((at) => ({ at, follows: false })) };
-  const flat = { on: face.name, plane: planeOf(face.plane) };
-  const middle = toSketch(flat.plane, new Vector3(...center));
-  const [spot, last] = places.map((at) => toSketch(flat.plane, at));
-  if (!spot || !last) return undefined;
-  if (closed) {
-    const radius = edge.radius ?? Math.hypot(spot[0] - middle[0], spot[1] - middle[1]);
-    return { home, ends: [], between: curved(flat, [middle[0] + radius, middle[1]], [0, 1]) };
+  const seen = face?.plane && seenOn(planeOf(face.plane), edge);
+  if (!face?.plane || !seen) {
+    const places = [0, edge.line.length - 3].map((at) => new Vector3().fromArray(edge.line, at));
+    return { home, ends: edge.closed ? [] : places.map((at) => ({ at })) };
   }
-  return { home, ends: [spot, last].map((at) => curved(flat, at, across(middle, at))) };
+  const plane = planeOf(face.plane);
+  const guide = { on, edge: { part: home, face: face.name, seen } };
+  const [a, b, c, d] = seen.points;
+  if (seen.radius === undefined)
+    return {
+      home,
+      ends: [
+        bent(plane, { ...guide, side: "start", from: a, to: b!, isCopied: true }),
+        bent(plane, { ...guide, side: "end", from: d!, to: c!, isCopied: true }),
+      ],
+    };
+  if (edge.closed) {
+    const from: Position = [a[0] + seen.radius, a[1]];
+    return { home, ends: [], between: round(plane, { ...guide, from, to: a }) };
+  }
+  return {
+    home,
+    ends: [
+      round(plane, { ...guide, side: "start", from: b!, to: a }),
+      round(plane, { ...guide, side: "end", from: c!, to: a }),
+    ],
+  };
+}
+
+/**
+ * All of an edge of something flat, as `all_of` in `places.py` has it: the center of a circle, with
+ * the ends of an arc, or a curve with its handles. Nothing for one that a sketch can't have.
+ */
+function seenOn(plane: Plane, edge: Solid["edges"][number]): OutsideShape | undefined {
+  const spot = (at: Vector3) => toSketch(plane, at);
+  if (edge.poles) {
+    const [a, b, c, d] = edge.poles.map((at) => spot(new Vector3(...at)));
+    return { points: [a!, b!, c!, d!] };
+  }
+  const { line, center, radius, closed } = edge;
+  if (!center || radius === undefined) return undefined;
+  const middle = spot(new Vector3(...center));
+  if (closed) return { points: [middle], radius };
+  const count = line.length / 3;
+  const [start, half, end] = [0, Math.floor(count / 2), count - 1].map((index) =>
+    spot(new Vector3().fromArray(line, index * 3)),
+  );
+  const turn = ([x, y]: Position) => Math.atan2(y - middle[1], x - middle[0]);
+  const after = (at: Position) => (turn(at) - turn(start!) + 4 * Math.PI) % (2 * Math.PI);
+  // An arc of a sketch goes counter-clockwise.
+  const [from, to] = after(half!) < after(end!) ? [start!, end!] : [end!, start!];
+  return { points: [middle, from, to], radius };
 }
 
 export const runOf = (on: string) => runInSketch(on) ?? runOnPart(on);
@@ -184,7 +230,10 @@ function isJoined(runs: Run[]) {
   return !left.length;
 }
 
-/** Where a pipe along these starts, or why it can't. The first piece that can be is the one. */
+/**
+ * Where a pipe along these starts, or why it can't. Best is a straight piece, which needs no line, and
+ * then one that the line can be tied to.
+ */
 export function startOfPath(path: { on: string }[]): Start | string {
   const runs = path.map(({ on }) => runOf(on));
   const known = runs.filter((run) => run !== undefined);
@@ -197,6 +246,7 @@ export function startOfPath(path: { on: string }[]): Start | string {
   const loose = ends.filter((end) => countAt(end) === 1);
   // One that goes all the way round can start anywhere, but best where there is no turn.
   const places = loose.length ? loose : [...known.flatMap(({ between }) => between ?? []), ...ends];
-  const can = places.filter(({ start }) => start);
-  return (can.find(({ follows }) => follows) ?? can[0])?.start ?? NO_START;
+  const can = places.flatMap(({ start }) => start ?? []);
+  const firm = can.find(({ by }) => "guide" in by && !by.guide.isCopied);
+  return can.find(({ by }) => "place" in by) ?? firm ?? can[0] ?? NO_START;
 }

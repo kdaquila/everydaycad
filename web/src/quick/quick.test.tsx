@@ -87,6 +87,9 @@ const route: Sketch = {
     p8: [10, 10],
     p9: [0, 0],
     p10: [10, 10],
+    p11: [40, 0],
+    p12: [60, 0],
+    p13: [60, 20],
   }).map(([id, [x = 0, y = 0]]) => ({ id, at: [x, y] })),
   shapes: [
     { id: "l1", kind: "line", start: "p1", end: "p2" },
@@ -95,6 +98,8 @@ const route: Sketch = {
     { id: "l3", kind: "line", start: "p6", end: "p7" },
     { id: "a2", kind: "arc", center: "p9", start: "p8", end: "p5" },
     { id: "o1", kind: "circle", center: "p10", radius: 5 },
+    { id: "s1", kind: "curve", start: "p11", end: "p12", start_handle: [5, 5] },
+    { id: "s2", kind: "curve", start: "p13", end: "p13" },
   ],
 };
 const withRoute: EcadFile = {
@@ -132,10 +137,10 @@ const box = (name: string) =>
 const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
 const button = (name: string) => screen.getByRole("button", { name });
 const said = (text: string) => screen.queryByText(text, { ignore: "[hidden]" });
-/** The plane of a pipe along these, or why there is none. */
+/** What a pipe along these starts by, or why it can't. */
 function from(...items: string[]) {
   const begin = startOfPath(items.map((item) => ({ on: `route/${item}` })));
-  return typeof begin === "string" ? begin : begin.place;
+  return typeof begin === "string" ? begin : begin.by;
 }
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 
@@ -559,10 +564,14 @@ test("a pipe along an edge is added to its part", () => {
 test("a pipe starts where a plane can be square to its path, or says why it can't", () => {
   act(() => open(withRoute, [cube()]));
   // The first loose end of a line, also when a curve was picked first.
-  expect(from("a1", "l2")).toMatchObject({ kind: "square", on: "route/l2" });
-  expect(from("a1")).toEqual({ kind: "lean", on: "XZ", at: [-10, 20], toward_x: 90 });
-  expect(from("o1")).toEqual({ kind: "lean", on: "XZ", at: [15, 10], toward_y: 90 });
-  expect(from("a2")).toMatch(/^The pipe can't start at a curve like this one/);
+  expect(from("a1", "l2")).toMatchObject({ place: { kind: "square", on: "route/l2" } });
+  expect(from("a1")).toEqual({
+    guide: { on: "route/a1", side: "start", from: [-10, 20], to: [-10, 30] },
+  });
+  expect(from("o1")).toEqual({ guide: { on: "route/o1", from: [15, 10], to: [10, 10] } });
+  expect(from("s1")).toMatchObject({ guide: { from: [40, 0], to: [45, 5] } });
+  // It doesn't say which way it leaves either end.
+  expect(from("s2")).toMatch(/^The pipe can't start at a curve like this one/);
   expect(from("l1", "l3")).toMatch(/don't join up/);
   expect(from("l1", "o1")).toMatch(/closed by itself/);
   expect(from("l1", "gone")).toMatch(/is gone/);
