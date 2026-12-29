@@ -19,6 +19,8 @@ export async function copyText(text: string, said = text) {
   }
 }
 
+const COPYABLE = new Set<Picked["kind"]>(["part", "face", "edge", "corner"]);
+
 /** A part goes by its id: two can have the same name, and a name can have quotes in it. */
 const nameOf = ({ kind, part, name }: Picked) => (kind === "part" ? part : name);
 
@@ -39,6 +41,9 @@ export function whyNotCopyName() {
     return "This is for parts, faces, edges and corners. Leave the sketch first.";
   const { selected } = useSelection.getState();
   if (!selected.length) return "Select a part, face, edge or corner first.";
+  // A step can have the same id as a part, so a copied one wouldn't say which of them is meant.
+  if (selected.some(({ kind }) => !COPYABLE.has(kind)))
+    return "Only parts, faces, edges and corners have a name to copy.";
   const wrong = selected.find(whyNoName);
   if (!wrong) return undefined;
   const which = selected.length > 1 ? `One ${wrong.kind} that is selected` : `This ${wrong.kind}`;

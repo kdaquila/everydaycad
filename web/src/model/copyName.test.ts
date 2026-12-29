@@ -86,6 +86,11 @@ test("what a tool only shows so far isn't copied", () => {
   );
 });
 
+test("a step isn't copied, as it can have the same id as a part", () => {
+  choose(part, { kind: "step", part: "plate", name: "plate" });
+  expect(command.whyNot?.()).toBe("Only parts, faces, edges and corners have a name to copy.");
+});
+
 test("without anything selected, or in a sketch, it says what to do", () => {
   choose();
   expect(command.whyNot?.()).toBe("Select a part, face, edge or corner first.");
