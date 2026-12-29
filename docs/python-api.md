@@ -287,7 +287,7 @@ print(spring.volume)  # 1579.136315
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.fillets`, `model.chamfers`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.fillets`, `model.chamfers`, `model.shells`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
@@ -970,6 +970,41 @@ print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & sla
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
 - An edge that can't be done is a problem in `model.problems`, with the edge, its size and, if it finds one, a size that works. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
 - Finding out which edge is to blame takes up to a few seconds. So try a big list of edges with a small size first.
+
+## Hollow parts
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Box")
+model.set_variable("wall", 2)
+box = model.add_part("Box")
+outline = box.add_sketch("Outline")
+outline.rectangle(60, 40)
+block = box.extrude(outline, 20, name="Block")
+
+hollow = box.shell("wall", block.top, name="Hollow")
+hollow.set_walls(block.bottom, 3)
+print(round(box.volume))  # 13728
+
+# A post on the floor, inside.
+post = box.add_sketch("Post", on=hollow.inside(block.bottom))
+post.circle(8, at=(30, 20))
+box.extrude(post, 10, name="Post")
+
+hollow.resize(25)
+print(model.problems[0].message)
+# Between "block/l1" and "block/l3" there are only 40 mm. That leaves no room for walls of 25 mm.
+hollow.resize("wall")
+```
+
+- `part.shell(thickness, open)` takes one face or a list, as names or as what `part.face` and `block.top` give. Without any, the part is hollow and closed.
+- `outward=True` puts the walls around the part, so that the part as it was is the hollow.
+- `set_walls(faces, thickness)` gives single walls a thickness of their own, and `None` gives them the usual one again. `open_faces` and `close_faces` change which are open, and `resize` changes the usual thickness.
+- `inside(face)` is the name of the other side of a wall, for a sketch or a measurement. With `outward=True` that is its outside.
+- Round corners first and make the shell after that, so that the inside is rounded too. The wall has to be clearly thinner than a rounding, or thicker. If they are about the same, it is a problem.
+- A wall that doesn't fit is a problem in `model.problems`, with the faces that are in the way. The part stays without that step.
+- It can't hollow out a part in several pieces, or one that is hollow and closed already.
 
 ## Which way a sketch points
 

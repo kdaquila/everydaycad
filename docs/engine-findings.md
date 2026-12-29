@@ -55,7 +55,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Revolve | The side each line makes. **After a full turn, flat faces are missing**, but they can be found for certain by the circles their ends make | `ring/l1`, `ring/start`, `ring/end` |
 | Sweep ([built since](#sweeps), with other names) | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
 | Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
-| Shell | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
+| Shell ([built since](#shells)) | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Pattern, mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
 
@@ -77,7 +77,7 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a shell or copy, fillets that swallow a whole face, shells with uneven walls, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** edge names after a copy, fillets that swallow a whole face, circular patterns, and real parts with many of these steps in a row.
 
 ## Fillets and chamfers
 
@@ -126,6 +126,19 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 - **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
+
+## Shells
+
+Built for [issue 206](https://github.com/kdaquila/everydaycad/issues/206), in [shell.py](../engine/src/everydaycad/shell.py) and [blending.py](../engine/src/everydaycad/blending.py), with the same versions and in the same helper process as fillets.
+
+- **Uneven, outward and closed walls all come out exact, if they fit.** That is with `BRepOffset_MakeOffset`, sharp corners and the setting that looks for every crossing. For a closed one it only gives the new skin, so we put the two together.
+- **If they don't fit, it often gives a wrong solid and calls it valid.** A box with walls that are too thick came back whole. So every wall is measured: there has to be something in the middle of it, nothing behind it, and no new face may be nearer to an old one than its wall is thick.
+- **Uneven walls at a blunt corner** make that measuring hard, as one wall goes on over the face beside it. The first version refused 17 of 39 random outlines, many of which did fit.
+- **Random outlines:** 355 prisms with 3 to 8 sides, uneven walls, inward and outward, with the top open, were compared with walls that were worked out from moved lines. All had the right volume, or were refused where the lines leave no room. Forty of them are in `test_shell.py`. The others were run once, by hand.
+- **Curved ones** were only tried one by one: rods, balls, rings, cones, ellipses, tees and rounded boxes, about 60 shapes. The volumes that could be worked out by hand were right.
+- **A rounding with the same radius as the wall** fails, up to about 0.01 mm apart. It is refused, and says so. Clearly thinner or thicker works.
+- **Refused, although it could be thought of:** faces that run on smoothly into each other with different walls, or with one of them open. Also a part in several pieces, one that is hollow already, and one that would fall apart, such as a blind hole in a face that is opened.
+- **Time:** mostly 60 to 250 ms. Rounded boxes take 0.4 to 1.4 seconds and curves like an ellipse up to 3, as measuring those is slow. It is stopped after 8 seconds, or a bit more for many faces.
 
 ## Widths that change along the way
 

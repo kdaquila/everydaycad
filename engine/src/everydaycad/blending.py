@@ -15,7 +15,7 @@ import io
 import json
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, BinaryIO
@@ -474,6 +474,8 @@ class _Walls:
         self._is_outward = is_outward
         self._way = 1.0 if is_outward else -1.0
         """Which way the walls go from the faces, along what points out of the solid."""
+        self._corners: dict[tuple[int, int], bool | None] = {}
+        """What `_is_inside` found."""
 
     @cached_property
     def _spots(self) -> list[list[Spot]]:
@@ -643,6 +645,15 @@ class _Walls:
         builder.Add(result, inner.Reversed())
         return result
 
+    @cached_property
+    def _beside(self) -> list[set[int]]:
+        """The faces with a wall that meet each face, also in just a corner."""
+        beside: list[set[int]] = [set() for _ in self._faces]
+        for places in self._meeting.values():
+            for place in places:
+                beside[place] |= {it for it in places if it != place}
+        return beside
+
     # Checking
 
     def _check_old(self, kept: list[list[int]], news: Numbered) -> None:
@@ -664,7 +675,8 @@ class _Walls:
                 spots = [it.at for it in _spots_on(face, 5)]
                 for spot in [*spots, *_border(face)]:
                     near = self._near(spot)
-                    if (thin := self._wall_at(spot, near, -LOOSE)) is not None:
+                    thin = self._wall_at(spot, near, -LOOSE)
+                    if thin is not None and not self._is_past(thin, spot):
                         raise Failed("wall", face=thin)
                     mine = near.get(own)
                     if mine and not mine.on and mine.far > self._walls[own] + LOOSE:
@@ -673,7 +685,7 @@ class _Walls:
     def _check_walls(self, result: TopoDS_Shape) -> None:
         """There has to be something in the middle of each wall, and nothing behind it,
         unless that is in another wall."""
-        whole = BRepClass3d_SolidClassifier(self._solid)
+        whole = self._whole
         now = BRepClass3d_SolidClassifier(result)
         thinnest = min(it for it in self._walls if it)
         for place, spots in enumerate(self._spots):
@@ -681,7 +693,12 @@ class _Walls:
             for spot in spots:
                 past = spot.moved(self._way * (wall + ONTO * (wall or thinnest)))
                 if _is_in(now, past) and self._wall_at(past, None, LOOSE) is None:
-                    raise Failed("wall", face=place)
+                    near = self._near(past, [place, *self._beside[place]])
+                    if not any(
+                        it.on and self._goes_on(at, near, past, LOOSE)
+                        for at, it in near.items()
+                    ):
+                        raise Failed("wall", face=place)
                 if self._is_outward and _is_in(
                     now, spot.moved(-min(ONTO * thinnest, 0.01))
                 ):
@@ -690,15 +707,24 @@ class _Walls:
                     continue
                 middle = spot.moved(self._way * wall / 2)
                 is_there = self._is_outward or _is_in(whole, middle)
-                if is_there and not _is_in(now, middle):
+                if (
+                    is_there
+                    and not _is_in(now, middle)
+                    and not self._is_past(place, middle)
+                ):
                     raise Failed("wall", face=place)
 
-    def _near(self, spot: gp_Pnt) -> "dict[int, _Near]":
-        """The faces with a wall that this can be in."""
+    def _near(
+        self, spot: gp_Pnt, places: Iterable[int] | None = None
+    ) -> "dict[int, _Near]":
+        """The faces with a wall that this can be in, or just these."""
         vertex = BRepBuilderAPI_MakeVertex(spot).Vertex()
         found: dict[int, _Near] = {}
-        for place, box in enumerate(self._boxes):
-            if self._walls[place] and not box.IsOut(spot):
+        if places is None:
+            boxes = enumerate(self._boxes)
+            places = [at for at, box in boxes if not box.IsOut(spot)]
+        for place in places:
+            if self._walls[place]:
                 apart = BRepExtrema_DistShapeShape(vertex, self._faces[place])
                 if apart.IsDone():
                     inside = BRepExtrema_SupportType.BRepExtrema_IsInFace
@@ -728,6 +754,8 @@ class _Walls:
                     if not out or self._way * off.Dot(out) > -LOOSE:  # not behind it
                         return place
                 continue
+            if self._goes_on(place, near, spot, more):
+                return place
             is_behind = True
             for other in self._meeting[it.on]:
                 that = near.get(other)
@@ -744,6 +772,85 @@ class _Walls:
                 if not is_behind and not is_far:
                     return place
         return None
+
+    def _goes_on(
+        self, place: int, near: "dict[int, _Near]", spot: gp_Pnt, more: float
+    ) -> bool:
+        """Whether this is in the wall of a face past its edge. In the inside of a
+        corner a wall goes on until it meets the next one, which can be thinner."""
+        it = near[place]
+        much = self._height(place, it.at, spot)
+        if much is None or not -LOOSE < much <= self._walls[place] + more:
+            return False
+        inside = [at for at in self._meeting[it.on] if self._is_inside(place, at)]
+        # It only goes on over what is about as near.
+        far = 2 * self._walls[place]
+        if not any(at in near and near[at].far <= far for at in inside):
+            return False
+        # Neither it nor one that it goes on over may have ended before this.
+        for at in (place, *inside):
+            if (end := near.get(at)) is None or not end.on:
+                continue
+            for other in self._meeting[end.on]:
+                if other in (place, *inside) or self._is_inside(at, other):
+                    continue
+                high = self._height(other, end.at, spot)
+                if high is None or high > self._walls[other] + more:
+                    return False
+        return True
+
+    def _is_past(self, place: int, spot: gp_Pnt) -> bool:
+        """Whether this is outside a thinner wall that goes on over this face. On the
+        outside of a corner, a wall ends where that of the next face meets it."""
+        for other, it in self._near(spot, self._beside[place]).items():
+            if not it.on or self._walls[other] >= self._walls[place]:
+                continue
+            if place not in self._meeting[it.on]:
+                continue
+            if self._is_inside(place, other) is not False:
+                continue
+            much = self._height(other, it.at, spot)
+            if much is not None and much > self._walls[other] - LOOSE:
+                return True
+        return False
+
+    def _height(self, place: int, at: gp_Pnt, spot: gp_Pnt) -> float | None:
+        """How far this is from a face that goes on straight past its edge."""
+        out = _way_out_at(self._faces[place], at)
+        return self._way * gp_Vec(at, spot).Dot(out) if out else None
+
+    def _is_inside(self, one: int, other: int) -> bool | None:
+        """Whether the walls of two faces meet on the inside of a corner. Nothing if
+        they don't share an edge, or if it differs from edge to edge."""
+        if one == other:
+            return False
+        pair = (min(one, other), max(one, other))
+        if pair not in self._corners:
+            edges = number(self._solid, EDGE)
+            found: set[bool | None] = set()
+            for at, places in self._around.items():
+                if {*places} == {*pair}:
+                    found.add(self._is_inside_at(TopoDS.Edge(edges.FindKey(at)), pair))
+            self._corners[pair] = found.pop() if len(found) == 1 else None
+        return self._corners[pair]
+
+    def _is_inside_at(self, edge: TopoDS_Edge, pair: tuple[int, int]) -> bool | None:
+        curve = BRepAdaptor_Curve(edge)
+        at = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+        outs = [_way_out_at(self._faces[it], at) for it in pair]
+        if not outs[0] or not outs[1]:
+            return None
+        # Away from one and toward the other is in the solid only if that is hollow
+        # there, as in the corner of a room.
+        way = outs[0].Subtracted(outs[1])
+        if way.Magnitude() < 1e-4:
+            return None
+        spot = at.Translated(way.Normalized().Multiplied(0.01))
+        return _is_in(self._whole, spot) == self._is_outward
+
+    @cached_property
+    def _whole(self) -> BRepClass3d_SolidClassifier:
+        return BRepClass3d_SolidClassifier(self._solid)
 
     # Finding out why
 

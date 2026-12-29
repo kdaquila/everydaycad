@@ -1,9 +1,12 @@
 """Shells: walls of the right thickness, messages, and never a wrong solid."""
 
+from cmath import rect
 from math import pi
+from random import Random
 
 import pytest
 from build123d import export_step, import_step
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part
@@ -404,3 +407,71 @@ def test_names_stay_when_the_part_grows():
     plain = {face.name for face in part.faces}
     plate.resize(35)
     assert {face.name for face in part.faces} == plain
+
+
+# Against walls worked out in another way
+
+
+def cross(a: complex, b: complex) -> float:
+    return (a.conjugate() * b).imag
+
+
+def moved_in(corners: list[complex], walls: list[float]) -> list[complex] | None:
+    """Where the lines meet after each has moved in, or nothing if one is used up."""
+    count = len(corners)
+    along = [corners[(i + 1) % count] - corners[i] for i in range(count)]
+    along = [it / abs(it) for it in along]
+    lines = [corners[i] + 1j * along[i] * walls[i] for i in range(count)]
+    new = []
+    for i in range(count):  # The corner between the line before it and its own.
+        turn = cross(along[i - 1], along[i])
+        far = cross(lines[i] - lines[i - 1], along[i]) / turn
+        new.append(lines[i - 1] + along[i - 1] * far)
+    left = [new[(i + 1) % count] - new[i] for i in range(count)]
+    if any(
+        (it * way.conjugate()).real < 0.05 for it, way in zip(left, along, strict=True)
+    ):
+        return None
+    for i in range(count):
+        for j in range(i + 2, count - (i == 0)):
+            a, b, c, d = new[i], new[i] + left[i], new[j], new[j] + left[j]
+            apart = cross(b - a, c - a) * cross(b - a, d - a) > 0
+            if not apart and cross(d - c, a - c) * cross(d - c, b - c) <= 0:
+                return None
+    return new
+
+
+def area(corners: list[complex]) -> float:
+    return sum(cross(corners[i - 1], it) for i, it in enumerate(corners)) / 2
+
+
+@pytest.mark.parametrize("seed", [1, *(dormant(it) for it in range(2, 41))])
+def test_random_outlines(seed: int):
+    dice = Random(seed)
+    count = dice.randint(3, 8)
+    corners = [
+        rect(dice.uniform(12, 40), 2 * pi * (i + dice.uniform(0, 0.6)) / count)
+        for i in range(count)
+    ]
+    outward = dice.random() < 0.4
+    usual = dice.choice([1, 2, 3, 6])
+    walls = [dice.choice([usual, usual, usual / 2, usual * 1.5]) for _ in corners]
+    floor, high = dice.choice([usual, 1.5]), 15
+
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    lines = sketch.path([(it.real, it.imag) for it in corners], closed=True).shapes
+    plate = part.extrude(sketch, high, name="Plate")
+    shell = part.shell(usual, plate.top, outward=outward)
+    shell.set_walls(plate.bottom, floor)
+    for line, wall in zip(lines, walls, strict=True):
+        shell.set_walls(plate.side(line), wall)
+
+    sign = -1 if outward else 1
+    new = moved_in(corners, [sign * it for it in walls])
+    if new is None or (not outward and floor >= high):
+        assert model.problems
+        return
+    hollow = area(new) * (high - sign * floor)
+    assert size_of(model) == pytest.approx(abs(area(corners) * high - hollow), rel=1e-6)
