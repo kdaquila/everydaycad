@@ -72,6 +72,7 @@ from everydaycad.format_types import (
     Revolute,
     Revolve,
     RigidGroup,
+    Shell,
     Sketch,
     SquareAxis,
     SquarePlace,
@@ -487,6 +488,7 @@ COUNTS = {"turns"}
 """Plain numbers, like percents."""
 SIZES = {
     *("value", "distance", "back", "radius", "min", "max", "at", "offset", "ratio"),
+    "thickness",
     *WIDE,
     *COILED,
     *PERCENT,
@@ -497,6 +499,8 @@ GEOMETRY = {
     "on",
     "face",
     "edges",
+    "faces",
+    "open",
     "items",
     "about",
     "measured_from",
@@ -820,6 +824,10 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     made = steps.get(id)
     if isinstance(made, (Fillet, Chamfer)):
         return "face"
+    if isinstance(made, Shell):
+        # The other side of a wall is what the first side is, a face or an edge.
+        behind = BEHIND.fullmatch(name.partition("[")[0].partition("/")[2])
+        return kind_of(document, behind[1]) if behind else "face"
     if isinstance(made, Insert):
         # What the original calls it. That is in another document, so this goes by what
         # points are called everywhere.
@@ -850,6 +858,10 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         return "edge"
     faces = (set() if tip else ENDS[made.kind]) | {shape.id for shape in sketch.shapes}
     return "face" if item in faces else None
+
+
+BEHIND = re.compile(r"(?:inside|outside)\((.+)\)")
+"""What a shell calls the other side of a wall, such as `inside(plate/l1)`."""
 
 
 WITH_PLACE = re.compile(r".+ at( -?[0-9.]+){3} size [0-9.]+")
@@ -1212,6 +1224,8 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
                 yield Problem(f"{here}/sketch", message)
         elif isinstance(step, (Fillet, Chamfer)):
             yield from _check_blend(document, step, here)
+        elif isinstance(step, Shell):
+            yield from _check_shell(document, step, here)
 
     for note in document.notes or []:
         yield from _check_note(document, note, path)
@@ -1747,6 +1761,24 @@ def _check_blend(
                 yield Problem(where, f'"{name}" is in this step twice. Take one out.')
             elif is_plane(name) or kind_of(document, name) == "face":
                 yield Problem(where, f'"{name}" isn\'t an edge. Pick an edge.')
+            seen.add(name)
+
+
+def _check_shell(document: EcadDocument, step: Shell, here: str) -> Iterator[Problem]:
+    yield from _above_zero(step.thickness, f"{here}/thickness")
+    picked = [(f"{here}/open", step.open or [])]
+    for number, wall in enumerate(step.walls or [], 1):
+        there = f"{here}/walls/item {number}"
+        yield from _above_zero(wall.thickness, f"{there}/thickness")
+        picked.append((f"{there}/faces", wall.faces))
+    seen: set[str] = set()
+    for there, names in picked:
+        for place, name in enumerate(names, 1):
+            where = f"{there}/item {place}"
+            if name in seen:
+                yield Problem(where, f'"{name}" is in this step twice. Take one out.')
+            elif is_plane(name) or kind_of(document, name) == "edge":
+                yield Problem(where, f'"{name}" isn\'t a face. Pick a face.')
             seen.add(name)
 
 

@@ -338,6 +338,9 @@
           "$ref": "#/$defs/Chamfer"
         },
         {
+          "$ref": "#/$defs/Shell"
+        },
+        {
           "$ref": "#/$defs/Import"
         },
         {
@@ -1957,6 +1960,77 @@
             "$ref": "#/$defs/ChamferGroup"
           },
           "minItems": 1
+        }
+      }
+    },
+    "ShellWall": {
+      "type": "object",
+      "description": "Faces with a wall of another thickness.",
+      "additionalProperties": false,
+      "required": ["faces", "thickness"],
+      "properties": {
+        "faces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GeometryName"
+          },
+          "minItems": 1
+        },
+        "thickness": {
+          "$ref": "#/$defs/Size"
+        }
+      }
+    },
+    "Shell": {
+      "type": "object",
+      "description": "Hollows out a part and leaves walls along its faces. The other side of a wall is named after its face, such as hollow/inside(plate/l1).",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "thickness"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "shell"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "thickness": {
+          "$ref": "#/$defs/Size",
+          "description": "How thick the walls are, square to each face."
+        },
+        "open": {
+          "type": "array",
+          "description": "The faces that are taken away. Left out, the part is hollow and closed.",
+          "items": {
+            "$ref": "#/$defs/GeometryName"
+          },
+          "minItems": 1
+        },
+        "walls": {
+          "type": "array",
+          "description": "Walls with another thickness.",
+          "items": {
+            "$ref": "#/$defs/ShellWall"
+          },
+          "minItems": 1
+        },
+        "outward": {
+          "type": "boolean",
+          "default": false,
+          "description": "True to put the walls around the part, so that the part as it was is the hollow. The other side of a wall is then hollow/outside(plate/l1)."
         }
       }
     },

@@ -11,6 +11,7 @@ import re
 import warnings
 from collections.abc import (
     Callable,
+    Collection,
     Iterable,
     Iterator,
     Mapping,
@@ -455,6 +456,11 @@ class Model:
     @property
     def chamfers(self) -> Lookup["Chamfer"]:
         return self._find("chamfer", Chamfer)
+
+    @property
+    def shells(self) -> Lookup["Shell"]:
+        """Everything that hollows out a part."""
+        return self._find("shell", Shell)
 
     @property
     def imports(self) -> Lookup["Import"]:
@@ -3443,7 +3449,7 @@ class Part:
         group = _fillet_group(self._model, self._home, edges, radius)
         step = _make(
             ft.Fillet,
-            **self._blend_words("fillet", name, note),
+            **self._step_words("fillet", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
@@ -3463,13 +3469,42 @@ class Part:
         group = _chamfer_group(self._model, self._home, edges, distance)
         step = _make(
             ft.Chamfer,
-            **self._blend_words("chamfer", name, note),
+            **self._step_words("chamfer", name, note),
             groups=[group],
         )
         self._home.steps.append(step)
         return Chamfer(self._model, step, self._home)
 
-    def _blend_words(
+    def shell(
+        self,
+        thickness: Size,
+        open: "Faced | Iterable[Faced]" = (),
+        *,
+        outward: bool = False,
+        name: str | None = None,
+        note: str | None = None,
+    ) -> "Shell":
+        """Hollow out the part and leave walls along its faces, as for a box.
+
+        `open` are the faces to take away, as they are or by name, such as `slab.top`.
+        Without any, the part is hollow and closed. With `outward`, the walls go around
+        the part instead, and the part as it was is the hollow. For walls with another
+        thickness, call `set_walls` on what this gives back.
+        """
+        self._check_here()
+        _above_zero(self._model, "The thickness", thickness)
+        opened = _faces(self._home, open)
+        step = _make(
+            ft.Shell,
+            **self._step_words("shell", name, note),
+            thickness=thickness,
+            open=opened or None,
+            outward=_yes(outward),
+        )
+        self._home.steps.append(step)
+        return Shell(self._model, step, self._home)
+
+    def _step_words(
         self, kind: str, name: str | None, note: str | None
     ) -> dict[str, object]:
         name = name or _next_name(self._home, kind.capitalize())
@@ -4547,6 +4582,7 @@ type AnyStep = (
     | Sweep
     | Fillet
     | Chamfer
+    | Shell
     | Import
     | Insert
 )
@@ -4566,6 +4602,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "sweep": Sweep,
         "fillet": Fillet,
         "chamfer": Chamfer,
+        "shell": Shell,
         "import": Import,
         "insert": Insert,
     }
@@ -5794,6 +5831,120 @@ class Chamfer(_Blend[ft.Chamfer]):
                 self.data.groups[at] = _make(
                     ft.ChamferGroup, edges=group.edges, distance=distance
                 )
+
+
+type Faced = "Face | str"
+
+
+def _faces(home: ft.EcadDocument, faces: "Faced | Iterable[Faced]") -> list[str]:
+    from everydaycad.measure import Face
+
+    # A script can pass anything.
+    is_one = isinstance(faces, str | Face) or not isinstance(faces, Iterable)
+    names: list[str] = []
+    for each in [faces] if is_one else list(faces):
+        if not isinstance(each, str | Face):
+            message = f"Pass faces, or their names, not {type(each).__name__}"
+            raise TypeError(f'{message}. They are in part.faces and part.face("…").')
+        name = _name(home, each)
+        if format.is_plane(name) or format.kind_of(home, name) == "edge":
+            message = f'"{name}" isn\'t a face. A face goes by the step that made it'
+            raise ValueError(f'{message} and a side, such as "plate/top".')
+        if name not in names:
+            names.append(name)
+    return names
+
+
+class Shell(Step[ft.Shell]):
+    """Hollows out a part and leaves walls."""
+
+    @property
+    def thickness(self) -> Size:
+        """How thick the walls are, except for those in `walls`."""
+        return self.data.thickness
+
+    @property
+    def opened(self) -> list[str]:
+        """The names of the faces that are taken away."""
+        return [*(self.data.open or [])]
+
+    @property
+    def walls(self) -> list[tuple[Size, list[str]]]:
+        """Each other thickness, with the faces that have it."""
+        return [(wall.thickness, [*wall.faces]) for wall in self.data.walls or []]
+
+    @property
+    def outward(self) -> bool:
+        """Whether the walls go around the part as it was."""
+        return self.data.outward
+
+    @outward.setter
+    def outward(self, outward: bool) -> None:
+        self._check_here()
+        self.data.outward = _yes(outward)
+
+    def inside(self, face: "Faced") -> str:
+        """The name of the other side of the wall at this face. That is inside, or
+        outside if the walls go outward."""
+        names = _faces(self._home, face)
+        if len(names) != 1:
+            raise ValueError("Pass one face.")
+        if names[0] in self.opened:
+            raise ValueError(f'"{names[0]}" is open, so there is no wall.')
+        way = "outside" if self.data.outward else "inside"
+        return f"{self.id}/{way}({names[0].partition('[')[0]})"
+
+    def resize(self, thickness: Size) -> None:
+        """Change how thick the walls are, except for those in `walls`."""
+        self._check_here()
+        _above_zero(self._model, "The thickness", thickness)
+        self.data.thickness = thickness
+
+    def open_faces(self, faces: "Faced | Iterable[Faced]") -> None:
+        """Take these faces away too."""
+        names = self._pick(faces)
+        self._let_go(names)
+        self.data.open = [*(self.data.open or []), *names]
+
+    def close_faces(self, faces: "Faced | Iterable[Faced]") -> None:
+        """Leave a wall at these faces again."""
+        names = self._pick(faces)
+        if missing := [name for name in names if name not in self.opened]:
+            there = f"There is: {', '.join(self.opened)}." if self.opened else ""
+            raise ValueError(f'"{missing[0]}" isn\'t open. {there}'.rstrip())
+        self._let_go(names)
+
+    def set_walls(
+        self, faces: "Faced | Iterable[Faced]", thickness: Size | None
+    ) -> None:
+        """Give the walls at these faces a thickness of their own, or the usual one
+        again with `None`."""
+        names = self._pick(faces)
+        if thickness is not None:
+            _above_zero(self._model, "The thickness", thickness)
+        if opened := [name for name in names if name in self.opened]:
+            message = f'"{opened[0]}" is open, so it has no wall.'
+            raise ValueError(f"{message} Close it first, with close_faces.")
+        self._let_go(names)
+        if thickness is not None:
+            wall = _make(ft.ShellWall, faces=names, thickness=thickness)
+            self.data.walls = [*(self.data.walls or []), wall]
+
+    def _pick(self, faces: "Faced | Iterable[Faced]") -> list[str]:
+        self._check_here()
+        if names := _faces(self._home, faces):
+            return names
+        raise ValueError("Pass at least one face.")
+
+    def _let_go(self, names: Collection[str]) -> None:
+        """Make them faces with the usual wall."""
+        self.data.open = [it for it in self.opened if it not in names] or None
+        walls = [
+            _make(ft.ShellWall, faces=left, thickness=wall.thickness)
+            for wall in self.data.walls or []
+            if (left := [it for it in wall.faces if it not in names])
+        ]
+        self.data.walls = walls or None
 
 
 class Import(Step[ft.Import]):

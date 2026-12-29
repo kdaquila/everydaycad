@@ -18,7 +18,19 @@ export type Id = string;
  */
 export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step =
-  Sketch | PlaneStep | AxisStep | PointStep | UcsStep | Extrude | Revolve | Sweep | Fillet | Chamfer | Import | Insert;
+  | Sketch
+  | PlaneStep
+  | AxisStep
+  | PointStep
+  | UcsStep
+  | Extrude
+  | Revolve
+  | Sweep
+  | Fillet
+  | Chamfer
+  | Shell
+  | Import
+  | Insert;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -972,6 +984,47 @@ export interface ChamferGroup {
    */
   edges: [GeometryName, ...GeometryName[]];
   distance: Size;
+}
+/**
+ * Hollows out a part and leaves walls along its faces. The other side of a wall is named after its face, such as hollow/inside(plate/l1).
+ */
+export interface Shell {
+  id: Id;
+  name: string;
+  kind: "shell";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * How thick the walls are, square to each face.
+   */
+  thickness: Size;
+  /**
+   * The faces that are taken away. Left out, the part is hollow and closed.
+   *
+   * @minItems 1
+   */
+  open?: [GeometryName, ...GeometryName[]];
+  /**
+   * Walls with another thickness.
+   *
+   * @minItems 1
+   */
+  walls?: [ShellWall, ...ShellWall[]];
+  /**
+   * True to put the walls around the part, so that the part as it was is the hollow. The other side of a wall is then hollow/outside(plate/l1).
+   */
+  outward?: boolean;
+}
+/**
+ * Faces with a wall of another thickness.
+ */
+export interface ShellWall {
+  /**
+   * @minItems 1
+   */
+  faces: [GeometryName, ...GeometryName[]];
+  thickness: Size;
 }
 /**
  * Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.

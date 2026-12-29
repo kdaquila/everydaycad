@@ -93,6 +93,7 @@ from everydaycad.format_types import (
     RelationshipSide,
     Revolute,
     Revolve,
+    Shell,
     Sketch,
     SquareAxis,
     SquarePlace,
@@ -198,6 +199,7 @@ from everydaycad.shapes import (
     find_face,
     find_shapes,
 )
+from everydaycad.shell import NotHollowed, Walls, hollow
 from everydaycad.solver import SketchError, SolvedSketch, solve
 from everydaycad.sweep import (
     PLACES,
@@ -572,6 +574,9 @@ class _Builder:
                 elif isinstance(step, (Fillet, Chamfer)):
                     for where, _, text in _edges_in(step):
                         self._add_choices(step, here, where, text)
+                elif isinstance(step, Shell):
+                    for where, text in _faces_in(step):
+                        self._add_choices(step, here, where, text)
                 continue
             try:
                 self._carry_out(step)
@@ -795,7 +800,7 @@ class _Builder:
     def _choices(self, step: Step, field: str, lost: str) -> tuple[Choice, ...]:
         """What fits in this field instead of a lost name, as things are at this step.
         What is most like it comes first: pieces of it, then others of the same step."""
-        only = step.part if isinstance(step, (Fillet, Chamfer)) else None
+        only = step.part if isinstance(step, (Fillet, Chamfer, Shell)) else None
         return self._fitting(self._wanted(step, field, lost), lost, only)
 
     def _fitting(
@@ -838,7 +843,8 @@ class _Builder:
 
     def _wanted(self, step: Step, field: str, lost: str) -> tuple[Wanted, ...]:
         """What kinds of things fit in a field, and are most like what was in it."""
-        if field == TARGET:  # An extrude can go up to any face.
+        # An extrude can go up to any face, and a wall can be at any.
+        if field == TARGET or isinstance(step, Shell):
             return ("flat", "round", "other")
         if isinstance(step, (Fillet, Chamfer)):
             return ("straight", "circle", "curved")
@@ -936,6 +942,8 @@ class _Builder:
                     self._make(step, _Sweeping, pieces, keys)
             case Fillet() | Chamfer():
                 self._blend(step)
+            case Shell():
+                self._shell(step)
             case Import():
                 self._import(step)
             case Insert():
@@ -1450,6 +1458,17 @@ class _Builder:
         if refused:
             raise WrongFields(refused.wrong)
 
+    def _shell(self, step: Shell) -> None:
+        before = self._bench.parts.get(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        key = key_of(self._text(step), before.key)
+        hollowing = _Hollowing(step, self._formulas, self._keep_going)
+        refused = self._change(step, key, before, hollowing.build)
+        if refused:
+            raise WrongFields(refused.wrong)
+
     def _import(self, step: Import) -> None:
         try:
             # What came of it isn't remembered here, as the file can come back.
@@ -1494,7 +1513,7 @@ class _Builder:
 
     def _change(
         self,
-        step: FromSketch | Fillet | Chamfer | Import | Insert,
+        step: FromSketch | Fillet | Chamfer | Shell | Import | Insert,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
@@ -2132,9 +2151,149 @@ class _Blending:
         return Wrong(f"{here}/{size_name}", message)
 
 
-def _a_little_less(size: float) -> str:
-    """The first two digits, without rounding up."""
-    last = 10.0 ** (floor(log10(size)) - 1)
+@dataclass(frozen=True)
+class _Hollowing:
+    """One shell. It can only get at what is in its key: see `_shell`."""
+
+    step: Shell
+    formulas: Formulas
+    keep_going: Callable[[], None]
+
+    def build(self, part: NamedSolid | None) -> NamedSolid:
+        assert part
+        shapes = find_shapes(part)
+        step = self.step
+        wrong: list[Wrong] = []
+        usual = self._length(step.thickness, "thickness", wrong)
+        thickness = dict.fromkeys(part.names, usual)
+        fields = dict.fromkeys(part.names, "thickness")
+        picked = {"open": ("open", 0.0, step.open or [])}
+        for number, wall in enumerate(step.walls or [], 1):
+            size = f"walls/item {number}/thickness"
+            own = self._length(wall.thickness, size, wrong)
+            picked[f"walls/item {number}/faces"] = (size, own, wall.faces)
+        before: dict[Face, str] = {}
+        for where, (size, own, names) in picked.items():
+            for place, name in enumerate(names, 1):
+                here = f"{where}/item {place}"
+                try:
+                    face = shapes.faces[find("face", name, shapes.faces)].shape
+                except NameLost as error:
+                    wrong.append(Wrong(here, str(error), name))
+                    continue
+                if face in before:
+                    message = f'"{name}" is the same face as "{before[face]}", which '
+                    wrong.append(Wrong(here, f"{message}this has already."))
+                before[face] = name
+                thickness[face], fields[face] = own, size
+        if wrong:
+            raise WrongFields(wrong)
+        try:
+            walls = Walls(thickness, step.outward)
+            return hollow(step.id, part, walls, self.keep_going)
+        except NotHollowed as error:
+            called = {face.shape: face.name for face in shapes.faces}
+            refusal = WrongFields([self._explain(error, thickness, fields, called)])
+            refusal.ran_out_of_time = error.ran_out_of_time
+            raise refusal from error
+
+    def _length(self, size: float | str, field: str, wrong: list[Wrong]) -> float:
+        try:
+            length = self.formulas.length(size)
+        except FormulaError as error:
+            _raise_if_too_deep(error)
+            wrong.append(Wrong(field, str(error)))
+            return 0.0
+        if length <= 0:
+            wrong.append(Wrong(field, "The thickness has to be more than 0."))
+        return length
+
+    def _explain(
+        self,
+        error: NotHollowed,
+        thickness: Mapping[Face, float],
+        fields: Mapping[Face, str],
+        called: Mapping[Face, str],
+    ) -> Wrong:
+        """What to say, at the field that made the wall where it fails."""
+        face, other = error.face, error.other
+        field = fields[face] if face else "thickness"
+        name = f'"{called[face]}"' if face else ""
+        other_name = f'"{called[other]}"' if other else ""
+        wall = thickness[face] if face else 0.0
+        match error.why:
+            case "apart":
+                message = (
+                    "This part is in several pieces, and only one solid piece can "
+                )
+                return Wrong("part", f"{message}be hollowed out.")
+            case "hollow":
+                message = (
+                    "This part is hollow inside already. A closed hollow can only "
+                )
+                return Wrong("part", f"{message}be made once.")
+            case "nothing":
+                message = "Every face is open, so there are no walls. Take one out."
+                return Wrong("open", message)
+            case "pieces" if face:
+                message = f"Without the open faces, the wall at {name} is cut off from "
+                message += "the others, and the part would fall apart. Open that one "
+                return Wrong("open", f"{message}too, or one less.")
+            case "clash" if face and other:
+                message = f"{name} runs on smoothly into {other_name}. "
+                if thickness[face] and thickness[other]:
+                    message += "Give both the same thickness."
+                    is_usual = fields[face] == "thickness"
+                    return Wrong(fields[other if is_usual else face], message)
+                shut = name if thickness[face] else other_name
+                message += f"Open {shut} too, or make the shell before the rounding."
+                return Wrong("open", message)
+            case "room" if face and other and error.size is not None:
+                far = f"{_a_little_less(error.size, 3)} mm"
+                where = f"Across {name} there are only {far}"
+                if face != other:
+                    where = f"Between {name} and {other_name} there are only {far}"
+                both = f"walls of {wall:g} mm"
+                if not thickness[other]:
+                    both = f"a wall of {wall:g} mm"
+                elif thickness[other] != wall:
+                    both = f"walls of {wall:g} and {thickness[other]:g} mm"
+                return Wrong(field, f"{where}. That leaves no room for {both}.")
+            case "round" if error.size is not None:
+                message = f"{name} has a radius of {_a_little_less(error.size, 3)} mm, "
+                message += f"which doesn't work with a wall of {wall:g} mm. "
+                message += "Make the wall clearly thinner, or the shell before the "
+                return Wrong(field, f"{message}rounding.{self._works(error, field)}")
+            case "bend":
+                message = f"{name} bends too tightly for a wall of {wall:g} mm."
+                return Wrong(field, message + self._works(error, field))
+            case "slow":
+                message = (
+                    "Open CASCADE doesn't finish with walls of this thickness, so "
+                )
+                return Wrong(field, f"{message}it was stopped. Try another one.")
+            case _:
+                where = f" at {name}" if face else ""
+                message = f"The walls don't come out right{where}."
+                works = self._works(error, field)
+                return Wrong(field, message + (works or " Try another thickness."))
+
+    def _works(self, error: NotHollowed, field: str) -> str:
+        """The largest thickness that works, if there is only one to change."""
+        if not error.works or self.step.walls or field != "thickness":
+            return ""
+        size = self.formulas.length(self.step.thickness) * error.works
+        return f" It works up to about {_a_little_less(size)} mm."
+
+
+def _faces_in(step: Shell) -> list[tuple[str, str]]:
+    texts = strings(step.model_dump(warnings=False, include={"open", "walls"}))
+    return [(where, text) for where, key, text in texts if key in {"open", "faces"}]
+
+
+def _a_little_less(size: float, digits: int = 2) -> str:
+    """The first digits, without rounding up."""
+    last = 10.0 ** (floor(log10(size)) + 1 - digits)
     return f"{floor(size / last * (1 + 1e-9)) * last:g}"
 
 

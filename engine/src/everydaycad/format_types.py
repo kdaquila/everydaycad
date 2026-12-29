@@ -847,6 +847,50 @@ class Chamfer(BaseModel):
     groups: Annotated[list[ChamferGroup], Field(min_length=1)]
 
 
+class ShellWall(BaseModel):
+    """
+    Faces with a wall of another thickness.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    faces: Annotated[list[GeometryName], Field(min_length=1)]
+    thickness: Size
+
+
+class Shell(BaseModel):
+    """
+    Hollows out a part and leaves walls along its faces. The other side of a wall is named after its face, such as hollow/inside(plate/l1).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["shell"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    thickness: Size
+    """
+    How thick the walls are, square to each face.
+    """
+    open: Annotated[list[GeometryName] | None, Field(min_length=1)] = None
+    """
+    The faces that are taken away. Left out, the part is hollow and closed.
+    """
+    walls: Annotated[list[ShellWall] | None, Field(min_length=1)] = None
+    """
+    Walls with another thickness.
+    """
+    outward: bool = False
+    """
+    True to put the walls around the part, so that the part as it was is the hollow. The other side of a wall is then hollow/outside(plate/l1).
+    """
+
+
 class Import(BaseModel):
     """
     Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.
@@ -1547,6 +1591,7 @@ type Step = Annotated[
     | Sweep
     | Fillet
     | Chamfer
+    | Shell
     | Import
     | Insert,
     Field(discriminator="kind"),

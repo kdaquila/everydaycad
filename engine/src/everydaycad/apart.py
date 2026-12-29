@@ -27,7 +27,10 @@ ITEM_NAME = re.compile(r"(?<![a-z0-9/-])([a-z0-9-]+)/([a-z]+[0-9]+)(?![a-z0-9])"
 # In a sketch, these fields hold the ids of points and lines. A size can look like one.
 DRAWN_ON = {"start", "end", "center", "corner", "items", "about"}
 # With the same of these, two steps do the same job, and one of them is a choice.
-JOB = {"part", "parts", "joints", "moves", "original", "sketch", "around", "edges"}
+JOB = {
+    *("part", "parts", "joints", "moves", "original", "sketch", "around", "edges"),
+    *("faces", "open"),
+}
 
 
 def set_apart(

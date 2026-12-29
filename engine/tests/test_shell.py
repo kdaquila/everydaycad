@@ -1,0 +1,406 @@
+"""Shells: walls of the right thickness, messages, and never a wrong solid."""
+
+from math import pi
+
+import pytest
+from build123d import export_step, import_step
+
+import everydaycad as ecad
+from everydaycad.api import Extrude, Part
+from everydaycad.changes import compare
+from everydaycad.format import check, parse, to_text
+from everydaycad.measure import volume
+from everydaycad.rebuild import rebuild
+from everydaycad.shapes import find, find_shapes
+
+WIDE, DEEP, HIGH = 60, 40, 20
+BLOCK = WIDE * DEEP * HIGH
+
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_memory() -> None:
+    """Nothing is shared here, as building it is what these test."""
+
+
+def block(high: float | str = HIGH) -> tuple[ecad.Model, Part, Extrude]:
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(WIDE, DEEP)
+    return model, part, part.extrude(sketch, high, name="Plate")
+
+
+def rod(across: float = 40) -> tuple[ecad.Model, Part]:
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(across)
+    part.extrude(sketch, HIGH, name="Rod")
+    return model, part
+
+
+def size_of(model: ecad.Model) -> float:
+    assert [str(problem) for problem in model.problems] == []
+    [part] = rebuild(model.file).parts.values()
+    assert part.shape.is_valid
+    assert len(part.shape.solids()) == 1
+    return volume(part.shape)
+
+
+def problem(model: ecad.Model) -> tuple[str, str]:
+    [found] = model.problems
+    return found.where.rpartition("steps/")[2], found.message
+
+
+# Volumes, worked out by hand
+
+
+def test_an_open_box():
+    model, part, plate = block()
+    part.shell(2, plate.top)
+    assert size_of(model) == pytest.approx(BLOCK - 56 * 36 * 18)
+
+
+def test_a_closed_box():
+    model, part, _ = block()
+    part.shell(2)
+    assert size_of(model) == pytest.approx(BLOCK - 56 * 36 * 16)
+
+
+def test_walls_outward_leave_the_part_as_the_hollow():
+    model, part, plate = block()
+    part.shell(2, plate.top, outward=True)
+    assert size_of(model) == pytest.approx(64 * 44 * 22 - BLOCK)
+
+
+def test_a_closed_box_outward():
+    model, part, _ = block()
+    part.shell(2, outward=True)
+    assert size_of(model) == pytest.approx(64 * 44 * 24 - BLOCK)
+
+
+@pytest.mark.parametrize("outward", [False, True])
+def test_walls_of_several_sizes_with_formulas(outward: bool):
+    model, part, plate = block()
+    model.set_variable("wall", 2)
+    shell = part.shell("wall", [plate.top, "plate/l1"], outward=outward)
+    shell.set_walls(plate.bottom, "wall * 2")
+    shell.set_walls("plate/l2", 5)
+    sign = 1 if outward else -1
+    # l1 is along the width, and l2 along the depth.
+    inner = (WIDE + sign * 7) * (DEEP + sign * 2) * (HIGH + sign * 4)
+    assert size_of(model) == pytest.approx(abs(inner - BLOCK))
+
+
+def test_a_pipe():
+    model, part = rod()
+    part.shell(3, ["rod/top", "rod/bottom"])
+    assert size_of(model) == pytest.approx(pi * (20**2 - 17**2) * HIGH)
+
+
+def test_around_a_hole():
+    model, part, plate = block()
+    holes = part.add_sketch("Holes", on=plate.top)
+    holes.circle(10, at=(30, 20))
+    part.cut(holes)
+    part.shell(2, plate.top)
+    # The hole gets a wall of its own, that stands in the hollow.
+    hollow = (56 * 36 - pi * 7**2) * 18
+    assert size_of(model) == pytest.approx(BLOCK - pi * 5**2 * HIGH - hollow)
+
+
+def test_rounded_corners():
+    model, part, plate = block()
+    part.fillet(["plate/p1", "plate/p2", "plate/p3", "plate/p4"], 6)
+    part.shell(2, plate.top)
+    corner = 4 - pi
+    solid = (WIDE * DEEP - corner * 6**2) * HIGH
+    hollow = (56 * 36 - corner * 4**2) * 18
+    assert size_of(model) == pytest.approx(solid - hollow)
+
+
+# Names
+
+
+def test_later_steps_find_the_other_side_of_a_wall():
+    model, part, plate = block()
+    shell = part.shell(2, plate.top, name="Hollow")
+    assert shell.inside(plate.bottom) == "hollow/inside(plate/bottom)"
+    sketch = part.add_sketch("Post", on=shell.inside(plate.bottom))
+    sketch.circle(10, at=(30, 20))
+    part.extrude(sketch, 5, name="Post")
+    part.fillet("hollow/inside(plate/p1)", 1)
+    assert model.problems == []
+    model.set_variable("high", 30)
+    plate.resize("high")
+    shell.resize(4)
+    shell.open_faces("plate/l1")
+    assert "isn't there" not in str(model.problems)
+
+
+def test_everything_has_one_name():
+    model, part, plate = block()
+    shell = part.shell(2, plate.top, name="Hollow")
+    shell.set_walls("plate/l1", 4)
+    [made] = rebuild(model.file).parts.values()
+    shapes = find_shapes(made)
+    faces = [face.name for face in shapes.faces]
+    assert sorted(faces) == sorted(
+        [
+            *(f"plate/{it}" for it in ("l1", "l2", "l3", "l4", "top", "bottom")),
+            *(f"hollow/inside(plate/l{it})" for it in range(1, 5)),
+            "hollow/inside(plate/bottom)",
+        ]
+    )
+    edges = [edge.name for edge in shapes.edges]
+    assert len(edges) == len(set(edges)) == 24
+    for name in edges:
+        assert shapes.edges[find("edge", name, shapes.edges)].name == name
+
+
+def test_outward_names():
+    _, part, plate = block()
+    shell = part.shell(2, plate.top, outward=True, name="Hollow")
+    outside = shell.inside("plate/l1")
+    assert outside == "hollow/outside(plate/l1)"
+    assert outside in {face.name for face in part.faces}
+
+
+def test_a_lost_face_is_flagged_and_can_be_picked_again():
+    model, part, plate = block()
+    shell = part.shell(2, plate.top)
+    shell.set_walls("plate/l1", 3)
+    shell.data.open = ["plate/l9"]
+    where, _ = problem(model)
+    assert where == "shell-1/open/item 1"
+    [found] = model.problems
+    assert "plate/top" in str(found.choices or found)
+
+
+# What doesn't fit
+
+
+def test_walls_that_are_as_thick_as_half_the_part():
+    model, part, plate = block()
+    part.shell(20, plate.top)
+    where, message = problem(model)
+    assert where == "shell-1/thickness"
+    assert message == (
+        'Between "plate/l1" and "plate/l3" there are only 40 mm. '
+        "That leaves no room for walls of 20 mm."
+    )
+
+
+def test_the_wall_with_a_thickness_of_its_own_is_flagged():
+    model, part, plate = block()
+    shell = part.shell(2, plate.top)
+    shell.set_walls("plate/bottom", 25)
+    where, message = problem(model)
+    assert where == "shell-1/walls/item 1/thickness"
+    assert '"plate/bottom"' in message
+
+
+def test_a_rounding_as_big_as_the_wall():
+    model, part, plate = block()
+    part.fillet(["plate/p1"], 4, name="Round")
+    part.shell(4, plate.top)
+    where, message = problem(model)
+    assert where == "shell-1/thickness"
+    assert message.startswith(
+        '"round/side(plate/p1)" has a radius of 4 mm, '
+        "which doesn't work with a wall of 4 mm."
+    )
+    assert "It works up to about 3.9 mm." in message
+
+
+def test_smooth_neighbours_need_the_same_wall():
+    model, part, plate = block()
+    part.fillet(["plate/p1"], 6, name="Round")
+    shell = part.shell(2, plate.top)
+    shell.set_walls("plate/l1", 3)
+    where, message = problem(model)
+    assert where == "shell-1/walls/item 1/thickness"
+    assert "runs on smoothly into" in message
+    assert message.endswith("Give both the same thickness.")
+    shell.set_walls("plate/l1", None)
+    shell.open_faces("plate/l1")
+    where, message = problem(model)
+    assert where == "shell-1/open"
+    assert 'Open "round/side(plate/p1)" too' in message
+
+
+def test_every_face_open():
+    model, part = rod()
+    part.shell(2, ["rod/top", "rod/bottom", "rod/o1"])
+    assert problem(model) == (
+        "shell-1/open",
+        "Every face is open, so there are no walls. Take one out.",
+    )
+
+
+def test_it_never_falls_apart():
+    model, part, plate = block()
+    sketch = part.add_sketch("Pocket", on=plate.top)
+    sketch.circle(10, at=(30, 20))
+    part.cut(sketch, 5, name="Pocket")
+    part.shell(2, plate.top)
+    where, message = problem(model)
+    assert where == "shell-1/open"
+    assert "would fall apart" in message
+
+
+def test_a_part_in_two_pieces():
+    model, part, _ = block()
+    slit = part.add_sketch("Slit")
+    slit.rectangle(10, DEEP, at=(20, 0))
+    part.cut(slit)
+    part.shell(1)
+    where, message = problem(model)
+    assert where == "shell-1/part"
+    assert "several pieces" in message
+
+
+def test_only_hollow_once():
+    model, part, _ = block()
+    part.shell(2)
+    part.shell(0.5)
+    where, message = problem(model)
+    assert where == "shell-2/part"
+    assert "hollow inside already" in message
+
+
+def test_one_face_by_two_names():
+    model, part, plate = block()
+    lid = part.add_sketch("Lid", on=plate.top)
+    side = lid.rectangle(WIDE, DEEP).right_line
+    part.extrude(lid, 5, name="Lid")
+    shell = part.shell(2, "plate/l2")
+    shell.set_walls(f"lid-2/{side}", 3)
+    where, message = problem(model)
+    assert where == "shell-1/walls/item 1/faces/item 1"
+    assert 'is the same face as "plate/l2"' in message
+
+
+@pytest.mark.parametrize("size", ["-2", "wall - 2", "1 +"])
+def test_a_thickness_that_is_none(size: str):
+    model, part, _ = block()
+    model.set_variable("wall", 2)
+    part.shell(1).data.thickness = size
+    where, _ = problem(model)
+    assert where == "shell-1/thickness"
+
+
+# Files and scripts
+
+
+def test_the_file_holds_it():
+    model, part, plate = block()
+    shell = part.shell("2 + 1", plate.top, outward=True, note="For the lid")
+    shell.set_walls(plate.bottom, 4)
+    assert parse(to_text(model.file)) == (model.file, [])
+    step = shell.data.model_dump(exclude_none=True)
+    assert step == {
+        "id": "shell-1",
+        "name": shell.name,
+        "kind": "shell",
+        "note": "For the lid",
+        "part": part.id,
+        "thickness": "2 + 1",
+        "open": ["plate/top"],
+        "walls": [{"faces": ["plate/bottom"], "thickness": 4}],
+        "outward": True,
+    }
+
+
+def test_the_file_refuses_what_is_no_face():
+    model, part, _ = block()
+    shell = part.shell(2)
+    shell.data.open = ["plate/p1", "plate/top", "plate/top"]
+    messages = [str(it) for it in check(model.file)]
+    assert any("isn't a face" in it for it in messages)
+    assert any("twice" in it for it in messages)
+
+
+def test_a_script_can_change_it():
+    model, part, plate = block()
+    shell = part.shell(2, name="Hollow")
+    assert model.shells["hollow"].thickness == 2
+    assert (shell.opened, shell.walls, shell.outward) == ([], [], False)
+    shell.open_faces([plate.top, part.face("plate/l1")])
+    assert shell.opened == ["plate/top", "plate/l1"]
+    shell.set_walls([plate.bottom, "plate/l2"], 3)
+    shell.set_walls("plate/l2", 4)
+    assert shell.walls == [(3, ["plate/bottom"]), (4, ["plate/l2"])]
+    shell.close_faces("plate/l1")
+    shell.open_faces("plate/l2")
+    shell.set_walls("plate/bottom", None)
+    assert shell.opened == ["plate/top", "plate/l2"]
+    assert shell.walls == []
+    shell.outward = True
+    assert shell.outward
+    assert model.problems == []
+
+
+def test_what_python_refuses_right_away():
+    model, part, plate = block()
+    for size in (0, -1):
+        with pytest.raises(ValueError, match="thickness"):
+            part.shell(size)
+    with pytest.raises(ValueError, match="isn't a face"):
+        part.shell(1, "plate/p1")
+    with pytest.raises(ValueError, match="isn't a face"):
+        part.shell(1, "XY")
+    with pytest.raises(TypeError):
+        part.shell(1, 5)  # pyrefly: ignore[bad-argument-type]
+    shell = part.shell(1, plate.top)
+    with pytest.raises(ValueError, match="is open"):
+        shell.set_walls(plate.top, 2)
+    with pytest.raises(ValueError, match="is open"):
+        shell.inside(plate.top)
+    with pytest.raises(ValueError, match="isn't open"):
+        shell.close_faces(plate.bottom)
+    with pytest.raises(ValueError, match="at least one"):
+        shell.open_faces([])
+    assert len(model.shells) == 1
+
+
+def test_a_copy_of_the_part_has_it_too():
+    model, part, plate = block()
+    part.shell(2, plate.top)
+    model.documents["test"].duplicate_parts([part], (100, 0, 0))
+    assert model.problems == []
+    sizes = [volume(it.shape) for it in rebuild(model.file).parts.values()]
+    assert sizes == pytest.approx([BLOCK - 56 * 36 * 18] * 2)
+
+
+def test_what_changed_in_words():
+    model, part, plate = block()
+    before = model.file.model_copy(deep=True)
+    shell = part.shell(2, plate.top, name="Hollow")
+    [made] = compare(before, model.file)
+    assert "with walls of 2 mm, open at" in str(made)
+    before = model.file.model_copy(deep=True)
+    shell.resize(3)
+    shell.set_walls("plate/l1", 5)
+    shell.outward = True
+    text = "\n".join(map(str, compare(before, model.file)))
+    assert "from 2 to 3 mm" in text
+    assert "now has walls of 5 mm at plate/l1" in text
+    assert "now puts its walls outward" in text
+
+
+def test_what_is_made_can_be_saved_as_step(tmp_path_factory: pytest.TempPathFactory):
+    model, part, plate = block()
+    part.shell(2, plate.top)
+    [made] = rebuild(model.file).parts.values()
+    file = tmp_path_factory.mktemp("step") / "it.step"
+    export_step(made.shape, file)
+    assert import_step(file).volume == pytest.approx(BLOCK - 56 * 36 * 18)
+
+
+def test_names_stay_when_the_part_grows():
+    _, part, plate = block()
+    part.shell(2, plate.top, name="Hollow")
+    plain = {face.name for face in part.faces}
+    plate.resize(35)
+    assert {face.name for face in part.faces} == plain

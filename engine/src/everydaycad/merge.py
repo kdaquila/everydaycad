@@ -51,7 +51,7 @@ ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TIP}\()?(?:{format.TAGGED.patte
 # nonsense of what the other does to the second.
 TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
-    "steps": {"sketch", "areas"},
+    "steps": {"sketch", "areas", "open", "walls"},
     "rigid_groups": {"parts"},
     "links": {"joints", "moves", "ratio", "reverse"},
     "joints": {

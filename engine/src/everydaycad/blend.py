@@ -13,11 +13,11 @@ the joined shape, and the lines are put back afterwards.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
 from time import monotonic
-from typing import Literal
+from typing import Any, Literal
 
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
@@ -161,7 +161,7 @@ class _No:
 
 
 @dataclass(frozen=True)
-class _Yes:
+class Yes:
     """What came of a solid, and what each face and edge of it became."""
 
     shape: Compound
@@ -169,21 +169,17 @@ class _Yes:
     edges: dict[Edge, list[Edge]]
     by_edge: list[tuple[Edge, list[Face]]]
     by_corner: list[tuple[Vertex, list[Face]]]
+    by_face: list[tuple[Face, list[Face]]] = field(default_factory=list)
 
 
-class _Blend:
-    def __init__(
-        self,
-        step: str,
-        kind: Kind,
-        solid: NamedSolid,
-        keep_going: Callable[[], None],
-    ) -> None:
-        self._keep_going = keep_going
-        self.was_slow = False
-        """Whether anything was stopped for taking too long."""
+class Namer:
+    """Carries the names of a solid over to what came of it."""
+
+    WALL = "inside"
+    """What the other side of a wall is called."""
+
+    def __init__(self, step: str, solid: NamedSolid) -> None:
         self._step = step
-        self._kind: Kind = kind
         self._solid = solid
         self._beside: dict[Edge, list[Face]] = {}
         self._around: dict[Vertex, list[Face]] = {}
@@ -192,6 +188,100 @@ class _Blend:
                 self._beside.setdefault(edge, []).append(face)
             for vertex in dict.fromkeys(face.vertices()):
                 self._around.setdefault(vertex, []).append(face)
+
+    def named(self, found: Yes) -> NamedSolid:
+        solid = self._solid
+        names = _handed_on(solid.raw_names, found.faces, found.shape.faces())
+        self.name_new(
+            names,
+            ((made, [edge]) for edge, made in found.by_edge),
+            ((made, vertex) for vertex, made in found.by_corner),
+            ((made, [face]) for face, made in found.by_face),
+        )
+        points: dict[Edge, list[str]] = {}
+        for edge, own in solid.raw_edges.items():
+            for piece in found.edges[edge]:
+                points.setdefault(piece, []).extend(own)
+        kept = [piece for edge in solid.kept for piece in found.edges.get(edge, [])]
+        return self.finish(found.shape, names, points, kept)
+
+    def name_new(
+        self,
+        names: dict[Face, list[str]],
+        sides: Iterable[tuple[list[Face], list[Edge]]],
+        corners: Iterable[tuple[list[Face], Vertex]],
+        walls: Iterable[tuple[list[Face], list[Face]]] = (),
+    ) -> None:
+        """`sides` says which edges of `raw` each new face was, `corners` which corner,
+        and `walls` which faces it is the other side of. One that comes from something
+        without a name gets none either."""
+        for made, edges in sides:
+            self._add(names, made, "side", [self._called(edge) for edge in edges])
+        for made, vertex in corners:
+            around = [self._oldest(face) for face in self._around.get(vertex, [])]
+            self._add(names, made, "corner", around)
+        for made, faces in walls:
+            for face in faces:
+                self._add(names, made, self.WALL, [self._oldest(face)])
+
+    def _add(
+        self,
+        names: dict[Face, list[str]],
+        made: list[Face],
+        what: str,
+        sources: list[str | None],
+    ) -> None:
+        known = [source for source in dict.fromkeys(sources) if source]
+        if not known or None in sources:
+            return
+        name = f"{self._step}/{what}({'+'.join(sorted(known, key=self._solid.age))})"
+        for face in made:
+            if name not in names[face]:
+                names[face].append(name)
+
+    def _called(self, edge: Edge) -> str | None:
+        """What a new face says about the edge it was."""
+        if own := self._solid.raw_edges.get(edge):
+            return min(own, key=self._solid.age)
+        sides = [self._oldest(face) for face in self._beside[edge]]
+        named = [side for side in sides if side]
+        if len(named) != 2:
+            return None
+        return "+".join(sorted(named, key=self._solid.age))
+
+    def _oldest(self, face: Face) -> str | None:
+        return min(self._solid.raw_names[face], key=self._solid.age, default=None)
+
+    def finish(
+        self,
+        shape: Compound,
+        names: dict[Face, list[str]],
+        points: dict[Edge, list[str]],
+        kept: Iterable[Edge],
+    ) -> NamedSolid:
+        solids = shape.solids()
+        return NamedSolid(
+            solids[0] if len(solids) == 1 else shape,
+            names,
+            (*self._solid.steps, self._step),
+            points,
+            tuple(dict.fromkeys(kept)),
+        )
+
+
+class _Blend(Namer):
+    def __init__(
+        self,
+        step: str,
+        kind: Kind,
+        solid: NamedSolid,
+        keep_going: Callable[[], None],
+    ) -> None:
+        super().__init__(step, solid)
+        self._keep_going = keep_going
+        self.was_slow = False
+        """Whether anything was stopped for taking too long."""
+        self._kind: Kind = kind
 
     def attempt(self, groups: Sequence[Group]) -> NamedSolid | _No:
         solid = self._solid
@@ -212,8 +302,8 @@ class _Blend:
             for it in groups
         ]
         found = self._ask(solid.raw, raw_groups)
-        if isinstance(found, _Yes):
-            return self._named(found)
+        if isinstance(found, Yes):
+            return self.named(found)
         if found.edge:
             above = {raw: edge for edge, raws in under.items() for raw in raws}
             piece = above[found.edge]
@@ -230,9 +320,9 @@ class _Blend:
         joined = self._ask(solid.shape, groups)
         if isinstance(joined, _No):
             return found
-        return _Seams(self, solid, joined).put_back() or found
+        return Seams(self, solid, joined).put_back() or found
 
-    def _ask(self, shape: Solid | Compound, groups: Sequence[Group]) -> _Yes | _No:
+    def _ask(self, shape: Solid | Compound, groups: Sequence[Group]) -> Yes | _No:
         self._keep_going()
         found = _ask(self._kind, shape, groups)
         self.was_slow |= isinstance(found, _No) and found.why == "slow"
@@ -289,91 +379,16 @@ class _Blend:
                 high = middle
         return low or None
 
-    # Names
 
-    def _named(self, found: _Yes) -> NamedSolid:
-        solid = self._solid
-        names = _handed_on(solid.raw_names, found.faces, found.shape.faces())
-        self.name_new(
-            names,
-            ((made, [edge]) for edge, made in found.by_edge),
-            ((made, vertex) for vertex, made in found.by_corner),
-        )
-        points: dict[Edge, list[str]] = {}
-        for edge, own in solid.raw_edges.items():
-            for piece in found.edges[edge]:
-                points.setdefault(piece, []).extend(own)
-        kept = [piece for edge in solid.kept for piece in found.edges.get(edge, [])]
-        return self.finish(found.shape, names, points, kept)
-
-    def name_new(
-        self,
-        names: dict[Face, list[str]],
-        sides: Iterable[tuple[list[Face], list[Edge]]],
-        corners: Iterable[tuple[list[Face], Vertex]],
-    ) -> None:
-        """`sides` says which edges of `raw` each new face was, and `corners` which
-        corner. One that comes from something without a name gets none either."""
-        for made, edges in sides:
-            self._add(names, made, "side", [self._called(edge) for edge in edges])
-        for made, vertex in corners:
-            around = [self._oldest(face) for face in self._around.get(vertex, [])]
-            self._add(names, made, "corner", around)
-
-    def _add(
-        self,
-        names: dict[Face, list[str]],
-        made: list[Face],
-        what: str,
-        sources: list[str | None],
-    ) -> None:
-        known = [source for source in dict.fromkeys(sources) if source]
-        if not known or None in sources:
-            return
-        name = f"{self._step}/{what}({'+'.join(sorted(known, key=self._solid.age))})"
-        for face in made:
-            if name not in names[face]:
-                names[face].append(name)
-
-    def _called(self, edge: Edge) -> str | None:
-        """What a new face says about the edge it was."""
-        if own := self._solid.raw_edges.get(edge):
-            return min(own, key=self._solid.age)
-        sides = [self._oldest(face) for face in self._beside[edge]]
-        named = [side for side in sides if side]
-        if len(named) != 2:
-            return None
-        return "+".join(sorted(named, key=self._solid.age))
-
-    def _oldest(self, face: Face) -> str | None:
-        return min(self._solid.raw_names[face], key=self._solid.age, default=None)
-
-    def finish(
-        self,
-        shape: Compound,
-        names: dict[Face, list[str]],
-        points: dict[Edge, list[str]],
-        kept: Iterable[Edge],
-    ) -> NamedSolid:
-        solids = shape.solids()
-        return NamedSolid(
-            solids[0] if len(solids) == 1 else shape,
-            names,
-            (*self._solid.steps, self._step),
-            points,
-            tuple(dict.fromkeys(kept)),
-        )
-
-
-class _Seams:
+class Seams:
     """Puts the lines between flush faces back into a joined shape that was blended.
 
     Without them, a name could end up on the rest of a face after its own piece is cut
     away. If anything about that isn't certain, it isn't done.
     """
 
-    def __init__(self, blend: _Blend, solid: NamedSolid, found: _Yes) -> None:
-        self._blend = blend
+    def __init__(self, namer: Namer, solid: NamedSolid, found: Yes) -> None:
+        self._namer = namer
         self._solid = solid
         self._found = found
 
@@ -406,13 +421,14 @@ class _Seams:
                     return None
                 names[piece] += solid.raw_names[owner]
         # The lines between flush faces only cut those, and never what is new.
-        self._blend.name_new(
+        self._namer.name_new(
             names,
             ((pieces(made, news), edges_in[edge]) for edge, made in found.by_edge),
             (
                 (pieces(made, news), self._corner(vertex))
                 for vertex, made in found.by_corner
             ),
+            ((pieces(made, news), faces_in[face]) for face, made in found.by_face),
         )
         points: dict[Edge, list[str]] = {}
         kept: list[Edge] = []
@@ -426,7 +442,7 @@ class _Seams:
         for seam in solid.kept:  # Those that nothing keeps apart any more.
             if seam in seams:
                 kept += pieces([seam], new_edges)
-        return self._blend.finish(result, names, points, kept)
+        return self._namer.finish(result, names, points, kept)
 
     def _corner(self, vertex: Vertex) -> Vertex:
         """The corner of `raw` at the same place."""
@@ -476,11 +492,9 @@ _helper = Helper("blending.py", "rounds edges")
 prepare = _helper.prepare
 
 
-def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes | _No:
-    # Numbered as `blending.py` does. build123d leaves out edges without any length.
-    edges = _numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | _No:
+    edges = numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
     places = {edge: place for place, edge in enumerate(edges)}
-    seconds = PATIENCE + len(edges) / 50
     job = {
         "kind": kind,
         "groups": [
@@ -488,45 +502,66 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> _Yes |
             for it in groups
         ],
         "edges": len(edges),
-        "seconds": seconds,
     }
+    found = ask(job, shape, PATIENCE + len(edges) / 50)
+    if isinstance(found, Yes):
+        return found
+    edge = found.get("edge")
+    return _No(found["why"], None if edge is None else edges[edge])
+
+
+def ask(
+    job: dict[str, Any], shape: Solid | Compound, seconds: float
+) -> Yes | dict[str, Any]:
+    """What came of the shape, or `why` not, and what else is known about that."""
     sent = BinTools.Write_s(shape.wrapped)
+    job = {**job, "seconds": seconds}
     try:
         try:
             reply, data = _helper.ask(job, sent)
         except EOFError:  # Something else may have stopped it. A real crash comes back.
             reply, data = _helper.ask(job, sent)
     except TookTooLong:
-        return _No("slow")
+        return {"why": "slow"}
     except EOFError:
-        return _No("crashed")
+        return {"why": "crashed"}
     if "why" in reply:
-        edge = reply["edge"]
-        return _No(reply["why"], None if edge is None else edges[edge])
+        return reply
 
     result = TopoDS.TopoDS_Shape()
     BinTools.Read_s(result, BytesIO(data))
-    compound = Compound(TopoDS.Compound(result))
-    news = _numbered(compound, TopAbs_ShapeEnum.TopAbs_FACE, Face)
-    new_edges = _numbered(compound, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
-    vertices = _numbered(shape, TopAbs_ShapeEnum.TopAbs_VERTEX, Vertex)
+    compound = (
+        Compound(TopoDS.Compound(result))
+        if result.ShapeType() == TopAbs_ShapeEnum.TopAbs_COMPOUND
+        else Compound([Solid(TopoDS.Solid(result))])
+    )
+    news = numbered(compound, TopAbs_ShapeEnum.TopAbs_FACE, Face)
+    new_edges = numbered(compound, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+    vertices = numbered(shape, TopAbs_ShapeEnum.TopAbs_VERTEX, Vertex)
 
     def pick[T](things: Sequence[T], at: Iterable[int]) -> list[T]:
         return [things[index] for index in at]
 
-    faces = _numbered(shape, TopAbs_ShapeEnum.TopAbs_FACE, Face)
-    return _Yes(
+    faces = numbered(shape, TopAbs_ShapeEnum.TopAbs_FACE, Face)
+    edges = numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+
+    def made[T](things: list[T], by: str) -> list[tuple[T, list[Face]]]:
+        return [(things[place], pick(news, at)) for place, at in reply.get(by, [])]
+
+    return Yes(
         compound,
         _paired(faces, reply["faces"], news),
         _paired(edges, reply["edges"], new_edges),
-        [(edges[edge], pick(news, at)) for edge, at in reply["by_edge"]],
-        [(vertices[place], pick(news, at)) for place, at in reply["by_corner"]],
+        made(edges, "by_edge"),
+        made(vertices, "by_corner"),
+        made(faces, "by_face"),
     )
 
 
-def _numbered[T: (Face, Edge, Vertex)](
+def numbered[T: (Face, Edge, Vertex)](
     shape: Solid | Compound, kind: TopAbs_ShapeEnum, wrap: type[T]
 ) -> list[T]:
+    """As `blending.py` numbers them. build123d leaves out edges without any length."""
     found = Numbered()
     TopExp.MapShapes_s(shape.wrapped, kind, found)
     cast = {Face: TopoDS.Face, Edge: TopoDS.Edge, Vertex: TopoDS.Vertex}[wrap]

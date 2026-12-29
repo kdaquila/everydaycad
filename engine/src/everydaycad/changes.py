@@ -98,6 +98,10 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
+                if item.get("kind") == "shell":
+                    item["open"] = Unordered(item.get("open") or [])
+                    for wall in item.get("walls") or []:
+                        wall["faces"] = Unordered(wall["faces"])
                 if name == "rigid_groups":
                     item["parts"] = Unordered(item["parts"])
                 if widths := item.get("widths"):  # what is left out stays out
@@ -315,6 +319,14 @@ class _Words:
                     self._show("radius", g.get("radius", g.get("distance")), " mm")
                     + f" on {', '.join(g['edges'])}"
                     for g in value
+                )
+            case "open", _:
+                return _and(value) if value else "nothing"
+            case "walls", _:
+                return " and ".join(
+                    f"{self._show('thickness', wall['thickness'], ' mm')} at "
+                    f"{', '.join(wall['faces'])}"
+                    for wall in value or []
                 )
             case "path", {"kind": "helix"}:
                 return self._helix(value)
@@ -547,6 +559,14 @@ class _Words:
             case "steps" if fields["kind"] == "insert":
                 part, original = fields["part"], fields["original"]
                 return f", which makes part {part}, a copy of part {original}"
+            case "steps" if fields["kind"] == "shell":
+                walls = self._show("thickness", fields["thickness"], " mm")
+                text = f", with walls of {walls}"
+                if fields.get("walls"):
+                    text += f", and {self._show('walls', fields['walls'])}"
+                if fields.get("open"):
+                    text += f", open at {self._show('open', fields['open'])}"
+                return text + (", outward" if fields.get("outward") else "")
             case "steps":
                 return f", {self._show('groups', fields['groups'])}"
             case "parts" if fields.get("place"):
@@ -626,6 +646,13 @@ class _Words:
                 if those
             ]
             return f"{_capital(thing)} {' and '.join(said)}."
+        if field == "outward":
+            way = "outward" if b else "inward"
+            return f"{_capital(thing)} now puts its walls {way}."
+        if field == "walls" and not (a and b):
+            if b:
+                return f"{_capital(thing)} now has walls of {self._show(field, b)}."
+            return f"{_capital(thing)} now has the same walls everywhere."
         if field == "group":
             if b is None:
                 return f'{_capital(thing)} is no longer in group "{a}".'
@@ -841,7 +868,9 @@ def _unit(path: Key, field: str, fields: Fields) -> str:
         return " mm per turn" if len({*fields["moves"]}) == 2 else ""
     if field == "end_size":
         return "%"
-    return " mm" if field in {"value", "radius", "at", "slide_limits"} else ""
+    return (
+        " mm" if field in {"value", "radius", "thickness", "at", "slide_limits"} else ""
+    )
 
 
 def _variable_units(file: Snapshot) -> dict[str, str]:

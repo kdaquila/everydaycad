@@ -1,8 +1,9 @@
-"""Rounds and bevels edges, and checks the result, in a process of its own.
+"""Rounds and bevels edges, hollows solids out, and checks the result, in a process of
+its own.
 
 Open CASCADE can crash or never finish on ordinary shapes when it does this, and nothing
-in Python can stop that. Here it only takes this process along, and `blend.py` can say
-which edge it was.
+in Python can stop that. Here it only takes this process along, and `blend.py` or
+`shell.py` can say where it was.
 
 It is started as a plain file, so it can't import anything else of ours, and it loads
 only the few libraries it needs. Each job is one line of JSON and a solid, and so is
@@ -15,6 +16,8 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, BinaryIO
 
 from nanocct import TopoDS
@@ -29,12 +32,19 @@ from nanocct.BRepAdaptor import (
 from nanocct.BRepBndLib import BRepBndLib
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from nanocct.BRepCheck import BRepCheck_Analyzer
+from nanocct.BRepClass import BRepClass_FaceClassifier
+from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
 from nanocct.BRepExtrema import BRepExtrema_DistShapeShape, BRepExtrema_SupportType
 from nanocct.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from nanocct.BRepGProp import BRepGProp
-from nanocct.GeomAbs import GeomAbs_CurveType
-from nanocct.gp import gp_Pnt, gp_Vec
+from nanocct.BRepLProp import BRepLProp_SLProps
+from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
+from nanocct.BRepTools import BRepTools
+from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_JoinType, GeomAbs_SurfaceType
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.GProp import GProp_GProps
+from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from nanocct.Message import Message
 from nanocct.NCollection import (
     NCollection_IndexedMap__TopoDS_Shape__TopTools_ShapeMapHasher as Numbered,
@@ -44,13 +54,21 @@ from nanocct.STEPControl import (
     STEPControl_StepModelType,
     STEPControl_Writer,
 )
-from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum, TopAbs_State
 from nanocct.TopExp import TopExp
-from nanocct.TopoDS import TopoDS_Edge, TopoDS_Shape, TopoDS_Shell
+from nanocct.TopoDS import (
+    TopoDS_Edge,
+    TopoDS_Face,
+    TopoDS_Shape,
+    TopoDS_Shell,
+    TopoDS_Solid,
+)
 
 FACE = TopAbs_ShapeEnum.TopAbs_FACE
 EDGE = TopAbs_ShapeEnum.TopAbs_EDGE
 VERTEX = TopAbs_ShapeEnum.TopAbs_VERTEX
+SHELL = TopAbs_ShapeEnum.TopAbs_SHELL
+SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
 
 LOOSE = 1e-3
 """mm. How far apart things that should meet can be. Good results are below 1e-4, and
@@ -64,9 +82,9 @@ type Reply = dict[str, Any]
 
 
 class Failed(Exception):
-    def __init__(self, why: str, edge: int | None = None) -> None:
+    def __init__(self, why: str, edge: int | None = None, **more: Any) -> None:
         super().__init__(why)
-        self.reply: Reply = {"why": why, "edge": edge}
+        self.reply: Reply = {"why": why, "edge": edge, **more}
 
 
 def number(shape: TopoDS_Shape, kind: TopAbs_ShapeEnum) -> Numbered:
@@ -80,6 +98,10 @@ def each(numbered: Numbered) -> Iterator[TopoDS_Shape]:
 
 
 def carry_out(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
+    return hollow(job, solid) if job["kind"] == "shell" else blend(job, solid)
+
+
+def blend(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
     edges = number(solid, EDGE)
     if edges.Extent() != job["edges"]:
         raise RuntimeError("the solid came through differently")
@@ -250,23 +272,30 @@ def _way(edge: TopoDS_Edge, sign: int) -> gp_Vec:
 
 
 def _check(
-    result: TopoDS_Shape, touched: list[TopoDS_Shape], made: list[TopoDS_Shape]
+    result: TopoDS_Shape,
+    touched: list[TopoDS_Shape],
+    made: list[TopoDS_Shape],
+    *,
+    is_measured: bool = False,
 ) -> None:
+    """`is_measured` is for new faces that are compared with all others anyway."""
     if not BRepCheck_Analyzer(result).IsValid():
         raise Failed("broken")
     if _is_open(result):
         raise Failed("open")
     if _widest_gap(touched) > LOOSE:
         raise Failed("loose")
-    if _crosses(result, made):
+    if _crosses(result, made, unsure=not is_measured):
         raise Failed("crosses")
     if not _survives_saving(touched):
         raise Failed("unsaved")
 
 
-def _crosses(result: TopoDS_Shape, made: list[TopoDS_Shape]) -> bool:
+def _crosses(result: TopoDS_Shape, made: list[TopoDS_Shape], *, unsure: bool) -> bool:
     """Whether a new face runs into one that it doesn't share a corner with, such as the
-    inside of a hollow box. Open CASCADE doesn't cut the two, and calls that valid."""
+    inside of a hollow box. Open CASCADE doesn't cut the two, and calls that valid.
+    `unsure` is what to say if it can't tell how far apart two are, as with some balls.
+    """
     boxes = [(face, _box(face)) for face in each(number(result, FACE))]
     for face in made:
         box, corners = _box(face), number(face, VERTEX)
@@ -275,10 +304,21 @@ def _crosses(result: TopoDS_Shape, made: list[TopoDS_Shape]) -> bool:
                 continue
             if any(corners.Contains(it) for it in each(number(other, VERTEX))):
                 continue
-            apart = BRepExtrema_DistShapeShape(face, other)
-            if not apart.IsDone() or apart.Value() < LOOSE:
+            apart = _apart(face, other)
+            if unsure if apart is None else apart < LOOSE:
                 return True
     return False
+
+
+def _apart(one: TopoDS_Shape, other: TopoDS_Shape) -> float | None:
+    for pair in ((one, other), (other, one)):
+        try:
+            work = BRepExtrema_DistShapeShape(*pair)
+        except Exception:  # Any of Open CASCADE's
+            continue
+        if work.IsDone():
+            return work.Value()
+    return None
 
 
 def _box(face: TopoDS_Shape) -> Bnd_Box:
@@ -371,7 +411,489 @@ def _volume(shape: TopoDS_Shape, seen_from: gp_Pnt) -> float:
     return found.Mass()
 
 
-# Talking to `blend.py`
+# Hollowing out. Open CASCADE makes walls of any thickness right, if they fit. If
+# they don't, it often gives back the whole block, or something with a wall missing, and
+# calls that valid. So every wall is measured.
+
+SMOOTH = 0.02  # degrees. Below that, one face runs on into the next.
+ONTO = 0.02  # of a wall. How far past it, or into it, to look what is there.
+
+
+@dataclass(frozen=True)
+class Spot:
+    """A place on a face, and the way out of the solid there."""
+
+    at: gp_Pnt
+    out: gp_Vec
+    u: float
+    v: float
+
+    def moved(self, far: float) -> gp_Pnt:
+        return self.at.Translated(self.out.Multiplied(far))
+
+
+@dataclass(frozen=True)
+class _Near:
+    """How near a place is to a face."""
+
+    far: float
+    at: gp_Pnt
+    on: int
+    """The edge or corner that this is on, as a number, or 0 inside the face."""
+
+
+def hollow(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
+    """`job` has how thick the wall at each face is, and 0 for one to leave open."""
+    walls = _Walls(solid, job["walls"], is_outward=job["outward"])
+    walls.check_neighbors()
+    failure: Failed | None = None
+    # Walls that go round the outside of a corner meet in a corner too, if that works.
+    # If not, they go round it as an arc.
+    for join in (
+        GeomAbs_JoinType.GeomAbs_Intersection,
+        GeomAbs_JoinType.GeomAbs_Arc,
+    ):
+        try:
+            return walls.build(join)
+        except Failed as error:
+            failure = failure or error
+    assert failure
+    raise walls.explain(failure)
+
+
+class _Walls:
+    def __init__(
+        self, solid: TopoDS_Shape, walls: list[float], *, is_outward: bool
+    ) -> None:
+        self._solid = solid
+        self._numbered = number(solid, FACE)
+        if self._numbered.Extent() != len(walls):
+            raise RuntimeError("the solid came through differently")
+        self._faces = [TopoDS.Face(it) for it in each(self._numbered)]
+        self._walls = walls
+        self._is_outward = is_outward
+        self._way = 1.0 if is_outward else -1.0
+        """Which way the walls go from the faces, along what points out of the solid."""
+
+    @cached_property
+    def _spots(self) -> list[list[Spot]]:
+        """Places all over each face."""
+        across = 7 if len(self._faces) <= 12 else 5 if len(self._faces) <= 40 else 3
+        return [_spots_on(face, across) for face in self._faces]
+
+    @cached_property
+    def _boxes(self) -> list[Bnd_Box]:
+        """Around everything that can be in the wall of each face."""
+        boxes = [_box(face) for face in self._faces]
+        for box, wall in zip(boxes, self._walls, strict=True):
+            box.Enlarge(3 * wall)  # as walls meet farther out at a sharp corner
+        return boxes
+
+    @cached_property
+    def _around(self) -> dict[int, list[int]]:
+        """The faces beside each edge, both as numbers. A seam has only one."""
+        edges = number(self._solid, EDGE)
+        around: dict[int, list[int]] = {}
+        for place, face in enumerate(self._faces):
+            for edge in each(number(face, EDGE)):
+                if not BRep_Tool.Degenerated_s(TopoDS.Edge(edge)):
+                    around.setdefault(edges.FindIndex(edge), []).append(place)
+        return around
+
+    @cached_property
+    def _borders(self) -> Numbered:
+        found = number(self._solid, EDGE)
+        TopExp.MapShapes_s(self._solid, VERTEX, found)
+        return found
+
+    @cached_property
+    def _meeting(self) -> dict[int, list[int]]:
+        """The faces with a wall that meet at each edge and corner."""
+        meeting: dict[int, list[int]] = {}
+        for place, face in enumerate(self._faces):
+            if self._walls[place]:
+                for kind in (EDGE, VERTEX):
+                    for border in each(number(face, kind)):
+                        at = self._borders.FindIndex(border)
+                        meeting.setdefault(at, []).append(place)
+        return meeting
+
+    def check_neighbors(self) -> None:
+        """Whether the faces can have these walls at all."""
+        if number(self._solid, SHELL).Extent() > 1:
+            raise Failed("hollow")
+        self._check_together()
+        self._check_smooth()
+
+    def _check_together(self) -> None:
+        """The walls have to hang together without the faces that are opened."""
+        links: dict[int, set[int]] = {}
+        for beside in self._around.values():
+            for place in beside:
+                links.setdefault(place, set()).update(beside)
+        groups: list[set[int]] = []
+        for start, wall in enumerate(self._walls):
+            if not wall or any(start in group for group in groups):
+                continue
+            group, waiting = {start}, [start]
+            while waiting:
+                more = {it for it in links[waiting.pop()] if self._walls[it]} - group
+                group |= more
+                waiting += more
+            groups.append(group)
+        if not groups:
+            raise Failed("nothing")
+        if len(groups) > 1:
+            raise Failed("pieces", face=min(min(groups, key=len)))
+
+    def _check_smooth(self) -> None:
+        """Where a face runs on smoothly into the next, both need the same wall. There
+        is no corner in which one thickness could change to another."""
+        edges = number(self._solid, EDGE)
+        for at, beside in self._around.items():
+            if len(beside) != 2 or self._walls[beside[0]] == self._walls[beside[1]]:
+                continue
+            curve = BRepAdaptor_Curve(TopoDS.Edge(edges.FindKey(at)))
+            start, end = curve.FirstParameter(), curve.LastParameter()
+            for part in (0.25, 0.5, 0.75):
+                place = curve.Value(start + (end - start) * part)
+                one, other = (_way_out_at(self._faces[it], place) for it in beside)
+                if one and other and one.Angle(other) < SMOOTH * 3.15 / 180:
+                    raise Failed("clash", face=beside[0], other=beside[1])
+
+    # Building
+
+    def build(self, join: GeomAbs_JoinType) -> tuple[Reply, TopoDS_Shape]:
+        work = BRepOffset_MakeOffset()
+        usual = max(self._walls)
+        work.Initialize(
+            self._solid,
+            self._way * usual,
+            1e-5,
+            BRepOffset_Mode.BRepOffset_Skin,
+            True,  # Finds every crossing. Without that, less works.
+            False,
+            join,
+        )
+        for face, wall in zip(self._faces, self._walls, strict=True):
+            if not wall:
+                work.AddFace(face)
+            elif wall != usual:
+                work.SetOffsetOnFace(face, self._way * wall)
+        is_closed = all(self._walls)
+        try:
+            (work.MakeOffsetShape if is_closed else work.MakeThickSolid)()
+        except Exception as error:  # Any of Open CASCADE's
+            raise Failed("failed") from error
+        if not work.IsDone():
+            raise Failed("failed")
+        result = self._around_hollow(work.Shape()) if is_closed else work.Shape()
+        if result.ShapeType() != SOLID:
+            raise Failed("broken")
+        # With a hole in it for the hollow, or without one if that is open.
+        shells = number(self._solid, SHELL).Extent()
+        if number(result, SHELL).Extent() != shells + is_closed:
+            raise Failed("pieces")
+
+        news = number(result, FACE)
+        kept = [_became(work, face, news) for face in self._faces]
+        made = [
+            sorted(
+                {at - 1 for it in work.Generated(face) if (at := news.FindIndex(it))}
+            )
+            for face in self._faces
+        ]
+        edges = number(self._solid, EDGE)
+        arcs = _made(work, edges, news)
+        balls = _made(work, number(self._solid, VERTEX), news)
+        round_ones = [some for _, some in (*arcs, *balls)]
+        known = [at for some in (*kept, *made, *round_ones) for at in some]
+        if not any(made) or len(known) != len(set(known)):
+            raise Failed("broken")
+        if len(known) != news.Extent():
+            raise Failed("broken")
+        new = [news.FindKey(at + 1) for some in (*made, *round_ones) for at in some]
+        _check(result, list(each(news)), new, is_measured=True)
+        self._check_old(kept, news)
+        self._check_new([*made, *round_ones], news)
+        self._check_walls(result)
+        new_edges = number(result, EDGE)
+        reply: Reply = {
+            "faces": kept,
+            "edges": [_became(work, edge, new_edges) for edge in each(edges)],
+            "by_face": [(face, made[face]) for face in range(len(made)) if made[face]],
+            "by_edge": arcs,
+            "by_corner": balls,
+        }
+        return reply, result
+
+    def _around_hollow(self, other: TopoDS_Shape) -> TopoDS_Shape:
+        """The solid between two closed skins. Open CASCADE only gives the new one."""
+        skins = [list(each(number(it, SHELL))) for it in (self._solid, other)]
+        if [len(it) for it in skins] != [1, 1]:
+            raise Failed("pieces")
+        [old], [new] = skins
+        inner, outer = (old, new) if self._is_outward else (new, old)
+        if _volume(inner, gp_Pnt()) <= 0 or _volume(outer, gp_Pnt()) <= 0:
+            raise Failed("broken")
+        result = TopoDS_Solid()
+        builder = BRep_Builder()
+        builder.MakeSolid(result)
+        builder.Add(result, outer)
+        builder.Add(result, inner.Reversed())
+        return result
+
+    # Checking
+
+    def _check_old(self, kept: list[list[int]], news: Numbered) -> None:
+        """What isn't opened has to stay as it is."""
+        for place, (face, wall) in enumerate(
+            zip(self._faces, self._walls, strict=True)
+        ):
+            if wall:
+                left = sum(_area(news.FindKey(at + 1))[1] for at in kept[place])
+                if abs(left - _area(face)[1]) > 1e-6 * left + 1e-9:
+                    raise Failed("wall", face=place)
+
+    def _check_new(self, made: list[list[int]], news: Numbered) -> None:
+        """Nothing of the new faces may be too near to any face, and all of it has to
+        be at the right distance from its own."""
+        for own, places in enumerate(made):
+            for at in places:
+                face = TopoDS.Face(news.FindKey(at + 1))
+                spots = [it.at for it in _spots_on(face, 5)]
+                for spot in [*spots, *_border(face)]:
+                    near = self._near(spot)
+                    if (thin := self._wall_at(spot, near, -LOOSE)) is not None:
+                        raise Failed("wall", face=thin)
+                    mine = near.get(own)
+                    if mine and not mine.on and mine.far > self._walls[own] + LOOSE:
+                        raise Failed("wall", face=own)
+
+    def _check_walls(self, result: TopoDS_Shape) -> None:
+        """There has to be something in the middle of each wall, and nothing behind it,
+        unless that is in another wall."""
+        whole = BRepClass3d_SolidClassifier(self._solid)
+        now = BRepClass3d_SolidClassifier(result)
+        thinnest = min(it for it in self._walls if it)
+        for place, spots in enumerate(self._spots):
+            wall = self._walls[place]
+            for spot in spots:
+                past = spot.moved(self._way * (wall + ONTO * (wall or thinnest)))
+                if _is_in(now, past) and self._wall_at(past, None, LOOSE) is None:
+                    raise Failed("wall", face=place)
+                if self._is_outward and _is_in(
+                    now, spot.moved(-min(ONTO * thinnest, 0.01))
+                ):
+                    raise Failed("wall", face=place)
+                if not wall:
+                    continue
+                middle = spot.moved(self._way * wall / 2)
+                is_there = self._is_outward or _is_in(whole, middle)
+                if is_there and not _is_in(now, middle):
+                    raise Failed("wall", face=place)
+
+    def _near(self, spot: gp_Pnt) -> "dict[int, _Near]":
+        """The faces with a wall that this can be in."""
+        vertex = BRepBuilderAPI_MakeVertex(spot).Vertex()
+        found: dict[int, _Near] = {}
+        for place, box in enumerate(self._boxes):
+            if self._walls[place] and not box.IsOut(spot):
+                apart = BRepExtrema_DistShapeShape(vertex, self._faces[place])
+                if apart.IsDone():
+                    inside = BRepExtrema_SupportType.BRepExtrema_IsInFace
+                    found[place] = _Near(
+                        apart.Value(),
+                        apart.PointOnShape2(1),
+                        0
+                        if apart.SupportTypeShape2(1) == inside
+                        else self._borders.FindIndex(apart.SupportOnShape2(1)),
+                    )
+        return found
+
+    def _wall_at(
+        self, spot: gp_Pnt, near: "dict[int, _Near] | None", more: float
+    ) -> int | None:
+        """The face whose wall this is in, if that is `more` thick than it should be.
+
+        Walls that go round the outside of a corner meet in a corner too. So beside an
+        edge, a place is in them if it is in all of those that meet there, as far as
+        each would go if its face went on."""
+        near = self._near(spot) if near is None else near
+        for place, it in near.items():
+            off = gp_Vec(it.at, spot)
+            if not it.on:
+                if it.far <= self._walls[place] + more:
+                    out = _way_out_at(self._faces[place], it.at)
+                    if not out or self._way * off.Dot(out) > -LOOSE:  # not behind it
+                        return place
+                continue
+            is_behind = True
+            for other in self._meeting[it.on]:
+                that = near.get(other)
+                if that is None or that.at.Distance(it.at) > LOOSE:
+                    break  # That one is nearer somewhere else, so it tells there.
+                out = _way_out_at(self._faces[other], it.at)
+                much = self._way * off.Dot(out) if out else it.far
+                if much > self._walls[other] + more:
+                    break
+                is_behind = is_behind and much < -LOOSE
+            else:
+                # One that goes round the corner as an arc is only that thick.
+                is_far = more < 0 and it.far >= self._walls[place] + more
+                if not is_behind and not is_far:
+                    return place
+        return None
+
+    # Finding out why
+
+    def explain(self, failure: Failed) -> Failed:
+        """Where there isn't enough room, if that is why."""
+        tightest: tuple[float, Failed] | None = None
+        rays = IntCurvesFace_ShapeIntersector()
+        rays.Load(self._solid, 1e-6)
+        for place, spots in enumerate(self._spots):
+            wall = self._walls[place]
+            if not wall:
+                continue
+            for spot in spots[:: max(1, len(spots) // 9)]:
+                way = spot.out.Multiplied(self._way)
+                rays.Perform(gp_Lin(spot.at, gp_Dir(way)), 1e-5, 1e9)
+                if not rays.IsDone() or not rays.NbPnt():
+                    continue
+                hit = min(range(1, rays.NbPnt() + 1), key=rays.WParameter)
+                far = rays.WParameter(hit)
+                other = self._numbered.FindIndex(rays.Face(hit)) - 1
+                facing = _way_out_at(self._faces[other], rays.Pnt(hit))
+                if facing is None or facing.Dot(spot.out) > -0.9:
+                    continue  # It meets that one at an angle, which says little.
+                left = far - wall - self._walls[other]
+                if left <= LOOSE and (tightest is None or left < tightest[0] - LOOSE):
+                    room = Failed("room", face=place, other=other, far=far)
+                    tightest = left, room
+        if tightest:
+            return tightest[1]
+        # A rounding that is as big as the wall leaves a corner there. With exactly the
+        # same size, or nearly, Open CASCADE often fails.
+        rounds: list[tuple[float, int, float]] = []
+        for place in range(len(self._faces)):
+            wall, radius = self._walls[place], self._radius(place)
+            if wall and radius and radius <= wall + 0.01:
+                rounds.append((wall - radius, place, radius))
+        if rounds:
+            _, place, radius = min(rounds)
+            return Failed("round", face=place, far=radius)
+        if failure.reply.get("face") is None:
+            tight = [
+                (bend / self._walls[place], place)
+                for place in range(len(self._faces))
+                if self._walls[place] and (bend := self._tightest(place))
+            ]
+            if tight and min(tight)[0] < 1.05:
+                return Failed("bend", face=min(tight)[1])
+        return failure
+
+    def _tightest(self, place: int) -> float | None:
+        """About the smallest radius of a curved face, on the side where its wall is."""
+        surface = BRepAdaptor_Surface(self._faces[place])
+        if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_Plane:
+            return None
+        found: list[float] = []
+        for spot in _spots_on(self._faces[place], 25):
+            bend = BRepLProp_SLProps(surface, spot.u, spot.v, 2, 1e-9)
+            if not bend.IsCurvatureDefined():
+                continue
+            # Those are seen from the normal of the surface, which can point inward.
+            sign = self._way * (1 if bend.Normal().Dot(gp_Dir(spot.out)) > 0 else -1)
+            most = max(sign * bend.MaxCurvature(), sign * bend.MinCurvature())
+            if most > 1e-9:
+                found.append(1 / most)
+        return min(found, default=None)
+
+    def _radius(self, place: int) -> float | None:
+        """Of a round face that gets smaller with its wall."""
+        surface = BRepAdaptor_Surface(self._faces[place])
+        match surface.GetType():
+            case GeomAbs_SurfaceType.GeomAbs_Cylinder:
+                radius = surface.Cylinder().Radius()
+            case GeomAbs_SurfaceType.GeomAbs_Sphere:
+                radius = surface.Sphere().Radius()
+            case GeomAbs_SurfaceType.GeomAbs_Torus:
+                radius = surface.Torus().MinorRadius()
+            case _:
+                return None
+        for spot in self._spots[place][:1]:
+            # What is round goes away from itself on the side that it bends to.
+            step = min(radius / 100, 0.01)
+            vertex = BRepBuilderAPI_MakeVertex(
+                spot.moved(self._way * (radius + step))
+            ).Vertex()
+            apart = BRepExtrema_DistShapeShape(vertex, self._faces[place])
+            if apart.IsDone() and apart.Value() < radius + step / 2:
+                return radius
+        return None
+
+
+def _spots_on(face: TopoDS_Face, across: int) -> list[Spot]:
+    """Places spread over a face, and one in any case."""
+    low_u, high_u, low_v, high_v = BRepTools.UVBounds_s(face)
+    surface = BRepAdaptor_Surface(face)
+    while True:
+        found: list[Spot] = []
+        for i in range(across):
+            for j in range(across):
+                u = low_u + (high_u - low_u) * (i + 0.5) / across
+                v = low_v + (high_v - low_v) * (j + 0.5) / across
+                state = BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-7).State()
+                if state == TopAbs_State.TopAbs_IN and (
+                    out := _way_out(face, surface, u, v)
+                ):
+                    found.append(Spot(surface.Value(u, v), out, u, v))
+        if found or across > 40:
+            return found
+        across *= 3
+
+
+def _border(face: TopoDS_Face) -> Iterator[gp_Pnt]:
+    for shape in each(number(face, EDGE)):
+        edge = TopoDS.Edge(shape)
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        curve = BRepAdaptor_Curve(edge)
+        start, end = curve.FirstParameter(), curve.LastParameter()
+        for step in range(5):
+            yield curve.Value(start + (end - start) * step / 4)
+
+
+def _way_out(
+    face: TopoDS_Face, surface: BRepAdaptor_Surface, u: float, v: float
+) -> gp_Vec | None:
+    at, along_u, along_v = gp_Pnt(), gp_Vec(), gp_Vec()
+    surface.D1(u, v, at, along_u, along_v)
+    out = along_u.Crossed(along_v)
+    size = out.Magnitude()
+    if size < 1e-12:
+        return None
+    is_reversed = face.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+    return out.Multiplied((-1 if is_reversed else 1) / size)
+
+
+def _way_out_at(face: TopoDS_Face, place: gp_Pnt) -> gp_Vec | None:
+    """The way out of the solid, where a face is nearest to a place."""
+    surface = BRep_Tool.Surface_s(face)
+    nearest = GeomAPI_ProjectPointOnSurf(place, surface)
+    if not nearest.NbPoints():
+        return None
+    u, v = nearest.LowerDistanceParameters()
+    return _way_out(face, BRepAdaptor_Surface(face, False), u, v)
+
+
+def _is_in(solid: BRepClass3d_SolidClassifier, place: gp_Pnt) -> bool:
+    solid.Perform(place, 1e-6)
+    return solid.State() == TopAbs_State.TopAbs_IN
+
+
+# Talking to `blend.py` and `shell.py`
 
 
 def main() -> None:
