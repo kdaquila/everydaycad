@@ -75,6 +75,9 @@ WORDS = {
     "Corner": "a corner, from part.corners",
     "Width": "Width(depth, diameter=...)",
     "Helix": "Helix(around, pitch, turns=...)",
+    "LoftSection": 'a sketch, Outline(sketch, areas=...) or a point such as "top/p1"',
+    "OutlineSpot": 'a point such as "foot/p1", or a place on a line or circle, such as '
+    '("neck/c1", 0.25)',
     "Path": "a path",
     "PathPoint": "PathPoint(x, y, ahead=(0, 10))",
     "str": "text",
@@ -142,6 +145,11 @@ FADE = "Use fade, which goes the other way: 1 - opacity."
 RHO = "Use rho, which is weight / (1 + weight)."
 BOTH = "To go the other way as well, say how far: back=5."
 HINTS = {
+    ("loft", "operation"): "The first step makes the part, and later ones add to it. "
+    "To take away, use cut=True.",
+    ("loft", "ruled"): "It goes straight unless you pass smooth=True.",
+    ("loft", "sketches"): 'Did you mean "sections"?',
+    ("loft", "outlines"): 'Did you mean "sections"?',
     ("sweep", "operation"): "The first step makes the part, and later ones add to it. "
     "To take away, use cut=True.",
     ("sweep", "along"): 'Did you mean "path"?',
@@ -192,6 +200,8 @@ CHANGES = {
     "areas": ["pick_areas"],
     "axis": ["turn_around", "place"],
     "path": ["follow"],
+    "sections": ["go_through"],
+    "matches": ["match"],
     "around": ["turn_around"],
     "origin": ["place"],
     "part": ["put_in"],

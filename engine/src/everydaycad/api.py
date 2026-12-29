@@ -451,6 +451,11 @@ class Model:
         return self._find("sweep", Sweep)
 
     @property
+    def lofts(self) -> Lookup["Loft"]:
+        """Everything that goes from one outline to another, cuts included."""
+        return self._find("loft", Loft)
+
+    @property
     def fillets(self) -> Lookup["Fillet"]:
         return self._find("fillet", Fillet)
 
@@ -3337,6 +3342,67 @@ class Part:
             self._take_along(sketch)
         return Sweep(self._model, step, self._home)
 
+    def loft(
+        self,
+        sections: "Iterable[LoftSection]",
+        *,
+        cut: bool = False,
+        smooth: bool = False,
+        matches: "Iterable[tuple[OutlineSpot, OutlineSpot]] | None" = None,
+        name: str | None = None,
+        keep_lines: bool = False,
+        note: str | None = None,
+    ) -> "Loft":
+        """Go from one outline to the next, such as from a square foot to a round neck.
+
+        `sections` are two sketches or more, in order: `[foot, belly, neck]`. For some
+        areas of one, pass `Outline(foot, areas=[...])`. The first or the last can be a
+        point in place of an outline: "origin", "top/p1" of a sketch, a point that a
+        step made, or a corner of a part. All outlines need as many holes.
+
+        It goes straight from each to the next, or with `smooth` in one smooth surface
+        through all of them. That needs three or more to make a difference.
+
+        Corners meet the corners nearest to them, and left over ones a place along a
+        line. If that comes out twisted, `matches` says what meets, and the rest goes by
+        that: `[("foot/p1", "neck/p3")]`. For a place on a line or a circle, say how far
+        along it is, from 0 to 1: `[("foot/p1", ("neck/c1", 0.25))]`. A circle starts at
+        the right. `Loft.meeting` says what meets now.
+
+        The first step of a part makes it, and later ones add to it, or cut it with
+        `cut=True`. `keep_lines` is as in `extrude`. Without a name it is called
+        "Loft 1" and so on.
+        """
+        first = not self._has_steps()
+        if first and cut:
+            raise ValueError("There is nothing to cut yet.")
+        if keep_lines and (first or cut):
+            raise ValueError("Only an add has lines to keep.")
+        through = _loft_sections(self._model, self._home, sections)
+        for section in through:
+            if isinstance(section, ft.OutlineSection):
+                self._check_sketch(self._model.sketches[section.sketch])
+        if name is None:
+            name = _next_name(self._home, "Loft")
+        step = _make(
+            ft.Loft,
+            id=format.new_id(self._model.file, "step", name),
+            name=name,
+            kind="loft",
+            note=note,
+            part=self.id,
+            operation="new" if first else "cut" if cut else "add",
+            sections=through,
+            smooth=_yes(smooth),
+            matches=_loft_matches(self._model, through, matches),
+            keep_lines=keep_lines,
+        )
+        self._home.steps.append(step)
+        if first:
+            for id in format.sketches_of(step):
+                self._take_along(self._model.sketches[id])
+        return Loft(self._model, step, self._home)
+
     def _take_along(self, sketch: "Sketch") -> None:
         """What a part is made from is in that part, if it wasn't in one yet."""
         if sketch.data.part is None:
@@ -3602,7 +3668,7 @@ class Part:
 
     def _has_steps(self) -> bool:
         return any(
-            isinstance(step, (*format.FROM_SKETCH, ft.Import, ft.Insert))
+            isinstance(step, (*format.MAKES_SOLID, ft.Import, ft.Insert))
             and step.part == self.id
             for step in self._home.steps
         )
@@ -3630,7 +3696,9 @@ class Part:
             nothing = [Problem(f"parts/{self.id}", message)]
             raise BuildError(format.in_words(self._model.file, nothing))
         if self.id not in built.parts:
-            message = "Nothing makes it yet. Add an extrude, a revolve or a sweep."
+            message = (
+                "Nothing makes it yet. Add an extrude, a revolve, a sweep or a loft."
+            )
             nothing = [Problem(f"parts/{self.id}", message)]
             nothing = format.in_words(self._model.file, nothing)
             raise BuildError(built.problems if self._has_steps() else nothing)
@@ -4667,6 +4735,18 @@ class Step[T: ft.Step]:
             raise ValueError(f'Step "{self.id}" isn\'t in this model any more.')
 
 
+def _made_from(
+    step: ft.Step, sketch: str
+) -> Iterator[tuple[str, format.FromSketch | ft.OutlineSection]]:
+    """What has areas of this sketch in a step, with a name for each."""
+    if isinstance(step, ft.Loft):
+        for section in format.outlines_of(step):
+            if section.sketch == sketch:
+                yield f"{step.id}/{section.id}", section
+    elif isinstance(step, format.FROM_SKETCH) and step.sketch == sketch:
+        yield step.id, step
+
+
 type AnyStep = (
     Sketch
     | Plane
@@ -4676,6 +4756,7 @@ type AnyStep = (
     | Extrude
     | Revolve
     | Sweep
+    | Loft
     | Fillet
     | Chamfer
     | Shell
@@ -4698,6 +4779,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "extrude": Extrude,
         "revolve": Revolve,
         "sweep": Sweep,
+        "loft": Loft,
         "fillet": Fillet,
         "chamfer": Chamfer,
         "shell": Shell,
@@ -5321,8 +5403,8 @@ def _usual_reverse(operation: Operation, on: str) -> bool:
     return operation == "cut" and not format.is_plane(on)
 
 
-class _FromSketch[T: format.FromSketch](Step[T]):
-    """Something solid made from a sketch."""
+class _Solid[T: format.MakesSolid](Step[T]):
+    """Something solid made from sketches."""
 
     @property
     def operation(self) -> Operation:
@@ -5345,7 +5427,7 @@ class _FromSketch[T: format.FromSketch](Step[T]):
             raise ValueError(f'{message} "new".')
         if operation == "new":
             message = f'This is a step of part "{self.data.part}". To make a new part,'
-            raise ValueError(f"{message} extrude, revolve or sweep in that one.")
+            raise ValueError(f"{message} extrude, revolve, sweep or loft in that one.")
         data = self.data
         if isinstance(data, ft.Extrude):
             if operation != "cut" and data.extent.kind == "all":
@@ -5386,6 +5468,10 @@ class _FromSketch[T: format.FromSketch](Step[T]):
             message = f'Nothing before this step makes part "{part.id}", so there is'
             raise ValueError(f"{message} nothing to add to or cut.")
         self.data.part = part.id
+
+
+class _FromSketch[T: format.FromSketch](_Solid[T]):
+    """Something solid made from one sketch."""
 
     def side(self, shape: str) -> str:
         """The side that a line, arc, circle or curve of its sketch made, by the id or
@@ -5744,6 +5830,274 @@ class Sweep(_FromSketch[ft.Sweep]):
         return name
 
 
+@dataclass(frozen=True)
+class Outline:
+    """Some areas of a sketch, for `Part.loft` to go through. They have to lie side by
+    side and make one."""
+
+    sketch: "Sketch"
+    areas: "Iterable[AreaName] | None" = None
+    """As in `Part.extrude`. Without them it is the whole sketch."""
+
+
+@dataclass(frozen=True)
+class LoftPoint:
+    """A point that a loft starts or ends in, as `Loft.sections` has it."""
+
+    on: str
+    kind: Literal["point", "corner", "middle", "center"]
+
+
+type LoftSection = "Sketch | Outline | LoftPoint | Spotted"
+type OutlineSpot = "str | tuple[str, float]"
+"""A place on an outline: a point of its sketch such as "foot/p1", or a line, arc,
+circle or curve with how far along it, such as `("neck/c1", 0.25)`."""
+
+
+def _loft_sections(
+    model: Model,
+    home: ft.EcadDocument,
+    sections: "Iterable[LoftSection]",
+    before: Sequence[ft.LoftSection] = (),
+) -> list[ft.LoftSection]:
+    """As the file has it. What was in the loft `before` keeps its id."""
+    if isinstance(sections, Sketch | Outline | str) or not isinstance(
+        sections, Iterable
+    ):
+        raise ValueError("Pass a list of two outlines or more.")
+    several = list(sections)
+    if len(several) < 2:
+        raise ValueError("A loft needs two outlines, or an outline and a point.")
+
+    def key(section: ft.LoftSection) -> str:
+        """What the same outline has in common."""
+        if isinstance(section, ft.OutlineSection):
+            return section.sketch
+        return f"{section.at.kind} {section.at.on}"
+
+    kept = {key(section): section.id for section in before}
+    taken = format.width_ids(model.file, home)
+    free = (id for n in count(1) if (id := f"s{n}") not in taken)
+    made: list[ft.LoftSection] = []
+    for each in several:
+        if isinstance(each, Sketch):
+            each = Outline(each)
+        if isinstance(each, Outline):
+            sketch, areas = each.sketch, each.areas
+            if sketch._home is not home:
+                raise ValueError(f'Sketch "{sketch.id}" is in another document.')
+            section = _make(
+                ft.OutlineSection,
+                id="s1",
+                kind="outline",
+                sketch=sketch.id,
+                areas=None if areas is None else sketch._name_areas(areas),
+            )
+        else:
+            if isinstance(each, str) and any(
+                isinstance(it, ft.Sketch) and it.id == each for it in home.steps
+            ):
+                message = f'"{each}" is a sketch. Pass the sketch itself, as in'
+                raise ValueError(f'{message} model.sketches["{each}"].')
+            at = (
+                _make(ft.PointRef, kind=each.kind, on=each.on)
+                if isinstance(each, LoftPoint)
+                else _ref(home, each)
+            )
+            section = _make(ft.PointSection, id="s1", kind="point", at=at)
+        if key(section) in {key(it) for it in made}:
+            message = f'"{key(section)}" is in the loft twice. A sketch can only be in '
+            raise ValueError(f"{message}it once.")
+        section.id = kept.get(key(section)) or next(free)
+        made.append(section)
+    if any(isinstance(it, ft.PointSection) for it in made[1:-1]):
+        message = "A loft can only start or end in a point, and not go through one."
+        raise ValueError(message)
+    if all(isinstance(it, ft.PointSection) for it in made):
+        raise ValueError("A loft needs an outline, and not only points.")
+    return made
+
+
+def _loft_matches(
+    model: Model,
+    sections: Sequence[ft.LoftSection],
+    matches: "Iterable[tuple[OutlineSpot, OutlineSpot]] | None",
+) -> list[ft.LoftMatch] | None:
+    if matches is None:
+        return None
+    ids = {it.sketch: it.id for it in sections if isinstance(it, ft.OutlineSection)}
+
+    def place(spot: OutlineSpot) -> ft.OutlinePlace:
+        name, along = (spot, None) if isinstance(spot, str) else spot
+        sketch, _, item = name.partition("/")
+        if sketch not in ids or not item:
+            message = (
+                f'"{name}" isn\'t on an outline of this loft. Pass the sketch and '
+            )
+            message += f'the point or line in it, such as "{next(iter(ids), "")}/p1".'
+            raise ValueError(message)
+        drawn = model.sketches[sketch]
+        if any(point.id == item for point in drawn.data.points):
+            if along is not None:
+                raise ValueError(f'"{name}" is a point, so pass only its name.')
+        else:
+            item = drawn.shape(item).id
+            if along is None:
+                message = f'Say how far along "{name}" it is, from 0 to 1:'
+                raise ValueError(f'{message} ("{name}", 0.5).')
+        return _make(ft.OutlinePlace, section=ids[sketch], item=item, along=along)
+
+    made: list[ft.LoftMatch] = []
+    for number, both in enumerate(matches, 1):
+        if isinstance(both, str) or len(both) != 2:
+            message = "Each match is two places, such as"
+            raise ValueError(f'{message} ("foot/p1", "neck/p3").')
+        places = [place(it) for it in both]
+        if places[0].section == places[1].section:
+            raise ValueError("The two places of a match are on different outlines.")
+        made.append(_make(ft.LoftMatch, id=f"m{number}", places=places))
+    return made or None
+
+
+class Loft(_Solid[ft.Loft]):
+    """Something that goes from one outline to the next, and the names of its faces."""
+
+    @property
+    def sections(self) -> "tuple[Outline | LoftPoint, ...]":
+        """What it goes through, in order."""
+        return tuple(
+            LoftPoint(it.at.on, it.at.kind)
+            if isinstance(it, ft.PointSection)
+            else Outline(
+                self._model.sketches[it.sketch],
+                None if it.areas is None else [[*area.around] for area in it.areas],
+            )
+            for it in self.data.sections
+        )
+
+    def go_through(self, sections: "Iterable[LoftSection]") -> None:
+        """Take other outlines, or the same ones in another order, as in `Part.loft`.
+        Those that stay keep the names of their faces, and the matches between them.
+        For another order: `loft.go_through(reversed(loft.sections))`."""
+        self._check_here()
+        old = self.data
+        through = _loft_sections(self._model, self._home, sections, old.sections)
+        ids = {it.id for it in through if isinstance(it, ft.OutlineSection)}
+        left = [
+            match
+            for match in old.matches or []
+            if all(place.section in ids for place in match.places)
+        ]
+        old.sections, old.matches = through, left or None
+
+    @property
+    def smooth(self) -> bool:
+        """Whether it is one smooth surface through all outlines."""
+        return self.data.smooth
+
+    @smooth.setter
+    def smooth(self, smooth: bool) -> None:
+        self._check_here()
+        self.data.smooth = _yes(smooth)
+
+    @property
+    def matches(self) -> "list[tuple[OutlineSpot, OutlineSpot]]":
+        """What was said to meet, as in `Part.loft`."""
+        return [
+            (self._spot_at(*one), self._spot_at(*other))
+            for match in self.data.matches or []
+            for one, other in [
+                [(it.section, it.item, it.along) for it in match.places],
+            ]
+        ]
+
+    def match(
+        self, matches: "Iterable[tuple[OutlineSpot, OutlineSpot]] | None"
+    ) -> None:
+        """Say what meets, as in `Part.loft`, in place of what was said before. None
+        leaves it all to EverydayCAD."""
+        self._check_here()
+        self.data.matches = _loft_matches(self._model, self.data.sections, matches)
+
+    def meeting(self) -> "list[tuple[OutlineSpot, OutlineSpot]]":
+        """Which corners meet now, from each outline to the next, whoever says so. What
+        meets in a point isn't here. It is empty if an outline has a problem."""
+        lofting = self._model.rebuild().lofts.get(self.id)
+        return [
+            (
+                self._spot_at(line.sections[0], line.spots[0].on, line.spots[0].at),
+                self._spot_at(line.sections[1], line.spots[1].on, line.spots[1].at),
+            )
+            for line in (lofting.lines() if lofting else ())
+        ]
+
+    def _spot_at(self, section: str, item: str, along: float | None) -> OutlineSpot:
+        sketch = next(
+            it.sketch for it in format.outlines_of(self.data) if it.id == section
+        )
+        name = f"{sketch}/{item}"
+        return name if along is None else (name, along)
+
+    @property
+    def start(self) -> str:
+        """The flat end at the first outline. At a point there is none."""
+        return self._end(self.data.sections[0])
+
+    @property
+    def end(self) -> str:
+        """The same at the last one."""
+        return self._end(self.data.sections[-1])
+
+    def _end(self, section: ft.LoftSection) -> str:
+        if isinstance(section, ft.PointSection):
+            raise ValueError("It ends in a point there, so there is no flat face.")
+        return f"{self.id}/{format.tagged(format.END, section.id)}"
+
+    def side(
+        self,
+        shape: str,
+        of: "Sketch | Outline | str",
+        to: "Sketch | Outline | LoftPoint | str | None" = None,
+    ) -> str:
+        """The side at a line, arc, circle or curve of an outline, by the id or name of
+        that: `loft.side("l1", foot)`. A straight loft has two of them at an outline in
+        the middle, so say `to` which outline it goes, or to which point."""
+        section, sketch = self._outline(of)
+        item = f"{self.id}/{self._model.sketches[sketch].shape(shape).id}"
+        order = [it.id for it in self.data.sections]
+        at = order.index(section)
+        near = [*order[max(at - 1, 0) : at], *order[at + 1 : at + 2]]
+        if to is None:
+            if len(near) > 1 and not self.data.smooth:
+                message = "There is one on each side of this outline. Say to which"
+                raise ValueError(f"{message} outline the one you mean goes.")
+            return format.tagged(item, section)
+        other = self._section_of(to)
+        if other not in near:
+            message = "Those two aren't next to each other in this loft."
+            raise ValueError(message)
+        return format.tagged(item, f"{section}-{other}")
+
+    def _outline(self, of: "Sketch | Outline | str") -> tuple[str, str]:
+        """The id of an outline in this loft, and that of its sketch."""
+        sketch = of.sketch if isinstance(of, Outline) else of
+        id = sketch.id if isinstance(sketch, Sketch) else sketch
+        outlines = {it.sketch: it.id for it in format.outlines_of(self.data)}
+        if id not in outlines:
+            message = f'"{id}" isn\'t an outline of "{self.id}". There is: '
+            raise NotFound(f"{message}{quoted(outlines)}.")
+        return outlines[id], id
+
+    def _section_of(self, it: "Sketch | Outline | LoftPoint | str") -> str:
+        on = it.on if isinstance(it, LoftPoint) else it
+        for section in self.data.sections:
+            if isinstance(section, ft.PointSection) and section.at.on == on:
+                return section.id
+        if isinstance(it, LoftPoint):
+            raise NotFound(f'"{it.on}" isn\'t in "{self.id}".')
+        return self._outline(it)[0]
+
+
 type Edged = "Edge | str"
 
 
@@ -5802,7 +6156,7 @@ def _chamfer_group(
 
 
 def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
-    """The name of the edge between two sides of one extrude or revolve, by the
+    """The name of the edge between two sides of one extrude, revolve or loft, by the
     sketch point that their lines share, such as `plate/p2`."""
     parts = [side.partition("/") for side in sides]
     if len(parts) != 2 or parts[0][0] != parts[1][0]:
@@ -5810,10 +6164,11 @@ def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
     # Both have to be on the same width, if they are on one.
     items, tags = zip(*(format.untagged(part[2]) for part in parts), strict=True)
     step = next((it for it in home.steps if it.id == parts[0][0]), None)
-    if not isinstance(step, format.FROM_SKETCH) or tags[0] != tags[1]:
+    if not isinstance(step, format.MAKES_SOLID) or tags[0] != tags[1]:
         return None
+    drawn = format.drawn_in(step, parts[0][2])
     for sketch in home.steps:
-        if isinstance(sketch, ft.Sketch) and sketch.id == step.sketch:
+        if isinstance(sketch, ft.Sketch) and sketch.id == drawn:
             ends = [
                 {getattr(shape, "start", None), getattr(shape, "end", None)} - {None}
                 for shape in sketch.shapes
@@ -6959,11 +7314,10 @@ class Sketch(Step[ft.Sketch]):
             (new_id("c"), new_id("c"), new_id("c"), new_id("c")),
         )
         steps = {
-            step.id: step
+            id: made
             for step in self._home.steps
-            if isinstance(step, format.FROM_SKETCH)
-            and step.sketch == self.id
-            and step.areas
+            for id, made in _made_from(step, self.id)
+            if made.areas
         }
         picks = {
             id: [area.around for area in step.areas or []] for id, step in steps.items()
@@ -7179,9 +7533,10 @@ class Sketch(Step[ft.Sketch]):
             self._put(place)
         made: set[str] = set()
         for step in self._home.steps:
-            if isinstance(step, format.FROM_SKETCH) and step.sketch == self.id:
-                made.add(step.part)
-                for area in step.areas or []:
+            for _, it in _made_from(step, self.id):
+                if step.part:
+                    made.add(step.part)
+                for area in it.areas or []:
                     area.around = follow(area.around)
             if isinstance(step, ft.Sweep) and isinstance(step.path, ft.AlongPath):
                 self._follow_path(step.path, split, joined)

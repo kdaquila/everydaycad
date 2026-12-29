@@ -733,6 +733,41 @@ class HelixPath(BaseModel):
     """
 
 
+class PointSection(BaseModel):
+    """
+    A point that a loft starts or ends in.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    kind: Literal["point"]
+    at: PointRef
+
+
+class OutlinePlace(BaseModel):
+    """
+    A place on an outline of a loft.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    section: ItemId
+    """
+    The id of the outline in the loft.
+    """
+    item: ItemId
+    """
+    A point of its sketch, such as p1, or a line, arc, circle or curve.
+    """
+    along: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
+    """
+    For a line, arc, circle or curve, how far along it from its start: 0.5 is halfway. A circle starts at the right.
+    """
+
+
 type AroundItem = Annotated[str, Field(pattern="^-?[a-z]+[0-9]+$")]
 
 
@@ -1217,6 +1252,38 @@ class AlongPath(BaseModel):
     """
 
 
+class OutlineSection(BaseModel):
+    """
+    The outline of one area of a sketch. Holes in it go through the loft, and then every outline needs as many.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    """
+    The faces are named after this, such as vase/l1(s1) for the side at line l1 of this outline, and vase/end(s1) for a flat end. With a neighbor on both sides, vase/l1(s2-s3) is the side of line l1 of s2 that goes to s3.
+    """
+    kind: Literal["outline"]
+    sketch: Id
+    areas: Annotated[list[Area] | None, Field(min_length=1)] = None
+    """
+    As in an extrude, but they have to lie side by side and make one. Left out, it takes the whole sketch.
+    """
+
+
+class LoftMatch(BaseModel):
+    """
+    Two places that meet, on outlines that are next to each other.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: ItemId
+    places: tuple[OutlinePlace, OutlinePlace]
+
+
 type Extent = Annotated[
     DistanceExtent | FaceExtent | OpenExtent, Field(discriminator="kind")
 ]
@@ -1560,6 +1627,12 @@ What a sweep goes along.
 """
 
 
+type LoftSection = Annotated[OutlineSection | PointSection, Field(discriminator="kind")]
+"""
+One thing that a loft goes through.
+"""
+
+
 class Combine(BaseModel):
     """
     Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups, notes and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
@@ -1627,6 +1700,42 @@ class Sweep(BaseModel):
     """
 
 
+class Loft(BaseModel):
+    """
+    Goes from one outline to the next, such as from a square foot to a round neck.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["loft"]
+    note: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    operation: Literal["add", "cut", "new"]
+    """
+    "new" makes the part. "add" and "cut" change it.
+    """
+    sections: Annotated[list[LoftSection], Field(max_length=50, min_length=2)]
+    """
+    What it goes through, in this order. Only the first and the last can be a point.
+    """
+    smooth: bool = False
+    """
+    True for one smooth surface through all of them, and false to go straight from each to the next. With only two there is no difference.
+    """
+    matches: Annotated[list[LoftMatch] | None, Field(min_length=1)] = None
+    """
+    Which places on the outlines meet, where that isn't left to EverydayCAD. Everything else goes by these. One between outlines that aren't next to each other rests.
+    """
+    keep_lines: bool = False
+    """
+    As in an extrude: true to keep the lines where an add meets the part.
+    """
+
+
 type Step = Annotated[
     Sketch
     | PlaneStep
@@ -1636,6 +1745,7 @@ type Step = Annotated[
     | Extrude
     | Revolve
     | Sweep
+    | Loft
     | Fillet
     | Chamfer
     | Shell

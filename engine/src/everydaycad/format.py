@@ -54,6 +54,7 @@ from everydaycad.format_types import (
     LevelConstraint,
     Limits,
     Line,
+    Loft,
     MeasuredPoint,
     MeetingAxis,
     MeetingPoint,
@@ -62,11 +63,14 @@ from everydaycad.format_types import (
     Note,
     NoteSpot,
     OtherJoint,
+    OutlinePlace,
+    OutlineSection,
     PairConstraint,
     Part,
     PartPlace,
     PlaneStep,
     PointRef,
+    PointSection,
     PointStep,
     PolygonConstraint,
     Relationship,
@@ -707,10 +711,61 @@ FROM_SKETCH = (Extrude, Revolve, Sweep)
 """Steps that make something solid out of the areas of a sketch. The sides they make are
 named after its lines, and the edges between those after its points."""
 
+type MakesSolid = FromSketch | Loft
+MAKES_SOLID = (*FROM_SKETCH, Loft)
+"""The same, with those that go by several sketches. In what those call things is the
+outline that it is named after: `vase/l1(s2)` is at line l1 of the sketch of s2."""
+
+
+def outlines_of(loft: Loft) -> list[OutlineSection]:
+    return [it for it in loft.sections if isinstance(it, OutlineSection)]
+
+
+def sketches_of(step: Step) -> list[str]:
+    """The sketches that a step makes something solid from."""
+    if isinstance(step, Loft):
+        return [it.sketch for it in outlines_of(step)]
+    return [step.sketch] if isinstance(step, FROM_SKETCH) else []
+
+
+def drawn_in(step: Step, item: str) -> str | None:
+    """The sketch with what `item` is named after: `l1`, or `l1(s2)` on a loft. For a
+    sketch that is itself."""
+    if isinstance(step, Sketch):
+        return step.id
+    if isinstance(step, Loft):
+        tag = item.rpartition("(")[2].removesuffix(")").partition("-")[0]
+        found = (it.sketch for it in outlines_of(step) if it.id == tag)
+        return next(found, None)
+    return step.sketch if isinstance(step, FROM_SKETCH) else None
+
+
+def sketch_named(step: Step | None, found: re.Match[str]) -> str:
+    """The sketch that something in a name is drawn in. `step` made it, and the second
+    group of `found` is the point or line, such as the `l1` of `vase/l1(s2)`."""
+    tag = re.match(r"\([^()]*\)", found.string[found.end() :])
+    item = f"{found[2]}{tag[0] if tag else ''}"
+    return (drawn_in(step, item) if step else None) or ""
+
+
+def loft_mentions(loft: Loft, sketch: str) -> Iterator[str]:
+    """The points and lines of a sketch that a loft has in its areas and matches."""
+    ours = {it.id: it for it in outlines_of(loft) if it.sketch == sketch}
+    for section in ours.values():
+        for area in section.areas or ():
+            for name in area.around:
+                yield name.removeprefix("-")
+    for match in loft.matches or ():
+        for place in match.places:
+            if place.section in ours:
+                yield place.item
+
+
 ENDS = {
     "extrude": {"top", "bottom"},
     "revolve": {"start", "end"},
     "sweep": {"start", "end"},
+    "loft": set[str](),  # Those say which outline, as in `end(s1)`.
 }
 """What each of those calls the faces that no line made. Nothing in a sketch can have
 one of these names."""
@@ -723,12 +778,15 @@ BACK = "back"
 """What stands in place of a width's id on the side that an extrude goes back to."""
 LEDGE = "ledge"
 """The flat ring where one width ends and another starts, as in `ledge(w1)`."""
+END = "end"
+"""The flat end of a loft at an outline, as in `end(s1)`."""
 TAGGED = re.compile(
-    rf"([a-z]+[0-9]+|{LEDGE})\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|{BACK})\)"
+    rf"([a-z]+[0-9]+|{LEDGE}|{END})\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|{BACK})\)"
 )
 """What an extrude calls something on one of its widths, such as `l1(w1)`, and a sweep
 what is on a piece of its path, such as `l1(s1)`, or goes round the turn between two, as
-in `l1(s1-s2)`."""
+in `l1(s1-s2)`. A loft calls the side at a line of one outline `l1(s1)`, and the one
+that goes from there to another outline `l1(s1-s2)`."""
 
 
 TIP = "tip"
@@ -769,11 +827,13 @@ def width_ids(file: EcadFile, document: EcadDocument) -> set[str]:
 
 
 def tags_of(step: Step) -> list[str]:
-    """The ids of its widths, or of the pieces of its path."""
+    """The ids of its widths, of the pieces of its path, or of what it goes through."""
     if isinstance(step, Extrude):
         return [width.id for width in step.widths or []]
     if isinstance(step, Sweep) and isinstance(step.path, AlongPath):
         return [item.id for item in step.path.items]
+    if isinstance(step, Loft):
+        return [section.id for section in step.sections]
     return []
 
 
@@ -851,7 +911,7 @@ def within(document: EcadDocument) -> dict[str, set[str]]:
 def makes_part(step: Step) -> bool:
     """Whether this is what a part starts with."""
     return isinstance(step, (Import, Insert)) or (
-        isinstance(step, FROM_SKETCH) and step.operation == "new"
+        isinstance(step, MAKES_SOLID) and step.operation == "new"
     )
 
 
@@ -893,9 +953,15 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         return "edge" if is_edge else "face"
     if isinstance(made, Import):
         return "edge" if item.startswith("edge ") else "face"
-    sketch = steps.get(made.sketch) if isinstance(made, FROM_SKETCH) else None
-    if not isinstance(made, FROM_SKETCH) or not isinstance(sketch, Sketch):
+    sketch = steps.get(drawn_in(made, item) or "") if made else None
+    if not isinstance(made, MAKES_SOLID) or not isinstance(sketch, Sketch):
         return None
+    if isinstance(made, Loft):
+        item, tag = untagged(item)
+        if not tag or not {*tag.split("-")} <= {*tags_of(made)}:
+            return None
+        if item == END:
+            return "face"
     tip = TIP_OF.fullmatch(item) if isinstance(made, Extrude) else None
     if tip:
         item = tip[1]
@@ -1052,7 +1118,7 @@ class _Checker:
                 if item not in points:
                     message = f'Sketch "{step.id}" has no point "{item}".'
                     yield Problem(where, f"{message} {instead(item, points)}")
-            elif isinstance(step, (*FROM_SKETCH, Insert)):
+            elif isinstance(step, (*MAKES_SOLID, Insert)):
                 message = "To use something on a part, say which kind it is: corner, "
                 yield Problem(where, message + "middle or center.")
             return
@@ -1207,7 +1273,7 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
     lost = {
         step.part
         for step in document.steps
-        if isinstance(step, FROM_SKETCH) and step.operation == "new"
+        if isinstance(step, MAKES_SOLID) and step.operation == "new"
     } - parts
 
     for step, its_data in zip(document.steps, data["steps"], strict=True):
@@ -1227,7 +1293,7 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         if step.part is not None and step.part not in parts:
             message = f'There is no part "{step.part}". {_no_part(step.part, document)}'
             yield Problem(f"{here}/part", message)
-        elif isinstance(step, FROM_SKETCH) and step.operation == "new":
+        elif isinstance(step, MAKES_SOLID) and step.operation == "new":
             if step.part in made:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
@@ -1268,28 +1334,16 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
                 yield from _check_widths(step, here)
                 yield from _check_end_size(step, here)
             sketch = steps.get(step.sketch)
-            if isinstance(sketch, Sketch):
-                if (
-                    isinstance(step, Extrude)
-                    and step.about is not None
-                    and (problem := about_problem(step.about, sketch))
-                ):
-                    yield Problem(f"{here}/about", problem)
-                shapes = {shape.id for shape in sketch.shapes}
-                for shape in {
-                    name.removeprefix("-")
-                    for area in step.areas or []
-                    for name in area.around
-                }:
-                    if shape not in shapes:
-                        message = f'Sketch "{sketch.id}" has no shape "{shape}".'
-                        message = f"{message} {instead(shape, sorted(shapes))}"
-                        yield Problem(f"{here}/areas", message)
-            elif sketch:
-                sketches = [it.id for it in document.steps if isinstance(it, Sketch)]
-                message = f'"{sketch.id}" isn\'t a sketch. '
-                message += instead(getattr(sketch, "sketch", ""), sketches)
-                yield Problem(f"{here}/sketch", message)
+            if (
+                isinstance(step, Extrude)
+                and isinstance(sketch, Sketch)
+                and step.about is not None
+                and (problem := about_problem(step.about, sketch))
+            ):
+                yield Problem(f"{here}/about", problem)
+            yield from _check_drawn(step, steps, here)
+        elif isinstance(step, Loft):
+            yield from _check_loft(step, steps, checker, here)
         elif isinstance(step, (Fillet, Chamfer)):
             yield from _check_blend(document, step, here)
         elif isinstance(step, Shell):
@@ -1729,13 +1783,13 @@ def _not_made(step: Step, document: EcadDocument) -> str:
         for it in document.steps
         if (isinstance(it, (Import, Insert)) and it.part == step.part)
         or (
-            isinstance(it, FROM_SKETCH)
+            isinstance(it, MAKES_SOLID)
             and (it.operation, it.part) == ("new", step.part)
         )
     ]
     if later:
         return f'{message} "{later[0]}" does, so move that one up.'
-    if isinstance(step, FROM_SKETCH) and step.operation == "add":
+    if isinstance(step, MAKES_SOLID) and step.operation == "add":
         return f'{message} Use "new" as the operation to make it here.'
     return f'{message} The first one needs the operation "new".'
 
@@ -1842,6 +1896,91 @@ def _check_path(step: Sweep, checker: _Checker, here: str) -> Iterator[Problem]:
         if item.on in seen:
             yield Problem(where, f'"{item.on}" is in the path twice. Take one out.')
         seen.add(item.on)
+
+
+def _check_drawn(
+    it: FromSketch | OutlineSection, steps: Mapping[str, Step], here: str
+) -> Iterator[Problem]:
+    """The sketch that something is made from, and the areas of it."""
+    sketch = steps.get(it.sketch)
+    if isinstance(sketch, Sketch):
+        shapes = {shape.id for shape in sketch.shapes}
+        for shape in {
+            name.removeprefix("-") for area in it.areas or [] for name in area.around
+        }:
+            if shape not in shapes:
+                message = f'Sketch "{sketch.id}" has no shape "{shape}".'
+                message = f"{message} {instead(shape, sorted(shapes))}"
+                yield Problem(f"{here}/areas", message)
+    elif sketch:
+        sketches = [it.id for it in steps.values() if isinstance(it, Sketch)]
+        message = f'"{sketch.id}" isn\'t a sketch. '
+        message += instead(next(iter(sketches_of(sketch)), ""), sketches)
+        yield Problem(f"{here}/sketch", message)
+
+
+def _check_loft(
+    step: Loft, steps: Mapping[str, Step], checker: _Checker, here: str
+) -> Iterator[Problem]:
+    for id in _repeated(section.id for section in step.sections):
+        message = f'Two outlines of this loft have the id "{id}". Change one.'
+        yield Problem(f"{here}/sections", message)
+    if not outlines_of(step):
+        message = "A loft needs an outline, and not only points."
+        yield Problem(f"{here}/sections", message)
+    seen: set[str] = set()
+    for place, section in enumerate(step.sections):
+        where = f"{here}/sections/{section.id}"
+        if isinstance(section, PointSection):
+            if 0 < place < len(step.sections) - 1:
+                message = "A loft can only start or end in a point, and not go through "
+                yield Problem(where, f"{message}one.")
+            yield from checker.point(section.at, f"{where}/at")
+            continue
+        yield from _check_drawn(section, steps, where)
+        if section.sketch in seen:
+            message = f'Sketch "{section.sketch}" is in this loft twice. Take one out.'
+            yield Problem(f"{where}/sketch", message)
+        seen.add(section.sketch)
+
+    for id in _repeated(match.id for match in step.matches or []):
+        message = f'Two matches have the id "{id}". Change one.'
+        yield Problem(f"{here}/matches", message)
+    sections = {section.id: section for section in step.sections}
+    for match in step.matches or []:
+        where = f"{here}/matches/{match.id}"
+        if match.places[0].section == match.places[1].section:
+            yield Problem(where, "This needs places on two different outlines.")
+        for number, place in enumerate(match.places, 1):
+            there = f"{where}/places/item {number}"
+            section = sections.get(place.section)
+            if section is None:
+                message = f'This loft has no outline "{place.section}".'
+                outlines = [it.id for it in outlines_of(step)]
+                message = f"{message} {instead(place.section, outlines)}"
+                yield Problem(f"{there}/section", message)
+            elif isinstance(section, PointSection):
+                message = "All corners meet in a point, so this does nothing. Take it "
+                yield Problem(f"{there}/section", f"{message}out.")
+            elif isinstance(sketch := steps.get(section.sketch), Sketch):
+                yield from _check_outline_place(place, sketch, there)
+
+
+def _check_outline_place(
+    place: OutlinePlace, sketch: Sketch, here: str
+) -> Iterator[Problem]:
+    points = [point.id for point in sketch.points]
+    shapes = [shape.id for shape in sketch.shapes]
+    if place.item not in (*points, *shapes):
+        message = f'Sketch "{sketch.id}" has no point or line "{place.item}".'
+        message = f"{message} {instead(place.item, [*points, *shapes])}"
+        yield Problem(f"{here}/item", message)
+    elif place.item in points and place.along is not None:
+        message = "A point has nothing to go along. Leave this out."
+        yield Problem(f"{here}/along", message)
+    elif place.item in shapes and place.along is None:
+        message = "Say how far along it this is, from 0 to 1, or pick a point."
+        yield Problem(f"{here}/along", message)
 
 
 def _check_combine(
@@ -1972,7 +2111,7 @@ def shape_name_problem(name: str, kinds: Collection[str] = tuple(ENDS)) -> str |
             message = f'"{name}" is what the ends of {_a(kind)} are called.'
             return f"{message} Pick another."
     if TAGGED.fullmatch(name) or TIP_OF.fullmatch(name):
-        message = f'"{name}" is what an extrude or a sweep calls one of its faces.'
+        message = f'"{name}" is what a step calls one of its faces.'
         return f"{message} Pick another."
     if re.fullmatch("[a-z]+[0-9]+", name):
         return f'"{name}" looks like an id. Put a space in it, or pick another.'
@@ -1989,15 +2128,18 @@ def with_ids(document: EcadDocument, text: str) -> str:
 
     def swap(part: re.Match[str]) -> str:
         step = steps.get(part[1])
-        sketch = steps.get(step.sketch) if isinstance(step, FROM_SKETCH) else step
+        sketch = steps.get(drawn_in(step, part[2]) or "") if step else None
         kinds = {*ALWAYS, step.kind} if step else ALWAYS
-        if not isinstance(sketch, Sketch) or shape_name_problem(part[2], kinds):
+        name, tag = part[2], ""
+        if isinstance(step, Loft):  # On that, all names say which outline they are of.
+            name, _, tag = name.rpartition("(")
+        if not isinstance(sketch, Sketch) or shape_name_problem(name, kinds):
             return part[0]
-        ids = [shape.id for shape in sketch.shapes if shape.name == part[2]]
+        ids = [shape.id for shape in sketch.shapes if shape.name == name]
         if len(ids) > 1:
-            message = f'Sketch "{sketch.id}" has more than one "{part[2]}". '
+            message = f'Sketch "{sketch.id}" has more than one "{name}". '
             raise ValueError(f"{message}Use an id: {', '.join(ids)}.")
-        return f"{part[1]}/{ids[0]}" if ids else part[0]
+        return f"{part[1]}/{ids[0]}{'(' if tag else ''}{tag}" if ids else part[0]
 
     return NAME_PART.sub(swap, text)
 
@@ -2008,7 +2150,7 @@ def _above_zero(size: float | str, where: str) -> Iterator[Problem]:
 
 
 def _is_from(step: Step, sketch: str) -> bool:
-    return isinstance(step, FROM_SKETCH) and step.sketch == sketch
+    return sketch in sketches_of(step)
 
 
 def _check_sketch(
@@ -2230,6 +2372,8 @@ def item_ids(
             for key, text in _mentions(item):
                 if ("/" in text and key in GEOMETRY) or (is_ours and key == "around"):
                     taken.update(ITEM_IN_NAME.findall(text))
+            if isinstance(item, Loft):
+                taken.update(loft_mentions(item, sketch.id))
 
     numbers: dict[str, count[int]] = {}
 

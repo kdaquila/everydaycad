@@ -18,6 +18,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from math import floor, inf, isfinite, log10
 from typing import Any, Literal, override
 
@@ -32,7 +33,6 @@ from everydaycad.faces import make_face
 from everydaycad.flat import read_shapes
 from everydaycad.format import (
     CALLED,
-    FROM_SKETCH,
     GEOMETRY,
     MARKERS,
     NO_RATIO,
@@ -42,6 +42,7 @@ from everydaycad.format import (
     WHOLE,
     Choice,
     FromSketch,
+    MakesSolid,
     Problem,
     check,
     combined,
@@ -53,9 +54,13 @@ from everydaycad.format import (
     lean_problem,
     limits_of,
     needs,
+    outlines_of,
     outside_fields,
+    sketches_of,
     steps_used,
     strings,
+    tagged,
+    tags_of,
     used_up,
 )
 from everydaycad.format_types import (
@@ -82,16 +87,19 @@ from everydaycad.format_types import (
     JointPlace,
     LeanPlace,
     Line,
+    Loft,
     MeasuredPoint,
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
     MotionLink,
     OpenExtent,
+    OutlineSection,
     PlanePlace,
     PlaneStep,
     PointPlace,
     PointRef,
+    PointSection,
     PointStep,
     Relationship,
     RelationshipSide,
@@ -113,6 +121,15 @@ from everydaycad.formulas import TOKEN, FormulaError, Formulas
 from everydaycad.importing import READER
 from everydaycad.imports import ImportFiles, NotImported
 from everydaycad.joints import Ranges, Tie, Value
+from everydaycad.loft import (
+    MeetingLine,
+    NotLofted,
+    Section,
+    Tip,
+    lines_between,
+    loft,
+)
+from everydaycad.meeting import Pin, Spot
 from everydaycad.memory import (
     Candidates,
     Key,
@@ -311,6 +328,8 @@ class Rebuild:
     rates: dict[str, float] = field(default_factory=dict)
     """The ratio of each Motion Link, by its id, below 0 if it goes the other way. One
     that has a problem isn't here, and does nothing."""
+    lofts: MutableMapping[str, "_Lofting"] = field(default_factory=dict)
+    """Every loft whose outlines were found, by step id, to ask which corners meet."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -582,6 +601,11 @@ class _Builder:
                     for where, key, text in strings(path, "path"):
                         if key in GEOMETRY:
                             self._add_choices(step, here, where, text)
+                elif isinstance(step, Loft):
+                    for section in step.sections:
+                        if isinstance(section, PointSection):
+                            where = f"sections/{section.id}/at/on"
+                            self._add_choices(step, here, where, section.at.on)
                 elif isinstance(step, MARKERS):
                     place = step.place.model_dump(warnings=False)
                     for where, key, text in strings(place, "place"):
@@ -883,6 +907,10 @@ class _Builder:
             return ("straight", "round")
         if isinstance(step, Sweep):
             return ("straight", "circle", "curved")
+        if isinstance(step, Loft):
+            section = next(it for it in step.sections if it.id == field.split("/")[1])
+            assert isinstance(section, PointSection)
+            return self._wanted_at(section.at, kind_of(self._document, lost))
         if not isinstance(step, MARKERS):
             return ("flat",)
         return self._wanted_in(step.place, field, lost)
@@ -907,20 +935,27 @@ class _Builder:
         ):
             return ("flat",)
         if ref := _point_in(place, field):
-            match ref.kind:
-                case "corner":
-                    return ("corner",)
-                case "middle":
-                    return ("straight",)
-                case "center":
-                    faces = () if kind == "edge" else ("flat", "round")
-                    return faces + edges[1:]
-                case "point":  # Those aren't on a part.
-                    return ()
+            return self._wanted_at(ref, kind)
         if kind == "edge":
             return edges
         only_straight = spot == "on"
         return (("round",) if only_straight else ("flat", "round")) + edges
+
+    @staticmethod
+    def _wanted_at(
+        ref: PointRef, kind: Literal["face", "edge"] | None
+    ) -> tuple[Wanted, ...]:
+        """The same for a point. `kind` is what it was on."""
+        match ref.kind:
+            case "corner":
+                return ("corner",)
+            case "middle":
+                return ("straight",)
+            case "center":
+                faces: tuple[Wanted, ...] = () if kind == "edge" else ("flat", "round")
+                return faces + (() if kind == "face" else ("circle",))
+            case "point":  # Those aren't on a part.
+                return ()
 
     def _candidates(self) -> Iterator[tuple[str, Candidates]]:
         """What there is to pick from on each part, as things are at this step."""
@@ -971,6 +1006,8 @@ class _Builder:
                 else:
                     pieces, keys = self._path(step.path)
                     self._make(step, _Sweeping, pieces, keys)
+            case Loft():
+                self._loft(step)
             case Fillet() | Chamfer():
                 self._blend(step)
             case Shell():
@@ -1478,6 +1515,40 @@ class _Builder:
         if refused:
             raise (AreaLost if refused.field == "areas" else StepError)(refused.why)
 
+    def _loft(self, step: Loft) -> None:
+        drawn: dict[str, SketchResult] = {}
+        points: dict[str, Vector] = {}
+        keys: list[Plain] = []
+        wrong: list[Wrong] = []
+        for section in step.sections:
+            here = f"sections/{section.id}"
+            if isinstance(section, PointSection):
+                points[section.id] = at = self._point(section.at, f"{here}/at")
+                keys.append(tuple(at))
+            elif result := self._result.sketches.get(section.sketch):
+                drawn[section.id] = result
+                sketch = result.source
+                on = self._bench.sketch_keys[section.sketch]
+                # Refusals have its name.
+                keys.append((sketch.name, self._text(sketch), on))
+            else:
+                message = f'Sketch "{section.sketch}" has a problem. Fix that first.'
+                wrong.append(Wrong(here, message))
+        if wrong:
+            raise WrongFields(wrong)
+        lofting = _Lofting(step, drawn, points)
+        self._result.lofts[step.id] = lofting
+        before = self._bench.parts.get(step.part)
+        if before is None and step.operation != "new":
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        key = key_of(self._text(step), before.key if before else None, tuple(keys))
+        refused = self._change(step, key, before, lofting.build)
+        if refused and refused.wrong:
+            raise WrongFields(refused.wrong)
+        if refused:
+            raise StepError(refused.why)
+
     def _blend(self, step: Fillet | Chamfer) -> None:
         before = self._bench.parts.get(step.part)
         if before is None:
@@ -1588,7 +1659,7 @@ class _Builder:
 
     def _change(
         self,
-        step: FromSketch | Fillet | Chamfer | Shell | Combine | Import | Insert,
+        step: MakesSolid | Fillet | Chamfer | Shell | Combine | Import | Insert,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
@@ -1623,6 +1694,11 @@ class _Builder:
             except NotSwept as error:
                 where = f"path/items/{error.piece}"
                 wrong = (Wrong(where, str(error)),) if error.piece else ()
+                refused = Refused("" if wrong else str(error), wrong=wrong)
+            except NotLofted as error:
+                where = f"sections/{error.section}" if error.section else ""
+                where = f"matches/{error.pin}" if error.pin else where
+                wrong = (Wrong(where, str(error)),) if where else ()
                 refused = Refused("" if wrong else str(error), wrong=wrong)
             except NotReached as error:
                 is_taper = isinstance(error, ClosesUp)
@@ -1668,14 +1744,24 @@ def _given_names(home: EcadDocument) -> frozenset[str]:
     """What the sides are called by the names that people gave to lines. Those can
     change, and only ids go in a file, so no copy has them."""
     return frozenset(
-        f"{made.id}/{shape.name}"
+        f"{made.id}/{tagged(shape.name, tag)}"
         for sketch in home.steps
         if isinstance(sketch, Sketch)
         for shape in sketch.shapes
         if shape.name
         for made in home.steps
-        if isinstance(made, FROM_SKETCH) and made.sketch == sketch.id
+        if sketch.id in sketches_of(made)
+        for tag in _tags_for(made, sketch.id)
     )
+
+
+def _tags_for(step: Step, sketch: str) -> list[str]:
+    """What a loft has in brackets after a line of this sketch. Others have none."""
+    if not isinstance(step, Loft):
+        return [""]
+    ids = tags_of(step)
+    ours = [it.id for it in outlines_of(step) if it.sketch == sketch]
+    return ours + [f"{one}-{other}" for one in ours for other in ids]
 
 
 class _WrongAxis(ValueError):
@@ -1689,32 +1775,19 @@ MISSED = (
 
 
 @dataclass(frozen=True)
-class _Making[S: FromSketch, G]:
-    """One step that makes something solid from areas of a sketch, and adds it, cuts it
-    or makes a part of it. It can only get at what is in its key: see `_make`."""
+class _Solid[S: MakesSolid]:
+    """One step that makes something solid from sketches, and adds it, cuts it or makes
+    a part of it. It can only get at what is in the key of that step."""
 
     MISSES = "This cut misses the part. Check where the sketch is."
     IS_CHECKED = False
     """Whether to measure each time if Open CASCADE did it right."""
 
     step: S
-    sketch: Sketch
-    result: SketchResult
-    formulas: Formulas
-    given: G
 
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         """What to add or cut, one solid or more for each area."""
         raise NotImplementedError
-
-    def _regions(self) -> list[Region]:
-        step, areas = self.step, self.result.areas
-        return areas.whole() if step.areas is None else areas.pick(_names_in(step))
-
-    @property
-    def _called(self) -> dict[str, str]:
-        """The names that people gave to lines, by id."""
-        return {shape.id: shape.name for shape in self.sketch.shapes if shape.name}
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         step = self.step
@@ -1747,6 +1820,35 @@ class _Making[S: FromSketch, G]:
                 raise StepError("This adds nothing. It is all inside the part.")
             raise StepError(self.MISSES)
         return changed
+
+
+@dataclass(frozen=True)
+class _Making[S: FromSketch, G](_Solid[S]):
+    """The same, from areas of one sketch: see `_make`."""
+
+    sketch: Sketch
+    result: SketchResult
+    formulas: Formulas
+    given: G
+
+    def _regions(self) -> list[Region]:
+        return _regions_of(self.step, self.result)
+
+    @property
+    def _called(self) -> dict[str, str]:
+        return _called_in(self.sketch)
+
+
+def _regions_of(it: FromSketch | OutlineSection, result: SketchResult) -> list[Region]:
+    areas = result.areas
+    if it.areas is None:
+        return areas.whole()
+    return areas.pick([area.around for area in it.areas])
+
+
+def _called_in(sketch: Sketch) -> dict[str, str]:
+    """The names that people gave to lines, by id."""
+    return {shape.id: shape.name for shape in sketch.shapes if shape.name}
 
 
 ROUNDING = 1e-4  # mm. How much the box around a face can be off.
@@ -2138,6 +2240,81 @@ class _Coiling(_Making[Sweep, Axis]):
         return size
 
 
+ONE_AREA = (
+    "This is {count} areas apart from each other, and a loft goes through one. Pick "
+    "one, or make a loft for each."
+)
+
+
+@dataclass(frozen=True)
+class _Lofting(_Solid[Loft]):
+    """From one outline to the next."""
+
+    MISSES = "This cut misses the part. Check where the outlines are."
+    IS_CHECKED = True
+
+    drawn: Mapping[str, SketchResult]
+    """The sketch of every outline, by the id of that."""
+    points: Mapping[str, Vector]
+
+    @override
+    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+        step = self.step
+        return [loft(step.id, self._sections, self._pins, smooth=step.smooth)]
+
+    def lines(self) -> list[MeetingLine]:
+        """Which corners meet, also if nothing can be made of that. There are none if
+        the outlines themselves don't do."""
+        try:
+            return lines_between(self._sections, self._pins, smooth=self.step.smooth)
+        except (NotLofted, WrongFields):
+            return []
+
+    @cached_property
+    def _sections(self) -> list[Section | Tip]:
+        return [
+            Tip(it.id, "The point", self.points[it.id])
+            if isinstance(it, PointSection)
+            else self._section(it)
+            for it in self.step.sections
+        ]
+
+    def _section(self, it: OutlineSection) -> Section:
+        result, here = self.drawn[it.id], f"sections/{it.id}"
+        try:
+            regions = _regions_of(it, result)
+        except AreaLost as error:
+            raise WrongFields([Wrong(f"{here}/areas", str(error))]) from error
+        except SketchError as error:
+            raise WrongFields([Wrong(here, str(error))]) from error
+        if len(regions) > 1:
+            message = ONE_AREA.format(count=len(regions))
+            raise WrongFields([Wrong(f"{here}/areas", message)])
+        source = result.source
+        return Section(
+            it.id,
+            source.name,
+            regions[0],
+            result.areas,
+            result.plane,
+            _called_in(source),
+        )
+
+    @property
+    def _pins(self) -> list[Pin]:
+        return [
+            Pin(
+                match.id,
+                (
+                    (one.section, Spot(one.item, one.along)),
+                    (other.section, Spot(other.item, other.along)),
+                ),
+            )
+            for match in self.step.matches or []
+            for one, other in [match.places]
+        ]
+
+
 def _axis_in(plane: Plane, axis: Axis, called: str) -> FlatAxis:
     """An axis as it lies in the plane of a sketch."""
     if flat := lay_flat(axis, plane):
@@ -2420,10 +2597,6 @@ def _raise_if_too_deep(error: Exception) -> None:
 
 def _moved(plane: Plane, by: Vector) -> Plane:
     return Plane(plane.origin + by, plane.x_dir, plane.z_dir)
-
-
-def _names_in(step: FromSketch) -> list[list[str]]:
-    return [area.around for area in step.areas or []]
 
 
 def _about_same(a: float, b: float) -> bool:

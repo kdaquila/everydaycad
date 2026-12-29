@@ -26,6 +26,7 @@ export type Step =
   | Extrude
   | Revolve
   | Sweep
+  | Loft
   | Fillet
   | Chamfer
   | Shell
@@ -101,6 +102,10 @@ export type RevolveExtent = FullExtent | AngleExtent;
  * What a sweep goes along.
  */
 export type SweepPath = AlongPath | HelixPath;
+/**
+ * One thing that a loft goes through.
+ */
+export type LoftSection = OutlineSection | PointSection;
 export type Joint = Revolute | OtherJoint | CustomJoint | Relationship;
 /**
  * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
@@ -935,6 +940,95 @@ export interface HelixPath {
    * True to go against the axis. It stays right-handed or left-handed.
    */
   reverse?: boolean;
+}
+/**
+ * Goes from one outline to the next, such as from a square foot to a round neck.
+ */
+export interface Loft {
+  id: Id;
+  name: string;
+  kind: "loft";
+  note?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * "new" makes the part. "add" and "cut" change it.
+   */
+  operation: "add" | "cut" | "new";
+  /**
+   * What it goes through, in this order. Only the first and the last can be a point.
+   *
+   * @minItems 2
+   * @maxItems 50
+   */
+  sections: [LoftSection, LoftSection, ...LoftSection[]];
+  /**
+   * True for one smooth surface through all of them, and false to go straight from each to the next. With only two there is no difference.
+   */
+  smooth?: boolean;
+  /**
+   * Which places on the outlines meet, where that isn't left to EverydayCAD. Everything else goes by these. One between outlines that aren't next to each other rests.
+   *
+   * @minItems 1
+   */
+  matches?: [LoftMatch, ...LoftMatch[]];
+  /**
+   * As in an extrude: true to keep the lines where an add meets the part.
+   */
+  keep_lines?: boolean;
+}
+/**
+ * The outline of one area of a sketch. Holes in it go through the loft, and then every outline needs as many.
+ */
+export interface OutlineSection {
+  /**
+   * The faces are named after this, such as vase/l1(s1) for the side at line l1 of this outline, and vase/end(s1) for a flat end. With a neighbor on both sides, vase/l1(s2-s3) is the side of line l1 of s2 that goes to s3.
+   */
+  id: ItemId;
+  kind: "outline";
+  sketch: Id;
+  /**
+   * As in an extrude, but they have to lie side by side and make one. Left out, it takes the whole sketch.
+   *
+   * @minItems 1
+   */
+  areas?: [Area, ...Area[]];
+}
+/**
+ * A point that a loft starts or ends in.
+ */
+export interface PointSection {
+  id: ItemId;
+  kind: "point";
+  at: PointRef;
+}
+/**
+ * Two places that meet, on outlines that are next to each other.
+ */
+export interface LoftMatch {
+  id: ItemId;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  places: [OutlinePlace, OutlinePlace];
+}
+/**
+ * A place on an outline of a loft.
+ */
+export interface OutlinePlace {
+  /**
+   * The id of the outline in the loft.
+   */
+  section: ItemId;
+  /**
+   * A point of its sketch, such as p1, or a line, arc, circle or curve.
+   */
+  item: ItemId;
+  /**
+   * For a line, arc, circle or curve, how far along it from its start: 0.5 is halfway. A circle starts at the right.
+   */
+  along?: number;
 }
 /**
  * Rounds edges.

@@ -131,7 +131,7 @@ def _rename_on_copies(
         return [[step.id for step in document.steps] for document in file.documents]
     homes = format.homes_of(file)
     copies = {(home.id, step.id): step.original for home, step in inserts}
-    made_from = {home.id: _made_from(home) for home in file.documents}
+    by_id = {home.id: {it.id: it for it in home.steps} for home in file.documents}
     drawn = {
         ("documents", *path[1:4], path[5]): new
         for path, new in renames.items()
@@ -149,7 +149,7 @@ def _rename_on_copies(
             said.append(renames.get(("documents", home.id, "steps", step), step))
         if not others:  # It is about something of this document itself.
             return name[0]
-        sketch = made_from[home.id].get(step, "")
+        sketch = format.sketch_named(by_id[home.id].get(step), name)
         item = drawn.get(("documents", home.id, "steps", sketch, name[2]), name[2])
         return f"{'/'.join(said)}/{item}"
 
@@ -386,22 +386,21 @@ def _rename_drawn(
                 shape.drawing = names[shape.drawing]
     if not ids:
         return
-    made_from = _made_from(document)
+    by_id = {step.id: step for step in document.steps}
 
     def in_name(found: re.Match[str]) -> str:
-        there = ids.get(made_from.get(found[1], ""), {})
+        there = ids.get(format.sketch_named(by_id.get(found[1]), found), {})
         return f"{found[1]}/{there.get(found[2], found[2])}"
 
     for _, thing in _items(document):
-        sketch = (
-            made_from.get(thing.id, "") if isinstance(thing, format.FROM_SKETCH) else ""
-        )
-        around = ids.get(sketch, {})
+        own = ids.get(thing.sketch, {}) if isinstance(thing, format.FROM_SKETCH) else {}
+        if isinstance(thing, ft.Loft):
+            _change_loft(thing, ids)
 
-        def other_name(key: str, text: str, around: Mapping[str, str] = around) -> str:
+        def other_name(key: str, text: str, own: Mapping[str, str] = own) -> str:
             if key == "around":
                 plain = text.lstrip("-")
-                return text[: -len(plain)] + around.get(plain, plain)
+                return text[: -len(plain)] + own.get(plain, plain)
             if key not in format.GEOMETRY:
                 return text
             return format.in_order(ITEM_NAME.sub(in_name, text), steps)
@@ -418,14 +417,20 @@ def _rename_drawn(
                 )
 
 
-def _made_from(document: ft.EcadDocument) -> dict[str, str]:
-    """The sketch of each extrude and revolve. A sketch is there too, as row/l1 is its
-    own line."""
-    return {
-        step.id: step.sketch if isinstance(step, format.FROM_SKETCH) else step.id
-        for step in document.steps
-        if isinstance(step, (*format.FROM_SKETCH, ft.Sketch))
-    }
+def _change_loft(loft: ft.Loft, ids: Mapping[str, Mapping[str, str]]) -> None:
+    """New ids for the lines and points in the areas and matches of a loft. `ids` are
+    those of each sketch."""
+    drawn = {it.id: ids.get(it.sketch, {}) for it in format.outlines_of(loft)}
+    for section in format.outlines_of(loft):
+        for area in section.areas or []:
+            area.around = [
+                name[: -len(plain)] + drawn[section.id].get(plain, plain)
+                for name in area.around
+                for plain in [name.lstrip("-")]
+            ]
+    for match in loft.matches or []:
+        for place in match.places:
+            place.item = drawn.get(place.section, {}).get(place.item, place.item)
 
 
 def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
@@ -465,7 +470,7 @@ def _different(
     `moved` is what got another id inside sketches, and `apart` the parts of any
     document that got one.
     """
-    made_from = _made_from(ours)
+    steps = {step.id: step for step in ours.steps}
     mine, others = (
         {
             (kind, item.id): item
@@ -492,7 +497,7 @@ def _different(
             is_same = mine[path] == others[path]
         else:
             is_same = _job(mine[path]) == _job(others[path])
-        if not is_same or moved & set(_drawn_used(mine[path], made_from)):
+        if not is_same or moved & set(_drawn_used(mine[path], steps)):
             found.add(path)
     while True:  # What looks the same, but uses something that isn't, isn't either.
         more = {
@@ -525,14 +530,18 @@ def _uses(item: Item) -> Iterator[Path]:
         yield from (("steps", step) for step in format.steps_used(key, text))
 
 
-def _drawn_used(item: Item, made_from: Mapping[str, str]) -> Iterator[tuple[str, str]]:
-    """The points and lines that a step uses, with their sketches."""
+def _drawn_used(item: Item, steps: Mapping[str, ft.Step]) -> Iterator[tuple[str, str]]:
+    """The points and lines that a step uses, with their sketches. `steps` are all of
+    its document, by id."""
+    if isinstance(item, ft.Loft):
+        for sketch in format.sketches_of(item):
+            yield from ((sketch, name) for name in format.loft_mentions(item, sketch))
     for _, key, text in format.strings(item.model_dump(mode="json")):
         if key == "around" and isinstance(item, format.FROM_SKETCH):
             yield item.sketch, text.lstrip("-")
         elif key in format.GEOMETRY:
-            for step, name in ITEM_NAME.findall(text):
-                yield made_from.get(step, ""), name
+            for found in ITEM_NAME.finditer(text):
+                yield format.sketch_named(steps.get(found[1]), found), found[2]
 
 
 def change_texts(model: BaseModel, change: Callable[[str, str], str]) -> None:

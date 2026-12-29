@@ -117,6 +117,9 @@ class Snapshot:
                 ):  # what is left out stays out
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
+                for field in ("sections", "matches"):  # those of a loft
+                    if several := item.get(field):
+                        item[field] = [_filled(it) for it in several]
                 if name == "joints":
                     if slides := item.get("slides"):
                         item["slides"] = sorted(slides)
@@ -233,6 +236,13 @@ def _swap(value: Any, name: str, other: str, key: str = "") -> Any:
     return value
 
 
+def _filled(value: Any) -> Any:
+    """Data without the fields that are left out."""
+    if isinstance(value, dict):
+        return {k: _filled(v) for k, v in value.items() if v is not None}
+    return [*map(_filled, value)] if isinstance(value, list) else value
+
+
 class _Words:
     """Writes the sentences."""
 
@@ -341,6 +351,10 @@ class _Words:
                 return f"along {along}{turns}"
             case "widths", _:
                 return " and ".join(map(self._width, value))
+            case "sections", _:
+                return " to ".join(map(self._section, value))
+            case "matches", _:
+                return " and ".join(map(self._match, value or [])) or "nothing"
             case "joints", _:
                 return " with ".join(value)
             case "parts", _:
@@ -398,6 +412,22 @@ class _Words:
         return (
             f"{text} and a height of {self._show('height', path.get('height'), ' mm')}"
         )
+
+    def _section(self, section: Fields) -> str:
+        """One thing that a loft goes through."""
+        if section["kind"] == "point":
+            return _point(section["at"])
+        if "areas" not in section:
+            return section["sketch"]
+        return f"{section['sketch']}, area {self._show('areas', section['areas'])}"
+
+    def _match(self, match: Fields) -> str:
+        places = [
+            f"{it['item']} of {it['section']}"
+            + (f" at {_number(it['along'])}" if "along" in it else "")
+            for it in match["places"]
+        ]
+        return " with ".join(places)
 
     def _width(self, width: Fields) -> str:
         """One width of an extrude."""
@@ -566,6 +596,12 @@ class _Words:
                 how = {"new": "makes", "add": "adds to", "cut": "cuts"}
                 verb = f"{how[fields['operation']]} part {fields['part']}"
                 return f", which {verb}, {self._show('path', fields['path'])}"
+            case "steps" if fields["kind"] == "loft":
+                how = {"new": "makes", "add": "adds to", "cut": "cuts"}
+                verb = f"{how[fields['operation']]} part {fields['part']}"
+                through = self._show("sections", fields["sections"])
+                smooth = "smoothly " if fields.get("smooth") else ""
+                return f", which {verb}, {smooth}from {through}"
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'

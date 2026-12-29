@@ -332,6 +332,9 @@
           "$ref": "#/$defs/Sweep"
         },
         {
+          "$ref": "#/$defs/Loft"
+        },
+        {
           "$ref": "#/$defs/Fillet"
         },
         {
@@ -1777,6 +1780,166 @@
           "type": "boolean",
           "default": false,
           "description": "True to go against the axis. It stays right-handed or left-handed."
+        }
+      }
+    },
+    "Loft": {
+      "type": "object",
+      "description": "Goes from one outline to the next, such as from a square foot to a round neck.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "operation", "sections"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "loft"
+        },
+        "note": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["add", "cut", "new"],
+          "description": "\"new\" makes the part. \"add\" and \"cut\" change it."
+        },
+        "sections": {
+          "type": "array",
+          "description": "What it goes through, in this order. Only the first and the last can be a point.",
+          "items": {
+            "$ref": "#/$defs/LoftSection"
+          },
+          "minItems": 2,
+          "maxItems": 50
+        },
+        "smooth": {
+          "type": "boolean",
+          "default": false,
+          "description": "True for one smooth surface through all of them, and false to go straight from each to the next. With only two there is no difference."
+        },
+        "matches": {
+          "type": "array",
+          "description": "Which places on the outlines meet, where that isn't left to EverydayCAD. Everything else goes by these. One between outlines that aren't next to each other rests.",
+          "items": {
+            "$ref": "#/$defs/LoftMatch"
+          },
+          "minItems": 1
+        },
+        "keep_lines": {
+          "type": "boolean",
+          "default": false,
+          "description": "As in an extrude: true to keep the lines where an add meets the part."
+        }
+      }
+    },
+    "LoftSection": {
+      "description": "One thing that a loft goes through.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OutlineSection"
+        },
+        {
+          "$ref": "#/$defs/PointSection"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "kind"
+      }
+    },
+    "OutlineSection": {
+      "type": "object",
+      "description": "The outline of one area of a sketch. Holes in it go through the loft, and then every outline needs as many.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "sketch"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The faces are named after this, such as vase/l1(s1) for the side at line l1 of this outline, and vase/end(s1) for a flat end. With a neighbor on both sides, vase/l1(s2-s3) is the side of line l1 of s2 that goes to s3."
+        },
+        "kind": {
+          "type": "string",
+          "const": "outline"
+        },
+        "sketch": {
+          "$ref": "#/$defs/Id"
+        },
+        "areas": {
+          "type": "array",
+          "description": "As in an extrude, but they have to lie side by side and make one. Left out, it takes the whole sketch.",
+          "items": {
+            "$ref": "#/$defs/Area"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "PointSection": {
+      "type": "object",
+      "description": "A point that a loft starts or ends in.",
+      "additionalProperties": false,
+      "required": ["id", "kind", "at"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "kind": {
+          "type": "string",
+          "const": "point"
+        },
+        "at": {
+          "$ref": "#/$defs/PointRef"
+        }
+      }
+    },
+    "LoftMatch": {
+      "type": "object",
+      "description": "Two places that meet, on outlines that are next to each other.",
+      "additionalProperties": false,
+      "required": ["id", "places"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ItemId"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OutlinePlace"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "OutlinePlace": {
+      "type": "object",
+      "description": "A place on an outline of a loft.",
+      "additionalProperties": false,
+      "required": ["section", "item"],
+      "properties": {
+        "section": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The id of the outline in the loft."
+        },
+        "item": {
+          "$ref": "#/$defs/ItemId",
+          "description": "A point of its sketch, such as p1, or a line, arc, circle or curve."
+        },
+        "along": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "For a line, arc, circle or curve, how far along it from its start: 0.5 is halfway. A circle starts at the right."
         }
       }
     },

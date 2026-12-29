@@ -50,6 +50,9 @@ ID_LIKE = {
     "Conic": "k1",
     "Width": "w1",
     "PathItem": "s1",
+    "OutlineSection": "s1",
+    "PointSection": "s1",
+    "LoftMatch": "m1",
     "Dimension": "d1",
     "LevelConstraint": "c1",
     "PairConstraint": "c1",
@@ -220,6 +223,8 @@ EXAMPLES = {
     "Area": '{"around": ["o1"]}',
     "NoteSpot": '{"part": "plate", "kind": "face", "on": "plate/top"}',
     "PathItem": '{"id": "s1", "on": "route/l1"}',
+    "LoftSection": '{"id": "s1", "kind": "outline", "sketch": "foot"}',
+    "OutlinePlace": '{"section": "s1", "item": "p1"}',
     "Variable": '{"name": "width", "value": 60}',
     "Width": '{"id": "w1", "depth": 4, "diameter": 11}',
 }

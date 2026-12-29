@@ -51,7 +51,7 @@ ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TIP}\()?(?:{format.TAGGED.patte
 # nonsense of what the other does to the second.
 TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
-    "steps": {"sketch", "areas", "open", "walls"},
+    "steps": {"sketch", "areas", "open", "walls", "sections", "matches"},
     "rigid_groups": {"parts"},
     "links": {"joints", "moves", "ratio", "reverse"},
     "joints": {
@@ -195,7 +195,7 @@ def shared_parts(
 
 
 def _tags(cell: Any) -> set[str]:
-    """The ids of widths, or of the pieces of a path."""
+    """The ids of widths, of the pieces of a path, or of what a loft goes through."""
     items = cell.get("items") if isinstance(cell, dict) else cell
     return {item["id"] for item in items or []}
 
@@ -419,7 +419,7 @@ class _Merge:
     def _lost_tag(
         self, cell: Key, step: Key, tag: str, side: Side, other: Side
     ) -> Iterator[set[Key]]:
-        for name in ("widths", "path"):
+        for name in ("widths", "path", "sections"):
             tags = (*step, name)
             ours, theirs = (
                 _tags(cells.get(tags))
@@ -736,7 +736,8 @@ def _on_originals(file: Snapshot, document: Key, text: str) -> Iterator[Key]:
             here = homes[0][:2]
         made = file.things.get((*here, "steps", step), {})
         for kind in ("points", "shapes"):
-            yield (*here, "steps", made.get("sketch") or "", kind, name[2])
+            sketch = _drawn_in(made, name[2], name.string[name.end() :])
+            yield (*here, "steps", sketch, kind, name[2])
 
 
 def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
@@ -759,8 +760,8 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
         elif key == "original":
             found += file.parts_called(text)
         elif key == "around":
-            sketch = file.things[cell[:4]]["sketch"]
-            found.append((*document, "steps", sketch, "shapes", text.lstrip("-")))
+            if sketch := file.things[cell[:4]].get("sketch"):  # A loft is below.
+                found.append((*document, "steps", sketch, "shapes", text.lstrip("-")))
         elif len(cell) == 7 and key in DRAWN_ON:
             found += [(*cell[:4], name, text) for name in ("points", "shapes")]
         for step in format.steps_used(key, text):
@@ -768,10 +769,45 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
         if key in format.GEOMETRY and format.is_on_copy(text):
             found += _on_originals(file, document, text)
         if key in format.GEOMETRY:  # base/l2 is the side that line l2 made
-            for step, item in ITEM_NAME.findall(text):
+            for name in ITEM_NAME.finditer(text):
+                step, item = name.groups()
                 made = file.things.get((*document, "steps", step), {})
+                sketch = _drawn_in(made, item, text[name.end() :])
                 # A plane can lean from a line of the sketch itself.
-                sketch = step if made.get("kind") == "sketch" else made.get("sketch")
-                for name in ("points", "shapes"):
-                    found.append((*document, "steps", sketch or "", name, item))
+                sketch = step if made.get("kind") == "sketch" else sketch
+                for kind in ("points", "shapes"):
+                    found.append((*document, "steps", sketch, kind, item))
         yield from (path for path in found if path in file.things)
+    if cell[-1] in {"sections", "matches"} and cell[2:3] == ("steps",):
+        for sketch, item in _drawn_for_loft(file.things[cell[:4]], cell[-1], value):
+            for kind in ("points", "shapes"):
+                path = (*document, "steps", sketch, kind, item)
+                if path in file.things:
+                    yield path
+
+
+def _drawn_in(made: Mapping[str, Any], item: str, after: str) -> str:
+    """The sketch that something on a step is named after, as in `format.drawn_in`.
+    `after` is what follows the item in the name, such as `(s1)`."""
+    if made.get("kind") != "loft":
+        return made.get("sketch") or ""
+    tag = re.match(r"\(([a-z]+[0-9]+)", after)
+    sketches = {it["id"]: it.get("sketch") for it in made.get("sections") or []}
+    return (sketches.get(tag[1]) if tag else None) or ""
+
+
+def _drawn_for_loft(
+    loft: Mapping[str, Any], field: str, value: Any
+) -> Iterator[tuple[str, str]]:
+    """The sketch and id of each line and point in the areas or matches of a loft."""
+    if field == "sections":
+        for section in value or []:
+            for area in section.get("areas") or []:
+                for name in area["around"]:
+                    yield section["sketch"], name.lstrip("-")
+        return
+    sketches = {it["id"]: it.get("sketch") for it in loft.get("sections") or []}
+    for match in value or []:
+        for place in match["places"]:
+            if sketch := sketches.get(place["section"]):
+                yield sketch, place["item"]
