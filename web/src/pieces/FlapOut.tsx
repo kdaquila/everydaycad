@@ -18,6 +18,10 @@ const ALL_GREY = "None of these can be used right now. Click to see them.";
 // In a low window it moves up or down, and in a narrow one it goes under or over the row.
 const AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "end" } as const;
 
+/** A row can be cut off by the edge of the window. What opens beside it still has to fit in. */
+const insideWindow = (top: number, height: number) =>
+  Math.max(0, Math.min(top, window.innerHeight - height));
+
 /** A row among tool buttons that opens a menu beside the panel, for what is rarely used. */
 export function FlapOut({
   icon,
@@ -56,7 +60,7 @@ export function FlapOut({
       if (!row.current) return new DOMRect(); // It went away while this was still open.
       const { top, height } = row.current.getBoundingClientRect();
       const { left, width } = (panel?.() ?? row.current).getBoundingClientRect();
-      return new DOMRect(left, top, width, height);
+      return new DOMRect(left, insideWindow(top, height), width, height);
     },
   });
   /** Where the row was when the box opened. The box stays there, whatever moves around it. */
@@ -66,7 +70,7 @@ export function FlapOut({
     getBoundingClientRect() {
       const { left, top, width, height } = besidePanel().getBoundingClientRect();
       pinnedTop.current ??= top;
-      return new DOMRect(left, pinnedTop.current, width, height);
+      return new DOMRect(left, insideWindow(pinnedTop.current, height), width, height);
     },
   });
   const hasBox = box !== undefined;
