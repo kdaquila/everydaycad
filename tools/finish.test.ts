@@ -218,6 +218,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     assert.equal((await here.finish("7")).status, 0, "an older failure is over");
 
     const failed = here.onMain("failure");
+    const next = here.onMain("failure"); // Of a merge right behind it.
     // None of these say that it is fine again.
     here.onMain("cancelled");
     here.onMain("");
@@ -233,13 +234,15 @@ void describe("npm run finish", { concurrency: 5 }, () => {
       // oxlint-disable-next-line no-await-in-loop
       const { status, text } = await here.finish("7", "--land", here.head());
       assert.equal(status, 1, text);
-      assert.match(text, /NOT READY[^]*tests on `main` failed/);
+      assert.match(text, /NOT READY[^]*tests on `main` fail/);
       assert.ok(text.includes(`Repairs main: ${failed}\n`), text);
     }
     assert.equal(here.main(), before);
     assert.equal((await here.finish()).status, 0, "it may still be pushed");
 
     here.onMain("", { head_sha: here.head() });
+    here.text.body = `Repairs main: ${next}`;
+    assert.equal((await here.finish("7")).status, 0, "any that failed since they passed");
     here.text.body = `Closes #3\r\n\r\nRepairs main: ${failed}\r\n`;
     const { status, text } = await here.finish("7", "--land", here.head());
     assert.equal(status, 0, text);
@@ -251,9 +254,9 @@ void describe("npm run finish", { concurrency: 5 }, () => {
     const here = start();
     here.onMain("success");
     here.onMain("", { run_attempt: 2, earlier: ["failure"] });
-    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` failed/);
+    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` fail/);
     here.onMain("cancelled", { run_attempt: 3, earlier: ["failure", "cancelled"] });
-    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` failed/);
+    assert.match((await here.finish("7")).text, /NOT READY[^]*tests on `main` fail/);
     here.onMain("success", { run_attempt: 2, earlier: ["failure"] });
     here.onMain("", { run_attempt: 2, earlier: ["success"] });
     assert.equal((await here.finish("7")).status, 0);

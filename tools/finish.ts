@@ -224,17 +224,27 @@ function testsOnMain(body: string) {
   const problems: string[] = [];
   const notes: string[] = [];
   const tests = runsOnMain("tests.yml");
-  const last = tests.find((run) => hasPassed(run) !== undefined);
-  if (!last) notes.push("The tests haven't run to the end on `main` yet.");
-  else if (!hasPassed(last)) {
-    const repaired = [...body.matchAll(/^\W*Repairs main:.*\/runs\/(\d+)/gim)].map(([, id]) => id);
-    if (repaired.includes(String(last.id)))
+  // All that failed since they last passed, newest first. After one bad merge, those that land right
+  // behind it fail too, and its repair may name any of them.
+  const failed: MainRun[] = [];
+  let isKnown = false;
+  for (const run of tests) {
+    const passed = hasPassed(run);
+    isKnown ||= passed !== undefined;
+    if (passed) break;
+    if (passed === false) failed.push(run);
+  }
+  const first = failed.at(-1);
+  if (!isKnown) notes.push("The tests haven't run to the end on `main` yet.");
+  if (first) {
+    const named = [...body.matchAll(/^\W*Repairs main:.*\/runs\/(\d+)/gim)].map(([, id]) => id);
+    if (failed.some(({ id }) => named.includes(String(id))))
       notes.push(
-        `The tests on \`main\` failed, and this says that it repairs them: ${last.html_url}`,
+        `The tests on \`main\` failed, and this says that it repairs them: ${first.html_url}`,
       );
     else
       problems.push(
-        `The tests on \`main\` failed: ${last.html_url}\n  Until they pass, only what repairs them may land. If this does, give its text this line:\n  Repairs main: ${last.html_url}`,
+        `The tests on \`main\` fail since ${first.head_sha.slice(0, 7)}: ${first.html_url}\n  Until they pass, only what repairs them may land. If this does, give its text this line:\n  Repairs main: ${first.html_url}`,
       );
   }
 

@@ -21,7 +21,7 @@ One of someone else only if the user told you to.
    npm run finish -- 12
    ```
 
-   If it says `NOT READY`, don't work around it. Whoever has the pull request puts it right. If the tests on `main` failed after someone else's merge, that is theirs to repair: wait for it, or ask if nobody is on it.
+   If it says `NOT READY`, don't work around it. Whoever has the pull request puts it right. If the tests on `main` failed after someone else's merge, that is theirs to repair, so wait for it. If `gh pr list --search "Repairs main"` shows none after half an hour, repair it yourself.
 2. Read the list of commits, what is under "To look at", and what the pull request says wasn't tested. Commits of another issue mean that you land that too.
 3. Run the last line that it shows. It lands exactly that commit and closes the issues. If `main` has moved on, it is refused, and the branch has to merge that and be checked again.
 4. If it says `LAST ONE`, read the parent issue. Close it if everything it asks for is done. If not, say what is missing.
@@ -29,7 +29,12 @@ One of someone else only if the user told you to.
 
 ## If the tests fail on `main`
 
-If your merge broke them, repair it right away. Nothing else lands until they pass.
+Nothing else lands until they pass. `npm run finish -- 12` names the first run that failed, and its commit.
+
+- **That is your merge:** repair it right away.
+- **It is an earlier one, and yours fails in the same way:** that session repairs it, so wait. When its repair is on `main`, look at that run. If your part still fails there, repair that.
+
+To repair it:
 
 - Start a new branch from `origin/main`. Fix it, or take the change back with `git revert`.
 - If you can't try it on the computer, run the tests on the branch: `gh workflow run tests.yml --ref <branch>`.
