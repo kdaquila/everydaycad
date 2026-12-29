@@ -48,6 +48,17 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
 
 const known = new WeakMap<Solved, { sketch: Sketch; lines: DrawnLine[] }>();
 
+/** How much of the length of two lines the first one has. */
+export function partOfFirst(sketch: Sketch, first: string, second: string) {
+  const [a, b] = [first, second].map((id) => {
+    const points = linesOf(sketch).find((line) => line.id === id)?.points ?? [];
+    return points
+      .slice(1)
+      .reduce((sum, [x, y], at) => sum + Math.hypot(x - points[at]![0], y - points[at]![1]), 0);
+  });
+  return a! / (a! + b! || 1);
+}
+
 /** The shapes of a sketch as lines, in the sketch's own x and y. The last answer is remembered. */
 export function linesOf(sketch: Sketch, solved = solvedIn(sketch)): DrawnLine[] {
   const last = known.get(solved);

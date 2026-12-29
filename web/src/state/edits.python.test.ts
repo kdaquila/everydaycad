@@ -368,6 +368,29 @@ function remade(
   return edits.followPaths(next, "base-outline", how);
 }
 
+/** Matches before, at and after a quarter of a line. */
+const matched = edits.loftPart(plates, "two-plates", {
+  partName: "Part 1",
+  name: "Loft 1",
+  sections: [
+    { id: "s1", kind: "outline", sketch: "base-outline" },
+    { id: "s2", kind: "outline", sketch: "arm-outline" },
+  ],
+  smooth: false,
+  matches: [0.1, 0.25, 0.7].map((part, index) => ({
+    id: `m${index + 1}`,
+    places: [
+      { section: "s1", item: "l2", along: part },
+      { section: "s2", item: `p${index + 1}` },
+    ],
+  })),
+});
+const matchedInPython = `model.add_part("Part 1").loft(
+    [model.sketches["base-outline"], model.sketches["arm-outline"]], name="Loft 1",
+    matches=[(("base-outline/l2", along), f"arm-outline/p{n}")
+             for n, along in enumerate((0.1, 0.25, 0.7), 1)])
+`;
+
 /** Curves with every type of point: beside each other, and beside a line and an arc. */
 const wavy = edits.changeSketch(
   edits.addSketch(edits.newFile("Pen"), "pen", { name: "Sketch 1", on: "XY" }),
@@ -1827,6 +1850,19 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
       (sketch) => reshape.aroundJoined(sketch, "p3"),
     ),
     `${pickedInPython}model.sketches["base-outline"].close_gap("p3")`,
+  ],
+  "matches of a loft on a line that is split": [
+    edits.followMatches(
+      edits.changeSketch(matched, "base-outline", (sketch) => {
+        const places = new Map(sketch.points.map(({ id, at }) => [id, [at[0], at[1]] as const]));
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Plain numbers.
+        return reshape.split(matched, sketch, places as never, "l2", 0.25)!.sketch;
+      }),
+      "base-outline",
+      ["l2", "l5"],
+      { point: "p5", part: 0.25 },
+    ),
+    `${matchedInPython}model.sketches["base-outline"].split("l2", (60, 10))`,
   ],
   "a line of a path that is split": [
     remade((sketch, places) => reshape.split(along, sketch, places, "l2", 0.25)?.sketch, {

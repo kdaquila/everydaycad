@@ -19,6 +19,7 @@ from collections.abc import (
     Sequence,
     Set,
 )
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import KW_ONLY, dataclass, replace
 from functools import wraps
@@ -4747,6 +4748,26 @@ def _made_from(
         yield step.id, step
 
 
+def _follow_split(
+    loft: ft.Loft, sketch: str, halves: tuple[str, str], point: str, part: float
+) -> None:
+    """Keep the matches on a line where they are, now that it is in two. `part` is how
+    much of its length the first half has."""
+    ours = {it.id for it in format.outlines_of(loft) if it.sketch == sketch}
+    for match in loft.matches or []:
+        for place in match.places:
+            along = place.along
+            if place.section not in ours or place.item != halves[0] or along is None:
+                continue
+            if abs(along - part) < 1e-6:
+                place.item, place.along = point, None
+            elif along < part:
+                place.along = round(along / part, 6)
+            else:
+                place.item = halves[1]
+                place.along = round((along - part) / (1 - part), 6)
+
+
 type AnyStep = (
     Sketch
     | Plane
@@ -6068,10 +6089,12 @@ class Loft(_Solid[ft.Loft]):
         at = order.index(section)
         near = [*order[max(at - 1, 0) : at], *order[at + 1 : at + 2]]
         if to is None:
-            if len(near) > 1 and not self.data.smooth:
+            if self.data.smooth and len(order) > 2:
+                return format.tagged(item, section)
+            if len(near) > 1:
                 message = "There is one on each side of this outline. Say to which"
                 raise ValueError(f"{message} outline the one you mean goes.")
-            return format.tagged(item, section)
+            return format.tagged(item, f"{section}-{near[0]}")
         other = self._section_of(to)
         if other not in near:
             message = "Those two aren't next to each other in this loft."
@@ -7365,6 +7388,8 @@ class Sketch(Step[ft.Sketch]):
             self._as_shown(place), place.points, id, spot, self._new_id_in
         )
         from everydaycad.areas import find_areas
+        from everydaycad.flat import read_shapes
+        from everydaycad.meeting import how_long
         from everydaycad.relations import Place, SketchError
 
         now = Place(
@@ -7375,6 +7400,13 @@ class Sketch(Step[ft.Sketch]):
             areas = find_areas(self.data, place), find_areas(new, now)
         except SketchError:
             areas = None  # The build says what is wrong.
+        with suppress(SketchError):  # The build says what is wrong.
+            flat = read_shapes(new, now, guides=True)
+            long = how_long(flat[id]), how_long(flat[second])
+            for step in self._home.steps:
+                if isinstance(step, ft.Loft):
+                    part = long[0] / sum(long)
+                    _follow_split(step, self.id, (id, second), point, part)
         return self._edit(
             new,
             place,

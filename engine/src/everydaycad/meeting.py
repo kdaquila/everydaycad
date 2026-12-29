@@ -236,6 +236,14 @@ def _along(shape: Flat, part: float) -> float:
     return float(np.interp(part * far[-1], far, ts))
 
 
+def how_long(shape: Flat) -> float:
+    if isinstance(shape, Round):
+        return abs(shape.radius * shape.turn)
+    count = 1 if isinstance(shape, Straight) else SAMPLES
+    places = np.array([shape.at(t) for t in np.linspace(0, 1, count + 1).tolist()])
+    return float(np.abs(np.diff(places)).sum())
+
+
 def _part(shape: Flat, t: float) -> float:
     """The opposite of `_along`."""
     if isinstance(shape, Straight | Round):

@@ -1536,7 +1536,8 @@ class _Builder:
                 wrong.append(Wrong(here, message))
         if wrong:
             raise WrongFields(wrong)
-        lofting = _Lofting(step, drawn, points)
+        met = key_of(self._text(step), tuple(keys))
+        lofting = _Lofting(step, drawn, points, self._memory.meeting, met)
         self._result.lofts[step.id] = lofting
         before = self._bench.parts.get(step.part)
         if before is None and step.operation != "new":
@@ -2256,6 +2257,9 @@ class _Lofting(_Solid[Loft]):
     drawn: Mapping[str, SketchResult]
     """The sketch of every outline, by the id of that."""
     points: Mapping[str, Vector]
+    known: Shelf[list[MeetingLine]]
+    """What lofts had for `lines` before, each under its `key`."""
+    key: Key
 
     @override
     def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
@@ -2265,10 +2269,14 @@ class _Lofting(_Solid[Loft]):
     def lines(self) -> list[MeetingLine]:
         """Which corners meet, also if nothing can be made of that. There are none if
         the outlines themselves don't do."""
-        try:
-            return lines_between(self._sections, self._pins, smooth=self.step.smooth)
-        except (NotLofted, WrongFields):
-            return []
+        if (lines := self.known.get(self.key)) is None:
+            try:
+                smooth = self.step.smooth
+                lines = lines_between(self._sections, self._pins, smooth=smooth)
+            except (NotLofted, WrongFields):
+                lines = list[MeetingLine]()
+            self.known.put(self.key, lines)
+        return lines
 
     @cached_property
     def _sections(self) -> list[Section | Tip]:

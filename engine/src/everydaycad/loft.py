@@ -621,7 +621,7 @@ class _Builder:
         names: dict[Face, list[str]] = {face: [] for face in solid.faces()}
         rising: dict[Edge, list[str]] = {}
         for cut, section, called in self._each(cuts, sections):
-            tags = self._tags(section, sections)
+            tags = self._tags(section, sections, ruled=ruled)
             for edge, lines in zip(cut.edges, cut.ids, strict=True):
                 own = [*lines, *(called[it] for it in lines if it in called)]
                 for made in work.Generated(edge):
@@ -661,12 +661,15 @@ class _Builder:
                 yield cut, section, rings[section].section.names
 
     @staticmethod
-    def _tags(section: str, sections: Sequence[str]) -> list[str]:
-        """What stands in brackets for a line of this section: only itself, and with
-        each of its neighbors."""
+    def _tags(section: str, sections: Sequence[str], *, ruled: bool) -> list[str]:
+        """What stands in brackets for a line of this section: itself with each of its
+        neighbors. A smooth side goes through all of them, so there it is also on its
+        own. A straight one never is, as another outline can come after it later, and
+        then that would fit two sides."""
         at = sections.index(section)
         near = [*sections[max(at - 1, 0) : at], *sections[at + 1 : at + 2]]
-        return [section, *(f"{section}-{it}" for it in near)]
+        both = [f"{section}-{it}" for it in near]
+        return both if ruled else [section, *both]
 
     def _checked(self, made: NamedSolid) -> NamedSolid:
         solid = made.raw

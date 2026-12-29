@@ -19,7 +19,7 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
 import { addOutline, chooseArea, choosePlace, choosePoint, editLoft, placeAfter } from "./mode";
-import { alongAt, placeAlong } from "./picking";
+import { alongAt, placeAlong, spotAt } from "./picking";
 import { isLofting, useLoft } from "./state";
 
 const sketch = (id: string, name: string): Sketch => ({
@@ -436,4 +436,14 @@ test("a place on a line goes by its length", () => {
   expect(alongAt(bent, 1, 0.5)).toBeCloseTo(3.5 / 4);
   expect(placeAlong(bent, 3.5 / 4)).toEqual([3, 0.5]);
   expect(placeAlong(bent, 1)).toEqual([3, 1]);
+});
+
+test("a first place along a line is shown where it is, before anything meets it", async () => {
+  open(withStep(vase));
+  act(() => editLoft("vase"));
+  await settle();
+  act(() => choosePlace({ section: "s1", item: "o1", along: 0.5 }));
+  const spot = spotAt(draft().first!);
+  expect(spot?.at[0]).toBeCloseTo(-5, 1);
+  expect(spot?.at[1]).toBeCloseTo(0, 1);
 });

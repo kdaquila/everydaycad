@@ -1349,10 +1349,50 @@ export const followAreas = (
   );
 
 /** Two halves of what was one line, or the line that is left of two and the one that went into it. */
-export type Remade = { split: [string, string] } | { joined: [string, string] };
+export type Remade = { split: [string, string]; cut?: Cut } | { joined: [string, string] };
 
 const piecesOf = (step: Step | undefined) =>
   step?.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
+
+/** The new point between two halves, and how much of the length the first one has. */
+interface Cut {
+  point: string;
+  part: number;
+}
+
+const rounded = (along: number) => Math.round(along * 1e6) / 1e6;
+
+/** Keeps the matches of lofts on a line where they are, once that is in two. As `Sketch.split` does. */
+export const followMatches = (
+  file: EcadFile,
+  sketch: string,
+  [first, second]: [string, string],
+  { point, part }: Cut,
+): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.map((step) => {
+      if (step.kind !== "loft" || !step.matches) return step;
+      const ours = new Set(
+        outlinesOf(step).flatMap((each) => (each.sketch === sketch ? [each.id] : [])),
+      );
+      const isOnIt = ({ section, item, along }: Match["places"][number]) =>
+        ours.has(section) && item === first && along !== undefined;
+      if (!step.matches.some(({ places }) => places.some(isOnIt))) return step;
+      const follow = (place: Match["places"][number]): Match["places"][number] => {
+        const { section, along = 0 } = place;
+        if (!isOnIt(place)) return place;
+        if (Math.abs(along - part) < 1e-6) return { section, item: point };
+        return along < part
+          ? { ...place, along: rounded(along / part) }
+          : { section, item: second, along: rounded((along - part) / (1 - part)) };
+      };
+      const matches = step.matches.map(({ places: [one, other], ...match }) => ({
+        ...match,
+        places: [follow(one), follow(other)] satisfies Match["places"],
+      }));
+      return isAny(matches) ? { ...step, matches } : step;
+    }),
+  );
 
 /** Lets sweeps go on along lines of a sketch that were split or joined. `Sketch.split` does the same. */
 export function followPaths(file: EcadFile, sketch: string, remade: Remade): EcadFile {

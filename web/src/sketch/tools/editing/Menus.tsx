@@ -1,7 +1,7 @@
 import { cn } from "cn";
 
 import { areasOf } from "@/area/areas";
-import { linesOf } from "@/sketch/lines";
+import { linesOf, partOfFirst } from "@/sketch/lines";
 
 import {
   DropdownMenu,
@@ -362,7 +362,11 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
         return halves?.sketch ?? now;
       },
       (around) => (halves ? aroundSplit(id, halves.second, along, areas, lines)(around) : around),
-      () => halves && { split: [id, halves.second] },
+      () => {
+        if (!halves) return undefined;
+        const { sketch: next, point, second } = halves;
+        return { split: [id, second], cut: { point, part: partOfFirst(next, id, second) } };
+      },
     );
     if (halves) selectItems([halves.point]);
   }

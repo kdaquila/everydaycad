@@ -390,11 +390,11 @@ def test_names_that_people_gave_are_for_the_sides_too() -> None:
     a = stack.model.sketches["a"]
     a.rename_shape("l1", "felt seat")
     side = loft.side("felt seat", "a")
-    assert side == "vase-body/l1(s1)"
-    named = stack.part.face("vase-body/felt seat(s1)")
+    assert side == "vase-body/l1(s1-s2)"
+    named = stack.part.face("vase-body/felt seat(s1-s2)")
     assert named.center == stack.part.face(side).center
     # A file only has the id, as that name can change.
-    on_it = stack.model.add_sketch("On it", on="vase-body/felt seat(s1)")
+    on_it = stack.model.add_sketch("On it", on="vase-body/felt seat(s1-s2)")
     assert on_it.on == side
 
 
@@ -598,6 +598,45 @@ def test_splitting_a_line_keeps_the_area_that_a_loft_takes() -> None:
     other.split(line, (0, -20))
     assert len(other.data.shapes) == 6
     assert size(stack.part) == near(want)
+
+
+def test_splitting_a_line_keeps_the_matches_on_it_where_they_are() -> None:
+    for part, item, along in ((0.25, "l1", 0.5), (0.5, "p5", None), (0.75, "l5", 0.5)):
+        stack, loft = vase(40, 20, matches=[(("a/l1", part), "b/p1")])
+        want = size(stack.part)
+        stack.model.sketches["a"].split("l1", (0, -20))
+        spot = f"a/{item}" if along is None else (f"a/{item}", along)
+        assert loft.matches == [(spot, "b/p1")]
+        assert size(stack.part) == near(want)
+
+
+def test_a_side_at_an_end_keeps_its_name_when_another_outline_comes_there() -> None:
+    stack, loft = vase(20, 30, 20)
+    a, b, c = loft.sections
+    loft.go_through([b, c])
+    assert isinstance(b, Outline)
+    side = loft.side("l1", b)
+    assert side in names(stack.part)
+    on_side = stack.model.add_sketch("On it", on=stack.part.face(side))
+    on_side.circle(2)
+    center = stack.part.face(side).center
+    loft.go_through([a, b, c])
+    size(stack.part)
+    assert stack.part.face(side).center == center
+
+
+def test_which_corners_meet_is_only_worked_out_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stack, loft = vase(40, 20)
+    met = loft.meeting()
+
+    def again(*_: Any, **__: Any) -> None:
+        raise AssertionError("worked out again")
+
+    monkeypatch.setattr("everydaycad.rebuild.lines_between", again)
+    stack.model.add_part("Other").extrude(stack.model.sketches["a"], 5)
+    assert loft.meeting() == met
 
 
 def test_the_page_hears_which_corners_meet() -> None:

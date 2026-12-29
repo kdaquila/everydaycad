@@ -419,7 +419,11 @@ export const changeLines = (
   change((file) => {
     const next = edits.changeSketch(file, id, (sketch) => edit(sketch, file));
     const made = remade();
-    const along = made ? edits.followPaths(next, id, made) : next;
+    const met =
+      made && "split" in made && made.cut
+        ? edits.followMatches(next, id, made.split, made.cut)
+        : next;
+    const along = made ? edits.followPaths(met, id, made) : next;
     return edits.followAreas(along, id, follow);
   });
 

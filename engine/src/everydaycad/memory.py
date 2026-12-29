@@ -22,6 +22,7 @@ from everydaycad.places import SketchPlace
 
 if TYPE_CHECKING:
     from everydaycad.assembling import Solved
+    from everydaycad.loft import MeetingLine
 
 FACES = 60_000
 """How many faces all the solids can have together, counting those of each step."""
@@ -166,6 +167,10 @@ class Memory:
     """Where joints put the parts that hang together, from where those were."""
     names: Shelf[tuple[str, ...]] = field(default_factory=lambda: Shelf(200_000))
     """Every name in the texts of a step, which can be a variable."""
+    meeting: "Shelf[list[MeetingLine]]" = field(
+        default_factory=lambda: Shelf(20_000, lambda lines: len(lines) + 1)
+    )
+    """Which corners meet in each loft."""
     last: dict[Key, NamedSolid] = field(default_factory=dict)
     """The finished parts of the last build. Those are in use anyway, so they stay,
     however big they are."""

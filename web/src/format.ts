@@ -982,7 +982,7 @@ export interface Loft {
  */
 export interface OutlineSection {
   /**
-   * The faces are named after this, such as vase/l1(s1) for the side at line l1 of this outline, and vase/end(s1) for a flat end. With a neighbor on both sides, vase/l1(s2-s3) is the side of line l1 of s2 that goes to s3.
+   * The faces are named after this, such as vase/l1(s2-s3) for the side at line l1 of s2 that goes to s3, and vase/end(s1) for a flat end. A smooth side goes through all of them, and is vase/l1(s1).
    */
   id: ItemId;
   kind: "outline";

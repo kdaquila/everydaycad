@@ -104,6 +104,18 @@ function cornersOf(section: OutlineSection): { spot: Spot; at: Vector3 }[] {
   });
 }
 
+/** Where a place on one of the outlines is, also if nothing meets it yet. */
+export function spotAt(place: OutlinePlace): Spot | undefined {
+  const { draft } = useLoft.getState();
+  const section = draft && outlinesOf(draft).find(({ id }) => id === place.section);
+  if (!section) return undefined;
+  if (place.along === undefined)
+    return cornersOf(section).find(({ spot }) => spot.place.item === place.item)?.spot;
+  const drawn = drawnAround(section);
+  const line = drawn?.lines.find(({ id }) => id === place.item);
+  return line && spotOf(place, toSpace(drawn!.plane, placeAlong(line, place.along)));
+}
+
 /** A fortieth, so that it can be halfway, at a quarter, and at the corners of a square. */
 const STEPS = 40;
 

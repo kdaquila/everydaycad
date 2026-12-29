@@ -10,9 +10,9 @@ import { outlinesOf } from "@/state/edits";
 import { Dot } from "@/view/Parts";
 import { WideLine } from "@/view/WideLine";
 
-import { areasIn, isSamePlace } from "./choices";
+import { areasIn } from "./choices";
 import { useMeeting } from "./look";
-import { type Spot, useAimed } from "./picking";
+import { type Spot, spotAt, useAimed } from "./picking";
 import { useLoft } from "./state";
 
 /** The areas that one outline takes. */
@@ -77,8 +77,8 @@ function Meeting() {
   const known = lines.flatMap(({ places, at }) =>
     places.map((place, side) => ({ place, at: at[side]! })),
   );
-  const start = first && known.find(({ place }) => isSamePlace(place, first));
-  if (start) lit.push({ spot: { place: start.place, at: start.at }, color: CHOSEN });
+  const start = first && spotAt(first);
+  if (start) lit.push({ spot: start, color: CHOSEN });
   return (
     <>
       {lines.map(({ places, at: [from, to], match }) => (

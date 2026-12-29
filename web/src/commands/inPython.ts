@@ -297,6 +297,7 @@ export const FILE_EDITS: Record<
   changeShell: ["Shell.resize"],
   putTrimmed: ["Sketch.trim"],
   followAreas: why("Every change to a sketch in Python does it."),
+  followMatches: why("Every change to a sketch in Python does it."),
   followPaths: why("Every change to a sketch in Python does it."),
   renameStep: ["Step.rename"],
   renamePart: ["Part.rename"],
