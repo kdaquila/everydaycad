@@ -1,17 +1,54 @@
 import { cn } from "cn";
-import { type MouseEventHandler, type ReactNode, useEffect, useRef } from "react";
+import {
+  type MouseEventHandler,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { Icon, type IconName } from "./Icon";
 
 const INDENT = ["", "pl-4", "pl-9"];
 const UNDER_NAME = ["ml-7", "ml-7", "ml-7"];
 
+/** Shows what something is when you hover over it. Without a description there is no card at all. */
+function Described({
+  id,
+  name,
+  description,
+  children,
+}: {
+  id: string;
+  name: string;
+  description?: string;
+  children: ReactElement;
+}) {
+  if (!description?.trim()) return children;
+  return (
+    <Tooltip disableHoverablePopup>
+      {/* Screen readers don't read the card, so it is also here for them. */}
+      <span id={id} hidden>
+        {description}
+      </span>
+      <TooltipTrigger render={children} aria-describedby={id} />
+      <TooltipContent side="left">
+        <p className="font-semibold wrap-anywhere">{name}</p>
+        <p className="mt-1.5 line-clamp-12 whitespace-pre-line wrap-anywhere">{description}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** One thing in a list. Its actions, such as a menu, sit at the end. */
 export function ListRow({
   icon,
   name,
+  description,
   detail,
   marks,
   isHeading,
@@ -32,6 +69,8 @@ export function ListRow({
 }: {
   icon: IconName;
   name: string;
+  /** What it is, in the words of whoever made it. It only shows when you hover over the row. */
+  description?: string;
   /** More about it, in small text under the name. */
   detail?: string;
   /** Small icons beside the name, for things that are good to know. */
@@ -65,6 +104,7 @@ export function ListRow({
   onContextMenu?: MouseEventHandler;
   actions?: ReactNode;
 }) {
+  const descriptionId = useId();
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!isAt || !button.current) return;
@@ -100,54 +140,56 @@ export function ListRow({
         </button>
       )}
       <div className="min-w-0 flex-1">
-        <button
-          ref={button}
-          type="button"
-          data-row={isCurrent === undefined ? undefined : ""}
-          tabIndex={isCurrent === false ? -1 : undefined}
-          aria-current={isSelected}
-          className={cn("w-full rounded-control px-2 text-left", isHeading && "font-semibold")}
-          onClick={onClick}
-          onDoubleClick={onDoubleClick}
-        >
-          <span
-            className={cn(
-              "flex h-control items-center gap-2.5",
-              isFlagged && Boolean(actions) && "group-hover/row:pr-16",
-            )}
+        <Described id={descriptionId} name={name} description={description}>
+          <button
+            ref={button}
+            type="button"
+            data-row={isCurrent === undefined ? undefined : ""}
+            tabIndex={isCurrent === false ? -1 : undefined}
+            aria-current={isSelected}
+            className={cn("w-full rounded-control px-2 text-left", isHeading && "font-semibold")}
+            onClick={onClick}
+            onDoubleClick={onDoubleClick}
           >
-            <Icon name={icon} />
-            <span className="truncate">{name}</span>
-            {marks?.map((mark) => (
-              <span
-                key={mark.icon}
-                title={mark.name}
-                className="shrink-0 text-muted [&_svg]:size-3.5"
-              >
-                <Icon name={mark.icon} />
-                <span className="sr-only">, {mark.name.toLowerCase()}</span>
+            <span
+              className={cn(
+                "flex h-control items-center gap-2.5",
+                isFlagged && Boolean(actions) && "group-hover/row:pr-16",
+              )}
+            >
+              <Icon name={icon} />
+              <span className="truncate">{name}</span>
+              {marks?.map((mark) => (
+                <span
+                  key={mark.icon}
+                  title={mark.name}
+                  className="shrink-0 text-muted [&_svg]:size-3.5"
+                >
+                  <Icon name={mark.icon} />
+                  <span className="sr-only">, {mark.name.toLowerCase()}</span>
+                </span>
+              ))}
+              {(isFlagged || flags > 0) && (
+                <span
+                  className="ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-small leading-none font-bold text-on-tip"
+                  aria-hidden="true"
+                >
+                  {flags > 1 ? flags : "!"}
+                </span>
+              )}
+            </span>
+            {detail && (
+              <span className="-mt-1 block truncate pb-1.5 pl-7.5 text-small text-muted">
+                {detail}
+              </span>
+            )}
+            {problems.map((problem) => (
+              <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
+                {problem}
               </span>
             ))}
-            {(isFlagged || flags > 0) && (
-              <span
-                className="ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-small leading-none font-bold text-on-tip"
-                aria-hidden="true"
-              >
-                {flags > 1 ? flags : "!"}
-              </span>
-            )}
-          </span>
-          {detail && (
-            <span className="-mt-1 block truncate pb-1.5 pl-7.5 text-small text-muted">
-              {detail}
-            </span>
-          )}
-          {problems.map((problem) => (
-            <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
-              {problem}
-            </span>
-          ))}
-        </button>
+          </button>
+        </Described>
         {fix && (
           <Button
             variant="link"

@@ -40,7 +40,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
           "id": "disc",
           "name": "Disc",
           "kind": "extrude",
-          "note": "Thin enough to stack.",
+          "description": "Thin enough to stack.",
           "part": "disc",
           "operation": "new",
           "sketch": "outline",
@@ -88,7 +88,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Any of it can be used: its points and shapes in constraints and dimensions, and its areas in steps. A dimension between two places in it has to be true already, or the sketch has a problem.
   - Take `drawing` off a shape to let go of it. The rest stays one piece. A version from before this doesn't open a file that has it.
 - **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
-- **A `note`** can go on variables, parts, dimensions, steps and joints.
+- **A `description`** can go on variables, parts, steps and joints, also on relationships and rigid groups. It is text for people, and can have several lines. It changes nothing that is built. Names in it are only words, so renaming a variable or a part leaves it as it is.
 - **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
   - They change how the part looks, and no shape. Without a `color` it has the one of its material, and without either, one that goes by its place in the list.
   - Only the name is in the file. What each material looks like is in `engine/src/everydaycad/looks.json`. There are no physical properties, such as density, yet.
@@ -293,8 +293,12 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Without `areas`, it takes the whole sketch, and an outline inside another is a hole. That only works when nothing crosses, touches or has a loose end. A line that is drawn across it later makes it a problem too.
   - Lines on top of each other count as one. In `around` only the first one in the sketch is named, and the side has the names of all of them.
   - An area with a loose line floating inside can't be used, as that may be a hole that was meant to be closed. Loose ends that stick out of an outline are ignored.
-- **`notes` in a document is gone.** Before release 0.1, it had notes that were pinned to a spot on a part. A file that has some still opens, without them. All else in it stays, also each `note` on a step or variable.
+- **`notes` in a document is gone.** Before release 0.1, it had notes that were pinned to a spot on a part. A file that has some still opens, without them. All else in it stays.
   - The app and Python say which ones were left out. Opening changes nothing on the disk. The first save that changes something writes the file without them, and the version before that is in the history with them.
+- **`note` is called `description` now.** Before release 0.1, variables, parts, steps, joints and dimensions had a `note`. A file that has some still opens.
+  - On all but dimensions, the text becomes the `description`.
+  - Dimensions have none any more. The app and Python say which notes were left out, with their text. To say what a size is, give it a variable, which can have a description.
+  - Here too, opening changes nothing on the disk, and the version with the notes stays in the history.
 - **A copy can say what it came from**, in `based_on`: the name of the other file and the SHA-256 of its bytes. `based_on(path)` in `everydaycad.format` makes the entry. Older versions are never in the file itself. They are in [its history](shared-file.md).
 - **Two files can be compared and combined** without the app or the CAD libraries: `compare` in `everydaycad.changes`, and `merge` in `everydaycad.merge`.
 

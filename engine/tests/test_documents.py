@@ -13,7 +13,7 @@ pytestmark = pytest.mark.usefixtures("nobody_else_saves")
 
 def box(name: str = "Box") -> ecad.Model:
     model = ecad.new(name)
-    model.set_variable("wide", 20, note="Fits the shelf")
+    model.set_variable("wide", 20, description="Fits the shelf")
     part = model.add_part(name)
     outline = part.add_sketch("Outline")
     outline.rectangle("wide", "wide / 2")
@@ -66,7 +66,7 @@ def test_every_formula_follows_a_renamed_variable():
     model.set_variable("deep", "wide + 2 * wide")
     model.rename_variable("wide", "width")
     assert dict(model.variables) == {"width": 20, "deep": "width + 2 * width"}
-    assert dict(model.variable_notes) == {"width": "Fits the shelf"}
+    assert dict(model.variable_descriptions) == {"width": "Fits the shelf"}
     assert model.parts["box"].volume == 8000
     for name, message in (
         ("deep", "is a variable"),
@@ -89,19 +89,12 @@ def test_a_variable_goes_once_nothing_uses_it():
         model.remove_variable("spare")
 
 
-def test_an_empty_note_takes_it_away():
+def test_an_empty_description_takes_it_away():
     model = box()
     model.set_variable("wide", 30)
-    assert model.variable_notes["wide"] == "Fits the shelf"
-    model.set_variable("wide", 30, note="")
-    assert dict(model.variable_notes) == {}
-    sketch = model.sketches["outline"]
-    [size, _] = sketch.data.dimensions
-    sketch.set_dimension(size.id, 5, note="Tight")
-    sketch.set_dimension(size.id, 6)
-    assert size.note == "Tight"
-    sketch.set_dimension(size.id, 6, note="")
-    assert not size.note
+    assert model.variable_descriptions["wide"] == "Fits the shelf"
+    model.set_variable("wide", 30, description="")
+    assert dict(model.variable_descriptions) == {}
     format.to_text(model.file)
 
 
@@ -115,8 +108,8 @@ def test_steps_come_as_what_they_are():
     step = model.steps["box"]
     assert isinstance(step, Extrude)
     assert step.top == "box/top"
-    step.note = "From one sheet"
-    assert model.extrudes["box"].note == "From one sheet"
+    step.description = "From one sheet"
+    assert model.extrudes["box"].description == "From one sheet"
     assert step.part
     assert step.part.id == "box"
 
@@ -187,9 +180,9 @@ def test_a_joint_can_be_found_again():
     joint = model.joints["Pin"]
     assert joint.data is made.data
     joint.rename("Hinge")
-    joint.note = "Oil it"
+    joint.description = "Oil it"
     assert [part.name for part in made.parts] == ["Box", "Arm"]
-    assert model.file.documents[0].joints[0].note == "Oil it"
+    assert model.file.documents[0].joints[0].description == "Oil it"
     joint.remove()
     assert not model.joints
     with pytest.raises(ValueError, match="any more"):

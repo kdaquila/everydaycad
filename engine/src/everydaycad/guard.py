@@ -120,7 +120,8 @@ ALSO = {
     "title": "name",
     "author": "by",
     "message": "note",
-    "comment": "note",
+    "comment": "description",
+    "note": "description",
     "radius": "diameter",
     "size": "value",
     "colour": "color",
@@ -142,7 +143,14 @@ HIGH = "Give its width, and its height follows."
 FADE = "Use fade, which goes the other way: 1 - opacity."
 RHO = "Use rho, which is weight / (1 + weight)."
 BOTH = "To go the other way as well, say how far: back=5."
+NO_WORDS = "A dimension has no description. Give its size a variable that has one."
 HINTS = {
+    ("dimension", "note"): NO_WORDS,
+    ("dimension", "description"): NO_WORDS,
+    ("set_dimension", "note"): NO_WORDS,
+    ("set_dimension", "description"): NO_WORDS,
+    ("save", "comment"): 'Did you mean "note"?',
+    ("save", "description"): 'Did you mean "note"?',
     ("loft", "operation"): "The first step makes the part, and later ones add to it. "
     "To take away, use cut=True.",
     ("loft", "ruled"): "It goes straight unless you pass smooth=True.",
@@ -181,6 +189,7 @@ HINTS = {
     ("circle", "r"): "A circle goes by its diameter, which is twice that.",
 }
 IN_DATA = {
+    ("Model", "variable_notes"): 'Did you mean "variable_descriptions"?',
     ("Sketch", "points"): "sketch.data.points has them, each with id and at.",
     ("Sketch", "lines"): "sketch.data.shapes has them, each with id and kind.",
     ("Sketch", "shapes"): "sketch.data.shapes has them, each with id and kind.",

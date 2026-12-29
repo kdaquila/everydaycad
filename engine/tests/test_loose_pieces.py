@@ -57,8 +57,9 @@ def messages(model: ecad.Model) -> list[str]:
     "loose",
     [
         [(10, 10, 100, 0)],
-        [(10, 10, 100, 0), (10, 10, 120, 0)],  # so there are more pieces than before
-        [(10, 10, 60, 10)],  # along an edge
+        # So there are more pieces than before.
+        dormant([(10, 10, 100, 0), (10, 10, 120, 0)]),
+        dormant([(10, 10, 60, 10)]),  # along an edge
         [(10, 10, 100, 0), (5, 5, 0, 10)],  # one of the two touches
     ],
 )

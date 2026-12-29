@@ -19,8 +19,8 @@ type Spot = tuple[float, float]
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
 model = ecad.new("Walker")
-model.set_variable("pin", 4, note="Diameter of the pins")
-model.set_variable("bar", 9, note="Width of the bars")
+model.set_variable("pin", 4, description="Diameter of the pins")
+model.set_variable("bar", 9, description="Width of the bars")
 model.set_variable("thickness", 3)
 
 

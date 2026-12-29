@@ -73,7 +73,7 @@ Change your mind in the app: set `length` back to `60`. Then tell your agent:
 I changed hinge.ecad.json again. Tell me what I changed, and carry on from it: round the pin up to 8 mm. Then read docs/blender-and-gltf.md, export it as hinge.glb in the same folder, and make a picture with Blender, with the arm swung 50 degrees. Look at a draft first, then make the finished one, hinge-finished.png.
 ```
 
-You don't have to wait for it. Change something else in the app while it works, such as the note of a variable. Both end up in the file. If you both change the same thing, nothing is overwritten: whoever saves last is shown both, and picks one.
+You don't have to wait for it. Change something else in the app while it works, such as the description of a variable. Both end up in the file. If you both change the same thing, nothing is overwritten: whoever saves last is shown both, and picks one.
 
 The finished picture takes about a minute and a half without a fast graphics card.
 

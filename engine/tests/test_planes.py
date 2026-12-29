@@ -344,7 +344,7 @@ def test_a_formula_that_leans_too_far_is_flagged():
 def test_the_file_leaves_out_what_is_not_there(tmp_path: Path):
     model, _, base, _ = block()
     model.add_plane("Flat", base.top)
-    model.add_plane("Pin", base.top, toward_x=5, at=("4 cm", 20), note="A guess")
+    model.add_plane("Pin", base.top, toward_x=5, at=("4 cm", 20), description="A guess")
     text = format.to_text(model.file)
     assert '"place": { "kind": "lean", "on": "block/top" }' in text
     assert (

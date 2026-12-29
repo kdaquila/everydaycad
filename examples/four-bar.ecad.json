@@ -1,12 +1,12 @@
 {
   "version": 1,
   "variables": [
-    { "name": "pin", "value": 5, "note": "Diameter of the holes" },
+    { "name": "pin", "value": 5, "description": "Diameter of the holes" },
     { "name": "thickness", "value": 3 },
-    { "name": "base", "value": 100, "note": "From hole to hole" },
-    { "name": "crank", "value": 30, "note": "From hole to hole" },
-    { "name": "rod", "value": 90, "note": "From hole to hole" },
-    { "name": "rocker", "value": 60, "note": "From hole to hole" }
+    { "name": "base", "value": 100, "description": "From hole to hole" },
+    { "name": "crank", "value": 30, "description": "From hole to hole" },
+    { "name": "rod", "value": 90, "description": "From hole to hole" },
+    { "name": "rocker", "value": 60, "description": "From hole to hole" }
   ],
   "documents": [
     {

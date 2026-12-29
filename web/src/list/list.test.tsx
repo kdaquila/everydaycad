@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
@@ -7,7 +8,7 @@ import type { EcadFile, Step } from "@/format";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import type { Solids } from "@/server/shapes";
-import { currentDocument, openFile, undo } from "@/state/file";
+import { currentDocument, openFile, renameStep, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 import { DeleteTool } from "@/deleting/DeleteTool";
@@ -152,6 +153,79 @@ test("F2 renames, and undo takes it back", () => {
   expect(row("Plate")).toBeTruthy();
   act(() => void undo());
   expect(row("Slab")).toBeTruthy();
+});
+
+const inName = (name: string) => screen.getByRole("textbox", { name: `New name for ${name}` });
+const inDescription = (name: string) =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", { name: `Description of ${name}` });
+const slab = () => currentDocument()?.steps[1];
+const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+test("a name and its description are changed together, as one step to undo", () => {
+  fireEvent.click(row("Slab"));
+  press("F2");
+  type(inName("Slab"), "Plate");
+  act(() => inDescription("Slab").focus());
+  type(inDescription("Slab"), " Cut from one sheet ");
+  fireEvent.keyDown(inDescription("Slab"), { key: "Enter", shiftKey: true }); // Another line.
+  fireEvent.keyDown(inDescription("Slab"), { key: "Enter" });
+  expect(slab()).toMatchObject({ name: "Plate", description: "Cut from one sheet" });
+  expect(row("Plate").textContent).toBe("Plate"); // It takes no room in the list.
+  act(() => void undo());
+  expect(slab()).toEqual(file.documents[0]?.steps[1]);
+});
+
+test("parts, joints and steps can be described, but a group of steps can't", () => {
+  for (const [name, find] of [
+    ["Arm", () => currentDocument()?.parts[1]],
+    ["Pin", () => currentDocument()?.joints[0]],
+    ["Doodle", () => currentDocument()?.steps.at(-1)],
+  ] as const) {
+    const line = screen.getByRole("button", { name: new RegExp(`^${name}($|Revolute)`) });
+    fireEvent.contextMenu(line);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add description" }));
+    expect(document.activeElement).toBe(inDescription(name));
+    type(inDescription(name), "Oak");
+    act(() => inDescription(name).blur());
+    expect(find()).toMatchObject({ name, description: "Oak" });
+  }
+  fireEvent.contextMenu(row("Doodle"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit description" }));
+  expect(inDescription("Doodle").value).toBe("Oak");
+  type(inDescription("Doodle"), " ");
+  act(() => inDescription("Doodle").blur());
+  expect(currentDocument()?.steps.at(-1)).toEqual(file.documents[0]?.steps.at(-1));
+  press("g", { ctrlKey: true });
+  expect(inName("Group 1")).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: /^Description/ })).toBeNull();
+});
+
+test("typing a description leaves a name alone that something else changed meanwhile", () => {
+  fireEvent.click(row("Slab"));
+  press("F2");
+  act(() => renameStep("slab", "Plate"));
+  type(screen.getByRole("textbox", { name: /^Description/ }), "Oak");
+  act(() => inDescription("Plate").focus());
+  act(() => inDescription("Plate").blur());
+  expect(slab()).toMatchObject({ name: "Plate", description: "Oak" });
+});
+
+test("looking at a description with line breaks from Windows changes nothing", () => {
+  act(() => renameStep("slab", "Slab", "Oak\r\n4 mm"));
+  const before = slab();
+  fireEvent.click(row("Slab"));
+  press("F2");
+  fireEvent.keyDown(inName("Slab"), { key: "Escape" });
+  expect(slab()).toBe(before);
+});
+
+test("hovering over a row shows its description", async () => {
+  act(() => renameStep("slab", "", "Cut from\none sheet"));
+  expect(row("Slab").getAttribute("aria-describedby")).toBeTruthy();
+  expect(row("Outline").getAttribute("aria-describedby")).toBeNull();
+  await userEvent.hover(row("Slab"));
+  // One of them is for screen readers, and always there.
+  await waitFor(() => expect(screen.getAllByText(/Cut from\s+one sheet/)).toHaveLength(2));
 });
 
 test("steps are grouped, renamed as a group, and taken out again", () => {
@@ -371,7 +445,7 @@ test("a joint is in the list with its kind and parts, and can be renamed and del
   expect(joint().textContent).toBe("PinRevolute · Base and Arm");
   fireEvent.click(joint());
   press("F2");
-  const field = screen.getByRole("textbox");
+  const field = inName("Pin");
   fireEvent.change(field, { target: { value: "Pivot" } });
   fireEvent.keyDown(field, { key: "Enter" });
   expect(joints()).toEqual(["Pivot"]);

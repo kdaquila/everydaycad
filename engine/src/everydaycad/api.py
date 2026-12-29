@@ -526,22 +526,28 @@ class Model:
     # Changing it
 
     @property
-    def variable_notes(self) -> Lookup[str]:
-        """What it says beside each variable that has a note."""
-        notes = {it.name: it.note for it in self.file.variables if it.note}
-        return Lookup("variable with a note", notes, {}, "Use set_variable.")
+    def variable_descriptions(self) -> Lookup[str]:
+        """What it says beside each variable that has a description."""
+        variables = self.file.variables
+        said = {it.name: it.description for it in variables if it.description}
+        return Lookup("variable with a description", said, {}, "Use set_variable.")
 
-    def set_variable(self, name: str, value: Size, *, note: str | None = None) -> None:
-        """Add a variable, or change it. Leaving out the note keeps the old one, and ""
-        takes it away."""
+    def set_variable(
+        self, name: str, value: Size, *, description: str | None = None
+    ) -> None:
+        """Add a variable, or change it. Leaving out the description keeps the old
+        one, and "" takes it away."""
         self._check_variable_name(name)
-        changed = _make(ft.Variable, name=name, value=value, note=note or None)
+        changed = _make(
+            ft.Variable, name=name, value=value, description=description or None
+        )
         variables = [v for v in self.file.variables if v.name != name]
         Formulas([*variables, changed]).quantity(name)  # refuses a bad formula
         for variable in self.file.variables:
             if variable.name == name:
                 variable.value = value
-                variable.note = variable.note if note is None else changed.note
+                if description is not None:
+                    variable.description = changed.description
                 return
         others = [it.name for it in self.file.variables if is_typo(name, it.name)]
         if others:
@@ -596,7 +602,7 @@ class Model:
         document: "Document | str | None" = None,
         material: ft.Material | None = None,
         color: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Part":
         """Add a part. It stays empty until something is extruded into it.
 
@@ -604,7 +610,7 @@ class Model:
         home = self._document(document)
         id = format.new_id(self.file, "part", name)
         look = {"material": material, "color": color}
-        part = _make(ft.Part, id=id, name=name, **look, note=note)
+        part = _make(ft.Part, id=id, name=name, **look, description=description)
         home.parts.append(part)
         return Part(self, part, home)
 
@@ -614,7 +620,7 @@ class Model:
         *,
         document: "Document | str | None" = None,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Part":
         """Put a copy of a part into a document. The original can be in the same
         document, or in another one of this file.
@@ -640,13 +646,12 @@ class Model:
             chosen, id = format.name_copy(self.file, home, part.name)
         else:
             chosen, id = name, format.new_copy_id(self.file, name)
-        made = _make(ft.Part, id=id, name=chosen)
+        made = _make(ft.Part, id=id, name=chosen, description=description)
         step = _make(
             ft.Insert,
             id=id,
             name=chosen,
             kind="insert",
-            note=note,
             part=made.id,
             original=part.id,
         )
@@ -833,17 +838,17 @@ class Model:
         name: str,
         on: Flat = "XY",
         *,
-        note: str | None = None,
+        description: str | None = None,
         document: "Document | str | None" = None,
     ) -> "Sketch":
         """Start a sketch that isn't in a part yet. See `Part.add_sketch` for `on`."""
-        return self._add_sketch(name, on, note, None, self._document(document))
+        return self._add_sketch(name, on, description, None, self._document(document))
 
     def _add_sketch(
         self,
         name: str,
         on: Flat,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Sketch":
@@ -852,7 +857,7 @@ class Model:
             id=format.new_id(self.file, "step", name),
             name=name,
             kind="sketch",
-            note=note,
+            description=description,
             part=part,
             on=_name(home, on),
             points=[],
@@ -868,95 +873,99 @@ class Model:
         name: str,
         on: "Flat | Straight | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         document: "Document | str | None" = None,
         **place: "Unpack[PlaneWords]",
     ) -> "Plane":
         """Add a plane that isn't in a part. See `Part.add_plane`."""
         home = self._document(document)
-        return self._add_plane(name, _plane(self, home, on, place), note, None, home)
+        return self._add_plane(
+            name, _plane(self, home, on, place), description, None, home
+        )
 
     def add_axis(
         self,
         name: str,
         along: "Straight | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         document: "Document | str | None" = None,
         **place: "Unpack[AxisWords]",
     ) -> "Axis":
         """Add an axis that isn't in a part. See `Part.add_axis`."""
         home = self._document(document)
-        return self._add_axis(name, _axis(home, along, place), note, None, home)
+        return self._add_axis(name, _axis(home, along, place), description, None, home)
 
     def add_point(
         self,
         name: str,
         at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         document: "Document | str | None" = None,
         **place: "Unpack[PointWords]",
     ) -> "Point":
         """Add a point that isn't in a part. See `Part.add_point`."""
         home = self._document(document)
-        return self._add_point(name, _point(self, home, at, place), note, None, home)
+        return self._add_point(
+            name, _point(self, home, at, place), description, None, home
+        )
 
     def add_ucs(
         self,
         name: str,
         at: "Spotted" = "origin",
         *,
-        note: str | None = None,
+        description: str | None = None,
         document: "Document | str | None" = None,
         **place: "Unpack[UcsWords]",
     ) -> "Ucs":
         """Add a coordinate system that isn't in a part. See `Part.add_ucs`."""
         home = self._document(document)
-        return self._add_ucs(name, _ucs(self, home, at, place), note, None, home)
+        return self._add_ucs(name, _ucs(self, home, at, place), description, None, home)
 
     def _add_plane(
         self,
         name: str,
         place: ft.PlanePlace,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Plane":
-        step = self._make_step(ft.PlaneStep, name, place, note, part, home)
+        step = self._make_step(ft.PlaneStep, name, place, description, part, home)
         return Plane(self, step, home)
 
     def _add_axis(
         self,
         name: str,
         place: ft.AxisPlace,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Axis":
-        step = self._make_step(ft.AxisStep, name, place, note, part, home)
+        step = self._make_step(ft.AxisStep, name, place, description, part, home)
         return Axis(self, step, home)
 
     def _add_point(
         self,
         name: str,
         place: ft.PointPlace,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Point":
-        step = self._make_step(ft.PointStep, name, place, note, part, home)
+        step = self._make_step(ft.PointStep, name, place, description, part, home)
         return Point(self, step, home)
 
     def _add_ucs(
         self,
         name: str,
         place: ft.UcsPlace,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> "Ucs":
-        step = self._make_step(ft.UcsStep, name, place, note, part, home)
+        step = self._make_step(ft.UcsStep, name, place, description, part, home)
         return Ucs(self, step, home)
 
     def _make_step[T: format.Marker](
@@ -964,7 +973,7 @@ class Model:
         model: type[T],
         name: str,
         place: BaseModel,
-        note: str | None,
+        description: str | None,
         part: str | None,
         home: ft.EcadDocument,
     ) -> T:
@@ -973,7 +982,7 @@ class Model:
             id=format.new_id(self.file, "step", name),
             name=name,
             kind=KINDS[model],
-            note=note,
+            description=description,
             part=part,
             place=place,
         )
@@ -992,7 +1001,7 @@ class Model:
         at: tuple[Size, Size, Size] | None = None,
         direction: tuple[float, float, float] | None = None,
         limits: tuple[Size, Size] | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Add a hinge. The parts turn around the z of the places it sits on.
 
@@ -1036,7 +1045,7 @@ class Model:
             (fixed, turning),
             on,
             flip,
-            note,
+            description,
             stay,
             at=at,
             direction=direction,
@@ -1052,11 +1061,13 @@ class Model:
         *,
         flip: bool | None = None,
         stay: bool = False,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Hold two parts together as one. `on`, `flip` and `stay` are as in
         `add_revolute`, and x, y and z of both places line up."""
-        return self._add_other("rigid", name, (first, second), on, flip, note, stay)
+        return self._add_other(
+            "rigid", name, (first, second), on, flip, description, stay
+        )
 
     def add_slider(
         self,
@@ -1068,7 +1079,7 @@ class Model:
         flip: bool | None = None,
         stay: bool = False,
         slide_limits: "Span | None" = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Let two parts slide along the z of the places it sits on, without turning.
         `on`, `flip` and `stay` are as in `add_revolute`.
@@ -1077,7 +1088,7 @@ class Model:
         places meet. None for one of them doesn't stop it that way: `(0, None)`."""
         more = {"slide_limits": self._limits(slide_limits, "distance")}
         return self._add_other(
-            "slider", name, (first, second), on, flip, note, stay, **more
+            "slider", name, (first, second), on, flip, description, stay, **more
         )
 
     def add_cylindrical(
@@ -1091,7 +1102,7 @@ class Model:
         stay: bool = False,
         limits: tuple[Size, Size] | None = None,
         slide_limits: "Span | None" = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Let two parts slide along z and turn around it, as a rod in a sleeve does.
         `on`, `flip`, `stay` and `limits` are as in `add_revolute`, and `slide_limits`
@@ -1101,7 +1112,7 @@ class Model:
             "slide_limits": self._limits(slide_limits, "distance"),
         }
         return self._add_other(
-            "cylindrical", name, (first, second), on, flip, note, stay, **more
+            "cylindrical", name, (first, second), on, flip, description, stay, **more
         )
 
     def add_pin_slot(
@@ -1115,7 +1126,7 @@ class Model:
         stay: bool = False,
         limits: tuple[Size, Size] | None = None,
         slide_limits: "Span | None" = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Let a pin turn around z, and slide along the x of the first place, which is
         the one with the slot. `on`, `flip`, `stay` and `limits` are as in
@@ -1126,7 +1137,7 @@ class Model:
             "slide_limits": self._limits(slide_limits, "distance"),
         }
         return self._add_other(
-            "pin-slot", name, (slotted, pinned), on, flip, note, stay, **more
+            "pin-slot", name, (slotted, pinned), on, flip, description, stay, **more
         )
 
     def add_planar(
@@ -1139,13 +1150,13 @@ class Model:
         flip: bool | None = None,
         stay: bool = False,
         limits: tuple[Size, Size] | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Let two parts slide over each other every way, and turn around z, as a book
         on a table does. `on`, `flip`, `stay` and `limits` are as in `add_revolute`."""
         more = {"limits": self._limits(limits, "angle")}
         return self._add_other(
-            "planar", name, (first, second), on, flip, note, stay, **more
+            "planar", name, (first, second), on, flip, description, stay, **more
         )
 
     def add_ball(
@@ -1156,11 +1167,13 @@ class Model:
         on: "Seated | tuple[Seated, Seated]",
         *,
         stay: bool = False,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Let two parts turn every way around one point. `on` and `stay` are as
         in `add_revolute`."""
-        return self._add_other("ball", name, (first, second), on, False, note, stay)
+        return self._add_other(
+            "ball", name, (first, second), on, False, description, stay
+        )
 
     def add_joint(
         self,
@@ -1175,7 +1188,7 @@ class Model:
         stay: bool = False,
         limits: tuple[Size, Size] | None = None,
         slide_limits: "Span | None" = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Joint":
         """Hold two parts together, apart from what you say is free.
 
@@ -1222,7 +1235,16 @@ class Model:
             more |= {"z_is": found.z_is, "x_is": found.x_is}
         parts = (first, second)
         return self._add_joint(
-            model, kind, name, parts, on, flip, note, stay, moves_least=True, **more
+            model,
+            kind,
+            name,
+            parts,
+            on,
+            flip,
+            description,
+            stay,
+            moves_least=True,
+            **more,
         )
 
     def _add_other(
@@ -1232,7 +1254,7 @@ class Model:
         parts: "tuple[Part, Part]",
         on: "Seated | tuple[Seated, Seated]",
         flip: bool | None,
-        note: str | None,
+        description: str | None,
         stay: bool,
         **more: object,
     ) -> "Joint":
@@ -1244,7 +1266,7 @@ class Model:
             parts,
             on,
             flip,
-            note,
+            description,
             stay,
             moves_least=False,
             **more,
@@ -1259,7 +1281,7 @@ class Model:
         *,
         offset: Size = 0,
         reverse: bool | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Relationship":
         """Put something of one part on something of the other, and leave the parts free
         to move in every other way. Several of these do what one joint does.
@@ -1276,7 +1298,9 @@ class Model:
         each other. Left out, it is whatever turns the parts the least from where they
         are now. A grounded part stays, and so does the first one if neither is.
         """
-        return self._relate("align", name, (first, second), on, reverse, note, offset)
+        return self._relate(
+            "align", name, (first, second), on, reverse, description, offset
+        )
 
     def add_angle(
         self,
@@ -1287,7 +1311,7 @@ class Model:
         angle: Size,
         *,
         reverse: bool | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Relationship":
         """Keep an angle in degrees between two directions. It says nothing about where
         the parts are.
@@ -1298,7 +1322,9 @@ class Model:
         to the opposite direction of the second one. Left out, that is only done if one
         of them is a line and it turns the parts less. `on` is as in `add_align`.
         """
-        return self._relate("angle", name, (first, second), on, reverse, note, 0, angle)
+        return self._relate(
+            "angle", name, (first, second), on, reverse, description, 0, angle
+        )
 
     def add_center(
         self,
@@ -1308,13 +1334,13 @@ class Model:
         on: "tuple[Related | Pair, Related | Pair]",
         *,
         reverse: bool | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Relationship":
         """Put something of one part halfway between two flat things of the other, such
         as a tab in its slot: `on=((slot_left, slot_right), (tab_left, tab_right))`. A
         side can also be a single thing, such as a round face for its middle line. Two
         round ones go on one line. `reverse` is as in `add_align`."""
-        return self._relate("center", name, (first, second), on, reverse, note)
+        return self._relate("center", name, (first, second), on, reverse, description)
 
     def add_tangent(
         self,
@@ -1325,7 +1351,7 @@ class Model:
         *,
         offset: Size = 0,
         reverse: bool = False,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Relationship":
         """Let a round face touch a flat one, or another round one, all along a line.
         They keep touching, also past where the faces end.
@@ -1334,7 +1360,7 @@ class Model:
         `reverse` is for the other side of that. `offset` leaves a gap between the two.
         """
         parts = (first, second)
-        return self._relate("tangent", name, parts, on, reverse, note, offset)
+        return self._relate("tangent", name, parts, on, reverse, description, offset)
 
     def _relate(
         self,
@@ -1343,7 +1369,7 @@ class Model:
         parts: "tuple[Part, Part]",
         on: "tuple[Related | Pair, Related | Pair]",
         reverse: bool | None,
-        note: str | None,
+        description: str | None,
         offset: Size = 0,
         angle: Size | None = None,
     ) -> "Relationship":
@@ -1359,7 +1385,7 @@ class Model:
             id=format.new_id(self.file, "joint", name),
             name=name,
             kind=kind,
-            note=note,
+            description=description,
             parts=tuple(part.id for part in parts),
             sides=tuple(_side(home, it, kind == "center") for it in on),
             reverse=reverse or False,
@@ -1427,7 +1453,7 @@ class Model:
         parts: "tuple[Part, Part]",
         on: "Seated | tuple[Seated, Seated] | None",
         flip: bool | None,
-        note: str | None,
+        description: str | None,
         stay: bool,
         *,
         moves_least: bool = False,
@@ -1444,7 +1470,7 @@ class Model:
             id=format.new_id(self.file, "joint", name),
             name=name,
             kind=kind,
-            note=note,
+            description=description,
             parts=tuple(part.id for part in parts),
             places=None
             if on is None
@@ -1485,7 +1511,7 @@ class Model:
         return Joint(self, joint, home)
 
     def add_rigid_group(
-        self, name: str, parts: "Sequence[Part]", *, note: str | None = None
+        self, name: str, parts: "Sequence[Part]", *, description: str | None = None
     ) -> "RigidGroup":
         """Hold two or more parts together as one, exactly as they are to each other.
 
@@ -1502,7 +1528,7 @@ class Model:
             ft.RigidGroup,
             id=format.new_id(self.file, "group", name),
             name=name,
-            note=note,
+            description=description,
             parts=ids,
         )
         self._keep_places(home)
@@ -2484,10 +2510,10 @@ class Document:
         put in all of them, with False in none, and otherwise in those that it names.
         Both the group and joints to what it hangs on can keep the original from moving.
 
-        Materials, limits and notes on parts, steps and joints come along. What stays
-        where it is among these parts does so among the copies too, unless they hang on
-        something that isn't copied. The first part, which stays without saying so,
-        needs a joint or a rigid group with another copied part for that.
+        Materials, limits and descriptions of parts, steps and joints come along. What
+        stays where it is among these parts does so among the copies too, unless they
+        hang on something that isn't copied. The first part, which stays without saying
+        so, needs a joint or a rigid group with another copied part for that.
 
         A joint can have a single place, on a face or edge of one of its parts. If only
         one of them is copied, the copy gets a coordinate system there for its joint.
@@ -2654,12 +2680,13 @@ class Part:
         self._part.name = name
 
     @property
-    def note(self) -> str | None:
-        return self._part.note
+    def description(self) -> str | None:
+        return self._part.description
 
-    @note.setter
-    def note(self, note: str | None) -> None:
-        self._part.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+    @description.setter
+    def description(self, description: str | None) -> None:
+        made = _make(ft.Part, id=self.id, name=self.name, description=description)
+        self._part.description = made.description or None
 
     @property
     def material(self) -> ft.Material | None:
@@ -2923,19 +2950,19 @@ class Part:
     # Building it
 
     def add_sketch(
-        self, name: str, on: Flat = "XY", *, note: str | None = None
+        self, name: str, on: Flat = "XY", *, description: str | None = None
     ) -> "Sketch":
         """Start a sketch on "XY", "XZ" or "YZ", on a plane or UCS, or on a face, such
         as `plate.top` for the `plate` that `extrude` gave back."""
         self._check_here()
-        return self._model._add_sketch(name, on, note, self.id, self._home)
+        return self._model._add_sketch(name, on, description, self.id, self._home)
 
     def add_plane(
         self,
         name: str,
         on: "Flat | Straight | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         **place: "Unpack[PlaneWords]",
     ) -> "Plane":
         """Add a plane to sketch on. There are five ways to say where it is.
@@ -2953,14 +2980,14 @@ class Part:
         """
         self._check_here()
         spot = _plane(self._model, self._home, on, place)
-        return self._model._add_plane(name, spot, note, self.id, self._home)
+        return self._model._add_plane(name, spot, description, self.id, self._home)
 
     def add_axis(
         self,
         name: str,
         along: "Straight | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         **place: "Unpack[AxisWords]",
     ) -> "Axis":
         """Add an axis: a line that goes on forever, and points one way.
@@ -2975,14 +3002,14 @@ class Part:
         """
         self._check_here()
         spot = _axis(self._home, along, place)
-        return self._model._add_axis(name, spot, note, self.id, self._home)
+        return self._model._add_axis(name, spot, description, self.id, self._home)
 
     def add_point(
         self,
         name: str,
         at: "Spotted | tuple[Size, Size] | tuple[Size, Size, Size] | None" = None,
         *,
-        note: str | None = None,
+        description: str | None = None,
         **place: "Unpack[PointWords]",
     ) -> "Point":
         """Add a point.
@@ -2995,14 +3022,14 @@ class Part:
         """
         self._check_here()
         spot = _point(self._model, self._home, at, place)
-        return self._model._add_point(name, spot, note, self.id, self._home)
+        return self._model._add_point(name, spot, description, self.id, self._home)
 
     def add_ucs(
         self,
         name: str,
         at: "Spotted" = "origin",
         *,
-        note: str | None = None,
+        description: str | None = None,
         **place: "Unpack[UcsWords]",
     ) -> "Ucs":
         """Add a coordinate system: a point with its own x, y and z.
@@ -3015,7 +3042,7 @@ class Part:
         """
         self._check_here()
         spot = _ucs(self._model, self._home, at, place)
-        return self._model._add_ucs(name, spot, note, self.id, self._home)
+        return self._model._add_ucs(name, spot, description, self.id, self._home)
 
     def extrude(
         self,
@@ -3027,7 +3054,7 @@ class Part:
         name: str | None = None,
         reverse: bool = False,
         keep_lines: bool = False,
-        note: str | None = None,
+        description: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
         taper: Size | None = None,
         end_size: Size | None = None,
@@ -3072,7 +3099,7 @@ class Part:
             name,
             operation,
             reverse,
-            note,
+            description,
             areas,
             keep_lines=keep_lines,
             taper=taper,
@@ -3090,7 +3117,7 @@ class Part:
         back: Size | None = None,
         name: str | None = None,
         reverse: bool | None = None,
-        note: str | None = None,
+        description: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
         taper: Size | None = None,
         end_size: Size | None = None,
@@ -3119,7 +3146,7 @@ class Part:
             name,
             "cut",
             reverse,
-            note,
+            description,
             areas,
             taper=taper,
             end_size=end_size,
@@ -3138,7 +3165,7 @@ class Part:
         name: str | None = None,
         reverse: bool = False,
         keep_lines: bool = False,
-        note: str | None = None,
+        description: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
     ) -> "Revolve":
         """Turn a sketch around an axis, all the way round unless given an angle.
@@ -3166,7 +3193,7 @@ class Part:
             id=format.new_id(self._model.file, "step", name),
             name=name,
             kind="revolve",
-            note=note,
+            description=description,
             part=self.id,
             operation="new" if first else "cut" if cut else "add",
             sketch=sketch.id,
@@ -3190,7 +3217,7 @@ class Part:
         round_corners: bool = False,
         name: str | None = None,
         keep_lines: bool = False,
-        note: str | None = None,
+        description: str | None = None,
         areas: "Iterable[AreaName] | None" = None,
     ) -> "Sweep":
         """Move a sketch along a path, as for a pipe, a rail or a groove.
@@ -3228,7 +3255,7 @@ class Part:
             id=format.new_id(self._model.file, "step", name),
             name=name,
             kind="sweep",
-            note=note,
+            description=description,
             part=self.id,
             operation="new" if first else "cut" if cut else "add",
             sketch=sketch.id,
@@ -3250,7 +3277,7 @@ class Part:
         matches: "Iterable[tuple[OutlineSpot, OutlineSpot]] | None" = None,
         name: str | None = None,
         keep_lines: bool = False,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Loft":
         """Go from one outline to the next, such as from a square foot to a round neck.
 
@@ -3288,7 +3315,7 @@ class Part:
             id=format.new_id(self._model.file, "step", name),
             name=name,
             kind="loft",
-            note=note,
+            description=description,
             part=self.id,
             operation="new" if first else "cut" if cut else "add",
             sections=through,
@@ -3326,7 +3353,7 @@ class Part:
         countersink: Size | None = None,
         angle: Size | None = None,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Extrude":
         """Make a hole in a flat face, or several with the same size.
 
@@ -3380,7 +3407,9 @@ class Part:
             made = sketch.circle(diameter, first)
             for place in others:
                 sketch._same_circle(made.circle_id, place)
-            return self.cut(sketch, depth, name=name, note=note, widths=widths)
+            return self.cut(
+                sketch, depth, name=name, description=description, widths=widths
+            )
         except BaseException:
             del steps[before:]
             raise
@@ -3392,7 +3421,7 @@ class Part:
         name: str | None,
         operation: Literal["add", "cut", "new"],
         reverse: bool | None,
-        note: str | None,
+        description: str | None,
         areas: "Iterable[AreaName] | None",
         *,
         keep_lines: bool = False,
@@ -3417,7 +3446,7 @@ class Part:
             id=format.new_id(self._model.file, "step", name),
             name=name,
             kind="extrude",
-            note=note,
+            description=description,
             part=self.id,
             operation=operation,
             sketch=sketch.id,
@@ -3441,7 +3470,7 @@ class Part:
         radius: Size,
         *,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Fillet":
         """Round edges, inside corners as well as outside ones.
 
@@ -3454,7 +3483,7 @@ class Part:
         group = _fillet_group(self._model, self._home, edges, radius)
         step = _make(
             ft.Fillet,
-            **self._step_words("fillet", name, note),
+            **self._step_words("fillet", name, description),
             groups=[group],
         )
         self._home.steps.append(step)
@@ -3466,7 +3495,7 @@ class Part:
         distance: Size,
         *,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Chamfer":
         """Bevel edges, by the same distance on both sides. The rest is as in
         `fillet`."""
@@ -3474,7 +3503,7 @@ class Part:
         group = _chamfer_group(self._model, self._home, edges, distance)
         step = _make(
             ft.Chamfer,
-            **self._step_words("chamfer", name, note),
+            **self._step_words("chamfer", name, description),
             groups=[group],
         )
         self._home.steps.append(step)
@@ -3488,7 +3517,7 @@ class Part:
         keep: bool = False,
         keep_lines: bool = False,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Combine":
         """Use other parts on this one: "join" makes them one, "cut" takes the others
         out of it, and "intersect" keeps only what is in all of them.
@@ -3519,7 +3548,7 @@ class Part:
             id=format.new_id(model.file, "step", name),
             name=name,
             kind="combine",
-            note=note,
+            description=description,
             part=self.id,
             operation=operation,
             others=[_other_part(self, it) for it in used],
@@ -3536,7 +3565,7 @@ class Part:
         *,
         outward: bool = False,
         name: str | None = None,
-        note: str | None = None,
+        description: str | None = None,
     ) -> "Shell":
         """Hollow out the part and leave walls along its faces, as for a box.
 
@@ -3550,7 +3579,7 @@ class Part:
         opened = _faces(self._home, open)
         step = _make(
             ft.Shell,
-            **self._step_words("shell", name, note),
+            **self._step_words("shell", name, description),
             thickness=thickness,
             open=opened or None,
             outward=_yes(outward),
@@ -3559,11 +3588,17 @@ class Part:
         return Shell(self._model, step, self._home)
 
     def _step_words(
-        self, kind: str, name: str | None, note: str | None
+        self, kind: str, name: str | None, description: str | None
     ) -> dict[str, object]:
         name = name or _next_name(self._home, kind.capitalize())
         id = format.new_id(self._model.file, "step", name)
-        return {"id": id, "name": name, "kind": kind, "note": note, "part": self.id}
+        return {
+            "id": id,
+            "name": name,
+            "kind": kind,
+            "description": description,
+            "part": self.id,
+        }
 
     def _has_steps(self) -> bool:
         return any(
@@ -3717,13 +3752,14 @@ class _Between[T: ft.Joint]:
         self.data.name = name
 
     @property
-    def note(self) -> str | None:
-        return self.data.note
+    def description(self) -> str | None:
+        return self.data.description
 
-    @note.setter
-    def note(self, note: str | None) -> None:
+    @description.setter
+    def description(self, description: str | None) -> None:
         self._check_here()
-        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+        made = _make(ft.Part, id=self.id, name=self.name, description=description)
+        self.data.description = made.description or None
 
     @property
     def parts(self) -> tuple[Part, Part]:
@@ -4010,13 +4046,14 @@ class RigidGroup:
         self.data.name = name
 
     @property
-    def note(self) -> str | None:
-        return self.data.note
+    def description(self) -> str | None:
+        return self.data.description
 
-    @note.setter
-    def note(self, note: str | None) -> None:
+    @description.setter
+    def description(self, description: str | None) -> None:
         self._check_here()
-        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+        made = _make(ft.Part, id=self.id, name=self.name, description=description)
+        self.data.description = made.description or None
 
     @property
     def parts(self) -> list[Part]:
@@ -4178,7 +4215,7 @@ def _way(around: Around) -> "Place3":
 
 def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
     def plain(part: ft.Part) -> ft.Part:
-        return ft.Part(id=part.id, name=part.name, note=part.note)
+        return ft.Part(id=part.id, name=part.name, description=part.description)
 
     documents = [
         it.model_copy(
@@ -4315,13 +4352,14 @@ class Step[T: ft.Step]:
         self.data.name = name
 
     @property
-    def note(self) -> str | None:
-        return self.data.note
+    def description(self) -> str | None:
+        return self.data.description
 
-    @note.setter
-    def note(self, note: str | None) -> None:
+    @description.setter
+    def description(self, description: str | None) -> None:
         self._check_here()
-        self.data.note = _make(ft.Part, id=self.id, name=self.name, note=note).note
+        made = _make(ft.Part, id=self.id, name=self.name, description=description)
+        self.data.description = made.description or None
 
     @property
     def part(self) -> Part | None:
@@ -7240,19 +7278,13 @@ class Sketch(Step[ft.Sketch]):
             elif gone in there:
                 path.items[there[gone]].on = kept
 
-    def set_dimension(self, id: str, value: Size, *, note: str | None = None) -> None:
-        """Change a dimension. Leaving out the note keeps the old one, and "" takes it
-        away."""
+    def set_dimension(self, id: str, value: Size) -> None:
+        """Change a dimension."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
-        fields = {
-            **dimension.model_dump(warnings=False),
-            "value": value,
-            "note": note or None,
-        }
-        made = _make(ft.Dimension, **fields)  # refuses anything but text
+        fields = {**dimension.model_dump(warnings=False), "value": value}
+        _make(ft.Dimension, **fields)  # refuses what can't be in a file
         dimension.value = value
-        dimension.note = dimension.note if note is None else made.note
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app
@@ -7278,7 +7310,6 @@ class Sketch(Step[ft.Sketch]):
         kind: "Kind | None" = None,
         beside: bool = False,
         label: tuple[float, float] | None = None,
-        note: str | None = None,
     ) -> str:
         """Set the size of a line, circle or arc, or what is between two things: points,
         lines, circles or arcs by their centers, "origin", "x-axis", "y-axis", and
@@ -7315,7 +7346,6 @@ class Sketch(Step[ft.Sketch]):
             items=names,
             value=1 if value is None else value,
             label=label,
-            note=note,
         )
 
         def finish(outside: "Outside") -> None:

@@ -15,8 +15,8 @@ from everydaycad.api import Joint, Part
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
 model = ecad.new("Link")
-model.set_variable("length", 80, note="From the first hole to the last")
-model.set_variable("pin", 5, note="Diameter of the holes")
+model.set_variable("length", 80, description="From the first hole to the last")
+model.set_variable("pin", 5, description="Diameter of the holes")
 model.set_variable("thickness", 3)
 
 link = model.add_part("Link")

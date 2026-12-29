@@ -34,7 +34,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A file says in `needs` which release can open it, but only if it uses something that came after 0.1. That is worked out on every save, from a list of what came in which release, which is made from the schema. So nobody has to remember it, and files without anything new still open in older releases. A number that goes up with each release would block those too. Guessing from what a file has that isn't known would tell people to update when a field is only misspelled.
 - A file that needs a newer release is never replaced, not even when a script says `overwrite`.
 - A page that was open before an update saves what it has, and then has to be loaded again.
-- Sizes are a number in millimeters or a formula in text. Every step can carry a note.
+- Sizes are a number in millimeters or a formula in text. Variables, parts, steps and joints can have a description.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
 - People and agents work on the same file. Every version is kept in a hidden `.everydaycad` folder beside it, with who made it and what it changed. [How saving works](shared-file.md).

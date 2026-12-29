@@ -243,10 +243,15 @@ def test_saving_and_leaving_out(tmp_path: Path):
     model = machine()
     text = to_text(model.file)
     assert "rigid_groups" not in text
-    group = model.add_rigid_group("Pair", those(model, "Gear", "Key"), note="Glued")
+    group = model.add_rigid_group(
+        "Pair", those(model, "Gear", "Key"), description="Glued"
+    )
     model.save(tmp_path / "it.ecad.json")
     again = ecad.open(tmp_path / "it.ecad.json").rigid_groups["Pair"]
-    assert (again.note, [it.id for it in again.parts]) == ("Glued", ["gear", "key"])
+    assert (again.description, [it.id for it in again.parts]) == (
+        "Glued",
+        ["gear", "key"],
+    )
     group.remove()
     assert to_text(model.file) == text
     with pytest.raises(ValueError, match="any more"):

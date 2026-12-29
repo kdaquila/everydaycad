@@ -147,7 +147,7 @@ export interface BasedOn {
 export interface Variable {
   name: string;
   value: Size;
-  note?: string;
+  description?: string;
 }
 /**
  * Parts, the steps that build them, and the joints between them.
@@ -182,7 +182,7 @@ export interface Part {
    * Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.
    */
   grounded?: boolean;
-  note?: string;
+  description?: string;
 }
 /**
  * Where a part is, seen from where its steps drew it: first turned, then moved. It changes no solid: steps, sketches and names go by the part as it was drawn. If the joints don't fit there, such as after a size changed, the parts are put together starting from here. Left out for a part that is where it was drawn.
@@ -220,7 +220,7 @@ export interface Sketch {
   id: Id;
   name: string;
   kind: "sketch";
-  note?: string;
+  description?: string;
   part?: Id;
   group?: StepGroup;
   /**
@@ -429,7 +429,6 @@ export interface Dimension {
    * Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place.
    */
   label?: Position;
-  note?: string;
 }
 /**
  * A plane to sketch on, or to measure other planes from. Its name is its id and /plane, such as pin-plane/plane.
@@ -438,7 +437,7 @@ export interface PlaneStep {
   id: Id;
   name: string;
   kind: "plane";
-  note?: string;
+  description?: string;
   part?: Id;
   group?: StepGroup;
   place: PlanePlace;
@@ -541,7 +540,7 @@ export interface AxisStep {
   id: Id;
   name: string;
   kind: "axis";
-  note?: string;
+  description?: string;
   part?: Id;
   group?: StepGroup;
   place: AxisPlace;
@@ -610,7 +609,7 @@ export interface PointStep {
   id: Id;
   name: string;
   kind: "point";
-  note?: string;
+  description?: string;
   part?: Id;
   group?: StepGroup;
   place: PointPlace;
@@ -651,7 +650,7 @@ export interface UcsStep {
   id: Id;
   name: string;
   kind: "ucs";
-  note?: string;
+  description?: string;
   part?: Id;
   group?: StepGroup;
   place: UcsPlace;
@@ -692,7 +691,7 @@ export interface Extrude {
   id: Id;
   name: string;
   kind: "extrude";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -801,7 +800,7 @@ export interface Revolve {
   id: Id;
   name: string;
   kind: "revolve";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -856,7 +855,7 @@ export interface Sweep {
   id: Id;
   name: string;
   kind: "sweep";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -940,7 +939,7 @@ export interface Loft {
   id: Id;
   name: string;
   kind: "loft";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1029,7 +1028,7 @@ export interface Fillet {
   id: Id;
   name: string;
   kind: "fillet";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1054,7 +1053,7 @@ export interface Chamfer {
   id: Id;
   name: string;
   kind: "chamfer";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1079,7 +1078,7 @@ export interface Shell {
   id: Id;
   name: string;
   kind: "shell";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1120,7 +1119,7 @@ export interface Import {
   id: Id;
   name: string;
   kind: "import";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1139,7 +1138,7 @@ export interface Insert {
   id: Id;
   name: string;
   kind: "insert";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1154,7 +1153,7 @@ export interface Combine {
   id: Id;
   name: string;
   kind: "combine";
-  note?: string;
+  description?: string;
   part: Id;
   group?: StepGroup;
   /**
@@ -1193,7 +1192,7 @@ export interface Revolute {
   id: Id;
   name: string;
   kind: "revolute";
-  note?: string;
+  description?: string;
   /**
    * @minItems 2
    * @maxItems 2
@@ -1273,7 +1272,7 @@ export interface OtherJoint {
   id: Id;
   name: string;
   kind: "rigid" | "slider" | "cylindrical" | "pin-slot" | "planar" | "ball";
-  note?: string;
+  description?: string;
   /**
    * @minItems 2
    * @maxItems 2
@@ -1304,7 +1303,7 @@ export interface CustomJoint {
   id: Id;
   name: string;
   kind: "custom";
-  note?: string;
+  description?: string;
   /**
    * @minItems 2
    * @maxItems 2
@@ -1330,7 +1329,7 @@ export interface Relationship {
   id: Id;
   name: string;
   kind: "align" | "angle" | "center" | "tangent";
-  note?: string;
+  description?: string;
   /**
    * @minItems 2
    * @maxItems 2
@@ -1382,7 +1381,7 @@ export interface RelationshipSide {
 export interface RigidGroup {
   id: Id;
   name: string;
-  note?: string;
+  description?: string;
   /**
    * Two or more, in any order.
    */

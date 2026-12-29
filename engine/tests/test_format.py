@@ -122,9 +122,9 @@ def test_text_in_any_language_stays_readable():
         ('["p1", "origin"]', '["p1"]', "constraints/c1/items/item 2): is missing."),
         ('["l1"]', "[]", "constraints/c2/items): can't be empty."),
         (
-            '"note": "Loose fit for an M5 screw"',
-            '"note": null',
-            "Variable hole (variables/hole/note): can't be null",
+            '"description": "Loose fit for an M5 screw"',
+            '"description": null',
+            "Variable hole (variables/hole/description): can't be null",
         ),
         ("[60, 0]", '["60", 0]', 'at/item 1): has to be a number, not "60". Leave out'),
         (
@@ -538,7 +538,7 @@ def test_ids_look_at_every_field_that_can_mention_one():
         Extrude: {"part", "sketch", "extent", "areas", "about"},
         Sketch: {"part", "on", "points", "shapes", "constraints", "dimensions"},
     }
-    plain = {"id", "name", "kind", "group", "note"}
+    plain = {"id", "name", "kind", "group", "description"}
     plain |= {"operation", "reverse", "keep_lines", "taper", "end_size"}
     plain |= {"widths", "picture"}
     for kind, looked_at in known.items():
