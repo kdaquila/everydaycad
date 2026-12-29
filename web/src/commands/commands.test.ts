@@ -24,10 +24,10 @@ test("the joint tool is found by what it took the place of", () => {
   for (const typed of ["Align", "Center", "Relationship"]) expect(found(typed)[0]).toBe("Joint");
 });
 
-test("a tool that isn't built yet says so instead of running", () => {
-  runCommand(commandOf("zoomToSelection"));
+test("a command that can't be used right now says why instead of running", () => {
+  runCommand(commandOf("undo"));
 
-  expect(useWindow.getState().notice).toBe("Zoom to selection isn't built yet.");
+  expect(useWindow.getState().notice).toBe("There's nothing to undo.");
 });
 
 test("everything that draws in a sketch needs an open one", () => {

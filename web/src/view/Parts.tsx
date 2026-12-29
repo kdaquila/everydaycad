@@ -16,7 +16,7 @@ import { useAsDrawn, useShownParts } from "@/model/open";
 import { useHoldLook } from "@/move/joined";
 import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
-import { isIn, type Picked, useSelection } from "@/model/selection";
+import { isIn, isMadeBy, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
 import { isMadeByCut } from "@/section/cut";
 import { useVisibleParts, type VisiblePart } from "@/section/shown";
@@ -150,9 +150,6 @@ function glowing(name: Parameters<typeof themeColor>[0]) {
 }
 
 const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
-
-const isMadeBy = (step: string, { names }: Face) =>
-  names.some((name) => name.startsWith(`${step}/`));
 
 const isDoomed = ({ names }: Face, doomed: ReadonlySet<string>) =>
   doomed.size > 0 && names.some((name) => doomed.has(name.split("/", 1)[0]!));
