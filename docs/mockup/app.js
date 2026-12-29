@@ -27,7 +27,8 @@ const I = {
   del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M3 10l7-6 7 6M5 9v7h10V9"/>',
   shaded: '<path class="f" d="M3 7l7-4 7 4v7l-7 4-7-4z"/>', edges: box.replace('<path', '<path class="f"'), wire: box, preview: '<circle cx="10" cy="10" r="7"/><path class="f" d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z"/>',
   xray: '<path d="M3 3h10v10H3z" stroke-dasharray="2 2"/><path d="M7 7h10v10H7z"/>', grid: '<path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14"/>',
-  ortho: '<path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3"/>', persp: '<path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1"/>', light: '<circle class="f" cx="10" cy="10" r="3.4"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/>', save: '<path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5"/>',
+  ortho: '<path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3"/>', persp: '<path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1"/>', axes: '<path d="M8 12V3M8 12h9M8 12l-5 5"/><circle class="f" cx="8" cy="12" r="2"/>', section: '<path d="M3 7l7-4 7 4v7l-7 4-7-4z"/><path class="f" d="M3 7l7 4v7l-7-4z"/>',
+  light: '<circle class="f" cx="10" cy="10" r="3.4"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3"/>', save: '<path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5"/>',
   snap: '<path d="M4 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3zM4 6h4M12 6h4"/>', center: '<circle cx="10" cy="10" r="6"/><circle class="f" cx="10" cy="10" r="1.5"/>', corner: '<path d="M4 16V4h12"/><circle class="f" cx="4" cy="4" r="2"/>', mid: '<path d="M3 10h14"/><circle class="f" cx="10" cy="10" r="2"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 20 20" aria-hidden="true">${I[n] || I.part}</svg>`;
@@ -59,7 +60,7 @@ const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, ri
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
 // Layouts saved by an earlier version may name panels that no longer exist.
 const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (t === 'vars') L[a].closed = true; } return L; };
-let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', xray: false, grid: true, sketches: true,
+let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', xray: false, grid: true, axes: true, sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
@@ -130,7 +131,7 @@ const A = [
   { id: 'vflip', name: 'Opposite side', menu: 'View', key: '9', icon: 'mirror', run: () => { const g = goal(), top = Math.abs(g.pitch) > 1.5; turn(top ? g.yaw : g.yaw + Math.PI, -g.pitch, straight(g)); } }, '-',
   { id: 'vortho', name: 'Orthographic or perspective', menu: 'View', key: '5', icon: 'ortho', run: flipOrtho }, { id: 'vsel', name: 'Zoom to selection', menu: 'View', key: '.', icon: 'corner', run: () => zoomTo(true) }, { id: 'vall', name: 'Zoom to everything', menu: 'View', key: 'Home', icon: 'part', run: () => zoomTo(false) },
   { id: 'vsketch', name: 'Back to sketch', menu: 'View', key: 'N', icon: 'sketch', run: () => backToSketch() }, { id: 'home', name: 'Reset view', menu: 'View', key: 'H', run: goHome }, '-',
-  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }];
+  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'va', name: 'Axes', menu: 'View', icon: 'axes', run: () => toggle('axes') }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }];
 const IS_PICK = new Set(['dim', 'coin', 'hv', 'mid', 'repick']);
 const act = id => A.find(a => a.id === id);
 const kinds = () => new Set(sel.map(s => s.t === 'feat' ? (feat(s.id)?.type === 'sketch' ? 'sk' : 'step') : s.t === 'face' ? (s.ref ? 'flat' : 'curved') : s.t));
@@ -252,6 +253,7 @@ const plainLight = lights(scene), pvLight = new THREE.Group(); scene.add(pvLight
 const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, far: 900 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .7; sun.shadow.radius = 5; pvLight.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.ShadowMaterial({ opacity: .34 })); ground.position.z = -.1; ground.receiveShadow = true; pvLight.add(ground);
 const grid = new THREE.GridHelper(400, 40, 0x6a737b, 0x4b5258); grid.rotation.x = Math.PI / 2; grid.position.z = -.15; scene.add(grid);
+const axes = new THREE.Group(); [['#f0616d', 65, 0, 0], ['#7cc04b', 0, 65, 0], ['#5a9cf8', 0, 0, 65]].forEach(([c, ...to]) => axes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(...to)]), new THREE.LineBasicMaterial({ color: c })))); scene.add(axes);
 const body = new THREE.Group(); scene.add(body);
 const TINT = ['#a9bccd', '#d3b184', '#a8c3a0', '#c5a6bd', '#c3c08f'];
 const lin = c => new THREE.Color(c).convertSRGBToLinear();
@@ -303,7 +305,7 @@ function paint() {
     if (s) { m.material.color.copy(pv ? lin('#ff9d57') : new THREE.Color('#ff9d57')); if (!pv) m.material.emissive.set('#6b3208'); } else if (h) m.material.color.lerp(new THREE.Color('#ffffff'), .35);
     if (S.shade === 'wire') m.material.visible = s;
   }
-  grid.visible = S.grid; const gf = editing('sketch'), gM = gf?.host?.base ? Model.frame(gf.host) : new THREE.Matrix4(); // on an origin plane, the grid turns to match
+  grid.visible = S.grid; axes.visible = S.axes && !editing('sketch'); const gf = editing('sketch'), gM = gf?.host?.base ? Model.frame(gf.host) : new THREE.Matrix4(); // on an origin plane, the grid turns to match
   grid.quaternion.setFromRotationMatrix(gM).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), Math.PI / 2)); grid.position.setFromMatrixColumn(gM, 2).multiplyScalar(-.15); dirty = true;
 }
 let W = 1, Hh = 1;
@@ -1018,13 +1020,13 @@ $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { s
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {
-  const p = $('#pop'); let fs = []; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
+  const p = $('#pop'); let fs = []; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
   p.hidden = false; const q = p.getBoundingClientRect(); p.style.left = clamp(x, 6, innerWidth - q.width - 6) + 'px'; p.style.top = clamp(y, 6, innerHeight - q.height - 6) + 'px';
-  p.onclick = e => { const mo = e.target.closest('[data-more]'); if (mo) { const q = mo.getBoundingClientRect(); return fs[mo.dataset.more].more(q.left, q.bottom); } const b = e.target.closest('[data-n]'); if (b) { closePop(); fs[b.dataset.n].f(); if (o.keep) o.keep(); } };
+  p.onclick = e => { const mo = e.target.closest('[data-more]'); if (mo) { const q = mo.getBoundingClientRect(); return fs[mo.dataset.more].more(q.left, q.bottom); } const b = e.target.closest('[data-n]'); if (b) { closePop(); fs[b.dataset.n].f(); if (o.keep) { o.keep(); p.querySelector(`[data-n="${b.dataset.n}"]`)?.focus(); } } };
   const s = p.querySelector('#pq'); if (s) { s.oninput = () => p.querySelectorAll('.m').forEach(b => { b.parentNode.hidden = !b.textContent.toLowerCase().includes(s.value.toLowerCase()) && !b.textContent.includes('New document'); }); s.onkeydown = e => { if (e.key === 'Enter') [...p.querySelectorAll('.m')].find(b => !b.parentNode.hidden)?.click(); }; s.focus(); }
 }
 function closePop() { $('#pop').hidden = true; $$('#menus .on').forEach(b => b.classList.remove('on')); }
-addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,[data-v=light]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
+addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
 const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(a) - ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(b));
 $('#menus').innerHTML = MENUS.map(m => `<button data-menu="${m}" aria-haspopup="true">${m}</button>`).join('');
 function menu(b) {
@@ -1057,25 +1059,22 @@ $('#pie').onpointermove = e => { if (!pie) return; const dx = e.clientX - pie.x,
 $('#pie').onpointerdown = e => { e.preventDefault(); const b = e.target.closest('button'); shutPie(b ? +b.dataset.i : pie.i); };
 
 /* ---------- viewport controls ---------- */
-let lightOpen = 0;
 const toggle = k => { S[k] = !S[k]; drawView(); paint(); };
 function drawView() {
   const b = (id, i, n, tip, on, key = '') => `<button data-v="${id}" aria-label="${n}" aria-pressed="${!!on}" data-tip="${tip}" data-key="${key}" class="${on ? 'on' : ''}">${ic(i)}</button>`;
   const flat = S.ortho || autoO;
   $('#viewbar').innerHTML = `<div>${b('snapOn', 'snap', 'Snapping', 'Pulls new points to corners, midpoints, centers, edges and the grid. Hold Ctrl to flip it for a moment.', S.snapOn)}</div>
-  <div>${b('sketches', 'sketch', 'Sketches', 'Shows sketches you have not used yet.', S.sketches)}${b('grid', 'grid', 'Grid', 'Shows the ground grid.', S.grid)}${b('xray', 'xray', 'X-ray', 'See and select edges through the part.', S.xray, 'Alt Z')}</div>
-  <div>${b('ortho', flat ? 'ortho' : 'persp', flat ? 'Orthographic' : 'Perspective', flat ? 'Parallel lines stay parallel. Click for perspective.' : 'Things shrink with distance. Click for orthographic.', flat, '5')}</div>
-  <div>${[['wire', 'Wireframe', 'Only the edges.'], ['shaded', 'Shaded', 'Surfaces without edge lines.'], ['edges', 'Shaded with edges', 'Surfaces with crisp edge lines.'], ['preview', 'Material preview', 'Shows materials, reflections and shadows.']].map(o => b('sh-' + o[0], o[0], o[1], o[2], S.shade === o[0], 'Z')).join('')}<button data-v="light" class="chev" aria-label="Lighting" data-tip="Lighting for Material preview."></button></div>`;
+  <div>${b('section', 'section', 'Section view', 'Cuts the view open to look inside. Not built in this mockup.', false)}<button data-v="section" class="chev" aria-label="Section" data-tip="Moves or flips the section. Not built in this mockup."></button></div>
+  <div>${b('ortho', flat ? 'ortho' : 'persp', flat ? 'Orthographic' : 'Perspective', flat ? 'Parallel lines stay parallel. Click for perspective.' : 'Things shrink with distance. Click for orthographic.', flat, '5')}${b('fit', 'part', 'Zoom to fit', 'Moves the view so that everything is in it.', false, 'Home')}</div>
+  <div>${b('xray', 'xray', 'X-ray', 'See and select edges through the part.', S.xray, 'Alt Z')}${[['wire', 'Wireframe', 'Only the edges.'], ['shaded', 'Shaded', 'Surfaces without edge lines.'], ['edges', 'Shaded with edges', 'Surfaces with crisp edge lines.'], ['preview', 'Material preview', 'Shows materials, reflections and shadows.']].map(o => b('sh-' + o[0], o[0], o[1], o[2], S.shade === o[0], 'Z')).join('')}<button data-v="options" class="chev" aria-label="View options" data-tip="The rest of how the view looks."></button></div>`;
 }
 $('#viewbar').onclick = e => {
   const v = e.target.closest('[data-v]')?.dataset.v; if (!v) return; hideCard(); if (v.startsWith('sh-')) { S.shade = v.slice(3); drawView(); drawMat(); return paint(); }
-  if (v === 'light') return $('#pop').hidden ? lightMenu() : closePop(); if (v === 'ortho') return flipOrtho(); toggle(v);
+  if (v === 'options') return $('#pop').hidden ? viewOptions() : closePop(); if (v === 'ortho') return flipOrtho(); if (v === 'fit') return zoomTo(false); if (v !== 'section') toggle(v);
 };
-function lightMenu() {
-  const r = $('[data-v=light]').getBoundingClientRect(), set = () => { if (S.shade !== 'preview') { S.shade = 'preview'; drawView(); drawMat(); } paint(); };
-  popup(r.right - 224, r.bottom + 6, Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; set(); } })), { w: 224, keep: lightMenu });
-  const d = document.createElement('div'); d.className = 'sl'; d.innerHTML = `<label><span>Rotation</span><input type="range" min="-180" max="180" step="5" data-g="rot" value="${S.light.rot}"></label><label><span>Brightness</span><input type="range" min="0.3" max="2" step="0.05" data-g="bright" value="${S.light.bright}"></label>`;
-  d.oninput = e => { S.light[e.target.dataset.g] = +e.target.value; set(); }; $('#pop').append(d);
+function viewOptions() { // stays open while you change things, and never changes the mode
+  const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
+  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Material preview' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
 }
 function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {
@@ -1117,7 +1116,7 @@ $('#layouts').onclick = e => {
 /* ---------- mockup strip ---------- */
 const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Press ✓'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
-$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', xray: false, grid: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
+$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', xray: false, grid: true, axes: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
 /* ---------- keyboard ---------- */
 let pieKey = null;

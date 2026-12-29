@@ -37,7 +37,7 @@ export const isInPlane = (on: string) =>
 
 /** The axes of the origin are in the view even when nothing else is. */
 export function originUnder(lens: Lens, x: number, y: number) {
-  if (!useWindow.getState().showOrigin) return undefined;
+  if (!useWindow.getState().showAxes) return undefined;
   const start = pixelOf(new Vector3(), lens);
   const axes = Object.entries(ORIGIN_AXES).map(([on, { way }]) => {
     const end = pixelOf(way.clone().multiplyScalar(AXIS_SIZE), lens);

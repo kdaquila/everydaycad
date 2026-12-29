@@ -250,7 +250,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   orthographic: LOOKING,
   snapping: why("Helps a mouse. A script gives the sizes themselves."),
   showGrid: LOOKING,
-  showOrigin: LOOKING,
+  showAxes: LOOKING,
   xray: LOOKING,
   section: ["Model.picture(cut)"],
   editSection: ["Model.picture(cut)"],
