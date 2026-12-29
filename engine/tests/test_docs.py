@@ -29,7 +29,8 @@ def test_the_python_api_examples(
     copying, duplicating, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
-    rounding, planes, markers, importing, updating, drawing, exporting = others
+    rounding, hollowing, planes, markers, importing, *others = others
+    updating, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -56,6 +57,7 @@ def test_the_python_api_examples(
     run(duplicating)
     run(relating)
     run(rounding)
+    run(hollowing)
     run(areas)
     run(turned)
     run(swept)
