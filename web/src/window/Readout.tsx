@@ -1,25 +1,19 @@
+import { commandOf, runCommand } from "@/commands/commands";
+import { copyText, isCopyable } from "@/model/copyName";
 import { asLength, factsOf, show, useGap } from "@/model/readout";
 import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { useSketch } from "@/sketch/state";
-import { say, useWindow } from "@/state/window";
+import { useWindow } from "@/state/window";
 import { gridStep } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { ThingName } from "./ThingName";
 
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    say(`Copied ${text}.`);
-  } catch {
-    say("The browser didn't allow copying.");
-  }
-}
-
-/** Says what is selected, and its measurements. Click a number to copy it. */
+/** Says what is selected, and its measurements. Click its name or a number to copy it. */
 export function Readout() {
   const selected = useSelection((state) => state.selected);
+  const only = selected.length === 1 ? selected[0] : undefined;
   const solids = usePlacedSolids();
   const facts = factsOf(selected, solids, useGap(selected));
   const isSketching = useSketch((state) => state.open !== undefined);
@@ -34,10 +28,20 @@ export function Readout() {
       {selected.length > 1 && (
         <span className="px-2.5 py-1.5 text-text">{selected.length} selected</span>
       )}
-      {selected.length === 1 && selected[0] && (
+      {only && !isCopyable(only) && (
         <span className="px-2.5 py-1.5">
-          <ThingName thing={selected[0]} />
+          <ThingName thing={only} />
         </span>
+      )}
+      {only && isCopyable(only) && (
+        <button
+          type="button"
+          title="Click to copy the name"
+          className="pointer-events-auto px-2.5 py-1.5 hover:bg-raised"
+          onClick={() => runCommand(commandOf("copyName"))}
+        >
+          <ThingName thing={only} />
+        </button>
       )}
       {facts.map((fact) => (
         <button
@@ -45,7 +49,7 @@ export function Readout() {
           type="button"
           title="Click to copy"
           className="pointer-events-auto px-2.5 py-1.5 hover:bg-raised"
-          onClick={() => void copy(show(fact, false))}
+          onClick={() => void copyText(show(fact, false))}
         >
           {fact.label}{" "}
           <span className="text-text">

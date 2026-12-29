@@ -39,6 +39,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   redo: ["history", "PastVersion.open"],
   copy: ["Sketch.copy"],
   paste: ["Sketch.copy", "Sketch.copy(to)"],
+  copyName: ["Part.id", "Face.name", "Edge.name", "Corner.name"],
   delete: [
     "Step.remove",
     "Part.remove",

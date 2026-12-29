@@ -1067,7 +1067,9 @@ In a file you opened, `model.extrudes["base"].top` does the same. Faces that end
 
 ## Finding and measuring faces, edges and corners
 
-`part.faces`, `part.edges` and `part.corners` list everything on a part. The names are the ones the app shows at the bottom left, so you and the person can talk about the same edge.
+`part.faces`, `part.edges` and `part.corners` list everything on a part. The names are the ones the app shows at the bottom right, so you and the person can talk about the same edge.
+
+In the app, **Copy name** in the Edit menu copies the name of what is selected, to paste here as it is: `part.face("plate/top")`. For a part it is the id, for `model.parts["plate"]`. Several names are on a line each, so `"""…""".splitlines()` makes a list of them. The step in front says which part a face is on: `model.steps["plate"].part`.
 
 | | Name | Measures |
 | --- | --- | --- |
