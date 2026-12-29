@@ -524,6 +524,26 @@ class Renamed(BaseModel):
     to: FileName
 
 
+class Working(BaseModel):
+    """
+    Scripts have a file open that the page knows, or had until just now. Sent when that changes. It is only a hint, and the page goes on as usual.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["working"]
+    name: FileName
+    by: list[Author]
+    """
+    Each name once. Nobody if the last one ended a while ago.
+    """
+    is_over: bool
+    """
+    Whether they have all ended.
+    """
+
+
 class RenameFile(BaseModel):
     """
     Give a file another name in its folder. Its history goes along, and it never takes the place of another file. The reply is file_renamed or failed. Every page that knows the file hears renamed first.
@@ -2141,6 +2161,7 @@ type ServerMessage = (
     | Exported
     | NotExported
     | Renamed
+    | Working
     | FileRenamed
     | DraftSaved
     | Versions

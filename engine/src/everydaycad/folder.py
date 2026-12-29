@@ -21,6 +21,7 @@ from everydaycad.kept import SUFFIX, Author, Home, Version, same_name, sha256
 from everydaycad.known_folders import id_of
 from everydaycad.merge import shared_parts
 from everydaycad.worker import Look
+from everydaycad.working import Scripts
 
 YOU = Author(kind="you")
 HAS_HISTORY = (
@@ -64,6 +65,7 @@ class Folder:
         self.path = path.resolve(strict=True)
         self.id = id_of(self.path)
         self._home = Home(self.path)
+        self.scripts = Scripts(self._home)
         # What each file held when it was last looked at. If another program changes a
         # file that has no history yet, this is the only copy of what it replaced.
         self._held: dict[str, bytes] = {}
@@ -198,6 +200,7 @@ class Folder:
                     found = saving.find_renamed(home, name, {known})
                     if found and _is_plain(found):
                         self._held.pop(name, None)
+                        self.scripts.renamed(name, found.name)
                         name, data = found.name, disk.read(found)
         elif data != self._held.get(name):
             # Not at the first look, unless there is a history to go on with.
@@ -325,6 +328,7 @@ class Folder:
             raise _refusal(problem) from None
         self._held.pop(name, None)
         self._held[to] = data
+        self.scripts.renamed(name, to)
         return mt.FileRenamed(kind="file_renamed", reply_to=message.id, name=to)
 
     def _keep_held(self, name: str) -> None:
@@ -470,7 +474,7 @@ def saved_reply(
             mine=_all(change for clash in saved.clashes for change in clash.ours),
             theirs=_all(change for clash in saved.clashes for change in clash.theirs),
             file=content(saved.mine),
-            by=_authors(saved.by),
+            by=plain_authors(saved.by),
         )
     if saved.combined:
         reply.combined = saved.combined
@@ -528,12 +532,12 @@ def plain(problems: Iterable[format.Problem]) -> list[mt.Problem]:
     ]
 
 
-def _authors(by: Iterable[Author]) -> list[mt.Author]:
+def plain_authors(by: Iterable[Author]) -> list[mt.Author]:
     return [mt.Author(kind=it.kind, name=it.name or None) for it in by]
 
 
 def said(by: Iterable[Author], note: str, changes: list[str]) -> mt.News:
-    return mt.News(by=_authors(by), note=note or None, changes=changes)
+    return mt.News(by=plain_authors(by), note=note or None, changes=changes)
 
 
 def _all(changes: Iterable[object]) -> list[str]:
@@ -552,7 +556,7 @@ def _past(version: Version, *, is_now: bool) -> mt.PastVersion:
     past = mt.PastVersion(
         id=version.id,
         time=version.time // 10**6,
-        by=_authors(version.by),
+        by=plain_authors(version.by),
         note=version.note or None,
         called=version.called or None,
         changes=[*version.changes],

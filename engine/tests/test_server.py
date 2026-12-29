@@ -73,7 +73,11 @@ class Browser:
 
 
 async def hear(ws: ClientWebSocketResponse, wait: float = 5) -> Message:
-    return await ws.receive_json(timeout=wait)
+    """The next message. That a script works on the file has tests of its own, in
+    `test_working.py`."""
+    while (message := await ws.receive_json(timeout=wait))["kind"] == "working":
+        pass
+    return message
 
 
 async def hear_nothing(ws: ClientWebSocketResponse) -> None:

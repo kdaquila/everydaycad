@@ -41,6 +41,7 @@ import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
+import { ScriptAtWork } from "@/window/ScriptAtWork";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
 import { TopBar } from "@/window/TopBar";
@@ -95,6 +96,7 @@ export function App() {
                     <ViewCube />
                   </div>
                   <Footer />
+                  <ScriptAtWork />
                 </main>
               </ResizablePanel>
               <ResizableHandle />
