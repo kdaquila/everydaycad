@@ -291,16 +291,8 @@ class TaperedPush(Push):
     def _made(
         self, sections: Sequence[Section], scaling: Scaling | None = None
     ) -> NamedSolid:
-        # What is scaled can't go wrong. It is as it is drawn where it starts.
-        moved = [(it.out_low, it.out_high) for it in sections]
-        plan = None
-        if not scaling or self.shape.pieces:
-            try:
-                plan = self._moving.plan(moved)
-            except CantMove as error:
-                field = "widths" if self.shape.pieces else "taper"
-                message = f"{error}. End that width at the size of the sketch, and go "
-                raise WrongWidth(field, message + "on with another one.") from error
+        # Where it is only scaled, nothing moves out or in.
+        plan = self._moving.plan if self.shape.pieces or not scaling else None
         return build(
             self.step, self.areas, plan, self.plane, sections, self.called, scaling
         )

@@ -1,7 +1,22 @@
 """Extrudes whose width changes along the way. Each volume is worked out by hand."""
 
 import json
-from math import acos, atan2, hypot, pi, radians, sqrt, tan
+import re
+from collections.abc import Callable
+from itertools import pairwise
+from math import (
+    acos,
+    asin,
+    atan2,
+    cos,
+    degrees,
+    hypot,
+    pi,
+    radians,
+    sin,
+    sqrt,
+    tan,
+)
 from pathlib import Path
 from typing import Any
 
@@ -701,15 +716,79 @@ def test_an_arc_beside_a_curve_without_a_handle():
     assert size(part) > 0
 
 
-def test_one_width_that_starts_wider_and_ends_narrower():
-    """The corner opens on one side of the outline as drawn, and closes on the other."""
-    model, part, step = new_arch(20)
-    step.widths = [Width(10, out=1, taper=20)]
-    where, what = problem(model)
-    assert where == "arch/widths"
-    assert "from wider than the sketch to narrower" in what
-    step.widths = [Width(10, out=1, taper=5)]
-    assert size(part) > 0
+def bitten(sketch: Sketch) -> None:
+    """A block of 40 by 20 with an arc that bends in for its right side."""
+    sketch.arc((40, 20), (40, 0), 14)
+    sketch.path([(40, 20), (0, 20), (0, 0), (40, 0)])
+
+
+def new_bitten(high: float = 10) -> tuple[Part, Extrude]:
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    bitten(sketch)
+    return part, part.extrude(sketch, high, name="Plate")
+
+
+def test_a_bit_wider_never_makes_a_corner_jump():
+    """At 1.92 mm, an arc couldn't go on along its circle, and then it went straight."""
+    part, step = new_bitten()
+    half = asin(10 / 14)
+    area = 40 * 20 - 14**2 * (half - sin(half) * cos(half))
+    around = 40 + 40 + 20 + 14 * 2 * half
+    # Straight on at each corner, which turns by a right angle or by that and `half`.
+    corners = 2 * tan(pi / 4) + 2 * tan((pi / 2 + half) / 2) - half
+    for out in (0.01, 1.9, 1.95, 3):
+        step.widths = [Width(4, out=out)]
+        moved = area + around * out + corners * out**2
+        assert size(part) == near(area * 6 + moved * 4)
+        tips = [it for it in names(part) if re.match(r"tip\(a1\(w\d\)\)", it)]
+        assert len(tips) == 2
+
+
+def test_a_straight_bit_that_is_too_short_to_see_is_left_out():
+    """The curve starts 0.3 degrees off the side below it."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    start = ecad.PathPoint(40, 20, ahead=(-8 * sin(radians(0.3)), 8), type="free")
+    top = ecad.PathPoint(20, 40, ahead=(-10, 0))
+    end = ecad.PathPoint(0, 20, behind=(0, 8), type="free")
+    sketch.path([(0, 0), (40, 0), start, top, end], closed=True)
+    step = part.extrude(sketch, 10, name="Plate")
+    drawn, before = size(part), names(part)
+    sizes: list[float] = []
+    for out in (0.001, 0.002, 0.003):
+        step.taper = -degrees(atan2(out, 10))
+        sizes.append(size(part))
+        assert names(part) - before == ({"tip(s1)"} if out > 0.0015 else set())
+    grown = [b - a for a, b in pairwise([drawn, *sizes])]
+    assert grown == pytest.approx([grown[0]] * 3, rel=1e-3)
+
+
+@pytest.mark.parametrize("draw", [arch, bitten])
+@pytest.mark.parametrize("out", [1, -1])
+def test_one_width_that_goes_from_wider_to_narrower(
+    draw: Callable[[Sketch], None], out: int
+):
+    """The corners open on one side of the outline as drawn, and close on the other."""
+
+    def made(*widths: Width) -> Part:
+        model = ecad.new("Test")
+        part = model.add_part("Part")
+        sketch = part.add_sketch("Outline")
+        draw(sketch)
+        part.extrude(sketch, 20, name="Plate", widths=widths)
+        return part
+
+    half = 1 / tan(radians(20))  # as deep as it takes to move by 1 mm
+    taper = 20 * out
+    one = made(Width(2 * half, out=out, taper=taper))
+    two = made(Width(half, out=out, taper=taper), Width(half, taper=taper))
+    assert size(one) == near(size(two))
+    # Each side is one face all the way, and not one for each half.
+    sides = [name for name in names(two) if re.fullmatch(r"[a-z]+\d+\(w2\)", name)]
+    assert len(one.faces) == len(two.faces) - len(sides)
 
 
 def test_a_width_that_is_not_there_is_not_found():
