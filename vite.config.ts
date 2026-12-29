@@ -40,7 +40,7 @@ export default defineConfig({
       "part:page": { command: "node --version", dependsOn: ["web:test"] },
       "part:server": {
         command: "node --version",
-        dependsOn: ["engine:test:server", "engine:test:saving"],
+        dependsOn: ["engine:test:server", "engine:test:saving", "web:test:state"],
       },
       "part:engine": {
         command: "node --version",
@@ -82,10 +82,17 @@ export default defineConfig({
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      // Those that compare the page with the engine. They run beside the tests of the engine.
+      // Those that compare the page with the engine. They run beside the tests of the engine, and
+      // those in `state` beside the tests of the server, as there is room for them.
       "web:test:python": {
         command:
-          "vp test run --maxWorkers=2 .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml",
+          'vp test run --maxWorkers=2 .python.test "--exclude=src/state/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
+        cwd: "web",
+        dependsOn: ["engine:install"],
+      },
+      "web:test:state": {
+        command:
+          "vp test run --maxWorkers=1 --dir=src/state .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-state-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
