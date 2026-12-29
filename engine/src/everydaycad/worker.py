@@ -352,7 +352,11 @@ class Worker:
         log.error("The CAD engine takes too long, and other work waits.")
         if not isinstance(job, Build):
             what = "Exporting" if isinstance(job, Export) else "Building"
-            self._hear(_no_answer(job, f"{what} this takes too long."))
+            about = f"{what} this takes too long."
+            ask = job.ask if isinstance(job, Export) else None
+            if ask and ask.format != "step" and ask.fineness != "coarse":
+                about += " Try a coarser fineness."
+            self._hear(_no_answer(job, about))
         elif job == self._stopped:
             self._hear(_failed(job, "took too long. Undo the last change."))
         elif self._is_wanted(job):  # It gets one more try, after the others.

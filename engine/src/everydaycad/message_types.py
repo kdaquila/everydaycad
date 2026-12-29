@@ -312,7 +312,7 @@ class Export(BaseModel):
     """
     fineness: Literal["coarse", "normal", "fine"] | None = None
     """
-    Only for stl. Normal if left out.
+    Only for stl and glb. If left out, stl is normal and glb is fine.
     """
 
 
@@ -340,7 +340,7 @@ class Exported(BaseModel):
     reply_to: int
     triangles: int | None = None
     """
-    Only for stl.
+    Only for stl and glb.
     """
 
 

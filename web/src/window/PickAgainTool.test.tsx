@@ -146,7 +146,7 @@ test("a rebuild drops a choice that is gone, and closes the panel once nothing i
 test("only one tool is open at a time", () => {
   act(startVariable);
   expect(isPickingAgain()).toBe(false);
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", note: "" } }));
+  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
   begin();
   expect(isPickingAgain()).toBe(false);
   expect(useWindow.getState().notice).toBe("Finish the new variable first.");

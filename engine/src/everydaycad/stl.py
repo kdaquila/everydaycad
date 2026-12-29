@@ -5,31 +5,21 @@ anything is written, because a mesh with a gap is of no use for calculations.
 """
 
 import struct
-from collections.abc import Iterable, Mapping
-from typing import Literal
+from collections.abc import Iterable
 
 import numpy as np
 from build123d import Compound, Solid
 from nanocct.BRep import BRep_Tool
-from nanocct.BRepMesh import BRepMesh_IncrementalMesh
-from nanocct.BRepTools import BRepTools
 from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
+from everydaycad.meshing import Fineness, cut_into_triangles
 from everydaycad.placing import DRAWN, Placing
 
-type Fineness = Literal["coarse", "normal", "fine"]
 type Triangles = NDArray[np.float32]
 """Three corners for each triangle, counterclockwise from outside."""
 
-# How far the triangles may stray from the real surface in mm, and how much they may
-# turn from one to the next in degrees. The second keeps small holes round.
-FINENESS: Mapping[Fineness, tuple[float, float]] = {
-    "coarse": (0.5, 30),
-    "normal": (0.1, 15),
-    "fine": (0.01, 5),
-}
 # There is no place in the file for this but the header, which few programs show.
 HEADER = b"EverydayCAD. Units: millimeters"
 
@@ -46,13 +36,7 @@ def to_triangles(
     `shape` is the part as it was drawn. It is moved to its place once it is triangles,
     so that it has the same ones wherever it is, and stays closed.
     """
-    if isinstance(fineness, str):
-        within, turn = FINENESS[fineness]
-    else:
-        within, turn = fineness, FINENESS["normal"][1]
-    # Drop any mesh that is there already, as it can be finer or coarser.
-    BRepTools.Clean_s(shape.wrapped)
-    BRepMesh_IncrementalMesh(shape.wrapped, within, False, np.radians(turn), True)
+    cut_into_triangles(shape, fineness)
     found: list[Triangles] = []
     for face in shape.faces():
         place = TopLoc_Location()

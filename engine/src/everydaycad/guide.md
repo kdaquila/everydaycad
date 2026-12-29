@@ -25,7 +25,7 @@ import everydaycad as ecad
 model = ecad.new("Wall plate")
 model.set_variable("width", 80)
 model.set_variable("height", 50)
-model.set_variable("edge", 10, note="From the middle of a hole to the edge")
+model.set_variable("edge", 10, description="From the middle of a hole to the edge")
 
 plate = model.add_part("Plate", material="steel")
 outline = plate.add_sketch("Plate outline")  # on XY, unless you say on="XZ" or a face
@@ -66,7 +66,7 @@ except ecad.MissingVersion:  # You never saved this file, so see who did what.
 model = ecad.open(path, by="Claude")  # The app shows that you are working on it.
 print(model.variables, model.problems)
 for step in model.parts["Plate"].steps.values():
-    print(step.id, "|", step.name, "|", step.data.kind, "|", step.note)
+    print(step.id, "|", step.name, "|", step.data.kind, "|", step.description)
 model.picture("before.png")
 
 model.set_variable("height", 60)
@@ -85,6 +85,7 @@ model.picture("after.png")
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
 - What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save.
 - Use one name in `by` every time, also in `ecad.open`, and say in `note` what you did. The person sees both, with an Undo button.
+- To say what a thing is for, give it a `description`: `set_variable`, `add_part`, every step and every joint take one. The person sees it when they hover over it in the app. Read those that are there before you change something, and correct one that isn't true any more.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
 
 ## Sketches that hold
@@ -109,6 +110,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, as `model.problems` says nothing about that, and measure the gaps with `ecad.distance(face, other_face)`.
 - For layers around each other, such as felt on wood, draw one closed outline for each, and cut the inner one's sketch out of the outer part: `felt.cut(wood_outline)`. Then they fit, whatever anyone changes. The same curve drawn in two sketches comes apart as soon as someone pulls at one. `hammer.py` does this.
 - Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. It never goes past `limits`, and driving it further raises `Stuck`. What is glued to the arm moves along with `model.add_rigid("Glue", arm, head, "origin")`, for parts drawn where they belong. Several parts that never move against each other are one with `model.add_rigid_group("Rotor", [shaft, blade, cap])`. The first part of a document stays while others move, unless `part.grounded = True` says that another one does. Other joints, such as a slider, are in `docs/python-api.md` under "Joints". For any mix of what is free, use `model.add_joint("Stage", base, arm, ("base/top", "arm/bottom"), slides="xy")`. If you know what lies flat, lines up or touches, and not which joint that is, use `model.add_align`, `add_angle`, `add_center` or `add_tangent`, one for each thing: they are under "Relationships" there.
+- If a program of the person's needs to know where the joints are, such as a simulation, `where = joint.where` has the numbers, with the parts where they are now: `where.at`, `where.axis`, `where.slides`, `where.limits` and `where.slide_limits`. They say how the second part of `joint.parts` moves, seen from the first one, in mm and degrees. `where` is None if the joint has a problem, and `joint.problem` says which. The signs are in `docs/python-api.md` under "Where a joint is, for other programs". Take them from there and don't guess.
 - For the same part several times, draw it once and put in copies: `wheel = model.insert_part(original, name="Front wheel")`, or with `document="Cart"` in another document. They follow the original, so don't make that one need its own copy, as with `original.combine(wheel)`. A copy calls a face of it `wheel.called(disc.top)`, so use that for joints and for what you build on the copy. `scissors.py` does this.
 - For a whole mechanism several times, such as the keys of a piano, build one, and then `made = document.duplicate_parts([key, hammer], (0, 24, 0))`. The joints, relationships, rigid groups and limits between those parts come along, and so do the joints to what is grounded. `made.joints["Hammer hinge"]` is the joint of the copy. A part drawn in the document gets steps of its own, so a later change to the original isn't in the copies. Get the first one right before you copy it. A part that is a copy itself still follows its original.
 - A STEP file from another CAD program comes in with `parts = model.import_file("motor.step")`, a part for each solid in it, where that file has it. Build on it and measure it as on any part, but don't guess the names of its faces: take them from `part.faces`. For a newer version of the file use `model.update_import(part, "motor v2.step")`, never a second import, and read what it gives back: `broken` has what lost its face, and `lost` the parts whose solid is gone.

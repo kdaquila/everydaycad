@@ -229,6 +229,33 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         lambda model, part, sketch: part.add_plane("Lean", on="XY", angle=15),
         ["angle doesn't go together with on", "toward_x"],
     ),
+    # What was called a note before release 0.1
+    (
+        lambda model, part, sketch: model.set_variable("thick", 8, note="Birch"),
+        ['set_variable has no "note". Did you mean "description"?'],
+    ),
+    (
+        lambda model, part, sketch: part.extrude(sketch, 5, note="Birch"),
+        ['extrude has no "note". Did you mean "description"?'],
+    ),
+    (attribute("note", "Birch"), ['no "note" to set. Did you mean "description"?']),
+    (lambda model, part, sketch: part.note, ['no "note". Did you mean "description"']),
+    (
+        lambda model, part, sketch: model.variable_notes,
+        ['Did you mean "variable_descriptions"?'],
+    ),
+    (
+        lambda model, part, sketch: sketch.set_dimension("d1", 9, note="Birch"),
+        ["A dimension has no description. Give its size a variable that has one."],
+    ),
+    (
+        lambda model, part, sketch: sketch.dimension("l1", description="Birch"),
+        ["A dimension has no description. Give its size a variable that has one."],
+    ),
+    (
+        lambda model, part, sketch: model.save(description="Birch"),
+        ['save has no "description". Did you mean "note"?'],
+    ),
     (attribute("colour", "red"), ['no "colour" to set. Did you mean "color"?']),
     (attribute("color", 5), ["color has to be text, not 5."]),
     (attribute("name", "Lid"), ["can't be set. Use rename(...)."]),

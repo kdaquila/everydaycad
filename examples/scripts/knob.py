@@ -12,9 +12,9 @@ import everydaycad as ecad
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
 model = ecad.new("Knob")
-model.set_variable("across", 36, note="Of the head")
+model.set_variable("across", 36, description="Of the head")
 model.set_variable("shaft", 8)
-model.set_variable("soft", 1.5, note="Radius of the rims")
+model.set_variable("soft", 1.5, description="Radius of the rims")
 
 # Half of its outline, on one side of Z: x is how far out, and y is how high.
 knob = model.add_part("Knob", material="brass")

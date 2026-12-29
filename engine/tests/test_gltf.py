@@ -11,6 +11,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad.api import Part
 from everydaycad.format_types import Revolute, Size
+from everydaycad.meshing import Fineness
 
 EXAMPLE = Path(__file__).parents[2] / "examples" / "two-plates.ecad.json"
 UP = (0, 0, 1)
@@ -161,6 +162,34 @@ def test_a_round_face_is_smooth(tmp_path: Path):
     corners = triangles[wall["start"] : wall["start"] + wall["count"]].ravel()
     inward = -points[corners][:, [0, 2]] / 0.003
     assert np.allclose(normals[corners][:, [0, 2]], inward, atol=1e-5)
+
+
+def test_the_fineness_is_that_of_stl(tmp_path: Path):
+    """A round plate, large enough for the mm to count and not only the degrees."""
+    model = ecad.new("Disc")
+    assert model.exported_triangles is None
+    part = model.add_part("Disc")
+    sketch = part.add_sketch("Outline")
+    sketch.circle(400)
+    part.extrude(sketch, 5)
+
+    def count(ending: str, fineness: Fineness | float | None = None) -> int:
+        path = model.export(tmp_path / f"disc.{ending}", fineness=fineness)
+        made = model.exported_triangles
+        if ending == "glb":
+            glb = Glb(path)
+            assert made == len(glb.mesh(part.id)[2])
+        assert made
+        return made
+
+    asked: list[Fineness | float] = ["coarse", "normal", "fine", 0.002]
+    counts = [count("glb", each) for each in asked]
+    assert counts == sorted(set(counts))
+    assert counts == [count("stl", each) for each in asked]
+    assert count("glb") == count("glb", "fine")
+    assert count("stl") == count("stl", "normal")
+    model.export(tmp_path / "disc.step")
+    assert model.exported_triangles is None
 
 
 def test_the_same_model_gives_the_same_file(tmp_path: Path):

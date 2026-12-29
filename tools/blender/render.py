@@ -96,20 +96,14 @@ def fit(parts: list[bpy.types.Object]) -> list[Vector]:
 def finish(material: bpy.types.Material) -> None:
     """Steel stays steel. A part that isn't made of anything gets satin paint in the
     file's color, but deeper, as strong light washes it out."""
-    nodes, links = material.node_tree.nodes, material.node_tree.links
-    shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
     if "material" not in material:
+        nodes = material.node_tree.nodes
+        shader = next(node for node in nodes if node.type == "BSDF_PRINCIPLED")
         color = shader.inputs["Base Color"]
         hue, strength, value = colorsys.rgb_to_hsv(*color.default_value[:3])
         deeper = colorsys.hsv_to_rgb(hue, min(strength * 2.3, 0.92), value * 0.78)
         color.default_value = (*deeper, 1)
         shader.inputs["Roughness"].default_value = 0.38
-    # Real edges are never perfectly sharp. This rounds how they shade, not their
-    # shape, and only in the finished picture, as the draft's renderer can't do it.
-    bevel = nodes.new("ShaderNodeBevel")
-    bevel.samples = 8
-    bevel.inputs["Radius"].default_value = 0.006
-    links.new(bevel.outputs["Normal"], shader.inputs["Normal"])
 
 
 def add_backdrop(floor: float) -> None:

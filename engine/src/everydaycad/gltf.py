@@ -25,28 +25,22 @@ import numpy as np
 from build123d import Face, Plane
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
-from nanocct.BRepMesh import BRepMesh_IncrementalMesh
-from nanocct.BRepTools import BRepTools
 from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
-from everydaycad.assembling import Assembly, Limits, Seats, seat_of
+from everydaycad.assembling import Assembly, Seats, turning_axis
 from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
 from everydaycad.freeing import free_in
 from everydaycad.looks import Look, dressed, linear_color, look_of
+from everydaycad.meshing import Fineness, cut_into_triangles
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
 
 type Array = NDArray[np.float64]
 type Json = dict[str, Any]
-
-# How far the flat pieces may stray from a curve: this share of the part's size, and
-# this many radians per piece. Fine enough for a close-up.
-DETAIL = 1 / 5000
-SMOOTH = 0.1
 
 # Numbers that glTF gives a meaning to.
 FLOATS, WHOLE_NUMBERS = 5126, 5125
@@ -57,16 +51,18 @@ def to_glb(
     file: EcadFile,
     solids: Mapping[str, NamedSolid],
     seats: Seats,
-    limits: Limits,
     assemblies: Mapping[str, Assembly],
-) -> bytes:
-    """The whole file, with the solid of each part by the part's id.
+    fineness: Fineness | float,
+) -> tuple[bytes, int]:
+    """The whole file, with the solid of each part by the part's id, and how many
+    triangles are in it.
 
     A part without a solid is left out. Every size has to be one that works out, and
     every joint has to hold. `assemblies` are by the document's id, and can have joints
     that the file leaves out.
     """
-    return _Writer(solids, seats, limits, assemblies).write(file)
+    writer = _Writer(solids, seats, assemblies, fineness)
+    return writer.write(file), writer.triangles
 
 
 @dataclass(frozen=True)
@@ -86,12 +82,13 @@ class _Writer:
         self,
         solids: Mapping[str, NamedSolid],
         seats: Seats,
-        limits: Limits,
         assemblies: Mapping[str, Assembly],
+        fineness: Fineness | float,
     ) -> None:
+        self.triangles = 0
+        self._fineness: Fineness | float = fineness
         self._solids = solids
         self._seats = seats
-        self._limits = limits
         self._assemblies = assemblies
         self._data = bytearray()
         self._views: list[Json] = []
@@ -234,11 +231,12 @@ class _Writer:
     def _swing(self, joint: Joint, part: str, seat: Plane, assembly: Assembly) -> Json:
         """Which way a hinge points, and how far the part can turn from where it is.
         `seat` is where the hinge is on the part, as that was drawn."""
-        axis = seat_of(joint, seat).ways[:, 2]
+        axis = turning_axis(joint, seat)
+        assert axis is not None  # as it is a hinge
         if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
             axis = 0 - axis
         swing: Json = {"axis": _y_up(axis).tolist()}
-        if limits := self._limits.get(joint.id, {}).get("angle"):
+        if limits := assembly.stops_at(joint.id, "angle"):
             # A node turns on from where the part is now.
             least, most = limits
             now = round(assembly.value(joint.id, "angle") or 0, 9)
@@ -252,10 +250,7 @@ class _Writer:
         `place` is the part's in its document, for a color as in the app."""
         solid = self._solids[part.id]
         shape = solid.shape
-        # Drop any mesh that a picture left, so the same file always gives the same one.
-        BRepTools.Clean_s(shape.wrapped)
-        detail = shape.bounding_box().diagonal * DETAIL
-        BRepMesh_IncrementalMesh(shape.wrapped, detail, False, SMOOTH, True)
+        cut_into_triangles(shape, self._fineness)
 
         points: list[Array] = []
         normals: list[Array] = []
@@ -271,6 +266,7 @@ class _Writer:
             faces.append({"names": names, "start": start, "count": len(order)})
             corner += len(places)
             start += len(order)
+        self.triangles += start
 
         index = len(self._meshes)
         places = _meters(np.concatenate(points) - pivot).astype(np.float32)

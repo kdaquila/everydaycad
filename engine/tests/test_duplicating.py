@@ -49,7 +49,7 @@ def model() -> ecad.Model:
     model.set_variable("reach", 60)
     bar(model, "Frame", "action")
     hammer = bar(model, "Hammer", "action", at=20)
-    hammer.material, hammer.note = "wood", "Along the grain"
+    hammer.material, hammer.description = "wood", "Along the grain"
     jack = model.insert_part(
         bar(model, "Bar", "library"), document="action", name="Jack"
     )
@@ -92,7 +92,7 @@ def test_a_mix_of_parts_moves_like_the_originals(model: ecad.Model):
     assert model.problems == []
     hammer, jack = made.parts["hammer"], made.parts["jack"]
     assert [it.name for it in (hammer, jack)] == ["Hammer 2", "Jack 2"]
-    assert (hammer.material, hammer.note) == ("wood", "Along the grain")
+    assert (hammer.material, hammer.description) == ("wood", "Along the grain")
     # The jack follows the bar in the library, and the hammer has steps of its own.
     assert jack.original is not None
     assert jack.original.id == "bar"
@@ -146,7 +146,7 @@ def grouped() -> tuple[ecad.Model, Document]:
         bar(model, name, "action", 20 * at) for at, name in enumerate(names)
     )
     model.add_rigid_group("Stand", [frame, base])
-    model.add_rigid_group("Rotor", [shaft, gear, blade], note="Pressed on")
+    model.add_rigid_group("Rotor", [shaft, gear, blade], description="Pressed on")
     model.add_revolute("Turning", base, shaft, at=(5, 45, 0), direction=(0, 0, 1))
     model.add_revolute("Hub", blade, key, at=(5, 85, 0), direction=(0, 0, 1))
     return model, action(model)
@@ -163,7 +163,7 @@ def test_a_whole_group_gets_a_copy_that_moves_on_its_own():
     made = home.duplicate_parts(["shaft", "gear", "blade"], (0, 0, 30))
     assert held(model)["Rotor 2"] == ["shaft-2", "gear-2", "blade-2"]
     assert made.rigid_groups["Rotor"].id == "rotor-2"
-    assert made.rigid_groups["Rotor"].data.note == "Pressed on"
+    assert made.rigid_groups["Rotor"].data.description == "Pressed on"
     assert [*made.joints] == ["turning"]
     before = [spot(model.parts[id]) for id in ("gear", "gear-2", "blade-2")]
     made.joints["Turning"].drive(angle=40)

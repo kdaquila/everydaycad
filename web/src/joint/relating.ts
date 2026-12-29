@@ -159,7 +159,7 @@ export function relationshipOf(
     id,
     name: before?.name ?? name,
     kind,
-    ...(before?.note !== undefined && { note: before.note }),
+    ...(before?.description !== undefined && { description: before.description }),
     parts: [one.part, two.part],
     sides: [first, second],
     ...(flip && !isNearest && canFlip(draft) && { reverse: true }),

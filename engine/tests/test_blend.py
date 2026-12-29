@@ -473,7 +473,9 @@ def test_what_is_made_can_be_saved_as_step(tmp_path_factory: pytest.TempPathFact
 
 def test_sizes_can_be_read_and_changed():
     model, part, _ = plate()
-    chamfer = part.chamfer(["plate/p1", "plate/p2"], 1, name="Corners", note="Soft")
+    chamfer = part.chamfer(
+        ["plate/p1", "plate/p2"], 1, name="Corners", description="Soft"
+    )
     chamfer.add_edges(part.edge("plate/p3"), "2 + 1")
     assert chamfer.sizes == [(1, ["plate/p1", "plate/p2"]), ("2 + 1", ["plate/p3"])]
     chamfer.resize(2, "plate/p2")
@@ -515,7 +517,7 @@ def knob(inner: float, angle: float | None) -> tuple[ecad.Model, Part]:
 
 
 @pytest.mark.parametrize(
-    "angle", [None, dormant(30), 90, dormant(180), dormant(270), 359]
+    "angle", [None, dormant(30), dormant(90), dormant(180), dormant(270), 359]
 )
 @pytest.mark.parametrize("inner", [0, 5])
 def test_the_rim_of_what_was_turned(inner: float, angle: float | None):

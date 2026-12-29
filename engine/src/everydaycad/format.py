@@ -189,17 +189,21 @@ def left_out(text: str | bytes) -> str:
     takes in everything, or can't read the file, as it says that itself.
 
     Before release 0.1 there were Motion Links, which tied how one joint moves to how
-    another one does, and notes that were pinned to a spot on a part. Only the file that
-    is opened has them. The next save writes it without them."""
+    another one does, notes that were pinned to a spot on a part, and notes on
+    dimensions. Only the file that is opened has them. The next save writes it without
+    them. All other notes are descriptions now, so nothing is said about those."""
     try:
         if isinstance(text, bytes):
             text = text.decode(json.detect_encoding(text))
-        if '"links"' not in text and '"notes"' not in text:
+        if not any(f'"{name}"' in text for name in ("links", "notes", "note")):
             return ""  # That is quick, and nearly always so.
         data: object = json.loads(text)
     except (ValueError, RecursionError):
         return ""
-    links, notes = _take_out(data) if isinstance(data, dict) else ([], [])
+    if not isinstance(data, dict):
+        return ""
+    links, notes = _take_out(data)
+    on_dimensions = _describe(data)
     said: list[str] = []
     if links:
         said.append(
@@ -209,25 +213,40 @@ def left_out(text: str | bytes) -> str:
             "set amount."
         )
     if notes:
-        words = [" ".join(str(_get(it, "text")).split()) for it in notes]
-        short = [it if len(it) <= 30 else f"{it[:27]}..." for it in words]
+        short = [_shortened(str(_get(it, "text"))) for it in notes]
         also = "It also has" if links else "EverydayCAD has"
         what = "note" if len(notes) == 1 else "notes"
         said.append(
             f"{also} no notes pinned to a spot any more, so the {what} "
             f"{_are_left_out(short)}."
         )
-        if not links:
-            said.append("All else in the file is still there.")
+    if on_dimensions:
+        short = [_shortened(words) for _, words in on_dimensions]
+        where = list(dict.fromkeys(sketch for sketch, _ in on_dimensions))
+        what = "note" if len(short) == 1 else "notes"
+        said.append(
+            f"Dimensions have no notes any more, so the {what} {_are_left_out(short)}. "
+            f"{'It was' if len(short) == 1 else 'They were'} in {_and(where)}. To say "
+            "what a size is, give it a variable, which can have a description."
+        )
+    if said and not links:
+        said.append("All else in the file is still there.")
     return " ".join(said)
 
 
 def _are_left_out(called: Sequence[object]) -> str:
+    return f"{_and(called)} {'is' if len(called) == 1 else 'are'} left out"
+
+
+def _and(called: Sequence[object]) -> str:
     names = [f'"{it}"' for it in called]
     *most, last = names if len(names) < 6 else [*names[:4], f"{len(names) - 4} more"]
-    if not most:
-        return f"{last} is left out"
-    return f"{', '.join(most)} and {last} are left out"
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _shortened(words: str) -> str:
+    text = " ".join(words.split())
+    return text if len(text) <= 30 else f"{text[:27]}..."
 
 
 def reread(file: EcadFile) -> EcadFile:
@@ -248,6 +267,7 @@ def _read_text(text: str | bytes) -> EcadFile:
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
     data = upgrade(data)
     _take_out(data)
+    _describe(data)
     file = _fit_schema(data)
     file.needs = None  # Only for opening it. `to_text` works it out again.
     return file
@@ -266,6 +286,36 @@ def _take_out(data: Json) -> tuple[list[object], list[object]]:
             if isinstance(there, list) and all(_get(it, has) for it in there):
                 found += document.pop(name)
     return links, notes
+
+
+def _describe(data: Json) -> list[tuple[object, str]]:
+    """Before release 0.1, a description was called a note. This gives it its new name,
+    and takes the notes off dimensions, which have no description. It gives those back,
+    each with the name of its sketch. A note that isn't text, or that is beside a
+    description, stays, and is a mistake that the schema finds."""
+    taken: list[tuple[object, str]] = []
+    things = _list(data, "variables")[:]
+    for document in _list(data, "documents"):
+        steps = _list(document, "steps")
+        things += steps
+        for name in ("parts", "joints", "rigid_groups"):
+            things += _list(document, name)
+        for step in steps:
+            for dimension in _list(step, "dimensions"):
+                if isinstance(dimension, dict) and isinstance(
+                    dimension.get("note"), str
+                ):
+                    note = dimension.pop("note")
+                    if note.strip():
+                        taken.append((_called(step), note))
+    for thing in things:
+        if (
+            isinstance(thing, dict)
+            and isinstance(thing.get("note"), str)
+            and "description" not in thing
+        ):
+            thing["description"] = thing.pop("note")
+    return taken
 
 
 def write(
@@ -689,8 +739,9 @@ def steps_used(key: str, text: str) -> list[str]:
     return STEP_IN_NAME.findall(text) if key in GEOMETRY else []
 
 
-def uses(step: Step) -> set[str]:
-    """The ids of the steps that this one mentions: its sketch, and those in names."""
+def uses(step: Step | Joint) -> set[str]:
+    """The ids of the steps that a step or a joint mentions: its sketch, and those in
+    names."""
     texts = strings(step.model_dump(warnings=False))
     return {id for _, key, text in texts for id in steps_used(key, text)}
 
@@ -2337,7 +2388,7 @@ def item_ids(
     it for many at a time, while nothing else changes."""
     taken = {*also}
     for _, key, text in strings(sketch.model_dump(warnings=False)):
-        if key not in {"name", "note", "drawing"}:
+        if key not in {"name", "description", "drawing"}:
             taken.update(ITEM_IN_NAME.findall(text))
     # Areas and face names elsewhere can still mention a line that was deleted.
     for document in file.documents:

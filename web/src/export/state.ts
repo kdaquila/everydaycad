@@ -20,9 +20,13 @@ interface ExportState {
   draft?: Draft;
   /** These two stay as they were for the next export. */
   format: Format;
-  fineness: Fineness;
+  /** Each kind of file with triangles has its own. STEP keeps exact curves. */
+  fineness: Record<Exclude<Format, "step">, Fineness>;
 }
 
-export const useExport = create<ExportState>(() => ({ format: "step", fineness: "normal" }));
+export const useExport = create<ExportState>(() => ({
+  format: "step",
+  fineness: { stl: "normal", glb: "fine" },
+}));
 
 export const isExporting = () => useExport.getState().draft !== undefined;

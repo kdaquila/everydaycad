@@ -6,6 +6,7 @@ from math import hypot, pi
 from pathlib import Path
 
 import pytest
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad.api import Part, Sketch
@@ -421,7 +422,7 @@ def test_an_add_has_to_touch_and_to_add_something():
     ],
 )
 @pytest.mark.parametrize("round", [False, True])
-@pytest.mark.parametrize("size", [5, 1000, 20_000])
+@pytest.mark.parametrize("size", [5, dormant(1000), 20_000])
 def test_a_tiny_change_counts_whatever_the_size_of_the_part(
     size: float, round: bool, operation: str, low: float, high: float, said: str | None
 ):

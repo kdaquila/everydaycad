@@ -88,6 +88,7 @@ const ok = () => act(async () => press("OK"));
 const panel = () => screen.queryByRole("form", { name: "Export" });
 const key = (name: string) =>
   act(async () => onKeyDown(new KeyboardEvent("keydown", { key: name })));
+const fineness = () => screen.getByLabelText<HTMLSelectElement>("Fineness");
 const said = () => useWindow.getState().notice;
 
 test("everything goes into one STEP file, except a part that nothing makes yet", async () => {
@@ -122,7 +123,7 @@ test("parts can still be selected while the panel is open", async () => {
   expect(button("OK").ariaDisabled).toBe("true");
 });
 
-test("only STL asks how fine, and says its units", async () => {
+test("STL asks how fine, and says its units", async () => {
   exportParts.mockResolvedValue({ data: new Uint8Array(1), triangles: 12_345 });
   start();
   expect(screen.queryByLabelText("Fineness")).toBeNull();
@@ -139,6 +140,29 @@ test("only STL asks how fine, and says its units", async () => {
   expect(said()).toContain("12,345 triangles");
   start(); // The next one starts with the same choices.
   expect(button("STL").ariaPressed).toBe("true");
+});
+
+test("glTF starts on Fine, and has a choice of its own", async () => {
+  exportParts.mockResolvedValue({ data: new Uint8Array(1), triangles: 1040 });
+  start();
+  press("glTF");
+  expect(fineness().value).toBe("fine");
+  press("STL");
+  expect(fineness().value).toBe("normal");
+  press("glTF");
+  fireEvent.change(fineness(), { target: { value: "coarse" } });
+  expect(panel()?.textContent).toContain("At most 0.5 mm off, and 30°");
+  await ok();
+  expect(exportParts).toHaveBeenCalledWith({
+    format: "glb",
+    parts: ["plate", "arm"],
+    fineness: "coarse",
+  });
+  expect(said()).toContain("1,040 triangles");
+  start();
+  expect(fineness().value).toBe("coarse");
+  press("STL");
+  expect(fineness().value).toBe("normal");
 });
 
 test("a part with a problem is named in the panel, and nothing is saved", async () => {

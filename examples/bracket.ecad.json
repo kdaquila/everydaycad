@@ -2,7 +2,7 @@
   "version": 1,
   "variables": [
     { "name": "width", "value": 60 },
-    { "name": "hole", "value": "width / 10", "note": "Loose fit for an M5 screw" }
+    { "name": "hole", "value": "width / 10", "description": "Loose fit for an M5 screw" }
   ],
   "documents": [
     {
@@ -74,7 +74,7 @@
           "id": "hole",
           "name": "Screw hole",
           "kind": "extrude",
-          "note": "Goes through, however thick the plate is.",
+          "description": "Goes through, however thick the plate is.",
           "part": "plate",
           "operation": "cut",
           "sketch": "hole-outline",

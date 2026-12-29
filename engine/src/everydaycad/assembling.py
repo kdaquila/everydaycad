@@ -467,6 +467,22 @@ class Assembly:
         """Whether a joint does something, so it isn't left out for a clash."""
         return self._joint(joint) is not None
 
+    def why_off(self, joint: str) -> str | None:
+        """Why it rests though nothing is wrong with it: a combine used up a part."""
+        used = format.used_up(self.document)
+        parts = next(it.parts for it in self.document.joints if it.id == joint)
+        if by := next((used[id] for id in parts if id in used), None):
+            return f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
+        return None
+
+    def stops_at(self, joint: str, what: Value) -> tuple[float, float] | None:
+        """The limits of a joint, in degrees or mm, if they stop anything."""
+        limits = self._limits.get(joint, {}).get(what)
+        # All the way round is no limit, as nothing counts full turns.
+        if limits and what == "angle" and limits[1] - limits[0] >= 360 - 1e-9:
+            return None
+        return limits
+
     def left_between(self, joint: str) -> tuple[int, int] | None:
         """In how many ways the two parts of a joint can still slide and turn against
         each other. None if it holds nothing now."""
@@ -496,10 +512,7 @@ class Assembly:
             called = _called_together(self.document, parts)
             raise Stuck(f'{called} both parts of joint "{joint}", so it can\'t move.')
         if not (found := self._joint(joint)):
-            used = format.used_up(self.document)
-            parts = next(it.parts for it in self.document.joints if it.id == joint)
-            if by := next((used[id] for id in parts if id in used), None):
-                message = f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
+            if message := self.why_off(joint):
                 raise Stuck(message)
             raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
         group, number = found
@@ -562,6 +575,18 @@ class Assembly:
         """The parts that hang together with this one, and itself."""
         found = {part, *(id for group in self._with(part) for id in group.parts)}
         return {each for id in found for each in self._bodies.all_of(id)}
+
+    def around(self, joint: str) -> tuple[set[str], list[Joint]]:
+        """The parts and the joints that say where this joint is: its own, and all that
+        hangs together with it."""
+        own = next(it for it in self.document.joints if it.id == joint)
+        found = self._joint(joint)
+        groups = [found[0]] if found else self._with(own.parts[0])
+        parts = {*own.parts, *(id for group in groups for id in group.parts)}
+        return (
+            {each for id in parts for each in self._bodies.all_of(id)},
+            [own, *(it for group in groups for it in group.joints)],
+        )
 
 
 class Swing:
@@ -712,6 +737,15 @@ def seat_of(joint: Joint, on: "Plane | Frame") -> Frame:
         return frame
     x, _, z = (frame.ways[:, WAYS.index(way)] for way in axes)
     return Frame(frame.at, np.column_stack([x, cross(z, x), z]))
+
+
+def turning_axis(joint: Joint, on: "Plane | Frame") -> np.ndarray | None:
+    """What a joint turns around, from one of its places. By the right-hand rule, its
+    angle grows as the second part turns that way, or the first part the other way. None
+    if it can't turn, or turns every way."""
+    if free_in(joint)[1] not in WAYS:
+        return None
+    return seat_of(joint, on).ways[:, 2]
 
 
 def _kind_of(joint: Joint) -> Kind:

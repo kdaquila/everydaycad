@@ -438,7 +438,7 @@ def test_a_thickness_that_is_none(size: str):
 
 def test_the_file_holds_it():
     model, part, plate = block()
-    shell = part.shell("2 + 1", plate.top, outward=True, note="For the lid")
+    shell = part.shell("2 + 1", plate.top, outward=True, description="For the lid")
     shell.set_walls(plate.bottom, 4)
     assert parse(to_text(model.file)) == (model.file, [])
     step = shell.data.model_dump(exclude_none=True)
@@ -446,7 +446,7 @@ def test_the_file_holds_it():
         "id": "shell-1",
         "name": shell.name,
         "kind": "shell",
-        "note": "For the lid",
+        "description": "For the lid",
         "part": part.id,
         "thickness": "2 + 1",
         "open": ["plate/top"],

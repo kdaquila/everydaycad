@@ -18,7 +18,9 @@ test("a button only draws again when its own command changes", () => {
     return useCommandState(commandOf("undo"));
   });
 
-  act(() => useWindow.setState({ hovered: "Top", draft: { name: "w", value: "", note: "" } }));
+  act(() =>
+    useWindow.setState({ hovered: "Top", draft: { name: "w", value: "", description: "" } }),
+  );
   expect(draws).toBe(1);
 
   act(() => addVariable({ name: "wall", value: 3 }));

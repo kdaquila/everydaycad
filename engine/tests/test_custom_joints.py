@@ -233,7 +233,7 @@ def test_parts_can_stay_tilted_around_what_is_free(
 def test_a_custom_joint_is_easy_to_read_and_comes_back():
     model, one, two = two_plates()
     on = rim(one, 1, "top"), rim(two, 1)
-    joint = model.add_joint("Float", one, two, on, slides="yx", note="Loose")
+    joint = model.add_joint("Float", one, two, on, slides="yx", description="Loose")
     assert joint.kind == "custom"
     assert (joint.slides, joint.turns, joint.left) == ("xy", None, (2, 0))
     assert (joint.limits, joint.slide_limits) == (None, None)
@@ -244,7 +244,7 @@ def test_a_custom_joint_is_easy_to_read_and_comes_back():
         " ]", "]"
     )
     back = again(model).joints["float"]
-    assert (back.slides, back.turns, back.note) == ("xy", None, "Loose")
+    assert (back.slides, back.turns, back.description) == ("xy", None, "Loose")
     with pytest.raises(ValueError, match="custom joint can't have limits"):
         model.add_joint("No", one, two, on, slides="xy", limits=(0, 1))
     with pytest.raises(ValueError, match="custom joint can't have slide_limits"):

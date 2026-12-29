@@ -104,10 +104,10 @@ test("a change that changes nothing gives the same file", () => {
   expect(duplicateDocument(plates, "missing")).toBe(plates);
 });
 
-test("an empty note isn't kept", () => {
-  const file = withVariables({ name: "wall", value: 3, note: "Thin" });
+test("an empty description isn't kept", () => {
+  const file = withVariables({ name: "wall", value: 3, description: "Thin" });
 
-  expect(changeVariable(file, file.variables[0]!, { note: "" }).variables).toEqual([
+  expect(changeVariable(file, file.variables[0]!, { description: "" }).variables).toEqual([
     { name: "wall", value: 3 },
   ]);
 });
@@ -116,8 +116,8 @@ test("a variable is still found after another program rewrote the file", () => {
   const file = withVariables({ name: "wall", value: 3 });
   const old = { name: "wall", value: 1 };
 
-  expect(changeVariable(file, old, { note: "Thin" }).variables).toEqual([
-    { name: "wall", value: 3, note: "Thin" },
+  expect(changeVariable(file, old, { description: "Thin" }).variables).toEqual([
+    { name: "wall", value: 3, description: "Thin" },
   ]);
   expect(removeVariable(file, old).variables).toEqual([]);
 });

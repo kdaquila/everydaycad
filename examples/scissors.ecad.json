@@ -1,8 +1,8 @@
 {
   "version": 1,
   "variables": [
-    { "name": "length", "value": 80, "note": "From the first hole to the last" },
-    { "name": "pin", "value": 5, "note": "Diameter of the holes" },
+    { "name": "length", "value": 80, "description": "From the first hole to the last" },
+    { "name": "pin", "value": 5, "description": "Diameter of the holes" },
     { "name": "thickness", "value": 3 }
   ],
   "documents": [

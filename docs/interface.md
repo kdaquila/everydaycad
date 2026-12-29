@@ -158,6 +158,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 `window/PartsList.tsx` draws it. What is in it and what can be done with it is in `web/src/list/`.
 
 - `rows.ts` turns the document into rows, and has no state. `state.ts` holds what is folded, which row is being renamed and which one the keyboard is at. Only the page knows that, never the file. `actions.ts` is what the mouse, the keys and the commands share.
+- A description shows when the mouse is on a row, and it takes no room there. `ListRow` does that for every kind of row. It is edited where the name is: `RenameField` has a second field for it, which rows of steps, parts and joints use. "Add description" in the menu of a row opens the same two fields.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
 - To let a new kind of step be opened from the list, add it to `openerOf`.

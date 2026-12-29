@@ -132,7 +132,7 @@ def test_they_are_used_where_joints_have_put_them(model: ecad.Model):
 def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     a, peg = model.parts["box"], model.parts["peg"]
     arm = box(model, "Arm", (4, 30, 4), at=(8, 8))
-    peg.material, peg.note = "brass", "Turned"
+    peg.material, peg.description = "brass", "Turned"
     arm.move((0, 0, 30))
     pin = model.add_revolute("Pin", peg, arm, on=peg.edge("peg-slab/l1 & peg-slab/top"))
     model.add_rigid_group("Both", [a, peg])
@@ -155,7 +155,7 @@ def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     gone = step.remove()
     assert gone.back == ["peg"]
     assert model.joints["pin"].id == pin.id
-    assert (peg.material, peg.note) == ("brass", "Turned")
+    assert (peg.material, peg.description) == ("brass", "Turned")
 
 
 def test_a_joint_can_sit_on_what_came_along(model: ecad.Model):
