@@ -347,6 +347,54 @@ def test_the_side_of_an_ellipse(radius: float):
     assert measure.area(side) == close(around * math.tau / 100000 * 20, rel=1e-9)
 
 
+@pytest.mark.parametrize("is_open", [False, True])
+def test_a_curve_hollowed_outward(is_open: bool):
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    point = ecad.PathPoint
+    outline.path(
+        [
+            point(-20, 0, ahead=(0, 100), type="free"),
+            point(20, 0, behind=(0, 100), type="free"),
+        ]
+    )
+    outline.path([(-20, 0), (20, 0)])
+    part.extrude(outline, 20, name="Arch")
+    size = 24 * 100
+    around = 40 + max(edge.length for edge in part.edges)
+    part.shell(2, ["arch/top"] if is_open else [], outward=True)
+    # All that is at most 2 away from it: the sides, a quarter of a rod along each edge
+    # and more in the corners, and all the corners together make one ball. An open part
+    # has only half of what is above and below.
+    beside = 2 * around * 20 + 2**2 * math.pi * 20
+    ends = 2 * 2 * size + 2**2 * math.pi * around / 2 + 2**3 * math.pi * 4 / 3
+    walls = beside + (ends / 2 if is_open else ends)
+    assert part.volume == close(walls, rel=3e-7)
+
+
+@pytest.mark.parametrize("wall", [2, -2])
+def test_a_closed_curve_hollowed_out(wall: float):
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    point = ecad.PathPoint
+    ends = [
+        point(-20, 0, ahead=(0, 25), behind=(0, -15), type="free"),
+        point(20, 0, ahead=(0, -15), behind=(0, 25), type="free"),
+    ]
+    outline.path(ends, closed=True)
+    part.extrude(outline, 20, name="Drop")
+    size = 24 * (25 + 15)
+    around = sum(edge.length for edge in part.edges if edge.kind != "line") / 2
+    assert part.volume == close(size * 20)
+    part.shell(abs(wall), outward=wall > 0)
+    other = (size + around * wall + math.pi * wall**2) * (20 + 2 * wall)
+    assert part.volume == close(abs(other - size * 20), rel=1e-8)
+    # The side moved out is longer by a full turn.
+    sides = sum(face.area for face in part.faces if face.kind == "offset")
+    longer = around + math.tau * wall
+    assert sides == close(longer * (20 + 2 * wall), rel=1e-8)
+
+
 @pytest.mark.parametrize("rho", [0.05, 0.6, 0.8, 0.95, 0.99])
 def test_a_conic_with_an_end_size(rho: float):
     part = ecad.new("Test").add_part("Part")
