@@ -24,6 +24,11 @@ class Bends(Drawing):
         super().__init__()
         self.types: dict[str, PointType] = {}
 
+    def take(self, other: Drawing) -> None:
+        """Start with everything that is in another one."""
+        self.points, self.shapes = other.points, other.shapes
+        self.constraints, self.dimensions = other.constraints, other.dimensions
+
     def bend(
         self, start: str, end: str, first: Spot | None = None, last: Spot | None = None
     ) -> str:

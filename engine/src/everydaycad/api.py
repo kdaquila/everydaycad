@@ -7430,6 +7430,13 @@ class Sketch(Step[ft.Sketch]):
         Where the two meet at a point, they go on smoothly from each other there. That
         is how a conic joins anything. The end of a curve does it with
         `set_point_type(point, "smooth")`, and then its handle follows."""
+        from everydaycad.relations import SketchError
+
+        if point := bending.joined_at(self.data, a, b):
+            raise SketchError(
+                f"{a} and {b} meet at {point}, where the handle of a curve can follow. "
+                f'Use set_point_type("{point}", "smooth").'
+            )
         return self._tie_on_purpose("tangent", a, b)
 
     def equal(self, a: str, b: str) -> str:

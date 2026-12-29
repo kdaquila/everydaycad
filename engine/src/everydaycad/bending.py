@@ -68,6 +68,21 @@ def ends_at(sketch: Sketch, point: str) -> list[End]:
     ]
 
 
+def joined_at(sketch: Sketch, a: str, b: str) -> str | None:
+    """The point where a curve and one other thing meet, and nothing else does. There a
+    handle can keep the two smooth, so that takes no constraint."""
+    shapes = {shape.id: shape for shape in sketch.shapes}
+    for id, other in ((a, b), (b, a)):
+        curve = shapes.get(id)
+        if not isinstance(curve, Curve):
+            continue
+        for side in SIDES:
+            partner = partner_of(sketch, (curve, side))
+            if partner and partner[0].id == other:
+                return point_of((curve, side))
+    return None
+
+
 def type_of(sketch: Sketch, id: str) -> PointType:
     """One that is a corner can still have handles, from another program."""
     type = next(point.type for point in sketch.points if point.id == id)

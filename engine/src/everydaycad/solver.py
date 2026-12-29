@@ -108,7 +108,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
             return _solve_from(sketch, formulas, turned)
         except SketchError:
             about_curves = {id for id, rule in rules if isinstance(rule, CurveRule)}
-            ids = (
+            ids: list[str] = (
                 []
                 if about_curves.intersection(error.clashing)
                 else _find_chain(rules, error.clashing)

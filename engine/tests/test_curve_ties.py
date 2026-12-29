@@ -15,6 +15,7 @@ from curves import (
 )
 from sketches import Spot
 
+import everydaycad as ecad
 from everydaycad.equations import Layout, make
 from everydaycad.format_types import Sketch, Variable
 from everydaycad.formulas import Formulas
@@ -383,3 +384,66 @@ def test_rho_can_be_a_variable() -> None:
     for wrong in (2.5, 0):
         with pytest.raises(SketchError, match=r"from 0\.01 to 0\.99"):
             look_at(d.sketch(), [Variable(name="bulge", value=wrong)])
+
+
+# From Python
+
+
+def in_model() -> ecad.api.Sketch:
+    return ecad.new("Ties").add_part("Part").add_sketch("Outline")
+
+
+def test_rho_follows_a_variable_from_python() -> None:
+    sketch = in_model()
+    model = sketch._model
+    model.set_variable("fullness", 0.4)
+    made = sketch.conic((10, 0), (0, 10), (10, 10), "fullness")
+    sketch.path([made.end, (0, 0), made.start])
+    body = model.parts["Part"].extrude(sketch, 4)
+    before = model.parts["Part"].volume
+    model.set_variable("fullness", 0.7)
+    assert model.problems == [] and body
+    assert model.parts["Part"].volume > before + 10
+    model.rename_variable("fullness", "bulge")
+    assert sketch.shape(made.conic_id).model_dump()["rho"] == "bulge"
+    with pytest.raises(ValueError):
+        model.remove_variable("bulge")
+    image = sketch.mirror(made, "y-axis")
+    assert isinstance(image, ecad.api.Conic)
+    assert sketch.shape(image.conic_id).model_dump()["rho"] == "bulge"
+
+
+@pytest.mark.parametrize("wrong", ["2", "nothing", "3 mm", "1/0"])
+def test_a_wrong_rho_is_refused(wrong: str) -> None:
+    sketch = in_model()
+    made = sketch.conic((10, 0), (0, 10), (10, 10))
+    before = sketch.data.model_dump()
+    with pytest.raises(ValueError):
+        sketch.set_rho(made.conic_id, wrong)
+    assert sketch.data.model_dump() == before
+
+
+def test_a_part_of_a_conic_with_a_variable_stays_where_it_was() -> None:
+    sketch = in_model()
+    sketch._model.set_variable("fullness", 0.7)
+    made = sketch.conic((10, 0), (0, 10), (10, 10), "fullness")
+    middle = 5 + 5 * 0.7
+    sketch.split(made.conic_id, (middle, middle))
+    halves = [it for it in sketch.data.shapes if it.kind == "conic"]
+    assert len(halves) == 2 and all(isinstance(it.rho, float) for it in halves)
+    at = next(it.at for it in sketch.data.points if it.id == halves[0].end)
+    assert at == pytest.approx((middle, middle), abs=1e-4)
+
+
+def test_ties_to_curves_from_python() -> None:
+    sketch = in_model()
+    made = sketch.conic((40, 0), (0, 40), (40, 40), 0.5)
+    [line] = sketch.path([(0, 60), (60, 5)]).shapes
+    point = sketch.data.points[-1].id
+    before = sketch.freedoms
+    sketch.tangent(line, made.conic_id)
+    assert len(sketch.freedoms) == len(before) - 1
+    sketch.coincident(point, made.conic_id)
+    path = sketch.path([made.end, ecad.PathPoint(-20, 60, ahead=(-5, 5))])
+    with pytest.raises(SketchError, match="set_point_type"):
+        sketch.tangent(path.shapes[0], made.conic_id)

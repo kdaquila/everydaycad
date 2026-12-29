@@ -356,6 +356,8 @@ class _Curve:
                 [-3 * u * u, 3 * u * (u - 2 * t), 3 * t * (2 * u - t), 3 * t * t]
             )
             second = np.array([6 * u, 6 * (t - 2 * u), 6 * (u - 2 * t), 6 * t])
+        if len(self.at) == 4:  # All of them count the same.
+            return _Spot(plain, first, second)
         plain, first, second = (it * self._weights for it in (plain, first, second))
         whole, faster, fastest = plain.sum(), first.sum(), second.sum()
         parts = plain / whole
@@ -464,8 +466,17 @@ class Sum:
             self._turn = len(self.at)
             self.at.append(layout.turn)
         self.count = 1 if isinstance(rule, RunsOn) else 2
+        self._last: tuple[bytes, list[Row]] | None = None
 
     def work_out(self, q: Numbers) -> list[Row]:
+        """How far off each equation is, and its slopes. The last answer is remembered,
+        as each step of a drag asks a few times about the same places."""
+        here, last = q.tobytes(), self._last
+        if last is None or last[0] != here:
+            self._last = last = here, self._work_out(q)
+        return last[1]
+
+    def _work_out(self, q: Numbers) -> list[Row]:
         nothing = np.zeros(len(self.at), dtype=np.complex128)
 
         def get(id: str) -> Moving:
