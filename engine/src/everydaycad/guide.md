@@ -25,7 +25,7 @@ import everydaycad as ecad
 model = ecad.new("Wall plate")
 model.set_variable("width", 80)
 model.set_variable("height", 50)
-model.set_variable("edge", 10, note="From the middle of a hole to the edge")
+model.set_variable("edge", 10, description="From the middle of a hole to the edge")
 
 plate = model.add_part("Plate", material="steel")
 outline = plate.add_sketch("Plate outline")  # on XY, unless you say on="XZ" or a face
@@ -66,7 +66,7 @@ except ecad.MissingVersion:  # You never saved this file, so see who did what.
 model = ecad.open(path, by="Claude")  # The app shows that you are working on it.
 print(model.variables, model.problems)
 for step in model.parts["Plate"].steps.values():
-    print(step.id, "|", step.name, "|", step.data.kind, "|", step.note)
+    print(step.id, "|", step.name, "|", step.data.kind, "|", step.description)
 model.picture("before.png")
 
 model.set_variable("height", 60)
@@ -85,6 +85,7 @@ model.picture("after.png")
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
 - What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save.
 - Use one name in `by` every time, also in `ecad.open`, and say in `note` what you did. The person sees both, with an Undo button.
+- To say what a thing is for, give it a `description`: `set_variable`, `part`, every step and every joint take one. The person sees it when they hover over it in the app. Read those that are there before you change something, and correct one that isn't true any more.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
 
 ## Sketches that hold

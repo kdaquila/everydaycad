@@ -18,7 +18,7 @@ from everydaycad.api import Sketch
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
 model = ecad.new("Grand piano hammer")
-for name, size, note in (
+for name, size, description in (
     ("shank", 130, "From the pin to the middle of the head"),
     ("bore", 57, "From the middle of the shank up to the tip of the crown"),
     ("head_length", 79.5, "From the crown to the bottom of the tail"),
@@ -38,7 +38,7 @@ for name, size, note in (
     ("wire", 1.2, "Keeps the felt from coming off"),
     ("wire_at", "felt_end + 5", "From the middle of the shank up to the wire"),
 ):
-    model.set_variable(name, size, description=note)
+    model.set_variable(name, size, description=description)
 # Heights are from the middle of the shank, which is where 0 is, and so is the pin.
 model.set_variable(
     "wood_height", "bore - felt_crown", description="Up to the top of the wood"
