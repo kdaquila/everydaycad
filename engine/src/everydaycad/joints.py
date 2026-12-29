@@ -67,6 +67,8 @@ LOOSE = 2e-4
 """An equation that is this close to following from the others counts as doing so."""
 TIGHT = 1e-7
 """The same, to get exactly there when that is possible."""
+ROUNDING = 4e-15
+"""A share of a number in a matrix. Less than this is lost when that is solved."""
 SOFT = 1e-2
 """How much a pull gives way to the joints."""
 TURN = 0.2  # radians, how far a part turns at most in one step on its way
@@ -238,8 +240,7 @@ class Stops:
         if not self.near:
             return []
         own = self.rows[self.near]
-        both = least_square(rows)
-        both[np.diag_indices(len(rows))] += LOOSE**2
+        both = give_way(least_square(rows), LOOSE**2)
         # What the joints leave of the pull, and of the ways to each stop.
         free = np.vstack([own, pull])
         free = free - np.linalg.solve(both, rows @ free.T).T @ rows
@@ -1754,12 +1755,10 @@ def _least(rows: Array, wanted: Array, give: Array) -> Array:
     that say the same twice, or nearly, do no harm."""
     count, width = rows.shape
     if count <= width:
-        both = least_square(rows)
-        both[np.diag_indices(count)] += give
+        both = give_way(least_square(rows), give)
         return rows.T @ np.linalg.solve(both, wanted)
     scaled = rows / give[:, None]
-    both = rows.T @ scaled
-    both[np.diag_indices(width)] += 1
+    both = give_way(rows.T @ scaled, 1)
     return np.linalg.solve(both, scaled.T @ wanted)
 
 
@@ -1797,7 +1796,7 @@ def _pressed(ways: Array, pull: Array) -> list[int]:
         pushing[int(np.argmax(short))] = True
         while pushing.any():
             own = np.flatnonzero(pushing)
-            square = both[own[:, None], own] + 1e-12 * np.eye(len(own))
+            square = give_way(both[own[:, None], own], 1e-12)
             wanted = np.zeros(len(ways))
             wanted[own] = np.linalg.solve(square, needed[own])
             wrong = own[wanted[own] <= 0]
@@ -1808,6 +1807,16 @@ def _pressed(ways: Array, pull: Array) -> list[int]:
             push = push + share * (wanted - push)
             pushing &= push > 1e-15
     return np.flatnonzero(pushing).tolist()
+
+
+def give_way(square: Array, give: Array | float) -> Array:
+    """Let each equation of a square matrix give way by so much, in place. Rows get long
+    where parts are far apart, and next to those a small number would be lost. Then
+    equations that say the same twice couldn't be solved, so it is never less than what
+    rounding leaves."""
+    own = np.diag_indices(len(square))
+    square[own] += np.maximum(give, ROUNDING * square[own])
+    return square
 
 
 def least_square(rows: Array) -> Array:

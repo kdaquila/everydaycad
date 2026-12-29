@@ -7,6 +7,7 @@ import sys
 import weakref
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -21,7 +22,18 @@ from everydaycad.dragging import Carry, Drag, Spot, Trail
 from everydaycad.format import FormatError
 from everydaycad.format_types import EcadDocument, Joint, Part, PartPlace, Revolute
 from everydaycad.joint_desk import JointDesk
-from everydaycad.joints import Frame, Link, Mechanism, Pose, matrix
+from everydaycad.joints import (
+    LOOSE,
+    TIGHT,
+    Frame,
+    Link,
+    Mechanism,
+    Pose,
+    _least,
+    give_way,
+    matrix,
+    quaternions,
+)
 from everydaycad.placing import DRAWN, moving
 from everydaycad.worker import _tie
 
@@ -530,3 +542,82 @@ def test_a_part_without_joints_just_goes_there():
     part = model.add_part("Box")
     assert part.drag((0, 0, 0), (1, 2, 3)) == 0
     assert part.moved == (1, 2, 3)
+
+
+# Equations that say the same twice
+
+
+@pytest.mark.parametrize("least", [TIGHT, LOOSE])
+@pytest.mark.parametrize("long", [1, 10, 1000, 1e6])
+def test_equations_that_say_the_same_twice_are_solved(long: float, least: float):
+    """Rows get long where parts are far apart. What is added to solve them was lost
+    next to that. With as many rows as columns or fewer it solves for the rows, and
+    otherwise for the columns."""
+    chance = np.random.default_rng(1)
+    for count in (2, 3) * 10:
+        some = long * chance.integers(-3, 4, (2, 6)).astype(float)
+        rows = np.concatenate([some] * count + [some[:1] - some[1:]])
+        wanted = rows @ chance.normal(size=6)
+        step = _least(rows, wanted, np.full(len(rows), least**2))
+        assert rows @ step == close(wanted, abs=1e-6 * long)
+        assert np.abs(step).max() < 10
+
+
+def test_equations_of_unlike_sizes_keep_their_own_give():
+    square = give_way(np.diag([1.0, 1e12]), 1e-8)
+    assert square[0, 0] - 1 == close(1e-8)
+    assert square[1, 1] > 1e12
+
+
+def aligned(places: Sequence[tuple[Any, Any]], ways: Any, leaning: Any) -> Mechanism:
+    """A part on a grounded one, by two aligns and an angle of 0. The second places are
+    turned about their z."""
+    links: list[Link] = []
+    for (at, other), kind, turn in zip(
+        places, ("flush", "flush", "leaning"), (0.0, 60.0, 60.0), strict=True
+    ):
+        own = leaning if kind == "leaning" else ways
+        on_a = Frame(np.array(at, dtype=float), own)
+        on_b = Frame(np.array(other, dtype=float), own @ turned(0, 0, turn))
+        lean = 0.0 if kind == "leaning" else None
+        links.append(Link(kind, kind, 1, 0, on_a, on_b, lean=lean))
+    return Mechanism(2, links, {0})
+
+
+def turned(*degrees: float) -> Any:
+    return matrix(quaternions(np.radians(np.array(degrees))))
+
+
+def test_two_aligns_and_an_angle_can_be_dragged():
+    """One in ten of these stopped with "Singular matrix"."""
+    places = [
+        ((0, 1, 5), (2, 10, -10)),
+        ((-3, -3, -2), (6, 13, -17)),
+        ((-3, 0, 3), (13, -5, -10)),
+    ]
+    mechanism = aligned(places, turned(180, 0, 0), turned(90, 0, 0))
+    start = mechanism.together(drawn(mechanism))
+    assert start
+    chance = np.random.default_rng(3)
+    for _ in range(25):
+        at, by = chance.integers(-5, 6, 3), 10.0 * chance.integers(-6, 7, 3)
+        spot = Spot(at.astype(float))
+        drag = Drag(mechanism, start, 1, spot)
+        spot.towards(start.at[1] + by)
+        assert any(drag.pull() for _ in range(30))
+        assert mechanism.gap(drag.pose) < 1e-6
+        # It slides along the faces, and can't leave them.
+        assert drag.left() == close(abs(by[2] - at[2]), abs=1e-3)
+
+
+def test_two_aligns_and_an_angle_that_clash_far_away():
+    """This stopped with "Singular matrix"."""
+    places = [
+        ((-2, 2, 2), (-85, -27, -15)),
+        ((2, 0, -5), (-94, -26, -15)),
+        ((-2, 1, -4), (-93, -29, -7)),
+    ]
+    mechanism = aligned(places, turned(30, 0, 0), turned(120, 0, 0))
+    assert mechanism.settle(drawn(mechanism)) is None
+    assert mechanism.together(drawn(mechanism)) is None
+    assert mechanism.clashing(drawn(mechanism)) == [0, 1]
