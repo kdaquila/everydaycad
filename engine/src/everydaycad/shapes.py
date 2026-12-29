@@ -24,7 +24,7 @@ from typing import Any
 from build123d import Edge, Face, Vertex
 
 from everydaycad.closest import MOST, closest, listing
-from everydaycad.format import NotFound
+from everydaycad.format import NotFound, untagged
 from everydaycad.naming import NamedSolid
 
 AND = " & "
@@ -77,7 +77,8 @@ class Shapes:
 
 
 def find_shapes(solid: NamedSolid) -> Shapes:
-    names = {face: tuple(names) for face, names in solid.names.items()}
+    names = _best_first(solid.names)
+    edge_names = _best_first(solid.edge_names)
     edges = {edge: faces for edge, faces in solid.beside.items() if len(faces) == 2}
 
     next_to: dict[Face, set[Face]] = {face: set() for face in names}
@@ -109,7 +110,8 @@ def find_shapes(solid: NamedSolid) -> Shapes:
         is_shared: bool = True,
     ) -> _Unnamed[T]:
         ordered = sorted(
-            faces, key=lambda face: ([*map(solid.age, names[face])], places[face])
+            faces,
+            key=lambda face: ([*map(solid.age, solid.names[face])], places[face]),
         )
         own = set(ordered)
         apart = [(piece, beside - own) for piece, beside in pieces]
@@ -121,8 +123,10 @@ def find_shapes(solid: NamedSolid) -> Shapes:
     places = {face: place for place, face in enumerate(names)}
     namer = _Namer(solid, names)
 
-    def of_points(pieces: Iterable[Edge]) -> list[str]:
-        found = [name for it in pieces for name in solid.edge_names.get(it, [])]
+    def of_points(pieces: Sequence[Edge]) -> list[str]:
+        found = [name for it in pieces for name in edge_names.get(it, ())]
+        if len(found) == len(edge_names.get(pieces[0], ())):
+            return found
         return sorted(dict.fromkeys(found), key=solid.age)
 
     whole = solid.whole_edges
@@ -151,6 +155,29 @@ def find_shapes(solid: NamedSolid) -> Shapes:
             ]
         ),
     )
+
+
+def _best_first[T: (Face, Edge)](
+    named: Mapping[T, list[str]],
+) -> dict[T, tuple[str, ...]]:
+    """The names of each thing, with the one to go by first. That is the oldest, as they
+    come. But a side of a loft lies between two lines, and has a name from both. If the
+    first one makes several sides, and the other only this one, the other is better."""
+    count = Counter(name for names in named.values() for name in names)
+
+    def best(names: list[str]) -> tuple[str, ...]:
+        if len(names) < 2 or count[names[0]] == 1:
+            return tuple(names)
+        step, _, item = names[0].partition("/")
+        tag = untagged(item)[1]
+        for name in names[1:]:
+            maker, _, other = name.partition("/")
+            its = untagged(other)[1]
+            if maker == step and tag and its and its != tag and count[name] == 1:
+                return name, *(it for it in names if it != name)
+        return tuple(names)
+
+    return {thing: best(names) for thing, names in named.items()}
 
 
 def _inside(split: Iterable[Sequence[Edge]]) -> set[Vertex]:

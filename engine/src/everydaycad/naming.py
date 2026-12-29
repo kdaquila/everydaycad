@@ -17,6 +17,7 @@ from typing import Literal
 
 from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
+from nanocct.BOPAlgo import BOPAlgo_GlueEnum
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
@@ -363,11 +364,14 @@ def combine(
     others: Sequence[NamedSolid],
     *,
     keep_lines: bool = False,
+    only_touch: bool = False,
 ) -> NamedSolid | None:
     """Join solids, cut the others out of the first, or keep what they share with it.
     None if nothing is left.
 
     `keep_lines` keeps the lines where the others meet the first, between flush faces.
+    `only_touch` is for solids that lie against each other and share no room. That is
+    many times faster, and wrong if they do.
     """
     match operation:
         case "add" | "join":
@@ -376,6 +380,8 @@ def combine(
             work = BRepAlgoAPI_Cut()
         case "intersect":
             work = BRepAlgoAPI_Common()
+    if only_touch:
+        work.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
     if not carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
 
