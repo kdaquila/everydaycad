@@ -1262,7 +1262,7 @@ export interface ArrayCopies {
    */
   id: string;
   /**
-   * The middle of the original, where it was drawn.
+   * The middle of the original. For steps of a part that is where they were drawn, and for whole parts where they are now.
    *
    * @minItems 3
    * @maxItems 3

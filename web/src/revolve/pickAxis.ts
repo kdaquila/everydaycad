@@ -36,7 +36,7 @@ export const isInPlane = (on: string) =>
   liesIn(sketchIn(currentDocument(), useExtrude.getState().draft?.sketch), on);
 
 /** The axes of the origin are in the view even when nothing else is. */
-function originUnder(lens: Lens, x: number, y: number) {
+export function originUnder(lens: Lens, x: number, y: number) {
   if (!useWindow.getState().showOrigin) return undefined;
   const start = pixelOf(new Vector3(), lens);
   const axes = Object.entries(ORIGIN_AXES).map(([on, { way }]) => {

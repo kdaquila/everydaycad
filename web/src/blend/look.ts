@@ -15,7 +15,7 @@ export interface Trouble {
   choices: Thing[];
 }
 
-export const { useLook, problemNow, solidsBefore, edgeCalled } = makePickLook({
+export const { useLook, problemNow, solidsBefore, solidOf, edgeCalled } = makePickLook({
   useDraft: useBlend,
   fileWith,
   troubleOf: ({ at: [list, group, field, item], message, choices }, draft): Trouble | undefined => {

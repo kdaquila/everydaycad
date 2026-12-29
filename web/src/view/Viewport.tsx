@@ -6,6 +6,7 @@ import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
 import { BlendView } from "@/blend/BlendView";
 import { LoftView } from "@/loft/LoftView";
+import { ArrayView } from "@/array/ArrayView";
 import { ShellView } from "@/shell/ShellView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
@@ -24,6 +25,7 @@ import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
 import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
+import { useAimed as useAimedArray } from "@/array/pick";
 import { useAimedPath } from "@/sweep/pickPath";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
@@ -61,6 +63,7 @@ export function Viewport() {
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
   const isOverPath = useAimedPath((state) => state.aimed.length > 0);
+  const isOverArray = useAimedArray(({ aimed }) => Object.keys(aimed).length > 0);
   const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverStartOfQuick = useQuick((state) => state.aimed !== undefined);
@@ -85,6 +88,7 @@ export function Viewport() {
           isOverPlace ||
           isOverAxis ||
           isOverPath ||
+          isOverArray ||
           isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
@@ -104,6 +108,7 @@ export function Viewport() {
           <ExtrudeView />
           <BlendView />
           <ShellView />
+          <ArrayView />
           <LoftView />
           <HoleView />
           <QuickView />

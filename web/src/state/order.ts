@@ -2,8 +2,8 @@ import type { EcadDocument, EcadFile, Step } from "@/format";
 
 import { combinedIn } from "./combining";
 import { insertsOf } from "./copies";
-import { GEOMETRY, isMarker, STEPS, stepsNamedIn, textsIn } from "./edits";
-import { firstPart, isArray, isOfParts } from "./repeating";
+import { GEOMETRY, STEPS, stepsNamedIn, textsIn } from "./edits";
+import { builds, firstPart, isArray } from "./repeating";
 
 /*
  * Which copies of parts can't be built, as their original needs them.
@@ -15,8 +15,6 @@ import { firstPart, isArray, isOfParts } from "./repeating";
  *
  * `order.py` has the same rules for the engine, and `order.python.test.ts` compares the two.
  */
-
-const builds = (step: Step) => step.kind !== "sketch" && !isMarker(step) && !isOfParts(step);
 
 /** What a combine brought is only looked up on the part that it brought it to, so
  * `combine-1/from(peg/top)` is about combine-1, and not about peg. */

@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 
 import { useDeleting } from "@/deleting/state";
+import { keptByArray, useArray } from "@/array/state";
 import { keptSketches, useExtrude } from "@/extrude/state";
 import { keptByLoft, useLoft } from "@/loft/state";
 import { keptForPipe, useQuick } from "@/quick/state";
@@ -238,7 +239,8 @@ function OtherSketches() {
   const forExtrude = useExtrude(keptSketches);
   const forLoft = useLoft(keptByLoft);
   const forPipe = useQuick(keptForPipe);
-  const kept = forExtrude ?? forLoft ?? forPipe;
+  const forArray = useArray(keptByArray);
+  const kept = forExtrude ?? forLoft ?? forArray ?? forPipe;
   const openId = useSketch((state) => state.open?.id);
   const doomed = useDeleting((state) => state.doomed);
   const partAt = usePlaces();

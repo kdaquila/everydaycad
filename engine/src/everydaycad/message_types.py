@@ -2155,7 +2155,7 @@ class ArrayCopies(BaseModel):
     """
     middle: tuple[float, float, float]
     """
-    The middle of the original, where it was drawn.
+    The middle of the original. For steps of a part that is where they were drawn, and for whole parts where they are now.
     """
     copies: list[ArrayCopy]
     """

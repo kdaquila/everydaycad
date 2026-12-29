@@ -392,6 +392,7 @@ class _Words:
 
     def _array_shape(self, shape: Fields) -> str:
         """Where the copies of an array go."""
+        shape = {key: value for key, value in shape.items() if value is not None}
 
         def many(apart: str = "one every") -> str:
             if "count" in shape:
@@ -403,8 +404,9 @@ class _Words:
 
         match shape["kind"]:
             case "line":
-                far = by()
-                if "axis" in shape:
+                if "by" in shape:
+                    far = by()
+                else:
                     far = self._show("distance", shape.get("distance", 0), " mm")
                     far += f" along {shape['axis']}"
                 each = "to the last one" if shape["to_last"] else "apart"
@@ -624,7 +626,7 @@ class _Words:
                 smooth = "smoothly " if fields.get("smooth") else ""
                 return f", which {verb}, {smooth}from {through}"
             case "steps" if fields["kind"] == "array":
-                what = [*fields.get("repeats", []), *fields.get("parts", [])]
+                what = [*(fields.get("repeats") or []), *(fields.get("parts") or [])]
                 skip = fields.get("skip")
                 left = f", without {self._show('skip', skip)}" if skip else ""
                 shape = self._show("shape", fields["shape"])

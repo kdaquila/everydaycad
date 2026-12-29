@@ -7615,7 +7615,9 @@ class Sketch(Step[ft.Sketch]):
                 for area in it.areas or []:
                     area.around = follow(area.around)
             if isinstance(step, ft.Sweep) and isinstance(step.path, ft.AlongPath):
-                self._follow_path(step.path, split, joined)
+                self._follow_path(step.path.items, split, joined)
+            if isinstance(step, ft.Array) and isinstance(step.shape, ft.CurveArray):
+                self._follow_path(step.shape.path, split, joined)
         effects = self._model._effects(before, self._home, made, self.id)
         return Edited(
             shapes, point, lost, effects.moved, effects.reshaped, effects.broken
@@ -7623,24 +7625,24 @@ class Sketch(Step[ft.Sketch]):
 
     def _follow_path(
         self,
-        path: ft.AlongPath,
+        items: list[ft.PathItem],
         split: tuple[str, str] | None,
         joined: tuple[str, str] | None,
     ) -> None:
-        there = {item.on: index for index, item in enumerate(path.items)}
+        there = {item.on: index for index, item in enumerate(items)}
         if split:
             first, second = (f"{self.id}/{id}" for id in split)
             if first in there:
                 taken = format.width_ids(self._model.file, self._home)
                 id = next(id for n in count(1) if (id := f"s{n}") not in taken)
                 item = _make(ft.PathItem, id=id, on=second)
-                path.items.insert(there[first] + 1, item)
+                items.insert(there[first] + 1, item)
         if joined:
             kept, gone = (f"{self.id}/{id}" for id in joined)
             if gone in there and kept in there:
-                del path.items[there[gone]]
+                del items[there[gone]]
             elif gone in there:
-                path.items[there[gone]].on = kept
+                items[there[gone]].on = kept
 
     def set_dimension(self, id: str, value: Size, *, note: str | None = None) -> None:
         """Change a dimension. Leaving out the note keeps the old one, and "" takes it

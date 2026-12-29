@@ -214,7 +214,7 @@ const drawings = {
       <path d="M6 5v8h8V5" />
     </>
   ),
-  pattern: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
+  array: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
   mirror: <path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z" />,
   joint: (
     <>

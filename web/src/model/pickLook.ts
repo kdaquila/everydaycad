@@ -2,10 +2,12 @@ import { create, type StoreApi, type UseBoundStore } from "zustand";
 
 import { before, circleIn, isHolding, judge, stopHolding } from "@/extrude/look";
 import type { EcadDocument, EcadFile } from "@/format";
+import { isSame } from "@/isSame";
 import type { Problem, Thing } from "@/server/messages";
 import type { Edge, Face, Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { currentDocument, openFile, useFile } from "@/state/file";
+import { withSynced } from "@/state/repeating";
 
 import { makeAsker } from "./asking";
 import { fits } from "./fits";
@@ -88,6 +90,9 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     return known && isSameShape(known, next) ? known : next;
   }
 
+  /** Copies of whole parts that the engine asked for, in the version that this makes of another. */
+  let synced: { from: EcadFile; to: EcadFile } | undefined;
+
   function want(): LookState<Trouble>["wanted"] {
     const { draft } = useDraft.getState();
     const [file, document] = [openFile(), currentDocument()];
@@ -95,7 +100,9 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     const from = fileBefore(draft, file);
     // First what there is to pick from.
     if (from && from !== get().base?.file) return { file: from };
-    return fileWith(draft, file, document) ?? (from && { file: from });
+    const next = fileWith(draft, file, document);
+    if (next && synced && isSame(next.file, synced.from)) return { ...next, file: synced.to };
+    return next ?? (from && { file: from });
   }
 
   const { ask, forget } = makeAsker(
@@ -115,6 +122,15 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
         if (next?.file === file) usePreview.setState({ preview: { file, solids } });
         else keepUp();
         return;
+      }
+      if (solids.synced?.length) {
+        const to = withSynced(file, solids.synced);
+        // An answer can be about something older.
+        if (file === wanted.file && !isSame(to, file)) {
+          synced = { from: file, to };
+          set({ wanted: { ...wanted, file: to } });
+          return;
+        }
       }
       usePreview.setState({ preview: { file, solids, step: wanted.step } });
       // What is typed since then can have other rows.
@@ -195,5 +211,5 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     return others.length ? undefined : face;
   }
 
-  return { useLook, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
+  return { useLook, want, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
 }

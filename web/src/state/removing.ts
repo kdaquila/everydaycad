@@ -1,4 +1,4 @@
-import type { Combine, EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
+import type { Combine, EcadDocument, EcadFile, RigidGroup, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
@@ -14,7 +14,7 @@ import {
   stepsNamedIn,
   textsIn,
 } from "./edits";
-import { type ArrayStep, isArray, isArrayCopy, isOfParts, withSkip } from "./repeating";
+import { type ArrayStep, builds, isArray, isArrayCopy, placedIn, withSkip } from "./repeating";
 
 /*
  * What goes when steps or parts are taken out, and what needs them. `removing.py` works it out in
@@ -40,10 +40,6 @@ export interface Removal {
   back: string[];
 }
 
-/** Whether a step changes a solid. */
-export const builds = (step: Step) =>
-  step.kind !== "sketch" && !isMarker(step) && !isOfParts(step);
-
 /** Steps are never changed in place, so this is only worked out once for each. */
 const known = new WeakMap<Step, ReadonlySet<string>>();
 
@@ -62,10 +58,10 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
 
 /** Whether nothing is left that it repeats. */
 const isEmpty = (
-  { repeats = [], parts = [] }: Pick<ArrayStep, "repeats" | "parts">,
+  { repeats, parts }: Pick<ArrayStep, "repeats" | "parts">,
   gone: ReadonlySet<string>,
   goneParts: ReadonlySet<string>,
-) => repeats.every((id) => gone.has(id)) && parts.every((id) => goneParts.has(id));
+) => (repeats ?? []).every((id) => gone.has(id)) && (parts ?? []).every((id) => goneParts.has(id));
 
 /** What it can't do without. An array can do without some of what it repeats. */
 function usesFully(step: Step): ReadonlySet<string> {
@@ -256,17 +252,21 @@ const without = <Thing extends { id: string }>(things: Thing[], ids: string[]) =
  */
 export function settled(file: EcadFile, documentId: string, placed: PlacedPart[]): EcadFile {
   const solved = new Map(placed.map((it) => [it.id, it]));
-  const settle = (part: Part): Part => {
-    const now = solved.get(part.id);
-    if (!now || !isSame(now.was, part.place)) return part;
-    const { place: _, ...rest } = part;
-    return now.place ? { ...rest, place: now.place } : rest;
-  };
+  const settle = (document: EcadDocument) =>
+    placedIn(
+      document,
+      Object.fromEntries(
+        document.parts.flatMap(({ id, place }) => {
+          const now = solved.get(id);
+          return now && isSame(now.was, place) ? [[id, now.place ?? undefined]] : [];
+        }),
+      ),
+    );
   if (!placed.length) return file;
   return {
     ...file,
     documents: file.documents.map((document) =>
-      document.id === documentId ? { ...document, parts: document.parts.map(settle) } : document,
+      document.id === documentId ? settle(document) : document,
     ),
   };
 }

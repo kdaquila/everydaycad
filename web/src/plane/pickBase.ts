@@ -1,5 +1,6 @@
 import type { Vector3 } from "three";
 
+import { keptByArray, useArray } from "@/array/state";
 import { keptSketches, useExtrude } from "@/extrude/state";
 import { keptForPipe, useQuick } from "@/quick/state";
 import type { Position } from "@/format";
@@ -70,6 +71,7 @@ export function shownSketches() {
   const kept =
     keptSketches(useExtrude.getState()) ??
     keptByLoft(useLoft.getState()) ??
+    keptByArray(useArray.getState()) ??
     keptForPipe(useQuick.getState());
   return (document?.steps ?? []).flatMap((step) => {
     const plane =

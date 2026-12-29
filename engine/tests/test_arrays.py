@@ -8,6 +8,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad.api import Array, Extrude, Model, Part
+from everydaycad.changes import compare
 from everydaycad.format import check, kind_of, parse, to_text
 from everydaycad.measure import volume
 from everydaycad.rebuild import rebuild
@@ -115,6 +116,26 @@ def test_a_curve_starts_where_the_original_is(align: bool):
         assert turned[1] == pytest.approx((0, 0, 1))
     else:
         assert turned is None
+
+
+def test_a_line_of_the_curve_that_is_split_and_joined_again():
+    model, part, peg = with_peg((-20, -20))
+    way = part.add_sketch("Way")
+    way.path([(-40, -20), (0, -20), (0, 20)])
+    row = part.array_curve(peg, way, count=4, name="Row")
+    before = size_of(model)
+    done = way.split("l2", at=(0, 5))
+    assert not done.broken
+    assert not done.reshaped
+    shape = row.data.shape
+    assert shape.kind == "curve"
+    path = shape.path
+    assert [item.on for item in path] == ["way/l1", "way/l2", "way/l3"]
+    assert len({item.id for item in path}) == 3
+    assert size_of(model) == pytest.approx(before)
+    assert done.point
+    assert not way.close_gap(done.point).reshaped
+    assert [item.on for item in shape.path] == ["way/l1", "way/l2"]
 
 
 def test_a_closed_curve_is_gone_around_once():
@@ -548,3 +569,35 @@ def test_a_copy_that_belongs_to_nothing_is_a_problem():
     assert "is this copy already" in " ".join(it.message for it in check(model.file))
     step.number = None
     assert any("array and number go together" in it.message for it in check(model.file))
+
+
+def test_the_history_says_what_every_array_does():
+    model, part, peg = with_peg((0, 0))
+    dots = part.add_sketch("Dots")
+    for at in ((0, 0), (20, 0)):
+        dots.point(at)
+    way = part.add_sketch("Way")
+    way.path([(0, 0), (30, 0)])
+    before = parse(to_text(model.file))[0]
+    line = part.array_line(peg, "X", 8, count=2, name="Line")
+    part.array_line(line, count=2, by=(0, 9, 0), to_last=True, name="By")
+    part.array_circle(peg, "Z", distance=9, angle=90, skip=[2], name="Circle")
+    part.array_curve(peg, way, distance=9, name="Curve")
+    part.array_transform(peg, count=2, by=(1, 0, 0), name="Moved")
+    part.array_transform(peg, count=2, around="Z", angle=5, name="Turned")
+    part.array_points(peg, dots, "p1", name="Points")
+    model.array_line(part, "Y", 90, count=2, name="Plates")
+    said = [str(it) for it in compare(before, parse(to_text(model.file))[0])]
+    assert [text.partition("which ")[2] for text in said if "Added array" in text] == [
+        "repeats peg 2 times in a line, 8 mm along X apart.",
+        "repeats line 2 times in a line, by (0, 9, 0) mm to the last one.",
+        "repeats peg one every 9 mm around Z, over 90 degrees, without copy 2.",
+        "repeats peg one every 9 mm along way/l1.",
+        "repeats peg 2 times, each time by (1, 0, 0) mm.",
+        "repeats peg 2 times, each time by 5 degrees around Z.",
+        "repeats peg at the points of dots, from p1 on.",
+        "repeats plate 2 times in a line, 90 mm along Y apart.",
+    ]
+    line.count = 3
+    after = parse(to_text(model.file))[0]
+    assert len(compare(before, after)) == len(said)

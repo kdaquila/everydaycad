@@ -1,5 +1,6 @@
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
+import { isOfParts } from "@/state/repeating";
 
 const withoutLooks = (file: EcadFile) => ({
   ...file,
@@ -10,7 +11,8 @@ const withoutLooks = (file: EcadFile) => ({
       name: undefined,
       material: undefined,
       color: undefined,
-      place: undefined,
+      // An array of whole parts goes by where they are.
+      place: document.steps.some(isOfParts) ? part.place : undefined,
     })),
     steps: document.steps.map((step) => ({ ...step, name: undefined, group: undefined })),
   })),

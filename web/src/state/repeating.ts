@@ -1,4 +1,8 @@
-import type { Array1, EcadDocument, Insert, Sketch, Step } from "@/format";
+import type { Array1, EcadDocument, EcadFile, Insert, PartPlace, Sketch, Step } from "@/format";
+import { isSame } from "@/isSame";
+import { andThen, type Placing, placingOf, undone, writtenOf } from "@/move/placing";
+import type { Places } from "@/move/state";
+import type { SyncedCopies } from "@/server/messages";
 
 /*
  * What an array repeats, and what its copies are called.
@@ -25,6 +29,12 @@ export const isArray = (step: Step | undefined): step is ArrayStep => step?.kind
 /** Whether this repeats whole parts. Its copies then are parts of their own. */
 export const isOfParts = (step: Step | undefined): step is ArrayStep =>
   isArray(step) && step.part === undefined;
+
+const NO_SHAPE = new Set<Step["kind"]>(["sketch", "plane", "axis", "point", "ucs"]);
+
+/** Whether a step changes a solid. An array of whole parts doesn't, as each copy has a step of its
+ * own. */
+export const builds = (step: Step) => !NO_SHAPE.has(step.kind) && !isOfParts(step);
 
 /** The steps that an array repeats, with those that the arrays in it repeat, and those arrays. */
 export function closure(steps: Step[], array: Pick<ArrayStep, "repeats">): Set<string> {
@@ -96,7 +106,9 @@ export const skippedIn = (array: Pick<ArrayStep, "skip">) => new Set(array.skip?
 export function inCopyOrder(copies: Iterable<CopyNumber>): CopyNumber[] {
   const all = [...new Set(copies)];
   const numbers = all.filter((each) => typeof each === "number").toSorted((a, b) => a - b);
-  const points = all.filter((each) => typeof each === "string").toSorted((a, b) => (a < b ? -1 : 1));
+  const points = all
+    .filter((each) => typeof each === "string")
+    .toSorted((a, b) => (a < b ? -1 : 1));
   return [...numbers, ...points];
 }
 
@@ -114,7 +126,97 @@ export const withSkip = <Own extends Pick<ArrayStep, "skip">>(array: Own, skip: 
 export const isArrayCopy = (step: Step | undefined): step is Insert & { array: string } =>
   step?.kind === "insert" && step.array !== undefined;
 
+/**
+ * These places, with those of the copies that arrays make of the parts. The original leads, so its
+ * copies go along with it, and one that was moved by itself stays off by as much.
+ */
+export function withArrayCopies({ parts, steps }: EcadDocument, places: Places): Places {
+  const own = new Map(steps.flatMap((it) => (isArrayCopy(it) ? [[it.part, it.original]] : [])));
+  if (!own.size) return places;
+  const before = new Map(parts.map(({ id, place }) => [id, place]));
+  const were = new Map(parts.map(({ id, place }) => [id, placingOf(place)]));
+  const now = new Map<string, Placing>();
+  const found: Record<string, PartPlace | undefined> = { ...places };
+  const look = (id: string): Placing => {
+    const done = now.get(id);
+    if (done) return done;
+    const was = were.get(id)!;
+    now.set(id, was); // A file by hand could go around in a circle.
+    const source = own.get(id);
+    if (id in places && !isSame(writtenOf(placingOf(places[id])), writtenOf(was)))
+      now.set(id, placingOf(places[id])); // It goes somewhere by itself.
+    else if (source !== undefined && were.has(source)) {
+      const [lead, start] = [look(source), were.get(source)!];
+      if (lead !== start) {
+        const isAlong = isSame(before.get(id), before.get(source));
+        now.set(id, isAlong ? lead : andThen(andThen(lead, undone(start)), was));
+        found[id] = writtenOf(now.get(id)!);
+      }
+    }
+    return now.get(id)!;
+  };
+  for (const { id } of parts) look(id);
+  return found;
+}
+
+/** The document with these parts in other places, and the copies that go along. */
+export function placedIn(document: EcadDocument, places: Places): EcadDocument {
+  const all = withArrayCopies(document, places);
+  const parts = document.parts.map((part) => {
+    if (!(part.id in all)) return part;
+    const { place: _place, ...rest } = part;
+    const place = all[part.id];
+    return place ? { ...rest, place } : rest;
+  });
+  return { ...document, parts };
+}
+
+/** The file with as many copies of whole parts as their arrays make, which the engine worked out. */
+export const withSynced = (file: EcadFile, synced: SyncedCopies[]): EcadFile => ({
+  ...file,
+  documents: file.documents.map((document) => {
+    const news = synced.find((each) => each.document === document.id);
+    if (!news) return document;
+    const removed = new Set(news.removed);
+    const parts = document.parts.filter(({ id }) => !removed.has(id));
+    const steps = document.steps.filter((it) => !(isArrayCopy(it) && removed.has(it.part)));
+    for (const { id, name, original, array, number, place, after_part, after_step } of news.added) {
+      const [part, step] = [
+        parts.findIndex((it) => it.id === after_part),
+        steps.findIndex((it) => it.id === after_step),
+      ];
+      parts.splice(part < 0 ? parts.length : part + 1, 0, { id, name, ...(place && { place }) });
+      steps.splice(step < 0 ? steps.length : step + 1, 0, {
+        id,
+        name,
+        kind: "insert",
+        part: id,
+        original,
+        array,
+        number,
+      });
+    }
+    return { ...document, parts, steps };
+  }),
+});
+
 // Names
+
+/** The name on the original, and which copies it is on, from the inside out. */
+export function offArrays(name: string) {
+  const copies: { array: string; copy: string }[] = [];
+  const strip = (text: string): string => {
+    const start = /(?<![a-z0-9/-])([a-z0-9-]+)\/([0-9]+|[a-z]+[0-9]+)\((?=[a-z0-9-]+\/)/.exec(text);
+    if (!start) return text;
+    const from = start.index + start[0].length;
+    const end = endOf(text, from);
+    const inner = strip(text.slice(from, end));
+    const [, array, copy] = start as unknown as [string, string, string];
+    if (!copies.some((it) => it.array === array && it.copy === copy)) copies.push({ array, copy });
+    return text.slice(0, start.index) + inner + strip(text.slice(end + 1));
+  };
+  return { name: strip(name), copies };
+}
 
 const STEP = /(?<![a-z0-9/-])(?:[a-z0-9-]+\/)+/g;
 const AROUND = /(?:side|corner|inside|outside)\(/y;

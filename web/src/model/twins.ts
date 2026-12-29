@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { useArray } from "@/array/state";
 import { useBlend } from "@/blend/state";
 import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
@@ -11,7 +12,7 @@ import { useShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { homesOf, insertOf } from "@/state/copies";
 import { PARTS, stepsNamedIn, textsIn } from "@/state/edits";
-import { builds } from "@/state/removing";
+import { builds, isArrayCopy } from "@/state/repeating";
 
 import { type Picked, useSelection } from "./selection";
 
@@ -36,7 +37,16 @@ const idsIn = (thing: object | undefined) =>
       ].join("\n")
     : "";
 
-const STORES = [usePlane, useExtrude, useBlend, useLoft, useShell, useHole, useQuick] as const;
+const STORES = [
+  usePlane,
+  useExtrude,
+  useBlend,
+  useArray,
+  useLoft,
+  useShell,
+  useHole,
+  useQuick,
+] as const;
 
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
 
@@ -62,6 +72,7 @@ export function useAtWork() {
     usePlane(({ draft }) => idsIn(draft)),
     useExtrude(({ draft }) => idsIn(draft)),
     useBlend(({ draft }) => idsIn(draft)),
+    useArray(({ draft }) => idsIn(draft)),
     useLoft(({ draft }) => idsIn(draft)),
     useShell(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
@@ -110,7 +121,10 @@ export function hiddenTwins(
     return first;
   };
   const families = new Map<string, string[]>();
+  // The copies in an array are next to each other, also where they were drawn.
+  const inArrays = new Set(document.steps.flatMap((it) => (isArrayCopy(it) ? [it.part] : [])));
   for (const id of shown) {
+    if (inArrays.has(id)) continue;
     const first = firstOf(id);
     families.set(first, [...(families.get(first) ?? []), id]);
   }

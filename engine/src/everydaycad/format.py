@@ -900,6 +900,8 @@ def tags_of(step: Step) -> list[str]:
         return [width.id for width in step.widths or []]
     if isinstance(step, Sweep) and isinstance(step.path, AlongPath):
         return [item.id for item in step.path.items]
+    if isinstance(step, Array) and isinstance(step.shape, CurveArray):
+        return [item.id for item in step.shape.path]
     if isinstance(step, Loft):
         return [section.id for section in step.sections]
     return []

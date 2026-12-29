@@ -17,8 +17,8 @@ import type {
   Step,
   UcsPlace,
 } from "@/format";
-import { placingOf, pointIn, undone, wayIn } from "@/move/placing";
-import type { JointSeat } from "@/server/messages";
+import { andThen, placingOf, pointIn, undone, wayIn, writtenOf } from "@/move/placing";
+import type { ArrayCopies, JointSeat } from "@/server/messages";
 
 import { bodiesIn, groundedIn, stayingIn } from "./bodies";
 import { awake, usedUp } from "./combining";
@@ -37,6 +37,7 @@ import {
   textsIn,
   tidyPlace,
 } from "./edits";
+import { isArrayCopy } from "./repeating";
 
 /*
  * Copies of some parts of a document, together with the joints and groups between them. A part that is itself a
@@ -612,13 +613,16 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
   );
   const newParts = copied.part.map((part): Part => {
     const { grounded: _grounded, place, ...rest } = part;
-    const inArray = document.steps.find((step) => isArrayCopy(step) && step.part === part.id);
+    const inArray = document.steps.filter(isArrayCopy).find((step) => step.part === part.id);
     const at =
-      isArrayCopy(inArray) &&
+      inArray &&
       wanted.arrays
         ?.find(({ id }) => id === inArray.array)
         ?.copies.find(({ id }) => id === String(inArray.number))?.place;
-    const own = at ? writtenOf(andThen(placingOf(at), placingOf(place))) : place;
+    // The array goes by where the original is, and a copy has that same place on top.
+    const lead = placingOf(document.parts.find(({ id }) => id === inArray?.original)?.place);
+    const drawn = at && andThen(andThen(lead, placingOf(at)), undone(lead));
+    const own = drawn ? writtenOf(andThen(drawn, placingOf(place))) : place;
     const there = movedPlace(own, by);
     return {
       ...rest,

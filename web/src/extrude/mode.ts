@@ -7,6 +7,7 @@ import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
+import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
@@ -80,6 +81,7 @@ function whyNotNow() {
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
+  if (isArraying()) return whyNotBesideArray();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
