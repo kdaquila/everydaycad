@@ -2,7 +2,8 @@ import { useAreas } from "@/area/state";
 import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
 import { useShell } from "@/shell/state";
-import type { Command } from "@/commands/commands";
+import { type Command, whyNotRun } from "@/commands/commands";
+import { useCustomizing } from "@/customizing/state";
 import { useDeleting } from "@/deleting/state";
 import { useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
@@ -60,10 +61,11 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useNotes(answer);
   useSection(answer);
   useMove(answer);
+  useCustomizing(answer);
   return useView(answer);
 }
 
 /** Whether a command can be used, kept up to date with everything that decides it. */
 export function useCommandState(command: Command) {
-  return { whyNot: useAnswer(command.whyNot), isOn: useAnswer(command.isOn) };
+  return { whyNot: useAnswer(() => whyNotRun(command)), isOn: useAnswer(command.isOn) };
 }

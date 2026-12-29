@@ -347,6 +347,12 @@ const drawings = {
   plus: <path d="M10 4v12M4 10h12" />,
   minus: <path d="M4 10h12" />,
   more: <path d="M5 10h.01M10 10h.01M15 10h.01" strokeWidth="2.5" />,
+  grip: (
+    <path
+      d="M7.5 5h.01M12.5 5h.01M7.5 10h.01M12.5 10h.01M7.5 15h.01M12.5 15h.01"
+      strokeWidth="2.5"
+    />
+  ),
   rename: <path d="M4 16l1-4 8-8 3 3-8 8zM11 6l3 3" />,
   copy: <path d="M7 7h9v9H7zM13 7V4H4v9h3" />,
   paste: <path d="M7 5H4.5v12h11V5H13M7 3.5h6v3H7zM7.5 10h5M7.5 13h5" />,
