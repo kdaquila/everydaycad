@@ -25,7 +25,7 @@ from pydantic import BaseModel, ValidationError
 from everydaycad import disk, format
 
 SUFFIX = ".ecad.json"
-FOLDER = ".everydaycad"
+FOLDER = disk.HISTORY
 NOTE = ".version.json"
 UNDER_WAY = ".saving.json"
 RENAMING = ".renaming.json"

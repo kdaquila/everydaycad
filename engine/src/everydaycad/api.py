@@ -42,6 +42,7 @@ from pydantic import BaseModel, ValidationError
 from everydaycad import (
     apart,
     bending,
+    disk,
     duplicating,
     format,
     freeing,
@@ -1081,7 +1082,7 @@ class Model(_Repeats["Part | Array"]):
     @property
     def _beside(self) -> Path | None:
         """The folder that its pictures and imported files are in."""
-        return self.path.resolve().parent if self.path else self._folder
+        return disk.real_path(self.path).parent if self.path else self._folder
 
     @property
     def _import_files(self) -> ImportFiles:
@@ -2392,18 +2393,19 @@ class Model(_Repeats["Part | Array"]):
             raise ValueError(f"The file's name has to end in {SUFFIX}.")
         target = Path(path if path is not None else self.path or "")
         _check_folder(target)
+        real = disk.real_path(target)
         in_place = self.path is not None and (
-            path is None or target.resolve() == self.path.resolve()
+            path is None or real == disk.real_path(self.path)
         )
         file = self.file.model_copy()
         if self._source and not in_place:
             file.based_on = self._source
         format.to_text(file)  # refuses bad data before any writing
-        self._save_pictures(target.resolve().parent)
-        self._save_imports(target.resolve().parent)
+        self._save_pictures(real.parent)
+        self._save_imports(real.parent)
         others = self._seen[1:] if in_place else self._seen
         request = saving.Request(
-            path=target.resolve(),
+            path=real,
             file=file,
             by=Author(kind="script", name=by.strip()),
             base=self._base if in_place else None,
@@ -2440,7 +2442,7 @@ class Model(_Repeats["Part | Array"]):
         ours, base = saved.ours or self.file.model_copy(deep=True), self._base
         apart.rename(self.file, saved.renamed)
         _take_over(self.file, saved.file)
-        if saved.path != target.resolve():
+        if saved.path != real:
             target = saved.path
         self.path = target
         seen = Seen(target.absolute(), saved.data, saved.time)
@@ -2526,7 +2528,7 @@ class Model(_Repeats["Part | Array"]):
         """Its own file, which someone else may have renamed."""
         assert self.path is not None
         known = {self._source.sha256} if self._source else set[str]()
-        return saving.where_now(self.path.resolve(), known)
+        return saving.where_now(disk.real_path(self.path), known)
 
     def _remember(self, seen: Seen) -> None:
         """What the file held when this model had everything that is in it."""

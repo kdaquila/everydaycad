@@ -11,12 +11,14 @@ import os
 import random
 import shutil
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.synchronize import Barrier
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dormant import dormant
@@ -829,6 +831,67 @@ def test_without_a_history_a_script_leaves_the_other_side_in_a_file(path: Path):
                 )
             ),
         )
+
+
+def test_windows_can_not_send_a_save_into_the_history(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Asked where a file is, it gives the name that it was just swapped out to."""
+    app(path, variable("length", 90))
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    [slot] = path.with_name(kept.FOLDER).glob("*.swap")
+    real = os.path.realpath
+
+    def late(asked: str | Path, **more: Any) -> str:
+        return str(slot) if Path(asked).name == path.name else real(asked, **more)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os.path, "realpath", late)
+        assert model.save() == path
+    assert values(path)["pin"] == 8
+
+
+def test_saves_into_the_file_behind_a_link(path: Path):
+    folder = path.with_name("links")
+    folder.mkdir()
+    try:
+        (folder / "one.ecad.json").symlink_to(path)
+        (folder / "two.ecad.json").symlink_to("one.ecad.json")
+    except OSError:
+        pytest.skip("Making links isn't allowed here.")
+    model = ecad.open(folder / "two.ecad.json")
+    model.set_variable("pin", 8)
+    model.save()
+    assert values(path)["pin"] == 8
+    assert (folder / "two.ecad.json").is_symlink()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Linux swaps in one step")
+def test_waits_for_a_slow_swap_but_not_for_a_file_that_is_gone(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = ecad.open(path)
+    model.set_variable("pin", 8)
+    real, is_out = disk.move_to_free_name, threading.Event()
+
+    def slow(file: Path, free: Path) -> None:
+        if free == path:
+            is_out.set()
+            time.sleep(0.5)
+        real(file, free)
+
+    monkeypatch.setattr(disk, "move_to_free_name", slow)
+    with ThreadPoolExecutor(1) as other:
+        saving_it = other.submit(model.save)
+        assert is_out.wait(10)
+        assert not path.exists()
+        assert ecad.open(path).variables["pin"] == 8
+        saving_it.result()
+    path.unlink()
+    start = time.monotonic()
+    assert disk.read_if_there(path) is None
+    assert time.monotonic() - start < 0.4
 
 
 def test_waits_only_so_long_for_another_program(path: Path):

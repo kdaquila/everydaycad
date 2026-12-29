@@ -12,6 +12,7 @@ import sys
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
+from itertools import chain, repeat
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,6 +22,8 @@ else:
     import fcntl
 
 LOCK_PATIENCE = 10  # seconds
+SWAP_PATIENCE = 5
+HISTORY = ".everydaycad"  # the folder where `swap` is given its slots
 
 
 class SomethingElse(Exception):
@@ -42,14 +45,50 @@ def patiently[T](action: Callable[[], T]) -> T:
 
 
 def read(path: Path) -> bytes:
-    """Read a file, even if it is being swapped. Then it can be gone for an instant."""
+    """Read a file, even if it is being swapped. Then it can be gone for an instant, or
+    longer on a busy computer. One that is really gone is noticed soon."""
     if sys.platform == "win32":
-        for wait in (0.005, 0.02, 0.05):
+        end = time.monotonic() + SWAP_PATIENCE
+        for wait in chain((0.005, 0.02), repeat(0.05)):
             try:
                 return patiently(path.read_bytes)
             except FileNotFoundError:
+                is_out = _is_swapped_out(path)
                 time.sleep(wait)
+                if time.monotonic() > end or (wait == 0.05 and not is_out):
+                    break
     return patiently(path.read_bytes)
+
+
+def _is_swapped_out(path: Path) -> bool:
+    """Whether a file is waiting for the last step of `_exchange`. It can be another
+    one, but then this only waits a bit longer."""
+    folder = path.parent
+    slots = chain((folder / HISTORY).glob("*.old"), folder.glob(f".{path.name}.*.old"))
+    return next(slots, None) is not None
+
+
+def real_path(path: Path) -> Path:
+    """Where a file really is, past any links, also while it is being swapped.
+
+    `Path.resolve` opens the file and then asks Windows what that is called. If it was
+    swapped out in between, that is a name in the history folder, and a save would go
+    there. So this only does that for the folder.
+    """
+    for _ in range(40):  # Links can go around in a circle.
+        path = path.parent.resolve() / path.name
+        try:
+            to = os.readlink(path)
+        except OSError:  # It isn't a link, or isn't there.
+            break
+        path = path.parent / to.removeprefix("\\\\?\\")
+    if sys.platform == "win32":  # The name as it is written there, for the history.
+        with suppress(OSError):
+            names = os.listdir(path.parent)
+            if path.name not in names:
+                same = (it for it in names if it.lower() == path.name.lower())
+                path = path.with_name(next(same, path.name))
+    return path
 
 
 def read_if_there(path: Path) -> bytes | None:
