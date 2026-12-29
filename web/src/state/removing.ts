@@ -1,4 +1,4 @@
-import type { Combine, EcadDocument, EcadFile, RigidGroup, Step } from "@/format";
+import type { Combine, EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
@@ -299,7 +299,7 @@ export function carryOut(
       return bringBack(document, {
         ...rest,
         parts: without(document.parts, removal.parts),
-        steps: leftOut(withoutBrought(document, gone), gone, new Set(removal.parts))
+        steps: leftOut(withoutBrought(document, gone), gone, document.parts, removal.parts)
           .filter(({ id }) => !gone.has(id))
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
@@ -309,13 +309,16 @@ export function carryOut(
   };
 }
 
-/** The steps, with the arrays that stay without what goes. A copy that goes is skipped. */
-function leftOut(steps: Step[], gone: ReadonlySet<string>, parts: ReadonlySet<string>) {
+/** The steps, with the arrays that stay without what goes. A copy that goes is skipped, unless it goes
+ * because its original does, which can be gone already. */
+function leftOut(steps: Step[], gone: ReadonlySet<string>, all: Part[], going: string[]) {
+  const parts = new Set(going);
+  const stay = new Set(without(all, going).map(idOf));
   const copies = steps.filter(isArrayCopy).filter(({ id }) => gone.has(id));
   return steps.map((step) => {
     if (!isArray(step) || gone.has(step.id)) return step;
     const skipped = copies.flatMap(({ array, number, original }) =>
-      array === step.id && number !== undefined && !parts.has(original) ? [number] : [],
+      array === step.id && number !== undefined && stay.has(original) ? [number] : [],
     );
     const left = {
       ...(step.repeats && { repeats: step.repeats.filter((id) => !gone.has(id)) }),

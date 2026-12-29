@@ -6,9 +6,10 @@ import path from "node:path";
 import { expect, test } from "vite-plus/test";
 
 import type { EcadFile } from "@/format";
+import type { ArrayCopies } from "@/server/messages";
 import { duplicateParts } from "@/state/duplicating";
 import { addArray, changeArray, type Repeated } from "@/state/edits";
-import { carryOut, planRemoval } from "@/state/removing";
+import { carryOut, carryOutCopies, planCopies, planRemoval } from "@/state/removing";
 
 const script = `
 import json
@@ -80,6 +81,13 @@ interface Case {
   copy?: string[];
 }
 
+/** Where the engine says that the copies of the second array are. */
+const RANK: ArrayCopies = {
+  id: "rank",
+  middle: [0, 0, 0],
+  copies: ["2", "3", "4"].map((id, at) => ({ id, place: { moved: [0, 30 * (at + 1), 0] } })),
+};
+
 function same({ before, add, change, remove, copy }: Case): EcadFile | undefined {
   const document = before.documents[0]!;
   if (add) return addArray(before, document.id, add);
@@ -88,13 +96,18 @@ function same({ before, add, change, remove, copy }: Case): EcadFile | undefined
     if (step?.kind !== "array" || step.shape.kind !== "line") throw new Error("No such array.");
     return changeArray(before, step.id, { ...step, shape: { ...step.shape, ...change[1] } });
   }
-  if (remove) return carryOut(before, document.id, planRemoval(document, remove), true);
+  if (remove) {
+    const copies = planCopies(before, remove.parts ?? [], document.id, remove);
+    const next = carryOut(before, document.id, planRemoval(document, remove), true);
+    return carryOutCopies(next, copies);
+  }
   return duplicateParts(before, document.id, {
     parts: new Set(copy),
     by: [0, 0, 90],
     outside: [],
     into: [],
     seats: [],
+    arrays: [RANK],
   })?.file;
 }
 

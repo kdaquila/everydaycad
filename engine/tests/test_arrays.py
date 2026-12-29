@@ -552,6 +552,21 @@ def test_a_grid_of_parts():
     assert [*model.parts] == ["peg"]
 
 
+def test_an_original_that_goes_takes_only_its_own_copies_along():
+    model, peg, ring = pegs()
+    cap = model.add_part("Cap")
+    sketch = cap.add_sketch("Cap round")
+    sketch.circle(8, at=(20, 0))
+    cap.extrude(sketch, 2, name="Lid")
+    ring.use([peg, cap])
+    model.rebuild()
+    assert len(model.parts) == 8
+    cap.remove(dependents="remove")
+    model.rebuild()
+    assert [*model.parts] == ["peg", "peg-2", "peg-3", "peg-4"]
+    assert ring.skipped == []
+
+
 def test_a_duplicate_of_a_copy_has_a_place_of_its_own():
     model, _, ring = pegs()
     [document] = model.documents.values()
