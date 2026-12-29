@@ -25,7 +25,7 @@ import { boxOfAll, flyTo, heading, useView, zoomToFit } from "./view";
  * How much there is to see around something small, as a part of the size of what it is on, and at most
  * in millimeters. Without it, a corner or a short edge would fill the view with nothing.
  */
-const AROUND = 0.1;
+const AROUND = 0.25;
 const MOST_AROUND = 10;
 
 /** Something to look at. */
