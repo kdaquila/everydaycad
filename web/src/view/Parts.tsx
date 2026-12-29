@@ -6,6 +6,7 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
+  GreaterDepth,
   MeshLambertMaterial,
 } from "three";
 
@@ -25,6 +26,7 @@ import { useSketch } from "@/sketch/state";
 import { useCurrentDocument } from "@/state/file";
 
 import { edgePieces } from "./edgePieces";
+import { BEHIND, Edges } from "./Edges";
 import { isDark, type Look, lookOf } from "./looks";
 import { Outline } from "./Outline";
 import { linear, realMaterial } from "./realMaterial";
@@ -131,6 +133,12 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
     }),
   ];
 }
+
+/** For every state a face can be in, by its number. */
+const makeAllMaterials = (look: Look, isXray: boolean, shading: View["shading"], index: number) => [
+  ...makeMaterials(look, isXray, shading),
+  ...makeCutMaterials(look, isXray, shading, index % 2 === 1),
+];
 
 /** Mostly its own glow, so that it is the same color in every light. */
 function glowing(name: Parameters<typeof themeColor>[0]) {
@@ -267,21 +275,33 @@ const Body = memo(function Body(part: BodyProps) {
   const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
   const surface = useMemo(() => lookOf({ material }, 0), [material]);
   const materials = useMemo(
-    () => [
-      ...makeMaterials(surface, isXray, shading),
-      ...makeCutMaterials(surface, isXray, shading, index % 2 === 1),
-    ],
+    () => makeAllMaterials(surface, isXray, shading, index),
     [surface, isXray, shading, index],
+  );
+  // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
+  const showsBehind = useView(
+    (view) => view.xray && view.shading === "edges" && view.edgeOpacity < 1,
+  );
+  const behind = useMemo(
+    () =>
+      showsBehind
+        ? makeAllMaterials(surface, true, "edges", index).map((each) =>
+            Object.assign(each, { depthFunc: GreaterDepth }),
+          )
+        : [],
+    [surface, showsBehind, index],
   );
   useLayoutEffect(() => {
     paint(materials, look, shading);
+    paint(behind, look, shading);
     invalidate();
-  }, [materials, look, shading, invalidate]);
+  }, [materials, behind, look, shading, invalidate]);
   const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
+  useEffect(() => () => behind.forEach((each) => each.dispose()), [behind]);
 
   useLayoutEffect(() => {
     const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, drawn)) : selected;
@@ -308,11 +328,8 @@ const Body = memo(function Body(part: BodyProps) {
       ) : (
         holdLook && <Outline edges={edges} color={holdLook} width={2} />
       )}
-      {(shading === "edges" || isWireframe) && (
-        <lineSegments geometry={edges}>
-          <lineBasicMaterial color={themeColor(edgeColor)} />
-        </lineSegments>
-      )}
+      {showsBehind && <mesh geometry={faces} material={behind} renderOrder={BEHIND} />}
+      {(shading === "edges" || isWireframe) && <Edges geometry={edges} color={edgeColor} />}
     </>
   );
 });

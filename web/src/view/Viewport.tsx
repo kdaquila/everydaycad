@@ -93,7 +93,8 @@ export function Viewport() {
     >
       {canDraw ? (
         // Colors are mixed the way the mockup did, not the way light really adds up.
-        <Canvas frameloop="demand" flat linear legacy shadows="percentage">
+        // `Edges` needs the stencil.
+        <Canvas frameloop="demand" flat linear legacy shadows="percentage" gl={{ stencil: true }}>
           <Camera />
           {showGrid && <Grid />}
           {showAxes && <Axes />}
