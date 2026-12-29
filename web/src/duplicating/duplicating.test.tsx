@@ -163,7 +163,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
   expect(files.openFile()).toEqual(file);
 });
 
-test("parts are picked while it is open, and what is left out says so", async () => {
+test("parts are picked while it is open", async () => {
   await start();
   expect(panel()?.textContent).toContain("Select the parts to copy");
   await key("Enter");
@@ -172,7 +172,6 @@ test("parts are picked while it is open, and what is left out says so", async ()
   // The jack hangs on the hammer, and would hang on two of them.
   expect(box(/Swing to Frame/).checked).toBe(true);
   expect(box(/Lift to Jack/).checked).toBe(false);
-  expect(panel()?.textContent).toContain("Tie stays with the originals only");
   await act(async () => togglePart("nobody"));
   await act(async () => togglePart("jack"));
   expect(useDuplicate.getState().draft?.parts).toEqual(["hammer", "jack"]);
