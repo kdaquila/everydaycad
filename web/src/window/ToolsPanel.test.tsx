@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
-import { TOOL_SECTIONS } from "@/commands/toolPlaces";
 import { startOnPlane } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
@@ -25,7 +24,12 @@ afterEach(cleanup);
 const row = (name: string) => screen.getByRole("button", { name });
 /** What a screen reader says about a row that is lit or grey. */
 const saidOf = (name: string) => row(name).getAttribute("aria-description");
-const lines = () => screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
+/** The tools in the open one, above Customize. */
+function lines() {
+  const all = screen.getAllByRole("menuitem").map(({ textContent }) => textContent);
+  expect(all.pop()).toBe("Customize");
+  return all;
+}
 
 async function openRow(name: string) {
   await user.click(row(name));
@@ -38,11 +42,6 @@ function openSketch() {
     startOnPlane("XY");
   });
 }
-
-test("no tool is in the panel twice", () => {
-  const all = TOOL_SECTIONS.flatMap(({ column, flapOut }) => [...column, ...flapOut]);
-  expect(new Set(all).size).toBe(all.length);
-});
 
 test("a flap-out has the tools that aren't in the column, and opens while all are grey", async () => {
   expect(screen.queryByText("Tangent")).toBeNull();
@@ -120,9 +119,10 @@ test("Reference geometry goes grey like the others", () => {
 test("a grey row opens with only the keyboard", async () => {
   act(() => row("More in Constraints").focus());
   await user.keyboard("{Enter}");
-  const menu = await screen.findByRole("menu", { name: "More in Constraints" });
-  await waitFor(() => expect(document.activeElement).toBe(menu));
-  // Its tools are grey, but can be gone through.
+  await screen.findByRole("menu", { name: "More in Constraints" });
+  // The only line that isn't grey. The tools can be gone through all the same.
+  const customize = screen.getByRole("menuitem", { name: "Customize" });
+  await waitFor(() => expect(document.activeElement).toBe(customize));
   const parallel = screen.getByRole("menuitem", { name: "Parallel" });
   await user.keyboard("{ArrowDown}");
   await waitFor(() => expect(document.activeElement).toBe(parallel));

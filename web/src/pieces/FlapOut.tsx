@@ -1,11 +1,12 @@
 import { cn } from "cn";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { Icon, type IconName } from "./Icon";
@@ -13,6 +14,9 @@ import { TipCard } from "./Tip";
 import { toolRow } from "./ToolButton";
 
 const ALL_GREY = "None of these can be used right now. Click to see them.";
+
+// In a low window it moves up or down, and in a narrow one it goes under or over the row.
+const AVOIDANCE = { side: "flip", align: "shift", fallbackAxisSide: "end" } as const;
 
 /** A row among tool buttons that opens a menu beside the panel, for what is rarely used. */
 export function FlapOut({
@@ -23,6 +27,8 @@ export function FlapOut({
   areAllGrey,
   side = "right",
   panel,
+  box,
+  returnsFocus,
   children,
 }: {
   icon: IconName;
@@ -36,6 +42,10 @@ export function FlapOut({
   side?: "left" | "right";
   /** What it opens beside. Without this, that is its own row. */
   panel?: () => Element | null | undefined;
+  /** Is there instead of the menu, and stays until this is gone. It says itself how to close it. */
+  box?: ReactNode;
+  /** The row gets the focus when the box goes away. For when that was done with the keyboard. */
+  returnsFocus?: boolean;
   children: ReactNode;
 }) {
   const row = useRef<HTMLButtonElement>(null);
@@ -49,17 +59,38 @@ export function FlapOut({
       return new DOMRect(left, top, width, height);
     },
   });
+  /** Where the row was when the box opened. The box stays there, whatever moves around it. */
+  const pinnedTop = useRef<number>(undefined);
+  const besidePinned = () => ({
+    contextElement: row.current ?? undefined,
+    getBoundingClientRect() {
+      const { left, top, width, height } = besidePanel().getBoundingClientRect();
+      pinnedTop.current ??= top;
+      return new DOMRect(left, pinnedTop.current, width, height);
+    },
+  });
+  const hasBox = box !== undefined;
+  const hadBox = useRef(false);
+  useEffect(() => {
+    if (hadBox.current && !hasBox) {
+      pinnedTop.current = undefined;
+      if (returnsFocus) row.current?.focus();
+    }
+    hadBox.current = hasBox;
+  }, [hasBox, returnsFocus]);
+
   const isGrey = areAllGrey && !inUse;
   const [isOpen, setIsOpen] = useState(false);
   return (
-    <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+    <DropdownMenu open={isOpen && !hasBox} onOpenChange={(open) => setIsOpen(open && !hasBox)}>
       {/* While it is open, the card would be on top of the menu. */}
-      <Tooltip disabled={!isGrey || isOpen} disableHoverablePopup>
+      <Tooltip disabled={!isGrey || isOpen || hasBox} disableHoverablePopup>
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
               ref={row}
               aria-label={label}
+              {...(hasBox && { "aria-expanded": true })}
               aria-description={inUse ? `${inUse} is in use` : isGrey ? ALL_GREY : undefined}
               className={cn(
                 toolRow,
@@ -85,11 +116,23 @@ export function FlapOut({
         anchor={besidePanel}
         side={side}
         alignOffset={-4} // The first line is level with the row.
-        // In a low window it moves up or down, and in a narrow one it goes under or over the row.
-        collisionAvoidance={{ side: "flip", align: "shift", fallbackAxisSide: "end" }}
+        collisionAvoidance={AVOIDANCE}
       >
         {children}
       </DropdownMenuContent>
+      <Popover open={hasBox}>
+        <PopoverContent
+          aria-label={label}
+          anchor={besidePinned}
+          side={side}
+          alignOffset={-4}
+          collisionAvoidance={AVOIDANCE}
+          finalFocus={false}
+          className="flex w-60 min-w-0 flex-col overflow-hidden outline-none"
+        >
+          {box}
+        </PopoverContent>
+      </Popover>
     </DropdownMenu>
   );
 }

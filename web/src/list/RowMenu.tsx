@@ -1,5 +1,5 @@
 import { isMoved } from "@/move/placing";
-import { commandOf, type CommandId, runCommand } from "@/commands/commands";
+import { commandOf, type CommandId, runCommand, whyNotRun } from "@/commands/commands";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,7 +29,7 @@ function CommandAction({ id, name }: { id: CommandId; name?: string }) {
       name={name ?? command.name}
       shortcut={command.keys?.[0]}
       help={command.help}
-      whyNot={command.whyNot?.()}
+      whyNot={whyNotRun(command)}
       onClick={() => runCommand(command)}
     />
   );
