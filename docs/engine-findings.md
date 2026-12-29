@@ -67,7 +67,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 | Shell ([built since](#shells)) | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Combine ([built since](#combining-whole-parts)) | The same as for an add or a cut | `peg/top` |
-| Array ([built since](#arrays)), mirror | Every face of a copy | `row/3(peg/top)`, `flip/copy(plate/l2)` |
+| Array ([built since](#arrays)), mirror (built since, as an array with one copy) | Every face of a copy | `row/3(peg/top)`, `flip/2(plate/l2)` |
 
 - **Revolve is built since.** It uses `BRepSweep_Revol` and not `BRepPrimAPI_MakeRevol`, which refuses curves that end on the axis without a handle, and circles past it by even 0.000001 mm. It also says which line made each flat face after a full turn. Three things still have to be done around it, in [revolve.py](../engine/src/everydaycad/revolve.py):
   - Corners a hair off the axis are put on it.
