@@ -466,7 +466,6 @@ def pack(
     ucs: Sequence[mt.PlaneShape] = (),
     placed: Sequence[mt.PlacedPart] = (),
     joints: Sequence[mt.JointSeat] = (),
-    links: Sequence[mt.LinkRate] = (),
     reply_to: int | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
@@ -484,7 +483,6 @@ def pack(
         notes=list(notes) or None,
         placed=list(placed) or None,
         joints=list(joints) or None,
-        links=list(links) or None,
         problems=to_messages(problems),
     )
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
@@ -702,7 +700,6 @@ class _Desk:
         notes: list[mt.NotePlace] = []
         placed: list[mt.PlacedPart] = []
         joints: list[mt.JointSeat] = []
-        links: list[mt.LinkRate] = []
         problems: list[Problem] = []
         try:
             file, built = self._rebuild(build.data)
@@ -721,9 +718,8 @@ class _Desk:
                     tie=_tie(built.ties.get(id)),
                 )
                 joints.append(seat)
-            links += [mt.LinkRate(id=id, rate=by) for id, by in built.rates.items()]
             assembled = assemblies(
-                file, built.joints, built.limits, built.rates, built.ties, self._memory
+                file, built.joints, built.limits, built.ties, self._memory
             )
             for home in homes:
                 assembly = assembled[home.id]
@@ -776,7 +772,6 @@ class _Desk:
             ucs,
             placed,
             joints,
-            links,
             reply_to,
         )
         return _built(build, message)
@@ -840,7 +835,6 @@ class _Desk:
                     file,
                     built.joints,
                     built.limits,
-                    built.rates,
                     built.ties,
                     self._memory,
                 ).values()

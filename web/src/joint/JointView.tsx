@@ -1,5 +1,4 @@
 import { useDeleting } from "@/deleting/state";
-import { useLinking } from "@/linking/state";
 import { directionAt, halfwayAt, isLine, placedPlane } from "@/plane/bases";
 import { coordinateSystem, NoPlace } from "@/plane/maths";
 import { usePlaces } from "@/model/open";
@@ -99,15 +98,9 @@ export function JointView() {
   const aimed = useJoint((state) => state.aimed);
   const selected = useSelection((state) => state.selected);
   const going = useDeleting((state) => state.deletion?.removal.joints);
-  const ends = useLinking((state) => state.draft?.ends);
-  const links = useCurrentDocument()?.links ?? [];
   if (!draft) {
-    const chosen = selected.flatMap(({ kind, name }) => {
-      if (kind === "link") return links.find(({ id }) => id === name)?.joints ?? [];
-      return kind === "joint" ? [name] : [];
-    });
-    const linked = ends?.flatMap((end) => end?.joint ?? []) ?? [];
-    const ids = new Set([...chosen, ...linked, ...(going ?? [])]);
+    const chosen = selected.flatMap(({ kind, name }) => (kind === "joint" ? [name] : []));
+    const ids = new Set([...chosen, ...(going ?? [])]);
     return ids.size > 0 && <MadeLines ids={ids} />;
   }
   return (

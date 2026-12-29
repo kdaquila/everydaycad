@@ -86,7 +86,6 @@ export function movedSince(draft: Draft, file: EcadFile, placed: PlacedPart[]): 
 
 export interface Resting {
   joints: string[];
-  links: string[];
   /** The rigid groups that hold nothing any more. */
   groups: string[];
   /** Those that go on without the parts. */
@@ -104,14 +103,13 @@ export function restingWith(
   file: EcadFile,
   all: EcadDocument,
 ): Resting {
-  const none = { joints: [], links: [], groups: [], smaller: [], notes: [], repainted: [] };
+  const none = { joints: [], groups: [], smaller: [], notes: [], repainted: [] };
   const using = new Set(keep ? [] : others.map((it) => it.part));
   if (!using.size) return none;
   const isUsed = (id: string) => using.has(id);
   // What rests already isn't news, except that of this same step.
   const document = awake({ ...all, steps: all.steps.filter(({ id }) => id !== own) });
   const joints = document.joints.filter((joint) => joint.parts.some(isUsed));
-  const resting = new Set(joints.map(({ id }) => id));
   const groups = document.rigid_groups?.filter((group) => group.parts.some(isUsed)) ?? [];
   const isOver = (parts: string[]) => parts.filter((id) => !isUsed(id)).length < 2;
   const lookOf = (id: string | undefined) => {
@@ -121,7 +119,6 @@ export function restingWith(
   };
   return {
     joints: names(joints),
-    links: names(document.links?.filter((link) => link.joints.some((id) => resting.has(id))) ?? []),
     groups: names(groups.filter((group) => isOver(group.parts))),
     smaller: names(groups.filter((group) => !isOver(group.parts))),
     notes: document.notes?.flatMap(({ spot, text }) => (isUsed(spot.part) ? [text] : [])) ?? [],

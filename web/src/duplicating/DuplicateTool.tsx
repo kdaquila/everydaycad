@@ -91,13 +91,12 @@ function OutsideBox({
 
 const counted = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 
-function comesAlong({ inside, links, groups, outsideGroups }: Plan) {
+function comesAlong({ inside, groups, outsideGroups }: Plan) {
   const what = [
     ...(inside.length ? [counted(inside.length, "joint")] : []),
-    ...(links.length ? [counted(links.length, "motion link")] : []),
     ...(groups.length ? [counted(groups.length, "rigid group")] : []),
   ];
-  const isOne = inside.length + links.length + groups.length === 1;
+  const isOne = inside.length + groups.length === 1;
   if (what.length) return `${listed(what)} between them ${isOne ? "comes" : "come"} along.`;
   // One that is ticked holds them as well.
   return outsideGroups.some(({ isOn }) => isOn) ? "" : "There are no joints between them.";
@@ -105,8 +104,7 @@ function comesAlong({ inside, links, groups, outsideGroups }: Plan) {
 
 function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
   const look = lookNow(useLook());
-  const { drawn, followers, by, inside, links, outside, outsideGroups, leftBehind } = plan;
-  const names = leftBehind.map(({ name }) => name);
+  const { drawn, followers, by, inside, outside, outsideGroups } = plan;
   return (
     <>
       <Small>Click a part in the view to add it or leave it out.</Small>
@@ -129,7 +127,7 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
         says="Each is one more copy of the same original, and changes with that."
         parts={followers.map(({ part: { id, name }, original }) => ({ id, name, of: original }))}
       />
-      {(drawn.length + followers.length > 1 || inside.length + links.length > 0) && (
+      {(drawn.length + followers.length > 1 || inside.length > 0) && (
         <Small>{comesAlong(plan)}</Small>
       )}
       {outside.length + outsideGroups.length > 0 && (
@@ -155,12 +153,6 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
             />
           ))}
         </fieldset>
-      )}
-      {names.length > 0 && (
-        <Small>
-          {listed(names)} {names.length === 1 ? "stays" : "stay"} with the originals only, as not
-          all joints of {names.length === 1 ? "it" : "them"} are copied.
-        </Small>
       )}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
         {look?.problem && <p className="text-error-text">{look.problem}</p>}

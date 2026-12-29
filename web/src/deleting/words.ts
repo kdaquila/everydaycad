@@ -1,6 +1,6 @@
 import type { EcadDocument } from "@/format";
 import { comingBack } from "@/state/removing";
-import { jointOf, linkOf, stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
 
 import type { Deletion } from "./state";
 
@@ -25,27 +25,23 @@ export function namesOf(ids: string[], things: { id: string; name: string }[]) {
 
 /** What was asked to go, such as "Lid", "Arm" or "3 steps". */
 /** Whether only one thing was asked to go. */
-export const isAskedOne = ({
-  asked: { steps, parts, joints, groups, links },
-}: Pick<Deletion, "asked">) =>
-  steps.length + parts.length + joints.length + groups.length + links.length === 1;
+export const isAskedOne = ({ asked: { steps, parts, joints, groups } }: Pick<Deletion, "asked">) =>
+  steps.length + parts.length + joints.length + groups.length === 1;
 
 export function whatGoes(deletion: Deletion, document: EcadDocument) {
-  const { steps, parts, joints, groups, links } = deletion.asked;
+  const { steps, parts, joints, groups } = deletion.asked;
   if (isAskedOne(deletion))
     return listed([
       ...namesOf(steps, document.steps),
       ...namesOf(parts, document.parts),
       ...namesOf(joints, document.joints),
       ...namesOf(groups, document.rigid_groups ?? []),
-      ...namesOf(links, document.links ?? []),
     ]);
   const counts = [
     parts.length && count(parts.length, "part"),
     steps.length && count(steps.length, "step"),
     joints.length && count(joints.length, "joint"),
     groups.length && count(groups.length, "rigid group"),
-    links.length && count(links.length, "motion link"),
   ];
   return listed(counts.filter((each): each is string => Boolean(each)));
 }
@@ -64,18 +60,16 @@ export function inWords(
   documents: EcadDocument[] = [document],
 ) {
   const { asked, removal, copies, withDependents, effects } = deletion;
-  const { dependents, freed, joints, groups, links, notes } = removal;
+  const { dependents, freed, joints, groups, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = isAskedOne(deletion);
   const freedJoints = joints.filter((id) => !asked.joints.includes(id)).length;
-  const freedLinks = links.length - asked.links.length;
   const along = withDependents ? dependents.length : 0;
   const also = [
     inside > 0 && count(inside, "step"),
     freedJoints > 0 && count(freedJoints, "joint"),
     groups.length > asked.groups.length &&
       count(groups.length - asked.groups.length, "rigid group"),
-    freedLinks && count(freedLinks, "motion link"),
     notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));
   const others = withDependents ? copies.flatMap((each) => each.removal.parts).length : 0;
@@ -93,14 +87,6 @@ export function inWords(
   const hurt = namesOf(
     [...loose].filter((id) => !gone.includes(id)),
     documents.flatMap((each) => each.joints),
-  );
-  const slack = new Set(effects?.broken.flatMap((problem) => linkOf(problem) ?? []));
-  const goneLinks = [...links, ...copies.flatMap(({ removal: there }) => there.links)];
-  hurt.push(
-    ...namesOf(
-      [...slack].filter((id) => !goneLinks.includes(id)),
-      documents.flatMap((each) => each.links ?? []),
-    ),
   );
   const left = withDependents ? [...broken] : [...new Set([...dependents, ...broken])];
   const back = partsBack(deletion, document);

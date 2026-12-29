@@ -1,6 +1,6 @@
-# Blender and Godot
+# Blender and glTF
 
-One `.glb` file takes a model to [Blender](https://www.blender.org) for good-looking pictures, and to [Godot](https://godotengine.org) to move its parts by hand. Export it from Python:
+One `.glb` file takes a model to [Blender](https://www.blender.org) for good-looking pictures, and to other programs that read glTF, such as the game engine [Godot](https://godotengine.org). It has the joints too, so a program can move the parts. Export it from Python:
 
 ```python
 import everydaycad as ecad
@@ -8,7 +8,7 @@ import everydaycad as ecad
 ecad.open("examples/two-plates.ecad.json").export("plates.glb")
 ```
 
-Exporting again replaces the file. In the app it is in the File menu: Export, then glTF. Neither program changes it, and neither is needed for the rest of EverydayCAD. Both scripts below are tried with Blender 5.3 and Godot 4.8.
+Exporting again replaces the file. In the app it is in the File menu: Export, then glTF. Blender isn't needed for the rest of EverydayCAD. The script below is tried with Blender 5.3.
 
 ## A picture from Blender
 
@@ -28,29 +28,13 @@ The finished picture uses the graphics card if Blender can. Without one it can t
 
 The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file. Parts without a material get satin paint, a bit deeper than the color in the file. Sharp edges catch the light a bit softer. The shapes stay exactly as exported.
 
-## Swinging parts in Godot
-
-```
-godot --path tools/godot -- C:/full/path/to/plates.glb
-```
-
-Drag a part to swing it, within its hinge's limits. Drag the background to look around, and scroll to zoom. To see another file, or a newer export, drop it on the window. Godot needs the full path, because `--path` changes the folder it looks in.
-
-This tries every hinge with a pretend mouse, without opening a window:
-
-```
-godot_console --headless --path tools/godot --script check.gd -- C:/full/path/to/plates.glb
-```
-
-`godot_console` is Godot for a terminal on Windows. Elsewhere it is just `godot`.
-
 ## What is in the file
 
 It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y in the file.
 
 - **One node per part**, with the part's name. A part with a joint sits under the part it is joined to, whatever the kind of joint, so it goes where that goes. If that joint can turn, its origin is on the joint. So for a part that can swing on a hinge, turning the node about the hinge's axis swings the part. All other parts keep the document's origin.
 - **A part that was [moved](python-api.md#moving-parts)** has its mesh as it was drawn, and its node says how far it is moved and turned. So a node can have a rotation from the start. Turn it on from there, and don't replace it.
-- **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and both programs change some of them.
+- **`extras` on a node** has `part`, the part's id. Go by this and not by the name, because names can repeat, and Blender and Godot change some of them.
 - **`extras.hinge`**, on a part that can swing by itself, along with what sits under it:
 
   | Field | What it is |
@@ -78,10 +62,10 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
 
 Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.
 
-If you add the file to a Godot project of your own, Godot's importer gives a meaning to some endings of a part's name, such as `-col`, `-colonly`, `-noimp`, `-rigid` and `-wheel`. A part called "Lid-noimp" is left out, for example. Rename such a part, or turn off "Use Name Suffixes" and "Use Node Type Suffixes" when importing. The viewer here isn't affected.
+If you add the file to a Godot project of your own, Godot's importer gives a meaning to some endings of a part's name, such as `-col`, `-colonly`, `-noimp`, `-rigid` and `-wheel`. A part called "Lid-noimp" is left out, for example. Rename such a part, or turn off "Use Name Suffixes" and "Use Node Type Suffixes" when importing.
 
 Parts that aren't made yet are left out. The parts of every document in the file are included.
 
 A [rigid group](python-api.md#rigid-groups-several-parts-as-one) needs nothing extra: its parts hang under one of them, so they turn along with it.
 
-**Not in the file yet:** Motion Links, so gears turn one by one there. The `.ecad.json` file has them under [`links`](file-format.md). Nor is there anything about how anything but a hinge moves. The parts are in the right places, but a slider, a ball joint, a [custom joint](python-api.md#free-what-you-want) or a [relationship](python-api.md#relationships-one-thing-at-a-time) has no such `extras`, unless it closes a loop. A hinge in a loop, as in a linkage, or one whose parts also have a relationship, has no `extras.hinge` either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.
+**Not in the file yet:** how anything but a hinge moves. The parts are in the right places, but a slider, a ball joint, a [custom joint](python-api.md#free-what-you-want) or a [relationship](python-api.md#relationships-one-thing-at-a-time) has no such `extras`, unless it closes a loop. A hinge in a loop, as in a linkage, or one whose parts also have a relationship, has no `extras.hinge` either: it only turns together with others, and turning one node would tear the loop apart. Joints that have a problem have to be fixed first, and the error names them.

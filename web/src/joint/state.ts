@@ -2,7 +2,6 @@ import { create } from "zustand";
 
 import type { EcadFile, Joint, JointPlace, Relationship, Revolute } from "@/format";
 import { isGrouping } from "@/grouping/state";
-import { isLinking } from "@/linking/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
 import type { JointRange, JointValues, WaysLeft } from "@/server/messages";
@@ -120,8 +119,6 @@ interface JointState {
   look?: Look;
   /** Where its sliders have it since that answer. */
   slid?: Slid;
-  /** What is playing. Only the view shows that, and it is never kept. */
-  play?: Partial<Slid> & { way: Way };
   /** OK was pressed, and it only waits for the engine. */
   isFinishing?: boolean;
 }
@@ -129,15 +126,13 @@ interface JointState {
 export const useJoint = create<JointState>(() => ({}));
 
 /** Where the parts are with this joint. Nothing if they stay. */
-export const joinedPlaces = ({ look, slid, play }: JointState) =>
-  play?.places ?? slid?.places ?? look?.places;
+export const joinedPlaces = ({ look, slid }: JointState) => slid?.places ?? look?.places;
 
 /** Whether the mouse is needed to pick what a joint sits on. */
 export const isJointing = () => useJoint.getState().draft !== undefined;
 
-/** Why nothing else can start meanwhile, beside a joint, a Motion Link or a rigid group. */
+/** Why nothing else can start meanwhile, beside a joint or a rigid group. */
 export const whyNotBesideJoint = () => {
   if (isJointing()) return "Finish the joint first.";
-  if (isLinking()) return "Finish the motion link first.";
   return isGrouping() ? "Finish the rigid group first." : undefined;
 };

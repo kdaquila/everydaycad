@@ -100,7 +100,6 @@ const REPLIES = {
   trim: "trimmed",
   look_joints: "joints_looked",
   meet_joint: "joint_met",
-  try_link: "joint_met",
   drive_joint: "joint_driven",
   hold_part: "part_held",
   pull_part: "part_pulled",
@@ -206,7 +205,7 @@ export interface ServerState {
   /** The newest versions of the open file. Null if that didn't work, as with the next ones. */
   listVersions: (count: number) => Promise<Versions | null>;
   /** A text says why it can't be read. */
-  readVersion: (version: string) => Promise<EcadFile | string | null>;
+  readVersion: (version: string) => Promise<{ file: EcadFile; leftOut?: string } | string | null>;
   /** Without a name, it loses the one it has. Gives back whether that worked. */
   nameVersion: (version: string, called: string) => Promise<boolean>;
   /** Pictures of both sides of a combined version, and of the two together. */
@@ -486,9 +485,10 @@ function serverState(
     }
 
     /** Take over what is on disk. Changes that weren't sent are gone after this. */
-    function show({ name, file, problems, revision, news }: Opened | Changed) {
+    function show({ name, file, problems, revision, news, left_out }: Opened | Changed) {
       const before = get();
       const untouched = name === before.name && !unsent;
+      const warned: Notice | null = left_out ? { kind: "warning", text: left_out } : null;
       unsent = false;
       note = "";
       // Another program may only have changed the layout.
@@ -496,13 +496,17 @@ function serverState(
         settled(before.file, revision);
         set({ revision, problems, saved: !asides.length, stuck: false });
         clearNotice();
+        if (warned) set({ notice: warned });
         return;
       }
       settled(file, revision);
       const isOther = name !== before.name;
       // With nothing open before, there can be a file that couldn't be opened to tell about.
-      const kept = before.file ? null : before.notice;
-      const notice = untouched && before.file ? newsOf(before.file, file, news) : kept;
+      const kept = warned ?? (before.file ? null : before.notice);
+      const notice =
+        untouched && before.file
+          ? newsOf(before.file, file, news, left_out ? { warning: left_out } : {})
+          : kept;
       const solids = isOther ? null : before.solids;
       const isBuilding = solids?.revision !== revision;
       if (isOther) asides = [];
@@ -1004,7 +1008,8 @@ function serverState(
         const reply = name && (await askAnything({ kind: "get_version", name, version }));
         if (reply && reply.kind === "failed")
           return reply.problems.map((it) => it.message).join(" ");
-        return reply && reply.kind === "version_contents" ? reply.file : null;
+        if (!reply || reply.kind !== "version_contents") return null;
+        return { file: reply.file, ...(reply.left_out && { leftOut: reply.left_out }) };
       },
 
       async nameVersion(version, called) {

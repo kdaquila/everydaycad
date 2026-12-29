@@ -37,7 +37,6 @@ export type PageMessage =
   | Trim
   | LookJoints
   | MeetJoint
-  | TryLink
   | DriveJoint
   | HoldPart
   | PullPart;
@@ -519,7 +518,6 @@ export interface LookJoints {
   id: number;
   document: JointedDocument;
   seats: JointSeat[];
-  links?: LinkRate[];
 }
 export interface JointSeat {
   id: string;
@@ -590,13 +588,6 @@ export interface JointTie {
   faces?: boolean;
 }
 /**
- * The ratio of a Motion Link, with its formula worked out. Below 0 its second joint goes the other way.
- */
-export interface LinkRate {
-  id: string;
-  rate: number;
-}
-/**
  * Ask where the parts go with a joint that was just made or changed. The document has that joint already, and its parts where the view has them. The reply is joint_met or failed.
  */
 export interface MeetJoint {
@@ -604,7 +595,6 @@ export interface MeetJoint {
   id: number;
   document: JointedDocument;
   seats: JointSeat[];
-  links?: LinkRate[];
   joint: string;
   /**
    * Whether the parts stay where they are. Then the reply has the places that the joint needs for that. Its second place, if it has one, says what to measure from, without a reverse, turn or offset.
@@ -634,18 +624,7 @@ export interface JointValues {
   distance?: number;
 }
 /**
- * Ask what is wrong with a Motion Link that was just made or changed, and open its first joint for drive_joint. The document has that link already, and its parts where the view has them. The reply is joint_met or failed.
- */
-export interface TryLink {
-  kind: "try_link";
-  id: number;
-  document: JointedDocument;
-  seats: JointSeat[];
-  links: LinkRate[];
-  link: string;
-}
-/**
- * Turn or slide the joint of the last meet_joint or try_link, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
+ * Turn or slide the joint of the last meet_joint, as far as its limits and the other joints let it. Send the next one after the reply. The reply is joint_driven or failed.
  */
 export interface DriveJoint {
   kind: "drive_joint";
@@ -654,10 +633,6 @@ export interface DriveJoint {
    * Without limits, an angle can go on past a full turn. What is left out stays.
    */
   to: JointValues;
-  /**
-   * Only to look at. The first one that isn't goes on from where the joint was before.
-   */
-  is_play?: boolean;
 }
 /**
  * Take hold of a part that has joints, to drag it. The page's last drag of a part ends. Sent again during a drag if something else changed the document, with the parts where the drag has them. The reply is part_held or failed.
@@ -667,7 +642,6 @@ export interface HoldPart {
   id: number;
   document: JointedDocument;
   seats: JointSeat[];
-  links?: LinkRate[];
   part: string;
   /**
    * What is held, on the part as it was drawn: the spot under the mouse, or the middle that it turns around.
@@ -733,6 +707,10 @@ export interface Opened {
    * What changed since the revision that the page sent.
    */
   news?: News;
+  /**
+   * What the file has that EverydayCAD doesn't have any more, in words. The contents come without it. Not told again for the revision that the page sent.
+   */
+  left_out?: string;
 }
 /**
  * Something to fix, in plain words.
@@ -929,6 +907,10 @@ export interface Changed {
    * What is different from what the page last knew.
    */
   news?: News;
+  /**
+   * What the file has that EverydayCAD doesn't have any more, in words. The contents come without it.
+   */
+  left_out?: string;
 }
 /**
  * Something else changed the file on disk, and it can't be opened any more.
@@ -1001,10 +983,6 @@ export interface Shapes {
    * Where every joint sits whose places were found. The others hold nothing. Left out if there are none.
    */
   joints?: JointSeat[];
-  /**
-   * Every Motion Link that has nothing wrong with it. Left out if there are none.
-   */
-  links?: LinkRate[];
   /**
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
@@ -1368,6 +1346,10 @@ export interface VersionContents {
   kind: "version_contents";
   reply_to: number;
   file: Content;
+  /**
+   * What that version has that EverydayCAD doesn't have any more, in words. The contents come without it.
+   */
+  left_out?: string;
 }
 export interface VersionNamed {
   kind: "version_named";

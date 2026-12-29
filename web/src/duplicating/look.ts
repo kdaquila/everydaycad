@@ -56,7 +56,6 @@ function newOnes(problems: Problem[], { ids }: Wanted): string[] {
     parts: ids.part,
     steps: ids.step,
     joints: ids.joint,
-    links: ids.link,
     rigid_groups: ids.rigid_group,
   };
   const old = new Map(

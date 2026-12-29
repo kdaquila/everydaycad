@@ -5,7 +5,7 @@ import { isHolding, stopHolding } from "@/extrude/look";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
-import { jointOf, linkOf, stepOf } from "@/model/effects";
+import { jointOf, stepOf } from "@/model/effects";
 import { usePreview } from "@/model/preview";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -82,11 +82,10 @@ function judge(file: EcadFile, problems: Problem[], step: string): Look {
 }
 
 function nameOf(problem: Problem, home: EcadDocument | undefined) {
-  const [step, joint, link] = [stepOf(problem), jointOf(problem), linkOf(problem)];
+  const [step, joint] = [stepOf(problem), jointOf(problem)];
   return [
     home?.steps.find(({ id }) => id === step),
     home?.joints.find(({ id }) => id === joint),
-    home?.links?.find(({ id }) => id === link),
   ].find(Boolean)?.name;
 }
 

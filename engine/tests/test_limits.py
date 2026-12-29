@@ -302,11 +302,9 @@ def met(hand: Hand, **more: object) -> mt.JointMet:
     return reply
 
 
-def drive(hand: Hand, angle: float, is_play: bool = False) -> mt.JointDriven:
+def drive(hand: Hand, angle: float) -> mt.JointDriven:
     reply = hand.desk.answer(
-        mt.DriveJoint(
-            kind="drive_joint", id=2, to=mt.JointValues(angle=angle), is_play=is_play
-        )
+        mt.DriveJoint(kind="drive_joint", id=2, to=mt.JointValues(angle=angle))
     )
     assert isinstance(reply, mt.JointDriven)
     return reply
@@ -337,8 +335,6 @@ def test_the_slider_turns_a_joint_as_far_as_its_limits():
     assert (reply.at.angle, reply.is_there) == (close(50), True)
     assert turned(reply.parts) == close(50)
     assert drive(hand, 200).at.angle == close(120)
-    # What is played is gone after that.
-    assert drive(hand, 0, is_play=True).at.angle == close(0)
     again = met(hand, to={"angle": 70})
     assert again.at and again.at.angle == close(70)
     assert turned(again.parts) == close(70)
@@ -368,7 +364,7 @@ def test_the_slider_moves_a_loop_and_stops_where_it_does():
     assert first and first.angle
     start = first.angle
     for by in range(20, 740, 20):
-        reply = drive(hand, start + by, is_play=True)
+        reply = drive(hand, start + by)
         assert reply.is_there
         assert reply.at.angle == close(start + by)
     rocker = next(id for id in model.joints if "rocker" in id)

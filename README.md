@@ -23,7 +23,7 @@ A free, lightweight CAD app for hobbyists, with a modern interface and a Python 
 
 ## Trying it
 
-You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender and a hinge that swings in Godot.
+You can draw sketches, extrude them, and round or bevel the edges. An AI agent can build parts too, and you can open and change them. STEP files from other CAD programs come in as parts to build around, and DXF and SVG drawings as lines in a sketch. [Try it](docs/try-it.md) walks you through that in about 15 minutes, up to a picture in Blender.
 
 `npm start` opens the app on the EverydayCAD folder in your Documents, and makes that folder the first time. It starts with an empty draft, so you can begin right away. The draft is only in memory until you click Save at the top and choose a folder and a name. From then on the app saves by itself, and agents and Python can work on the file too.
 
@@ -72,7 +72,7 @@ npm run dev
 - [File format](docs/file-format.md), with an example
 - [Guide for agents](engine/src/everydaycad/guide.md), what an AI agent reads first to build and change parts
 - [Python API](docs/python-api.md), with [example scripts](examples/scripts/)
-- [Blender and Godot](docs/blender-and-godot.md), for good-looking pictures and parts you can swing
+- [Blender and glTF](docs/blender-and-gltf.md), for good-looking pictures, and what the exported file has for other programs
 - [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
 
 ## License

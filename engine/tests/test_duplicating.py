@@ -42,8 +42,8 @@ def rim(part: Part, side: str = "top") -> str:
 
 @pytest.fixture
 def model() -> ecad.Model:
-    """A frame with a hammer and a jack on it, each on a hinge, and tied together. The
-    jack is a copy from another document."""
+    """A frame with a hammer and a jack on it, each on a hinge. The jack is a copy
+    from another document."""
     model = ecad.new("Action")
     model.add_document("Library")
     model.set_variable("reach", 60)
@@ -54,15 +54,14 @@ def model() -> ecad.Model:
         bar(model, "Bar", "library"), document="action", name="Jack"
     )
     frame = model.parts["frame"]
-    swing = model.add_revolute(
+    model.add_revolute(
         "Hammer hinge",
         frame,
         hammer,
         (JointPlace("frame-plate/top", offset=("reach / 2", 0, 0)), rim(hammer)),
         limits=(-30, 50),
     )
-    lift = model.add_revolute("Jack hinge", hammer, jack, (rim(hammer), rim(jack)))
-    model.add_motion_link("Lift", swing, lift, "20 / 40", reverse=True)
+    model.add_revolute("Jack hinge", hammer, jack, (rim(hammer), rim(jack)))
     assert model.problems == []
     return model
 
@@ -103,12 +102,6 @@ def test_a_mix_of_parts_moves_like_the_originals(model: ecad.Model):
     assert new.name == "Hammer hinge 2"
     assert new.limits == (-30, 50)
     assert new.angle == close(10)
-    assert made.links["lift"].ratio == "20 / 40"
-    assert made.links["lift"].reverse
-    assert [it.id for it in made.links["lift"].joints] == [
-        new.id,
-        made.joints["jack-hinge"].id,
-    ]
     for old, copy in (("hammer", hammer), ("jack", jack)):
         assert apart(model.parts[old], copy) == close((0, 0, 25), abs=1e-6)
     # Driving both the same leaves them just as far apart, and neither moves the other.
@@ -439,7 +432,6 @@ def test_joints_to_other_parts_can_stay_behind(model: ecad.Model):
     home = action(model)
     made = home.duplicate_parts(["hammer", "jack"], (0, 0, 25), outside=False)
     assert list(made.joints) == ["jack-hinge"]
-    assert made.links == {}  # It needs both.
     # The jack hangs on the hammer, and would hang on two of them.
     one = home.duplicate_parts(["hammer"], (0, 0, 50))
     assert list(one.joints) == ["hammer-hinge"]
@@ -630,7 +622,6 @@ def test_someone_else_can_do_the_same_meanwhile(model: ecad.Model):
     home = action(both)
     assert len(home.parts) == 7
     assert len(home.joints) == 6
-    assert len(home.links) == 3
     heights = sorted(
         round(spot(it)[2] - spot(both.parts["hammer"])[2], 6)
         for it in home.parts.values()

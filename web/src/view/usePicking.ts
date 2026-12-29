@@ -21,10 +21,8 @@ import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
 import { togglePart } from "@/grouping/mode";
 import { isGrouping, useGrouping } from "@/grouping/state";
-import { choosePart } from "@/linking/mode";
 import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
-import { isLinking, useLinking } from "@/linking/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { isMoving, useMove } from "@/move/state";
@@ -80,12 +78,6 @@ const aimPart = (element: HTMLElement, mouse: { x: number; y: number } | undefin
 const clickPart = (element: HTMLElement, mouse: { x: number; y: number }) =>
   select(partAt(element, mouse));
 
-/** While a Motion Link is open, a part stands for the joint that it moves by. */
-function clickLinked(element: HTMLElement, mouse: { x: number; y: number }) {
-  const part = partAt(element, mouse)?.part;
-  if (part !== undefined) choosePart(part);
-}
-
 const clickGrouped = (element: HTMLElement, mouse: { x: number; y: number }) =>
   togglePart(partAt(element, mouse)?.part);
 
@@ -121,7 +113,6 @@ function takerOf() {
     return pipe.isPickingPath ? { aim: aimPath, click: clickPath } : NOTHING;
   }
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
-  if (isLinking()) return { aim: aimPart, click: clickLinked };
   if (isGrouping()) return { aim: aimPart, click: clickGrouped };
   if (isDuplicating()) return { aim: aimPart, click: clickCopied };
   if (isMoving()) return { aim: aimPart, click: clickPart };
@@ -253,9 +244,6 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopGrouping = useGrouping.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
-    const stopLinking = useLinking.subscribe((now, before) => {
-      if (now.draft !== before.draft) look();
-    });
     const stopCopying = useDuplicate.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -269,7 +257,6 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopHole();
       stopQuick();
       stopJoint();
-      stopLinking();
       stopGrouping();
       stopCopying();
       stopSection();

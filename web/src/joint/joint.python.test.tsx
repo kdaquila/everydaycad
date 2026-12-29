@@ -31,7 +31,7 @@ import {
   whyNotDone,
   whyNotYet,
 } from "./mode";
-import { isSliding, stopPlay, tidied } from "./slide";
+import { isSliding, tidied } from "./slide";
 import { joinedPlaces, type Kind, useJoint } from "./state";
 
 /* The panel with the real engine behind it, which says where the parts go. */
@@ -467,26 +467,15 @@ test("limits that can't be are said before OK", async () => {
   expect(screen.getByText(/all the way round/)).toBeTruthy();
 });
 
-test("playing shows how it moves, and stopping puts everything back", async () => {
+test("the angle slider goes to both of its ends, and back the way it came", async () => {
   await begin("revolute");
-  await slide("Angle", 40);
-  const kept = armNow();
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await expect.poll(() => useJoint.getState().play?.at?.angle ?? 0).toBeGreaterThan(41);
-  });
-  expect(armNow()).not.toEqual(kept);
-  expect(openFile()).toBe(file);
-  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-  expect(armNow()).toEqual(kept);
-  // OK while it plays keeps what the slider did.
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await expect.poll(() => useJoint.getState().play?.places).toBeDefined();
-  });
-  await press("OK");
-  expect(armAt()).toEqual(kept);
-  act(stopPlay);
+  for (const angle of [100, 180, 179, -170, -180]) {
+    // oxlint-disable-next-line no-await-in-loop -- Each one starts from the one before.
+    await slide("Angle", angle);
+    const { slid } = useJoint.getState();
+    expect(slid?.at.angle).toBeCloseTo(angle);
+    expect(screen.getByRole<HTMLInputElement>("slider", { name: "Angle" }).value).toBe(`${angle}`);
+  }
 });
 
 test("OK waits for the slider, and not for good if the engine refuses", async () => {
@@ -507,27 +496,6 @@ test("OK waits for the slider, and not for good if the engine refuses", async ()
   fireEvent.click(screen.getByRole("button", { name: "OK" }));
   await act(() => expect.poll(() => useJoint.getState().isFinishing).toBe(false));
   useServer.setState({ askJoints });
-});
-
-test("playing goes to and fro between the limits", async () => {
-  await begin("revolute");
-  await type("Lowest angle", "-7");
-  await type("Highest angle", "11");
-  const seen: number[] = [];
-  // Up to one end, all the way down to the other, and up again.
-  const isBack = () => {
-    const lowest = seen.findIndex((each) => each < -6.99);
-    return lowest > 0 && seen.slice(lowest).some((each) => each > 0);
-  };
-  const stop = useJoint.subscribe(({ play }) => play?.at && seen.push(play.at.angle!));
-  await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    await expect.poll(isBack, { timeout: 10_000 }).toBe(true);
-  });
-  stop();
-  act(stopPlay);
-  expect(Math.max(...seen)).toBeCloseTo(11);
-  expect(Math.min(...seen)).toBeCloseTo(-7);
 });
 
 test("a slider goes to round numbers, and to both ends", () => {

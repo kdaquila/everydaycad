@@ -1,7 +1,7 @@
 """One model goes back and forth between an agent and a person, then to a `.glb`.
 
-This is `docs/try-it.md` without the browser, Blender and Godot. The person's part goes
-through the real local server, the way the page does it.
+This is `docs/try-it.md` without the browser and Blender. The person's part goes through
+the real local server, the way the page does it.
 """
 
 from copy import deepcopy

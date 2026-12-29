@@ -34,8 +34,6 @@ export interface Removal {
   /** Rigid groups that were asked to go, and those with fewer than two parts left. Others only lose
    * the parts that go. */
   groups: string[];
-  /** Motion Links that were asked to go, and those of the joints. */
-  links: string[];
   notes: string[];
   /** The parts that a combine had used up, and that are parts of their own again if all of this
    * goes. */
@@ -110,7 +108,6 @@ export function planRemoval(
     parts?: string[];
     joints?: string[];
     groups?: string[];
-    links?: string[];
   },
 ): Removal {
   const parts = new Set(asked.parts);
@@ -145,9 +142,6 @@ export function planRemoval(
         const isHurt = it.parts.some((id) => parts.has(id));
         return asked.groups?.includes(it.id) || (isHurt && left.size < 2);
       })
-      .map(idOf),
-    links: (document.links ?? [])
-      .filter((it) => asked.links?.includes(it.id) || it.joints.some((id) => joints.includes(id)))
       .map(idOf),
     notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
     back: comingBack(document, going).filter((id) => !parts.has(id)),
@@ -229,9 +223,8 @@ export function carryOut(
     ...file,
     documents: file.documents.map((document) => {
       if (document.id !== documentId) return document;
-      const { rigid_groups: held, links: tied, notes: before, ...rest } = document;
+      const { rigid_groups: held, notes: before, ...rest } = document;
       const groups = held && without(held, removal.groups).map(lose);
-      const links = tied && without(tied, removal.links);
       const notes = before && without(before, removal.notes);
       return bringBack(document, {
         ...rest,
@@ -241,7 +234,6 @@ export function carryOut(
           .map((step) => (removal.freed.includes(step.id) ? withoutPart(step) : step)),
         joints: without(document.joints, removal.joints),
         ...(groups?.length && { rigid_groups: groups }),
-        ...(links?.length && { links }),
         ...(notes?.length && { notes }),
       });
     }),

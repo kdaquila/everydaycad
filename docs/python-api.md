@@ -69,6 +69,7 @@ Before the change, the file it saves is [two-plates.ecad.json](../examples/two-p
 You and the person in the app work on the same file. `save()` changes the file you opened, and every version of it is kept in its history. So don't save numbered copies.
 
 - Say who you are and what you did: `model.save(by="Claude", note="Longer base")`. The app shows that, with an Undo button. Always use the same name. Scripts that don't give one all count as the same.
+- **A file from before release 0.1 can have Motion Links**, which EverydayCAD doesn't have any more. `ecad.open` gives a warning that names them, and opens the file without them. All parts stay where they are.
 - The app shows that a script is working on the file, from `ecad.open` until the script ends. With `ecad.open(path, by="Claude")` it says who. It is only a hint for the person, and nothing waits for it.
 - **What others changed since you opened the file stays.** It is in the file and in your model afterwards, and a warning says what it was. Read it: two changes can each be fine and still not go together, and the warning also says when something can't be built any more, or when both changed the steps of one part.
 - **If you both changed the same thing, `save()` raises `ConflictError` and saves nothing.** It shows both values:
@@ -411,7 +412,7 @@ print(lever.moved[2])  # 23.0
 - **`limits`** are the lowest and the highest angle in degrees, for every joint that has an `angle`: `limits=(-90, 90)`. **`slide_limits`** are the same for a `distance`, in mm, and one of the two can be None: `slide_limits=(0, None)`. All of them can be formulas. Set them later with `pin.limits = (0, 45)`, or None to take them away.
 - Nothing goes past a limit. `drag` slides along it, and never jumps from one end to the other, even if they are nearly a full turn apart. Everything else that wants to go further raises `Stuck`. A joint that is outside new limits goes to the nearest one. If others hold it outside, that is in `model.problems`. Limits that are 360 degrees or more apart don't stop anything.
 - `drive` leaves every other joint at its angle and distance, so a chain can be posed one joint at a time. Only joints in a loop with the driven one change with it.
-- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180, unless a Motion Link counts its turns.
+- `joint.angle` and `joint.distance` say where a joint is now. 0 is where x and z of both places line up. With limits, `angle` is within those, so with `(0, 270)` it can be 200. Without, it is from -180 to 180.
 - `document.loose()` says what is left free. `count` is in how many ways it can move, 0 if everything is held. `idle` has the joints that do nothing, as others hold all of it already. `clashing` has those that can't all be met.
 - Joints that clash are in `model.problems`, and so is one that lost the face or edge it sits on. Until that is fixed, that joint holds nothing. Sizes that are a rounding apart still fit: up to 0.01 mm at each joint, and about 0.01 degrees.
 
@@ -444,7 +445,7 @@ print(hinge.kind, hinge.turns)  # revolute x
 ```
 
 - **`slides`** has the directions of the first place that the second part can slide along, such as `"x"` or `"xy"`. **`turns`** is the one that it can turn around, or `"free"` for every way. What you leave out is held, so without both the joint is rigid. If you leave everything free, it raises `ValueError`.
-- **If what is free has a name,** the joint is of that `kind`, as if it was made with `add_revolute` or the like. It then has the same limits, `drive` and Motion Links. Any other is `custom`, which has none of these. `move` and `drag` work for all.
+- **If what is free has a name,** the joint is of that `kind`, as if it was made with `add_revolute` or the like. It then has the same limits and `drive`. Any other is `custom`, which has neither. `move` and `drag` work for all.
 - **The parts move as little as they can.** Along what is free, they stay where they are. Two flat faces are only turned against each other if that is nearer, and `flip` says it yourself. This is not like the other functions, which always bring the two places together, face to face.
 - **What turns around x or y is at 0** where its two z line up, or half a turn from there, whichever is nearer. So a lid that lies on a box is at 0, and `limits=(-30, 30)` leaves it there. The file has that as `reverse` or `turn` of the second place.
 - With `stay=True`, parts that are tilted around the line that they turn around can stay like that too. The angle isn't 0 then.
@@ -474,49 +475,11 @@ axle.drive(angle=90)
 print(cap.turned)  # (90.0, (0.0, 0.0, 1.0))
 ```
 
-- **A size that changes** in one of the parts moves none of the others. To let parts follow each other's sizes, use `add_rigid`, which sits on faces and edges. A group is quicker to drag, and doesn't lag behind a fast gear.
+- **A size that changes** in one of the parts moves none of the others. To let parts follow each other's sizes, use `add_rigid`, which sits on faces and edges. A group is quicker to drag.
 - **A part in two groups** makes one of all their parts.
 - **If one of them is grounded, all of them stay.** `part.grounded` is only True for the one that says so.
-- **Joints between its parts** that are there already rest while the group is there, and `drive` raises `Stuck`. Adding one raises `ValueError`, and so does a relationship. A Motion Link that needs a resting joint is in `model.problems`.
+- **Joints between its parts** that are there already rest while the group is there, and `drive` raises `Stuck`. Adding one raises `ValueError`, and so does a relationship.
 - Change it with `rotor.parts = [shaft, blade]`, `rotor.rename("Fan wheel")` and `rotor.remove()`. `model.rigid_groups` and `document.rigid_groups` find them. A part that is removed leaves its groups, and a group with fewer than two parts left goes too.
-
-### Motion Links: gears, racks and screws
-
-A Motion Link ties how one joint moves to how another one does. Turn or drag either of them, and the other goes along, for as many turns as you like.
-
-```python
-import everydaycad as ecad
-
-model = ecad.new("Gears")
-base = model.add_part("Base")
-parts = {}
-for name, x, size in (("Small", 0, 20), ("Big", 30, 40)):
-    parts[name] = model.add_part(name)
-    outline = parts[name].add_sketch(name)
-    outline.circle(size, at=(x, 0))
-    parts[name].extrude(outline, 5)
-plate = base.add_sketch("Plate")
-plate.rectangle(80, 60, at=(-20, -30))
-base.extrude(plate, 5, reverse=True)
-
-up = (0, 0, 1)
-small = model.add_revolute("Small axle", base, parts["Small"], at=(0, 0, 0), direction=up)
-big = model.add_revolute("Big axle", base, parts["Big"], at=(30, 0, 0), direction=up)
-gears = model.add_motion_link("Gears", small, big, "20 / 40", reverse=True)
-
-small.drive(angle=90)
-print(round(big.angle, 6))  # -45.0
-```
-
-- **`ratio`** is how far the second goes while the first goes 1. For gears, that is the teeth of the first over those of the second. If one turns and the other slides, as in a rack and pinion, it is how many mm the slide goes in one full turn, whichever of them is first. It can be a formula.
-- `reverse=True` lets the second go the opposite way, as two gears that touch do if both axles point the same way.
-- For a joint that both turns and slides, `moves` says which of the two is meant: `moves=("turn", "slide")`. The same cylindrical joint twice is a screw: `model.add_motion_link("Thread", screw, screw, 1.5)` has a pitch of 1.5 mm.
-- **It counts from where the parts are when it is made,** and nothing moves then. To mesh gears, drive them where they fit first and then link them. The same goes for a new ratio: it counts from where they are now.
-- **Full turns count** for a joint whose turning is linked, in `drive` and in `angle`. So `for angle in range(0, 721, 10): small.drive(angle=angle)` is two turns, and `small.angle` is 720 then. The file has no number of turns, so after opening it, `angle` starts between -180 and 180 again.
-- Limits that are a full turn or more apart don't stop a linked joint either.
-- A limit of one joint stops the other too. `drive` and `move` raise `Stuck` then, and `drag` goes as far as it can.
-- Change it with `gears.ratio = 0.25`, `gears.reverse = False`, `gears.rename("Low gear")` and `gears.remove()`. `model.links` finds them. A joint that is removed takes its links along.
-- A link that contradicts the others raises `ValueError` and isn't added, such as the last one of a ring of gears whose ratios don't come out at 1. If that comes from something that changed later, it is in `model.problems`, and that link does nothing until it is mended.
 
 ### Relationships: one thing at a time
 
@@ -566,7 +529,7 @@ print(roller.moved)  # (0.0, 0.0, -24.0)
 - **`left`** says in how many ways the two parts can still slide and turn against each other, with everything else that holds them. (0, 0) means that they can't.
 - Faces count as if they went on forever, so a block can be aligned with a table that it isn't above. A tangent only knows flat and round faces, and no balls or cones.
 - Change it with `flat.offset = "gap"`, `angle.angle = 45`, `flat.reverse = False`, `flat.rename("Down")` and `flat.remove()`. `model.relationships` and `document.relationships` find them. `model.joints` leaves them out.
-- They work together with joints, limits and Motion Links. `move`, `drag` and `drive` go where all of them let the parts go.
+- They work together with joints and limits. `move`, `drag` and `drive` go where all of them let the parts go.
 - One that contradicts others is in `model.problems`, and holds nothing until one of them is changed. That is always the newest of those. So is one that lost a face.
 
 ## Documents and the name of the file
@@ -644,7 +607,7 @@ print([part.name for part in wheel.copies])  # ['Front wheel', 'Back wheel']
 
 ## More of the same mechanism
 
-`document.duplicate_parts` copies parts together with the joints, rigid groups and motion links between them. The second argument is how far from the originals the copies are:
+`document.duplicate_parts` copies parts together with the joints and rigid groups between them. The second argument is how far from the originals the copies are:
 
 ```python
 import everydaycad as ecad
@@ -673,7 +636,7 @@ made.joints["Key hinge"].drive(angle=20)
 print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
 ```
 
-- **What it gives back** has `parts`, `steps`, `joints`, `relationships`, `links` and `rigid_groups`. In each, the copy is under the id or name of the original.
+- **What it gives back** has `parts`, `steps`, `joints`, `relationships` and `rigid_groups`. In each, the copy is under the id or name of the original.
 - **A part that is a copy from another document** becomes one more copy of the same original, and follows that. **Any other part** gets steps of its own, so changing the original doesn't change it. For parts that should change together, draw them in a document of their own and use `insert_part`.
 - **A joint to a part that isn't copied** is made for the copy too if it leads to what is grounded, such as the rail here. It sits as much farther along that part. What only hangs on the copied parts stays with the originals. `outside=True` takes every such joint along, `outside=False` none, and `outside=["Key hinge"]` only those.
 - **Relationships** come along in the same way, but they never change. So one to a part that isn't copied is made for the copy only if it still holds there. An angle always does. An align with a face does if the copy goes along the face, one on a line if it goes along the line, and a tangent if the two still touch. One that would pull the copy back, or has a problem already, is left out, and `made.left_out` says which and why. If you name it in `outside`, that is an error.
@@ -683,7 +646,7 @@ print(swing.angle, made.joints["Key hinge"].angle)  # 0.0 20.0
   - Copies that joints hold together go in only one group that moves, and in none if one of them goes with what stays.
   - `outside` works for these groups too: True puts the copies in all of them, False in none, and `outside=["Rotor"]` in that one. With True, the copies also get their joints to the frame. If those are somewhere else than the original ones, nothing in the group can turn any more. So name the group instead.
 - A joint can have a single place, on a face or edge of one of its two parts. If only one of them is copied, the copy gets a coordinate system there, such as Key hinge 2 spot, and its joint goes by that.
-- Limits, materials and notes on parts, steps, joints, relationships, rigid groups and links come along. Notes that are pinned to a spot don't, and neither does a motion link that needs a joint that isn't copied.
+- Limits, materials and notes on parts, steps, joints, relationships and rigid groups come along. Notes that are pinned to a spot don't.
 - Sketches and planes that the copied steps use come along, whatever part they are in. Faces of a part that isn't copied stay the same faces.
 - All copies get the same number, so Hammer 2 is on Shank 2.
 
@@ -1336,7 +1299,7 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 |---|---|---|
 | `.step` | Exact solids in mm, with the names, colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
-| `.glb` | Triangles with names, colors, materials and hinges | [Blender and Godot](blender-and-godot.md) |
+| `.glb` | Triangles with names, colors, materials and hinges | [Blender and glTF](blender-and-gltf.md) |
 
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
