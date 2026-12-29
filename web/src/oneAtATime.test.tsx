@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
+import { editCombine } from "@/combining/mode";
+import { useCombine } from "@/combining/state";
 import { commandOf, commands, runCommand } from "@/commands/commands";
 import { finishDeleting, startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
@@ -114,6 +116,15 @@ const file: EcadFile = {
           file: "motor-1a2b3c4d.step",
           solid: "Motor",
         },
+        {
+          id: "one",
+          name: "One",
+          kind: "combine",
+          part: "plate",
+          operation: "join",
+          others: [{ part: "motor" }],
+          keep: true,
+        },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
@@ -164,6 +175,7 @@ beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
+  useCombine.setState(useCombine.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
   useQuick.setState(useQuick.getInitialState(), true);
   useJoint.setState(useJoint.getInitialState(), true);
@@ -231,6 +243,8 @@ const starts = {
   "inserting a part": run("insertPart"),
   "copies with their joints": run("duplicateWithJoints"),
   "moving a part": run("movePart"),
+  "a combine": run("combine"),
+  "changing a combine": () => editCombine("one"),
   "changing a sketch": () => editSketch("drawn"),
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
@@ -254,6 +268,8 @@ const open = {
   "a new fillet": starts["a fillet"],
   "a fillet": starts["changing a fillet"],
   "a revolve": starts["changing a revolve"],
+  "a new combine": starts["a combine"],
+  "a combine": starts["changing a combine"],
   "a sweep": starts["changing a sweep"],
   "a hole": starts["a hole"],
   "a box": starts["a box"],
@@ -273,6 +289,7 @@ const now = () => ({
   plane: usePlane.getState().draft,
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
+  combine: useCombine.getState().draft,
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,
   joint: useJoint.getState().draft,
@@ -334,6 +351,7 @@ test.each([
   "a motion link",
   "a rigid group",
   "moving a part",
+  "a combine",
 ] as const)("%s closes the panels for copies", (name) => {
   act(starts["inserting a part"]);
   expect(useInsert.getState().draft).toBeDefined();

@@ -1,20 +1,26 @@
 import type { EcadDocument, Joint, RigidGroup } from "@/format";
 
+import { usedUp } from "./combining";
+
 /* What stays still, and what rigid groups make one. `format.py` has the same rules. */
 
 /** The parts that are said to stay when joints move the others, or else the first one. */
-export function groundedIn({ parts }: EcadDocument): string[] {
+export function groundedIn(document: EcadDocument): string[] {
+  const used = usedUp(document);
+  const parts = document.parts.filter(({ id }) => !used.has(id));
   const chosen = parts.flatMap(({ id, grounded }) => (grounded ? [id] : []));
   const [first] = parts;
   return chosen.length || !first || first.grounded === false ? chosen : [first.id];
 }
 
 /** For every part, the first one of all that rigid groups hold together with it. */
-export function bodiesIn({ parts, rigid_groups: groups = [] }: EcadDocument) {
+export function bodiesIn(document: EcadDocument) {
+  const { parts, rigid_groups: groups = [] } = document;
+  const used = usedUp(document);
   const first = new Map(parts.map(({ id }) => [id, id]));
   const order = [...first.keys()];
   for (const group of groups) {
-    const held = new Set(group.parts.flatMap((id) => first.get(id) ?? []));
+    const held = new Set(group.parts.flatMap((id) => (used.has(id) ? [] : (first.get(id) ?? []))));
     const least = order.find((id) => held.has(id));
     if (held.size > 1 && least !== undefined)
       for (const [id, on] of first) if (held.has(on)) first.set(id, least);

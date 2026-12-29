@@ -2,6 +2,7 @@ import type {
   Area,
   AxisStep,
   Chamfer,
+  Combine,
   EcadDocument,
   EcadFile,
   Extrude,
@@ -29,6 +30,7 @@ import type {
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
 
+import { bringBack } from "./combining";
 import { allSteps, calledOnCopies, freePartName, homesOf, insertsOf, isOnCopy } from "./copies";
 
 /*
@@ -446,6 +448,8 @@ export function withNewIds<Data>(
   });
 }
 
+const FROM_OTHER = /^from\((.+)\)$/;
+
 /**
  * A name with what is inside `side(...)` and `corner(...)` from old to new again, after something in
  * there got another id. The same as `in_order` in format.py.
@@ -469,9 +473,13 @@ export function inOrder(text: string, steps: string[]): string {
     const name = inOrder(each, steps);
     // On a copy, the steps of the original are in there too.
     const made = /^(?:[a-z0-9-]+\/)*/.exec(name)?.[0] ?? "";
+    // What a combine calls something on a part that it keeps goes by what that is.
+    let own = name.slice(made.length);
+    for (let other = FROM_OTHER.exec(own); other; other = FROM_OTHER.exec(own))
+      own = other[1]!.slice(other[1]!.indexOf("/") + 1);
     const isLate =
       !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
-        name.slice(made.length).replace(/^tip\((.+)\)$/, "$1"),
+        own.replace(/^tip\((.+)\)$/, "$1"),
       );
     const place = steps.indexOf(made.slice(0, -1));
     const first = made.slice(0, made.indexOf("/"));
@@ -988,6 +996,48 @@ export function newWidthId(file: EcadFile, document: EcadDocument, others: strin
 function tagsOf(step: Step): { id: string }[] {
   if (step.kind === "extrude") return step.widths ?? [];
   return step.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
+}
+
+// Combines
+
+/** What there is to choose about one. */
+export type Combined = Pick<Combine, "part" | "operation" | "others" | "keep" | "keep_lines">;
+
+/** The file leaves out what makes no difference, like the Python API does. */
+const combineFrom = (
+  step: Pick<Combine, "id" | "name" | "note" | "group">,
+  { keep, keep_lines, ...chosen }: Combined,
+): Combine => ({
+  ...step,
+  kind: "combine",
+  ...chosen,
+  ...(keep && { keep }),
+  ...(keep_lines && chosen.operation === "join" && { keep_lines }),
+});
+
+/** Adds a step that uses whole parts on another one, at the end of a document's steps. */
+export const addCombine = (
+  file: EcadFile,
+  documentId: string,
+  { name, ...chosen }: { name: string } & Combined,
+): EcadFile =>
+  addStep(file, documentId, combineFrom({ id: newId(file, "step", name), name }, chosen));
+
+/** Changes everything that was chosen. The places in the file have to be where the parts are, as
+ * those that aren't used up any more are put where they are now. */
+export function changeCombine(file: EcadFile, id: string, chosen: Combined): EcadFile {
+  const next = changeSteps(file, (steps) => {
+    const index = steps.findIndex((step) => step.id === id);
+    const step = steps[index];
+    if (step?.kind !== "combine") return steps;
+    const { name, note, group } = step;
+    const same = { id, name, ...(note && { note }), ...(group && { group }) };
+    return steps.with(index, combineFrom(same, chosen));
+  });
+  return {
+    ...next,
+    documents: next.documents.map((document, index) => bringBack(file.documents[index]!, document)),
+  };
 }
 
 // Fillets and chamfers

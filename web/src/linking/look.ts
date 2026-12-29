@@ -1,4 +1,5 @@
 import type { EcadDocument, EcadFile, MotionLink } from "@/format";
+import { awake } from "@/state/combining";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
 import { savedPlaces } from "@/model/open";
@@ -63,10 +64,11 @@ async function ask(file: EcadFile, { joints = [], links, problems }: Solids): Pr
   const own = problems.find(({ where }) => `${where}/`.startsWith(`${path}/`));
   if (own) return { file, problem: own.message, canPlay: false };
   const placeOf = savedPlaces();
-  const parts = document.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
-  const there = new Set(document.joints.map((joint) => joint.id));
+  const now = awake(document);
+  const parts = now.parts.map((part) => ({ ...part, place: placeOf(part.id) }));
+  const there = new Set(now.joints.map((joint) => joint.id));
   const reply = await useServer.getState().askJoints("try_link", {
-    document: { ...document, parts, steps: [], notes: [] },
+    document: { ...now, parts, steps: [], notes: [] },
     seats: joints.filter((seat) => there.has(seat.id)),
     links: links ?? [],
     link: id,

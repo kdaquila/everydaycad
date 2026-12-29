@@ -1,4 +1,6 @@
 import { isBlending, useBlend } from "@/blend/state";
+import { awake } from "@/state/combining";
+import { isCombining, useCombine } from "@/combining/state";
 import { isDeleting, useDeleting } from "@/deleting/state";
 import { listed } from "@/deleting/words";
 import { useExport } from "@/export/state";
@@ -47,7 +49,9 @@ export const whyNotDuplicate = () =>
 /** The parts of the document that something is selected on, in the order of the list. */
 function chosenIn(selected: Picked[]) {
   const chosen = new Set(partsWith(selected));
-  return (files.currentDocument()?.parts ?? []).flatMap(({ id }) => (chosen.has(id) ? [id] : []));
+  const document = files.currentDocument();
+  // One that a combine used up is copied with the part that it is in now.
+  return document ? awake(document).parts.flatMap(({ id }) => (chosen.has(id) ? [id] : [])) : [];
 }
 
 export function startDuplicating() {
@@ -262,6 +266,7 @@ usePlane.subscribe(stopFor(isPlacing));
 useNotes.subscribe(stopFor(isNoting));
 useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
+useCombine.subscribe(stopFor(isCombining));
 useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));

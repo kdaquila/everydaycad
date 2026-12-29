@@ -1,4 +1,6 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { whyResting } from "@/state/resting";
+import { whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
@@ -45,6 +47,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (isDeleting()) return whyNotBesideDeleting();
@@ -85,7 +88,8 @@ const isGone = (joint: string) => !files.jointIn(files.currentDocument(), joint)
 
 export function editLink(id: string | undefined) {
   const link = files.linkIn(files.currentDocument(), id);
-  const problem = whyNotNow() ?? (link ? undefined : "Select a motion link in the list first.");
+  const problem =
+    whyNotNow() ?? (link ? whyResting(link) : "Select a motion link in the list first.");
   if (problem || !link) {
     say(problem ?? "");
     return;

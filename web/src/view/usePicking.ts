@@ -1,6 +1,8 @@
 import { type RefObject, useEffect } from "react";
 
 import { aimArea, clickArea } from "@/area/pickArea";
+import { pickPart as pickCombined } from "@/combining/mode";
+import { isCombining, useCombine } from "@/combining/state";
 import { isPickingAreas, useAreas } from "@/area/state";
 import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
@@ -88,6 +90,9 @@ const clickGrouped = (element: HTMLElement, mouse: { x: number; y: number }) =>
 const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
   toggleCopied(partAt(element, mouse)?.part);
 
+const clickCombined = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  pickCombined(partAt(element, mouse)?.part);
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
@@ -102,6 +107,7 @@ function takerOf() {
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (draft?.isPickingPath) return { aim: aimPath, click: clickPath };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
+  if (isCombining()) return { aim: aimPart, click: clickCombined };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
@@ -219,6 +225,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopBlend = useBlend.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopCombine = useCombine.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopHole = useHole.subscribe((now, before) => {
       if (now.draft?.spots !== before.draft?.spots) look();
     });
@@ -242,6 +251,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     return () => {
       listeners.abort();
       stopBlend();
+      stopCombine();
       stopHole();
       stopQuick();
       stopJoint();

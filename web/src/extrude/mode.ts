@@ -1,4 +1,5 @@
 import { whyNotBesideDeleting } from "@/deleting/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { Vector3 } from "three";
 
 import { hideAreas, isChosen, showAreas } from "@/area/mode";
@@ -76,6 +77,7 @@ function whyNotNow() {
   if (isNoting()) return "Finish the note first.";
   if (hasDraft()) return "Finish the new variable first.";
   if (isBlending()) return whyNotBesideBlend();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();

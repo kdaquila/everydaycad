@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useAreas } from "@/area/state";
+import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
 import { PICK_EDGES } from "@/blend/choices";
 import { goesRound, useExtrude } from "@/extrude/state";
@@ -58,6 +59,7 @@ function Message() {
   const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const extruding = useExtrude((state) => state.draft);
   const blending = useBlend((state) => state.draft);
+  const combining = useCombine((state) => state.draft);
   const drilling = useHole((state) => state.draft);
   const quick = useQuick((state) => state.draft);
   const jointing = useJoint((state) => state.draft);
@@ -83,6 +85,12 @@ function Message() {
       ? "Click lines, curves or edges to go along, or one of them to take it out."
       : "Click the line, curve or edge that it goes along instead.";
   if (blending) return PICK_EDGES[blending.kind];
+  if (combining)
+    return combining.part === undefined
+      ? "Click the part that stays."
+      : combining.others.length
+        ? "Click more parts to use on it. Enter keeps this. ✗ cancels."
+        : "Click the parts to use on it.";
   if (drilling)
     return drilling.spots.length ? "Click more spots, or one of these to take it out." : PICK_SPOT;
   if (quick)

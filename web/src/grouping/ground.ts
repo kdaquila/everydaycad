@@ -1,4 +1,5 @@
 import { listed, namesOf } from "@/deleting/words";
+import { usedUp } from "@/state/combining";
 import { whyNotNow } from "@/inserting/mode";
 import { useSelection } from "@/model/selection";
 import { partsWith } from "@/move/mode";
@@ -12,8 +13,19 @@ import { whyNotPlaced } from "./placed";
 
 const chosen = () => partsWith(useSelection.getState().selected);
 
+function whyNotUsed(parts: string[]) {
+  const document = files.currentDocument();
+  const [id] = document ? parts.filter((part) => usedUp(document).has(part)) : [];
+  if (!document || id === undefined) return undefined;
+  const [name] = namesOf([id], document.parts);
+  return `${name} is used by ${usedUp(document).get(id)?.name}, so it goes where that part goes.`;
+}
+
 export const whyNotGround = () =>
-  whyNotNow() ?? (chosen().length ? undefined : "Select a part first.") ?? whyNotPlaced();
+  whyNotNow() ??
+  whyNotUsed(chosen()) ??
+  (chosen().length ? undefined : "Select a part first.") ??
+  whyNotPlaced();
 
 /** Whether all parts that are selected stay by themselves already. */
 export function isGroundOn() {

@@ -1,4 +1,5 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
@@ -77,6 +78,7 @@ export function whyNotPlace() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();

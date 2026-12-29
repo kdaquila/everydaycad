@@ -1,4 +1,5 @@
 import { editBlend } from "@/blend/mode";
+import { editCombine } from "@/combining/mode";
 import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
@@ -122,6 +123,7 @@ export function openerOf(step: Step) {
   if (isRounds(step)) return () => editBlend(id);
   if (kind === "import") return () => editImport(id);
   if (kind === "insert") return () => editInsert(id);
+  if (kind === "combine") return () => editCombine(id);
   return isFromSketch(step) ? () => editExtrude(id) : undefined;
 }
 

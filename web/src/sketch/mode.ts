@@ -1,4 +1,5 @@
 import { whyNotBesideDeleting } from "@/deleting/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { whyNotBesideBlend } from "@/blend/state";
@@ -96,6 +97,7 @@ export const whyNotStart = () =>
   (isNoting() ? "Finish the note first." : undefined) ??
   whyNotBesideExtrude() ??
   whyNotBesideBlend() ??
+  whyNotBesideCombine() ??
   whyNotBesideHole() ??
   whyNotBesideQuick() ??
   whyNotBesideJoint() ??

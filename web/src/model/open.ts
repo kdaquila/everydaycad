@@ -16,6 +16,7 @@ import type { Problem } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
+import { awake, placesInWholes, usedUp } from "@/state/combining";
 import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
@@ -95,7 +96,12 @@ function placesIn(
       return [part.id, isMoved(part) ? part.place : undefined];
     }),
   );
-  return (part = "") => (moving && part in moving ? moving[part] : saved.get(part));
+  const placeOf: PlaceOf = (part = "") =>
+    moving && part in moving ? moving[part] : saved.get(part);
+  if (!document || !usedUp(document).size) return placeOf;
+  // One that is used up is only a piece of another part, so it is where that has it.
+  const inWholes = placesInWholes(document, placeOf);
+  return (part = "") => (inWholes.has(part) ? inWholes.get(part) : placeOf(part));
 }
 
 const AS_DRAWN: PlaceOf = () => undefined;
@@ -120,7 +126,7 @@ export function useMovedParts(): Part[] {
   const placed = useServer((state) => state.solids?.placed);
   return useMemo(() => {
     const placeOf = placesIn(document, undefined, placed);
-    return document?.parts.filter(({ id }) => placeOf(id)) ?? [];
+    return document ? awake(document).parts.filter(({ id }) => placeOf(id)) : [];
   }, [document, placed]);
 }
 

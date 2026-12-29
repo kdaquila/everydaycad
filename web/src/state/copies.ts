@@ -1,5 +1,7 @@
 import type { EcadDocument, EcadFile, Insert, Part } from "@/format";
 
+import { usedUp } from "./combining";
+
 /*
  * Parts that are copies of a part in another document of the same file. `format.py` has the same
  * functions for the Python API. What is on a copy has the copy's own step in front of what the
@@ -82,7 +84,13 @@ export function calledOnCopies(file: EcadFile, part: string, step: string) {
   const found: { document: EcadDocument; called: string }[] = [];
   const waiting = [{ original: part, called: step }];
   const done = new Set([part]);
-  for (let next = waiting.shift(); next; next = waiting.shift())
+  for (let next = waiting.shift(); next; next = waiting.shift()) {
+    for (const document of file.documents) {
+      const by = usedUp(document).get(next.original);
+      if (!by || done.has(by.part)) continue;
+      done.add(by.part); // It has those faces from there on.
+      waiting.push({ original: by.part, called: next.called });
+    }
     for (const document of file.documents)
       for (const insert of insertsOf(document)) {
         if (insert.original !== next.original) continue;
@@ -92,6 +100,7 @@ export function calledOnCopies(file: EcadFile, part: string, step: string) {
         done.add(insert.part);
         waiting.push({ original: insert.part, called });
       }
+  }
   return found;
 }
 

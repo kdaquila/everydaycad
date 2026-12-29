@@ -3,6 +3,7 @@ import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
 import { withCopies } from "./copies";
+import { bringBack, combinedIn, usedUp, within } from "./combining";
 import { GEOMETRY, isMarker, makesPart, STEPS, stepsNamedIn, textsIn } from "./edits";
 
 /*
@@ -27,6 +28,9 @@ export interface Removal {
   /** Motion Links that were asked to go, and those of the joints. */
   links: string[];
   notes: string[];
+  /** The parts that a combine had used up, and that are parts of their own again if all of this
+   * goes. */
+  back: string[];
 }
 
 /** Whether a step changes a solid. */
@@ -49,21 +53,47 @@ export function usesOfStep(step: Step): ReadonlySet<string> {
 }
 
 /** These steps, and every step that can't be there without them. */
-export function needing({ steps }: EcadDocument, gone: Iterable<string>): Set<string> {
+export function needing(document: EcadDocument, gone: Iterable<string>): Set<string> {
+  const { steps } = document;
   const found = new Set(gone);
   const makes = new Map(
     steps.toReversed().flatMap((step) => (makesPart(step) ? [[step.part, step.id]] : [])),
   );
+  const isMade = (part = "") => !found.has(makes.get(part) ?? "");
+  const onPart = stepsOnParts(document);
   // Once is enough if they are in a working order.
   for (let before = -1; before !== found.size;) {
     before = found.size;
     for (const step of steps) {
-      const madeBy = builds(step) ? makes.get(step.part ?? "") : undefined;
-      if ((madeBy && found.has(madeBy)) || [...usesOfStep(step)].some((id) => found.has(id)))
-        found.add(step.id);
+      const isLost = builds(step) && ![step.part, ...combinedIn(step)].every(isMade);
+      if (isLost || [...usesOfStep(step)].some((id) => found.has(id))) found.add(step.id);
+    }
+    if (!onPart) continue;
+    const left = stepsOnParts(document, found);
+    for (const step of steps) {
+      if (step.kind !== "fillet" && step.kind !== "chamfer") continue;
+      const [was, now] = [onPart.get(step.part), left?.get(step.part)];
+      if ([...usesOfStep(step)].some((id) => was?.has(id) && !now?.has(id))) found.add(step.id);
     }
   }
   return found;
+}
+
+/**
+ * The steps whose faces are on each part. Edges of what a combine brought are named without it, so
+ * this is what tells that a fillet there needs the combine. Nothing if there is none.
+ */
+function stepsOnParts(document: EcadDocument, gone?: ReadonlySet<string>) {
+  const { steps } = document;
+  if (!steps.some(({ kind }) => kind === "combine")) return undefined;
+  const own = new Map<string, string[]>();
+  for (const { id, part = "" } of steps) own.set(part, [...(own.get(part) ?? []), id]);
+  return new Map(
+    [...within(document, gone)].map(([part, others]) => [
+      part,
+      new Set([...others].flatMap((id) => own.get(id) ?? [])),
+    ]),
+  );
 }
 
 /** What goes when these steps and parts are taken out. */
@@ -114,7 +144,14 @@ export function planRemoval(
       .filter((it) => asked.links?.includes(it.id) || it.joints.some((id) => joints.includes(id)))
       .map(idOf),
     notes: (document.notes ?? []).filter(({ spot }) => parts.has(spot.part)).map(idOf),
+    back: comingBack(document, going).filter((id) => !parts.has(id)),
   };
+}
+
+/** The parts that aren't used up any more without these steps. */
+export function comingBack(document: EcadDocument, gone: ReadonlySet<string>) {
+  const left = usedUp(document, gone);
+  return [...usedUp(document).keys()].filter((id) => !left.has(id));
 }
 
 /** What goes from another document. */
@@ -190,7 +227,7 @@ export function carryOut(
       const groups = held && without(held, removal.groups).map(lose);
       const links = tied && without(tied, removal.links);
       const notes = before && without(before, removal.notes);
-      return {
+      return bringBack(document, {
         ...rest,
         parts: without(document.parts, removal.parts),
         steps: document.steps
@@ -200,7 +237,7 @@ export function carryOut(
         ...(groups?.length && { rigid_groups: groups }),
         ...(links?.length && { links }),
         ...(notes?.length && { notes }),
-      };
+      });
     }),
   };
 }

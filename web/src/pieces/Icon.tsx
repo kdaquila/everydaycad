@@ -209,6 +209,12 @@ const drawings = {
       <path d="M6.5 12.5h.01M6.5 6.5V8M6.5 17v1.5M.8 12.5H2M14.5 1.8v1.5M17.7 6.5h1.5" />
     </>
   ),
+  combine: (
+    <>
+      <path {...f} d="M3 3h9v5h5v9H8v-5H3z" />
+      <path d="M8 12V8h4" strokeDasharray="1.5 1.5" />
+    </>
+  ),
   rigidGroup: (
     <>
       <path {...f} d="M3 3h8v8H3z" />

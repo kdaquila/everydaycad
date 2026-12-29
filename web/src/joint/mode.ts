@@ -1,4 +1,6 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { whyResting } from "@/state/resting";
+import { whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Joint } from "@/format";
@@ -88,6 +90,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (isDeleting()) return whyNotBesideDeleting();
@@ -148,7 +151,7 @@ const lostAt = (fields: string[], place: 1 | 2) =>
 /** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
 export function editJoint(id: string | undefined, lost: string[] = []) {
   const joint = files.jointIn(files.currentDocument(), id);
-  const problem = whyNotNow() ?? (joint ? undefined : "Select a joint in the list first.");
+  const problem = whyNotNow() ?? (joint ? whyResting(joint) : "Select a joint in the list first.");
   if (problem || !joint) {
     say(problem ?? "");
     return;

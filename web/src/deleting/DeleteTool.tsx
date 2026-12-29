@@ -11,7 +11,7 @@ import { useCurrentDocument } from "@/state/file";
 
 import { cancelDeleting, finishDeleting, setWithDependents } from "./mode";
 import { type Deletion, useDeleting } from "./state";
-import { isAskedOne, whatGoes } from "./words";
+import { isAskedOne, partsBack, whatGoes } from "./words";
 
 function Things({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -181,6 +181,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
     [];
   const notes = document.notes?.filter(({ id }) => removal.notes.includes(id)) ?? [];
   const parts = document.parts.filter(({ id }) => effects?.reshaped.includes(id));
+  const back = partsBack(deletion, document);
   return (
     <div
       ref={body}
@@ -256,6 +257,17 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
               <Icon name="note" /> <span className="truncate">{text}</span>
             </li>
           ))}
+        </Things>
+      )}
+      {back.length > 0 && (
+        <Things title="Parts of their own again">
+          {document.parts
+            .filter(({ id }) => back.includes(id))
+            .map(({ id, name }) => (
+              <li key={id} className="flex gap-2 py-0.5">
+                <Icon name="part" /> {name}
+              </li>
+            ))}
         </Things>
       )}
       {effects && effects.moved.length > 0 && (

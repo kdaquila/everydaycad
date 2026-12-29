@@ -1,4 +1,6 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { awake } from "@/state/combining";
+import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Part } from "@/format";
@@ -39,7 +41,9 @@ export function partsFor(
   { isOnlySelected }: Pick<Draft, "isOnlySelected">,
 ) {
   const ids = new Set(selected.map(({ part }) => part));
-  const asked = document?.parts.filter(({ id }) => !isOnlySelected || ids.has(id)) ?? [];
+  const asked = document
+    ? awake(document).parts.filter(({ id }) => !isOnlySelected || ids.has(id))
+    : [];
   return {
     parts: asked.filter((part) => document && isMade(document, part)),
     empty: asked.filter((part) => document && !isMade(document, part)),
@@ -53,6 +57,7 @@ export function whyNotExport() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
@@ -201,6 +206,9 @@ useExtrude.subscribe(() => {
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelExport();
+});
+useCombine.subscribe(() => {
+  if (isCombining()) cancelExport();
 });
 useHole.subscribe(() => {
   if (isDrilling()) cancelExport();

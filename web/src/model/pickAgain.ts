@@ -1,4 +1,5 @@
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
+import { whyNotBesideCombine } from "@/combining/state";
 import { create } from "zustand";
 
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
@@ -71,6 +72,10 @@ export function startPickAgain(where: string) {
   }
   if (isBlending()) {
     say(whyNotBesideBlend() ?? "");
+    return;
+  }
+  if (whyNotBesideCombine()) {
+    say(whyNotBesideCombine() ?? "");
     return;
   }
   if (isDrilling()) {
