@@ -106,7 +106,7 @@ function What({
       <span className="pt-1 text-muted">Repeat</span>
       <div className="flex min-w-0 flex-col gap-1">
         {things.length > 0 && (
-          <ul className="flex max-h-48 flex-col overflow-y-auto">
+          <ul className="scrollbar-room flex max-h-48 flex-col overflow-y-auto">
             {things.map(({ id, name, icon, isStep }) => (
               <li
                 key={id}

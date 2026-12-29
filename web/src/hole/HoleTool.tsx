@@ -47,7 +47,7 @@ function Spots({ draft }: { draft: Draft }) {
       <span className="pt-1 text-muted">Spots</span>
       <div className="flex flex-col gap-1">
         {spots.length > 0 && (
-          <ul aria-label="Spots" className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+          <ul aria-label="Spots" className="scrollbar-room flex max-h-32 flex-col gap-1 overflow-y-auto">
             {spots.map((at, place) => (
               <li
                 key={at.join()}
