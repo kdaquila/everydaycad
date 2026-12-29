@@ -66,11 +66,11 @@ export function ToolPanel(props: Props) {
   useEffect(
     () =>
       onEnterTried(() => {
-        // Another panel may be the one that was tried.
-        const isMine = whyNotOk && useWindow.getState().notice === whyNotOk;
-        if (isMine && content.current && !showsProblem(content.current)) setRefusal(whyNotOk);
+        // If it is about another panel, it is gone again before it is drawn.
+        const { notice } = useWindow.getState();
+        if (content.current && !showsProblem(content.current)) setRefusal(notice);
       }),
-    [whyNotOk],
+    [],
   );
   useEffect(() => {
     if (keepsFocus) return;

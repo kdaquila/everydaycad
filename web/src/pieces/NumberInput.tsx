@@ -13,7 +13,7 @@ export function useClickSelects({
   onClick,
   onKeyDown,
   onBlur,
-}: Pick<Props, "onMouseDown" | "onClick" | "onKeyDown" | "onBlur">) {
+}: Pick<ComponentProps<"input">, "onMouseDown" | "onClick" | "onKeyDown" | "onBlur">) {
   const isInUse = useRef(false);
   return {
     onMouseDown(event) {
@@ -38,7 +38,7 @@ export function useClickSelects({
       if (document.activeElement !== event.currentTarget) isInUse.current = false;
       onBlur?.(event);
     },
-  } satisfies Props;
+  } satisfies ComponentProps<"input">;
 }
 
 /** The bare input for a size, for where `NumberField` with its label doesn't fit. */

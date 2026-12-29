@@ -40,9 +40,16 @@ const inWords = (shapes: FoundShape[]) =>
 /** Enter in a field only finishes that field. A size that can't be used doesn't go unnoticed. */
 function onOk() {
   const field = document.activeElement;
-  if (field instanceof HTMLInputElement) field.blur();
-  else if (document.querySelector("form input[aria-invalid=true]")) say("Fix the size first.");
-  else finishBringing();
+  const wrong = document.querySelector("form input[aria-invalid=true]");
+  if (field instanceof HTMLInputElement) {
+    field.blur();
+  } else if (wrong) {
+    say("Fix the size first.");
+    // Along with what is wrong, which is under it.
+    wrong.closest("label")?.parentElement?.scrollIntoView?.({ block: "nearest" });
+  } else {
+    finishBringing();
+  }
 }
 
 /** The panel that says how big a drawing is and where it goes, before it is in the sketch. */
