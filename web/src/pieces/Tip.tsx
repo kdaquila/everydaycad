@@ -23,7 +23,11 @@ export function TipCard({ name, shortcut, help, whyNot }: TipText) {
           <Said text={whyNot} />
         </p>
       )}
-      {help && <p className="mt-1.5">{help}</p>}
+      {help && (
+        <p className="mt-1.5">
+          <Said text={help} />
+        </p>
+      )}
     </>
   );
 }

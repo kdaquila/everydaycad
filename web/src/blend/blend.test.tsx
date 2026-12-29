@@ -284,6 +284,21 @@ test("Esc drops one without edges, and keeps one with edges", () => {
   expect(steps()).toHaveLength(3);
 });
 
+test("what a message lit up goes out along with the message", async () => {
+  const where = "documents/d/steps/fillet-1/groups/item 1/radius";
+  run("fillet");
+  answer = solidsWith([{ where, message: `"${TOP}" can't be rounded by 90 mm.` }]);
+  type("Radius", "90");
+  edge(TOP);
+  await settle();
+  fireEvent.pointerEnter(screen.getByText("Top of Slab", { selector: "p span" }));
+  expect(useSelection.getState().hovered?.name).toBe(TOP);
+  type("Radius", "3");
+  await settle();
+  expect(screen.queryByText("Top of Slab", { selector: "p span" })).toBeNull();
+  expect(useSelection.getState().hovered).toBeNull();
+});
+
 test("a size that can't be is said at its field", async () => {
   const where = "documents/d/steps/fillet-1/groups/item 1/radius";
   const message = `"${TOP}" can't be rounded by 90 mm. It works up to about 9.9 mm.`;

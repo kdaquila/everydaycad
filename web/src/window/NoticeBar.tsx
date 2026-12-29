@@ -35,7 +35,7 @@ function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
     <>
       {`${who}${note ? `: “${note.replace(/\.$/, "")}”.` : "."}`}
       {told && " "}
-      <Said text={told} />
+      <Said isAboutFile text={told} />
       {before && ` ${before}`}
     </>
   );
@@ -46,7 +46,7 @@ function textOf(notice: Notice) {
     case "news":
       return textOfNews(notice);
     case "warning":
-      return <Said text={notice.text} />;
+      return <Said isAboutFile text={notice.text} />;
     case "kept-copy":
       return `${shortName(notice.original)} couldn't be combined with yours, so both versions are kept. Yours is now in ${shortName(notice.copy)}, which is open.`;
     case "broken":
@@ -127,8 +127,8 @@ function clashItem(clash: OpenClash, index: number): Item {
     text: (
       <>
         You and {whoMade(clash.by)} changed the same thing, and it has their version for now.{" "}
-        <b className="font-semibold">Yours:</b> <Said text={sumUp(clash.mine)} />{" "}
-        <b className="font-semibold">Theirs:</b> <Said text={sumUp(clash.theirs)} />
+        <b className="font-semibold">Yours:</b> <Said isAboutFile text={sumUp(clash.mine)} />{" "}
+        <b className="font-semibold">Theirs:</b> <Said isAboutFile text={sumUp(clash.theirs)} />
       </>
     ),
     actions: [

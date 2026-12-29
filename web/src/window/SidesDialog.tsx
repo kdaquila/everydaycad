@@ -21,12 +21,12 @@ function SideCard({ side: { title, picture, problems, changes } }: { side: Side 
       )}
       {problems.map(({ where, message }) => (
         <p key={`${where} ${message}`} className="mt-1.5 text-small text-error-text">
-          <Said text={message} />
+          <Said isAboutFile text={message} />
         </p>
       ))}
       {changes.map((change) => (
         <p key={change} className="mt-1.5 text-small text-muted">
-          <Said text={change} />
+          <Said isAboutFile text={change} />
         </p>
       ))}
     </section>

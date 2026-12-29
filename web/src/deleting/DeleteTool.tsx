@@ -47,7 +47,7 @@ function StepLine({
         {part && <span className="text-small text-muted"> in {part}</span>}
         {why && (
           <span className="block text-small text-error-text">
-            <Said text={why} />
+            <Said text={why} document={document} />
           </span>
         )}
       </span>
@@ -57,10 +57,13 @@ function StepLine({
 
 function JointLine({
   name,
+  document,
   why,
   icon = "joint",
 }: {
   name: string;
+  /** Where it is, if that isn't the open document. */
+  document?: EcadDocument;
   why?: string;
   icon?: "joint" | "rigidGroup";
 }) {
@@ -71,7 +74,7 @@ function JointLine({
         {name}
         {why && (
           <span className="block text-small text-error-text">
-            <Said text={why} />
+            <Said text={why} document={document} />
           </span>
         )}
       </span>
@@ -230,7 +233,15 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
             const home = documents.find(({ id }) => id === where.split("/")[1]) ?? document;
             const joint = home.joints.find(({ id }) => id === jointOf(problem));
             if (joint)
-              return <JointLine key={where} name={joint.name} why={message} icon={"joint"} />;
+              return (
+                <JointLine
+                  key={where}
+                  name={joint.name}
+                  document={home}
+                  why={message}
+                  icon={"joint"}
+                />
+              );
             const step = home.steps.find(({ id }) => id === stepOf(problem));
             return step ? (
               <StepLine
@@ -242,7 +253,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
               />
             ) : (
               <li key={where} className="text-small text-error-text">
-                <Said text={message} />
+                <Said text={message} document={home} />
               </li>
             );
           })}

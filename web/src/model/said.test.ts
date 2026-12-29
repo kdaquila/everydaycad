@@ -64,7 +64,7 @@ const document: EcadDocument = {
   joints: [],
 };
 
-const pieces = (text: string) => inPanelWords(text, document, null);
+const pieces = (text: string) => inPanelWords(text, [document], null);
 const said = (text: string) =>
   pieces(text)
     .map((piece) => piece.text)
@@ -112,6 +112,19 @@ test("different ones with the same words are told apart", () => {
   expect(said("It is now 3 faces: block/l1, block/top, block/l3. Pick one.")).toBe(
     "It is now 3 faces: 2 × Side of Block, Top of Block. Pick one.",
   );
+});
+
+test("the sentence goes on after an imported face", () => {
+  expect(said("On motor/flat z 4 at (10, 0) mm.")).toBe("On Flat face of Body at (10, 0) mm.");
+});
+
+test("a sentence about the whole file only uses words that fit in every document", () => {
+  const other = { ...document, id: "e", steps: [solid("block", "Lid", "new")] };
+  const inBoth = (text: string) =>
+    inPanelWords(text, [document, other], null)
+      .map((piece) => piece.text)
+      .join("");
+  expect(inBoth("On block/top, peg/top.")).toBe("On block/top, Top of Peg.");
 });
 
 test("a face that is gone isn't mixed up with those that are there", () => {

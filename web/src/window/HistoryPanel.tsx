@@ -135,12 +135,14 @@ function VersionRow({ version, onNamed }: { version: PastVersion; onNamed: () =>
               {note && <span className="mt-0.5 block">{note}</span>}
               {changes.map((line) => (
                 <span key={line} className="mt-0.5 block">
-                  <Said text={line} />
+                  <Said isAboutFile text={line} />
                 </span>
               ))}
             </>
           ) : (
-            <span className="line-clamp-2">{note || <Said text={sumUp(changes, 1)} />}</span>
+            <span className="line-clamp-2">
+              {note || <Said isAboutFile text={sumUp(changes, 1)} />}
+            </span>
           )}
         </span>
       </button>

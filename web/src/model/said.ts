@@ -28,7 +28,7 @@ const ITEM =
   /(?:(?:top|bottom|start|end|ledge|tip|side|corner|inside|outside|from)(?![\w-])|[a-z]+\d+(?:-[a-z]+\d+)*(?![\w-])|\d+(?=\())/y;
 /** What is on an imported part: `flat z 4`, `edge at 0 0 4 size 20`. */
 const IMPORTED =
-  /(?:flat|hole|round|(?:inner )?(?:cone|ball|ring)|curved|edge)(?: (?:-?[xyz](?!\w)|-?\d+(?:\.\d+)?|at|size|[ad](?= -?\d)))+/y;
+  /(?:flat|hole|round|(?:inner )?(?:cone|ball|ring)|curved|edge)(?: (?:-?[xyz](?!\w)|-?\d+(?:\.\d+)?|(?:at|size|[ad])(?= -?\d)))+/y;
 const COUNTED = / \(\d+ of \d+\)/y;
 
 function matchAt(pattern: RegExp, text: string, at: number) {
@@ -47,8 +47,8 @@ function closing(text: string, start: number) {
 }
 
 /** All that people called lines in this file, as a face can have that in its name. Longest first. */
-const lineNames = (file: EcadFile | null, document: EcadDocument) =>
-  [...new Set([document, ...(file?.documents ?? [])])]
+const lineNames = (file: EcadFile | null, documents: EcadDocument[]) =>
+  [...new Set([...documents, ...(file?.documents ?? [])])]
     .flatMap(({ steps }) => steps)
     .flatMap((step) => (step.kind === "sketch" ? step.shapes : []))
     .flatMap(({ name }) => name ?? [])
@@ -132,20 +132,25 @@ interface Found {
 /**
  * What the engine says, with the words of the panels for each face and edge that is known in this
  * document. All else stays as it is. Different ones can have the same words, and then it says so.
+ * With more documents, a name that means something else in each of them stays as well.
  */
 export function inPanelWords(
   message: string,
-  document: EcadDocument | undefined,
+  documents: EcadDocument[],
   file = useServer.getState().file,
 ): Said[] {
-  if (!document || !message.includes("/")) return [{ text: message }];
+  if (!message.includes("/")) return [{ text: message }];
+  const calledIn = (name: string, before: string) => {
+    const [first, ...others] = documents.flatMap((each) => called(name, before, each, file) ?? []);
+    return others.every(({ words }) => words === first?.words) ? first : undefined;
+  };
   // Others can have the same words, so what is gone is this one.
   const [, , gone] = GONE.exec(message) ?? [];
   const text =
-    gone && called(gone, "", document, file)
+    gone && calledIn(gone, "")
       ? message.replace(GONE, 'The $1 "$2" isn\'t there at this point.')
       : message;
-  const lines = lineNames(file, document);
+  const lines = lineNames(file, documents);
   const found: Found[] = [];
   let last = 0;
   for (const { index } of text.matchAll(STEPS)) {
@@ -154,7 +159,7 @@ export function inPanelWords(
     if (end === undefined) continue;
     const name = text.slice(index, end);
     const before = text.slice(last, index);
-    const it = called(name, before, document, file);
+    const it = calledIn(name, before);
     if (!it) continue;
     last = end;
     found.push({ before, name, count: 1, ...it });
