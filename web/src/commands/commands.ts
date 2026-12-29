@@ -130,6 +130,7 @@ import {
   zoomBy,
   zoomToFit,
 } from "@/view/view";
+import { zoomToSelection } from "@/view/zoomToSelection";
 
 export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as const;
 
@@ -154,15 +155,6 @@ export interface Command {
   whyNot?: () => string | undefined;
   run: () => void;
 }
-
-/** A tool that is planned but not built yet. */
-const later = <const Id extends string>(
-  command: Omit<Command, "id" | "run" | "whyNot"> & { id: Id },
-): Command & { id: Id } => ({
-  ...command,
-  whyNot: () => `${command.name.replace("…", "")} isn't built yet.`,
-  run: () => {},
-});
 
 const whyNotSketching = () => (useSketch.getState().open ? undefined : "Open a sketch first.");
 
@@ -1087,13 +1079,15 @@ const list = [
     keys: ["Home"],
     run: zoomToFit,
   },
-  later({
+  {
     id: "zoomToSelection",
     name: "Zoom to selection",
     menu: "View",
     icon: "corner",
     keys: ["."],
-  }),
+    help: "With nothing selected, it shows everything.",
+    run: zoomToSelection,
+  },
   {
     id: "backToSketch",
     name: "Back to sketch",
