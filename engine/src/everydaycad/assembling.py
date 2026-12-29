@@ -576,6 +576,18 @@ class Assembly:
         found = {part, *(id for group in self._with(part) for id in group.parts)}
         return {each for id in found for each in self._bodies.all_of(id)}
 
+    def around(self, joint: str) -> tuple[set[str], list[Joint]]:
+        """The parts and the joints that say where this joint is: its own, and all that
+        hangs together with it."""
+        own = next(it for it in self.document.joints if it.id == joint)
+        found = self._joint(joint)
+        groups = [found[0]] if found else self._with(own.parts[0])
+        parts = {*own.parts, *(id for group in groups for id in group.parts)}
+        return (
+            {each for id in parts for each in self._bodies.all_of(id)},
+            [own, *(it for group in groups for it in group.joints)],
+        )
+
 
 class Swing:
     """A joint that is turned or slid with a slider, and all that hangs together with

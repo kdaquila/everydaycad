@@ -231,7 +231,7 @@ def test_a_joint_that_is_off_says_so():
     assert there(joint)
 
 
-def test_a_part_that_is_turned_around_nothing_is_an_error():
+def test_a_part_that_is_turned_around_nothing_is_a_problem():
     model, one, two = two_plates()
     joint = model.add_revolute("Pin", one, two, (rim(one, 1, "top"), rim(two, 1)))
     two.turn(20, about=(0, 0, 0))
@@ -239,8 +239,40 @@ def test_a_part_that_is_turned_around_nothing_is_an_error():
     assert place is not None
     assert place.turned is not None
     place.turned.around = (0, 0, 0)
-    with pytest.raises(ecad.BuildError, match="points nowhere"):
-        _ = joint.where
+    assert "points nowhere" in (joint.problem or "")
+    assert joint.where is None
+
+
+def test_a_broken_step_behind_a_joint_is_a_problem():
+    """The face still has its name, but without the cut its middle is elsewhere."""
+    model = ecad.new("Row")
+    model.set_variable("deep", 5)
+    one, two, three, other = (plate(model, it) for it in ("One", "Two", "Three", "Far"))
+    notch = one.add_sketch("Notch", on=one.face("one/top"))
+    notch.rectangle(30, 80, at=(0, -20))
+    one.cut(notch, "deep", name="Notch")
+    on = ("one/top", "two/bottom")
+    first = model.add_revolute("First", one, two, on)
+    second = model.add_revolute("Second", two, three, ("two/top", "three/bottom"))
+    three.grounded = True
+    apart = model.add_revolute("Apart", three, other, ("three/top", "far/bottom"))
+    assert there(first).at == (45, 20, 10)
+    model.file.variables[0].name = "gone"
+    for joint in (first, second):  # The second one hangs on the first.
+        assert "Notch" in (joint.problem or "")
+        assert joint.where is None
+    assert there(apart)  # Nothing about this one is wrong.
+
+
+def test_an_id_that_is_there_twice_is_an_error():
+    model, one, two = two_plates()
+    on = rim(one, 1, "top"), rim(two, 1)
+    first = model.add_revolute("First", one, two, on)
+    second = model.add_ball("Second", one, two, on)
+    second.data.id = first.id
+    for joint in (first, second):
+        with pytest.raises(ecad.BuildError, match="More than one joint"):
+            _ = joint.where
 
 
 def test_a_rigid_group_and_its_joints():

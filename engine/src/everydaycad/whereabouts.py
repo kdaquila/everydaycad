@@ -40,6 +40,9 @@ class JointWhere:
     `axis`, and slide along `slides`, which stay with the first part.
     """
 
+    at: Triple
+    """The point it sits at, which is that of the second part. The two parts have it in
+    common, unless the joint slides."""
     first: JointSide
     """The place on the first part. Angles and distances are measured from it."""
     second: JointSide
@@ -54,12 +57,6 @@ class JointWhere:
     """The lowest and the highest angle, or None if nothing stops it."""
     slide_limits: tuple[float | None, float | None] | None
     """The same for the distance. One of the two is None if it only stops one way."""
-
-    @property
-    def at(self) -> Triple:
-        """The point it sits at, which is that of the second part. The two parts have it
-        in common, unless the joint slides."""
-        return self.second.at
 
 
 @dataclass(frozen=True)
@@ -84,7 +81,8 @@ class RelationshipWhere:
     first: RelationshipSide
     second: RelationshipSide
     angle: float | None
-    """The angle that it keeps between both ways, if that isn't 0."""
+    """The angle that it keeps between both ways, if that isn't 0. Between something
+    flat and a line, that isn't the one of the relationship, which counts from flat."""
     apart: float | None
     """How far apart it keeps two lines, for "touching"."""
 
@@ -102,6 +100,7 @@ def where_joint(
         slides = [seat_of(joint, on[0]).ways[:, SLIDE[joint.kind]]]
     slide_limits = assembly.stops_at(joint.id, "distance")
     return JointWhere(
+        second.at,
         first,
         second,
         None if axis is None else _way(now[0], axis),

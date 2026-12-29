@@ -3713,13 +3713,12 @@ class _Between[T: ft.Joint]:
     @property
     def problem(self) -> str | None:
         """What is wrong with it, in words, or why it is off. None if it is fine. Raises
-        `BuildError` if something is wrong with the file or the place of a part."""
+        `BuildError` if something is wrong with the file as a whole."""
         found = self._found()
         return found if isinstance(found, str) else None
 
     def _found(self) -> "tuple[Assembly, Rebuild] | str":
-        """What says where it is, or why that isn't known. Raises if something is wrong
-        that could put any part in a wrong place."""
+        """What says where it is, or why that isn't known."""
         self._check_here()
         here = f"documents/{self._home.id}/joints/{self.id}"
 
@@ -3731,12 +3730,29 @@ class _Between[T: ft.Joint]:
         built = self._model.rebuild()
         if message := own(built.problems):
             return message
+        # Those of the file as a whole, such as an id that is there twice.
+        if whole := [it for it in built.problems if "/" not in it.where]:
+            raise BuildError(whole)
         assembly = self._model._assembly(self._home)
+        if message := own(assembly.problems) or assembly.why_off(self.id):
+            return message
+        if behind := self._wrong_behind(assembly, built):
+            return f"{behind} Fix that first, as this joint could be elsewhere then."
+        return assembly, built
+
+    def _wrong_behind(self, assembly: "Assembly", built: "Rebuild") -> Problem | None:
+        """What is wrong with the parts that say where it is, if anything. A face can
+        have its name and be elsewhere, as one of the steps that shape it is broken."""
+        parts, joints = assembly.around(self.id)
         for part in self._home.parts:
             where = f"documents/{self._home.id}/parts/{part.id}/place"
-            if wrong := format.place_problem(part, where):
-                raise BuildError(format.in_words(self._model.file, [wrong]))
-        return own(assembly.problems) or assembly.why_off(self.id) or (assembly, built)
+            if part.id in parts and (wrong := format.place_problem(part, where)):
+                return format.in_words(self._model.file, [wrong])[0]
+        if not any("/steps/" in it.where for it in built.problems):
+            return None  # This is quick, and what follows isn't.
+        steps = {id for joint in joints for id in format.uses(joint)}
+        steps = Part._steps_behind(self._home, steps, parts)
+        return next(iter(self._model._blocking(self._home, steps)), None)
 
     def remove(self) -> None:
         """Take it out. The parts stay where they are."""

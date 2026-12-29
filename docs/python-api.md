@@ -618,7 +618,13 @@ Everything is in mm and degrees, and in the directions of the document.
 - **Which way is positive:** everything says how the second part of `joint.parts` moves, seen from the first one. A larger angle turns it by the right-hand rule, so counterclockwise if `axis` points at you. A larger distance moves it along the one direction in `slides`. If the second part is the one that stays, the first one moves the opposite way.
 - **To move it yourself:** turn the second part around the line through `at` along `axis`, by as much as the angle grows. Then move it along `slides` by as much as the distance grows. Those directions stay with the first part, so turn them along if that turns.
 - **Starting at 0:** at angle 0, `x`, `y` and `z` of both places point the same way. At distance 0, both are in the same spot. In a pin-slot, `slides` is the way of the slot, and `at` is the pin.
-- **With a problem,** `where` is None, and `joint.problem` says what is wrong. The same goes for a joint that others hold outside its limits, and for one that is off because a combine used up its part. If something is wrong with the file as a whole, it raises `BuildError`, as measuring does.
+- **With a problem,** `where` is None, and `joint.problem` says what is wrong. The same goes for:
+  - a joint that others hold outside its limits
+  - one that is off because a combine used up its part
+  - one with a broken step in its parts, or in a part that hangs together with them, as the joint could be elsewhere without that step
+- **If one joint has a problem,** the others still have a `where`. It is where they are now, with that joint holding nothing. So look at `model.problems` before you rely on the whole.
+- If something is wrong with the file as a whole, such as two joints with the same id, both raise `BuildError`.
+- `dataclasses.asdict(where)` turns it into plain dictionaries and numbers, for `json.dump`.
 - A joint inside a [rigid group](#rigid-groups-several-parts-as-one) has its place too, but its parts can't move.
 - `joint.where` is how it is at that moment. Read it again after something moved.
 
@@ -650,7 +656,7 @@ print(where.holds, where.first.way, where.second.way)  # flush (0.0, 0.0, 1.0) (
 | `point-on-line`, `point-on-flat` | The point is on the other one. |
 | `line-on-flat` | The line lies in the flat one, so both `way` are 90 degrees apart. |
 | `parallel` | Both `way` are the same. Where they are doesn't matter. |
-| `leaning` | Both `way` are `angle` degrees apart. Where they are doesn't matter. |
+| `leaning` | Both `way` are `angle` degrees apart. Where they are doesn't matter. Between a face and a line, this isn't the angle that you gave `add_angle`, as that counts from the face and not from the way that it faces. |
 | `touching` | Two lines run along each other, either way round, `apart` mm from each other. |
 
 - Each side has a `kind`: `flat`, `line`, `point`, or `way` if only its direction counts. `at` is a point of it. `way` is where something flat faces, or where a line goes, and None for a point. Flat things and lines count as endless.
