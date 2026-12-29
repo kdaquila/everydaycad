@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: npm run dormant
+        timeout-minutes: 30 # Here, as GitHub calls a whole job that takes too long cancelled, not failed.
         env:
           # The other disk of the Windows machines is several times slower.
           TEMP: ${{ runner.temp }}

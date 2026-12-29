@@ -49,7 +49,8 @@ export function machinesOf(run: string) {
     }));
   // oxlint-disable-next-line unicorn/no-array-sort -- The types used in this folder lack `toSorted`.
   const [slowest] = [...machines].sort((a, b) => b.time - a.time);
-  if (!slowest) throw new Error("GitHub names no machines.");
+  // Such as when the file of the workflow has a mistake. GitHub says that such a run failed.
+  if (!slowest) return { machines, time: 0, slowest: "It ran on no machine" };
   return {
     machines,
     time: slowest.time,

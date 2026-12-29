@@ -50,6 +50,7 @@ child.execFileSync = (command, args, options) => {
   if (args[1].includes("/actions/runs/")) {
     const { minutes } = runs.find((run) => run.id === Number(args[1].split("/")[5]));
     const job = (name, minute) => ({ name, conclusion: "success", started_at: "2026-01-01T00:00:00Z", completed_at: \`2026-01-01T00:0\${minute}:30Z\` });
+    if (minutes === 0) return JSON.stringify({ jobs: [] });
     return JSON.stringify({ jobs: [job("page on windows", minutes), job("page on ubuntu", 1), job("result", 9)] });
   }
   const isClosed = state.closed.includes("3");
@@ -219,6 +220,7 @@ void describe("npm run finish", { concurrency: 5 }, () => {
 
     const failed = here.onMain("failure");
     const next = here.onMain("failure"); // Of a merge right behind it.
+    here.onMain("failure", { minutes: 0 }); // As when the workflow has a mistake.
     // None of these say that it is fine again.
     here.onMain("cancelled");
     here.onMain("");

@@ -14,6 +14,7 @@ for (const machine of machines)
   console.log(
     `${written(machine.time).padStart(6)}  ${machine.passed ? "passed" : "FAILED"}  ${machine.name}`,
   );
+if (!machines.length) throw new Error("GitHub names no machines.");
 const problems = machines.filter(({ passed }) => !passed).map(({ name }) => name);
 if (what === "tests") {
   const { target, targetTime, limit, limitTime } = budget();

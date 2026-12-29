@@ -249,7 +249,10 @@ function testsOnMain(body: string) {
   }
 
   const done = tests.filter((run) => run.status === "completed" && run.conclusion !== "cancelled");
-  const times = done.slice(0, TYPICAL).map(({ id }) => machinesOf(String(id)).time);
+  const times = done
+    .slice(0, TYPICAL)
+    .map(({ id }) => machinesOf(String(id)).time)
+    .filter((time) => time > 0);
   // oxlint-disable-next-line unicorn/no-array-sort -- The types used in this folder lack `toSorted`.
   const typical = times.sort((a, b) => a - b)[Math.floor(TYPICAL / 2)] ?? 0;
   const { target, targetTime } = budget();

@@ -9,7 +9,7 @@ The repository is public. The user's name, address and folders never go in it.
 - **A pull request gets the quick check:** format, lint, types and build, on the exact commit that would go to `main`. Its last job is called `result`. `gh pr checks 12 --watch` waits for it. Run the same on the computer before you push: `npm run check -- package`.
 - **The tests run on `main` after each merge,** on Windows and Linux, and the dormant ones every night.
 - **If the tests fail on `main`, whoever merged that repairs it right away.** Until then nothing else lands.
-- On the computer, run the tests of what you change, before the pull request. Not the full check, as several sessions work here at the same time. For a change that could break tests elsewhere, run them all on GitHub: `gh workflow run tests.yml --ref <branch>`.
+- On the computer, run the tests of what you change, before the pull request. Not the full check, as several sessions work here at the same time. For a change that could break tests elsewhere, push the branch once `npm run finish` finds nothing private, and run them all on GitHub: `gh workflow run tests.yml --ref <branch>`.
 - A test that fails now and then is a fault to fix. Don't just start it again.
 
 ## The tests have a time budget
