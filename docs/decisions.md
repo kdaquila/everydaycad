@@ -56,6 +56,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Saving a draft never takes the place of a file. A name that is taken is refused, and the draft stays as it was.
 - Agents and Python can't see a draft. They work on files, so save it first.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
+- The app also shows when a script is working on the open file, before anything is saved, so a person can hold off. It is a hint and not a lock, and there is no Stop button. Agents don't have to do anything for it: opening the file is enough, and it ends with the script. It stays for about 60 seconds after that, as an agent runs one script after another. [How it works](shared-file.md#scripts-at-work).
 - If both changed the same thing, nobody guesses. The file keeps what was saved first, and the one who saves second sees both values and picks. The app then has both versions, and pictures of them.
 - History, a tab in the panel at the bottom, lists every version. Going back to one is a change like any other, so it can be undone.
 

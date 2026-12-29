@@ -41,7 +41,7 @@ import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
-import { ScriptAtWork } from "@/window/ScriptAtWork";
+import { ScriptBorder } from "@/window/ScriptAtWork";
 import { SidePanel } from "@/window/SidePanel";
 import { SidesDialog } from "@/window/SidesDialog";
 import { TopBar } from "@/window/TopBar";
@@ -88,6 +88,7 @@ export function App() {
               <ResizablePanel minSize={LEAST_HEIGHT}>
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
+                  <ScriptBorder />
                   <NotePins />
                   <SketchOverlay />
                   <MoveControls />
@@ -96,7 +97,6 @@ export function App() {
                     <ViewCube />
                   </div>
                   <Footer />
-                  <ScriptAtWork />
                 </main>
               </ResizablePanel>
               <ResizableHandle />

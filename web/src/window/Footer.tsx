@@ -27,6 +27,7 @@ import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 
 import { Readout } from "./Readout";
+import { ScriptLabel } from "./ScriptAtWork";
 import { ThingName } from "./ThingName";
 
 const USES = { extrude: "push", revolve: "turn", sweep: "sweep" };
@@ -126,6 +127,7 @@ export function Footer() {
     <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex flex-wrap-reverse items-start justify-between gap-2">
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <div className="max-w-full">
+        <ScriptLabel />
         <AsDrawn />
         <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 wrap-anywhere empty:hidden">
           <Message />

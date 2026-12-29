@@ -296,6 +296,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
 - News about the open file, such as an agent changing it, goes in the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
+- While a script has the open file open, there is a soft border around the view, and a label at the bottom left says who it is (`ScriptAtWork.tsx`). Both stay for a minute after it ends, and the border is fainter then. Nothing is blocked, and there is no button to stop the script. [How it works](shared-file.md#scripts-at-work).
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 

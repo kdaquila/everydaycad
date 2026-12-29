@@ -63,7 +63,7 @@ try:  # What they changed since your last save. Read it before you save.
 except ecad.MissingVersion:  # You never saved this file, so see who did what.
     print(*ecad.history(path), sep="\n")
 
-model = ecad.open(path)
+model = ecad.open(path, by="Claude")  # The app shows that you are working on it.
 print(model.variables, model.problems)
 for note in model.notes.values():
     print(note.id, note.done, note.text)
@@ -86,7 +86,7 @@ model.picture("after.png")
 - Once a file is saved, go on with `ecad.open`, also to fix your own first version. `ecad.new` with `overwrite=True` would replace what the person did since.
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
 - What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save.
-- Use one name in `by` every time, and say in `note` what you did. The person sees both, with an Undo button.
+- Use one name in `by` every time, also in `ecad.open`, and say in `note` what you did. The person sees both, with an Undo button.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
 
 ## Sketches that hold
