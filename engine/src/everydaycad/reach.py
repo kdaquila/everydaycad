@@ -497,8 +497,18 @@ def _rises(cap: Face, way: Vector) -> list[float]:
 TURNS = 48
 
 
+HAIR = 1e-6  # of a curve
+"""How far from its ends to ask which way a face points. Right at one without a handle
+the curve stands still, so nothing tells."""
+
+
+def _out(cap: Face, along: float) -> Vector:
+    """Which way a swept face points there."""
+    return cap.normal_at(min(max(along, HAIR), 1 - HAIR), 0.5)
+
+
 def _rise(cap: Face, way: Vector, along: float) -> float:
-    return cap.normal_at(along, 0.5).dot(way)
+    return _out(cap, along).dot(way)
 
 
 EDGE = 1e-2
@@ -529,7 +539,7 @@ def _facing(cap: Face, way: Vector) -> list[Face]:
                 low = middle
             else:
                 high = middle
-        at, out = cap.position_at(low, 0.5), cap.normal_at(low, 0.5)
+        at, out = cap.position_at(low, 0.5), _out(cap, low)
         across = out.cross(cap.position_at(low, 1) - cap.position_at(low, 0))
         flat = gp_Pln(_pnt(at), gp_Dir(*across))
         made = BRepBuilderAPI_MakeFace(flat, -size, size, -size, size)
