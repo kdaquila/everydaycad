@@ -385,12 +385,12 @@ function bends(name: string, file: EcadFile): typeof changes {
     const isLeft = !next || typeof next === "string";
     found[`${name}: ${what}`] = [
       isLeft ? file : edits.changeSketch(file, sketch.id, () => next),
-      `model.file, _ = format.parse(${JSON.stringify(JSON.stringify(file))})
-sketch = model.sketches["sketch-1"]
+      `sketch = model.sketches["sketch-1"]
 try:
     sketch.${call}
 except ecad.SketchError:
     pass`,
+      file,
     ];
   };
   for (const { id } of sketch.points) {
@@ -504,16 +504,16 @@ function mirrors(name: string, file: EcadFile, items: string[], about: string): 
   const mirrored = withMirrored(file, was, items, about);
   if (typeof mirrored === "string") throw new Error(mirrored);
   const { sketch, ids } = mirrored;
-  const start = `model.file, _ = format.parse(${JSON.stringify(JSON.stringify(file))})
-sketch = model.sketches["sketch-1"]
-sketch.mirror(${JSON.stringify(items)}, "${about}")`;
-  const add = (what: string, next: Sketch, call = "") => {
+  const after = edits.changeSketch(file, was.id, () => sketch);
+  const add = (what: string, next: Sketch, call: string, start = after) => {
     found[`${name} across ${about}${what}`] = [
       edits.changeSketch(file, was.id, () => next),
-      `${start}\n${call}`,
+      `sketch = model.sketches["sketch-1"]\n${call}`,
+      start,
     ];
   };
-  add("", sketch);
+  // The others go on from what this one shows to be the same in both.
+  add("", sketch, `sketch.mirror(${JSON.stringify(items)}, "${about}")`, file);
   const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
   for (const { id, kind, ...shape } of sketch.shapes) {
     if (kind !== "curve" || !("start" in shape)) continue;
@@ -707,7 +707,8 @@ const groupedInPython = `
 arm, knob = model.parts["arm"], model.add_part("Knob")
 handle = model.add_rigid_group("Handle", [arm, knob])`;
 
-const changes: Record<string, [EcadFile, python?: string]> = {
+/** The file as the page changes it, the same in Python, and what that starts from if not the plates. */
+const changes: Record<string, [EcadFile, python?: string, start?: EcadFile]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
   "new ids": [
     edits.changeIds(plates, newIds),
@@ -1733,11 +1734,16 @@ const script = `
 import json, sys
 import everydaycad as ecad
 from everydaycad import format
+from everydaycad.rebuild import Memory
 
+plates = open(sys.argv[1], encoding="utf-8").read()
+memory = Memory()  # so that what is the same in many of these is only built once
 results = {}
-for name, (page, python) in json.load(sys.stdin).items():
+for name, (page, python, start) in json.load(sys.stdin).items():
     file, problems = format.parse(json.dumps(page))
-    scope = {"ecad": ecad, "json": json, "format": format, "model": ecad.open(sys.argv[1])}
+    before = format.parse(json.dumps(start) if start else plates)[0]
+    model = ecad.Model(before, memory=memory)
+    scope = {"ecad": ecad, "json": json, "format": format, "model": model}
     if python is not None:
         exec(python, scope)
     ours, theirs = format.to_text(file), format.to_text(scope["model"].file)
@@ -1759,7 +1765,10 @@ const sorted = (names: Iterable<string>) => [...names].toSorted();
 
 test("the page and the Python API make the same changes", () => {
   const input = Object.fromEntries(
-    Object.entries(changes).map(([name, [page, python]]) => [name, [page, python ?? null]]),
+    Object.entries(changes).map(([name, [page, python, start]]) => [
+      name,
+      [page, python ?? null, start ?? null],
+    ]),
   );
   const output = execFileSync(
     "uv",

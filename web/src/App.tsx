@@ -15,6 +15,7 @@ import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
 import { GroupTool } from "@/grouping/GroupTool";
 import { LinkTool } from "@/linking/LinkTool";
+import { browser } from "@/leaving/folders";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
@@ -36,6 +37,7 @@ import { CommandSearch } from "@/window/CommandSearch";
 import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { LayoutDialog } from "@/window/LayoutDialog";
+import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
@@ -52,8 +54,9 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
   // A size that was just typed is tried first, and saved after that.
   const isTrying = isAdding() || useSizing.getState().box !== undefined;
   // The server keeps a draft while it runs, but nobody finds it there after closing the page for good.
-  if (isTyping || isTrying || !useServer.getState().saved || hasUnsavedDraft())
-    event.preventDefault();
+  const isLosing = hasUnsavedDraft() && !browser.isReloading;
+  if (isTyping || isTrying || !useServer.getState().saved || isLosing) event.preventDefault();
+  browser.isReloading = false; // People can choose to stay after all.
 }
 
 export function App() {
@@ -137,6 +140,7 @@ export function App() {
       <LayoutDialog />
       <LeavingDialog />
       <DraftDialog />
+      <OutdatedDialog />
     </TooltipProvider>
   );
 }

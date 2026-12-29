@@ -38,6 +38,7 @@ CALLED = {
 FIELDS = {
     "color": 'a # and six digits or small letters, such as "#c0392b"',
     "file": "a file name with no folder",
+    "needs": 'the number of a release in text, such as "0.2"',
     "sha256": "a SHA-256 in small letters",
 }
 ID_LIKE = {

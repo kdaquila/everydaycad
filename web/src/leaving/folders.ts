@@ -39,8 +39,17 @@ export interface Listing {
 /** Quick ways to go. */
 export type Places = Record<"usual" | "recent", { name: string; path: string }[]>;
 
-/** Loads the page again, for another folder. In an object, so that tests can replace it. */
-export const browser = { load: (address: string) => window.location.assign(address) };
+/** Loads the page again. In an object, so that tests can replace it. */
+export const browser = {
+  /** For another folder. */
+  load: (address: string) => window.location.assign(address),
+  /** With the same draft or file, which the server has. */
+  reload() {
+    browser.isReloading = true;
+    window.location.reload();
+  },
+  isReloading: false,
+};
 
 async function ask<T>(address: string, sent?: RequestInit): Promise<T | Refused> {
   try {

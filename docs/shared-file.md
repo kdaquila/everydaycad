@@ -27,6 +27,8 @@ Whoever saves always sends what it started from along with the result, so combin
 
 If the file is gone, a save doesn't quietly make it again. The one saving has to say so (`make`), which the app does after telling you the file is gone.
 
+If the file needs a newer EverydayCAD, nothing is saved in its place. In the app your version goes in a file of its own, and in Python `save` raises an error, also with `overwrite=True`. A version in the history that needs a newer one says so when you go back to it.
+
 Without a history folder (a read-only one, say) saving still works, with a warning. Then a clash in the app makes a second file, as there is nowhere else to keep it.
 
 ### Cut off halfway
@@ -52,6 +54,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 - The page keeps the version its edits are built on, and sends it with each save. If the server had to combine, the reply has the result, and the page shows it as a change from outside.
 - If more was edited while the reply was on its way, the page doesn't take the result over. What it just sent becomes what its edits are built on, and the next save combines again.
 - Each save has an id, which the history keeps. When the connection drops before the reply, the page sends the save again, and the server sees that it is already in. Without that, a change that an agent has since undone would come back.
+- The server says which release it is from. If the page is from another one, as it was open before an update, it saves what it still has, takes in nothing, and asks to be loaded again.
 - A page works in one folder for as long as it is open. Its address has an id for that folder, `?folder=`, and so has all that it asks the server. Another folder is another address: the page saves everything first, and then loads again. Only a draft that is saved in another folder goes there without loading. So two tabs can work in two folders, and nothing is ever saved in the wrong one, also not when the server is started again for another folder.
 - The server only knows an id if a person chose that folder, by starting the app with it or in the app's own window. `folders.json`, beside the installed Python, keeps the last 200, so a page finds its folder again after a restart.
 - If the folder of a page is gone, the server hangs up on it. The page keeps what isn't saved, says so, and tries to connect until the folder is back. Then it saves.
@@ -67,6 +70,7 @@ A draft is a file that isn't saved yet (`engine/src/everydaycad/drafts.py`, and 
 - **Saving** (`save_draft`) goes through the same lock and the same steps as a first save of a file, so the first version in the history is the draft as it was saved. If the name is taken, also by another program at that very moment, nothing is replaced. If it fails for any reason, the draft is still there.
 - **Every page with that draft** is told where it went (`draft_saved`), and goes on in that file and folder without loading again. So undo goes back to before the save. What it hadn't sent yet is combined with the file. A page that comes later, with the old address, is told too, for as long as the server runs.
 - **When the server stops**, the draft is gone from it. A page that is still open keeps its own copy, says so, and gives it back once there is a server again, under the same name. If someone began another draft meanwhile, the server keeps both.
+- **After an update** the server was started again too. So a page from before it gives the draft back first, and only then asks to be loaded again. If another tab changed the same thing meanwhile, its draft goes back as one of its own, as there is no history that could keep the other side.
 - Drafts have no history. The server only remembers the last 20 versions, to say what changed.
 
 ## Undo, clashes and open sketches

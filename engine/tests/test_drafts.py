@@ -148,6 +148,9 @@ def test_a_draft_that_can_not_be_saved_stays(tmp_path: Path):
         same = await ask(ws, kind="open", name=name)
         # Even the same contents are another file.
         (computer.other / "same.ecad.json").write_text(json.dumps(work), "utf-8")
+        # One from a later release. This one can't read it, and leaves it alone.
+        newer = {**work, "needs": "99.1", "waves": []}
+        (computer.other / "newer.ecad.json").write_text(json.dumps(newer), "utf-8")
         # One that is gone, with its history.
         gone = computer.first / "gone.ecad.json"
         gone.write_text(BRACKET, "utf-8")
@@ -160,6 +163,7 @@ def test_a_draft_that_can_not_be_saved_stays(tmp_path: Path):
         for path, to, why in [
             (computer.other, NAME, "already a file"),
             (computer.other, "same.ecad.json", "already a file"),
+            (computer.other, "newer.ecad.json", "already a file"),
             (computer.first, gone.name, "history"),
             (computer.other, "../up.ecad.json", "can't be used"),
             (computer.other, "draft:x", "can't be used"),

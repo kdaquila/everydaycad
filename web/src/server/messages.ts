@@ -880,6 +880,10 @@ export interface Failed {
 export interface Files {
   kind: "files";
   /**
+   * Which EverydayCAD the server is from, such as 0.1.0. A page that is still open can be from another one.
+   */
+  release: string;
+  /**
    * Tells one folder from another. A page asks for its folder by this when it connects, so it always gets the same one.
    */
   folder: string;

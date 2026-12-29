@@ -22,6 +22,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import asdict, dataclass
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -323,9 +324,13 @@ class Server:
 
     def _files(self) -> Files:
         at = place_of(self.folder)
-        names = sorted(self._stamps)
         return Files(
-            kind="files", folder=at.id, called=at.name, path=at.path, names=names
+            kind="files",
+            release=version("everydaycad"),
+            folder=at.id,
+            called=at.name,
+            path=at.path,
+            names=sorted(self._stamps),
         )
 
     def _tell_all(self, message: ServerMessage) -> None:

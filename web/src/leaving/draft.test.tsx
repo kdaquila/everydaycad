@@ -173,11 +173,24 @@ test("a draft that is thrown away comes back if the other file doesn't open", as
         kind: "failed",
         doing: "open",
         name: "lid.ecad.json",
-        problems: [],
+        problems: [{ where: "", message: "Update EverydayCAD to open it." }],
       },
     });
   });
   expect(hasUnsavedDraft()).toBe(true);
+  expect(screen.getByText(/your draft is back\. Update EverydayCAD to open it\./)).toBeDefined();
+});
+
+const says = () => screen.queryByRole("dialog", { name: "EverydayCAD was updated" })?.textContent;
+
+test("after an update, a draft is only called safe while the server has it", () => {
+  draw();
+  act(() => useServer.setState({ isOutdated: true, saved: true, connection: "lost" }));
+  expect(says()).toBeUndefined();
+  expect(screen.getAllByText(/Leave this page open to keep it/)).not.toEqual([]);
+  act(() => useServer.setState({ connection: "connected" }));
+  expect(says()).toContain("Your draft will still be here.");
+  act(() => useServer.setState({ isOutdated: false }));
 });
 
 test("a new draft says so when an older one with work in it opens instead", async () => {

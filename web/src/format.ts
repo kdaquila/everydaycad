@@ -98,6 +98,10 @@ export type JointPlaces = [UcsPlace] | [UcsPlace, UcsPlace];
  */
 export interface EcadFile {
   version: 1;
+  /**
+   * The oldest release of EverydayCAD that can open this file, such as 0.2. It is worked out from what is in the file each time it is saved. Left out if every release can.
+   */
+  needs?: string;
   based_on?: BasedOn;
   variables: Variable[];
   documents: EcadDocument[];

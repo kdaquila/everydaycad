@@ -1413,6 +1413,10 @@ class EcadFile(BaseModel):
         extra="forbid",
     )
     version: Literal[1]
+    needs: Annotated[str | None, Field(pattern="^[0-9]+(\\.[0-9]+)+$")] = None
+    """
+    The oldest release of EverydayCAD that can open this file, such as 0.2. It is worked out from what is in the file each time it is saved. Left out if every release can.
+    """
     based_on: BasedOn | None = None
     variables: list[Variable]
     documents: list[EcadDocument]

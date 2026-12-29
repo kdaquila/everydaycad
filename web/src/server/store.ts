@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createStore, type StateCreator } from "zustand/vanilla";
 
+import { version as pageRelease } from "../../../package.json";
 import type { EcadFile } from "../format";
 import { isSame } from "../isSame";
 import { changeIds, makeRoom } from "../state/edits";
@@ -112,6 +113,11 @@ type AskEngine = <Kind extends keyof typeof REPLIES>(
 export interface ServerState {
   connection: "connecting" | "connected" | "lost";
   engine: Engine["status"];
+  /**
+   * Whether the server is from another EverydayCAD than this page, which was open before an update.
+   * Then the page only saves what it still has, and takes in nothing that it may not know.
+   */
+  isOutdated: boolean;
   /** The files in the folder, once the server has said. */
   files: string[] | null;
   /** Stands for the folder that they are in. It stays the same for as long as the page lives. */
@@ -196,7 +202,8 @@ export interface ServerState {
   measure: (items: [Thing, Thing]) => Promise<Measured | null>;
   /** The newest versions of the open file. Null if that didn't work, as with the next ones. */
   listVersions: (count: number) => Promise<Versions | null>;
-  readVersion: (version: string) => Promise<EcadFile | null>;
+  /** A text says why it can't be read. */
+  readVersion: (version: string) => Promise<EcadFile | string | null>;
   /** Without a name, it loses the one it has. Gives back whether that worked. */
   nameVersion: (version: string, called: string) => Promise<boolean>;
   /** Pictures of both sides of a combined version, and of the two together. */
@@ -262,6 +269,7 @@ const BIGGEST_MESSAGE = 64 * 1024 * 1024; // bytes, the same as in server.py
 function serverState(
   url: (folder?: string) => string,
   firstFolder: () => string | undefined = () => undefined,
+  release = pageRelease,
 ): StateCreator<ServerState> {
   return (set, get) => {
     let socket: WebSocket | null = null;
@@ -367,6 +375,7 @@ function serverState(
     }
 
     function receiveBinary(data: ArrayBuffer) {
+      if (get().isOutdated) return;
       const top = readHead(data);
       const { head } = top;
       if (head.kind === "exported") {
@@ -429,7 +438,7 @@ function serverState(
         want(null);
         go();
         return;
-      } else if (wanted) {
+      } else if (wanted && !get().isOutdated) {
         const known = wanted.name === name && seen;
         waiting = {
           kind: "open",
@@ -515,12 +524,16 @@ function serverState(
 
     /** The first thing the server says. Only now it is safe to send it anything. */
     function start() {
-      const { name } = get();
+      const { name, isOutdated, saved } = get();
       hasNoDraft = false;
-      set({ connection: "connected" });
+      if (isOutdated && waiting?.kind === "open") waiting = null;
+      // It was started again, so it has forgotten the draft. This page can't ask, but has it still.
+      const isBack = isOutdated && isDraft(name);
+      if (isBack) isGone = unsent = true;
+      set({ connection: "connected", saved: saved && !isBack });
       if (get().notice?.kind === "no-folder") clearNotice();
       // The open file may have changed in the meantime.
-      if (name && !wanted) want({ name });
+      if (name && !wanted && !isOutdated) want({ name });
       if (waiting) send(waiting);
       else next();
     }
@@ -561,6 +574,18 @@ function serverState(
       next();
     }
 
+    /**
+     * Another tab changed the same thing in the draft, and this page is about to be loaded again.
+     * A draft has no history to keep this side in, so it becomes a draft of its own.
+     */
+    function keepApart() {
+      waiting = null;
+      base = onDisk = null;
+      seen = undefined;
+      set({ name: `${DRAFT}${crypto.randomUUID().slice(-12)}` });
+      bringBack();
+    }
+
     function receive(message: ServerMessage) {
       switch (message.kind) {
         case "files":
@@ -568,6 +593,7 @@ function serverState(
           set({
             files: message.names,
             folder: message.folder,
+            isOutdated: message.release !== release,
             folderName: message.called,
             folderPath: message.path,
           });
@@ -593,7 +619,7 @@ function serverState(
           goOnIn(message);
           return;
         case "changed":
-          if (message.name !== get().name) return;
+          if (message.name !== get().name || get().isOutdated) return;
           // With changes of our own, the reply to the next save has both.
           if (isSaving() || unsent) onDisk = null;
           else if (isGone && get().file !== base) {
@@ -630,7 +656,13 @@ function serverState(
         case "saved":
         case "conflict":
           if (waiting?.kind === "save" && message.reply_to === waiting.id) {
-            receiveSaved(message, waiting);
+            const { isOutdated } = get();
+            if (isOutdated && message.kind === "saved") {
+              // What others did could have something that this page doesn't know.
+              const { file: _, news: _news, before: _before, shown: _shown, ...known } = message;
+              if (message.clash && isDraft(message.name)) keepApart();
+              else receiveSaved(known, waiting);
+            } else receiveSaved(message, waiting);
           }
           return;
         case "shapes": // These two are only ever sent as a binary message.
@@ -693,7 +725,7 @@ function serverState(
         set({ file, newIds: renamed });
       }
       const shown = get().file;
-      const now = reply.file ?? request.file;
+      const now = reply.file ?? sent;
       const more = { ...(combined && { combined }), ...(warning && { warning }) };
       const { clashes: known } = get();
       const isUndoable = !request.aside || (reply.before !== undefined && !reply.shown);
@@ -804,6 +836,7 @@ function serverState(
     return {
       connection: "connecting",
       engine: "loading",
+      isOutdated: false,
       files: null,
       folder: null,
       folderName: null,
@@ -957,9 +990,10 @@ function serverState(
 
       async readVersion(version) {
         const { name } = get();
-        const found =
-          name && (await ask("version_contents", { kind: "get_version", name, version }));
-        return found ? found.file : null;
+        const reply = name && (await askAnything({ kind: "get_version", name, version }));
+        if (reply && reply.kind === "failed")
+          return reply.problems.map((it) => it.message).join(" ");
+        return reply && reply.kind === "version_contents" ? reply.file : null;
       },
 
       async nameVersion(version, called) {
@@ -1005,11 +1039,12 @@ function serverState(
 const withFolder = (url: string, folder?: string) => (folder ? `${url}?folder=${folder}` : url);
 
 /** A separate store, for tests. */
-export const createServerStore = (url: string, first?: string) =>
+export const createServerStore = (url: string, first?: string, release?: string) =>
   createStore(
     serverState(
       (folder) => withFolder(url, folder),
       () => first,
+      release,
     ),
   );
 

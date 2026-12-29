@@ -58,7 +58,10 @@ async function openTab(name?: string) {
   stops.push(stop);
   if (name) store.getState().open(name);
   await until(() => expect(store.getState().file).not.toBeNull());
-  return { state: store.getState, stop };
+  /** As if the server is from another release than this page, from the next time it connects. */
+  const outdate = () =>
+    store.subscribe(({ isOutdated }) => isOutdated || store.setState({ isOutdated: true }));
+  return { state: store.getState, stop, outdate };
 }
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
@@ -184,6 +187,42 @@ test("when the server stops, the open pages bring the draft back", async () => {
   }
   expect(sizes(await openTab())?.toSorted()).toEqual(["gap 1", "wall 4"]);
   await finish(one);
+});
+
+test("after an update, open pages give the draft back before they are loaded again", async () => {
+  const [one, two] = [await openTab(), await openTab()];
+  const draft = nameOf(one);
+  put(one, "wall", 3);
+  await until(() => expect(sizes(two)).toEqual(["wall 3"]));
+  await python.stop();
+  for (const tab of [one, two]) {
+    await until(() => expect(tab.state().connection).not.toBe("connected"));
+    tab.outdate();
+  }
+  // Nothing was changed in the first one, so it doesn't know yet that its draft is gone.
+  expect(one.state().saved).toBe(true);
+  await startServer();
+  for (const tab of [one, two]) {
+    await until(() => expect(tab.state()).toMatchObject({ connection: "connected", saved: true }));
+  }
+  expect(sizes(await openTab(draft))).toEqual(["wall 3"]);
+
+  // Both change the same thing, and there is no history to keep one of them in.
+  put(one, "wall", 4);
+  await isSaved(one);
+  put(two, "wall", 5);
+  await until(() => expect(nameOf(two)).not.toBe(draft));
+  await isSaved(two);
+  const [ones, twos] = [await openTab(nameOf(one)), await openTab(nameOf(two))];
+  expect([sizes(ones), sizes(twos)]).toEqual([["wall 4"], ["wall 5"]]);
+
+  // An outdated page follows a draft that is saved, and what it does after that is saved there.
+  expect(await ones.state().saveDraft(other, "updated.ecad.json")).toBeUndefined();
+  await until(() => expect(one.state()).toMatchObject({ name: "updated.ecad.json" }));
+  put(one, "gap", 1);
+  await until(() => expect(one.state()).toMatchObject({ connection: "connected", saved: true }));
+  expect((await onDisk(other, "updated.ecad.json")).toSorted()).toEqual(["gap 1", "wall 4"]);
+  await finish(twos);
 });
 
 test("a file that isn't there, and a draft from before, lead to the draft there is", async () => {
