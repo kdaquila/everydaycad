@@ -87,7 +87,7 @@ Another agent then attacked the names of the steps that exist today, with about 
 - **A round face can stay in two halves** where something touches it exactly. Its name is then refused, although it looks like one face.
 - **After later steps join two pieces again,** a click in the view can pick the name of the other piece. Both lie in the same plane, and the panel shows the name before you confirm.
 
-**Not tested:** edge names after a copy, fillets that swallow a whole face, circular patterns, and real parts with many of these steps in a row.
+**Not tested:** fillets that swallow a whole face, and real parts with many of these steps in a row. Edges of copies were tried since: see [Arrays](#arrays).
 
 ## Fillets and chamfers
 
@@ -136,6 +136,31 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 - **A new face that nothing can name** didn't come up. If two would share a name, they say what they touch, or are counted, like any other.
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
+
+## Arrays
+
+Tried for [issue 41](https://github.com/kdaquila/everydaycad/issues/41), before the tool was built.
+
+**Can edges of copies have lasting names? Yes.** Every face of a copy says which copy it is on, as in `row/3(peg/top)`. So an edge between a copy and the part is different from that of every other copy, without anything more: `plate/top & row/3(peg/l1)`.
+
+- Random plates with a row or a ring of round and square pegs or holes were built, 529 in all. Copies overlapped, touched, cut the top in two, crossed a groove, hung over the side or were skipped. Then the count, the spacing, the size, the plate or the groove was changed, 1,587 times.
+- Of the names of edges on copies, 26,278 were found again, and none was on the wrong edge. About 5,300 were refused, mostly as that copy or that edge wasn't there any more.
+- **Copies that lie flush share a face.** Their tops become one, and that goes by its oldest name, as all flush faces do. So an edge at the far end of a row of touching pegs can be called `peg/top & row/2(peg/l2)`. That was so for 770 more of the names that were found.
+- About 6% of all edges were only counted, as nothing told them apart. Those can't be picked, as before.
+- **The number has to stay with the copy.** The original is 1 and the first copy is 2, whatever the count is. A copy that is skipped leaves its number free.
+
+**What does a cut do on a copy?** Moved as it is, it can stop too early. In a part with steps of 10, 20 and 30 mm, a hole through the lowest one only got 10 to 12 mm deep in the others. So a cut through all, to the next face or up to a face is worked out again where the copy is. One with a distance is only moved.
+
+**Speed.** All copies have to go in one cut. One after another, 100 holes take 1.4 s, and not 0.12.
+
+| Round holes in a plate | 100 | 400 | 900 |
+|---|---|---|---|
+| Making the copies | 0.005 s | 0.02 s | 0.05 s |
+| Cutting them all at once | 0.12 s | 0.57 s | 1.8 s |
+| Checking the solid | 0.02 s | 0.19 s | 0.9 s |
+| Joining flush faces | 0.03 s | 0.26 s | 1.2 s |
+| Naming everything | 0.02 s | 0.09 s | 0.4 s |
+| A bevel on every rim, in one step | 0.5 s | 3.7 s | not tried |
 
 ## Shells
 
