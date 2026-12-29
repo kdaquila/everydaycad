@@ -65,12 +65,12 @@ func open(path: String) -> bool:
 		if extras.has("hinge"):
 			hinges.append(Hinge.new(part, extras["hinge"]))
 	get_window().title = path.get_file()
-	_find_motion(scene, state)
+	_find_motion(scene)
 	label.text = _help()
 	return true
 
 
-func _find_motion(scene: Node, state: GLTFState) -> void:
+func _find_motion(scene: Node) -> void:
 	player = null
 	for found: AnimationPlayer in scene.find_children("*", "AnimationPlayer", true, false):
 		player = found
@@ -80,16 +80,29 @@ func _find_motion(scene: Node, state: GLTFState) -> void:
 		return
 	player.assigned_animation = player.get_animation_list()[0]
 	# What ends where it starts goes round and round. Anything else goes to and fro.
-	var about: Dictionary = state.json["animations"][0].get("extras", {})
-	var is_round: bool = about.get("moves") == "turn" and is_zero_approx(fmod(about["to"] - about["from"], 360))
 	var motion := player.get_animation(player.assigned_animation)
-	motion.loop_mode = Animation.LOOP_LINEAR if is_round else Animation.LOOP_PINGPONG
+	motion.loop_mode = Animation.LOOP_LINEAR if _is_round(motion) else Animation.LOOP_PINGPONG
+
+
+## Whether every part ends where it starts. A gear that is linked to a wheel may not.
+func _is_round(motion: Animation) -> bool:
+	for track in motion.get_track_count():
+		var first: Variant = motion.track_get_key_value(track, 0)
+		var last: Variant = motion.track_get_key_value(track, motion.track_get_key_count(track) - 1)
+		if first is Quaternion:
+			if first.angle_to(last) > 0.001:
+				return false
+		elif first.distance_to(last) > 0.00001:
+			return false
+	return true
 
 
 ## Bring the parts to this many percent of the motion.
 func show_at(percent: float) -> void:
 	player.pause()
-	player.seek(player.current_animation_length * percent / 100, true)
+	# At its very end, one that goes round would be at its start again.
+	var end := player.current_animation_length - 0.00001
+	player.seek(minf(player.current_animation_length * percent / 100, end), true)
 	label.text = "%s: %.0f %%" % [player.assigned_animation, percent]
 
 

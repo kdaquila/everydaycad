@@ -92,9 +92,11 @@ def pose(model: Path, percent: float | None) -> None:
         thing.animation_data_clear()
         thing.matrix_basis = place
     if percent is None and moving:  # The importer has them where the motion starts.
-        nodes = {node["extras"]["part"]: node for node in read_nodes(model)}
+        nodes = {node.get("extras", {}).get("part"): node for node in read_nodes(model)}
         for thing in moving:
-            node = nodes[thing["part"]]
+            node = nodes.get(thing.get("part"))
+            if thing.get("part") is None or node is None:
+                continue  # It isn't from EverydayCAD.
             x, y, z = node["translation"]
             thing.location = (x, -z, y)  # Blender has Z up
             x, y, z, w = node.get("rotation", (0, 0, 0, 1))

@@ -7,6 +7,7 @@ var failed := 0
 
 
 func _initialize() -> void:
+	root.size = Vector2i(1280, 800)  # Without a screen it is so small that the slider is everywhere.
 	await process_frame
 	var files := OS.get_cmdline_user_args()
 	_expect("a file was given", not files.is_empty())
@@ -111,6 +112,15 @@ func _check_motion(viewer: Node3D) -> void:
 		hinge.look()
 		hinge.turn_to(hinge.angle)
 		_expect("a hinge can be swung on from there", hinge.part.basis.is_equal_approx(before))
+	viewer.show_at(99.9)
+	var late: Array = places.call()
+	viewer.show_at(100)
+	var last: Array = places.call()
+	var is_near := true
+	for i in last.size():
+		var turned: float = last[i].basis.get_rotation_quaternion().angle_to(late[i].basis.get_rotation_quaternion())
+		is_near = is_near and turned < 0.2
+	_expect("the end of the slider is the end of the motion", is_near)
 	viewer.show_at(0)
 	var space := InputEventKey.new()
 	space.keycode = KEY_SPACE

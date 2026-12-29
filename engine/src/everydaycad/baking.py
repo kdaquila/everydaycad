@@ -80,6 +80,9 @@ def bake(
             message = f'Joint "{called}" can\'t go to {each:g}{unit}, as its limits'
             raise Stuck(f"{message} {called_span(low, high, unit)}.")
 
+    if what == "angle":  # Before anything is made for each step of a huge angle.
+        _check_speed(abs(end - start), course.seconds)
+
     swing = Swing(assembly, course.joint)
 
     def go(share: float) -> dict[str, Placing]:
@@ -111,6 +114,7 @@ def bake(
     count = max(FEWEST, math.ceil(abs(end - start) / STEP[what]))
     ahead = [each / count for each in range(count, 0, -1)]
     known: dict[float, tuple[Places, Mark]] = {}
+    fastest = 0.0
 
     def reach(share: float) -> Places:
         """The same as `go`, but once for each key that is asked for."""
@@ -130,17 +134,14 @@ def bake(
             ahead.append(middle)
             swing.back_to(mark)
             continue
-        fastest = max(_turn(frame[id], after[id]) for id in sizes) / (then - now)
-        if fastest > TOO_FAST * course.seconds:
-            least = math.ceil(fastest / TOO_FAST * 10) / 10
-            message = "Something turns so fast in this motion that it would seem to go"
-            message += f" the wrong way. Give it {least:g} seconds or more."
-            raise ImpossibleMotion(message)
+        most = max(_turn(frame[id], after[id]) for id in sizes)
+        fastest = max(fastest, most / (then - now))
         ahead.pop()
         now, frame, mark = then, after, swing.mark()
         keys.append((now, frame))
         known = {share: it for share, it in known.items() if share > now}
 
+    _check_speed(fastest, course.seconds)
     first = keys[0][1]
     moving = [
         id for id in sizes if any(_is_apart(first[id], it[id]) for _, it in keys[1:])
@@ -150,6 +151,15 @@ def bake(
         [share for share, _ in keys],
         {id: [places[id] for _, places in keys] for id in moving},
     )
+
+
+def _check_speed(turned: float, seconds: float) -> None:
+    """`turned` is how far something would turn at its fastest in the whole time."""
+    if turned > TOO_FAST * seconds:
+        least = math.ceil(turned / TOO_FAST * 10) / 10
+        message = "Something turns so fast in this motion that it would seem to go"
+        message += f" the wrong way. Give it {least:g} seconds or more."
+        raise ImpossibleMotion(message)
 
 
 def _turn(a: Placing, b: Placing) -> float:

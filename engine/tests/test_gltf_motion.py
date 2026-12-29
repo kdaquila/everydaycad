@@ -215,6 +215,21 @@ def test_a_wheel_that_is_too_fast_to_see(tmp_path: Path):
         model.export(tmp_path / "a.glb", motion=ecad.Motion(small, seconds=0.5))
 
 
+def test_the_seconds_it_asks_for_are_enough(tmp_path: Path):
+    """What this crank pushes is a little too fast at first, and faster later on."""
+    model = ecad.open(EXAMPLES / "four-bar.ecad.json")
+    crank = model.joints["main-pin"]
+    motion = ecad.Motion(crank, angle=(180, 900), seconds=0.267)
+    with pytest.raises(ImpossibleMotion, match=r"Give it 0\.4 seconds or more"):
+        model.export(tmp_path / "a.glb", motion=motion)
+
+
+def test_a_huge_angle_is_refused_at_once(tmp_path: Path):
+    model, small = gears("1")
+    with pytest.raises(ImpossibleMotion, match="seconds or more"):
+        model.export(tmp_path / "a.glb", motion=ecad.Motion(small, angle=(0, 1e12)))
+
+
 def test_turns_that_were_made_already_count(tmp_path: Path):
     model, small = gears("1 / 3")
     small.drive(angle=400)
