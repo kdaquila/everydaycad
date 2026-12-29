@@ -98,6 +98,10 @@ function Message() {
         : "Click the parts to use on it.";
   if (drilling)
     return drilling.spots.length ? "Click more spots, or one of these to take it out." : PICK_SPOT;
+  if (quick?.kind === "pipe")
+    return quick.isPickingPath
+      ? "Click lines, curves or edges to go along, or one of them to take it out."
+      : "Drag the arrow to change the diameter. Enter keeps the pipe. ✗ cancels.";
   if (quick)
     return quick.spot
       ? "Drag an arrow to change a size, or click somewhere else to move it."

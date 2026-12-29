@@ -15,15 +15,18 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { changeVariable } from "@/state/edits";
+import { useWorth } from "@/model/worth";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
+import { chooseEdge } from "@/sweep/pickPath";
 import { lensOf } from "@/view/lens";
 import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
-import { cancelQuick, putAt } from "./mode";
+import { cancelQuick, choosePath, putAt } from "./mode";
+import { startOfPath } from "./pipe";
 import { isQuick, useQuick } from "./state";
 
 const [WIDTH, HEIGHT] = [800, 600];
@@ -67,6 +70,43 @@ const empty: EcadFile = {
   documents: [{ id: "d", name: "D", parts: [], steps: [], joints: [] }],
 };
 
+/** Two lines and a curve that goes on from them, with a loose line and an arc that starts at a slant. */
+const route: Sketch = {
+  ...outline,
+  id: "route",
+  name: "Route",
+  on: "XZ",
+  points: Object.entries({
+    p1: [-30, 0],
+    p2: [-30, 20],
+    p3: [-10, 20],
+    p4: [0, 30],
+    p5: [-10, 30],
+    p6: [30, 0],
+    p7: [30, 20],
+    p8: [10, 10],
+    p9: [0, 0],
+    p10: [10, 10],
+    p11: [40, 0],
+    p12: [60, 0],
+    p13: [60, 20],
+  }).map(([id, [x = 0, y = 0]]) => ({ id, at: [x, y] })),
+  shapes: [
+    { id: "l1", kind: "line", start: "p1", end: "p2" },
+    { id: "l2", kind: "line", start: "p2", end: "p3" },
+    { id: "a1", kind: "arc", center: "p5", start: "p3", end: "p4" },
+    { id: "l3", kind: "line", start: "p6", end: "p7" },
+    { id: "a2", kind: "arc", center: "p9", start: "p8", end: "p5" },
+    { id: "o1", kind: "circle", center: "p10", radius: 5 },
+    { id: "s1", kind: "curve", start: "p11", end: "p12", start_handle: [5, 5] },
+    { id: "s2", kind: "curve", start: "p13", end: "p13" },
+  ],
+};
+const withRoute: EcadFile = {
+  ...base,
+  documents: base.documents.map((each) => ({ ...each, steps: [...each.steps, route] })),
+};
+
 /** The cube, with a flat top. */
 function cube(): Solid {
   const solid = solidForTest("plate");
@@ -90,11 +130,18 @@ const drawn = () => steps().findLast((step): step is Sketch => step.kind === "sk
 const pushed = () => steps().findLast((step): step is Extrude => step.kind === "extrude")!;
 const draft = () => useQuick.getState().draft!;
 const press = (key: string) => fireEvent.keyDown(document.body, { key });
-const start = (id: "quickBox" | "quickCylinder") => act(() => runCommand(commandOf(id)));
+const start = (id: `quick${"Box" | "Cylinder" | "Sphere" | "Pipe" | "Coil"}`) =>
+  act(() => runCommand(commandOf(id)));
 const box = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${name}`) });
 const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
 const button = (name: string) => screen.getByRole("button", { name });
+const said = (text: string) => screen.queryByText(text, { ignore: "[hidden]" });
+/** What a pipe along these starts by, or why it can't. */
+function from(...items: string[]) {
+  const begin = startOfPath(items.map((item) => ({ on: `route/${item}` })));
+  return typeof begin === "string" ? begin : begin.by;
+}
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 
 /** Where a place is in the window. */
@@ -372,12 +419,202 @@ test("it closes with its document, and says so when its face is gone", () => {
   expect(isQuick()).toBe(false);
 });
 
-test("searching finds both by name, and their cards say what they are short for", () => {
+test("a sphere on a face is half a circle around where it was clicked, and a revolve", () => {
+  start("quickSphere");
+  act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
+  click([7, 7], 10);
+  // It is the same either way round.
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  drag("diameter", -7);
+  expect(draft()).toMatchObject({ diameter: "6", operation: "add", part: "plate" });
+  press("Enter");
+  const sketch = drawn();
+  expect(sketch).toMatchObject({ on: "plate/top", part: "plate" });
+  expect(sketch.dimensions.map(({ kind, value }) => [kind, value])).toEqual([
+    ["diameter", 6],
+    ["horizontal", 7],
+    ["vertical", 7],
+  ]);
+  expect(steps().at(-1)).toMatchObject({
+    name: "Revolve 1",
+    kind: "revolve",
+    part: "plate",
+    operation: "add",
+    sketch: sketch.id,
+    axis: `${sketch.id}/l1`,
+    extent: { kind: "full" },
+  });
+});
+
+test("a coil stands on what was clicked, on a plane of its own", () => {
+  act(() => open(empty, []));
+  start("quickCoil");
+  act(() => putAt({ on: "XY", at: [8, 0] }));
+  drag("turns", 5);
+  expect(draft()).toMatchObject({ turns: "6", reverse: false });
+  drag("turns", -40);
+  expect(draft()).toMatchObject({ turns: "2", reverse: true });
+  type("Pitch", "wall * 2");
+  press("Enter");
+  const [plane, sketch, sweep] = steps();
+  expect(plane).toEqual({
+    id: "plane-1",
+    name: "Plane 1",
+    kind: "plane",
+    part: "part-1",
+    place: { kind: "lean", on: "XY", at: [8, 0], toward_y: -90 },
+  });
+  expect(sketch).toMatchObject({ kind: "sketch", on: "plane-1/plane", part: "part-1" });
+  expect(sweep).toMatchObject({
+    kind: "sweep",
+    part: "part-1",
+    operation: "new",
+    path: { kind: "helix", axis: "sketch-1/l1", pitch: "wall * 2", turns: 2, reverse: true },
+  });
+  act(() => void undo());
+  expect(openFile()).toEqual(empty);
+});
+
+test("sizes of a coil or a pipe that can't be are explained at their field", () => {
+  start("quickCoil");
+  type("Wire", "5");
+  expect(
+    said("The turns would run into each other. It has to be more than the wire, which is 5."),
+  ).not.toBeNull();
+  // Less than one turn can't run into itself.
+  type("Turns", "0.5");
+  expect(box("Pitch").getAttribute("aria-invalid")).toBe("false");
+  type("Wire", "20");
+  expect(said("It has to be thinner than the diameter of the coil, which is 20.")).not.toBeNull();
+  type("Turns", "201");
+  expect(said("It can be 200 at most.")).not.toBeNull();
+  act(cancelQuick);
+  act(() => open(withRoute, [cube()]));
+  start("quickPipe");
+  type("Wall", "3");
+  expect(
+    said("It has to be less than half the diameter, which is 3. For a solid rod, make it 0."),
+  ).not.toBeNull();
+  type("Wall", "-1");
+  expect(said("It can't be less than 0.")).not.toBeNull();
+  for (const none of ["0", ""]) {
+    type("Wall", none);
+    expect(box("Wall").getAttribute("aria-invalid")).toBe("false");
+  }
+  // A rod has nowhere to keep a formula.
+  const { variables } = openFile()!;
+  act(() => useWorth.setState({ variables, values: new Map([["wall * 0", 0]]) }));
+  type("Wall", "wall * 0");
+  expect(said("This formula comes to 0. For a solid rod, type 0 instead.")).not.toBeNull();
+});
+
+test("a pipe goes along the lines that are clicked, from a plane that follows them", () => {
+  act(() => open(withRoute, [cube()]));
+  start("quickPipe");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  const mouse = pixelOf(new Vector3(-30, 0, 10));
+  fireEvent.click(view(), { ...mouse, detail: 1 });
+  expect(draft().path.map(({ on }) => on)).toEqual(["route/l1", "route/l2", "route/a1"]);
+  expect(draft().operation).toBe("new");
+  drag("diameter", 2);
+  expect(draft().diameter).toBe("10");
+  press("Enter");
+  const [plane, sketch, sweep] = steps().slice(-3);
+  expect(plane).toMatchObject({
+    part: "part-1",
+    place: { kind: "square", on: "route/l1", through: { kind: "point", on: "route/p1" } },
+  });
+  expect(sketch).toMatchObject({
+    on: "plane-1/plane",
+    dimensions: [
+      { kind: "diameter", value: 10 },
+      { kind: "horizontal", value: 1 },
+    ],
+  });
+  expect(sweep).toMatchObject({
+    kind: "sweep",
+    name: "Sweep 1",
+    operation: "new",
+    path: { kind: "along", corners: "round", items: [{ id: "s1" }, { id: "s2" }, { id: "s3" }] },
+  });
+  act(() => void undo());
+  expect(openFile()).toEqual(withRoute);
+});
+
+test("a pipe along an edge is added to its part", () => {
+  start("quickPipe");
+  act(() => chooseEdge({ kind: "edge", part: "plate", name: "plate/l1 & plate/top" }));
+  expect(draft()).toMatchObject({ operation: "add", part: "plate" });
+  type("Wall", "0");
+  press("Enter");
+  expect(steps().slice(-3)).toMatchObject([
+    {
+      part: "plate",
+      place: {
+        kind: "square",
+        on: "plate/l1 & plate/top",
+        through: { kind: "corner", on: "plate/l1 & plate/l2 & plate/top" },
+      },
+    },
+    { shapes: [{ kind: "circle" }], dimensions: [{ kind: "diameter" }] },
+    { kind: "sweep", operation: "add", part: "plate" },
+  ]);
+});
+
+test("a pipe starts where a plane can be square to its path, or says why it can't", () => {
+  act(() => open(withRoute, [cube()]));
+  // The first loose end of a line, also when a curve was picked first.
+  expect(from("a1", "l2")).toMatchObject({ place: { kind: "square", on: "route/l2" } });
+  expect(from("a1")).toEqual({
+    guide: { on: "route/a1", side: "start", from: [-10, 20], to: [-10, 30] },
+  });
+  expect(from("o1")).toEqual({ guide: { on: "route/o1", from: [15, 10], to: [10, 10] } });
+  expect(from("s1")).toMatchObject({ guide: { from: [40, 0], to: [45, 5] } });
+  // It doesn't say which way it leaves either end.
+  expect(from("s2")).toMatch(/^The pipe can't start at a curve like this one/);
+  expect(from("l1", "l3")).toMatch(/don't join up/);
+  expect(from("l1", "o1")).toMatch(/closed by itself/);
+  expect(from("l1", "gone")).toMatch(/is gone/);
+});
+
+test("what the engine says about a pipe or its plane is in the words of the panel", async () => {
+  act(() => open(withRoute, [cube()]));
+  start("quickPipe");
+  const at = "documents/d/steps";
+  answer = solidsWith([
+    {
+      where: `${at}/sweep-1/path/items/s1`,
+      message: "Make the bend wider, or the outline smaller.",
+    },
+  ]);
+  act(() => choosePath({ path: [{ id: "s1", on: "route/a1" }] }));
+  await settle();
+  expect(said("Make the bend wider, or the pipe smaller.")).not.toBeNull();
+  answer = solidsWith([
+    { where: `${at}/plane-1/place/on`, message: "That face is gone." },
+    { where: `${at}/sketch-2/on`, message: "Plane 1 has a problem." },
+  ]);
+  type("Diameter", "7");
+  await waitFor(() => expect(said("That face is gone.")).not.toBeNull());
+});
+
+test("a pipe loses what is undone from its path", () => {
+  act(() => open(withRoute, [cube()]));
+  start("quickPipe");
+  act(() => choosePath({ path: [{ id: "s1", on: "route/l1" }] }));
+  act(() => useServer.setState({ file: base }));
+  expect(draft().path).toEqual([]);
+});
+
+test("searching finds each by name, and their cards say what they are short for", () => {
   for (const [id, name, shape] of [
-    ["quickBox", "Quick box", "rectangle"],
-    ["quickCylinder", "Quick cylinder", "circle"],
+    ["quickBox", "Quick box", "rectangle.*Extrude"],
+    ["quickCylinder", "Quick cylinder", "circle.*Extrude"],
+    ["quickSphere", "Quick sphere", "circle.*Revolve"],
+    ["quickPipe", "Quick pipe", "ring.*Sweep"],
+    ["quickCoil", "Quick coil", "wire.*Sweep"],
   ] as const) {
-    expect(commandOf(id).help).toMatch(new RegExp(`shortcut for sketching a ${shape}.*Extrude`));
+    expect(commandOf(id).help).toMatch(new RegExp(`shortcut for sketching .*${shape}`));
     expect(searchCommands(name.toLowerCase())[0]?.id).toBe(id);
   }
 });

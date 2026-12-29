@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import type { Variable } from "@/format";
 import { useHole } from "@/hole/state";
-import { useQuick } from "@/quick/state";
+import { SIZES, useQuick } from "@/quick/state";
 import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "@/state/edits";
 import { openFile, useFile } from "@/state/file";
@@ -40,7 +40,7 @@ function typedNow() {
   const { draft: hole } = useHole.getState();
   if (hole) return [hole.diameter, hole.headWidth, hole.headDepth, hole.angle, hole.distance];
   const { draft } = useQuick.getState();
-  return draft && [draft.width, draft.depth, draft.diameter, draft.height];
+  return draft && SIZES[draft.kind].map((name) => draft[name]);
 }
 
 let asked: { variables: Variable[]; formulas: string } | undefined;

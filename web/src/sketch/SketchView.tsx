@@ -3,6 +3,7 @@ import { memo, useMemo } from "react";
 import { useDeleting } from "@/deleting/state";
 import { keptSketches, useExtrude } from "@/extrude/state";
 import { keptByLoft, useLoft } from "@/loft/state";
+import { keptForPipe, useQuick } from "@/quick/state";
 import type { Position, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { usePlaces } from "@/model/open";
@@ -236,7 +237,8 @@ function OtherSketches() {
   const selected = useSelection((state) => state.selected);
   const forExtrude = useExtrude(keptSketches);
   const forLoft = useLoft(keptByLoft);
-  const kept = forExtrude ?? forLoft;
+  const forPipe = useQuick(keptForPipe);
+  const kept = forExtrude ?? forLoft ?? forPipe;
   const openId = useSketch((state) => state.open?.id);
   const doomed = useDeleting((state) => state.doomed);
   const partAt = usePlaces();

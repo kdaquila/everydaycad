@@ -13,8 +13,9 @@ import { useWorth } from "./worth";
 
 /*
  * Lets the engine build what is in the panel of a quick tool, so that the view shows it before it is
- * saved, and says what is wrong with it. Such a tool leaves a sketch and an extrude, and what is
- * wrong with either is about its panel.
+ * saved, and says what is wrong with it. Such a tool leaves a sketch and a step
+ * that makes something solid of it, sometimes with a plane for the sketch, and what is wrong with any
+ * of them is about its panel.
  */
 
 interface Look<Field> {
@@ -29,6 +30,8 @@ interface Look<Field> {
 
 interface Wanted {
   file: EcadFile;
+  /** The plane that the sketch is on, if that is new too. */
+  plane?: string;
   sketch: string;
   step: string;
 }
@@ -44,8 +47,10 @@ interface Tool<Field> {
   want: () => Wanted | undefined;
   /** The field that a place in the sketch is about, such as `dimensions/d1/value`. */
   inSketch: (at: string, sketch: Sketch) => Field | undefined;
-  /** The same for a place in the extrude, such as `extent/distance`. */
+  /** The same for a place in the last step, such as `extent/distance`. */
   inStep: (at: string) => Field | undefined;
+  /** Puts what the engine says in the words of the panel. */
+  reword?: (message: string) => string;
 }
 
 /** What is wrong in the sketch, and where in there. */
@@ -62,20 +67,31 @@ function drawnWrong(sketch: Sketch, home: string | undefined, problems: Problem[
 }
 
 /** `keepUp` has to be called when the draft of the tool changes. */
-export function makeLook<Field extends string>({ want, inSketch, inStep }: Tool<Field>) {
+export function makeLook<Field extends string>({
+  want,
+  inSketch,
+  inStep,
+  reword = (message) => message,
+}: Tool<Field>) {
   const useLook = create<LookState<Field>>(() => ({}));
   const { getState: get, setState: set } = useLook;
 
-  function lookAt({ file, sketch, step }: Wanted, problems: Problem[]): Look<Field> {
+  function lookAt({ file, plane, sketch, step }: Wanted, problems: Problem[]): Look<Field> {
     const { problem, at = "", breaks } = judge(file, problems, step);
     const home = file.documents.find(({ id }) => id === currentDocument()?.id);
     const source = home?.steps.find(({ id }) => id === sketch);
-    const drawn = source?.kind === "sketch" ? drawnWrong(source, home?.id, problems) : undefined;
+    const base = home?.steps.find(({ id }) => id === plane);
+    const inPlane = `documents/${home?.id}/steps/${plane}/`;
+    // What is on a plane that isn't there is wrong too, but only because of that.
+    const placed = base && problems.find(({ where }) => `${where}/`.startsWith(inPlane));
+    const drawn =
+      !placed && source?.kind === "sketch" ? drawnWrong(source, home?.id, problems) : undefined;
+    const found = placed?.message ?? drawn?.message ?? problem;
     return {
       file,
-      problem: drawn?.message ?? problem,
-      field: drawn ? inSketch(drawn.at, drawn.sketch) : inStep(at),
-      breaks: breaks.filter((each) => each.name !== source?.name),
+      problem: found && reword(found),
+      field: placed ? undefined : drawn ? inSketch(drawn.at, drawn.sketch) : inStep(at),
+      breaks: breaks.filter(({ name }) => name !== source?.name && name !== base?.name),
     };
   }
 

@@ -36,7 +36,7 @@ import {
 } from "@/list/actions";
 import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { startQuick, whyNotQuick } from "@/quick/mode";
+import { startQuick, whyNotPipe, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
@@ -660,6 +660,36 @@ const list = [
     isOn: () => useQuick.getState().draft?.kind === "cylinder",
     whyNot: whyNotQuick,
     run: () => startQuick("cylinder"),
+  },
+  {
+    id: "quickSphere",
+    name: "Quick sphere",
+    menu: "Create",
+    icon: "sphere",
+    help: "Makes a ball where you click. It's a shortcut for sketching half a circle and turning it with Revolve.",
+    isOn: () => useQuick.getState().draft?.kind === "sphere",
+    whyNot: whyNotQuick,
+    run: () => startQuick("sphere"),
+  },
+  {
+    id: "quickPipe",
+    name: "Quick pipe",
+    menu: "Create",
+    icon: "pipe",
+    help: "Makes a pipe or a rod along lines, curves and edges. It's a shortcut for sketching a ring at the start and running it along with Sweep.",
+    isOn: () => useQuick.getState().draft?.kind === "pipe",
+    whyNot: whyNotPipe,
+    run: () => startQuick("pipe"),
+  },
+  {
+    id: "quickCoil",
+    name: "Quick coil",
+    menu: "Create",
+    icon: "coil",
+    help: "Makes a spring where you click. It's a shortcut for sketching its wire and running that along a helix with Sweep.",
+    isOn: () => useQuick.getState().draft?.kind === "coil",
+    whyNot: whyNotQuick,
+    run: () => startQuick("coil"),
   },
   {
     id: "note",

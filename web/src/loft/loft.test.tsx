@@ -10,6 +10,8 @@ import { describe as nameOf } from "@/model/names";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
+import { shownSketches } from "@/plane/pickBase";
+import { cancelQuick, choosePath } from "@/quick/mode";
 import type { AreaShape, MeetingLine, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -18,7 +20,15 @@ import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { addOutline, chooseArea, choosePlace, choosePoint, editLoft, placeAfter } from "./mode";
+import {
+  addOutline,
+  cancelLoft,
+  chooseArea,
+  choosePlace,
+  choosePoint,
+  editLoft,
+  placeAfter,
+} from "./mode";
 import { alongAt, placeAlong, spotAt } from "./picking";
 import { isLofting, useLoft } from "./state";
 
@@ -446,4 +456,19 @@ test("a first place along a line is shown where it is, before anything meets it"
   const spot = spotAt(draft().first!);
   expect(spot?.at[0]).toBeCloseTo(-5, 1);
   expect(spot?.at[1]).toBeCloseTo(0, 1);
+});
+
+const shown = () => shownSketches().map((each) => each.sketch.id);
+test("a loft and a quick pipe each keep their sketches in the view", () => {
+  expect(shown()).not.toContain("foot"); // The slab is made from it.
+  act(() => runCommand(commandOf("loft")));
+  expect(shown()).toEqual(["foot", "belly", "neck"]);
+  act(cancelLoft);
+  expect(shown()).not.toContain("foot");
+
+  act(() => runCommand(commandOf("quickPipe")));
+  act(() => choosePath({ path: [{ id: "a1", on: "foot/o1" }], isPickingPath: false }));
+  expect(shown()).toContain("foot");
+  act(cancelQuick);
+  expect(shown()).not.toContain("foot");
 });

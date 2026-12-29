@@ -18,7 +18,7 @@ import { goesRound, useExtrude } from "@/extrude/state";
 import { aimSpot, clickSpot, type Mouse } from "@/hole/pickSpot";
 import { isDrilling, useHole } from "@/hole/state";
 import { aimStart, clickStart } from "@/quick/pickStart";
-import { isQuick, useQuick } from "@/quick/state";
+import { isQuick, pipeOf, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
 import { togglePart } from "@/grouping/mode";
@@ -89,11 +89,14 @@ const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
 const clickCombined = (element: HTMLElement, mouse: { x: number; y: number }) =>
   pickCombined(partAt(element, mouse)?.part);
 
+/** For a tool that has the mouse, but no use for it. */
+const NOTHING = { aim: () => {}, click: () => {} };
+
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
   const { draft } = useExtrude.getState();
   // The arrow is in front of everything.
-  if (useArrow.getState().isAimed) return { aim: () => {}, click: () => {} };
+  if (useArrow.getState().isAimed) return NOTHING;
   if (isSectioning()) return { aim: aimSection, click: clickSection };
   if (draft?.isPickingTarget)
     return goesRound(draft)
@@ -107,7 +110,11 @@ function takerOf() {
   if (isShelling()) return { aim: aimFace, click: clickFace };
   if (isCombining()) return { aim: aimPart, click: clickCombined };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
-  if (isQuick()) return { aim: aimStart, click: clickStart };
+  if (isQuick()) {
+    const pipe = pipeOf(useQuick.getState());
+    if (!pipe) return { aim: aimStart, click: clickStart };
+    return pipe.isPickingPath ? { aim: aimPath, click: clickPath } : NOTHING;
+  }
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
   if (isGrouping()) return { aim: aimPart, click: clickGrouped };
   if (isDuplicating()) return { aim: aimPart, click: clickCopied };
