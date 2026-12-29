@@ -17,6 +17,7 @@ import {
   named,
   needsX,
   type SeatedKind,
+  type Turns,
 } from "./freeing";
 import {
   canFlip,
@@ -144,12 +145,18 @@ export function withFree(draft: Draft, free: Free): Partial<Draft> {
     turns,
     onFace: false,
     // An align holds the same way round as a joint does, and as far off. Nothing else here does.
-    ...(isSpecial && !heldBy(draft) && NEAREST),
+    ...((isSpecial ? !heldBy(draft) : isOtherLine(draft.turns, turns)) && NEAREST),
     ...(draft.kind === "tangent" && { offset: "0" }),
     sides: [own, two],
     slot: isXNext ? "x" : slot === "x" && !needsX(free) ? 0 : slot,
   };
 }
+
+/** Whether another line to turn around makes being turned over something else. */
+const isOtherLine = (before: Turns, now: Turns) =>
+  now !== before &&
+  now !== "free" &&
+  (now === "x" || before === "x" || (now !== undefined && before !== undefined));
 
 const rank = (side: Side | undefined) =>
   !side?.at || side.at.as === "spot" ? 2 : side.other || side.at.as === "flat" ? 0 : 1;

@@ -641,3 +641,22 @@ test("a sketch of a moved part is measured where the part is", () => {
   act(() => openForTest({ ...file, documents: [{ ...document!, steps: [drawn] }] }));
   expect(spotOf({ on: "drawn/p1", as: "spot", at: "point" })?.toArray()).toEqual([81, 2, 0]);
 });
+
+test("a flipped hinge that turns around another line leaves its parts where they are", async () => {
+  await begin("revolute");
+  act(flipOver);
+  await answered();
+  await press("OK");
+  await answered();
+  const before = armAt()!;
+  act(() => editJoint("joint-1"));
+  await answered();
+  await press("Turn around x, the red line");
+  await press("OK");
+  expect(joints()).toMatchObject([{ kind: "revolute", z_is: "x" }]);
+  const after = armAt()!;
+  expect(after.moved?.map((each) => Math.round(each * 1000))).toEqual(
+    before.moved?.map((each) => Math.round(each * 1000)),
+  );
+  expect(after.turned?.angle).toBeCloseTo(before.turned!.angle);
+});

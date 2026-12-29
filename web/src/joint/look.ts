@@ -99,7 +99,8 @@ async function ask(file: EcadFile, { joints: seats = [], links, problems }: Soli
     joint: joint.id,
     // One that isn't put anywhere else keeps the places that it has.
     stays: draft.stays && !isSettled(draft),
-    ...(was && isOnSame(draft) && { was }),
+    // Which way round is nearer goes by where the parts are, and not by how it sat before.
+    ...(was && isOnSame(draft) && !(draft.isNearest && !draft.stays) && { was }),
     ...(to && { to }),
     ...(draft.isNearest && !draft.stays && { nearest: true }),
   });
