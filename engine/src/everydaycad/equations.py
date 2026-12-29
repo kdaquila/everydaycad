@@ -10,7 +10,7 @@ import math
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ContextDecorator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 import numpy as np
@@ -128,22 +128,47 @@ class Bends:
     sums: tuple["Sum", ...]
     is_second: NDArray[np.bool_]
     """Whether it is the one about what is past an end."""
+    ends: tuple[int | None, ...]
+    """The end of the curve that it is held at, if it is."""
 
     def only(self, keep: NDArray[np.bool_], number: Places) -> "Bends":
         chosen = keep[self.row]
-        sums = tuple(it for it, k in zip(self.sums, chosen.tolist(), strict=True) if k)
+        which = np.flatnonzero(chosen).tolist()
         return Bends(
-            number[self.row[chosen]], self.at[chosen], sums, self.is_second[chosen]
+            number[self.row[chosen]],
+            self.at[chosen],
+            tuple(self.sums[n] for n in which),
+            self.is_second[chosen],
+            tuple(self.ends[n] for n in which),
         )
+
+    def past(self, coordinates: Numbers) -> Numbers:
+        """How far past an end each is, in mm, or 0."""
+        off = np.abs(self.work_out(coordinates)[0])
+        held = np.array([end is not None for end in self.ends], dtype=np.bool_)
+        return np.where(self.is_second & ~held, off, 0)
+
+    def held_at_ends(self, coordinates: Numbers, least: float) -> "Bends":
+        """The same, with what is past an end by more than this held at that end."""
+        over = np.flatnonzero(self.past(coordinates) > least).tolist()
+        stop = {
+            id(self.sums[n]): self.sums[n].nearest_end(coordinates[self.sums[n].at])
+            for n in over
+        }
+        ends = tuple(
+            stop.get(id(sum), end)
+            for sum, end in zip(self.sums, self.ends, strict=True)
+        )
+        return replace(self, ends=ends)
 
     def work_out(self, coordinates: Numbers) -> tuple[Numbers, Numbers]:
         errors, slopes = np.zeros(len(self.row)), np.zeros(self.at.shape)
         done: dict[int, list[tuple[float, Numbers]]] = {}
-        for n, (sum, second) in enumerate(
-            zip(self.sums, self.is_second.tolist(), strict=True)
+        for n, (sum, second, end) in enumerate(
+            zip(self.sums, self.is_second.tolist(), self.ends, strict=True)
         ):
             if id(sum) not in done:
-                done[id(sum)] = sum.work_out(coordinates[sum.at])
+                done[id(sum)] = sum.work_out(coordinates[sum.at], end)
             errors[n], slopes[n, : len(sum.at)] = done[id(sum)][int(second)]
         return errors, slopes
 
@@ -214,12 +239,21 @@ class Equations:
         coordinates = self.coordinates(unknowns)
         return max(
             (
-                float(np.abs(rows.work_out(coordinates)[0][rows.is_second]).max())
+                float(rows.past(coordinates).max(initial=0))
                 for rows in self.rows
-                if isinstance(rows, Bends) and rows.is_second.any()
+                if isinstance(rows, Bends)
             ),
             default=0,
         )
+
+    def held_at_ends(self, unknowns: Numbers, least: float) -> "Equations":
+        """The same, with whatever is past the end of a curve there held at that end."""
+        coordinates = self.coordinates(unknowns)
+        rows = tuple(
+            it.held_at_ends(coordinates, least) if isinstance(it, Bends) else it
+            for it in self.rows
+        )
+        return replace(self, rows=rows)
 
     def both(self, unknowns: Numbers) -> tuple[Numbers, Numbers]:
         """The errors, and how each changes with each unknown."""
@@ -543,4 +577,5 @@ class _Maker:
             ),
             tuple(sum for _, sum, _ in self._bends),
             np.array([second for *_, second in self._bends], dtype=np.bool_),
+            (None,) * len(self._bends),
         )

@@ -17,10 +17,24 @@ from sketches import Spot
 
 import everydaycad as ecad
 from everydaycad.equations import Layout, make
-from everydaycad.format_types import Sketch, Variable
+from everydaycad.format_types import Conic, Curve, Sketch, Variable
 from everydaycad.formulas import Formulas
-from everydaycad.motion import Motion, look_at, says_nothing_new, try_new
-from everydaycad.relations import Place, SketchError, centers, drawn, relations
+from everydaycad.motion import (
+    Motion,
+    _written_down,
+    look_at,
+    says_nothing_new,
+    try_new,
+)
+from everydaycad.relations import (
+    Place,
+    SketchError,
+    centers,
+    drawn,
+    inside,
+    relations,
+)
+from everydaycad.solver import follow, solve
 
 type Making = Callable[[Bends], str]
 
@@ -447,3 +461,86 @@ def test_ties_to_curves_from_python() -> None:
     path = sketch.path([made.end, ecad.PathPoint(-20, 60, ahead=(-5, 5))])
     with pytest.raises(SketchError, match="set_point_type"):
         sketch.tangent(path.shapes[0], made.conic_id)
+
+
+# While a curve gets another shape
+
+
+def test_a_point_at_the_very_end_slides_off_it_and_the_curve_stays() -> None:
+    d = Bends()
+    curve = conic(d)
+    point = d.point(-20, -30)
+    d.rule("coincident", point, curve)
+    sketch = d.sketch()
+    motion = try_new(sketch, [sketch.constraints[-1].id], [])
+    assert motion.start.points[point] == pytest.approx((0, 0), abs=1e-6)
+    drag = motion.grab(point, motion.start.points[point])
+    for part in (0.05, 0.2, 0.5, 1):
+        place = drag.pull((30 * part, 30 * part))
+        assert set(place.points) == {point}
+    assert math.dist(place.points[point], (0, 0)) > 20
+
+
+def test_nothing_jumps_while_a_handle_is_pulled() -> None:
+    d = Bends()
+    curve = d.bend(d.point(0, 0), d.point(40, 0), (12, 14), (-12, 14))
+    line = d.line(d.point(-40, 0), d.point(-50, -25))
+    d.rule("tangent", line, curve)
+    formulas = Formulas()
+    now = d.sketch()
+    now = _written_down(now, inside(solve(now, formulas)))
+    refused = 0
+    for n in range(1, 41):
+        bent = now.model_copy(deep=True)
+        shape = next(it for it in bent.shapes if isinstance(it, Curve))
+        shape.start_handle = (12, 14 - n)
+        try:
+            place = follow(bent, formulas, now)
+        except SketchError:
+            refused += 1
+            continue
+        moves = [
+            math.dist(at, place.points[id]) for id, at in drawn(now).points.items()
+        ]
+        assert max(moves) < 12
+        assert off_touch(bent, place, line, curve) < GOOD
+        now = _written_down(bent, inside(place))
+    # Once the curve swings the other way, the line would have to leap across it.
+    assert 0 < refused < 40
+
+
+def test_a_change_of_a_formula_for_rho_brings_things_along() -> None:
+    d = Bends()
+    curve = conic(d)
+    point = d.point(28, 20)
+    d.rule("coincident", point, curve)
+    formulas = Formulas([Variable(name="full", value=0.8)])
+    before = d.sketch()
+    before = _written_down(before, inside(solve(before, formulas)))
+    after = before.model_copy(deep=True)
+    next(it for it in after.shapes if isinstance(it, Conic)).rho = "full"
+    place = follow(after, formulas, before)
+    assert place.rhos[curve] == 0.8
+    assert off_curve(after, place, point, curve) < GOOD
+    ends = [before.points[n].at for n in (0, 1, 2)]
+    assert [place.points[it.id] for it in before.points[:3]] == [
+        pytest.approx(at, abs=1e-3) for at in ends
+    ]
+
+
+@pytest.mark.parametrize("off", [0, 3e-8, -3e-8])
+def test_a_curve_that_is_pulled_pushes_a_point_along_at_its_end(off: float) -> None:
+    d = Bends()
+    start, corner, end = d.point(0, 0), d.point(20, 40), d.point(40, 0)
+    curve = d.conic(start, corner, end)
+    d.fix(corner, end)
+    point = d.point(off, off / 2)
+    d.rule("coincident", point, curve)
+    sketch = d.sketch()
+    motion = look_at(sketch, [])
+    drag = motion.grab(start, motion.start.points[start])
+    for part in (0.05, 0.2, 0.5, 1):
+        to = (8 * part, 12 * part)
+        drag.pull(to)
+        assert math.dist(drag.at, to) < 0.01
+        assert off_curve(sketch, drag.place, point, curve) < GOOD

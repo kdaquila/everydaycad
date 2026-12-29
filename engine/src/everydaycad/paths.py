@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from everydaycad.equations import Numbers, Places, solve_square
+from everydaycad.equations import Equations, Numbers, Places, solve_square
 from everydaycad.relations import Place, Spot
 from everydaycad.solver import MET
 
@@ -27,7 +27,7 @@ SMALLEST = 0.01  # mm, how short a line or radius can be made
 STEPS = 30  # for one pull
 THERE = 1e-4  # mm, how near to the best place a pull stops
 CRUMB = 0.01  # mm between the places it remembers, to go back the same way
-CRAWL = 1e-6  # how small a part of the way it still goes, near the end of a curve
+CRAWL = 0.01  # how small a part of the way it still goes, near the end of a curve
 TURN = 0.3  # how much a line may change in one step, next to its length
 SWAY = 0.06  # how far things sway, next to the size of the sketch
 FRAMES = 10  # on each side of a sway
@@ -133,7 +133,8 @@ class Path:
     def _toward(self, start: Numbers, target: Numbers) -> Numbers | None:
         first, first_at = self._all.coordinates(start), self._at(start)
         jump = JUMP * self._motion.size
-        now = self._look(start, target)
+        every, few = self._all, self._few
+        now = self._look(start, target, few)
         care = 1.0
         for _ in range(STEPS):
             if now.is_met and np.linalg.norm(now.along) < THERE / 10:
@@ -145,19 +146,23 @@ class Path:
             next = now.at + step
             after = self._all.coordinates(next)
             came = math.dist(self._at(next), first_at)
-            past = self._all.past_ends(next)
+            past = every.past_ends(next)
             if past > MET / 10:
-                # It stops right before the end of the curve that it runs along.
+                # It gets to right before the end of the curve that it runs along. From
+                # there on it is held at that end, which can come along with the pull.
                 far = float(np.abs(step).max())
                 care *= min(max(0.99 * (1 - past / max(far, TINY)), 0.1), 0.9)
                 if care < CRAWL:
-                    break
+                    every = every.held_at_ends(next, MET / 10)
+                    slopes = every.both(now.at)[1] * self._scale
+                    few = every.pick(_independent(slopes))
+                    now, care = self._look(now.at, target, few), 1.0
                 continue
             leaps = np.abs(after - first).max() > max(LEAP * came, jump)
             if leaps or not self._spans.are_fine(after, self.start, before):
                 found = None
             else:
-                found = self._look(next, target)
+                found = self._look(next, target, few)
             if found is None:
                 care *= 0.3
                 if care < 0.01:
@@ -176,13 +181,13 @@ class Path:
             gained, now, care = now.off - found.off, found, best
             if now.is_met and gained < THERE / 10:
                 break
-        settled = self._settle(now.at)
+        settled = self._settle(now.at, few)
         if settled is None or self._off(settled, target) >= self._off(start, target):
             return None
         return settled
 
-    def _look(self, unknowns: Numbers, target: Numbers) -> "_Pose":
-        errors, slopes = self._few.both(unknowns)
+    def _look(self, unknowns: Numbers, target: Numbers, few: Equations) -> "_Pose":
+        errors, slopes = few.both(unknowns)
         fix, free = self._solve(errors, slopes * self._scale, self._handle)
         want = target - self._at(unknowns) - self._handle @ fix
         # How far each way can bring the held place, and at what cost.
@@ -209,12 +214,12 @@ class Path:
         found = slopes.T @ solve_square(square, right)
         return -found[:, 0], along - found[:, 1:].T
 
-    def _settle(self, unknowns: Numbers) -> Numbers | None:
-        """Meet every equation exactly, or None if that isn't possible nearby."""
+    def _settle(self, unknowns: Numbers, few: Equations) -> Numbers | None:
+        """Meet these equations exactly, or None if that isn't possible nearby."""
         nothing = np.zeros((0, len(unknowns)))
         before = self._all.coordinates(unknowns)
         for _ in range(8):
-            errors, slopes = self._few.both(unknowns)
+            errors, slopes = few.both(unknowns)
             if np.abs(errors).max(initial=0) < MET / 10:
                 break
             fix, _ = self._solve(errors, slopes * self._scale, nothing)
@@ -248,7 +253,7 @@ class Path:
             if left < 0.1 * full:
                 break  # It can't go on the way it was going.
             direction = free[0] * (full / left)
-            settled = self._settle(now + direction * self._scale * length)
+            settled = self._settle(now + direction * self._scale * length, self._few)
             if settled is None:
                 break
             now = settled

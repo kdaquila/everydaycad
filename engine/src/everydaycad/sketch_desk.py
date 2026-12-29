@@ -180,7 +180,8 @@ def _reshape(message: mt.Reshape) -> mt.Reshaped:
 
     sketch, variables, outside = _read(message)
     ready = checked(sketch, variables, outside)
-    place = follow(ready, Formulas(variables), message.curves)
+    before = _usable(ft.Sketch, message.before)
+    place = follow(ready, Formulas(variables), before)
     return mt.Reshaped(kind="reshaped", reply_to=message.id, place=_plain(place))
 
 

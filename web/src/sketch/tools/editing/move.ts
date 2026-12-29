@@ -192,7 +192,9 @@ export async function bringAlong(
 ): Promise<{ sketch: Sketch; moves: string[] } | string> {
   const curves = reshapedIn(before, after);
   if (!hasTies(after, curves)) return { sketch: after, moves: [] };
-  const found = await useServer.getState().askSketch("reshape", { ...aboutSketch(after), curves });
+  const found = await useServer
+    .getState()
+    .askSketch("reshape", { ...aboutSketch(after), before: { ...before } });
   if (typeof found === "string") return found;
   const sketch = withPlaces(after, found.place, curves);
   const was = new Map(before.points.map(({ id, at }) => [id, at]));

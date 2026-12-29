@@ -438,6 +438,9 @@ type Row = tuple[float, Numbers]
 type CurveRule = OnCurve | CurveTouches | RunsOn
 
 
+HARDLY = 2e-9  # mm, more than solving leaves. It mustn't fix something to its end
+
+
 class Sum:
     """One relation with a curve, as one equation or two.
 
@@ -466,17 +469,26 @@ class Sum:
             self._turn = len(self.at)
             self.at.append(layout.turn)
         self.count = 1 if isinstance(rule, RunsOn) else 2
-        self._last: tuple[bytes, list[Row]] | None = None
+        self._last: tuple[bytes, int | None, list[Row]] | None = None
 
-    def work_out(self, q: Numbers) -> list[Row]:
+    def work_out(self, q: Numbers, end: int | None = None) -> list[Row]:
         """How far off each equation is, and its slopes. The last answer is remembered,
-        as each step of a drag asks a few times about the same places."""
-        here, last = q.tobytes(), self._last
-        if last is None or last[0] != here:
-            self._last = last = here, self._work_out(q)
-        return last[1]
+        as each step of a drag asks a few times about the same places.
 
-    def _work_out(self, q: Numbers) -> list[Row]:
+        With an end, 0 or 1, it is held right there instead of anywhere along the curve.
+        """
+        here, last = q.tobytes(), self._last
+        if last is None or last[:2] != (here, end):
+            self._last = last = here, end, self._work_out(q, end)
+        return last[2]
+
+    def nearest_end(self, q: Numbers) -> int:
+        def off(end: int) -> float:
+            return sum(abs(error) for error, _ in self.work_out(q, end))
+
+        return min((0, 1), key=off)
+
+    def _work_out(self, q: Numbers, end: int | None) -> list[Row]:
         nothing = np.zeros(len(self.at), dtype=np.complex128)
 
         def get(id: str) -> Moving:
@@ -500,14 +512,14 @@ class Sum:
 
         match self._rule:
             case OnCurve(point, track):
-                return self._on(get(point), curve(track))
+                return self._on(get(point), curve(track), end)
             case CurveTouches(track, other):
                 if not isinstance(other, str):
-                    return self._line(curve(track), get(other[0]), get(other[1]))
+                    return self._line(curve(track), get(other[0]), get(other[1]), end)
                 by_radius = np.zeros(len(self.at))
                 by_radius[self._radius] = 1
                 center, radius = get(self._centers[other]), float(q[self._radius])
-                return self._round(curve(track), center, radius, by_radius)
+                return self._round(curve(track), center, radius, by_radius, end)
             case RunsOn(a, b, angle):
                 ways = [self._way(it, get, curve) for it in (a, b)]
                 return [self._turned(ways[0], ways[1], angle, math.tau)]
@@ -523,20 +535,22 @@ class Sum:
             case CurveWay(track, _, side):
                 return curve(track).heading(0 if side == "start" else 1)
 
-    def _on(self, point: Moving, curve: _Curve) -> list[Row]:
-        t = curve.foot(point.at)
+    def _on(self, point: Moving, curve: _Curve, end: int | None) -> list[Row]:
+        t = curve.foot(point.at) if end is None else end
         gap = point - curve.mix(curve.spot(t).parts)
         way = curve.heading(t).at
         way /= abs(way) or 1
         beside = _dot(way * 1j, gap)
+        if end is not None:
+            return [beside, _dot(way, gap)]
         past = (0.0, beside[1] * 0)
         if t in (0, 1):
             off = _dot(way, gap)
-            if (off[0] > 0) == (t == 1) and off[0]:
+            if off[0] * (1 if t == 1 else -1) > HARDLY:
                 past = off
         return [beside, past]
 
-    def _line(self, curve: _Curve, a: Moving, b: Moving) -> list[Row]:
+    def _line(self, curve: _Curve, a: Moving, b: Moving, end: int | None) -> list[Row]:
         way = (b - a).unit()
         side = way.times(1j)
 
@@ -545,10 +559,15 @@ class Sum:
             size, by = _dot(side.at, gap)
             return size, by + _along(gap.at, side.by)
 
-        return self._touch(curve, curve.turns(way.at), off, lambda _: way)
+        return self._touch(curve, curve.turns(way.at), off, lambda _: way, end)
 
     def _round(
-        self, curve: _Curve, center: Moving, radius: float, by_radius: Numbers
+        self,
+        curve: _Curve,
+        center: Moving,
+        radius: float,
+        by_radius: Numbers,
+        end: int | None,
     ) -> list[Row]:
         def out(t: float) -> Moving:
             return curve.mix(curve.spot(t).parts) - center
@@ -559,7 +578,7 @@ class Sum:
             return length - radius, _along(gap.at / (length or 1), gap.by) - by_radius
 
         feet = curve.feet(center.at)
-        return self._touch(curve, feet, off, lambda t: out(t).times(1j))
+        return self._touch(curve, feet, off, lambda t: out(t).times(1j), end)
 
     def _touch(
         self,
@@ -567,15 +586,18 @@ class Sum:
         places: Sequence[float],
         off: Callable[[float], Row],
         way: Callable[[float], Moving],
+        end: int | None,
     ) -> list[Row]:
         """Where they come nearest to touching. If they only would past an end, they are
         brought together there, and turned until they touch."""
-        if places:
+        if places and end is None:
             first = min((off(t) for t in places), key=lambda it: abs(it[0]))
             return [first, (0.0, first[1] * 0)]
         ends = [
             [off(t), self._turned(way(t), curve.heading(t), 0, math.pi)] for t in (0, 1)
         ]
+        if end is not None:
+            return ends[end]
         return min(ends, key=lambda rows: abs(rows[0][0]) + abs(rows[1][0]))
 
     def _turned(self, a: Moving, b: Moving, angle: float, whole: float) -> Row:

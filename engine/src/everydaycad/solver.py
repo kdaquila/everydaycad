@@ -4,7 +4,7 @@ Dragging is in `motion`, because planegcs is too slow for that on big sketches.
 """
 
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -19,7 +19,7 @@ from everydaycad.equations import (
     one_thread,
     solve_square,
 )
-from everydaycad.format_types import Arc, Sketch
+from everydaycad.format_types import Arc, Conic, Curve, Sketch
 from everydaycad.formulas import Formulas
 from everydaycad.relations import (
     ACROSS,
@@ -42,6 +42,7 @@ from everydaycad.relations import (
     SameLength,
     SameRadius,
     Segment,
+    Shape,
     SketchError,
     Spot,
     Turned,
@@ -71,6 +72,8 @@ MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
 TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
+NEAR_BY = 0.5  # mm, how far things can go in one step of a drag without a second look
+BITS = 8  # steps to take when they go further
 FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
 
 CurveRule = OnCurve | CurveTouches | RunsOn
@@ -306,29 +309,103 @@ def check(sketch: Sketch, formulas: Formulas) -> SketchCheck:
 
 
 @one_thread
-def follow(sketch: Sketch, formulas: Formulas, curves: Collection[str]) -> SolvedSketch:
-    """Solve a sketch in which these curves just got another shape, as while a handle is
+def follow(sketch: Sketch, formulas: Formulas, before: Sketch) -> SolvedSketch:
+    """Solve a sketch in which curves just got another shape, as while a handle is
     dragged. What is tied to them comes along, and they only move if they have to.
 
-    It goes on from the places in the sketch. So with the last answer in there, nothing
-    jumps."""
-    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
-    rules = relations(sketch, formulas, start)
-    firm = {
-        id
+    `before` is the last answer, with the shapes that the curves had then. Raises
+    `SketchError` if something would have to jump, as a line does that touched a hollow
+    that is gone."""
+    old = {shape.id: shape for shape in before.shapes}
+    bent = [
+        shape
         for shape in sketch.shapes
-        if shape.id in curves
-        for id in points_of(shape)
-        if id in start.points
-    }
+        if isinstance(shape, Curve | Conic) and shape != old.get(shape.id)
+    ]
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
+    solved = _keep_up(sketch, formulas, start, bent)
+    if solved and _how_far(start, solved) < NEAR_BY:
+        return solved
+    # The far end of a line goes a long way too, but bit by bit.
+    was = rhos_of(before, formulas)
+    now, moves = start, list[float]()
+    for part in range(1, BITS + 1):
+        between = sketch.model_copy(
+            update={
+                "shapes": [
+                    _part_way(old.get(it.id), it, part / BITS, was, start.rhos)
+                    if it in bent
+                    else it
+                    for it in sketch.shapes
+                ]
+            }
+        )
+        next = _keep_up(between, formulas, now, bent)
+        if not next:
+            raise SketchError(CANT_FOLLOW)
+        moves.append(_how_far(now, next))
+        now = next
+    if max(moves) > max(NEAR_BY, sum(moves) / 2):
+        raise SketchError(CANT_FOLLOW)
+    return replace(now, rhos=start.rhos)
+
+
+CANT_FOLLOW = "What is tied to this can't follow it that far."
+
+
+def _keep_up(
+    sketch: Sketch, formulas: Formulas, start: Place, bent: Sequence[Curve | Conic]
+) -> Place | None:
+    start = replace(start, rhos=rhos_of(sketch, formulas))
+    rules = relations(sketch, formulas, start)
+    firm = {id for shape in bent for id in points_of(shape) if id in start.points}
     solved = _touch_up(sketch, rules, start, firm, math.inf)
     if (
-        solved
-        and not _find_shrunk(sketch, start, solved)
-        and not _find_flips(sketch, start, solved)
+        not solved
+        or _find_shrunk(sketch, start, solved)
+        or _find_flips(sketch, start, solved)
     ):
-        return solved
-    return solve(sketch, formulas)
+        return None
+    return solved
+
+
+def _how_far(a: Place, b: Place) -> float:
+    """The most that anything moves from one to the other, in mm."""
+    return max(
+        *(math.dist(at, b.points[id]) for id, at in a.points.items()),
+        *(abs(size - b.radii[id]) for id, size in a.radii.items()),
+        0,
+    )
+
+
+def _part_way(
+    old: Shape | None,
+    new: Curve | Conic,
+    part: float,
+    was: Mapping[str, float],
+    now: Mapping[str, float],
+) -> Curve | Conic:
+    """A curve on its way from one shape to another."""
+    if part == 1:
+        return new
+
+    def mix(a: float, b: float) -> float:
+        return a + (b - a) * part
+
+    if isinstance(new, Conic):
+        rho = mix(was.get(new.id, now[new.id]), now[new.id])
+        return new.model_copy(update={"rho": rho})
+    if not isinstance(old, Curve):
+        return new
+    handles = {
+        name: (mix(a[0], b[0]), mix(a[1], b[1]))
+        for name, a, b in (
+            ("start_handle", old.start_handle, new.start_handle),
+            ("end_handle", old.end_handle, new.end_handle),
+        )
+        if a and b
+    }
+    return new.model_copy(update=handles)
 
 
 def _touch_up(

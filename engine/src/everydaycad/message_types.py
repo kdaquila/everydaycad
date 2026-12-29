@@ -825,7 +825,7 @@ class Look(BaseModel):
 
 class Reshape(BaseModel):
     """
-    Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer, so that nothing jumps. The reply is reshaped or failed.
+    Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.
     """
 
     model_config = ConfigDict(
@@ -836,9 +836,9 @@ class Reshape(BaseModel):
     sketch: SketchContent
     variables: Variables
     outside: Outside | None = None
-    curves: list[str]
+    before: SketchContent
     """
-    The curves and conics that have another shape.
+    The sketch as it was answered last, with the shapes that the curves had.
     """
 
 

@@ -355,7 +355,7 @@ export interface OutsideShape {
   radius?: number;
 }
 /**
- * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer, so that nothing jumps. The reply is reshaped or failed.
+ * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.
  */
 export interface Reshape {
   kind: "reshape";
@@ -364,9 +364,9 @@ export interface Reshape {
   variables: Variables;
   outside?: Outside;
   /**
-   * The curves and conics that have another shape.
+   * The sketch as it was answered last, with the shapes that the curves had.
    */
-  curves: string[];
+  before: SketchContent;
 }
 /**
  * Take hold of something in a sketch, to drag it. The page's last drag ends. The reply is grabbed or failed.

@@ -1,6 +1,7 @@
 """Dragging and Rattle through the local server, as the page will do it."""
 
 import math
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -127,9 +128,10 @@ def test_what_is_tied_to_a_curve_follows_its_shape(tmp_path: Path):
         drawing.rule("coincident", point, curve)
         asked = sent(drawing)
         for high in (22, 25, 30):
+            before = deepcopy(asked["sketch"])
             shape = asked["sketch"]["shapes"][0]
             shape["start_handle"], shape["end_handle"] = [10, high], [-10, high]
-            reply = await ask(ws, kind="reshape", curves=[curve], **asked)
+            reply = await ask(ws, kind="reshape", before=before, **asked)
             points = reply["place"]["points"]
             assert points[a] == pytest.approx([0, 0], abs=1e-5)
             assert points[b] == pytest.approx([40, 0], abs=1e-5)
