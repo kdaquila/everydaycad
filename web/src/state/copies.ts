@@ -48,6 +48,15 @@ export function withCopies(file: EcadFile, parts: Iterable<string>): Set<string>
   return found;
 }
 
+/** The parts that come from a STEP file, and all copies of them, in any document. */
+export const importedIn = (file: EcadFile): ReadonlySet<string> =>
+  withCopies(
+    file,
+    file.documents.flatMap(({ steps }) =>
+      steps.flatMap((step) => (step.kind === "import" ? [step.part] : [])),
+    ),
+  );
+
 /**
  * What every copy of a part has in front of what this step of the original made, with the document
  * that the copy is in.
