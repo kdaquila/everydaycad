@@ -670,6 +670,11 @@ class _MovedLoop(_Loop):
         backward = self.moving.stretches[index].run.is_backward
         return self.moving.ends(out)[index][0 if first != backward else 1]
 
+    def _loose_beside(self, index: int) -> float:
+        """How far off a straight edge can be, as the side of a curve is a spline."""
+        shapes = (it.run.shape for it in self._beside(index))
+        return 2 * FINE if any(isinstance(it, Bent | Bow) for it in shapes) else EXACT
+
     @override
     def rising(self, section: Section) -> list[_Rise]:
         low = self._corners_at(section.low, section.out_low)
@@ -701,7 +706,7 @@ class _MovedLoop(_Loop):
             ):
                 line = Geom_Line(_point(start), gp_Dir(*(end - start)))
                 size = (end - start).length
-                loose = 3 * TINY if is_joined else EXACT
+                loose = 3 * TINY if is_joined else self._loose_beside(index)
                 edge = self._edge(line, low[index], high[index], 0, size, loose)
                 found.append(_Rise(edge))
                 if is_joined:
@@ -736,7 +741,8 @@ class _MovedLoop(_Loop):
             end = self.place(stretch.at(t, section.out_high), section.high)
             line = Geom_Line(_point(start), gp_Dir(*(end - start)))
             size = (end - start).length
-            edge = self._edge(line, low[index], high[there], 0, size)
+            loose = self._loose_beside(index)
+            edge = self._edge(line, low[index], high[there], 0, size, loose)
             yield index, there, _Rise(edge)
 
     def _bent_rise(

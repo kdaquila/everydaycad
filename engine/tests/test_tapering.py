@@ -758,12 +758,25 @@ def test_a_straight_bit_that_is_too_short_to_see_is_left_out():
     step = part.extrude(sketch, 10, name="Plate")
     drawn, before = size(part), names(part)
     sizes: list[float] = []
-    for out in (0.001, 0.002, 0.003):
+    for out in (0.002, 0.004, 0.006):
         step.taper = -degrees(atan2(out, 10))
         sizes.append(size(part))
-        assert names(part) - before == ({"tip(s1)"} if out > 0.0015 else set())
+        assert names(part) - before == ({"tip(s1)"} if out > 0.0038 else set())
     grown = [b - a for a, b in pairwise([drawn, *sizes])]
     assert grown == pytest.approx([grown[0]] * 3, rel=1e-3)
+
+
+def test_a_straight_bit_that_just_got_long_enough_beside_an_arc():
+    """The arc starts 0.01 degrees off the side below it."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.arc((40, 20), (0, 20), 20 / cos(radians(0.01)))
+    sketch.path([(0, 20), (0, 0), (40, 0), (40, 20)])
+    step = part.extrude(sketch, 10, name="Plate")
+    for out in (0.047, 0.063, 0.12):
+        step.taper = -degrees(atan2(out, 10))
+        assert size(part) > 0
 
 
 @pytest.mark.parametrize(("draw", "out"), [(arch, 1), (bitten, 1), (bitten, -1)])
