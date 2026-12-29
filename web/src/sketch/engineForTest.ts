@@ -59,11 +59,13 @@ export async function useEngine() {
     });
     if (exitCode !== undefined) throw new Error(`The engine stopped with ${exitCode}.`);
   }
-  const { stdin } = python;
+  const asked = python;
   const ask = async (kind: string, question: object) => {
     const reply = await new Promise<string>((resolve) => {
+      // The page can still ask once the last test is over, as after an answer that came late.
+      if (python !== asked) return;
       waiting.push(resolve);
-      stdin.write(`${JSON.stringify({ ...question, kind, id: 1 })}\n`);
+      asked.stdin.write(`${JSON.stringify({ ...question, kind, id: 1 })}\n`);
     });
     return JSON.parse(reply);
   };
