@@ -7,11 +7,13 @@ from typing import cast
 import build123d as cad
 from build123d import GeomType, Vector
 from nanocct import TopoDS
-from nanocct.BRepAdaptor import BRepAdaptor_Curve
+from nanocct.Adaptor3d import Adaptor3d_Surface
+from nanocct.BRep import BRep_Builder
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_NurbsConvert
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
-from nanocct.GeomAbs import GeomAbs_CurveType
+from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from nanocct.gp import gp_Trsf
 from nanocct.GProp import GProp_GProps
 from nanocct.TopLoc import TopLoc_Location
@@ -24,9 +26,23 @@ PRECISE = 1e-7  # how far off an answer may be, for its size
 # Open CASCADE needs this for areas and volumes. Asked for 1e-7, some with curved
 # outlines were 4e-6 off.
 STRICT = 1e-11
+SWEPT = {
+    GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion,
+    GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution,
+}
+SPLINE = GeomAbs_CurveType.GeomAbs_BSplineCurve
+SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
+NOT_MEASURED = (
+    "One of its curved faces can't be measured exactly, so there is no volume or area. "
+    "A slightly different size often helps."
+)
 
 type Place = tuple[float, float, float]
 type Exact = cad.Face | cad.Edge | cad.Vertex | cad.Solid | cad.Compound
+
+
+class NotMeasured(RuntimeError):
+    """The volume or area can't be worked out."""
 
 
 @dataclass(frozen=True)
@@ -256,17 +272,48 @@ def _volume(solid: cad.Solid) -> float:
 
 
 def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
-    """The shape to measure. A conic is made of several pieces, and Open CASCADE only
-    goes by those in a face of its own kind. Otherwise it can be far off."""
-    curves = (BRepAdaptor_Curve(edge.wrapped) for edge in shape.edges())
-    if not any(
-        curve.GetType() == GeomAbs_CurveType.GeomAbs_BSplineCurve and curve.IsRational()
-        for curve in curves
-    ):
+    """The shape to measure. A spline or conic is made of several pieces, and Open
+    CASCADE only goes by those in a face of its own kind. Otherwise it can be far off,
+    unless the face is turned into splines first.
+
+    The others stay as they are. They are right without it, and up to 6e-7 off with it.
+    One can also go a hair over a full turn, which the converter refuses."""
+    faces = shape.faces()
+    if not any(map(_hides_pieces, faces)):
         return shape.wrapped
+    # All in one, as a face by itself is measured from another point.
+    pieces, builder = TopoDS.TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(pieces)
+    for face in faces:
+        builder.Add(pieces, _as_spline(face) if _hides_pieces(face) else face.wrapped)
+    return pieces
+
+
+def _hides_pieces(face: cad.Face) -> bool:
+    """Whether it was extruded, turned or moved out from something with pieces.
+    Its edges don't tell, as a cut can swap them for others that are close to them.
+
+    A Bézier curve is one piece, so that is right as it is. The converter even gets it
+    wrong where a cut left only a part of it."""
+    surface: Adaptor3d_Surface = BRepAdaptor_Surface(face.wrapped)
+    is_moved = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface
+    while surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface:
+        surface = surface.BasisSurface()
+    if surface.GetType() in SWEPT:
+        curve = surface.BasisCurve()
+        # Turned from a plain spline, it is right as it is, and 3e-7 off otherwise.
+        is_turned = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution
+        return curve.GetType() == SPLINE and (curve.IsRational() or not is_turned)
+    return is_moved and surface.GetType() == SPLINE_SURFACE
+
+
+def _as_spline(face: cad.Face) -> TopoDS.TopoDS_Shape:
     # Without the triangles that it was drawn with. Those of a coil crash the converter.
-    bare = BRepBuilderAPI_Copy(shape.wrapped, True, False).Shape()
-    return BRepBuilderAPI_NurbsConvert(bare, True).Shape()
+    bare = BRepBuilderAPI_Copy(face.wrapped, True, False).Shape()
+    try:
+        return BRepBuilderAPI_NurbsConvert(bare, True).Shape()
+    except RuntimeError as error:  # What Open CASCADE says here is of no use.
+        raise NotMeasured(NOT_MEASURED) from error
 
 
 def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
