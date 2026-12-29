@@ -445,18 +445,20 @@ class _Near:
 
 
 def hollow(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
-    """`job` has how thick the wall at each face is, and 0 for one to leave open."""
+    """`job` has how thick the wall at each face is, and 0 for one to leave open. Its
+    `joins` say which ways around a corner to try, in order."""
+    ways = {
+        "sharp": GeomAbs_JoinType.GeomAbs_Intersection,
+        "arc": GeomAbs_JoinType.GeomAbs_Arc,
+    }
     walls = _Walls(solid, job["walls"], is_outward=job["outward"])
     walls.check_neighbors()
     failure: Failed | None = None
     # Walls that go round the outside of a corner meet in a corner too, if that works.
     # If not, they go round it as an arc.
-    for join in (
-        GeomAbs_JoinType.GeomAbs_Intersection,
-        GeomAbs_JoinType.GeomAbs_Arc,
-    ):
+    for join in job["joins"]:
         try:
-            return walls.build(join)
+            return walls.build(ways[join])
         except Failed as error:
             failure = failure or error
     assert failure
@@ -629,6 +631,7 @@ class _Walls:
             raise Failed(failure.reply["why"], face=_bad_one(made, news)) from failure
         self._check_old(kept, news)
         self._check_new([*made, *round_ones], news)
+        self._check_folds(made, news)
         self._check_walls(result)
         new_edges = number(result, EDGE)
         reply: Reply = {
@@ -710,6 +713,17 @@ class _Walls:
                     mine = near.get(own)
                     if mine and not mine.on and mine.far > self._walls[own] + LOOSE:
                         raise Failed("wall", face=own)
+
+    def _check_folds(self, made: list[list[int]], news: Numbered) -> None:
+        """Each new face has to look the way that its own does, or the other way if the
+        walls go inward. Between flush faces, Open CASCADE can fold a bit over."""
+        for own, places in enumerate(made):
+            for at in places:
+                for spot in _spots_on(TopoDS.Face(news.FindKey(at + 1)), 3):
+                    near = self._near(spot.at, [own]).get(own)
+                    out = near and _way_out_at(self._faces[own], near.at)
+                    if out and self._way * out.Dot(spot.out) < -0.5:
+                        raise Failed("broken", face=own)
 
     def _check_walls(self, result: TopoDS_Shape) -> None:
         """There has to be something in the middle of each wall, and nothing behind it,
@@ -912,6 +926,8 @@ class _Walls:
         for place, face in enumerate(self._faces):
             if self._walls[place] and _has_dead_end(face):
                 return Failed("end", face=place)
+        if stands := self._standing():
+            return Failed("stands", face=stands[0], other=stands[1])
         # A rounding that is as big as the wall leaves a corner there. With exactly the
         # same size, or nearly, Open CASCADE often fails.
         rounds: list[tuple[float, int, float]] = []
@@ -931,6 +947,21 @@ class _Walls:
             if tight and min(tight)[0] < 1.05:
                 return Failed("bend", face=min(tight)[1])
         return failure
+
+    def _standing(self) -> tuple[int, int] | None:
+        """A wall that stands on an open face, and that face. The rim would look up on
+        one side of that corner and down on the other, which Open CASCADE can't do."""
+        edges = number(self._solid, EDGE)
+        for at, beside in self._around.items():
+            if len(beside) != 2 or all(self._walls[it] for it in beside):
+                continue
+            shut, opened = sorted(beside, key=lambda it: -self._walls[it])
+            is_inside = self._is_inside_at(
+                TopoDS.Edge(edges.FindKey(at)), (shut, opened)
+            )
+            if self._walls[shut] and is_inside == self._is_outward:
+                return shut, opened
+        return None
 
     def _tightest(self, place: int) -> float | None:
         """About the smallest radius of a curved face, on the side where its wall is."""

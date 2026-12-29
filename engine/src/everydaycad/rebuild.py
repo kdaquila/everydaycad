@@ -2365,6 +2365,10 @@ class _Hollowing:
                 message = f"{name} has a curve that ends at a point without a handle, "
                 message += "and no wall can be made along that. Give the curve a "
                 return Wrong(field, f"{message}handle at both ends.")
+            case "stands" if face and other:
+                message = f"The wall at {name} stands on {other_name}, which is open, "
+                message += "and Open CASCADE can't make that. Open both, or neither."
+                return Wrong("open", message)
             case "slow":
                 message = (
                     "Open CASCADE doesn't finish with walls of this thickness, so "

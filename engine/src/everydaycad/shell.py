@@ -37,6 +37,7 @@ type Why = Literal[
     "round",  # a rounding is about as big as the wall
     "bend",  # a face bends more tightly than the wall is thick
     "end",  # a curve has no direction where it ends
+    "stands",  # a wall stands on an open face
     "wall",  # a wall came out too thin, too thick or not at all
     "failed",
     "broken",
@@ -93,7 +94,7 @@ def hollow(
     done = work.attempt(walls.thickness)
     if isinstance(done, NamedSolid):
         return done
-    if done.why not in {*CERTAIN, "room", "end", "crashed"}:
+    if done.why not in {*CERTAIN, "room", "end", "stands", "crashed"}:
         done.works = work.largest(walls.thickness)
     done.ran_out_of_time = done.why == "slow"
     raise done
@@ -115,27 +116,42 @@ class _Shell(Namer):
     def attempt(self, thickness: Mapping[Face, float]) -> NamedSolid | NotHollowed:
         solid = self._solid
         joined = {raw: at for at, raws in solid.raw_faces_in.items() for raw in raws}
-        found = self._ask(
-            solid.raw, {raw: thickness[at] for raw, at in joined.items()}, joined
-        )
-        if isinstance(found, Yes):
-            return self._with_edges(self.named(found), found)
+        raw = {raw: thickness[at] for raw, at in joined.items()}
+        same = {face: face for face in thickness}
         has_seams = len(solid.raw_names) > len(solid.names)
-        if found.why in CERTAIN or not has_seams:
-            return found
-        whole = self._ask(solid.shape, thickness, {face: face for face in thickness})
-        if isinstance(whole, NotHollowed):
-            return found if found.face else whole
+        first: NotHollowed | None = None
+        # Sharp corners are better than arcs, also if only the joined shape has them.
+        for joins in [["sharp"], ["arc"]] if has_seams else [["sharp", "arc"]]:
+            now = self._ask(solid.raw, raw, joined, joins)
+            if isinstance(now, Yes):
+                return self._with_edges(self.named(now), now)
+            first = first or now
+            if now.why in CERTAIN or not has_seams:
+                return now
+            whole = self._ask(solid.shape, thickness, same, joins)
+            if isinstance(whole, Yes):
+                if made := self._put_back(whole, thickness):
+                    return made
+            elif not first.face:
+                first = whole
+        assert first
+        return first
+
+    def _put_back(
+        self, whole: Yes, thickness: Mapping[Face, float]
+    ) -> NamedSolid | None:
+        """The same with the seams of `raw`, after the joined shape was hollowed out."""
         # The rim of walls that go outward is around what was open.
         rims = [face for face, wall in thickness.items() if not wall]
         moved = rims if self._is_outward else []
-        return Seams(self, solid, whole, moved).put_back() or found
+        return Seams(self, self._solid, whole, moved).put_back()
 
     def _ask(
         self,
         shape: Compound | Solid,
         thickness: Mapping[Face, float],
         called: Mapping[Face, Face],
+        joins: list[str],
     ) -> Yes | NotHollowed:
         self._keep_going()
         faces = numbered(shape, TopAbs_ShapeEnum.TopAbs_FACE, Face)
@@ -143,6 +159,7 @@ class _Shell(Namer):
             "kind": "shell",
             "walls": [thickness[face] for face in faces],
             "outward": self._is_outward,
+            "joins": joins,
         }
         found = ask(job, shape, PATIENCE + len(faces) / 15)
         if isinstance(found, Yes):

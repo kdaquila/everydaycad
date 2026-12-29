@@ -6,7 +6,7 @@ from random import Random
 
 import pytest
 from build123d import export_step, import_step
-from dormant import only_awake
+from dormant import dormant, only_awake
 
 import everydaycad as ecad
 from everydaycad.api import Extrude, Part
@@ -310,6 +310,37 @@ def test_a_rounding_as_big_as_the_wall():
     assert "It works up to about 3.9 mm." in message
 
 
+@pytest.mark.parametrize("outward", [dormant(False), True])
+def test_flush_faces_do_not_fold_over(outward: bool):
+    model, part, _ = block()
+    sketch = part.add_sketch("Post outline")
+    sketch.rectangle(10, 10)
+    post = part.extrude(sketch, 30, name="Post")
+    part.shell(2, post.top, outward=outward, name="Hollow")
+    way = "outside" if outward else "inside"
+    walls = [it for it in part.faces if f"hollow/{way}(post/l1)" in it.names]
+    if outward:
+        assert size_of(model) == pytest.approx(64 * 44 * 24 + 14 * 14 * 8 - 49000)
+        assert [it.area for it in walls] == pytest.approx([64 * 24 + 14 * 8])
+    else:
+        assert size_of(model) == pytest.approx(49000 - 56 * 36 * 16 - 6 * 6 * 12)
+        assert [it.area for it in walls] == pytest.approx([56 * 16 + 6 * 12])
+
+
+@pytest.mark.parametrize("outward", [False, dormant(True)])
+def test_a_wall_that_stands_on_an_open_face(outward: bool):
+    model, part, plate = block()
+    sketch = part.add_sketch("Post outline")
+    sketch.rectangle(10, 40)
+    part.extrude(sketch, 30, name="Post")
+    shell = part.shell(2, plate.top, outward=outward)
+    where, message = problem(model)
+    assert where == "shell-1/open"
+    assert message.startswith('The wall at "post/l2" stands on "plate/top"')
+    shell.open_faces("post/l2")
+    assert model.problems == []
+
+
 def test_a_curve_that_ends_without_a_handle():
     model = ecad.new("Test")
     part = model.add_part("Part")
@@ -556,7 +587,7 @@ def area(corners: list[complex]) -> float:
     return sum(cross(corners[i - 1], it) for i, it in enumerate(corners)) / 2
 
 
-@pytest.mark.parametrize("seed", only_awake([1, 38], range(1, 41)))
+@pytest.mark.parametrize("seed", only_awake([38], range(1, 41)))
 def test_random_outlines(seed: int):
     dice = Random(seed)
     count = dice.randint(3, 8)
