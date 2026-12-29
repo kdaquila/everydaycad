@@ -13,6 +13,7 @@ import { lensOf } from "@/view/lens";
 import { useView } from "@/view/view";
 
 import type { Pixel } from "@/sketch/iconPlaces";
+import { Said } from "@/pieces/Said";
 
 import { labelsOf } from "./labels";
 import { type Box, escapeBox, keepBox, switchBox, switchedIn, typeSize, useSizing } from "./sizing";
@@ -145,7 +146,7 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
             problem ? "text-error-text" : "text-muted"
           }`}
         >
-          {problem ?? answer}
+          {problem ? <Said text={problem} /> : answer}
         </p>
       )}
     </div>

@@ -80,6 +80,7 @@ import {
 } from "@/state/file";
 import { isMirrorImage } from "@/state/repeating";
 import { isShown, useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 /** Steps that a selected face, edge or corner is named after. */
 const madeBy = (selected: Picked[]) =>
@@ -716,7 +717,7 @@ function ProblemsIn({ document, problems }: { document: EcadDocument; problems: 
       <span className="block text-link">In {document.name}</span>
       {[...lines].map((line) => (
         <span key={line} className="block text-error-text">
-          {line}
+          <Said text={line} document={document} />
         </span>
       ))}
     </button>
@@ -751,7 +752,9 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
       {others.map(({ where, place, message }) => (
         <p key={`${where} ${message}`} className="mb-1.5">
           {place && <span className="block text-muted">{place}</span>}
-          <span className="text-error-text">{message}</span>
+          <span className="text-error-text">
+            <Said text={message} />
+          </span>
         </p>
       ))}
       {[...elsewhere].map(([home, found]) => (

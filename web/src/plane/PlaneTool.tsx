@@ -8,6 +8,7 @@ import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
 import { useServer } from "@/server/store";
 import { describe } from "@/model/names";
+import { Said } from "@/pieces/Said";
 
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
 import {
@@ -259,7 +260,9 @@ function Fields({ draft }: { draft: Draft }) {
         </label>
       )}
       {problem ? (
-        <p className="text-small text-error-text">{problem}</p>
+        <p className="text-small text-error-text">
+          <Said text={problem} />
+        </p>
       ) : (
         draft.picks.some(Boolean) && (
           <p className="text-small text-muted">

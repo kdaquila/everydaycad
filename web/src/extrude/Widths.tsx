@@ -8,6 +8,7 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { newWidthId, toSize } from "@/state/edits";
 import { currentDocument, openFile } from "@/state/file";
 import { inWords, useWorkedOut } from "@/state/workOut";
+import { Said } from "@/pieces/Said";
 
 import { problemAt, useLook } from "./look";
 import { choose, chooseNarrowing } from "./mode";
@@ -182,7 +183,11 @@ function AboutRow({ about, isPickingAbout }: Draft) {
           )}
         </div>
       </div>
-      {problem && <p className="mt-1 ml-21.5 text-small text-error-text">{problem}</p>}
+      {problem && (
+        <p className="mt-1 ml-21.5 text-small text-error-text">
+          <Said text={problem} />
+        </p>
+      )}
     </div>
   );
 }
@@ -308,7 +313,11 @@ export function Widths({ draft }: { draft: Draft }) {
       {widths.map((width, index) => (
         <WidthFields key={width.id} width={width} number={index + 1} />
       ))}
-      {whole && <p className="text-small text-error-text">{whole}</p>}
+      {whole && (
+        <p className="text-small text-error-text">
+          <Said text={whole} />
+        </p>
+      )}
       <button
         type="button"
         className={cn(SMALL_BUTTON, "flex items-center gap-1 [&_svg]:size-3.5")}

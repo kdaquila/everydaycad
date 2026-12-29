@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
@@ -284,6 +284,21 @@ test("Esc drops one without edges, and keeps one with edges", () => {
   expect(steps()).toHaveLength(3);
 });
 
+test("what a message lit up goes out along with the message", async () => {
+  const where = "documents/d/steps/fillet-1/groups/item 1/radius";
+  run("fillet");
+  answer = solidsWith([{ where, message: `"${TOP}" can't be rounded by 90 mm.` }]);
+  type("Radius", "90");
+  edge(TOP);
+  await settle();
+  fireEvent.pointerEnter(screen.getByText("Top of Slab", { selector: "p span" }));
+  expect(useSelection.getState().hovered?.name).toBe(TOP);
+  type("Radius", "3");
+  await settle();
+  expect(screen.queryByText("Top of Slab", { selector: "p span" })).toBeNull();
+  expect(useSelection.getState().hovered).toBeNull();
+});
+
 test("a size that can't be is said at its field", async () => {
   const where = "documents/d/steps/fillet-1/groups/item 1/radius";
   const message = `"${TOP}" can't be rounded by 90 mm. It works up to about 9.9 mm.`;
@@ -296,9 +311,17 @@ test("a size that can't be is said at its field", async () => {
   await settle();
   const field = boxes("Radius")[0]!;
   expect(field.getAttribute("aria-invalid")).toBe("true");
-  expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe(
-    message,
-  );
+  const said = document.getElementById(field.getAttribute("aria-describedby")!)!;
+  expect(said.textContent).toBe(message.replace(TOP, "Top of Slab"));
+  // Pointing at a name in it lights that up in the view.
+  const name = within(said).getByText("Top of Slab");
+  fireEvent.pointerEnter(name);
+  expect(useSelection.getState().hovered).toMatchObject({
+    kind: "edge",
+    name: "plate/l1 & plate/top",
+  });
+  fireEvent.pointerLeave(name);
+  expect(useSelection.getState().hovered).toBeNull();
   press("Enter");
   expect(isBlending()).toBe(true);
   expect(notice()).toBe(message);
@@ -361,7 +384,9 @@ test("a lost edge is flagged, and can be picked again from the list or the view"
   expect(draft().replacing).toEqual({ group: 0, edge: 1 });
   await settle();
   await settle();
-  expect(panel("Rim")?.textContent).toContain('There is no edge "plate/p9" at this point.');
+  expect(panel("Rim")?.textContent).toContain(
+    'The edge "Corner of Slab" isn\'t there at this point.',
+  );
   answer = solidsWith();
   const list = screen.getByRole("group", { name: "Edges to pick from" });
   fireEvent.click(list.querySelector("button")!);
