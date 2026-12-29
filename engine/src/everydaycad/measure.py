@@ -2,20 +2,24 @@
 
 import math
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import cast
 
 import build123d as cad
+import numpy as np
 from build123d import GeomType, Vector
 from nanocct import TopoDS
 from nanocct.Adaptor3d import Adaptor3d_Surface
-from nanocct.BRep import BRep_Builder
+from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_NurbsConvert
 from nanocct.BRepGProp import BRepGProp
 from nanocct.GCPnts import GCPnts_AbscissaPoint
+from nanocct.Geom import Geom_BSplineSurface, Geom_RectangularTrimmedSurface
 from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from nanocct.gp import gp_Trsf
 from nanocct.GProp import GProp_GProps
+from nanocct.NCollection import NCollection_Array1
 from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.naming import NamedSolid
@@ -26,17 +30,18 @@ PRECISE = 1e-7  # how far off an answer may be, for its size
 # Open CASCADE needs this for areas and volumes. Asked for 1e-7, some with curved
 # outlines were 4e-6 off.
 STRICT = 1e-11
-SWEPT = {
-    GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion,
-    GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution,
-}
-SPLINE = GeomAbs_CurveType.GeomAbs_BSplineCurve
 SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
+# How much bigger one weight may be than another in one piece of a spline. Splitting
+# takes time, so one that has several pieces already is only split if it is worse.
+EVEN = 1.25
+EVEN_ENOUGH = 3.0
+MOST_SPLITS = 20
 NOT_MEASURED = (
     "One of its curved faces can't be measured exactly, so there is no volume or area. "
     "A slightly different size often helps."
 )
 
+type Floats = np.ndarray[tuple[int, ...], np.dtype[np.float64]]
 type Place = tuple[float, float, float]
 type Exact = cad.Face | cad.Edge | cad.Vertex | cad.Solid | cad.Compound
 
@@ -244,11 +249,20 @@ def length(edge: cad.Edge) -> float:
 
 
 def area(face: cad.Face) -> float:
-    result = GProp_GProps()
     if _is_simple(face):
-        BRepGProp.SurfaceProperties_s(face.wrapped, result)
-    else:
-        BRepGProp.SurfaceProperties_s(_in_pieces(face), result, STRICT)
+        return _quick_area(face.wrapped)
+    return _area(_in_pieces(face))
+
+
+def _area(shape: TopoDS.TopoDS_Shape) -> float:
+    result = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, result, STRICT)
+    return result.Mass()
+
+
+def _quick_area(shape: TopoDS.TopoDS_Shape) -> float:
+    result = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, result)
     return result.Mass()
 
 
@@ -272,48 +286,138 @@ def _volume(solid: cad.Solid) -> float:
 
 
 def _in_pieces(shape: cad.Face | cad.Solid) -> TopoDS.TopoDS_Shape:
-    """The shape to measure. A spline or conic is made of several pieces, and Open
-    CASCADE only goes by those in a face of its own kind. Otherwise it can be far off,
-    unless the face is turned into splines first.
+    """The shape to measure. Open CASCADE is far off with some faces made from splines
+    and conics, so those are swapped for others just like them that it measures right.
 
-    The others stay as they are. They are right without it, and up to 6e-7 off with it.
+    The rest stay as they are. They are right without it, and up to 6e-7 off with it.
     One can also go a hair over a full turn, which the converter refuses."""
     faces = shape.faces()
-    if not any(map(_hides_pieces, faces)):
+    ready = [_ready(face) for face in faces]
+    if all(it is face.wrapped for it, face in zip(ready, faces, strict=True)):
         return shape.wrapped
     # All in one, as a face by itself is measured from another point.
     pieces, builder = TopoDS.TopoDS_Compound(), BRep_Builder()
     builder.MakeCompound(pieces)
-    for face in faces:
-        builder.Add(pieces, _as_spline(face) if _hides_pieces(face) else face.wrapped)
+    for it in ready:
+        builder.Add(pieces, it)
     return pieces
 
 
+def _ready(face: cad.Face) -> TopoDS.TopoDS_Shape:
+    if _hides_pieces(face):
+        found = _as_spline(face)
+    elif _is_uneven(face):
+        found = cad.Face(TopoDS.Face(_bare(face)))
+    else:
+        return face.wrapped
+    if _is_uneven(found):
+        _even_out(found)
+    return found.wrapped
+
+
+def _bare(face: cad.Face) -> TopoDS.TopoDS_Shape:
+    """A copy without the triangles that it was drawn with. Those of a coil crash the
+    converter."""
+    return BRepBuilderAPI_Copy(face.wrapped, True, False).Shape()
+
+
 def _hides_pieces(face: cad.Face) -> bool:
-    """Whether it was extruded, turned or moved out from something with pieces.
-    Its edges don't tell, as a cut can swap them for others that are close to them.
+    """Whether it was extruded or moved out from something with pieces. A spline or
+    conic is made of several, and Open CASCADE only goes by those in a face of its own
+    kind. The edges don't tell, as a cut can swap them for others close to them.
 
     A Bézier curve is one piece, so that is right as it is. The converter even gets it
-    wrong where a cut left only a part of it."""
+    wrong where a cut left only a part of it. A face that was turned is right too."""
     surface: Adaptor3d_Surface = BRepAdaptor_Surface(face.wrapped)
-    is_moved = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface
-    while surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface:
+    is_moved = _is_moved(surface)
+    while _is_moved(surface):
         surface = surface.BasisSurface()
-    if surface.GetType() in SWEPT:
-        curve = surface.BasisCurve()
-        # Turned from a plain spline, it is right as it is, and 3e-7 off otherwise.
-        is_turned = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution
-        return curve.GetType() == SPLINE and (curve.IsRational() or not is_turned)
+    if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
+        return surface.BasisCurve().GetType() == GeomAbs_CurveType.GeomAbs_BSplineCurve
     return is_moved and surface.GetType() == SPLINE_SURFACE
 
 
-def _as_spline(face: cad.Face) -> TopoDS.TopoDS_Shape:
-    # Without the triangles that it was drawn with. Those of a coil crash the converter.
-    bare = BRepBuilderAPI_Copy(face.wrapped, True, False).Shape()
+def _is_moved(surface: Adaptor3d_Surface) -> bool:
+    return surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface
+
+
+def _as_spline(face: cad.Face) -> cad.Face:
+    """Made into splines, or as it is if that is right already."""
+    is_moved = _is_moved(BRepAdaptor_Surface(face.wrapped))
+    # The inside of a bowl is right as it is, and then two ways of measuring agree. That
+    # of a cup is not, and they are as far apart as it is off.
+    apart = _quick_area(face.wrapped) / _area(face.wrapped) - 1 if is_moved else 1
+    if abs(apart) < PRECISE:
+        return face
     try:
-        return BRepBuilderAPI_NurbsConvert(bare, True).Shape()
+        shape = BRepBuilderAPI_NurbsConvert(_bare(face), True).Shape()
     except RuntimeError as error:  # What Open CASCADE says here is of no use.
         raise NotMeasured(NOT_MEASURED) from error
+    found = cad.Face(TopoDS.Face(shape))
+    if not is_moved or found.is_valid:
+        return found
+    # The converter can lose its way there, and what it gives is of no use.
+    if abs(apart) < 5e-5:
+        return face
+    raise NotMeasured(NOT_MEASURED)
+
+
+def _even_out(face: cad.Face) -> None:
+    """Split a sharp conic in a spline face where it hardly keeps one pace. The shape
+    stays the same. In one piece, Open CASCADE takes too few places on it, and the
+    volume was up to 40% off."""
+    surface = BRep_Tool.Surface_s(face.wrapped, TopLoc_Location())
+    while isinstance(surface, Geom_RectangularTrimmedSurface):
+        surface = surface.BasisSurface()
+    assert isinstance(surface, Geom_BSplineSurface)
+    for _ in range(MOST_SPLITS):
+        along_u, along_v = _uneven_places(surface, EVEN)
+        for place in along_u:
+            surface.InsertUKnot(place, 1, 0.0)
+        for place in along_v:
+            surface.InsertVKnot(place, 1, 0.0)
+        if not along_u and not along_v:
+            break
+
+
+def _is_uneven(face: cad.Face) -> bool:
+    surface = BRepAdaptor_Surface(face.wrapped)
+    return surface.GetType() == SPLINE_SURFACE and any(
+        _uneven_places(surface.BSpline(), EVEN_ENOUGH)
+    )
+
+
+def _uneven_places(
+    surface: Geom_BSplineSurface, most: float
+) -> tuple[list[float], list[float]]:
+    """The middles of the pieces where some weights are more than `most` times others,
+    along both ways of the surface."""
+    if not surface.IsURational() and not surface.IsVRational():
+        return [], []
+    weights = np.asarray(surface.Weights())
+    along_u, along_v = [], []
+    # All the way round it is a circle, which is even enough.
+    if not surface.IsUPeriodic():
+        limit = EVEN if surface.NbUKnots() == 2 else most
+        along_u = _uneven(weights, surface.UKnotSequence(), surface.UDegree(), limit)
+    if not surface.IsVPeriodic():
+        limit = EVEN if surface.NbVKnots() == 2 else most
+        along_v = _uneven(weights.T, surface.VKnotSequence(), surface.VDegree(), limit)
+    return along_u, along_v
+
+
+def _uneven(
+    weights: Floats, knots: NCollection_Array1[float], degree: int, most: float
+) -> list[float]:
+    if weights.max() <= most * weights.min():
+        return []
+    found: list[float] = []
+    for number, (start, end) in enumerate(pairwise(np.asarray(knots).tolist())):
+        if end > start:
+            here = weights[number - degree : number + 1]
+            if (here.max(0) / here.min(0)).max() > most:
+                found.append((start + end) / 2)
+    return found
 
 
 def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
