@@ -17,7 +17,6 @@ import {
   newId,
   type Push,
   toSize,
-  valueProblem,
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
 
@@ -41,8 +40,11 @@ const number = (size: number) => String(Number(size.toPrecision(6)));
 const CLEAR = 1e-3;
 const MOST_TURNS = 200;
 
-/** Whether a pipe has no wall at all, and so is a rod. */
-export const isRod = ({ wall }: Pick<Draft, "wall">) => !wall.trim() || valueOf(wall) === 0;
+/**
+ * Whether a pipe has no wall at all, and so is a rod. A formula always stays a wall, as it would be
+ * lost in a sketch without one.
+ */
+export const isRod = ({ wall }: Pick<Draft, "wall">) => !wall.trim() || toSize(wall) === 0;
 
 /** What is wrong with a size beside the others. A formula counts once it is known what it comes to. */
 function wrongBeside(draft: Draft, name: keyof Sizes) {
@@ -84,8 +86,9 @@ function wrongBeside(draft: Draft, name: keyof Sizes) {
 function problemIn(draft: Draft, name: keyof Sizes) {
   if (name !== "wall") return lengthProblem(draft[name]) ?? wrongBeside(draft, name);
   if (isRod(draft)) return undefined;
-  const isLess = (valueOf(draft.wall) ?? 0) < 0;
-  const own = valueProblem(draft.wall) ?? (isLess ? "It can't be less than 0." : undefined);
+  const wall = valueOf(draft.wall) ?? 1;
+  const zero = "This formula comes to 0. For a solid rod, type 0 instead.";
+  const own = wall < 0 ? "It can't be less than 0." : wall === 0 ? zero : undefined;
   // What is wrong with the diameter is said there.
   return own ?? (lengthProblem(draft.diameter) ? undefined : wrongBeside(draft, name));
 }

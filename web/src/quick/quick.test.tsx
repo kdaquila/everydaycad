@@ -15,6 +15,7 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { changeVariable } from "@/state/edits";
+import { useWorth } from "@/model/worth";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
@@ -495,6 +496,11 @@ test("sizes of a coil or a pipe that can't be are explained at their field", () 
     type("Wall", none);
     expect(box("Wall").getAttribute("aria-invalid")).toBe("false");
   }
+  // A rod has nowhere to keep a formula.
+  const { variables } = openFile()!;
+  act(() => useWorth.setState({ variables, values: new Map([["wall * 0", 0]]) }));
+  type("Wall", "wall * 0");
+  expect(said("This formula comes to 0. For a solid rod, type 0 instead.")).not.toBeNull();
 });
 
 test("a pipe goes along the lines that are clicked, from a plane that follows them", () => {
