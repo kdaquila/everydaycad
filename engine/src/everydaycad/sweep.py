@@ -57,8 +57,9 @@ from everydaycad.areas import Outline, Region
 from everydaycad.faces import FlatFace, curve_in_space
 from everydaycad.flat import TOUCH, Flat, Round, dot
 from everydaycad.format import tagged
-from everydaycad.measure import volume
+from everydaycad.measure import location_of, volume
 from everydaycad.naming import NamedSolid, as_face
+from everydaycad.placing import Placing
 from everydaycad.revolve import FlatAxis, crosses, crossings, distances
 
 NEAR = 1e-4  # mm. Two pieces of a path meet if their ends are this near.
@@ -106,6 +107,14 @@ class Piece:
     @staticmethod
     def of_edge(id: str, called: str, edge: Edge) -> "Piece":
         return Piece(id, called, *BRep_Tool.Curve_s(edge.wrapped))
+
+    def moved(self, placing: Placing) -> "Piece":
+        """The same one, where a part is that it is on."""
+        if placing.is_drawn:
+            return self
+        curve = self.curve.Transformed(location_of(placing).Transformation())
+        assert isinstance(curve, Geom_Curve)
+        return Piece(self.id, self.called, curve, self.t0, self.t1)
 
     @cached_property
     def _adaptor(self) -> GeomAdaptor_Curve:
@@ -228,7 +237,7 @@ def _angle(a: Array, b: Array) -> float:
 def lay_path(pieces: Sequence[Piece], plane: Plane, middle: complex) -> Path:
     """Put pieces in order, from the end that is in the plane of the outline. `middle`
     is the middle of the outline, which says which end that is if both are."""
-    chain, is_closed = _chain(pieces)
+    chain, is_closed = in_chain(pieces)
     at = _array(plane.origin + plane.x_dir * middle.real + plane.y_dir * middle.imag)
     if is_closed:
         return _lay_closed(chain, plane, at)
@@ -297,7 +306,7 @@ def _backward(chain: Sequence[Piece]) -> list[Piece]:
     return [piece.reversed() for piece in reversed(chain)]
 
 
-def _chain(pieces: Sequence[Piece]) -> tuple[list[Piece], bool]:
+def in_chain(pieces: Sequence[Piece]) -> tuple[list[Piece], bool]:
     """The pieces one after another, all going the same way, and whether they close."""
     if not pieces:
         _refuse("The path is empty. Pick a line or an edge to go along.")

@@ -1,6 +1,8 @@
 import { type RefObject, useEffect } from "react";
 
 import { aimArea, clickArea } from "@/area/pickArea";
+import { aimArray, clickArray } from "@/array/pick";
+import { isArraying, useArray } from "@/array/state";
 import { pickPart as pickCombined } from "@/combining/mode";
 import { isCombining, useCombine } from "@/combining/state";
 import { isPickingAreas, useAreas } from "@/area/state";
@@ -107,6 +109,7 @@ function takerOf() {
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isLofting()) return { aim: aimLoft, click: clickLoft };
   if (isShelling()) return { aim: aimFace, click: clickFace };
+  if (isArraying()) return { aim: aimArray, click: clickArray };
   if (isCombining()) return { aim: aimPart, click: clickCombined };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
   if (isQuick()) {
@@ -226,6 +229,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopShell = useShell.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopArray = useArray.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopLoft = useLoft.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -253,6 +259,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       listeners.abort();
       stopBlend();
       stopShell();
+      stopArray();
       stopLoft();
       stopCombine();
       stopHole();

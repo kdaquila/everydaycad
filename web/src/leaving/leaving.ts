@@ -7,7 +7,9 @@ import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/m
 import { useBlend } from "@/blend/state";
 import { cancelLoft, finishLoft, whyNotDone as whyNotLofted } from "@/loft/mode";
 import { useLoft } from "@/loft/state";
+import { cancelArray, finishArray, whyNotDone as whyNotRepeated } from "@/array/mode";
 import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
+import { useArray } from "@/array/state";
 import { useShell } from "@/shell/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
@@ -87,6 +89,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotHollowed(shell),
       finish: finishShell,
       drop: cancelShell,
+    };
+  const { draft: array } = useArray.getState();
+  if (array?.isTouched)
+    return {
+      what: "array",
+      whyNot: whyNotRepeated(array),
+      finish: finishArray,
+      drop: cancelArray,
     };
   const { draft: combine } = useCombine.getState();
   if (combine?.isTouched)

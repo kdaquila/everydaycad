@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { whyNotBesideBlend } from "@/blend/state";
 import { whyNotBesideLoft } from "@/loft/state";
+import { whyNotBesideArray } from "@/array/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
@@ -86,7 +87,7 @@ interface WindowState extends Arrangement {
   /** Names what the mouse is over in the view. */
   hovered: string;
   showGrid: boolean;
-  showOrigin: boolean;
+  showAxes: boolean;
 }
 
 const start: WindowState = {
@@ -106,7 +107,7 @@ const start: WindowState = {
   notice: "",
   hovered: "",
   showGrid: true,
-  showOrigin: true,
+  showAxes: true,
 };
 
 /** Small windows start with the side panels folded, so there is room for the view. */
@@ -206,6 +207,7 @@ export function startVariable() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideArray() ??
     whyNotBesideLoft() ??
     whyNotBesideCombine() ??
     whyNotBesideHole() ??

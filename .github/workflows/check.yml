@@ -1,7 +1,7 @@
 name: Check
 
-# For every pull request, on the exact commit that would go to `main`. `npm run finish` asks for it.
-# By hand it can run on any branch.
+# The quick check of every pull request, on the exact commit that would go to `main`: format, lint,
+# types and build. `npm run finish` asks for it. The tests run on `main`, in `tests.yml`.
 on:
   pull_request:
   workflow_dispatch:
@@ -15,45 +15,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A fixed number of machines. More of them is no way to make room for slow tests. `vite.config.ts`
-  # says what each part has.
-  part:
-    name: ${{ matrix.part }} on ${{ matrix.system }}
+  # On both, as the types of Python differ: each system only looks at the code that is for it.
+  quick:
+    name: quick on ${{ matrix.system }}
     strategy:
       fail-fast: false
       matrix:
         system: [windows, ubuntu]
-        part: [page, server, engine, package]
     runs-on: ${{ matrix.system }}-latest
-    timeout-minutes: 15 # More than `tools/check.ts` gives the tests, so that it can say what was slow.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Not the merge with `main` that GitHub makes, as that never goes to `main`.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: 0.13.9
-          cache-dependency-glob: engine/uv.lock
-      - run: npm ci
-      - run: npm run check -- ${{ matrix.part }}
-        env:
-          # The other disk of the Windows machines is several times slower.
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-      # Installs and starts a packed copy. It publishes nothing. On that other disk, as an install that
-      # it cuts off would be done too soon on this one.
-      - if: matrix.part == 'package' && !cancelled()
-        run: npm run check:package
+      - uses: ./.github/actions/setup
+      - run: npm run check -- package
 
-  # Fails if a part did, or if the slowest machine took too long.
+  # A rule of the repository lets only commits onto `main` where a job with this name has passed. So
+  # no other workflow may have one that is called the same.
   result:
-    needs: part
+    needs: quick
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -65,6 +48,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - run: node tools/check-result.ts
+      - run: node tools/check-result.ts check
         env:
           GH_TOKEN: ${{ github.token }}

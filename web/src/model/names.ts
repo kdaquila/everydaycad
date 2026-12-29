@@ -2,6 +2,7 @@ import type { EcadDocument, Loft } from "@/format";
 import { useServer } from "@/server/store";
 import { onOriginal } from "@/state/copies";
 import { drawnIn, isMarker, makesSolid } from "@/state/edits";
+import { offArrays } from "@/state/repeating";
 
 import type { Picked } from "./selection";
 
@@ -50,6 +51,18 @@ function onOther(name: string): string {
   return onOther(name.slice(0, start.index) + name.slice(from, end - 1) + name.slice(end));
 }
 
+/** What to add for something on copies that arrays made. */
+const onCopies = (
+  copies: ReturnType<typeof offArrays>["copies"],
+  document: EcadDocument | undefined,
+) =>
+  copies
+    .map(({ array, copy }) => {
+      const name = document?.steps.find(({ id }) => id === array)?.name ?? array;
+      return `, copy ${copy} of ${name}`;
+    })
+    .join("");
+
 /** What to call something, such as "Top of Base plate". */
 export function describe(
   { kind, part, name: called }: Picked,
@@ -70,6 +83,10 @@ export function describe(
       const copy = partOn(name, document) ?? partName;
       return said.endsWith(` of ${copy}`) ? said : `${said} on ${copy}`;
     }
+    // What a fillet made says which edge it went on, and that is on the copy.
+    const { name: own, copies } = offArrays(name);
+    if (copies.length && own.split("/")[0] !== name.split("/")[0])
+      return describe({ kind, part, name: own }, document) + onCopies(copies, document);
   }
   const round = document?.steps.find(({ id }) => id === name.split("/")[0]);
   if (kind === "face" && (round?.kind === "fillet" || round?.kind === "chamfer"))
@@ -125,6 +142,8 @@ export function describeEdge(called: string, document: EcadDocument | undefined)
   const original = onOriginal(useServer.getState().file, document, base);
   if (original.document && original.name !== base)
     return `${describeEdge(original.name, original.document)} on ${partOn(name, document)}`;
+  const { name: own, copies } = offArrays(base);
+  if (copies.length) return describeEdge(own, document) + onCopies(copies, document);
   const nameOf = (id: string | undefined) =>
     document?.steps.find((step) => step.id === id)?.name ?? id ?? name;
   const sides = base.split(" & ");

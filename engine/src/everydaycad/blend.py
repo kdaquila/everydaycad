@@ -318,7 +318,7 @@ class Namer:
         return NamedSolid(
             solids[0] if len(solids) == 1 else shape,
             names,
-            (*self._solid.steps, self._step),
+            tuple(dict.fromkeys((*self._solid.steps, self._step))),
             points,
             tuple(dict.fromkeys(kept)),
         )

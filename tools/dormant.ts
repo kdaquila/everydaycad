@@ -54,7 +54,7 @@ if (!both.some((tests) => filesOf(tests).length)) {
   console.error(`No file with tests has ${areas.join(" or ")} in its path.`);
   process.exit(2);
 }
-await takeTurn();
+if (!process.env.GITHUB_ACTIONS) await takeTurn();
 const passed = both.map(run);
 console.log(`\nDORMANT TESTS ${passed.every(Boolean) ? "PASSED" : "FAILED"}`);
 process.exitCode = passed.every(Boolean) ? 0 : 1;

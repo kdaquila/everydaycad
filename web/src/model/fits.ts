@@ -19,6 +19,16 @@ function split(name: string) {
   return { base, near: near?.split(/, (?![^[]*\])/) ?? [] };
 }
 
+/** The things on a copy that a name on the original stands for. `on_copy` in `shapes.py` follows the same
+ * rule: something can split them there, or what tells them apart can be missing. */
+export function fitting<Thing extends Named>(name: string, things: Thing[], faces: Face[]) {
+  const found = things.filter((each) => fits(name, each, faces));
+  const { base, near } = split(name);
+  if (found.length || !near.length) return found;
+  const whole = things.filter((each) => fits(base, each, faces));
+  return whole.length === 1 ? whole : [];
+}
+
 /**
  * Whether a name is true for something, even if it goes by another one now. `_fits` in `shapes.py`
  * follows the same rule for scripts.

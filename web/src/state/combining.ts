@@ -1,6 +1,8 @@
 import type { Combine, EcadDocument, Joint, OtherPart, PartPlace, Step } from "@/format";
 import { andThen, isNear, type Placing, placingOf, undone, writtenOf } from "@/move/placing";
 
+import { placedIn } from "./repeating";
+
 /*
  * Whole parts that are used on another one. Unless they are kept, they are used up by that: they have
  * no solid of their own any more, and their joints, rigid groups and materials rest. All of it
@@ -115,13 +117,5 @@ export function bringBack(before: EcadDocument, after: EcadDocument): EcadDocume
   if (!back.length) return after;
   const saved = new Map(before.parts.map(({ id, place }) => [id, place]));
   const were = placesInWholes(before, (id) => saved.get(id));
-  return {
-    ...after,
-    parts: after.parts.map((part) => {
-      if (!back.includes(part.id)) return part;
-      const { place: _, ...rest } = part;
-      const place = were.get(part.id);
-      return place ? { ...rest, place } : rest;
-    }),
-  };
+  return placedIn(after, Object.fromEntries(back.map((id) => [id, were.get(id)])));
 }

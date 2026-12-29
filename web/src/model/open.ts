@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
 import { isSame } from "@/isSame";
+import { isRepeatingSteps, useArray } from "@/array/state";
 import { isBlending, useBlend } from "@/blend/state";
 import { isLofting, useLoft } from "@/loft/state";
 import { isShelling, useShell } from "@/shell/state";
@@ -20,6 +21,7 @@ import { useSketch } from "@/sketch/state";
 import { awake, placesInWholes, usedUp } from "@/state/combining";
 import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
+import { withArrayCopies } from "@/state/repeating";
 
 import { usePreview } from "./preview";
 import { atWork, hiddenTwins, useAtWork } from "./twins";
@@ -53,6 +55,7 @@ export const isAsDrawn = () =>
   isPlacing() ||
   isExtruding() ||
   isBlending() ||
+  isRepeatingSteps() ||
   isShelling() ||
   isLofting() ||
   isDrilling() ||
@@ -63,6 +66,7 @@ export function useAsDrawn() {
   const isPlacingNow = usePlane((state) => state.draft !== undefined);
   const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
   const isBlendingNow = useBlend((state) => state.draft !== undefined);
+  const isRepeatingNow = useArray(({ draft }) => draft?.of === "steps");
   const isLoftingNow = useLoft((state) => state.draft !== undefined);
   const isShellingNow = useShell((state) => state.draft !== undefined);
   const isDrillingNow = useHole((state) => state.draft !== undefined);
@@ -72,6 +76,7 @@ export function useAsDrawn() {
     isPlacingNow ||
     isExtrudingNow ||
     isBlendingNow ||
+    isRepeatingNow ||
     isShellingNow ||
     isLoftingNow ||
     isDrillingNow ||
@@ -88,7 +93,17 @@ export function onAsDrawn(tell: () => void) {
     before = now;
     tell();
   };
-  const stores = [useSketch, usePlane, useExtrude, useBlend, useShell, useLoft, useHole, useQuick];
+  const stores = [
+    useSketch,
+    usePlane,
+    useExtrude,
+    useBlend,
+    useArray,
+    useShell,
+    useLoft,
+    useHole,
+    useQuick,
+  ];
   for (const store of stores) store.subscribe(look);
 }
 
@@ -101,6 +116,8 @@ function placesIn(
   moving: Places | undefined,
   placed: Solids["placed"],
 ): PlaceOf {
+  // The copies that arrays make of a part go along with it.
+  const dragged = moving && document ? withArrayCopies(document, moving) : moving;
   const solved = new Map(placed?.map((it) => [it.id, it]));
   const saved = new Map(
     document?.parts.map((part) => {
@@ -110,7 +127,7 @@ function placesIn(
     }),
   );
   const placeOf: PlaceOf = (part = "") =>
-    moving && part in moving ? moving[part] : saved.get(part);
+    dragged && part in dragged ? dragged[part] : saved.get(part);
   if (!document || !usedUp(document).size) return placeOf;
   // One that is used up is only a piece of another part, so it is where that has it.
   const inWholes = placesInWholes(document, placeOf);

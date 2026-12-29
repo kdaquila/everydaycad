@@ -172,8 +172,11 @@ def cubic(edge: Edge) -> list[Vector] | None:
         )
         if spline.IsRational() or spline.Degree() > 3:
             return None
-        if spline.NbKnots() != 2 and not (spline := _without_tiny_ends(spline)):
-            return None
+        if spline.NbKnots() != 2:
+            whole = _without_tiny_ends(spline)
+            if not whole:
+                return None
+            spline = whole
         spline.IncreaseDegree(3)
     except RuntimeError:  # Open CASCADE's
         return None

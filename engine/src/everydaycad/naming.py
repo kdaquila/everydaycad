@@ -32,6 +32,7 @@ from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.format import age, on_copy
 from everydaycad.whole import whole_edges
@@ -134,9 +135,24 @@ class NamedSolid:
             tuple(map(edge, self.kept)),
         )
 
-    def as_copy(self, step: str, left_out: Collection[str]) -> "NamedSolid":
+    def as_copy(
+        self,
+        step: str,
+        left_out: Collection[str],
+        at: TopLoc_Location | None = None,
+    ) -> "NamedSolid":
         """The same solid, as the part that this step makes a copy of it for. `left_out`
-        are names that don't come along."""
+        are names that don't come along. `at` is where it is put, if not at the same
+        place."""
+
+        def face(old: Face) -> Face:
+            return as_face(old.wrapped.Moved(at)) if at else old
+
+        def edge(old: Edge) -> Edge:
+            return Edge(TopoDS.Edge(old.wrapped.Moved(at))) if at else old
+
+        def whole(shape: Solid | Compound) -> Solid | Compound:
+            return self._like_raw(shape.wrapped.Moved(at) if at else shape.wrapped)
 
         def names[T: (Face, Edge)](things: Mapping[T, list[str]]) -> dict[T, list[str]]:
             return {
@@ -146,21 +162,28 @@ class NamedSolid:
 
         steps = (step, *(f"{step}/{it}" for it in self.steps))
         copy = NamedSolid(
-            self._like_raw(self.raw.wrapped),
-            names(self.raw_names),
+            whole(self.raw),
+            {face(old): own for old, own in names(self.raw_names).items()},
             steps,
-            names(self.raw_edges),
-            self.kept,
+            {edge(old): own for old, own in names(self.raw_edges).items()},
+            tuple(map(edge, self.kept)),
         )
         # Working out what is flush takes a while, and it is the same for every copy.
         merged = self._merged
         copy.__dict__["_merged"] = _Merged(
-            self._like_raw(merged.shape.wrapped),
-            names(merged.names),
-            names(merged.edges),
+            whole(merged.shape),
+            {face(old): own for old, own in names(merged.names).items()},
+            {edge(old): own for old, own in names(merged.edges).items()},
             merged.copy,
             merged.history,
         )
+        if at:  # What that was joined from only knows the faces where they were.
+            copy.__dict__["raw_faces_in"] = {
+                face(it): [*map(face, raws)] for it, raws in self.raw_faces_in.items()
+            }
+            copy.__dict__["raw_edges_in"] = {
+                edge(it): [*map(edge, raws)] for it, raws in self.raw_edges_in.items()
+            }
         return copy
 
     def _like_raw(self, shape: TopoDS.TopoDS_Shape) -> Solid | Compound:

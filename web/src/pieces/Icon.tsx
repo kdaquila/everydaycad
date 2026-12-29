@@ -214,7 +214,7 @@ const drawings = {
       <path d="M6 5v8h8V5" />
     </>
   ),
-  pattern: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
+  array: <path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z" />,
   mirror: <path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z" />,
   joint: (
     <>
@@ -247,7 +247,7 @@ const drawings = {
   save: <path d="M4 4h10l2 2v10H4zM7 4v4h6V4M7 16v-5h6v5" />,
   snap: <path d="M4 3v7a6 6 0 0012 0V3h-4v7a2 2 0 01-4 0V3zM4 6h4M12 6h4" />,
   grid: <path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14" />,
-  origin: (
+  axes: (
     <>
       <path d="M8 12V3M8 12h9M8 12l-5 5" />
       <circle {...f} cx="8" cy="12" r="2" />

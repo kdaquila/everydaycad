@@ -321,6 +321,46 @@ A step of the kind `insert` makes a part that is a copy of another one in the sa
 
 A file without such steps is as it was before there were any.
 
+## Arrays
+
+A step of the kind `array` repeats something, and stays live. With a `part`, it repeats steps of that part, and the copies become part of it:
+
+```json
+{ "id": "row", "name": "Row", "kind": "array", "part": "plate", "repeats": ["peg", "hole"],
+  "shape": { "kind": "line", "count": 5, "axis": "X", "distance": 20 }, "skip": [3] }
+```
+
+- **`repeats`** has the ids of extrudes, revolves, sweeps and lofts that add or cut, and of other arrays, which makes a grid. They come before it in the list and are all on the same part. The step that makes the part can't be repeated, and a fillet, chamfer, shell or combine can't either.
+- **`shape`** says where the copies go. `count` is with the original. Where the original is matters for a `distance` on a circle, and for where a `curve` starts. That goes by the center of gravity of the first thing that it repeats: of the areas that are drawn for an extrude, and of the solid for anything else and for whole parts.
+
+  | `kind` | Where the copies go |
+  |---|---|
+  | `line` | `count`, and either `axis` with `distance`, or `by`, which is x, y and z. With `"to_last": true` that is how far the last one is from the original. `"reverse": true` goes against the axis |
+  | `circle` | Around `axis`, and turned along. `count` or `distance`. `angle` is how far around the last one is, and without it they go all the way |
+  | `curve` | Along `path`, which has the same pieces as that of a sweep. `count` or `distance`. It starts where the path is nearest to the original. `"align": false` doesn't turn them along |
+  | `transform` | Each one is turned by `angle` around `axis` and then moved by `by`, seen from the one before. Has a `count` |
+  | `points` | At the points of `sketch` that nothing is drawn with. `first` is the point where the original is |
+
+- **Numbers.** The original is 1, and the copies go on from 2. A number stays with its copy, whatever the count is. At points, a copy goes by the id of its point. `skip` has the copies to leave out. In a grid a copy is a whole row or column, so it can't leave out a single spot.
+- **Names.** What the original calls `peg/top` is `row/3(peg/top)` on copy 3, and `row/p4(peg/top)` at the point p4. For an edge, that goes for each of its faces that is on what is repeated: `plate/top & row/3(peg/l1)`. A grid puts one in another: `grid/2(row/3(peg/top))`.
+- **The original leads.** A fillet or chamfer on an edge of the original goes on that edge of every copy as well, whether it comes before the array or after it. One on an edge of a copy is only there. If a copy has no such edge, as where it hangs over the side, it goes without. If one on the original can't be found, the step is a problem, as always.
+- **A cut** or an extrude through all, to the next face or up to a face is worked out again where the copy is. Everything else is moved as it is. An added copy that touches nothing is a problem, which says its number. A cut copy can miss, as long as not all of them do.
+- **A copy that goes away,** as the count gets smaller, takes its names along. What was built on it has a problem then, and never lands on another copy.
+- An array makes at most 1,000 copies, and arrays of arrays at most 2,500 solids.
+
+**Without a `part`, it repeats whole parts:** `"parts": ["bolt"]`, or in `repeats` other arrays of whole parts. It changes no solid. Each copy is a part of its own with an `insert` step, which also says which copy it is:
+
+```json
+{ "id": "bolt-3", "name": "Bolt 3", "kind": "insert", "part": "bolt-3", "original": "bolt", "array": "ring", "number": 3 }
+```
+
+- **Whoever writes the file keeps these in step,** as the app and Python do. How many there are can come from a formula or a sketch, so only the engine knows. It says which are missing and which are too many, and the app adds or removes them as part of the same change. An array whose copies aren't there yet is no problem.
+- Everything under [Copies of a part](#copies-of-a-part) goes for them too. So a face of the third bolt is `bolt-3/bolt/top`.
+- It goes by where the parts are now, and not by where they were drawn. The `place` of a copy is the one of its original, and the array comes on top. So a copy goes along when the original is moved, and one that was moved by itself stays off by as much.
+- To delete a copy is to skip its number. A copy that the array doesn't make any more stays if it has something of its own, such as a hole or a joint, and has a problem that says so.
+
+A version from before arrays can't open a file that has one. Other files stay as they were.
+
 ## Imports
 
 A step of the kind `import` makes a part from one solid of a STEP file:

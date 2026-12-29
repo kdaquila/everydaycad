@@ -6,6 +6,7 @@ import { AreaView } from "@/area/AreaView";
 import { useAreas } from "@/area/state";
 import { BlendView } from "@/blend/BlendView";
 import { LoftView } from "@/loft/LoftView";
+import { ArrayView } from "@/array/ArrayView";
 import { ShellView } from "@/shell/ShellView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
@@ -24,6 +25,7 @@ import { SectionView } from "@/section/SectionView";
 import { useSection } from "@/section/state";
 import { useAimedAbout } from "@/extrude/pickAbout";
 import { useAimedAxis } from "@/revolve/pickAxis";
+import { useAimed as useAimedArray } from "@/array/pick";
 import { useAimedPath } from "@/sweep/pickPath";
 import { SketchView } from "@/sketch/SketchView";
 import { useSketch } from "@/sketch/state";
@@ -32,7 +34,7 @@ import { useWindow } from "@/state/window";
 
 import { Camera } from "./Camera";
 import { Grid } from "./Grid";
-import { Origin } from "./Origin";
+import { Axes } from "./Axes";
 import { Parts } from "./Parts";
 import { useMouse } from "./useMouse";
 import { usePicking } from "./usePicking";
@@ -46,7 +48,7 @@ const isTaken = () => isPressTaken() || isArrowHeld() || isPartHeld();
 export function Viewport() {
   const ref = useRef<HTMLElement>(null);
   const showGrid = useWindow((state) => state.showGrid);
-  const showOrigin = useWindow((state) => state.showOrigin);
+  const showAxes = useWindow((state) => state.showAxes);
   const [canDraw] = useState(hasWebGL);
   useSketchMouse(ref);
   useArrowMouse(ref);
@@ -61,6 +63,7 @@ export function Viewport() {
   const isOverSketch = useAimed((state) => state.aimed !== undefined);
   const isOverAxis = useAimedAxis((state) => state.aimed !== undefined);
   const isOverPath = useAimedPath((state) => state.aimed.length > 0);
+  const isOverArray = useAimedArray(({ aimed }) => Object.keys(aimed).length > 0);
   const isOverAbout = useAimedAbout((state) => state.aimed !== undefined);
   const isOverSpot = useHole((state) => state.aimed !== undefined);
   const isOverStartOfQuick = useQuick((state) => state.aimed !== undefined);
@@ -85,6 +88,7 @@ export function Viewport() {
           isOverPlace ||
           isOverAxis ||
           isOverPath ||
+          isOverArray ||
           isOverAbout) &&
           "cursor-pointer",
         isDrawing && "cursor-crosshair",
@@ -96,7 +100,7 @@ export function Viewport() {
         <Canvas frameloop="demand" flat linear legacy shadows="percentage">
           <Camera />
           {showGrid && <Grid />}
-          {showOrigin && <Origin />}
+          {showAxes && <Axes />}
           <Parts />
           <SketchView />
           <PlaneView />
@@ -104,6 +108,7 @@ export function Viewport() {
           <ExtrudeView />
           <BlendView />
           <ShellView />
+          <ArrayView />
           <LoftView />
           <HoleView />
           <QuickView />

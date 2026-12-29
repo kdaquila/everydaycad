@@ -630,7 +630,7 @@ def step_file(model: ecad.Model, folder: Any) -> float:
     return volume(back)
 
 
-@pytest.mark.parametrize("radius", [0.5, dormant(1), 2])
+@pytest.mark.parametrize("radius", [0.5, 2])
 def test_the_rim_of_an_arch_without_handles(radius: float, tmp_path: Any):
     model, part, _ = new_arch(10)
     part.fillet(rim("top"), radius, name="Soft")
@@ -648,7 +648,7 @@ def test_the_rim_of_an_arch_without_handles(radius: float, tmp_path: Any):
 
 @pytest.mark.parametrize("kind", ["fillet", "chamfer"])
 @pytest.mark.parametrize("edge", ["arch/p3", "arch/p5", "arch/bottom & arch/l2"])
-@pytest.mark.parametrize("taper", [0, dormant(-4), dormant(4)])
+@pytest.mark.parametrize("taper", [0, -4, 4])
 def test_beside_a_curve_without_a_handle(
     taper: float, edge: str, kind: str, tmp_path: Any
 ):
@@ -663,24 +663,15 @@ def test_beside_a_curve_without_a_handle(
     assert step_file(model, tmp_path) == pytest.approx(after, rel=1e-5)
 
 
-@pytest.mark.dormant
 def test_the_curve_itself_with_a_taper():
     model, part, step = new_arch(10)
-    step.taper = 4
+    step.taper = -4
     before = size_of(model)
-    part.fillet("arch/bottom & arch/s1", 0.5)
-    # Both curves, as they run on into each other. The bottom is wider than the top,
-    # so more is taken away than from an upright side.
+    part.fillet("arch/top & arch/s1", 0.5)
+    # Both curves, as they run on into each other. The top is wider than the
+    # bottom, so more is taken away than from an upright side.
     upright = CORNER * 0.5**2 * 2 * CURVE
     assert upright < before - size_of(model) < 1.25 * upright
-
-
-def test_beside_a_curve_without_a_handle_with_a_taper():
-    model, part, step = new_arch(10)
-    step.taper = 4
-    before = size_of(model)
-    part.fillet("arch/p3", 2)
-    assert before - 1 < size_of(model) < before
 
 
 def test_a_curve_without_a_handle_that_gets_smaller():

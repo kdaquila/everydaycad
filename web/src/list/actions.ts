@@ -1,5 +1,6 @@
 import { editBlend } from "@/blend/mode";
 import { editLoft } from "@/loft/mode";
+import { editArray } from "@/array/mode";
 import { editShell } from "@/shell/mode";
 import { editCombine } from "@/combining/mode";
 import { isDeleting } from "@/deleting/state";
@@ -122,6 +123,7 @@ export function openerOf(step: Step) {
   if (isRounds(step)) return () => editBlend(id);
   if (kind === "loft") return () => editLoft(id);
   if (kind === "shell") return () => editShell(id);
+  if (kind === "array") return () => editArray(id);
   if (kind === "import") return () => editImport(id);
   if (kind === "insert") return () => editInsert(id);
   if (kind === "combine") return () => editCombine(id);

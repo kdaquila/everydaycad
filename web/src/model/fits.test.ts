@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { fits } from "./fits";
+import { fits, fitting } from "./fits";
 import { solidForTest } from "./solidForTest";
 
 test("what tells a split edge apart has to be true for one of its pieces", () => {
@@ -16,4 +16,21 @@ test("what tells a split edge apart has to be true for one of its pieces", () =>
   const both = `${name}[near plate/bottom, plate/l2]`;
   expect(fits(both, edge, faces)).toBe(true);
   expect(fits(both, split, faces)).toBe(false);
+});
+
+test("a name on the original stands for every piece of it on a copy", () => {
+  const { faces, edges } = solidForTest();
+  const [TOP, BOTTOM, L1, L2] = [0, 1, 2, 3];
+  const name = "plate/l1 & plate/top";
+  const [one, two] = [BOTTOM, L2].map((beside) => ({
+    ...edges[0]!,
+    faces: [TOP, L1],
+    beside: [beside],
+  }));
+  expect(fitting(name, [one!, two!], faces)).toEqual([one, two]);
+  expect(fitting(`${name}[near plate/l2]`, [one!, two!], faces)).toEqual([two]);
+  // What tells it apart on the original isn't there, so it has to be the only one.
+  const gone = `${name}[near other/l9]`;
+  expect(fitting(gone, [one!], faces)).toEqual([one]);
+  expect(fitting(gone, [one!, two!], faces)).toEqual([]);
 });

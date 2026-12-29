@@ -32,7 +32,8 @@ export type Step =
   | Shell
   | Import
   | Insert
-  | Combine;
+  | Combine
+  | Array1;
 /**
  * What the list of steps shows this one under, with the others of its part that have the same text here. It only keeps the list tidy, and changes no shape. The steps still run in the order they are in.
  */
@@ -106,6 +107,14 @@ export type SweepPath = AlongPath | HelixPath;
  * One thing that a loft goes through.
  */
 export type LoftSection = OutlineSection | PointSection;
+/**
+ * Which copy of an array: a number from 2 on, or with points the id of its point.
+ */
+export type CopyNumber = number | ItemId;
+/**
+ * Where the copies go.
+ */
+export type ArrayShape = LineArray | CircleArray | CurveArray | TransformArray | PointsArray;
 export type Joint = Revolute | OtherJoint | CustomJoint | Relationship;
 /**
  * Where the joint sits. Two places are one on each part, in the order of parts, and the joint brings them together. One place is shared by both parts, as they were drawn. Each is found on the parts as they were drawn, and goes along with its part from there. A face, edge or corner has to be on the part itself. z is the line that a joint turns around and slides along, except that a pin-slot slides along the x of the first place. With z_is and x_is in the joint, those are other directions of the places. Angles count from x to x.
@@ -1132,7 +1141,7 @@ export interface Import {
   solid: string;
 }
 /**
- * Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
+ * Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, or where its array puts it, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
  */
 export interface Insert {
   id: Id;
@@ -1145,6 +1154,14 @@ export interface Insert {
    * The part it is a copy of. It can come later in the list, but it can't need this copy, straight away or by way of others, as neither could be built first then.
    */
   original: Id;
+  /**
+   * The array without part that this copy belongs to. It says where the copy is, starting from where the original was drawn.
+   */
+  array?: Id;
+  /**
+   * Goes with array: which of its copies this is.
+   */
+  number?: CopyNumber;
 }
 /**
  * Joins other parts to this one, cuts them out of it, or keeps only what they share. The others are used up by that: from this step on they are part of this one, and their joints, rigid groups and materials rest. All of it stays in the file, so without this step it is back. A face of a part that is used up keeps its name, such as peg/top.
@@ -1184,6 +1201,162 @@ export interface OtherPart {
    * Where it is on the part that it is combined with, seen from where each was drawn. This is written down when they are combined, so moving a part or a joint later doesn't change the shape. Left out if both are as they were drawn, or were moved together.
    */
   place?: PartPlace;
+}
+/**
+ * Repeats steps of a part, or whole parts, and stays live. With part, it repeats the add and cut steps in repeats, and the copies are part of that part. Without it, it repeats whole parts, and each copy is a part with an insert step that has array and number. The original is number 1 and the copies go on from 2. A number stays with its copy when the count changes or another copy is skipped. A face on a copy is named after its number and the original: row/3(peg/top). With points, the number is the id of the point: row/p4(peg/top).
+ */
+export interface Array1 {
+  id: Id;
+  name: string;
+  kind: "array";
+  description?: string;
+  /**
+   * The part whose steps it repeats. Left out to repeat whole parts.
+   */
+  part?: Id;
+  group?: StepGroup;
+  /**
+   * The ids of the steps to repeat: those that add to this part or cut it, and other arrays, which makes a grid. An array brings its originals along. A fillet or chamfer can't be in here. Add it to the original, and it goes on every copy. Without part, only arrays of whole parts can be in here.
+   *
+   * @minItems 1
+   */
+  repeats?: [Id, ...Id[]];
+  /**
+   * The whole parts to repeat, for an array without part.
+   *
+   * @minItems 1
+   */
+  parts?: [Id, ...Id[]];
+  shape: ArrayShape;
+  /**
+   * The copies to leave out, by their numbers. The others keep theirs.
+   *
+   * @minItems 1
+   */
+  skip?: [CopyNumber, ...CopyNumber[]];
+}
+/**
+ * In a row. Give axis and distance, or by.
+ */
+export interface LineArray {
+  kind: "line";
+  /**
+   * How many there are in all, with the original. A whole number.
+   */
+  count: Size;
+  /**
+   * Which way it goes. Only the direction counts, and not where the edge or axis is.
+   */
+  axis?: StraightName;
+  /**
+   * How far along the axis from one to the next.
+   */
+  distance?: Size;
+  /**
+   * True to go against the axis.
+   */
+  reverse?: boolean;
+  /**
+   * In place of axis and distance: how far from one to the next along the document's X, Y and Z.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  by?: [Size, Size, Size];
+  /**
+   * True if distance or by is how far the last one is from the original, with the others spread evenly between them.
+   */
+  to_last?: boolean;
+}
+/**
+ * Around an axis, at the distance from it where the original is. Give count or distance. The copies turn along.
+ */
+export interface CircleArray {
+  kind: "circle";
+  /**
+   * What it goes around: an axis, a straight edge or a round face.
+   */
+  axis: StraightName;
+  /**
+   * How many there are in all, with the original. A whole number.
+   */
+  count?: Size;
+  /**
+   * In place of count: how far apart they are, along the circle through the middle of the original. Around a full circle, as many go on it as fit at least this far apart, spread evenly.
+   */
+  distance?: Size;
+  /**
+   * How far around the last one is from the original, by the right-hand rule. More than 0 and less than 360. Left out, they go all the way around.
+   */
+  angle?: Size;
+  /**
+   * True to go around the opposite way.
+   */
+  reverse?: boolean;
+}
+/**
+ * Along lines, curves and edges. It starts at the place on them that is nearest to the middle of the original, and goes on to the end. A closed curve is gone around once. Give count or distance.
+ */
+export interface CurveArray {
+  kind: "curve";
+  /**
+   * Lines, curves and edges that meet end to end, in any order, as in the path of a sweep. An open one goes from the first of them that is at an end.
+   *
+   * @minItems 1
+   */
+  path: [PathItem, ...PathItem[]];
+  /**
+   * How many there are in all, with the original. A whole number. They are spread evenly.
+   */
+  count?: Size;
+  /**
+   * In place of count: how far apart they are, along the curve. On a closed one, as many go on it as fit at least this far apart, spread evenly.
+   */
+  distance?: Size;
+  /**
+   * True to turn each copy the way the curve turns. False to keep them all facing the way the original does.
+   */
+  align?: boolean;
+  /**
+   * True to go the opposite way along the curve.
+   */
+  reverse?: boolean;
+}
+/**
+ * Each copy is moved and turned from the one before it, which can make a spiral or a stair. It is turned first, and then moved.
+ */
+export interface TransformArray {
+  kind: "transform";
+  /**
+   * How many there are in all, with the original. A whole number.
+   */
+  count: Size;
+  /**
+   * How far each one is moved from the one before it, along the document's X, Y and Z.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  by?: [Size, Size, Size];
+  /**
+   * What each one is turned around.
+   */
+  axis?: StraightName;
+  /**
+   * How far each one is turned from the one before it, by the right-hand rule. Goes with axis.
+   */
+  angle?: Size;
+}
+/**
+ * At the points of a sketch. Only points that no line or curve ends at or goes around count.
+ */
+export interface PointsArray {
+  kind: "points";
+  sketch: Id;
+  /**
+   * The point where the original is. The others get a copy each, at the same place from their point as the original is from this one.
+   */
+  first: ItemId;
 }
 /**
  * A hinge. The second part turns around a line fixed to the first. It has either places, or a line in plain numbers: at and direction.

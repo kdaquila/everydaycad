@@ -1,6 +1,7 @@
-import type { Combine, EcadDocument, Step } from "@/format";
+import type { Combine, EcadDocument } from "@/format";
 
 import { combinedIn, within } from "./combining";
+import { builds } from "./repeating";
 
 /*
  * What later steps call the faces that a combine brought to its part. While the other part is used up,
@@ -21,8 +22,6 @@ function endOf(name: string, start: number) {
   return start + name.slice(start, at).trimEnd().length;
 }
 
-const BUILDS_NOTHING = new Set<Step["kind"]>(["sketch", "plane", "axis", "point", "ucs"]);
-
 /** The steps that made what is on these parts when this step uses them, and all steps before it. */
 export function makersOf(document: EcadDocument, id: string, parts: string[]) {
   const steps = document.steps.slice(
@@ -31,7 +30,7 @@ export function makersOf(document: EcadDocument, id: string, parts: string[]) {
   );
   const inside = within({ ...document, steps });
   const own = new Set(parts.flatMap((part) => [...(inside.get(part) ?? [])]));
-  const made = steps.filter(({ kind, part }) => !BUILDS_NOTHING.has(kind) && own.has(part ?? ""));
+  const made = steps.filter((step) => builds(step) && own.has(step.part ?? ""));
   return { made: new Set(made.map((it) => it.id)), before: new Set(steps.map((it) => it.id)) };
 }
 

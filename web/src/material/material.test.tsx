@@ -126,10 +126,10 @@ test("with only one part there is nothing to pick first", () => {
   expect(parts()).toEqual([{ ...base, material: "brass" }]);
 });
 
-test("picking a light shows it right away, and changes nothing in the file", () => {
+test("picking a light changes neither the mode nor the file", () => {
   const before = openFile();
   runCommand(commandOf("workshop"));
-  expect(useView.getState()).toMatchObject({ shading: "materials", light: "workshop" });
+  expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
   expect(commandOf("workshop").isOn?.()).toBe(true);
   expect(commandOf("studio").isOn?.()).toBe(false);
   expect(openFile()).toBe(before);

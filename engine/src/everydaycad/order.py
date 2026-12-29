@@ -18,6 +18,7 @@ from functools import cached_property
 
 from everydaycad.format import builds, combined, inserts_in, mentions, steps_used
 from everydaycad.format_types import (
+    Array,
     Combine,
     EcadDocument,
     EcadFile,
@@ -26,6 +27,7 @@ from everydaycad.format_types import (
     OpenExtent,
     Step,
 )
+from everydaycad.repeating import first_part
 
 
 def named_in(step: Step) -> set[str]:
@@ -94,8 +96,12 @@ class Order:
         self._needs: list[list[int]] = []
         self._copies: dict[int, int] = {}
         """The last step of the original, for each copy whose original has any."""
+        self._beside: dict[int, int] = {}
+        """For a copy in an array, the last step of the part whose middle says where
+        that array starts."""
         ends: dict[str, int] = {}
         waiting: list[tuple[int, str]] = []
+        beside: list[tuple[int, str]] = []
         for home in file.documents:
             self.starts.append(len(self.steps))
             seen = _Seen()
@@ -107,11 +113,22 @@ class Order:
                 if isinstance(step, Insert):
                     original = (originals or {}).get(step.id, step.original)
                     waiting.append((number, original))
+                    if step.array and (first := self._first(step.array, seen)):
+                        beside.append((number, first))
                 self._put(step, number, seen)
             ends |= seen.parts
         for number, original in waiting:
             if original in ends:
                 self._copies[number] = ends[original]
+        for number, first in beside:
+            if number in self._copies and first in ends:
+                self._beside[number] = ends[first]
+
+    def _first(self, array: str, seen: _Seen) -> str | None:
+        """The part that says where an array of whole parts starts."""
+        steps = {id: self.steps[number] for id, number in seen.steps.items()}
+        step = steps.get(array)
+        return first_part(steps, step) if isinstance(step, Array) else None
 
     def _needed(self, step: Step, seen: _Seen) -> Iterator[int]:
         parts = [step.part, *combined(step)] if builds(step) else []
@@ -140,8 +157,8 @@ class Order:
 
     def needs(self, number: int) -> list[int]:
         """The steps that this one can't be built without, straight away."""
-        original = self._copies.get(number)
-        return self._needs[number] + ([] if original is None else [original])
+        found = (self._copies.get(number), self._beside.get(number))
+        return self._needs[number] + [it for it in found if it is not None]
 
     @property
     def has_copies(self) -> bool:
@@ -250,6 +267,8 @@ class Order:
                     waiting.append(other)
         way = [copy]
         while way[-1] != start:
+            if way[-1] not in came_from:  # Only the array that it is in goes round.
+                return []
             way.append(came_from[way[-1]])
         return way[::-1]
 
@@ -258,6 +277,11 @@ class Order:
         if copy not in self.in_circles:
             return None
         way = self._way_round(copy)
+        if not way:
+            message = (
+                "This copy can't be built, as the part that its array starts from "
+            )
+            return f"{message}needs it. Take one of the two out of the array."
         if self.steps[way[0]].part == self.steps[copy].part:
             return "A part can't be a copy of itself. Pick another one."
         here = self.homes[copy]

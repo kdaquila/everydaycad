@@ -17,7 +17,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - The page uses three.js through React Three Fiber, Zustand for state, Tailwind CSS for styling, and shadcn/ui (on Base UI) for its controls. [Interface](interface.md) says how to use them.
 - Checked with Vite+ (Vitest, Oxlint, Oxfmt) for the page, and Ruff, Pyrefly and pytest for the engine.
 - Installed and started through npm. uv fetches Python and the engine.
-- GitHub checks every pull request on Windows and Linux, on a fixed number of machines. The slowest one has a budget of 4 minutes, and over 6 the check fails. Each pull request keeps to it, whoever wrote the slow tests. Tests that add the least are dormant: kept, and run by hand. [The rules](../CLAUDE.md).
+- GitHub gives every pull request a quick check: format, lint, types and build. The tests run on `main` after each merge, on Windows and Linux, so that finished work doesn't wait for them. If they fail, nothing else lands until that is repaired.
+- The tests have a fixed number of machines. The slowest one has a budget of 4 minutes, and over 6 they fail. Tests that add the least are dormant: kept, and run every night. [The rules](../CLAUDE.md).
 - The Python API is the engine itself, and can do everything the app can. A thin version comes early and is used to test every later piece. No MCP server.
 - Steps that change a shape call Open CASCADE directly through its bindings (`nanocct`), so faces keep their names. build123d does the rest.
 - A small solver of our own handles dragging and Rattle, because `planegcs` is too slow for that on big slanted sketches. Solving stays in the local server.
@@ -147,7 +148,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
   - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
   - The used parts can be kept too, as with a tool that cuts several others.
-- One Pattern tool for rows, circles and paths. Mirror is separate.
+- One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
 - Plane, Axis and Point work from what you click.
 
 ## Assemblies
