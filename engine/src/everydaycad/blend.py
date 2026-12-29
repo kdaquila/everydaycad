@@ -571,9 +571,16 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | 
         ],
         "edges": len(edges),
     }
-    found = ask(job, shape, PATIENCE + len(edges) / 50)
+    seconds = PATIENCE + len(edges) / 50
+    found = ask(job, shape, seconds)
     if isinstance(found, Yes):
         return found
+    if found.get("can_be_soft") and found["why"] not in CERTAIN - {"smooth"}:
+        # Two curves that stand still where they meet can look smooth, however sharp the
+        # corner is. In a job of its own, a crash doesn't take the reason along.
+        soft = ask({**job, "is_soft": True}, shape, seconds)
+        if isinstance(soft, Yes):
+            return soft
     edge = found.get("edge")
     return _No(found["why"], None if edge is None else edges[edge])
 

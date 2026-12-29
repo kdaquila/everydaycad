@@ -101,9 +101,6 @@ UNEVEN = 0.01
 MOVED = 1e-4
 """mm. How far saving and reopening may move the faces, on average."""
 
-CERTAIN = {"smooth", "clash", "twice", "touching"}
-"""Refusals that another try can't change."""
-
 type Reply = dict[str, Any]
 
 
@@ -124,26 +121,36 @@ def each(numbered: Numbered) -> Iterator[TopoDS_Shape]:
 
 
 def carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
-    solid = _read(data)
     if job["kind"] == "shell":
-        return hollow(job, solid)
+        return hollow(job, _read(data))
+    if job.get("is_soft"):
+        return _blend_soft(job, data)
     try:
-        return blend(job, solid)
+        return blend(job, _read(data))
     except Failed as failure:
-        first = failure
-    if first.reply["why"] in CERTAIN:
-        raise first
+        failure.reply["can_be_soft"] = _can_be_soft(data)
+        raise
+
+
+def _can_be_soft(data: bytes) -> bool:
+    try:
+        # What the smallest one can't do, the others can't either.
+        return _soften(_read(data), min(HAIRS)) is not None
+    except Exception:  # Any of Open CASCADE's
+        return False
+
+
+def _blend_soft(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
+    """On a copy whose curves without a handle end a tiny bit differently."""
     for hair in HAIRS:
-        solid = _read(data)
-        if not _soften(solid, hair):
-            break
         try:
-            return blend(job, solid, is_soft=True)
-        except Failed as failure:
-            last = failure
-    else:
-        raise last
-    raise first
+            solid = _read(data)
+            changed = _soften(solid, hair)
+            if changed is not None:
+                return blend(job, solid, changed)
+        except Exception:  # Any of Open CASCADE's too. Another amount may do.
+            continue
+    raise Failed("failed")
 
 
 def _read(data: bytes) -> TopoDS_Shape:
@@ -153,9 +160,9 @@ def _read(data: bytes) -> TopoDS_Shape:
 
 
 def blend(
-    job: dict[str, Any], solid: TopoDS_Shape, *, is_soft: bool = False
+    job: dict[str, Any], solid: TopoDS_Shape, changed: Numbered | None = None
 ) -> tuple[Reply, TopoDS_Shape]:
-    """`is_soft` is whether `_soften` changed the solid."""
+    """`changed` are the faces that `_soften` changed, if it did."""
     edges = number(solid, EDGE)
     if edges.Extent() != job["edges"]:
         raise RuntimeError("the solid came through differently")
@@ -202,11 +209,16 @@ def blend(
     }
     if _swallows(work, faces, reply["faces"]):
         raise Failed("swallows")
-    kept = {news.FindIndex(face) for face in each(faces)}
-    touched = [face for at, face in enumerate(each(news), 1) if at not in kept]
-    if is_soft:
+    if changed is not None:
         for face in each(news):
-            _make_free(TopoDS.Face(face))
+            if _make_free(TopoDS.Face(face)):
+                changed.Add(face)
+    kept = {
+        news.FindIndex(face)
+        for face in each(faces)
+        if changed is None or not changed.Contains(face)
+    }
+    touched = [face for at, face in enumerate(each(news), 1) if at not in kept]
     old = {at for became in reply["faces"] for at in became}
     made = [face for at, face in enumerate(each(news)) if at not in old]
     _check(result, touched, made)
@@ -354,9 +366,10 @@ class _Ending:
     """Where its last bit starts. That gets an even bend, or without it only a nudge."""
 
 
-def _soften(solid: TopoDS_Shape, hair: float) -> bool:
+def _soften(solid: TopoDS_Shape, hair: float) -> Numbered | None:
     """Changes the curves of this solid that end without a handle, and what is on them.
-    Says no, without changing anything, if there are none, or if it can't be done."""
+    Gives the faces with such a curve, or None, without changing anything, if there are
+    none, or if it can't be done."""
     edges, faces = number(solid, EDGE), number(solid, FACE)
     stiff = _stiff(edges, faces)
     found: dict[int, tuple[Geom_BSplineCurve, TopLoc_Location]] = {}
@@ -369,16 +382,19 @@ def _soften(solid: TopoDS_Shape, hair: float) -> bool:
         spline = _as_spline(curve)
         if spline and (endings := _endings(spline, 0 if at in stiff else hair)):
             if any(it.knot and _is_cut_in(it, spline, (start, end)) for it in endings):
-                return False
+                return None
             found[at] = spline, place
     if not found:
-        return False
+        return None
+    changed_faces = Numbered()
     sides: dict[int, tuple[Geom_Surface, TopLoc_Location]] = {}
     lines: list[tuple[TopoDS_Edge, Geom2d_BSplineCurve, TopoDS_Face]] = []
     for at, shape in enumerate(each(faces)):
         face = TopoDS.Face(shape)
         beside = [TopoDS.Edge(it) for it in each(number(face, EDGE))]
         bare = [it for it in beside if edges.FindIndex(it) - 1 in found]
+        if bare:
+            changed_faces.Add(face)
         place = TopLoc_Location()
         surface = BRep_Tool.Surface_s(face, place)
         if isinstance(surface, Geom_Plane):
@@ -387,7 +403,7 @@ def _soften(solid: TopoDS_Shape, hair: float) -> bool:
                 line = _as_flat_spline(flat)
                 own = 0 if edges.FindIndex(edge) - 1 in stiff else hair
                 if not line or not (endings := _endings(line, own)):
-                    return False
+                    return None
                 for ending in endings:
                     _change(line, ending)
                 lines.append((edge, line, face))
@@ -395,8 +411,9 @@ def _soften(solid: TopoDS_Shape, hair: float) -> bool:
             surface, 0 if any(edges.FindIndex(it) - 1 in stiff for it in bare) else hair
         ):
             sides[at] = changed, place
+            changed_faces.Add(face)
         elif bare:
-            return False
+            return None
     builder = BRep_Builder()
     for at, (spline, place) in found.items():
         for ending in _endings(spline, 0 if at in stiff else hair):
@@ -409,7 +426,7 @@ def _soften(solid: TopoDS_Shape, hair: float) -> bool:
         _put_on(face, surface, place, CHANGED)
         for vertex in each(number(face, VERTEX)):
             builder.UpdateVertex(TopoDS.Vertex(vertex), CHANGED)
-    return True
+    return changed_faces
 
 
 def _stiff(edges: Numbered, faces: Numbered) -> set[int]:
@@ -565,21 +582,23 @@ def _unit(way: Place) -> Place:
     return tuple(it / size for it in way)
 
 
-def _make_free(face: TopoDS_Face) -> None:
+def _make_free(face: TopoDS_Face) -> bool:
     """Makes a side of an extrude into a free surface, if its curve has several pieces.
-    Open CASCADE only measures those one by one in a surface like that."""
+    Open CASCADE only measures those one by one in a surface like that. Gives whether it
+    did."""
     place = TopLoc_Location()
     surface = BRep_Tool.Surface_s(face, place)
     if not isinstance(surface, Geom_SurfaceOfLinearExtrusion):
-        return
+        return False
     curve = surface.BasisCurve()
     if not isinstance(curve, Geom_BSplineCurve) or curve.NbKnots() < 3:
-        return
+        return False
     _, _, low, high = BRepTools.UVBounds_s(face)
     start, end = curve.FirstParameter(), curve.LastParameter()
     whole = Geom_RectangularTrimmedSurface(surface, start, end, low, high)
     free = GeomConvert.SurfaceToBSplineSurface_s(whole)
     _put_on(face, free, place, BRep_Tool.Tolerance_s(face))
+    return True
 
 
 # Checking. "Valid" only says that everything meets within what each corner and edge

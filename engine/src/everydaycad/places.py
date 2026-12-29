@@ -2,13 +2,17 @@
 sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
+from itertools import pairwise
 from math import atan2, cos, dist, hypot, radians, sin, tan, tau
 
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from nanocct.Geom import Geom_TrimmedCurve
+from nanocct.Geom import Geom_BezierCurve, Geom_BSplineCurve, Geom_TrimmedCurve
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnCurve
 from nanocct.GeomConvert import GeomConvert
+from nanocct.gp import gp_Pnt
+from nanocct.NCollection import NCollection_Array1
 from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.outside import Fixed
@@ -18,6 +22,7 @@ AXES = {"X": Axis.X, "Y": Axis.Y, "Z": Axis.Z}
 
 LEVEL = 1e-6  # how much an edge may rise, for its size, and still lie flat
 SEEN_LEAST = 1e-4  # mm. An edge that looks shorter stands up from the sketch.
+SOFTENED = 1e-5  # mm. More than `blending.py` moves the ends of a curve.
 PIECES = 64  # in a round edge of an outline
 
 type Spot = tuple[float, float]
@@ -165,7 +170,9 @@ def cubic(edge: Edge) -> list[Vector] | None:
         spline = GeomConvert.CurveToBSplineCurve_s(
             Geom_TrimmedCurve(curve, first, last)
         )
-        if spline.NbKnots() != 2 or spline.IsRational() or spline.Degree() > 3:
+        if spline.IsRational() or spline.Degree() > 3:
+            return None
+        if spline.NbKnots() != 2 and not (spline := _without_tiny_ends(spline)):
             return None
         spline.IncreaseDegree(3)
     except RuntimeError:  # Open CASCADE's
@@ -173,6 +180,42 @@ def cubic(edge: Edge) -> list[Vector] | None:
     poles = [spline.Pole(number) for number in range(1, 5)]
     found = [Vector(pole.X(), pole.Y(), pole.Z()) for pole in poles]
     return found
+
+
+def _without_tiny_ends(spline: Geom_BSplineCurve) -> Geom_BSplineCurve | None:
+    """The curve that this was before `blending.py` gave its ends another bend, or None
+    if it is another kind of curve in pieces."""
+    if spline.NbKnots() > 4 or spline.Degree() != 3:
+        return None
+    knots = [spline.Knot(number) for number in range(1, spline.NbKnots() + 1)]
+    low, high = max(pairwise(knots), key=lambda it: it[1] - it[0])
+    main = spline.Copy()
+    assert isinstance(main, Geom_BSplineCurve)
+    main.Segment(low, high)
+    poles = [main.Pole(number) for number in range(1, 5)]
+    # The same curve, but from where the whole one starts to where it ends.
+    ends = [(it - low) / (high - low) for it in (knots[0], knots[-1])]
+    longer = NCollection_Array1[gp_Pnt](1, 4)
+    for number in range(4):
+        left = [(it.X(), it.Y(), it.Z()) for it in poles]
+        for part in [ends[0]] * (3 - number) + [ends[1]] * number:
+            left = [
+                (a + (d - a) * part, b + (e - b) * part, c + (f - c) * part)
+                for (a, b, c), (d, e, f) in pairwise(left)
+            ]
+        longer.SetValue(number + 1, gp_Pnt(*left[0]))
+    whole = GeomConvert.CurveToBSplineCurve_s(Geom_BezierCurve(longer))
+    # In the main bit they are the same. In the others only the way along differs.
+    for start, end in ((knots[0], low), (knots[-1], high)):
+        for step in range(9 if start != end else 0):
+            at = spline.Value(start + (end - start) * step / 8)
+            nearest = GeomAPI_ProjectPointOnCurve(at, whole)
+            places = [whole.StartPoint(), whole.EndPoint()]
+            if nearest.NbPoints():
+                places.append(nearest.NearestPoint())
+            if min(at.Distance(it) for it in places) > SOFTENED:
+                return None
+    return whole
 
 
 def all_of(plane: Plane, edge: Edge) -> Fixed | str:

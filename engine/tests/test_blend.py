@@ -14,11 +14,12 @@ from test_tapering import ARCH, CURVE, TURN, new_arch
 
 import everydaycad as ecad
 from everydaycad import helper
-from everydaycad.api import Extrude, Part
+from everydaycad.api import Extrude, Part, PathPoint
 from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
 from everydaycad.format import parse, to_text
 from everydaycad.measure import volume
 from everydaycad.naming import combine
+from everydaycad.places import cubic
 from everydaycad.rebuild import Outdated, rebuild
 from everydaycad.shapes import find, find_shapes
 
@@ -717,3 +718,37 @@ def test_which_way_a_curve_goes_where_it_has_no_handle(is_backward: bool):
     assert 'into "next" with a small bend, of 0.95 degrees' in bend_after(
         curve, [("next", line)]
     )
+
+
+def test_a_sketch_can_have_the_curve_after_such_a_fillet():
+    _, part, _ = new_arch(10)
+    part.fillet("arch/bottom & arch/l2", 2)
+    above = part.add_sketch("Above", on="XY")
+    curve = above.project("arch/s1 & arch/top")
+    # Its own poles, although it ends a tiny bit differently by now.
+    [before] = [it for it in new_arch(10)[1].edges if it.name == "arch/s1 & arch/top"]
+    [after] = [it for it in part.edges if it.name == "arch/s1 & arch/top"]
+    assert curve
+    poles, usual = cubic(after.exact), cubic(before.exact)
+    assert poles and usual
+    for pole, other in zip(poles, usual, strict=True):
+        assert (pole - other).length < 1e-4
+
+
+def test_a_cut_through_the_next_side_after_such_a_fillet():
+    """Its sides are free surfaces by then, and turn away from the cut halfway."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    front = part.add_sketch("Front", on="XZ")
+    front.path([(0, 20), PathPoint(0, 40, ahead=(-25, 0))], closed=True)
+    part.extrude(front, 50, back=50, name="Drop")
+    whole = size_of(model)
+    # A sharp corner, though both curves stand still where they meet.
+    part.fillet("drop/p1", 0.2)
+    drop = size_of(model)
+    assert whole - 5 < drop < whole
+    front.rectangle(100, 10, at=(-50, 60))
+    square = part.add_sketch("Square", on="XY")
+    square.rectangle(80, 80, at=(-40, -40))
+    part.cut(square, up_to="next")
+    assert size_of(model) == pytest.approx(drop * 0.2 + 100 * 10 * 100, rel=1e-5)
