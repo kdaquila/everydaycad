@@ -410,10 +410,11 @@ def combine(
         work.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
     if not carry_out(work, _shapes([first]), _shapes(others)):
         raise RuntimeError("the solids can't be combined")
-    if is_doubtful(work):
-        if no_doubt:
-            raise WrongResult
-        check(work, [first.raw], [it.raw for it in others])
+    raw = [it.raw for it in others]
+    if not no_doubt:
+        check(work, [first.raw], raw)
+    elif is_doubtful(work, [first.raw, *raw]):
+        raise WrongResult
 
     result = Compound(TopoDS.Compound(work.Shape()))
 

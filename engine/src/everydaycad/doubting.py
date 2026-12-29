@@ -1,8 +1,9 @@
 """Notices when Open CASCADE joins or cuts solids wrongly.
 
 It can lose its way where a curved side crosses a face, and then give a solid that looks
-sound but has the wrong size. It always had a warning ready where that was found, so
-only a result with one is measured. That way, looking costs nothing for all the others.
+sound but has the wrong size. Wherever that was found, it either had a warning ready or
+left a corner loose. Looking for those takes next to no time, and measuring is slow, so
+only a result with one of them is measured.
 See "Cuts that go wrong" in `docs/engine-findings.md`.
 """
 
@@ -17,10 +18,14 @@ from nanocct.BOPAlgo import (
 )
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_BooleanOperation, BRepAlgoAPI_Splitter
 from nanocct.Message import Message_Gravity
+from nanocct.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from nanocct.TopAbs import TopAbs_ShapeEnum
 
 HARMLESS = BOPAlgo_AlertUnableToOrientTheShape
 """Common with whole balls and rounded corners. It never came with a wrong result."""
+
+LOOSE = 0.01
+"""mm. No cut was found wrong in which all corners are known better than this."""
 
 type Volumes = Sequence[Solid | Compound]
 
@@ -32,16 +37,30 @@ class WrongResult(RuntimeError):
         super().__init__("it can't work out where the solids meet")
 
 
-def is_doubtful(work: BRepAlgoAPI_BooleanOperation | BRepAlgoAPI_Splitter) -> bool:
-    if not work.HasWarnings():
-        return False
-    warnings = work.GetReport().GetAlerts(Message_Gravity.Message_Warning)
-    return not all(isinstance(it, HARMLESS) for it in warnings)
+def is_doubtful(
+    work: BRepAlgoAPI_BooleanOperation | BRepAlgoAPI_Splitter, given: Volumes
+) -> bool:
+    """Whether what came of the `given` solids has to be measured."""
+    if work.HasWarnings():
+        warnings = work.GetReport().GetAlerts(Message_Gravity.Message_Warning)
+        if not all(isinstance(it, HARMLESS) for it in warnings):
+            return True
+    loosest = _loosest(work.Shape())
+    # An imported part can have loose corners of its own.
+    return loosest > LOOSE and loosest > 1.01 * max(
+        _loosest(it.wrapped) for it in given
+    )
+
+
+def _loosest(shape: TopoDS.TopoDS_Shape) -> float:
+    """How far off a corner can be. None is better known than its edges."""
+    corner = TopAbs_ShapeEnum.TopAbs_VERTEX
+    return ShapeAnalysis_ShapeTolerance().Tolerance(shape, 1, corner)
 
 
 def check(work: BRepAlgoAPI_BooleanOperation, first: Volumes, others: Volumes) -> None:
     """Raises `WrongResult` if it went wrong."""
-    if is_doubtful(work) and not _adds_up(work, first, others):
+    if is_doubtful(work, [*first, *others]) and not _adds_up(work, first, others):
         raise WrongResult
 
 
@@ -49,7 +68,7 @@ def check_split(work: BRepAlgoAPI_Splitter, whole: Solid | Compound) -> None:
     """The same for a solid that was only split."""
     from everydaycad.measure import volume
 
-    if is_doubtful(work):
+    if is_doubtful(work, [whole]):
         size = volume(whole)
         if abs(volume(_compound(work.Shape())) - size) > 1e-3 + 1e-5 * size:
             raise WrongResult
