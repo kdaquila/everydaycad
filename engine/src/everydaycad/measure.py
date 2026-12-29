@@ -408,7 +408,8 @@ def _uneven_places(
     size = surface.NbUPoles(), surface.NbVPoles()
     weights = np.ones(size) if held is None else np.asarray(held)
     degrees = surface.UDegree(), surface.VDegree()
-    along_u, along_v = [], []
+    along_u: list[float] = []
+    along_v: list[float] = []
     # All the way round it is a circle, which is even enough.
     if not surface.IsUPeriodic():
         along_u = _uneven(weights, surface.UKnotSequence(), degrees, most)
