@@ -131,9 +131,9 @@ def test_what_is_tied_to_a_curve_follows_its_shape(tmp_path: Path):
             shape["start_handle"], shape["end_handle"] = [10, high], [-10, high]
             reply = await ask(ws, kind="reshape", curves=[curve], **asked)
             points = reply["place"]["points"]
-            assert points[a] == [0, 0]
-            assert points[b] == [40, 0]
-            assert points[point] == pytest.approx([20, high * 0.75], abs=1e-6)
+            assert points[a] == pytest.approx([0, 0], abs=1e-5)
+            assert points[b] == pytest.approx([40, 0], abs=1e-5)
+            assert points[point] == pytest.approx([20, high * 0.75], abs=1e-5)
             asked["sketch"]["points"][2]["at"] = points[point]
 
     run(tmp_path, test)

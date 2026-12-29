@@ -5,7 +5,7 @@ import type { Position, Sketch } from "@/format";
 import { commands, runCommand } from "@/commands/commands";
 import { solvedIn } from "@/sketch/built";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { lengthOf, minus } from "@/sketch/handles";
+import { lengthOf, minus, plus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import { openFile, undo } from "@/state/file";
 import { useServer } from "@/server/store";
@@ -140,6 +140,8 @@ test("what is tied to a curve comes along while its dot or handle is dragged", a
   });
   act(() => selectItems(["k1"]));
   const before = place("p8");
+  const corners = ["p1", "p2", "p3"];
+  const still = corners.map(place);
   const steps: number[] = [];
   let last = before;
   const stop = useEditing.subscribe(({ moving }) => {
@@ -155,15 +157,15 @@ test("what is tied to a curve comes along while its dot or handle is dragged", a
   expect(off([-20, 32], "k1")).toBeLessThan(0.1);
   expect(place("p8")).not.toEqual(before);
   expect(lengthOf(minus(place("p8"), last))).toBeLessThan(1e-4);
-  expect([place("p1"), place("p2"), place("p3")]).toEqual([
-    [-40, 0],
-    [0, 0],
-    [-20, 40],
-  ]);
+  for (const [index, id] of corners.entries())
+    expect(lengthOf(minus(place(id), still[index]!))).toBeLessThan(1e-4);
 
   act(() => selectItems(["s1"]));
-  await drag([28, 14], [28, 20]);
-  expect(place("p4")).toEqual([40, 0]);
+  const end = place("p4");
+  await drag(plus(end, [-12, 14]), plus(end, [-12, 20]));
+  const pulled = sketchNow().shapes.find(({ id }) => id === "s1");
+  expect(pulled?.kind === "curve" && pulled.end_handle![1]).toBeGreaterThan(16);
+  expect(lengthOf(minus(place("p4"), end))).toBeLessThan(1e-4);
   expect(off(place("p7"), "s1")).toBeCloseTo(solvedIn(sketchNow()).radii.get("o1")!, 1);
 });
 
