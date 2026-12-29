@@ -69,7 +69,12 @@ export function resetTools() {
 export const listOf = (tool: CommandId, { column }: ToolLists = get().lists): ListName =>
   column.includes(tool) ? "column" : "flapOut";
 
-export const setActive = (active: CommandId) => set({ active });
+/** For the tool that has the focus. Another one that the keyboard holds is put down where it is. */
+export function setActive(active: CommandId) {
+  const { held } = get();
+  const isLeft = held?.by === "keys" && held.tool !== active;
+  set({ active, ...(isLeft && { held: undefined }) });
+}
 
 export const pickUp = (tool: CommandId, by: "mouse" | "keys") =>
   set({ held: { tool, by, before: get().lists }, active: tool });

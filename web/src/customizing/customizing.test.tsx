@@ -144,6 +144,18 @@ test("all of it works with the keyboard", async () => {
   await waitFor(() => expect(document.activeElement).toBe(row));
 });
 
+test("another tool that gets the focus puts down the one that the keyboard holds", async () => {
+  await customize("Reference geometry");
+  act(() => button("Plane").focus());
+  await user.keyboard(" {ArrowDown}");
+  await user.click(button("UCS"));
+  await user.keyboard("{ArrowUp}");
+  const { held, lists } = useCustomizing.getState();
+  expect(held).toBeUndefined();
+  expect(lists.flapOut).toEqual(["axis", "plane", "placePoint", "ucs"]);
+  expect(document.activeElement).toBe(button("Point in space"));
+});
+
 test("Esc cancels from anywhere, and doesn't end the current tool", async () => {
   act(() => {
     runCommand(commandOf("sketch"));

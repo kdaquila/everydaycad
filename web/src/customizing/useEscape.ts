@@ -14,10 +14,10 @@ export function useEscape() {
   useEffect(() => {
     if (!isCustomizing) return undefined;
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape" || isElsewhere(event.target)) return;
-      // Or it would end the current tool as well.
+      if (event.key !== "Escape" || event.defaultPrevented || isElsewhere(event.target)) return;
+      // One thing at a time, or it would end the current tool or fold the news as well.
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       if (useCustomizing.getState().held) putBack();
       else cancelCustomizing(true);
     }

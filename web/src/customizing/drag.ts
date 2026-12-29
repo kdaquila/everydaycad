@@ -98,7 +98,8 @@ export function startDrag(tool: CommandId, event: ReactPointerEvent<HTMLElement>
 
   const onMove = (move: PointerEvent) => {
     if (move.pointerId !== pointerId) return;
-    if (isDragging && !isHeld()) {
+    // Esc can end all of it between the press and the first move.
+    if (isDragging ? !isHeld() : !useCustomizing.getState().section) {
       stop();
       return;
     }

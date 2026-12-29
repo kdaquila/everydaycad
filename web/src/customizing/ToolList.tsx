@@ -41,6 +41,8 @@ function ToolLook({ tool }: { tool: CommandId }) {
 function onKey(event: KeyboardEvent, tool: CommandId) {
   const { held, lists } = useCustomizing.getState();
   if (event.key === "Tab") putDown();
+  // A long press, maybe still the one on Customize, would pick it up and put it down in turns.
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
   if (!event.key.startsWith("Arrow") || event.ctrlKey || event.altKey || event.metaKey) return;
   event.preventDefault(); // Or the panel would scroll.
   const to = placeByKey(tool, event.key);
