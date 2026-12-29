@@ -80,17 +80,17 @@ function take(tool: ToolId, spot: Spot) {
     return true;
   }
   keep([]);
-  carryOut(outcome);
+  void carryOut(outcome);
   return true;
 }
 
-function carryOut(outcome: { rules: NewRule[] } | { smooth: string }) {
+async function carryOut(outcome: { rules: NewRule[] } | { smooth: string }) {
   if ("rules" in outcome) {
     void tryAdding((now, file) => withRules(now, file, outcome.rules));
     return;
   }
-  changeType(outcome.smooth, "smooth");
-  say("The point where they meet is smooth now, so the curve goes on from there.");
+  if (await changeType(outcome.smooth, "smooth"))
+    say("The point where they meet is smooth now, so the curve goes on from there.");
 }
 
 onNewItemIds((follow) => {
@@ -155,7 +155,7 @@ export function constrainSelected(tool: ToolId) {
   const outcome = outcomeOfSelected(tool, sketch, useEditing.getState().selected);
   if (!outcome) return false;
   if ("problem" in outcome) say(outcome.problem);
-  else carryOut(outcome);
+  else void carryOut(outcome);
   return true;
 }
 

@@ -374,7 +374,8 @@ def _bend(
         (old.start_handle, new.start_handle),
         (old.end_handle, new.end_handle),
     )
-    return 0.4 * sum(math.dist(a, b) for a, b in handles if a and b)
+    nothing = 0.0, 0.0  # as good as none
+    return 0.4 * sum(math.dist(a or nothing, b or nothing) for a, b in handles)
 
 
 def _keep_up(
@@ -437,13 +438,17 @@ def _part_way(
         return new.model_copy(update={"rho": rho})
     if not isinstance(old, Curve):
         return new
+    nothing = 0.0, 0.0
     handles = {
-        name: (mix(a[0], b[0]), mix(a[1], b[1]))
+        name: (
+            mix(*(it[0] for it in (a or nothing, b or nothing))),
+            mix(*(it[1] for it in (a or nothing, b or nothing))),
+        )
         for name, a, b in (
             ("start_handle", old.start_handle, new.start_handle),
             ("end_handle", old.end_handle, new.end_handle),
         )
-        if a and b
+        if a or b
     }
     return new.model_copy(update=handles)
 

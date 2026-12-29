@@ -19,6 +19,7 @@ import { toPixel } from "@/sketch/plane";
 import { askAgain, resetLabel, switchedIn, switchKind } from "@/sketch/dimensions/sizing";
 import { lostIn } from "@/sketch/lost";
 import { asShown, keepMirrored } from "@/sketch/mirroring";
+import { bendBy } from "@/sketch/moving/state";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -31,6 +32,7 @@ import { lensOf } from "@/view/lens";
 
 import { aroundSplit } from "./aroundSplit";
 import { closeMenu, handlesShown, type MenuAt, selectItems, useEditing } from "./editing";
+import { hasTies, reshapedIn } from "./move";
 import { forget, startFrom } from "./penPath";
 import {
   aroundJoined,
@@ -186,12 +188,19 @@ function change(
   if (lost) say(`That took ${lost} with it. Ctrl+Z brings it back.`);
 }
 
-export const changeType = (id: string, type: PointType) =>
-  change((now) => {
+/** Gives a point another type. What is tied to a curve there comes along. Says whether it did. */
+export async function changeType(id: string, type: PointType) {
+  const edit = (now: Sketch) => {
     const { points } = solvedIn(now);
     const lead = endsAt(now, id).map(({ shape }) => shape.id);
     return keepMirrored(setType(asShown(now), points, id, type), points, lead);
-  });
+  };
+  const sketch = openSketch();
+  if (sketch && hasTies(sketch, reshapedIn(sketch, edit(sketch))))
+    return bendBy(sketch, edit, true);
+  change(edit);
+  return true;
+}
 
 function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
   const now = typeOf(sketch, id);
@@ -203,7 +212,7 @@ function TypeActions({ sketch, id }: { sketch: Sketch; id: string }) {
       help={help}
       isOn={type === now}
       whyNot={whyNotType(sketch, id, type)}
-      onClick={() => changeType(id, type)}
+      onClick={() => void changeType(id, type)}
     />
   ));
 }

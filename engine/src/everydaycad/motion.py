@@ -172,7 +172,7 @@ def try_new(
             kept = look_at(sketch.model_copy(update=more), variables, outside)
         except SketchError:
             continue  # They can't, as with two circles that have to be equal.
-        sketch = _written_down(sketch, inside(kept.start))
+        sketch = written_down(sketch, inside(kept.start))
         break
     try:
         return look_at(sketch, variables, outside)
@@ -281,7 +281,7 @@ def _slide(sketch: Sketch, rule: Constraint, outside: Outside) -> Iterator[Sketc
         )
 
 
-def _written_down(sketch: Sketch, place: Place) -> Sketch:
+def written_down(sketch: Sketch, place: Place) -> Sketch:
     points = [
         point.model_copy(update={"at": place.points[point.id]})
         for point in sketch.points
@@ -727,7 +727,23 @@ class Motion:
         off = np.abs(slides - ways @ (ways.T @ slides)).max(axis=0)
         # A line with one end that stays behind doesn't slide.
         rigid = [self.spans.change(self.coordinates, way) < STILL for way in slides.T]
-        return slides[:, (off < STILL) & rigid]
+        fine = (off < STILL) & rigid
+        for axis in np.flatnonzero(fine).tolist():
+            fine[axis] = self._goes_on(slides[:, axis] * math.sqrt(len(points)))
+        return slides[:, fine]
+
+    def _goes_on(self, way: Numbers) -> bool:
+        """Whether everything still holds a long way along. At the top of an arch, a
+        point can only slide sideways for a moment."""
+        step = np.zeros(self.equations.count + 1)
+        step[self.equations.unknown] = way
+        return all(
+            np.abs(self.equations.errors(self.unknowns + step[:-1] * far)).max(
+                initial=0
+            )
+            < CLOSE_ENOUGH
+            for far in (-self.size, self.size)
+        )
 
     # Dragging
 

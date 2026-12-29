@@ -440,6 +440,9 @@ Milliseconds on 2026-12-29, on the same PC while other work kept it busy. The sk
 - Sketches without curves are as quick as before.
 - Selecting a curve asks whether it can turn, which took 0.2 s there. A pull right after that waits for it. It can take a second when something in the sketch is squeezed to nearly nothing. So it does for a line of the large straight piece.
 
+- **At the very top of an arch a point can only go sideways for a moment.** Going by that alone, a drag slid it straight off, also on a plain circle. So before everything simply slides along, it is tried a long way out.
+- Giving a curve another rho, handle or type of point works as dragging does: the curve stays, and what is tied to it comes along. Only a variable goes through the ordinary solving, so then a loose curve can move a little too.
+
 **Not done:** dimensions to a curve, and ties to curved edges of parts other than round ones.
 
 ## Rebuilding only what changed

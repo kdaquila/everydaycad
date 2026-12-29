@@ -7156,6 +7156,7 @@ class Sketch(Step[ft.Sketch]):
             self._check_own(id)
         new = bending.set_type(self._as_shown(place), _complex(place), point, type)
         new = keep_mirrored(new, _complex(place), lead)
+        place = self._bring_along(new, place)
         shapes = [shape.id for shape, _ in bending.ends_at(new, point)]
         return self._edit(new, place, shapes, None)
 
@@ -7175,7 +7176,23 @@ class Sketch(Step[ft.Sketch]):
         way = complex(*self._spot(to))
         new = bending.set_handle(self._as_shown(place), _complex(place), id, end, way)
         new = keep_mirrored(new, _complex(place), leading(new, id, end))
-        return self._edit(new, place, [id], None)
+        return self._edit(new, self._bring_along(new, place), [id], None)
+
+    def _bring_along(self, new: ft.Sketch, place: "Place") -> "Place":
+        """Where everything goes once curves have the shapes that they have in `new`.
+        They stay where they are, and what is tied to them comes along. If that can't
+        be, it is all left to where the sketch is solved."""
+        from everydaycad.motion import checked, written_down
+        from everydaycad.relations import SketchError, inside
+        from everydaycad.solver import follow
+
+        here, variables = inside(place), self._model.file.variables
+        before = written_down(self._as_shown(place), here)
+        try:
+            ready = checked(written_down(new, here), variables, self._outside())
+            return follow(ready, Formulas(variables), before)
+        except SketchError:
+            return place
 
     def _check_own(self, id: str) -> None:
         from everydaycad.projecting import edge_of
@@ -7188,7 +7205,9 @@ class Sketch(Step[ft.Sketch]):
     def set_rho(self, conic: str, rho: Size) -> Edited:
         """Make a conic curve go further towards its corner, or less far. `rho` is from
         0.01 to 0.99, or a formula, as in `conic`."""
-        shape, place = self.shape(conic), self._motion().start
+        from everydaycad.relations import SketchError, drawn
+
+        shape = self.shape(conic)
         if not isinstance(shape, ft.Conic):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
         _check_rho(rho, self._model)
@@ -7198,8 +7217,13 @@ class Sketch(Step[ft.Sketch]):
                 update={"rho": rho if isinstance(rho, str) else float(rho)}
             ),
         )
+        try:
+            place = self._motion().start
+        except SketchError:  # This may be what puts it right.
+            new = keep_mirrored(new, _complex(drawn(self.data)), [shape.id])
+            return self._edit(new, None, [shape.id], None)
         new = keep_mirrored(new, _complex(place), [shape.id])
-        return self._edit(new, place, [shape.id], None)
+        return self._edit(new, self._bring_along(new, place), [shape.id], None)
 
     def set_construction(self, *shapes: str, construction: bool = True) -> Edited:
         """Make these lines, arcs, circles and curves only guide others, or not any more

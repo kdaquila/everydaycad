@@ -21,10 +21,10 @@ from everydaycad.format_types import Conic, Curve, Sketch, Variable
 from everydaycad.formulas import Formulas
 from everydaycad.motion import (
     Motion,
-    _written_down,
     look_at,
     says_nothing_new,
     try_new,
+    written_down,
 )
 from everydaycad.relations import (
     Place,
@@ -32,6 +32,7 @@ from everydaycad.relations import (
     centers,
     drawn,
     inside,
+    points_of,
     relations,
 )
 from everydaycad.solver import follow, solve
@@ -504,7 +505,7 @@ def test_a_handle_stops_where_the_hump_that_a_line_touches_is_gone() -> None:
 def _pull_handle(d: Bends, curve: str, line: str, handles: list[Spot]) -> int:
     """How often it couldn't follow."""
     now = d.sketch()
-    now = _written_down(now, inside(solve(now, Formulas())))
+    now = written_down(now, inside(solve(now, Formulas())))
     refused = 0
     for handle in handles:
         bent = now.model_copy(deep=True)
@@ -518,7 +519,7 @@ def _pull_handle(d: Bends, curve: str, line: str, handles: list[Spot]) -> int:
         was = drawn(now).points
         assert max(math.dist(at, place.points[id]) for id, at in was.items()) < 5
         assert off_touch(bent, place, line, curve) < GOOD
-        now = _written_down(bent, inside(place))
+        now = written_down(bent, inside(place))
     return refused
 
 
@@ -529,7 +530,7 @@ def test_a_change_of_a_formula_for_rho_brings_things_along() -> None:
     d.rule("coincident", point, curve)
     formulas = Formulas([Variable(name="full", value=0.8)])
     before = d.sketch()
-    before = _written_down(before, inside(solve(before, formulas)))
+    before = written_down(before, inside(solve(before, formulas)))
     after = before.model_copy(deep=True)
     next(it for it in after.shapes if isinstance(it, Conic)).rho = "full"
     place = follow(after, formulas, before)
@@ -616,3 +617,59 @@ def test_a_curve_is_trimmed_as_it_is_shown_after_the_line_beside_it_turned():
     left = shapes_at(found.sketch, look_at(found.sketch, variables).start)[curve]
     for t in (0.25, 0.5, 0.75, 1):
         assert abs(shown.at(shown.nearest(left.at(t))) - left.at(t)) < 2e-5
+
+
+@pytest.mark.parametrize("is_round", [False, True])
+def test_a_point_at_the_very_top_doesnt_slide_off(is_round: bool):
+    d = Bends()
+    if is_round:
+        middle = d.point(30, 0)
+        shape = d.circle(middle, 30)
+        d.fix(middle)
+        d.size("radius", 30, shape)
+    else:
+        ends = d.point(0, 0), d.point(30, 60), d.point(60, 0)
+        shape = d.conic(*ends)
+        d.fix(*ends)
+    top = d.point(30, 30)
+    d.rule("coincident", top, shape)
+    motion = look_at(d.sketch(), [])
+    drag = motion.grab(top)
+    for to in [(31, 29.9), (40, 25), (50, 15), (58, 3)]:
+        drag.pull(to)
+        assert off_curve(motion.sketch, drag.place, top, shape) < GOOD
+    assert drag.at[0] > 45
+
+
+def loose_arch() -> tuple[ecad.Model, ecad.Sketch, str, str]:
+    """A loose conic with a point on it."""
+    model = ecad.new("Arch")
+    sketch = model.add_part("Plate").add_sketch("Outline")
+    conic = sketch.conic((0, 0), (60, 0), (30, 60), 0.5).conic_id
+    line = sketch.path([(20, 29), (20, 70)]).shapes[0]
+    sketch.data.constraints.clear()
+    sketch.data.dimensions.clear()
+    shape = sketch.shape(line)
+    assert shape.kind == "line"
+    sketch.coincident(shape.start, conic)
+    return model, sketch, conic, shape.start
+
+
+def test_a_conic_stays_where_it_is_when_python_gives_it_another_rho():
+    _, sketch, conic, point = loose_arch()
+    before = dict(sketch.places)
+    sketch.set_rho(conic, 0.7)
+    after = dict(sketch.places)
+    assert math.dist(before[point], after[point]) > 1
+    for id in points_of(sketch.shape(conic)):
+        assert math.dist(before[id], after[id]) < 0.01
+
+
+def test_a_rho_can_be_put_right_after_its_variable_went_too_far():
+    model, sketch, conic, _ = loose_arch()
+    model.set_variable("full", 0.4)
+    sketch.set_rho(conic, "full")
+    model.set_variable("full", 1.4)
+    assert model.problems
+    sketch.set_rho(conic, 0.5)
+    assert not model.problems

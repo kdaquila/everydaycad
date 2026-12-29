@@ -60,14 +60,17 @@ function bend(sketch: Sketch, edit: Edit) {
   return bringAlong(before, edit(before));
 }
 
-/** Does this to the open sketch, along with all that is tied to the curves it changes. Says whether it did. */
-export function bendBy({ id }: Sketch, edit: Edit) {
+/**
+ * Does this to the open sketch, along with all that is tied to the curves it changes. Says whether it
+ * did. If those can't follow it isn't done, or with `anyway`, the curves move too.
+ */
+export function bendBy({ id }: Sketch, edit: Edit, anyway = false) {
   const isStale = watchIds();
   return inLine(async () => {
     const sketch = openSketch();
     if (!sketch || sketch.id !== id || isStale()) return false;
     const found = await bend(sketch, edit);
-    if (typeof found === "string") {
+    if (typeof found === "string" && !anyway) {
       say(CANT_BEND);
       return false;
     }
@@ -75,8 +78,11 @@ export function bendBy({ id }: Sketch, edit: Edit) {
       say(CHANGED);
       return false;
     }
-    const { moves } = found;
-    changeSketch(id, () => (moves.length ? withAllPlaces(found.sketch, moves) : edit(sketch)));
+    changeSketch(id, () =>
+      typeof found !== "string" && found.moves.length
+        ? withAllPlaces(found.sketch, found.moves)
+        : edit(sketch),
+    );
     return true;
   });
 }

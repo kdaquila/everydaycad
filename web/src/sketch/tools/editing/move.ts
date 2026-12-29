@@ -172,7 +172,7 @@ export function startDrag(
   };
 }
 
-const reshapedIn = (before: Sketch, after: Sketch) => {
+export const reshapedIn = (before: Sketch, after: Sketch) => {
   const old = new Map(before.shapes.map((each) => [each.id, each]));
   return after.shapes.flatMap((each) =>
     (each.kind === "curve" || each.kind === "conic") && !isSame(each, old.get(each.id))
@@ -211,7 +211,7 @@ export async function bringAlong(
 }
 
 /** Whether a constraint holds something to one of these curves. */
-const hasTies = (sketch: Sketch, curves: string[]) =>
+export const hasTies = (sketch: Sketch, curves: string[]) =>
   sketch.constraints.some(
     ({ kind, items }) =>
       (kind === "coincident" || kind === "tangent") && items.some((id) => curves.includes(id)),

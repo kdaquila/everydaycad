@@ -12,6 +12,7 @@ import { useServer } from "@/server/store";
 import { useWindow } from "@/state/window";
 
 import { selectItems, useEditing } from "./editing/editing";
+import { changeType } from "./editing/Menus";
 import { click, drag, openInPage, sketchNow, user } from "./editing/mouseForTest";
 import { line, sketchForTest } from "./editing/sketchForTest";
 
@@ -221,4 +222,20 @@ test("a rho that is typed along with a move brings along what is tied to the cur
     });
   expect(Math.max(...sides)).toBeCloseTo(0, 1);
   expect(at.get("p1")![0]).toBeCloseTo(-35, 0);
+});
+
+test("a curve stays where it is when a point of it gets another type", async () => {
+  await openInPage({
+    ...bent,
+    constraints: [{ id: "c1", kind: "coincident", items: ["p7", "s1"] }],
+  });
+  await act(settled);
+  const before = solvedIn(sketchNow()).points;
+  await act(() => changeType("p4", "corner"));
+  await act(settled);
+  const after = solvedIn(sketchNow()).points;
+  for (const id of ["p2", "p4"])
+    expect(lengthOf(minus(after.get(id)!, before.get(id)!))).toBeLessThan(0.01);
+  expect(lengthOf(minus(after.get("p7")!, before.get("p7")!))).toBeGreaterThan(0.5);
+  expect(off(after.get("p7")!, "s1")).toBeLessThan(0.02);
 });
