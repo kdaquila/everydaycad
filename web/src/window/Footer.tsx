@@ -21,7 +21,7 @@ import { askFor, isChanged } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
-import { useAsDrawn, useMovedParts } from "@/model/open";
+import { useAsDrawn, useHidesTwins, useMovedParts } from "@/model/open";
 import { PartHint } from "@/move/PartHint";
 import { useMove } from "@/move/state";
 import { useServer } from "@/server/store";
@@ -123,6 +123,7 @@ function Message() {
 /** Says why moved parts are somewhere else for now, so that nobody thinks that they jumped. */
 function AsDrawn() {
   const moved = useMovedParts();
+  const isHiding = useHidesTwins();
   if (!useAsDrawn() || !moved[0]) return null;
   const isOne = moved.length === 1;
   return (
@@ -132,6 +133,7 @@ function AsDrawn() {
         {isOne ? `${moved[0].name} is` : "Moved parts are"} shown where{" "}
         {isOne ? "it was" : "they were"} drawn. {isOne ? "It goes" : "They go"} back to{" "}
         {isOne ? "its place" : "their places"}, the thin outline, when you're done here.
+        {isHiding && " Copies are right inside each other there, so you see one of them."}
       </span>
     </p>
   );

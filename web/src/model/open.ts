@@ -22,6 +22,7 @@ import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { usePreview } from "./preview";
+import { atWork, hiddenTwins, useAtWork } from "./twins";
 
 /* What the window shows of the open document: its solids, and what is wrong with it. */
 
@@ -197,6 +198,32 @@ function showPreview(
   });
 }
 
+/** Without the parts that are right inside another one now. `work` is what the open tool is about. */
+function apart(
+  parts: ShownPart[],
+  file: EcadFile | null,
+  document: EcadDocument | undefined,
+  work: string,
+) {
+  if (!file || !document) return parts;
+  const ids = parts.map(({ solid }) => solid.id);
+  const hidden = hiddenTwins(file, document, ids, work);
+  return hidden.size ? parts.filter(({ solid }) => !hidden.has(solid.id)) : parts;
+}
+
+/** Whether copies are left out of the view now, as they are right inside each other. */
+export function useHidesTwins() {
+  const document = useCurrentDocument();
+  const file = useServer((state) => state.file);
+  const solids = useServer((state) => state.solids);
+  const work = useAtWork();
+  const asDrawn = useAsDrawn();
+  return useMemo(() => {
+    const parts = asDrawn ? show(file, document, solids, AS_DRAWN) : [];
+    return apart(parts, file, document, work).length < parts.length;
+  }, [file, document, solids, work, asDrawn]);
+}
+
 /** What the view shows: the parts as they are, or as they would be after what is being done. */
 export function useShownParts() {
   const document = useCurrentDocument();
@@ -204,20 +231,20 @@ export function useShownParts() {
   const solids = useServer((state) => state.solids);
   const preview = usePreview((state) => state.preview);
   const placeOf = usePlaces();
-  return useMemo(
-    () =>
-      preview
-        ? showPreview(preview, file, document, placeOf)
-        : show(file, document, solids, placeOf),
-    [file, document, solids, preview, placeOf],
-  );
+  const work = useAtWork();
+  return useMemo(() => {
+    const parts = preview
+      ? showPreview(preview, file, document, placeOf)
+      : show(file, document, solids, placeOf);
+    return placeOf === AS_DRAWN ? apart(parts, file, document, work) : parts;
+  }, [file, document, solids, preview, placeOf, work]);
 }
 
 export function shownParts() {
   const { preview } = usePreview.getState();
-  return preview
-    ? showPreview(preview, useServer.getState().file, currentDocument(), places())
-    : shownNow();
+  const [file, document] = [useServer.getState().file, currentDocument()];
+  const parts = preview ? showPreview(preview, file, document, places()) : shownNow();
+  return isAsDrawn() ? apart(parts, file, document, atWork()) : parts;
 }
 
 /** The parts as they are saved, without what a preview adds. */

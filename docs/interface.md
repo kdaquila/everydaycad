@@ -272,6 +272,7 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - `placesFor` in `choices.ts` puts new copies beside what is there, with their long sides next to each other.
 - `state/copies.ts` knows which part is a copy of which, and what follows from that: `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
 - `state/order.ts` finds the copies that their original needs, by the same rules as `order.py`, and `order.python.test.ts` compares the two. A tool that would make such a circle, as Combine can, says so in its panel. `change` in `state/file.ts` refuses any other change that would.
+- While a tool or a sketch shows all parts where they were drawn, a copy is right inside its original. So `model/twins.ts` leaves all but one of them out of the view: the one that is worked on, or else the original. Copies with steps of their own stay, as they look different.
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
 - Deleting a part names its copies, here and in other documents. They go along, or stay with a mark.
 
