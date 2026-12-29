@@ -266,8 +266,8 @@ def test_a_broken_step_behind_a_joint_is_a_problem():
 
 @pytest.mark.parametrize("is_late", [False, True])
 def test_joints_on_copies_in_the_same_document(is_late: bool):
-    """A copy has the shape of its original after all steps of that, which can come later
-    in the list. So a broken one there counts for the joints of the copy."""
+    """A copy has the shape of its original after all steps of that, which can come
+    later in the list. So a broken one there counts for the joints of the copy."""
     model = ecad.new("Row")
     model.set_variable("deep", 10)
     base, original = plate(model, "Base"), plate(model, "Block")
