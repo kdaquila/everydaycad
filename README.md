@@ -89,7 +89,7 @@ You can write scripts yourself, too. Save this as `thicker.py` in your `my-parts
 ```python
 import everydaycad as ecad
 
-model = ecad.open("Key tag.ecad.json", by="My script")
+model = ecad.open("../my-parts/Key tag.ecad.json", by="My script")
 tag = model.parts["Part 1"]
 print("Before:", tag.size)
 
@@ -100,10 +100,10 @@ print("After:", tag.size)
 model.save(by="My script", note="Thicker, and in brass")
 ```
 
-Then run it in the second terminal, in that folder. What follows `--project` is the way to `engine` in the repo, so from another folder it is a different one:
+Then open a terminal in the folder of the repo, and run it there. Paths in a script start from the folder that you run it in, which is why this one says `../my-parts/`.
 
 ```
-uv run --project ../everydaycad/engine python thicker.py
+uv run --project engine python ../my-parts/thicker.py
 ```
 
 It prints the size before and after, and the tag in the app gets thicker and turns to brass.

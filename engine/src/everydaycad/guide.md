@@ -8,7 +8,7 @@ Run a script with the engine in the person's clone of the repo, from any folder.
 uv run --project path/to/everydaycad/engine python path/to/script.py
 ```
 
-If you were given a command that printed this guide, use the same one, with your script in place of `-m everydaycad`.
+If you were given a command that printed this guide, use the same one, with your script in place of `-m everydaycad`. In the clone's own folder, it is only `--project engine`. Paths in a script start from the folder that you run it in.
 
 ## How to work
 
