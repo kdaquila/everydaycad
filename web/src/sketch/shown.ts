@@ -15,13 +15,21 @@ import {
 const isOutline = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => sketchesOf(step).includes(id)) ?? false;
 
-/** Whether a sweep goes along lines of a sketch, or a loft starts or ends in a point of it. */
+/**
+ * Whether a sweep or an array goes along lines of a sketch, or a loft starts or ends in a point of it,
+ * or an array has copies at its points.
+ */
 const isPath = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
     (step) =>
       (step.kind === "sweep" &&
         step.path.kind === "along" &&
         step.path.items.some(({ on }) => on.startsWith(`${id}/`))) ||
+      (step.kind === "array" &&
+        (step.shape.kind === "points"
+          ? step.shape.sketch === id
+          : step.shape.kind === "curve" &&
+            step.shape.path.some(({ on }) => on.startsWith(`${id}/`)))) ||
       (step.kind === "loft" &&
         step.sections.some((each) => each.kind === "point" && each.at.on.startsWith(`${id}/`))),
   ) ?? false;
@@ -30,12 +38,13 @@ const isPath = (id: string, document: EcadDocument | undefined) =>
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
   isOutline(id, document) || isPath(id, document);
 
-/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve or a helix goes around one. */
+/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve, a helix or an array goes by one. */
 export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
     (step) =>
       (isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`))) ||
       (step.kind === "revolve" && step.axis.startsWith(`${id}/`)) ||
+      (step.kind === "array" && "axis" in step.shape && step.shape.axis?.startsWith(`${id}/`)) ||
       (step.kind === "sweep" && step.path.kind === "helix" && step.path.axis.startsWith(`${id}/`)),
   ) ?? false;
 

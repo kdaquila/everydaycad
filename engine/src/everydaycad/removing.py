@@ -10,13 +10,17 @@ from dataclasses import dataclass
 from everydaycad import format
 from everydaycad.brought import leaning_on, let_names_follow
 from everydaycad.format_types import (
+    Array,
     Combine,
     EcadDocument,
     EcadFile,
+    Insert,
     Joint,
     Sketch,
+    Step,
 )
 from everydaycad.placing import Placing, in_wholes
+from everydaycad.repeating import place_parts
 
 
 @dataclass(frozen=True)
@@ -41,16 +45,20 @@ class Removal:
     all of this goes."""
 
 
-def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
+def needing(
+    document: EcadDocument, gone: Iterable[str], parts: Collection[str] = ()
+) -> set[str]:
     """These steps, and every step that can't be there without them: those that use what
-    one of them made, and those that change a part that nothing makes any more."""
+    one of them made, and those that change a part that nothing makes any more. An array
+    can do without some of what it repeats, but not without all of it. `parts` are those
+    that go."""
     found = set(gone)
     makes = {
         step.part: step.id
         for step in reversed(document.steps)
         if format.makes_part(step)
     }
-    uses = {step.id: format.uses(step) for step in document.steps}
+    uses = {step.id: _uses(step) for step in document.steps}
     combines = [it for it in document.steps if isinstance(it, Combine)]
     leaning = {step.id: leaning_on(document, step) for step in combines}
     before = -1
@@ -59,7 +67,11 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
         for step in document.steps:
             own = [step.part or "", *format.combined(step)]
             made_by = {makes.get(id) for id in own} if format.builds(step) else set()
-            if made_by & found or uses[step.id] & found:
+            if (
+                made_by & found
+                or uses[step.id] & found
+                or (isinstance(step, Array) and _is_empty(step, found, parts))
+            ):
                 found.add(step.id)
         for id, others in leaning.items():
             if id in found:
@@ -67,13 +79,52 @@ def needing(document: EcadDocument, gone: Iterable[str]) -> set[str]:
     return found
 
 
+def _uses(step: Step) -> set[str]:
+    repeated = step.repeats or [] if isinstance(step, Array) else []
+    return format.uses(step) - {*repeated}
+
+
+def _is_empty(array: Array, gone: Collection[str], parts: Collection[str]) -> bool:
+    """Whether nothing is left that it repeats."""
+    return all(it in gone for it in array.repeats or ()) and all(
+        it in parts for it in array.parts or ()
+    )
+
+
+def _with_copies(
+    document: EcadDocument, steps: Collection[str], parts: Collection[str]
+) -> set[str]:
+    """These parts, and the copies of whole parts that go because an array does, or
+    because another part of the same copy does."""
+    found = {*parts}
+    copies = [it for it in document.steps if isinstance(it, Insert) and it.array]
+    before = -1
+    while copies and before != len(found):
+        before = len(found)
+        first = {it.id for it in document.steps if it.part in found}
+        going = needing(document, {*steps, *first}, found)
+        left_out = {
+            (it.array, it.number)
+            for it in copies
+            if it.part in found and it.original not in found
+        }
+        found |= {
+            it.part
+            for it in copies
+            if it.array in going or (it.array, it.number) in left_out
+        }
+    return found
+
+
 def plan(
     document: EcadDocument, steps: Collection[str] = (), parts: Collection[str] = ()
 ) -> Removal:
-    """What goes when these steps and parts are taken out."""
+    """What goes when these steps and parts are taken out. To take out a copy that an
+    array makes is to skip it, so all parts of that copy go."""
+    parts = _with_copies(document, steps, parts)
     inside = {step.id: step for step in document.steps if step.part in parts}
     first = {id for id, step in inside.items() if format.builds(step)}
-    going = needing(document, {*steps, *first})
+    going = needing(document, {*steps, *first}, parts)
     # What is left in those parts goes too, unless something that stays needs it.
     idle = inside.keys() - going
     freed: set[str] = set()
@@ -172,6 +223,7 @@ def carry_out(
     for step in document.steps:
         if step.id in gone and isinstance(step, Combine):
             let_names_follow(document, step, None)
+    _leave_out(document, gone, removal.parts)
     document.steps[:] = [step for step in document.steps if step.id not in gone]
     parts, joints = set(removal.parts), set(removal.joints)
     document.parts[:] = [part for part in document.parts if part.id not in parts]
@@ -182,6 +234,38 @@ def carry_out(
             group.parts = [id for id in group.parts if id not in parts]
         document.rigid_groups = groups or None
     bring_back(document, were)
+
+
+def _leave_out(
+    document: EcadDocument, gone: Collection[str], parts: Collection[str]
+) -> None:
+    """Let the arrays that stay do without what goes. A copy that goes is skipped,
+    unless it goes because its original does, which can be gone already."""
+    stay = {part.id for part in document.parts} - {*parts}
+    for array in document.steps:
+        if not isinstance(array, Array) or array.id in gone:
+            continue
+        if not _is_empty(array, gone, parts):
+            array.repeats = [it for it in array.repeats or () if it not in gone] or None
+            array.parts = [it for it in array.parts or () if it not in parts] or None
+        skipped = {
+            it.number
+            for it in document.steps
+            if isinstance(it, Insert)
+            and it.id in gone
+            and it.array == array.id
+            and it.number is not None
+            and it.original in stay
+        }
+        if skipped:
+            array.skip = in_order({*(array.skip or ()), *skipped})
+
+
+def in_order(copies: Iterable[int | str]) -> list[int | str]:
+    """Numbers of copies from low to high, and those at points by their ids."""
+    copies = [*copies]
+    numbers = sorted(it for it in copies if isinstance(it, int))
+    return [*numbers, *sorted(it for it in copies if isinstance(it, str))]
 
 
 def whereabouts(document: EcadDocument) -> dict[str, Placing]:
@@ -195,9 +279,7 @@ def bring_back(document: EcadDocument, were: Mapping[str, Placing]) -> None:
     """Put the parts that aren't used up any more where they are on the whole, which can
     have moved since. `were` is from before that changed."""
     used = format.used_up(document)
-    for part in document.parts:
-        if part.id in were and part.id not in used:
-            part.place = were[part.id].written()
+    place_parts(document, {id: it for id, it in were.items() if id not in used})
 
 
 def named(document: EcadDocument, removal: Removal) -> list[str]:

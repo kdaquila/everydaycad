@@ -6,7 +6,9 @@ import { isCombining } from "@/combining/state";
 import { isBlending } from "@/blend/state";
 import { escapeLoft, finishLoft } from "@/loft/mode";
 import { isLofting } from "@/loft/state";
+import { escapeArray, finishArray } from "@/array/mode";
 import { escapeShell, finishShell } from "@/shell/mode";
+import { isArraying } from "@/array/state";
 import { isShelling } from "@/shell/state";
 import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
@@ -130,6 +132,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeExtrude() ||
         escapeBlend() ||
         escapeShell() ||
+        escapeArray() ||
         escapeLoft() ||
         escapeCombine() ||
         escapeHole() ||
@@ -151,6 +154,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isExtruding() ||
     isBlending() ||
     isShelling() ||
+    isArraying() ||
     isLofting() ||
     isCombining() ||
     isDrilling() ||
@@ -175,6 +179,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isShelling()) finishShell();
+    else if (isArraying()) finishArray();
     else if (isLofting()) finishLoft();
     else if (isCombining()) finishCombine();
     else if (isDrilling()) finishHole();

@@ -26,7 +26,7 @@ def test_the_python_api_examples(
     placing, joining, freeing, *others = others
     grouping, relating, locating, holding_true, *others = others
     documents, *others = others
-    copying, duplicating, *others = others
+    copying, repeating, duplicating, *others = others
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
     combining, *others = others
@@ -84,6 +84,7 @@ def test_the_python_api_examples(
     assert capsys.readouterr().out == "(90.0, 60.0) []\n"
     run(documents)
     run(copying)
+    run(repeating)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()
     assert (tmp_path / "arm.stl").exists()

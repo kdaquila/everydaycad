@@ -1,6 +1,7 @@
 import type { EcadDocument, Joint, Part, RigidGroup, Step } from "@/format";
 import type { Picked } from "@/model/selection";
-import { builds, usesOfStep } from "@/state/removing";
+import { usesOfStep } from "@/state/removing";
+import { builds } from "@/state/repeating";
 
 /* What the list of parts and steps has in it, and in which order. */
 

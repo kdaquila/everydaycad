@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
+import { editArray } from "@/array/mode";
+import { useArray } from "@/array/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
 import { editLoft } from "@/loft/mode";
@@ -132,6 +134,14 @@ const file: EcadFile = {
           others: [{ part: "motor" }],
           keep: true,
         },
+        {
+          id: "row",
+          name: "Row",
+          kind: "array",
+          part: "plate",
+          repeats: ["ball"],
+          shape: { kind: "line", count: 2, axis: "X", distance: 5 },
+        },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
@@ -172,6 +182,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useShell.setState(useShell.getInitialState(), true);
+  useArray.setState(useArray.getInitialState(), true);
   useLoft.setState(useLoft.getInitialState(), true);
   useCombine.setState(useCombine.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
@@ -232,6 +243,7 @@ const starts = {
   "a revolve": run("revolve"),
   "a sweep": run("sweep"),
   "a loft": run("loft"),
+  "an array": run("array"),
   "a joint": run("joint"),
   "a rigid group": run("rigidGroup"),
   "a variable": run("newVariable"),
@@ -250,6 +262,7 @@ const starts = {
   "changing a revolve": () => editExtrude("ball"),
   "changing a sweep": () => editExtrude("coil"),
   "changing a loft": () => editLoft("neck"),
+  "changing an array": () => editArray("row"),
   "changing an import": () => editImport("motor"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
@@ -273,6 +286,8 @@ const open = {
   "a sweep": starts["changing a sweep"],
   "a new loft": starts["a loft"],
   "a loft": starts["changing a loft"],
+  "a new array": starts["an array"],
+  "an array": starts["changing an array"],
   "a hole": starts["a hole"],
   "a box": starts["a box"],
   "a pipe": starts["a pipe"],
@@ -289,6 +304,7 @@ const now = () => ({
   blend: useBlend.getState().draft,
   shell: useShell.getState().draft,
   loft: useLoft.getState().draft,
+  array: useArray.getState().draft,
   combine: useCombine.getState().draft,
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,

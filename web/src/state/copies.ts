@@ -1,6 +1,7 @@
 import type { EcadDocument, EcadFile, Insert, Part, Step } from "@/format";
 
 import { combinedIn, within } from "./combining";
+import { builds } from "./repeating";
 
 /*
  * Parts that are copies of another part of the same file, in this document or in another one.
@@ -154,13 +155,10 @@ export function allSteps(file: EcadFile, document: EcadDocument, homes = homesOf
     if (before) return before;
     if (!pieces.has(home)) pieces.set(home, within(home));
     const parts = pieces.get(home)!.get(original);
-    const own = home.steps.filter((step) => makesShape(step) && parts?.has(step.part ?? ""));
+    const own = home.steps.filter((step) => builds(step) && parts?.has(step.part ?? ""));
     const found = named(own, [...copied, original]);
     known.set(original, found);
     return found;
   }
   return named(document.steps, []);
 }
-
-const NO_SHAPE = new Set<Step["kind"]>(["sketch", "plane", "axis", "point", "ucs"]);
-const makesShape = ({ kind }: Step) => !NO_SHAPE.has(kind);

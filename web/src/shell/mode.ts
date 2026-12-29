@@ -1,3 +1,4 @@
+import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { useAreas } from "@/area/state";
 import { whyNotBesideCombine } from "@/combining/state";
@@ -48,6 +49,7 @@ function whyNotNow() {
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
     whyNotBesideLoft() ??
+    whyNotBesideArray() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()
   );
@@ -379,6 +381,9 @@ usePickAgain.subscribe(({ where }) => {
 });
 useLoft.subscribe(() => {
   if (isLofting()) cancelShell();
+});
+useArray.subscribe(() => {
+  if (isArraying()) cancelShell();
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelShell();

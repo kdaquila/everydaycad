@@ -1,0 +1,249 @@
+"""Puts the copies of an array on a part.
+
+All copies of a step are added or cut in one go. One by one, a plate with a hundred
+holes takes ten times as long, and it gets worse with every hole.
+
+The original leads. A fillet or chamfer on it goes on every copy as well: one from
+before the array is made again on the copies by the array itself, and one from after it
+goes on all of them in its own step. `Spreading` finds the edges for both, by their
+names. Where the shape is different at a copy, such as at the rim of the plate, an edge
+can be missing. Then that copy goes without it.
+"""
+
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass, replace
+
+from build123d import Edge
+
+from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.combining import put
+from everydaycad.format_types import (
+    Chamfer,
+    Extrude,
+    Fillet,
+    FilletGroup,
+    Loft,
+    Revolve,
+    Sweep,
+)
+from everydaycad.naming import (
+    NamedSolid,
+    adds_up,
+    combine,
+    does_something,
+    has_loose_piece,
+)
+from everydaycad.placing import DRAWN, Placing
+from everydaycad.repeating import on_repeat, renamed, spread
+from everydaycad.shapes import EdgeFinder, find_shapes
+
+
+class NotRepeated(ValueError):
+    """Why the copies can't be made, in words for a person."""
+
+
+@dataclass(frozen=True)
+class Within:
+    """That something is on a copy of an array."""
+
+    array: str
+    copy: str
+    placing: Placing
+
+
+@dataclass(frozen=True)
+class Item:
+    """One step, as it is somewhere. The original isn't in any array."""
+
+    step: str
+    within: tuple[Within, ...] = ()
+    """From the inside out."""
+
+    @property
+    def placing(self) -> Placing:
+        return self.placed_by(lambda _: True)
+
+    def placed_by(self, counts: Callable[[str], bool]) -> Placing:
+        """Where it is, going by only some of the arrays."""
+        found = DRAWN
+        for it in self.within:
+            if counts(it.array):
+                found = found.then(it.placing)
+        return found
+
+    def on(self, within: Within) -> "Item":
+        return replace(self, within=(*self.within, within))
+
+    def called(self, name: str) -> str:
+        for it in self.within:
+            name = on_repeat(it.array, it.copy, name)
+        return name
+
+
+@dataclass(frozen=True)
+class Tool:
+    """An add or a cut that is repeated."""
+
+    step: Extrude | Revolve | Sweep | Loft
+    misses: str
+    """What to say if none of it meets the part."""
+    is_checked: bool
+    """Whether to measure if Open CASCADE did it right."""
+    pieces: Callable[[NamedSolid, Item], list[NamedSolid]]
+    """What is added or cut there, by the names of the original."""
+
+
+@dataclass(frozen=True)
+class Laid:
+    """An array whose copies have a place, as fillets and chamfers need it."""
+
+    id: str
+    inside: frozenset[str]
+    """Every step that it repeats."""
+    copies: tuple[str, ...]
+    """Those that aren't skipped."""
+
+    @property
+    def for_spread(self) -> tuple[str, Collection[str], Collection[str]]:
+        return self.id, self.inside, self.copies
+
+
+@dataclass(frozen=True)
+class Making:
+    """Everything that an array does to its part."""
+
+    laid: Laid
+    before: tuple[Laid, ...]
+    """The arrays before it, from old to new."""
+    work: Sequence[tuple[Tool, list[Item]] | Fillet | Chamfer]
+    """What to do on the copies, in the order of the originals."""
+    left_out: frozenset[str]
+    """Names that people gave. Those can change, so no copy has them."""
+    size_of: Callable[[float | str], float]
+    keep_going: Callable[[], None]
+
+    def build(self, part: NamedSolid | None) -> NamedSolid:
+        assert part
+        now = part
+        is_changed = False
+        for work in self.work:
+            if isinstance(work, (Fillet, Chamfer)):
+                now = self._blend(now, work)
+            else:
+                now = self._add_or_cut(now, *work)
+                is_changed = True
+        if is_changed and not now.raw.is_valid:
+            message = "Open CASCADE makes a broken solid here. Move the copies a "
+            raise NotRepeated(message + "little, so that round faces don't just touch.")
+        return now
+
+    def _add_or_cut(
+        self, part: NamedSolid, tool: Tool, items: list[Item]
+    ) -> NamedSolid:
+        if not items:  # A count of 1, or all of them are skipped.
+            return part
+        step = tool.step
+        pieces: list[NamedSolid] = []
+        for item in items:
+            self.keep_going()
+            pieces += [self._called(it, item) for it in tool.pieces(part, item)]
+        if not pieces:
+            raise NotRepeated(f'None of the copies of "{step.name}" meet the part.')
+        is_cut = step.operation == "cut"
+        operation = "cut" if is_cut else "add"
+        keep = not is_cut and step.keep_lines
+        changed = combine(operation, part, pieces, keep_lines=keep)
+        self.keep_going()
+        missed = "Open CASCADE can't work out where the copies meet the part. Move "
+        missed += "them a little."
+        if tool.is_checked and not adds_up(operation, part, pieces, changed):
+            raise NotRepeated(missed)
+        if changed is None:
+            raise NotRepeated("The copies cut the whole part away.")
+        if not is_cut and has_loose_piece(changed, part):
+            raise NotRepeated(self._loose(changed))
+        volume = part.raw.volume
+        if abs(changed.raw.volume - volume) <= 1e-9 * max(volume, 1):
+            if not does_something(operation, part, pieces):
+                if is_cut:
+                    message = f'None of the copies of "{step.name}" meet the part.'
+                    raise NotRepeated(message)
+                message = f'The copies of "{step.name}" are all inside the part, so '
+                raise NotRepeated(f"{message}they add nothing.")
+            if not adds_up(operation, part, pieces, changed):
+                raise NotRepeated(missed)
+        return changed
+
+    def _called(self, solid: NamedSolid, item: Item) -> NamedSolid:
+        def names[T](things: dict[T, list[str]]) -> dict[T, list[str]]:
+            return {
+                thing: [item.called(it) for it in own if it not in self.left_out]
+                for thing, own in things.items()
+            }
+
+        return replace(
+            solid,
+            raw_names=names(solid.raw_names),
+            raw_edges=names(solid.raw_edges),
+            steps=(self.laid.id,),
+        )
+
+    def _loose(self, changed: NamedSolid) -> str:
+        """Which copies don't touch the part, by the solids that have nothing else on
+        them."""
+        start = f"{self.laid.id}/"
+        found: list[str] = []
+        for solid in changed.raw.solids():
+            names = [changed.raw_names.get(face, []) for face in solid.faces()]
+            if all(own and own[0].startswith(start) for own in names):
+                found += [own[0][len(start) :].partition("(")[0] for own in names]
+        copies = [it for it in self.laid.copies if it in found]
+        if not copies:
+            return "Some of the copies don't touch the part. Move or skip them."
+        which = listed(copies)
+        if len(copies) == 1:
+            return f"Copy {which} doesn't touch the part. Skip it, or move the copies."
+        return f"Copies {which} don't touch the part. Skip them, or move the copies."
+
+    def _blend(self, part: NamedSolid, step: Fillet | Chamfer) -> NamedSolid:
+        """What a fillet or chamfer did on the originals, on the copies."""
+        finder = EdgeFinder(part, find_shapes(part))
+        groups: list[Group] = []
+        called: list[list[str]] = []
+        taken: set[Edge] = set()
+        for group in step.groups:
+            size = group.radius if isinstance(group, FilletGroup) else group.distance
+            names = spread(group.edges, [it.for_spread for it in self.before])
+            edges: dict[Edge, str] = {}
+            for copy in self.laid.copies:
+                for name in names:
+                    own = renamed(name, self.laid.inside, self.laid.id, copy)
+                    for edge in finder.on_copy(own) if own else ():
+                        if edge not in taken:
+                            edges.setdefault(edge, own or "")
+            taken.update(edges)
+            if edges:
+                groups.append(Group(self.size_of(size), [*edges]))
+                called.append([*edges.values()])
+        if not groups:
+            return part
+        try:
+            return blend(step.id, step.kind, part, groups, self.keep_going)
+        except NotBlended as error:
+            name = called[error.group][error.edge]
+            message = f'"{step.name}" is on the original, but it can\'t go on "{name}"'
+            message += " as well. Skip that copy, or change the size or where the "
+            raise NotRepeated(f"{message}copies are.") from error
+
+
+def listed(copies: Sequence[str]) -> str:
+    """Numbers for a sentence: `3, 4 and 7`, or the first few of many."""
+    if len(copies) > 6:
+        copies = [*copies[:5], f"{len(copies) - 5} more"]
+    *most, last = copies
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def moved(solids: Sequence[NamedSolid], item: Item) -> list[NamedSolid]:
+    place = item.placing
+    return [put(solid, place) for solid in solids]

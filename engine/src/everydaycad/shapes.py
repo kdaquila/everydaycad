@@ -464,6 +464,35 @@ def find[T: (Face, Edge, Vertex)](
     raise _missing(what, name, [thing.name for thing in things if thing.lasting])
 
 
+class EdgeFinder:
+    """Finds the edges on copies of what an array repeats, given what the edge on the
+    original is called. With hundreds of copies, asking every edge takes too long."""
+
+    def __init__(self, solid: NamedSolid, shapes: Shapes) -> None:
+        self._edges = shapes.edges
+        self._at: dict[str, set[int]] = {}
+        faces = [solid.names[it.shape] for it in shapes.faces]
+        for index, edge in enumerate(shapes.edges):
+            for name in edge.points:
+                self._at.setdefault(name, set()).add(index)
+            for face in edge.faces:
+                for name in faces[face]:
+                    self._at.setdefault(name, set()).add(index)
+
+    def on_copy(self, name: str) -> list[Edge]:
+        """The edges with this name. That can be several, as something can split what is
+        one edge on the original. The other way around, what tells it apart there can be
+        missing here. Then it has to be the only one."""
+        base, near = _split(name)
+        there = [self._at.get(it, set[int]()) for it in base.split(AND)]
+        some = sorted(set.intersection(*there))
+        found = [it for it in some if self._edges[it].fits(name)]
+        if not found and near:
+            found = [it for it in some if self._edges[it].fits(base)]
+            found = found if len(found) == 1 else []
+        return [self._edges[it].shape for it in found]
+
+
 def _counted(name: str) -> str | None:
     """`plate/top (1 of 2)` without how many there are."""
     match = re.fullmatch(r"(.+) \(\d+ of \d+\)", name)

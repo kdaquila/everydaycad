@@ -82,7 +82,9 @@ import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
 import { editLoft, startLoft, whyNotEditLoft, whyNotLoft } from "@/loft/mode";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
+import { editArray, startArray, whyNotEditArray, whyNotArray } from "@/array/mode";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
+import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
@@ -750,7 +752,27 @@ const list = [
     whyNot: whyNotCombine,
     run: startCombine,
   },
-  later({ id: "pattern", name: "Pattern", menu: "Modify", icon: "pattern", startsGroup: true }),
+  {
+    id: "array",
+    name: "Array",
+    menu: "Modify",
+    icon: "array",
+    startsGroup: true,
+    also: "pattern repeat copies grid row linear circular polar",
+    help: "Repeats features or whole parts in a line, a circle, along a curve, or at points of a sketch. The copies follow the original.",
+    isOn: isArraying,
+    whyNot: whyNotArray,
+    run: startArray,
+  },
+  {
+    id: "editArray",
+    name: "Edit array",
+    menu: "Modify",
+    icon: "array",
+    help: "Opens the array that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditArray(selectedStep()),
+    run: () => editArray(selectedStep()),
+  },
   {
     id: "mirror",
     name: "Mirror",
@@ -855,6 +877,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
+      whyNotBesideArray() ??
       whyNotBesideLoft() ??
       whyNotBesideCombine() ??
       whyNotBesideHole() ??

@@ -22,6 +22,7 @@ import { MoveControls } from "@/move/MoveControls";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
+import { ArrayTool } from "@/array/ArrayTool";
 import { ShellTool } from "@/shell/ShellTool";
 import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
@@ -127,6 +128,7 @@ export function App() {
       <ExtrudeTool />
       <BlendTool />
       <ShellTool />
+      <ArrayTool />
       <LoftTool />
       <CombineTool />
       <HoleTool />

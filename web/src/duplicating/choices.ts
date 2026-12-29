@@ -2,7 +2,7 @@ import type { EcadDocument, EcadFile, Joint, Part, RigidGroup } from "@/format";
 import type { ShownPart } from "@/model/open";
 import { placingOf, wayIn } from "@/move/placing";
 import { cornersOf } from "@/move/shift";
-import type { JointSeat, PlacedPart } from "@/server/messages";
+import type { ArrayCopies, JointSeat, PlacedPart } from "@/server/messages";
 import { homesOf, insertOf } from "@/state/copies";
 import {
   duplicateParts,
@@ -29,6 +29,7 @@ const GAP = 10;
 export interface Built {
   seats: JointSeat[];
   placed: PlacedPart[];
+  arrays?: ArrayCopies[];
   /** The parts as the view has them. */
   shown: ShownPart[];
 }
@@ -231,5 +232,6 @@ export function fileWith(draft: Draft, file: EcadFile, built: Built) {
     outside: outside.flatMap(({ joint, isOn }) => (isOn ? [joint.id] : [])),
     into: asIn.flatMap(({ group, isOn }) => (isOn ? [group.id] : [])),
     seats: built.seats,
+    arrays: built.arrays,
   });
 }

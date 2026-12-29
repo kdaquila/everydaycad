@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { useAreas } from "@/area/state";
+import { askFor as askForArray } from "@/array/choices";
+import { useArray } from "@/array/state";
 import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
 import { askForFace } from "@/shell/choices";
@@ -63,6 +65,7 @@ function Message() {
   const blending = useBlend((state) => state.draft);
   const lofting = useLoft((state) => state.draft);
   const shelling = useShell((state) => state.draft);
+  const repeating = useArray((state) => state.draft);
   const combining = useCombine((state) => state.draft);
   const drilling = useHole((state) => state.draft);
   const quick = useQuick((state) => state.draft);
@@ -90,6 +93,7 @@ function Message() {
   if (blending) return PICK_EDGES[blending.kind];
   if (lofting) return askForMore(lofting);
   if (shelling) return askForFace(shelling);
+  if (repeating) return askForArray(repeating);
   if (combining)
     return combining.part === undefined
       ? "Click the part that stays."
