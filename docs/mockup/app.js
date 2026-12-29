@@ -1074,7 +1074,7 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Material preview' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
+  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Material preview' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
 }
 function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {
