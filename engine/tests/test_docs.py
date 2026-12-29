@@ -9,9 +9,9 @@ import pytest
 from build123d import Box, Pos, export_step
 
 import everydaycad as ecad
-from everydaycad.api import Edge, Face
 from everydaycad.format import read, write
 from everydaycad.looks import MATERIALS
+from everydaycad.measure import Edge, Face
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples" / "two-plates.ecad.json"
@@ -182,12 +182,31 @@ def test_what_the_guide_says_about_hinges_materials_and_exports(
     model.set_variable("reach", 50)
     assert pin.where and pin.where.at == (50, 0, 4)
     assert arm.moved == (0, 0, 4)
+    size, center = arm.size, arm.face(faces[1].name).center
+    pin.drive(angle=90)
+    assert arm.size == size
+    assert arm.face(faces[1].name).center != center
 
     for ending in re.findall(r"^- `(\.\w+)`:", guide, re.MULTILINE):
         model.export(tmp_path / f"hinge{ending}")
     model.export(tmp_path / "arm.stl", [arm])
     names = ["arm.stl", "hinge.glb", "hinge.step", "hinge.stl"]
     assert sorted(path.name for path in tmp_path.iterdir()) == names
+
+
+def test_what_the_guide_says_about_faces_that_turn_a_direction_round():
+    model = ecad.new("Block")
+    part = model.add_part("Block")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(40, 40, at=(-20, -20))
+    block = part.extrude(outline, 40)
+    left, back = (block.side(f"l{number}") for number in (4, 3))
+    places = {block.bottom: (5, -8, 0), back: (-5, 20, 8), left: (-20, -5, 8)}
+    for face in places:
+        part.hole(face, (5, 8), 2, 3, countersink=4)
+    middles = [edge.center for edge in part.edges if edge.radius == 2]
+    assert len(middles) == 3
+    assert {*middles} == {*places.values()}
 
 
 def test_what_the_guide_says_about_sketches():
