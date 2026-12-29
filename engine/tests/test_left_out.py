@@ -102,6 +102,26 @@ def test_a_save_says_what_came_in_meanwhile_and_is_left_out(tmp_path: Path):
     assert "pitch" in model.variables
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-32"])
+def test_a_file_in_another_encoding_still_opens(tmp_path: Path, encoding: str):
+    path = tmp_path / "old.ecad.json"
+    path.write_bytes(with_links().decode().encode(encoding))
+    assert ecad.open(path).problems == []
+    path.write_bytes(with_links(LINK).decode().encode(encoding))
+    with pytest.warns(UserWarning, match='"Gears" is left out'):
+        ecad.open(path)
+
+
+def test_a_broken_file_with_links_is_explained_when_saving(tmp_path: Path):
+    path = tmp_path / "old.ecad.json"
+    machine().save(path)
+    model = ecad.open(path)
+    model.set_variable("teeth", 30)
+    path.write_bytes(with_links(LINK)[:-20])
+    with pytest.raises(ValueError, match="can't be combined with this"):
+        model.save()
+
+
 def test_other_files_are_not_mistaken_for_one():
     assert format.left_out(format.to_text(machine().file)) == ""
     assert format.left_out(with_links()) == ""

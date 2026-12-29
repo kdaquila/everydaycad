@@ -471,7 +471,7 @@ The differences are no more than between two runs of the same code.
 | 200 times as fast | 8.2 ms, 40 mm | 7.6 ms, 8.4 mm |
 
 - **Use a group for what sits on a fast shaft.** With a joint there, the solver has to bring two bodies along at once, and stops before it gets there.
-- **At 200 times as fast, everything lags,** also a single part without a group. That is a limit of Motion Links and not of groups.
+- **At 200 times as fast, everything lags,** also a single part without a group. That was a limit of Motion Links, which are gone since #236, and not of groups.
 - Four more parts in the group cost nothing that shows. Dragging without groups takes as long as before.
 
 **Dragging in the app** was built for [issue 126](https://github.com/kdaquila/everydaycad/issues/126), in `dragging.py`. From a move of the mouse to the picture that shows it, with real mouse input in a browser on the same PC, whose graphics are built in:

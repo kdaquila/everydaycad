@@ -184,14 +184,19 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
 
 def left_out(text: str | bytes) -> str:
     """What `parse` leaves out of a file, in words for whoever opens it. Empty if it
-    takes in everything.
+    takes in everything, or can't read the file, as it says that itself.
 
     Before release 0.1 there were Motion Links, which tied how one joint moves to how
     another one does. Only the file that is opened has them. The next save writes it
     without them."""
-    if '"links"' not in (text if isinstance(text, str) else text.decode("utf-8")):
-        return ""  # That is quick, and nearly always so.
-    data: object = json.loads(text)
+    try:
+        if isinstance(text, bytes):
+            text = text.decode(json.detect_encoding(text))
+        if '"links"' not in text:
+            return ""  # That is quick, and nearly always so.
+        data: object = json.loads(text)
+    except (ValueError, RecursionError):
+        return ""
     links = _take_out_links(data) if isinstance(data, dict) else []
     if not links:
         return ""

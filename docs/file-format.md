@@ -269,7 +269,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A version from before these can't open a file with `rigid_groups`. Older files stay as they were.
 - **`links` is gone.** Before release 0.1, a document could have Motion Links there, which tied how one joint moves to how another one does. A file that has some still opens, without them.
   - The app and Python say which ones were left out. All parts stay where they are, and the joints still work. A variable that only a link used stays too.
-  - Opening changes nothing on the disk. The first save writes the file without `links`, and the version before that is in the history with them. Going back to that version leaves them out again, and says so.
+  - Opening changes nothing on the disk. The first save that changes something writes the file without `links`, and the version before that is in the history with them. Going back to that version leaves them out again, and says so.
   - Such a file has no `needs`. If something else in it needs a newer release, it isn't opened at all, as with any other file.
 - **Areas** are what the lines of a sketch close off, cut up wherever they cross. An extrude or a revolve takes the ones in `areas`, each by the shapes around it: `"areas": [{ "around": ["l1", "l6", "-o1"] }]`.
   - The shapes are in order, walking round the outside with the area on the left. A minus sign means that the area is on the right of a line, going from its start to its end, or outside a circle. Which one comes first doesn't matter, but the order does: a band across a ring leaves two pieces with the same shapes around them, in another order.
