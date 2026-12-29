@@ -18,7 +18,7 @@ type Path = tuple[str, ...]
 type Renames = dict[Path, str]
 """New ids, by paths such as ("documents", "lid", "steps", "hole"). Those of points and
 lines go on with the likes of "points", "p1"."""
-type Item = ft.Part | ft.Step | ft.Joint | ft.MotionLink | ft.Note
+type Item = ft.Part | ft.Step | ft.Joint | ft.RigidGroup | ft.MotionLink | ft.Note
 type InSketch = ft.Point | ft.Shape | ft.Constraint | ft.Dimension
 
 NUMBER = re.compile(r"-[0-9]+$")
@@ -429,6 +429,7 @@ def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
     yield from (("parts", part) for part in document.parts)
     yield from (("steps", step) for step in document.steps)
     yield from (("joints", joint) for joint in document.joints)
+    yield from (("rigid_groups", group) for group in document.rigid_groups or [])
     yield from (("links", link) for link in document.links or [])
     yield from (("notes", note) for note in document.notes or [])
 

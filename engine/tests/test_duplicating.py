@@ -1,8 +1,11 @@
 """Copies of parts together with the joints between them."""
 
 import json
+import math
+from typing import Any
 
 import pytest
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad import format
@@ -141,6 +144,168 @@ def test_every_name_points_to_the_copy(model: ecad.Model):
     assert model.problems == []
 
 
+def grouped() -> tuple[ecad.Model, Document]:
+    """A rotor of three parts on a stand of two, and a key that turns on the rotor."""
+    model = ecad.new("Action")
+    names = ("Frame", "Base", "Shaft", "Gear", "Blade", "Key")
+    frame, base, shaft, gear, blade, key = (
+        bar(model, name, "action", 20 * at) for at, name in enumerate(names)
+    )
+    model.add_rigid_group("Stand", [frame, base])
+    model.add_rigid_group("Rotor", [shaft, gear, blade], note="Pressed on")
+    model.add_revolute("Turning", base, shaft, at=(5, 45, 0), direction=(0, 0, 1))
+    model.add_revolute("Hub", blade, key, at=(5, 85, 0), direction=(0, 0, 1))
+    return model, action(model)
+
+
+def held(model: ecad.Model) -> dict[str, list[str]]:
+    return {
+        it.name: [part.id for part in it.parts] for it in model.rigid_groups.values()
+    }
+
+
+def test_a_whole_group_gets_a_copy_that_moves_on_its_own():
+    model, home = grouped()
+    made = home.duplicate_parts(["shaft", "gear", "blade"], (0, 0, 30))
+    assert held(model)["Rotor 2"] == ["shaft-2", "gear-2", "blade-2"]
+    assert made.rigid_groups["Rotor"].id == "rotor-2"
+    assert made.rigid_groups["Rotor"].data.note == "Pressed on"
+    assert [*made.joints] == ["turning"]
+    before = [spot(model.parts[id]) for id in ("gear", "gear-2", "blade-2")]
+    made.joints["Turning"].drive(angle=40)
+    after = [spot(model.parts[id]) for id in ("gear", "gear-2", "blade-2")]
+    assert after[0] == close(before[0])
+    assert after[1] != close(before[1])
+    assert after[2] != close(before[2])
+    assert math.dist(*after[1:]) == close(math.dist(*before[1:]))
+    assert model.problems == []
+
+
+def test_some_of_a_group_go_into_it_if_it_leads_to_the_ground():
+    model, home = grouped()
+    made = home.duplicate_parts(["gear", "blade"], (0, 0, 30))
+    assert held(model)["Rotor"] == ["shaft", "gear", "blade", "gear-2", "blade-2"]
+    assert not made.rigid_groups
+    away = apart(model.parts["shaft"], model.parts["gear-2"])
+    model.joints["turning"].drive(angle=90)
+    turned = apart(model.parts["shaft"], model.parts["gear-2"])
+    assert turned == close((-away[1], away[0], away[2]), abs=1e-6)
+    assert model.problems == []
+
+
+def test_what_holds_the_rest_of_a_group_gets_joints_of_its_own():
+    model, home = grouped()
+    made = home.duplicate_parts(["shaft", "gear"], (0, 0, 30))
+    assert held(model)["Rotor"] == ["shaft", "gear", "blade"]
+    assert held(model)["Rotor 2"] == ["shaft-2", "gear-2"]
+    assert [*made.joints] == ["turning"]
+
+
+@pytest.mark.dormant  # The comparison in the page has one part alone too.
+def test_one_part_alone_gets_no_group():
+    model, home = grouped()
+    before = held(model)
+    assert not home.duplicate_parts(["shaft"], (0, 0, 30)).rigid_groups
+    assert held(model) == before
+
+
+def test_a_copy_in_the_group_needs_no_joint_that_would_stop_it():
+    model, home = grouped()
+    model.add_revolute(
+        "Far end",
+        model.parts["base"],
+        model.parts["blade"],
+        at=(5, 45, 0),
+        direction=(0, 0, 1),
+    )
+    made = home.duplicate_parts(["blade"], (30, 0, 0))
+    assert not made.joints
+    assert held(model)["Rotor"][-1] == "blade-2"
+    model.joints["turning"].drive(angle=40)
+    assert model.problems == []
+
+
+def test_outside_names_groups_as_well():
+    model, home = grouped()
+    made = home.duplicate_parts(["gear", "blade"], (0, 0, 30), outside=False)
+    assert held(model)["Rotor 2"] == ["gear-2", "blade-2"]
+    assert made.rigid_groups["rotor"].id == "rotor-2"
+    home.duplicate_parts(["gear"], (0, 0, 60), outside=["Rotor"])
+    home.duplicate_parts(["gear"], (0, 0, 90), outside=[model.rigid_groups["rotor"]])
+    assert held(model)["Rotor"][3:] == ["gear-3", "gear-4"]
+    with pytest.raises(ValueError, match=r"Those that do: \['turning', 'rotor'\]"):
+        home.duplicate_parts(["shaft"], (0, 0, 9), outside=["Stand"])
+    model.joints["turning"].rename("Rotor")
+    model.add_rigid("Rotor", model.parts["base"], model.parts["key"], "base-plate/top")
+    with pytest.raises(ValueError, match="a joint and a rigid group"):
+        home.duplicate_parts(["key"], (0, 0, 9), outside=["rotor"])
+
+
+def test_copies_of_what_a_group_keeps_still():
+    model, home = grouped()
+    # The base stays as the frame does, so its copy is held to that.
+    home.duplicate_parts(["base"], (0, 0, 30))
+    assert held(model)["Stand"] == ["frame", "base", "base-2"]
+    assert not model.parts["base-2"].grounded
+    # A whole stand stays by itself, and what is on it has that to hang on.
+    made = home.duplicate_parts(["frame", "base", "shaft"], (0, 0, 60), outside=False)
+    assert made.parts["frame"].grounded
+    assert model.parts["frame"].grounded
+    before = spot(made.parts["base"])
+    made.joints["turning"].drive(angle=30)
+    assert spot(made.parts["base"]) == close(before)
+    assert model.problems == []
+
+
+def test_copies_do_not_keep_the_originals_from_moving():
+    """Both the frame and the rest of the rotor hold the originals here, so the copies
+    could hang on both at once."""
+    model = ecad.new("Action")
+    frame, bearing, shaft, blade, gear = (
+        bar(model, name, "action", 20 * at)
+        for at, name in enumerate(("Frame", "Bearing", "Shaft", "Blade", "Gear"))
+    )
+    model.add_rigid("Press", shaft, gear, "shaft-plate/top")
+    model.add_rigid_group("Stand", [frame, bearing])
+    model.add_rigid_group("Rotor", [shaft, blade])
+    back = model.add_revolute("Back", frame, blade, at=(5, 45, 0), direction=(0, 0, 1))
+    model.add_revolute("Front", bearing, gear, at=(5, 45, 0), direction=(0, 0, 1))
+    home = action(model)
+    # The gear hangs on the shaft that goes in the rotor, and needs no hinge.
+    made = home.duplicate_parts(["shaft", "gear"], (0, 30, 0))
+    assert held(model)["Rotor"] == ["shaft", "blade", "shaft-2"]
+    assert [*made.joints] == ["press"]
+    back.drive(angle=20)
+    # The bearing goes on the stand, and the shaft turns on that instead.
+    made = home.duplicate_parts(["bearing", "shaft", "gear"], (0, 60, 0))
+    assert held(model)["Stand"][-1] == made.parts["bearing"].id
+    assert made.parts["shaft"].id not in held(model)["Rotor"]
+    back.drive(angle=40)
+    made.joints["front"].drive(angle=-30)
+    assert model.problems == []
+
+
+@pytest.mark.parametrize("outside", [None, dormant(False), ["One"]])
+def test_what_is_one_by_a_part_that_stays_is_one_in_the_copy(outside: Any):
+    model = ecad.new("Action")
+    frame, shaft, hub, blade = (
+        bar(model, name, "action", 20 * at)
+        for at, name in enumerate(("Frame", "Shaft", "Hub", "Blade"))
+    )
+    model.add_rigid_group("One", [shaft, hub])
+    model.add_rigid_group("Two", [hub, blade])
+    model.add_revolute("Pin", frame, shaft, at=(5, 25, 0), direction=(0, 0, 1))
+    made = action(model).duplicate_parts(
+        ["shaft", "blade"], (0, 0, 30), outside=outside
+    )
+    pair = {it.id for it in made.parts.values()}
+    if outside == ["One"]:  # The blade goes along with the shaft.
+        assert held(model)["One"] == ["shaft", "hub", "shaft-2"]
+        assert {*held(model)["Two 2"]} == pair
+    else:
+        assert [{*it} for name, it in held(model).items() if name[-1] == "2"] == [pair]
+
+
 def test_a_formula_goes_on_working_on_the_part_that_stays(model: ecad.Model):
     made = action(model).duplicate_parts(["hammer"], (15, 0, 0))
     first, _ = places_of(made.joints["hammer-hinge"])
@@ -151,8 +316,10 @@ def test_a_formula_goes_on_working_on_the_part_that_stays(model: ecad.Model):
     assert apart(original, copy) == close((15, 0, 0), abs=1e-6)
 
 
-@pytest.mark.parametrize("is_first", [True, False])
-@pytest.mark.parametrize("turn", [0, 35])
+@pytest.mark.parametrize(
+    ("turn", "is_first"),
+    [(35, True), (35, False), dormant(0, True), dormant(0, False)],
+)
 def test_it_fits_a_frame_that_was_moved_and_turned(turn: float, is_first: bool):
     model = ecad.new("Rail")
     frame, arm = (bar(model, name, "rail") for name in ("Frame", "Arm"))
@@ -236,7 +403,7 @@ def test_the_copy_does_not_hang_on_the_original():
     assert spot(made.parts["arm"]) == close(was)
 
 
-@pytest.mark.parametrize("on", ["frame", "arm", "numbers", "down"])
+@pytest.mark.parametrize("on", ["frame", dormant("arm"), "numbers", dormant("down")])
 def test_the_copy_follows_a_variable_like_the_original(on: str):
     model = ecad.new("Rail")
     model.set_variable("reach", 5)

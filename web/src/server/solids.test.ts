@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { messageForTest, solidForTest } from "@/model/solidForTest";
 
+import { version } from "../../../package.json";
 import type { ServerMessage, Thing } from "./messages";
 import { createServerStore } from "./store";
 
@@ -48,7 +49,8 @@ beforeEach(() => {
   store = createServerStore("ws://test");
   disconnect = store.getState().connect();
   socket().dispatchEvent(new Event("open"));
-  socket().hear({ kind: "files", folder: "home", called: "home", path: "/home", names: [] });
+  const at = { folder: "home", called: "home", path: "/home" };
+  socket().hear({ kind: "files", release: version, ...at, names: [] });
   openFile("a.ecad.json");
 });
 afterEach(() => {
@@ -112,4 +114,33 @@ test("a measurement goes to whoever asked for it, and is given up when the conne
   const third = store.getState().measure(things);
   socket().close();
   expect(await third).toBeNull();
+});
+
+const document = (id: string, name: string) => ({ id, name, parts: [], steps: [], joints: [] });
+
+test("after an update, new ids are still taken over, so the next save is about the right things", () => {
+  const saves = () => socket().sent.filter(({ kind }) => kind === "save");
+  socket().hear({
+    kind: "files",
+    release: "99.0",
+    folder: "home",
+    called: "",
+    path: "",
+    names: [],
+  });
+  store.getState().change({ ...file, variables: [], documents: [document("lid", "Mine")] });
+  store.getState().change({ ...file, variables: [], documents: [document("lid", "Newer")] });
+  expect(saves()).toHaveLength(1);
+  const renamed = [{ where: ["documents", "lid"], id: "lid-2" }];
+  const theirs = { ...file, variables: [], documents: [document("lid", "Theirs")] };
+  const reply = { name: "a.ecad.json", revision: "r2", problems: [], file: theirs, renamed };
+  socket().hear({ kind: "saved", reply_to: lastId(), ...reply });
+
+  expect(saves()).toHaveLength(2);
+  expect(saves()[1]).toMatchObject({
+    base: { documents: [{ id: "lid-2", name: "Mine" }] },
+    file: { documents: [{ id: "lid-2", name: "Newer" }] },
+  });
+  socket().hear({ kind: "saved", reply_to: lastId(), ...reply, renamed: [] });
+  expect(store.getState().file?.documents).toMatchObject([{ id: "lid-2", name: "Newer" }]);
 });

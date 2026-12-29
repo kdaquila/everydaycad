@@ -7,12 +7,13 @@ that either answer gives a file that makes sense.
 """
 
 import json
+import math
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from functools import cached_property
-from itertools import chain
+from itertools import chain, pairwise
 from typing import Any, Literal
 
 from everydaycad import format
@@ -26,8 +27,17 @@ from everydaycad.changes import (
     overlaps,
     rename_variables,
 )
-from everydaycad.format_types import Circle, Conic, Curve, EcadFile, Point, Sketch
+from everydaycad.format_types import (
+    Circle,
+    Conic,
+    Curve,
+    EcadFile,
+    PartPlace,
+    Point,
+    Sketch,
+)
 from everydaycad.formulas import Formulas
+from everydaycad.placing import Placing
 
 type Side = Literal["ours", "theirs"]
 SIDES: tuple[Side, Side] = ("ours", "theirs")
@@ -42,6 +52,7 @@ ON_WIDTH = re.compile(rf"([a-z0-9-]+)/(?:{format.TIP}\()?(?:{format.TAGGED.patte
 TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas"},
+    "rigid_groups": {"parts"},
     "links": {"joints", "moves", "ratio", "reverse"},
     "joints": {"kind", "parts", "sides", "reverse", "offset", "angle"},
     "shapes": {"start", "end", "center", "corner"},
@@ -365,6 +376,7 @@ class _Merge:
         yield from together.values()
         yield from self._half_changes()
         yield from self._half_moves()
+        yield from self._bent_groups()
         yield from self._two_names()
 
         for side, other in (SIDES, SIDES[::-1]):
@@ -464,6 +476,10 @@ class _Merge:
                 a, b = ((*path[:2], "parts", id) for id in fields["parts"])
                 if not still & {a, b}:
                     root[find(a)] = find(b)
+            if path[-2] == "rigid_groups":
+                held = [(*path[:2], "parts", id) for id in fields["parts"]]
+                for a, b in pairwise(held):
+                    root[find(a)] = find(b)
         for there in things:
             for path, fields in there.items():
                 if path[-2] != "links":
@@ -483,6 +499,44 @@ class _Merge:
         for cells in groups.values():
             if all(cells & self.changed[side] for side in SIDES):
                 yield cells
+
+    def _bent_groups(self) -> Iterator[set[Key]]:
+        """Rigid groups whose parts would be elsewhere to each other than where the side
+        that made the group, or changed it, has them."""
+
+        def apart(cells: Mapping[Key, Any], parts: Sequence[Key]) -> list[Placing]:
+            places = [cells.get((*part, "place")) for part in parts]
+            first, *others = (
+                Placing.of(PartPlace.model_validate(it) if it else None)
+                for it in places
+            )
+            return [it.then(first.undone) for it in others]
+
+        for side, other in (SIDES, SIDES[::-1]):
+            for path, fields in self.sides[side].things.items():
+                cell = (*path, "parts")
+                if path[-2:-1] != ("rigid_groups",) or cell not in self.changed[side]:
+                    continue
+                there = self.sides[other].things
+                parts = [(*path[:2], "parts", id) for id in fields["parts"]]
+                parts = [
+                    it for it in parts if it in there or it not in self.base.things
+                ]
+                places = {(*part, "place") for part in parts}
+                moved = places & self.changed[other]
+                if not moved or len(parts) < 2:
+                    continue
+                own, both = self.cells[side], dict[Key, Any]()
+                for place in places:
+                    from_side = other if place in moved else side
+                    both[place] = self.cells[from_side].get(place)
+                if not all(
+                    math.dist(a.point(spot), b.point(spot)) < 1e-6
+                    for a, b in zip(apart(own, parts), apart(both, parts), strict=True)
+                    for spot in ((0, 0, 0), (100, 0, 0), (0, 100, 0))
+                ):
+                    mine = places & self.changed[side]
+                    yield {self.units[it] for it in {cell, *moved, *mine}}
 
     def _is_grounded(self, side: Side, part: Key) -> bool:
         """As `format.grounded` says."""
@@ -628,7 +682,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name not in {"links", "notes"}:
+                if order or name not in {"rigid_groups", "links", "notes"}:
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 

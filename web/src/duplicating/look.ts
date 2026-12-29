@@ -52,7 +52,13 @@ export function want(): Wanted | undefined {
 /** Problems that the file doesn't have yet. What was wrong with an original is so with its copy. */
 function newOnes(problems: Problem[], { ids }: Wanted): string[] {
   const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));
-  const lists = { parts: ids.part, steps: ids.step, joints: ids.joint, links: ids.link };
+  const lists = {
+    parts: ids.part,
+    steps: ids.step,
+    joints: ids.joint,
+    links: ids.link,
+    rigid_groups: ids.rigid_group,
+  };
   const old = new Map(
     Object.entries(lists).flatMap(([list, made]) =>
       [...made].map(([before, now]) => [`${list}/${now}`, before] as const),

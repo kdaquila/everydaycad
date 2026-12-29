@@ -4,6 +4,7 @@ import { listed } from "@/deleting/words";
 import { useExport } from "@/export/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, useExtrude } from "@/extrude/state";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { isDrilling, useHole } from "@/hole/state";
 import { isImporting, useImport } from "@/importing/state";
 import { whyNotNow } from "@/inserting/mode";
@@ -61,7 +62,16 @@ export function startDuplicating() {
   useWindow.setState({ draft: undefined });
   const parts = chosenIn(useSelection.getState().selected);
   const documentId = files.currentDocument()?.id ?? "";
-  set({ draft: { documentId, parts, outside: {}, hadParts: parts.length > 0, isTouched: false } });
+  set({
+    draft: {
+      documentId,
+      parts,
+      outside: {},
+      groups: {},
+      hadParts: parts.length > 0,
+      isTouched: false,
+    },
+  });
 }
 
 // Choosing
@@ -85,6 +95,11 @@ export function togglePart(id: string | undefined) {
 export function switchOutside(joint: string, isOn: boolean) {
   const { draft } = get();
   if (draft) change({ outside: { ...draft.outside, [joint]: isOn } });
+}
+
+export function switchGroup(group: string, isOn: boolean) {
+  const { draft } = get();
+  if (draft) change({ groups: { ...draft.groups, [group]: isOn } });
 }
 
 /** Everything that the panel shows about the parts that are chosen now. */
@@ -206,16 +221,17 @@ function keepUp() {
 function followIds(ids: NewId[]) {
   const { draft } = get();
   if (!draft) return;
-  const { documentId, parts, outside } = draft;
+  const { documentId, parts, outside, groups } = draft;
   const at = (list: string, id: string) => newIdOf(ids, "documents", documentId, list, id);
+  const moved = (list: string, chosen: Record<string, boolean>) =>
+    Object.fromEntries(Object.entries(chosen).map(([id, on]) => [at(list, id), on]));
   set({
     draft: {
       ...draft,
       documentId: newIdOf(ids, "documents", documentId),
       parts: parts.map((id) => at("parts", id)),
-      outside: Object.fromEntries(
-        Object.entries(outside).map(([id, on]) => [at("joints", id), on]),
-      ),
+      outside: moved("joints", outside),
+      groups: moved("rigid_groups", groups),
     },
   });
 }
@@ -250,6 +266,7 @@ useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));
 useLinking.subscribe(stopFor(isLinking));
+useGrouping.subscribe(stopFor(isGrouping));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));

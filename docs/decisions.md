@@ -31,6 +31,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Easy to diff: permanent ids, and always the same order and layout.
 - Two checks on opening: the schema, then the meaning (a step that points at a missing sketch, a fillet too big for its edge).
 - A version number, with older files upgraded automatically.
+- A file says in `needs` which release can open it, but only if it uses something that came after 0.1. That is worked out on every save, from a list of what came in which release, which is made from the schema. So nobody has to remember it, and files without anything new still open in older releases. A number that goes up with each release would block those too. Guessing from what a file has that isn't known would tell people to update when a field is only misspelled.
+- A file that needs a newer release is never replaced, not even when a script says `overwrite`.
+- A page that was open before an update saves what it has, and then has to be loaded again.
 - Sizes are a number in millimeters or a formula in text. Every step can carry a note.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - Notes can be pinned to a spot on a face, edge or corner, by people and agents. They go by the same names, and one that lost its spot is flagged.
@@ -147,6 +150,10 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - A new one turns the parts whichever way is nearer. That is written down, so it never changes by itself later.
   - Faces count as endless. A tangent is for flat faces and cylinders, and two cylinders have to lie along each other.
 - Rigid Group, Ground, Duplicate With Joints, and dragging parts to move them.
+  - A rigid group holds its parts as the file has them, and has no places of its own. To the solver it is one body.
+  - A part can be in several groups. All parts of those are then one.
+  - If one part of a group is grounded, all of them stay. Only that one says so in the file.
+  - A joint that is already between two parts of a group stays in the file and rests. A new one there is refused, as it could do nothing.
 - Animation happens in Blender or a game engine.
 - Joints are solved by our own small solver.
 - Dragging a mechanism changes the file. Parts stay where they are left, and one undo takes back the whole drag.
@@ -161,6 +168,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a part from another document in the same file.
 - Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own. No part follows another one in the same document.
+  - A rigid group is copied along with its parts. If only some of them are copied, they go into the same group if that leads to what is grounded, and otherwise get one of their own.
 - An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
 - Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.
 - An imported DXF or SVG drawing becomes ordinary lines, held as one piece until someone lets go of it. Hundreds of loose points would make a sketch slow and confusing. The size is shown before OK, and can be set from one known length.

@@ -557,6 +557,23 @@ test("a clash shows both sides, and either can be used", () => {
   act(() => useServer.setState({ apply }));
 });
 
+test("after an update, the page asks to be loaded again once all is saved", () => {
+  act(() => useServer.setState({ isOutdated: true, saved: false }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(news()).toContain("EverydayCAD was updated while this page was open.");
+
+  act(() => useServer.setState({ saved: true }));
+  const dialog = screen.getByRole("dialog", { name: "EverydayCAD was updated" });
+  within(dialog).getByRole("button", { name: "Reload the page" });
+  expect(dialog.textContent).not.toContain("history");
+
+  const same = newFile("Document 1");
+  const clash = { by: [claude], mine: [], theirs: [], file: same, base: same, isUndoable: false };
+  act(() => useServer.setState({ clashes: [clash] }));
+  expect(dialog.textContent).toContain("the file has their version. Yours is in the history.");
+  act(() => useServer.setState({ isOutdated: false, clashes: [] }));
+});
+
 const hour = 60 * 60 * 1000;
 const versions: PastVersion[] = [
   { id: "3", time: Date.now(), by: [claude], note: "Thicker.", changes: ["A.", "B."], now: true },

@@ -28,6 +28,7 @@ import {
   finishJoint,
   flipOver,
   isLost,
+  heldTogether,
   problemsIn,
   whyNotDone,
 } from "./mode";
@@ -123,7 +124,9 @@ function Outcome({ draft }: { draft: Draft }) {
   const isFinishing = useJoint((state) => state.isFinishing);
   useServer((state) => state.solids);
   const asked = askFor(draft);
-  const problem = !asked && isLooked(look) ? look?.problem : undefined;
+  const problem = asked
+    ? undefined
+    : (heldTogether(draft) ?? (isLooked(look) ? look?.problem : undefined));
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere text-muted empty:hidden">

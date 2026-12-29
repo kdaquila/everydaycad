@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
-import type { EcadFile } from "@/format";
+import type { EcadFile, PartPlace } from "@/format";
 import { shownParts } from "@/model/open";
 import { select, useSelection } from "@/model/selection";
 import { boxForTest } from "@/section/solidsForTest";
@@ -433,4 +433,35 @@ test("a grounded part takes along what hangs on it", async () => {
   mouse("pointerUp", 10, 25);
   await waitFor(() => expect(placeOf("base")).toEqual({ moved: [0, 20, 0] }));
   expect(placeOf("lower")).toEqual({ moved: [0, 20, 0] });
+});
+
+test("a part with joints is put back from the menus too, or it says why not", async () => {
+  openArm();
+  // A quarter turn around the shoulder.
+  const turned = { moved: [25, -15, 0], turned: { angle: 90, around: [0, 0, 1] } } as PartPlace;
+  act(() => placeParts({ upper: turned, lower: turned }));
+  pick("upper");
+  run("putBack");
+  await screen.findByText("upper is back where the steps drew it.");
+  expect(useMove.getState().isOn).toBe(false);
+  expect(placeOf("upper")).toBeUndefined();
+  expect(spotOn("lower", 50, 5, 0).distanceTo(new Vector3(50, 5, 0))).toBeLessThan(0.01);
+  // What it hangs on is somewhere else, so it can't go back alone.
+  const up: PartPlace = { moved: [0, 0, 10] };
+  act(() => placeParts({ base: up, upper: up, lower: up }));
+  const before = openFile();
+  run("putBack");
+  await screen.findByText(/The joints hold upper somewhere else/);
+  expect(openFile()).toBe(before);
+});
+
+test("putting back stops if the file changes in between", async () => {
+  openArm();
+  const turned = { moved: [25, -15, 0], turned: { angle: 90, around: [0, 0, 1] } } as PartPlace;
+  act(() => placeParts({ upper: turned, lower: turned }));
+  pick("upper");
+  run("putBack");
+  act(() => placeParts({ lower: { ...turned, moved: [25, -15, 1] } }));
+  await screen.findByText(/The part was changed meanwhile/);
+  expect(placeOf("upper")).toEqual(turned);
 });

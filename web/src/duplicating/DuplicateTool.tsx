@@ -10,12 +10,13 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { useCurrentDocument } from "@/state/file";
 
-import type { Outside, Plan } from "./choices";
+import type { Plan } from "./choices";
 import { lookNow, useLook } from "./look";
 import {
   cancelDuplicate,
   finishDuplicate,
   planNow,
+  switchGroup,
   switchOutside,
   typeFar,
   whyNotReady,
@@ -56,7 +57,20 @@ function PartsWhich({
   );
 }
 
-function OutsideJoint({ outside: { joint, to, isOn, whyNot } }: { outside: Outside }) {
+/** A joint to a part that isn't copied, or a rigid group with one. */
+function OutsideBox({
+  name,
+  to,
+  isOn,
+  whyNot,
+  onSwitch,
+}: {
+  name: string;
+  to: string;
+  isOn: boolean;
+  whyNot?: string;
+  onSwitch: (isOn: boolean) => void;
+}) {
   return (
     <div>
       <label className="flex items-start gap-2 has-disabled:text-muted">
@@ -65,10 +79,10 @@ function OutsideJoint({ outside: { joint, to, isOn, whyNot } }: { outside: Outsi
           className="mt-0.5 accent-accent"
           checked={isOn}
           disabled={whyNot !== undefined}
-          onChange={() => switchOutside(joint.id, !isOn)}
+          onChange={() => onSwitch(!isOn)}
         />
         <span className="min-w-0 wrap-anywhere">
-          {joint.name} <span className="text-muted">to {to}</span>
+          {name} <span className="text-muted">to {to}</span>
         </span>
       </label>
       {whyNot && <Small>{whyNot}</Small>}
@@ -78,23 +92,26 @@ function OutsideJoint({ outside: { joint, to, isOn, whyNot } }: { outside: Outsi
 
 const counted = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 
-function comesAlong({ inside, links }: Plan) {
+function comesAlong({ inside, links, groups, outsideGroups }: Plan) {
   const related = inside.filter(isRelationship).length;
   const joints = inside.length - related;
   const what = [
     ...(joints ? [counted(joints, "joint")] : []),
     ...(related ? [counted(related, "relationship")] : []),
     ...(links.length ? [counted(links.length, "motion link")] : []),
+    ...(groups.length ? [counted(groups.length, "rigid group")] : []),
   ];
-  const isOne = inside.length + links.length === 1;
-  return what.length
-    ? `${listed(what)} between them ${isOne ? "comes" : "come"} along.`
+  const isOne = inside.length + links.length + groups.length === 1;
+  if (what.length) return `${listed(what)} between them ${isOne ? "comes" : "come"} along.`;
+  // One that is ticked holds them as well.
+  return outsideGroups.some(({ isOn }) => isOn)
+    ? ""
     : "There are no joints or relationships between them.";
 }
 
 function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
   const look = lookNow(useLook());
-  const { drawn, followers, by, inside, links, outside, leftBehind } = plan;
+  const { drawn, followers, by, inside, links, outside, outsideGroups, leftBehind } = plan;
   const names = leftBehind.map(({ name }) => name);
   return (
     <>
@@ -121,11 +138,27 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
       {(drawn.length + followers.length > 1 || inside.length + links.length > 0) && (
         <Small>{comesAlong(plan)}</Small>
       )}
-      {outside.length > 0 && (
+      {outside.length + outsideGroups.length > 0 && (
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-small text-muted">Join the copies as well with</legend>
-          {outside.map((each) => (
-            <OutsideJoint key={each.joint.id} outside={each} />
+          {outsideGroups.map(({ group, to, isOn }) => (
+            <OutsideBox
+              key={`group ${group.id}`}
+              name={group.name}
+              to={listed(to)}
+              isOn={isOn}
+              onSwitch={(next) => switchGroup(group.id, next)}
+            />
+          ))}
+          {outside.map(({ joint, to, isOn, whyNot }) => (
+            <OutsideBox
+              key={`joint ${joint.id}`}
+              name={joint.name}
+              to={to}
+              isOn={isOn}
+              whyNot={whyNot}
+              onSwitch={(next) => switchOutside(joint.id, next)}
+            />
           ))}
         </fieldset>
       )}

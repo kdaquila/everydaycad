@@ -83,10 +83,11 @@ def duplicate(
     copy = original.model_copy(deep=True)
     copy.name = f"{original.name} copy" if name is None else name
     copy.id = format.new_id(file, "document", copy.name)
-    links, notes = copy.links or [], copy.notes or []
+    groups, links, notes = copy.rigid_groups or [], copy.links or [], copy.notes or []
     parts = _new_ids(file, "part", ((it.id, it.name) for it in copy.parts))
     steps = _new_ids(file, "step", ((it.id, it.name) for it in copy.steps))
     joints = _new_ids(file, "joint", ((it.id, it.name) for it in copy.joints))
+    grouped = _new_ids(file, "group", ((it.id, it.name) for it in groups))
     linked = _new_ids(file, "link", ((it.id, it.name) for it in links))
     pinned = _new_ids(file, "note", ((it.id, it.text) for it in notes))
 
@@ -104,11 +105,12 @@ def duplicate(
             return format.STEP_IN_NAME.sub(step_in, text)
         return text
 
-    for thing in (*copy.steps, *copy.joints, *links, *notes):
+    for thing in (*copy.steps, *copy.joints, *groups, *links, *notes):
         change_texts(thing, change)
     for things, ids in (
         *((copy.parts, parts), (copy.steps, steps)),
-        *((copy.joints, joints), (links, linked), (notes, pinned)),
+        *((copy.joints, joints), (groups, grouped)),
+        *((links, linked), (notes, pinned)),
     ):
         for thing in things:
             thing.id = ids[thing.id]

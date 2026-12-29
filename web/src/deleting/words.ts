@@ -35,22 +35,26 @@ export function countJoints(ids: string[], { joints }: EcadDocument) {
 
 /** What was asked to go, such as "Lid", "Arm" or "3 steps". */
 /** Whether only one thing was asked to go. */
-export const isAskedOne = ({ asked: { steps, parts, joints, links } }: Pick<Deletion, "asked">) =>
-  steps.length + parts.length + joints.length + links.length === 1;
+export const isAskedOne = ({
+  asked: { steps, parts, joints, groups, links },
+}: Pick<Deletion, "asked">) =>
+  steps.length + parts.length + joints.length + groups.length + links.length === 1;
 
 export function whatGoes(deletion: Deletion, document: EcadDocument) {
-  const { steps, parts, joints, links } = deletion.asked;
+  const { steps, parts, joints, groups, links } = deletion.asked;
   if (isAskedOne(deletion))
     return listed([
       ...namesOf(steps, document.steps),
       ...namesOf(parts, document.parts),
       ...namesOf(joints, document.joints),
+      ...namesOf(groups, document.rigid_groups ?? []),
       ...namesOf(links, document.links ?? []),
     ]);
   const counts = [
     parts.length && count(parts.length, "part"),
     steps.length && count(steps.length, "step"),
     ...countJoints(joints, document),
+    groups.length && count(groups.length, "rigid group"),
     links.length && count(links.length, "motion link"),
   ];
   return listed(counts.filter((each): each is string => Boolean(each)));
@@ -63,7 +67,7 @@ export function inWords(
   documents: EcadDocument[] = [document],
 ) {
   const { asked, removal, copies, withDependents, effects } = deletion;
-  const { dependents, freed, joints, links, notes } = removal;
+  const { dependents, freed, joints, groups, links, notes } = removal;
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = isAskedOne(deletion);
   const freedLinks = links.length - asked.links.length;
@@ -74,6 +78,8 @@ export function inWords(
       joints.filter((id) => !asked.joints.includes(id)),
       document,
     ),
+    groups.length > asked.groups.length &&
+      count(groups.length - asked.groups.length, "rigid group"),
     freedLinks && count(freedLinks, "motion link"),
     notes.length && count(notes.length, "note"),
   ].filter((each): each is string => Boolean(each));

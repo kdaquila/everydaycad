@@ -199,6 +199,43 @@ test("without its joint to the frame, a copy goes beside everything", async () =
   expect(action().parts[3]?.place).toEqual({ moved: [20, 0, 0] });
 });
 
+test("a rigid group gets a copy, or the copies go into it", async () => {
+  const held: EcadFile = {
+    ...file,
+    documents: [
+      {
+        ...file.documents[0]!,
+        rigid_groups: [{ id: "stand", name: "Stand", parts: ["frame", "hammer", "jack"] }],
+      },
+      file.documents[1]!,
+    ],
+  };
+  openForTest(held);
+  act(() => useServer.setState({ solids: build(held) }));
+  choose("hammer", "jack");
+  await start();
+  // The group holds them to the frame, so they need no hinge to it.
+  expect(box(/Stand to Frame/).checked).toBe(true);
+  expect(box(/Swing to Frame/).checked).toBe(false);
+  expect(panel()?.textContent).not.toContain("rigid group");
+  await act(async () => void fireEvent.click(box(/Stand to Frame/)));
+  expect(box(/Swing to Frame/).checked).toBe(true);
+  expect(panel()?.textContent).toContain("1 joint, 1 motion link and 1 rigid group between them");
+  await press("OK");
+  expect(action().rigid_groups).toEqual([
+    held.documents[0]!.rigid_groups![0],
+    { id: "stand-2", name: "Stand 2", parts: ["hammer-2", "jack-2"] },
+  ]);
+  act(() => void files.undo());
+  choose("hammer", "jack");
+  await start();
+  await press("OK");
+  expect(action().rigid_groups).toEqual([
+    { id: "stand", name: "Stand", parts: ["frame", "hammer", "jack", "hammer-2", "jack-2"] },
+  ]);
+  expect(action().parts.map(({ grounded }) => grounded)).toEqual([true, ...Array(4)]);
+});
+
 test("the distance can be a formula, of which the file keeps the number", async () => {
   useServer.setState({
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only this question is asked.

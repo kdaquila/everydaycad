@@ -150,6 +150,7 @@ def save(request: Request, patience: float = disk.LOCK_PATIENCE) -> Saved:
 
     - Without a `base` this makes a new file, and raises `Taken` if there is one that
       holds something else. With `replace`, that is replaced, and kept in the history.
+    - A file that needs a later release is never replaced. That raises `TooNew`.
     - If the file is gone, this raises `Gone`, unless `make` is set.
     - If both sides changed the same thing, `clash` says what happens: "ask" raises
       `Clash`, and "theirs" leaves that as it is in the file. `choose` answers a clash
@@ -433,6 +434,12 @@ class _Attempt:
 
     def _replace(self, current: bytes) -> Saved:
         """Put this in the place of a file that it wasn't made from."""
+        try:
+            theirs = format.parse(current)[0]
+        except format.TooNew:
+            raise  # Whoever made that has a later EverydayCAD, and nothing is wrong.
+        except FormatError:
+            theirs = None
         gone: list[str] = []
         last = [v for v in self.versions if self.request.by in v.by]
         if self.home and last and last[-1] is not self.versions[-1]:
@@ -440,10 +447,6 @@ class _Attempt:
             gone = sentences(data, current) if data else []
         if not self.home:
             _put_beside(self.path, current)
-        try:
-            theirs = format.parse(current)[0]
-        except FormatError:
-            theirs = None
         saved = self._put(self.ours, theirs)
         return Saved(
             path=saved.path,

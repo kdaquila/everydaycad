@@ -1,12 +1,20 @@
 import { Vector3 } from "three";
 
-import type { EcadDocument, EcadFile, Joint, MotionLink, Part } from "@/format";
+import type { EcadDocument, EcadFile, Joint, MotionLink, Part, RigidGroup } from "@/format";
 import type { ShownPart } from "@/model/open";
 import { placingOf, wayIn } from "@/move/placing";
 import { cornersOf } from "@/move/shift";
 import type { JointSeat, PlacedPart } from "@/server/messages";
 import { homesOf, insertOf } from "@/state/copies";
-import { duplicateParts, heldByGround, outsideJoints, whyNotThere } from "@/state/duplicating";
+import {
+  duplicateParts,
+  groupedWithGround,
+  heldByGround,
+  outsideGroups,
+  outsideJoints,
+  ownGroups,
+  whyNotThere,
+} from "@/state/duplicating";
 import { settled } from "@/state/removing";
 
 import { isRelationship } from "@/joint/relating";
@@ -119,6 +127,15 @@ export interface Outside {
   whyNot?: string;
 }
 
+/** A rigid group with parts that aren't copied. */
+export interface OutsideGroup {
+  group: RigidGroup;
+  /** Those parts. */
+  to: string[];
+  /** Whether the copies are put in it. */
+  isOn: boolean;
+}
+
 /** All that the panel shows and that OK does, for what is chosen now. */
 export interface Plan {
   /** The parts that get steps of their own. */
@@ -129,6 +146,9 @@ export interface Plan {
   by?: Triple;
   inside: Joint[];
   outside: Outside[];
+  outsideGroups: OutsideGroup[];
+  /** The rigid groups that the copies get for themselves. */
+  groups: RigidGroup[];
   links: MotionLink[];
   /** The Motion Links of joints that are copied, which stay as another joint in them isn't. */
   leftBehind: MotionLink[];
@@ -142,7 +162,16 @@ function distanceOf({ far }: Draft): Triple | undefined {
 /** `home` is the document with every part where it is in the view. */
 export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built: Built): Plan {
   const parts = new Set(draft.parts);
-  const defaults = new Set(heldByGround(home, parts).map(({ id }) => id));
+  const leading = new Set(groupedWithGround(home, parts).map(({ id }) => id));
+  const asIn = outsideGroups(home, parts).map((group): OutsideGroup => ({
+    group,
+    to: home.parts.flatMap(({ id, name }) =>
+      group.parts.includes(id) && !parts.has(id) ? [name] : [],
+    ),
+    isOn: draft.groups[group.id] ?? leading.has(group.id),
+  }));
+  const into = asIn.flatMap(({ group, isOn }) => (isOn ? [group.id] : []));
+  const defaults = new Set(heldByGround(home, parts, into).map(({ id }) => id));
   const asked = outsideJoints(home, parts);
   const wants = ({ id }: Joint) => draft.outside[id] ?? defaults.has(id);
   const by = draft.far
@@ -179,6 +208,8 @@ export function planFor(draft: Draft, file: EcadFile, home: EcadDocument, built:
     by,
     inside,
     outside,
+    outsideGroups: asIn,
+    groups: ownGroups(home, parts, into).map(({ group }) => group),
     links,
     leftBehind:
       home.links?.filter((it) => !links.includes(it) && it.joints.some((id) => copied.has(id))) ??
@@ -197,12 +228,13 @@ export function settledHome(file: EcadFile, documentId: string, placed: PlacedPa
 export function fileWith(draft: Draft, file: EcadFile, built: Built) {
   const there = settledHome(file, draft.documentId, built.placed);
   if (!there || !draft.parts.length) return undefined;
-  const { by, outside } = planFor(draft, there.file, there.home, built);
+  const { by, outside, outsideGroups: asIn } = planFor(draft, there.file, there.home, built);
   if (!by) return undefined;
   return duplicateParts(there.file, draft.documentId, {
     parts: new Set(draft.parts),
     by,
     outside: outside.flatMap(({ joint, isOn }) => (isOn ? [joint.id] : [])),
+    into: asIn.flatMap(({ group, isOn }) => (isOn ? [group.id] : [])),
     seats: built.seats,
   });
 }

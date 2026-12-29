@@ -13,6 +13,8 @@ import { isChanged as isJointChanged } from "@/joint/choice";
 import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
 import { isRelated } from "@/joint/relating";
 import { useJoint } from "@/joint/state";
+import { cancelRigidGroup, finishRigidGroup, whyNotDone as whyNotGrouped } from "@/grouping/mode";
+import { isGroupChanged, useGrouping } from "@/grouping/state";
 import { isChanged as isLinkChanged } from "@/linking/choice";
 import { cancelLink, finishLink, whyNotYet as whyNotLinked } from "@/linking/mode";
 import { useLinking } from "@/linking/state";
@@ -98,6 +100,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotLinked(link),
       finish: finishLink,
       drop: cancelLink,
+    };
+  const { draft: group } = useGrouping.getState();
+  if (group && isGroupChanged(group))
+    return {
+      what: "rigid group",
+      whyNot: whyNotGrouped(group),
+      finish: finishRigidGroup,
+      drop: cancelRigidGroup,
     };
   const { draft: placed } = usePlane.getState();
   if (placed && isChanged(placed))

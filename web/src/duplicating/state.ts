@@ -22,6 +22,8 @@ export interface Draft {
   far?: Record<Axis, Far>;
   /** The joints to parts that aren't copied, as far as someone said whether the copies get them too. */
   outside: Record<string, boolean>;
+  /** The same for the rigid groups with parts that aren't copied. */
+  groups: Record<string, boolean>;
   /** Whether parts were selected already when it opened. */
   hadParts: boolean;
   /** Whether something was chosen, that would be lost without OK. */

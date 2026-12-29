@@ -37,6 +37,9 @@ import { startQuick, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, startRelationship, whyNotJoint, whyNotRelationship } from "@/joint/mode";
 import { isJointing, isRelating, whyNotBesideJoint } from "@/joint/state";
+import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
+import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
+import { isGrouping } from "@/grouping/state";
 import { startLink, whyNotLink } from "@/linking/mode";
 import { startBrowsing } from "@/leaving/browsing";
 import { isLinking } from "@/linking/state";
@@ -132,6 +135,8 @@ export interface Command {
   startsGroup?: boolean;
   /** For things that are switched on and off. */
   isOn?: () => boolean;
+  /** `isOn` says something about what is selected, and not that a tool is open. */
+  isAboutSelected?: boolean;
   /** Why it can't be used right now, or nothing when it can. */
   whyNot?: () => string | undefined;
   run: () => void;
@@ -831,6 +836,27 @@ const list = [
     isOn: isLinking,
     whyNot: whyNotLink,
     run: startLink,
+  },
+  {
+    id: "rigidGroup",
+    name: "Rigid group",
+    menu: "Assemble",
+    icon: "rigidGroup",
+    help: "Holds parts together as one, just as they are now.",
+    isOn: isGrouping,
+    whyNot: whyNotRigidGroup,
+    run: startRigidGroup,
+  },
+  {
+    id: "ground",
+    name: "Ground",
+    menu: "Assemble",
+    icon: "ground",
+    help: "Says which parts stay still when joints move the others. Without this, the first part does.",
+    isOn: isGroundOn,
+    isAboutSelected: true,
+    whyNot: whyNotGround,
+    run: switchGround,
   },
   {
     id: "insertPart",

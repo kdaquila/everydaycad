@@ -15,8 +15,10 @@ import { aimStart, clickStart } from "@/quick/pickStart";
 import { isQuick, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
+import { togglePart } from "@/grouping/mode";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { choosePart } from "@/linking/mode";
-import { togglePart } from "@/duplicating/mode";
+import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
@@ -80,8 +82,11 @@ function clickLinked(element: HTMLElement, mouse: { x: number; y: number }) {
   if (part !== undefined) choosePart(part);
 }
 
-const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
+const clickGrouped = (element: HTMLElement, mouse: { x: number; y: number }) =>
   togglePart(partAt(element, mouse)?.part);
+
+const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
+  toggleCopied(partAt(element, mouse)?.part);
 
 /** What has the mouse instead of the selection, for tools that pick more than parts. */
 function takerOf() {
@@ -101,6 +106,7 @@ function takerOf() {
   if (isQuick()) return { aim: aimStart, click: clickStart };
   if (isJointing()) return { aim: aimPlace, click: clickPlace };
   if (isLinking()) return { aim: aimPart, click: clickLinked };
+  if (isGrouping()) return { aim: aimPart, click: clickGrouped };
   if (isDuplicating()) return { aim: aimPart, click: clickCopied };
   if (isMoving()) return { aim: aimPart, click: clickPart };
   if (isPickingAreas()) return { aim: aimArea, click: clickArea };
@@ -222,6 +228,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopJoint = useJoint.subscribe((now, before) => {
       if (now.draft !== before.draft || now.look !== before.look) look();
     });
+    const stopGrouping = useGrouping.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopLinking = useLinking.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -237,6 +246,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopQuick();
       stopJoint();
       stopLinking();
+      stopGrouping();
       stopCopying();
       stopSection();
       stopMove();

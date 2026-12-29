@@ -219,12 +219,30 @@ interface BodyProps extends Pick<
   solid: Solid;
 }
 
+/** What is selected, where a rigid group stands for all of its parts. */
+function useLit() {
+  const selected = useSelection((state) => state.selected);
+  const groups = useCurrentDocument()?.rigid_groups;
+  return useMemo(() => {
+    if (!selected.some(({ kind }) => kind === "rigid_group")) return selected;
+    return selected.flatMap((thing): Picked[] =>
+      thing.kind === "rigid_group"
+        ? (groups?.find(({ id }) => id === thing.name)?.parts ?? []).map((part) => ({
+            kind: "part",
+            part,
+            name: "",
+          }))
+        : [thing],
+    );
+  }, [selected, groups]);
+}
+
 /** By itself, as nothing in it changes while a part only moves. */
 const Body = memo(function Body(part: BodyProps) {
   const { solid, drawn, outline, index, material, color: saved } = part;
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
-  const selected = useSelection((state) => state.selected);
+  const selected = useLit();
   const hovered = useSelection((state) => state.hovered);
   const step = usePreview((state) => state.preview?.step);
   const doomed = useDeleting((state) => state.doomed);

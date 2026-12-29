@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { EcadFile, Joint, Relationship, Revolute, UcsPlace } from "@/format";
+import { isGrouping } from "@/grouping/state";
 import { isLinking } from "@/linking/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
@@ -128,9 +129,10 @@ const RELATED: ReadonlySet<Kind> = new Set<RelatedKind>(["align", "angle", "cent
 /** Whether it is a relationship that is made or changed. */
 export const isRelating = () => RELATED.has(useJoint.getState().draft?.kind ?? "rigid");
 
-/** Why nothing else can start meanwhile, beside a joint or a Motion Link. */
+/** Why nothing else can start meanwhile, beside a joint, a Motion Link or a rigid group. */
 export const whyNotBesideJoint = () => {
   if (isRelating()) return "Finish the relationship first.";
   if (isJointing()) return "Finish the joint first.";
-  return isLinking() ? "Finish the motion link first." : undefined;
+  if (isLinking()) return "Finish the motion link first.";
+  return isGrouping() ? "Finish the rigid group first." : undefined;
 };

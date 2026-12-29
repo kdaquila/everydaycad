@@ -6,6 +6,7 @@ import { isSame } from "@/isSame";
 import { places } from "@/model/open";
 import type { JointedDocument, JointSeat, LinkRate, PartShift, PullPart } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { stayingIn } from "@/state/bodies";
 import { currentDocument, useFile } from "@/state/file";
 
 import { type Places, useMove } from "./state";
@@ -26,21 +27,19 @@ function seatsIn(document: EcadDocument | undefined, seats = NONE) {
 }
 const seatsNow = () => seatsIn(currentDocument(), useServer.getState().solids?.joints);
 
-/** Whether a joint holds this part to another one. */
+/** Whether a joint or a rigid group holds this part to another one. */
 export function isJoined(part: string) {
   const held = new Set(seatsNow().map(({ id }) => id));
+  const document = currentDocument();
   return Boolean(
-    currentDocument()?.joints.some(({ id, parts }) => held.has(id) && parts.includes(part)),
+    document?.joints.some(({ id, parts }) => held.has(id) && parts.includes(part)) ||
+    document?.rigid_groups?.some(({ parts }) => parts.includes(part)),
   );
 }
 
-/** Whether a part stays when joints move the others. `format.py` has the same rule. */
-export function isGrounded(part: string, document = currentDocument()) {
-  const parts = document?.parts ?? [];
-  if (parts.some(({ grounded }) => grounded))
-    return parts.some(({ id, grounded }) => id === part && grounded);
-  return parts[0]?.id === part && parts[0].grounded !== false;
-}
+/** Whether a part stays when joints move the others, also if only its rigid group makes it stay. */
+export const isStaying = (part: string, document = currentDocument()) =>
+  document !== undefined && stayingIn(document).has(part);
 
 /** What the engine goes by, with every part where the view has it. */
 function asked(document: EcadDocument): {
@@ -63,7 +62,7 @@ function asked(document: EcadDocument): {
 interface Joints {
   /** In how many ways the parts can move. Nothing if there are no joints, or if it isn't known. */
   freedoms?: number;
-  /** The parts that joints hold to others, and whether each can move. */
+  /** The parts that joints and rigid groups hold to others, and whether each can move. */
   isLoose: ReadonlyMap<string, boolean>;
 }
 const UNKNOWN: Joints = { freedoms: undefined, isLoose: new Map() };
@@ -75,7 +74,11 @@ let looks = 0;
 async function look() {
   const document = currentDocument();
   const number = ++looks;
-  if (!useMove.getState().isOn || !document || !seatsNow().length) {
+  if (
+    !useMove.getState().isOn ||
+    !document ||
+    !(seatsNow().length || document.rigid_groups?.length)
+  ) {
     useJoints.setState(UNKNOWN);
     return;
   }
@@ -93,7 +96,7 @@ async function look() {
   });
 }
 
-/** How the edges of a part look, which is as in a sketch. Nothing if no joint holds it. */
+/** How the edges of a part look, which is as in a sketch. Nothing if nothing holds it. */
 export function useHoldLook(part: string): "held" | "loose" | "moving" | undefined {
   const isGoing = useMove(
     ({ drag, moving }) =>

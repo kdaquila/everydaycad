@@ -137,9 +137,11 @@ function clashItem(clash: OpenClash, index: number): Item {
 function useItems(): Item[] {
   const notice = useServer((server) => server.notice);
   const clashes = useServer((server) => server.clashes);
+  const isOutdated = useServer((server) => server.isOutdated);
   // The notice about the folder says enough.
   const isLost = useServer(
-    ({ connection, notice: news }) => connection === "lost" && news?.kind !== "no-folder",
+    ({ connection, notice: news }) =>
+      connection === "lost" && news?.kind !== "no-folder" && !isOutdated,
   );
   /** The file that has to wait before it can open. */
   const next = useServer(({ opening, isLeaving, name, stuck, connection }) =>
@@ -154,14 +156,23 @@ function useItems(): Item[] {
       actions: [],
       isProblem: true,
     });
-  if (next)
+  if (isOutdated && !isSaved)
+    items.push({
+      key: "outdated",
+      text: "EverydayCAD was updated while this page was open. Reload the page once your changes are saved.",
+      actions: [],
+      isProblem: true,
+    });
+  else if (next)
     items.push({
       key: "next",
       text: `${shortName(next)} opens once ${isSaved ? "the connection is back" : "this file is saved"}.`,
       actions: [],
       isProblem: true,
     });
-  items.push(...clashes.map(clashItem));
+  const clashItems = clashes.map(clashItem);
+  // Their version could have something that this page doesn't know.
+  items.push(...clashItems.map((item) => (isOutdated ? { ...item, actions: [] } : item)));
   if (notice) {
     const item: Item = {
       key: "notice",

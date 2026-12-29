@@ -22,7 +22,7 @@ type Fields = dict[str, Any]
 
 LISTS = {
     "": ["variables", "documents"],
-    "documents": ["parts", "steps", "joints", "links", "notes"],
+    "documents": ["parts", "steps", "joints", "rigid_groups", "links", "notes"],
     "steps": ["points", "shapes", "constraints", "dimensions"],
 }
 
@@ -89,7 +89,7 @@ class Snapshot:
                 continue  # only a sketch has points
             order: list[str] = []
             self.orders[*path, name] = order
-            for item in fields.pop(name) or []:  # a file can leave out notes and links
+            for item in fields.pop(name) or []:  # a file can leave out notes and so on
                 id = item.pop("name" if name == "variables" else "id")
                 here = (*path, name, id)
                 if here in self.things:
@@ -99,6 +99,8 @@ class Snapshot:
                 order.append(id)
                 for group in item.get("groups", []):
                     group["edges"] = Unordered(group["edges"])
+                if name == "rigid_groups":
+                    item["parts"] = Unordered(item["parts"])
                 if widths := item.get("widths"):  # what is left out stays out
                     item["widths"] = [
                         {k: v for k, v in width.items() if v is not None}
@@ -258,6 +260,8 @@ class _Words:
                     what = called.get(kind, kind)
                 if list_name == "links":
                     what = "motion link"
+                if list_name == "rigid_groups":
+                    what = "rigid group"
                 if list_name == "joints" and kind in format.RELATED:
                     what = "relationship"
                 name = f'{what} "{fields["name"]}"'
@@ -317,6 +321,8 @@ class _Words:
                 return " and ".join(map(self._width, value))
             case "joints", _:
                 return " with ".join(value)
+            case "parts", _:
+                return _and(value)
             case "moves", _:
                 return " with ".join(value)
             case "places", list():
@@ -486,6 +492,8 @@ class _Words:
                 if places := fields.get("places"):
                     text += f", {self._show('places', places)}"
                 return text
+            case "rigid_groups":
+                return f", which holds {self._show('parts', fields['parts'])} together"
             case "links":
                 ratio = self._show("ratio", fields["ratio"], self._unit(path, "ratio"))
                 words = f", {self._show('joints', fields['joints'])}, ratio {ratio}"
@@ -594,6 +602,16 @@ class _Words:
                 return f"{_capital(thing)} {again} in place by itself."
             what = "now stays" if b else "no longer stays"
             return f"{_capital(thing)} {what} in place when joints move others."
+        if field == "parts" and path[-2] == "rigid_groups":
+            said = [
+                f"{does} {self._show('parts', those)}"
+                for does, those in (
+                    ("now holds", [it for it in b if it not in a]),
+                    ("no longer holds", [it for it in a if it not in b]),
+                )
+                if those
+            ]
+            return f"{_capital(thing)} {' and '.join(said)}."
         if field == "group":
             if b is None:
                 return f'{_capital(thing)} is no longer in group "{a}".'

@@ -29,7 +29,7 @@ from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
 from everydaycad.assembling import Assembly, Limits, Seats
-from everydaycad.format import Problem, in_words
+from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part
 from everydaycad.looks import Look, dressed, linear_color, look_of
 from everydaycad.naming import NamedSolid
@@ -69,7 +69,8 @@ class _Hang:
     """What a part's node sits under."""
 
     holder: str
-    joint: Joint
+    joint: Joint | None
+    """None if a rigid group holds it there."""
     swings: bool
     """Whether it is a hinge that can turn by itself, without moving anything but what
     is under it."""
@@ -128,7 +129,7 @@ class _Writer:
         seats = {
             id: self._seats[hang.joint.id][hang.joint.parts.index(id)]
             for id, hang in hangs.items()
-            if hang.swings
+            if hang.swings and hang.joint
         }
         pivots: dict[str, tuple[float, float, float]] = {
             id: (seat.origin.X, seat.origin.Y, seat.origin.Z)
@@ -151,8 +152,11 @@ class _Writer:
             extras: Json = {"part": part.id}
             if part.material:
                 extras["material"] = part.material
-            if hang and hang.swings:
-                extras["hinge"] = self._hinge(hang, part.id, seats[part.id], assembly)
+            if hang and hang.swings and hang.joint:
+                seat = seats[part.id]
+                extras["hinge"] = self._hinge(
+                    hang.joint, hang.holder, part.id, seat, assembly
+                )
             nodes[part.id] = len(self._nodes)
             node: Json = {
                 "name": part.name,
@@ -169,18 +173,23 @@ class _Writer:
                 if (hang := hangs.get(id)) and hang.joint is joint:
                     holder = self._nodes[nodes[hang.holder]]
                     holder.setdefault("children", []).append(nodes[id])
+        for id, hang in hangs.items():
+            if hang.joint is None and {id, hang.holder} <= nodes.keys():
+                holder = self._nodes[nodes[hang.holder]]
+                holder.setdefault("children", []).append(nodes[id])
         return [node for id, node in nodes.items() if id not in hangs]
 
-    def _hinge(self, hang: _Hang, part: str, seat: Plane, assembly: Assembly) -> Json:
+    def _hinge(
+        self, joint: Joint, holder: str, part: str, seat: Plane, assembly: Assembly
+    ) -> Json:
         """`seat` is where the hinge is on the part, as that was drawn."""
-        joint = hang.joint
         axis = np.array(tuple(seat.z_dir), dtype=float)
         if joint.parts[0] == part:  # Then the angle grows as it turns the other way.
             axis = 0 - axis
         hinge: Json = {
             "id": joint.id,
             "name": joint.name,
-            "fixed": hang.holder,
+            "fixed": holder,
             "moving": part,
             "axis": _y_up(axis).tolist(),
         }
@@ -318,7 +327,13 @@ def _hangs(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, _H
     for joint in home.joints:
         for id in joint.parts:
             joined[id].append(joint)
-    grounded = [part.id for part in home.parts if part.grounded]
+    body = bodies(home)
+    held_still = {body[part.id] for part in home.parts if part.grounded}
+    # A part that a rigid group holds to one of those stays as well.
+    grounded = [part.id for part in home.parts if body[part.id] in held_still]
+    beside: dict[str, list[str]] = {}
+    for id, on in body.items():
+        beside.setdefault(on, []).append(id)
     # Without those, the first part of a joint holds the second, as far as that goes.
     held = {joint.parts[1] for joint in home.joints}
     rest = sorted(joined, key=lambda id: id in held)
@@ -333,6 +348,11 @@ def _hangs(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, _H
             queue.append(first)
         while queue:
             holder = queue.popleft()
+            for other in beside[body[holder]]:
+                if other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+                    hangs[other] = _Hang(holder, None, False)
             for joint in joined[holder]:
                 a, b = joint.parts
                 other = b if a == holder else a
@@ -351,8 +371,8 @@ def _swinging(home: EcadDocument, grounded: Set[str]) -> set[str]:
         if hinge.kind != "revolute":
             continue
         # What still hangs together without it. All that is grounded counts as one.
-        root = {part.id: part.id for part in home.parts}
-        root |= dict.fromkeys(grounded, min(grounded, default=""))
+        root = bodies(home)
+        root |= dict.fromkeys(grounded, min(grounded, default=""))  # Whole groups.
 
         def find(id: str, root: dict[str, str] = root) -> str:
             while root[id] != id:

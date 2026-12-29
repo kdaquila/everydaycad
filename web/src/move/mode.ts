@@ -10,6 +10,7 @@ import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
+import { isGrouping, useGrouping } from "@/grouping/state";
 import { isLinking, useLinking } from "@/linking/state";
 import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
@@ -20,10 +21,11 @@ import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
-import type { EcadFile } from "@/format";
+import type { EcadFile, PartPlace } from "@/format";
 import type { Author, PartShift } from "@/server/messages";
 import type { Notice } from "@/server/store";
 import * as edits from "@/state/edits";
+import { bodiesIn } from "@/state/bodies";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
@@ -32,14 +34,14 @@ import {
   arrivedWithin,
   hold,
   holdAgain,
-  isGrounded,
+  isStaying,
   isJoined,
   pullTo,
   type Reached,
   release,
   tryShift,
 } from "./joined";
-import { isMoved, isNear, placingOf, pointIn, undone, writtenOf } from "./placing";
+import { andThen, isMoved, isNear, placingOf, pointIn, undone, writtenOf } from "./placing";
 import { middleOf, shifted, shiftTo, WAYS, wholeShift } from "./shift";
 import {
   type Axis,
@@ -208,7 +210,7 @@ export function dragTo(change: Partial<Shift>) {
 }
 
 /** Whether a drag of this part itself follows the mouse freely, as far as its joints let it. */
-export const isLoose = (part: string) => isJoined(part) && !isGrounded(part);
+export const isLoose = (part: string) => isJoined(part) && !isStaying(part);
 
 /** Brings the held spot under the mouse, which is anywhere along this line. */
 export const dragUnder = ({ from, way }: { from: Vector3; way: Vector3 }) =>
@@ -346,13 +348,14 @@ const CLOSE = 0.01;
 /** Moves a part exactly so far, with what its joints take along, or not at all. */
 async function shiftJoined({ solid: { id }, drawn }: ShownPart, shift: PartShift, why: string) {
   dropDrag();
-  const [document, from] = [files.currentDocument(), places()];
+  const [document, from, wasOn] = [files.currentDocument(), places(), isMoving()];
   const reached = await tryShift({ part: id, at: middleOf(drawn), start: from(id) }, shift);
   if (typeof reached === "string") {
     say(reached);
     return false;
   }
-  if (!isMoving() || files.currentDocument() !== document) {
+  // Putting back works from the list too, without this tool.
+  if (isMoving() !== wasOn || files.currentDocument() !== document) {
     say(CHANGED);
     return false;
   }
@@ -378,7 +381,14 @@ export const whyNotPutBack = () =>
 export function putBack() {
   keepEnding();
   dropDrag();
-  const parts = movedParts();
+  const document = files.currentDocument();
+  if (!document) return;
+  // What a rigid group holds together goes back as one, by the first of them that is selected.
+  const bodies = bodiesIn(document);
+  const moved = movedParts();
+  const parts = moved.filter(
+    (id) => moved.find((each) => bodies.get(each) === bodies.get(id)) === id,
+  );
   const names = parts.map(nameOf).join(", ");
   const [is, them] = parts.length > 1 ? ["are", "them"] : ["is", "it"];
   const done = `${names} ${is} back where the steps drew ${them}.`;
@@ -390,7 +400,16 @@ export function putBack() {
     void shiftJoined(shown, shift, why).then((isDone) => isDone && say(done));
     return;
   }
-  files.placeParts(Object.fromEntries(parts.map((id) => [id, undefined])));
+  const now = places();
+  const back = (id: string) => {
+    const by = undone(placingOf(now(id)));
+    return [...bodies].flatMap(([other, body]): [string, PartPlace | undefined][] =>
+      other !== id && body === bodies.get(id)
+        ? [[other, writtenOf(andThen(placingOf(now(other)), by))]]
+        : [],
+    );
+  };
+  files.placeParts(Object.fromEntries(parts.flatMap((id) => [[id, undefined], ...back(id)])));
   say(done);
 }
 
@@ -451,6 +470,7 @@ useHole.subscribe(stopFor(isDrilling));
 useQuick.subscribe(stopFor(isQuick));
 useJoint.subscribe(stopFor(isJointing));
 useLinking.subscribe(stopFor(isLinking));
+useGrouping.subscribe(stopFor(isGrouping));
 useDeleting.subscribe(stopFor(isDeleting));
 useSection.subscribe(stopFor(isSectioning));
 useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
