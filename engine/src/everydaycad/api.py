@@ -7367,8 +7367,8 @@ def _made_picture(**fields: Any) -> ft.Picture:
 
 
 def _check_rho(rho: Size, model: Model) -> None:
-    is_number = isinstance(rho, int | float)
-    value = rho if is_number else Formulas(model.file.variables).number(rho)
+    is_text = isinstance(rho, str)
+    value = Formulas(model.file.variables).number(rho) if is_text else float(rho)
     if not 0.01 <= value <= 0.99:
         raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
 
