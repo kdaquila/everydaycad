@@ -27,11 +27,16 @@ for line in sys.stdin:
 
 let python: ChildProcessWithoutNullStreams | undefined;
 const waiting: ((reply: string) => void)[] = [];
+/** Called at the next answer, whichever it is. */
+const heard: (() => void)[] = [];
 
 function start() {
   const started = spawn("uv", ["run", "--project", engine, "python", "-u", "-c", SCRIPT]);
   started.stderr.on("data", (text) => console.error(String(text)));
-  createInterface(started.stdout).on("line", (text) => waiting.shift()?.(text));
+  createInterface(started.stdout).on("line", (text) => {
+    waiting.shift()?.(text);
+    for (const hear of heard.splice(0)) hear();
+  });
   return started;
 }
 
@@ -65,11 +70,16 @@ export async function useEngine() {
   useServer.setState({ askSketch: ask, askJoints: ask });
 }
 
-const wait = (time: number) => new Promise((done) => setTimeout(done, time));
+/** Lets the page do all that it can by now. A timer takes 16 ms on Windows, however short it is. */
+async function catchUp() {
+  for (let turn = 0; turn < 5; turn++) await new Promise((done) => setImmediate(done));
+}
 
 /** Waits until every question has been answered, and what came of that is done. */
 export async function settled() {
-  do await wait(5);
-  while (waiting.length);
-  await wait(5);
+  await catchUp();
+  while (waiting.length) {
+    await new Promise<void>((done) => heard.push(done));
+    await catchUp();
+  }
 }

@@ -11,7 +11,7 @@ import { startingWindow, useWindow } from "@/state/window";
 import { FileDialog } from "./FileDialog";
 
 const { leave } = useServer.getState();
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 
 /** What is on the pretended disk, and what the page asked for. */
 const DISK: Record<string, { up: string | null; folders?: string[]; files?: string[] }> = {

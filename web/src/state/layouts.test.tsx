@@ -23,7 +23,7 @@ import {
 import { openForTest } from "./openForTest";
 import { choosePanel, hidePanel, PANELS, showPanel, startingWindow, useWindow } from "./window";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const setWidth = (width: number) => vi.stubGlobal("innerWidth", width);
 
 beforeEach(() => {

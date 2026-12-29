@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const documents = () => openFile()?.documents ?? [];
 const variables = () => openFile()?.variables.map(({ name, value }) => `${name} = ${value}`);
 const openVariables = (...list: Variable[]) =>

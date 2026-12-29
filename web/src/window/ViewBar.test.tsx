@@ -8,7 +8,7 @@ import { useView } from "@/view/view";
 
 import { ViewBar } from "./ViewBar";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
   openForTest();
