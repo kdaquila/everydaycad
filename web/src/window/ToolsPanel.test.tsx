@@ -11,7 +11,7 @@ import { choosePanel, noteSqueezed, startingWindow, useWindow } from "@/state/wi
 
 import { ToolsPanel } from "./ToolsPanel";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);

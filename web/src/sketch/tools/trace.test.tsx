@@ -18,7 +18,7 @@ import { ORIGIN_PLANES, toPixel } from "../plane";
 import { useSketch } from "../state";
 import { drawingTools } from "../tools";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const [WIDTH, HEIGHT] = [800, 600];
 const view = () => screen.getByRole("region", { name: "3D view" });
 

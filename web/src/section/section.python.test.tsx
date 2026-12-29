@@ -29,7 +29,7 @@ import { cutNow, visibleSolids } from "./shown";
 import { boxForTest } from "./solidsForTest";
 import { useSection } from "./state";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const [WIDTH, HEIGHT] = [800, 600];
 
 const steps: Step[] = [
