@@ -162,6 +162,8 @@ Tried for [issue 41](https://github.com/kdaquila/everydaycad/issues/41), before 
 | Naming everything | 0.02 s | 0.09 s | 0.4 s |
 | A bevel on every rim, in one step | 0.5 s | 3.7 s | not tried |
 
+In the app, a change of the count or the spacing shows after 0.3 to 0.6 s for about 100 holes, and about 2 s for 400. That was measured with a grid, which is an array of an array.
+
 ## Shells
 
 Built for [issue 206](https://github.com/kdaquila/everydaycad/issues/206), in [shell.py](../engine/src/everydaycad/shell.py) and [blending.py](../engine/src/everydaycad/blending.py), with the same versions and in the same helper process as fillets.

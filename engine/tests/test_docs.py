@@ -84,6 +84,7 @@ def test_the_python_api_examples(
     assert capsys.readouterr().out == "(90.0, 60.0) []\n"
     run(documents)
     run(copying)
+    run(repeating)
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()
     assert (tmp_path / "arm.stl").exists()

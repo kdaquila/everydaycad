@@ -113,7 +113,7 @@ class _Syncing:
     def _add(self, array: Array, original: str, number: str) -> None:
         document = self._document
         source = next(it for it in document.parts if it.id == original)
-        name, id = format.name_copy(self._file, document, _first_name(source, document))
+        name, id = self._name(source, number)
         part = Part(id=id, name=name, place=source.place)
         step = Insert(
             id=id,
@@ -141,6 +141,20 @@ class _Syncing:
         self._done.steps.append(AddedStep(own[-1].id, step))
         document.parts.insert(document.parts.index(parts[-1]) + 1, part)
         document.steps.insert(document.steps.index(own[-1]) + 1, step)
+
+    def _name(self, source: Part, number: str) -> tuple[str, str]:
+        """The name and the id of a copy. Copy 3 of Bolt is Bolt 3, also if 2 is left
+        out, unless something else has that name."""
+        document = self._document
+        first = _first_name(source, document)
+        # In a grid, copies of several originals have the same number.
+        if first == source.name and number.isdecimal():
+            name = f"{format.split_name(first)[0]} {number}"
+            id = format.new_copy_id(self._file, name)
+            is_free = all(it.name != name for it in document.parts)
+            if is_free and id == format.slug(name):
+                return name, id
+        return format.name_copy(self._file, document, first)
 
 
 def _comes_before(copy: int | str | None, other: int | str | None) -> bool:

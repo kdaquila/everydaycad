@@ -25,7 +25,11 @@ export function ArrayView() {
   useServer((state) => state.solids);
   if (!draft) return null;
   const { picking, axis, kind, sketch, first } = draft;
-  const line = axis && picking !== "axis" && goesByAxis(draft) ? straightAt(axis) : undefined;
+  const straight = axis && picking !== "axis" && goesByAxis(draft) ? straightAt(axis) : undefined;
+  // The arrow points the way that the copies go. A transform can't be turned around.
+  const isReversed = draft.reverse && kind !== "transform";
+  const line =
+    straight && isReversed ? { ...straight, way: straight.way.clone().negate() } : straight;
   const isPicking = picking !== undefined && picking !== "what";
   const spots = picking === "point" ? spotsIn() : [];
   const own =

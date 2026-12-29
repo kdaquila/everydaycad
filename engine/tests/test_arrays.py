@@ -552,6 +552,19 @@ def test_a_grid_of_parts():
     assert [*model.parts] == ["peg"]
 
 
+def test_a_copy_of_a_part_has_its_number_in_its_name():
+    model, peg, ring = pegs()
+    ring.remove(dependents="remove")
+    row = model.array_line(peg, "Z", 50, count=3, skip=[2], name="Row")
+    assert [part.name for part in row.parts_of(3)] == ["Peg 3"]
+    row.bring_back(2)
+    assert [part.name for part in row.parts_of(2)] == ["Peg 2"]
+    # A name that is taken is left alone.
+    model.add_part("Peg 4")
+    row.count = 4
+    assert [part.name for part in row.parts_of(4)] == ["Peg 5"]
+
+
 def test_an_original_that_goes_takes_only_its_own_copies_along():
     model, peg, ring = pegs()
     cap = model.add_part("Cap")

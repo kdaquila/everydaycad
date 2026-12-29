@@ -239,8 +239,8 @@ def carry_out(
 def _leave_out(
     document: EcadDocument, gone: Collection[str], parts: Collection[str]
 ) -> None:
-    """Let the arrays that stay do without what goes. A copy that goes is skipped, unless
-    it goes because its original does, which can be gone already."""
+    """Let the arrays that stay do without what goes. A copy that goes is skipped,
+    unless it goes because its original does, which can be gone already."""
     stay = {part.id for part in document.parts} - {*parts}
     for array in document.steps:
         if not isinstance(array, Array) or array.id in gone:
