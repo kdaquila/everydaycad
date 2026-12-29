@@ -1,6 +1,7 @@
 import { type ReactElement, useId } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Said } from "@/pieces/Said";
 
 export interface TipText {
   name: string;
@@ -17,7 +18,11 @@ export function TipCard({ name, shortcut, help, whyNot }: TipText) {
         {name}
         <span className="font-normal text-on-tip-muted">{shortcut}</span>
       </div>
-      {whyNot && <p className="mt-1.5 font-semibold text-on-tip-warning">{whyNot}</p>}
+      {whyNot && (
+        <p className="mt-1.5 font-semibold text-on-tip-warning">
+          <Said text={whyNot} />
+        </p>
+      )}
       {help && <p className="mt-1.5">{help}</p>}
     </>
   );
@@ -38,7 +43,7 @@ export function Tip({
       {/* Screen readers don't read the card, so the reason is also here for them. */}
       {whyNot && (
         <span id={reasonId} hidden>
-          {whyNot}
+          <Said text={whyNot} />
         </span>
       )}
       <TooltipTrigger

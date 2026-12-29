@@ -18,6 +18,7 @@ import { useServer } from "@/server/store";
 import { goBackTo } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { isShown, say, useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 const AT_ONCE = 50;
 
@@ -100,7 +101,6 @@ function VersionRow({ version, onNamed }: { version: PastVersion; onNamed: () =>
     };
     return <NameField version={version} onDone={done} />;
   }
-  const said = [...(note ? [note] : []), ...changes];
   return (
     <div className={cn("group flex rounded-control hover:bg-raised", now && "bg-raised")}>
       <button
@@ -132,14 +132,15 @@ function VersionRow({ version, onNamed }: { version: PastVersion; onNamed: () =>
                   This wasn&apos;t put in the file. You can still go back to it.
                 </span>
               )}
-              {said.map((line) => (
+              {note && <span className="mt-0.5 block">{note}</span>}
+              {changes.map((line) => (
                 <span key={line} className="mt-0.5 block">
-                  {line}
+                  <Said text={line} />
                 </span>
               ))}
             </>
           ) : (
-            <span className="line-clamp-2">{note || sumUp(changes, 1)}</span>
+            <span className="line-clamp-2">{note || <Said text={sumUp(changes, 1)} />}</span>
           )}
         </span>
       </button>

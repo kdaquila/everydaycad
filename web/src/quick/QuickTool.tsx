@@ -9,6 +9,7 @@ import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { CORNERS, PathRow } from "@/sweep/SweepFields";
+import { Said } from "@/pieces/Said";
 
 import { LOST, PICK_START, planeOn, problemsIn } from "./choices";
 import { problemAt, problemNow, useLook } from "./look";
@@ -60,7 +61,11 @@ function Along({ draft, document }: { draft: Draft; document: EcadDocument }) {
   return (
     <>
       <PathRow draft={draft} document={document} onChoose={choosePath} />
-      {typeof start === "string" && <p className="text-small text-error-text">{start}</p>}
+      {typeof start === "string" && (
+        <p className="text-small text-error-text">
+          <Said text={start} />
+        </p>
+      )}
       {guide && <p className="text-small text-muted">{whatHolds(guide, document)}</p>}
       {path.length > 1 && (
         <SelectField

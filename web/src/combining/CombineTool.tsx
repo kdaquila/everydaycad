@@ -10,6 +10,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { useCurrentDocument } from "@/state/file";
+import { Said } from "@/pieces/Said";
 
 import { movedSince, OPERATIONS, partsFor, type Resting, restingWith } from "./choices";
 import { lookNow, useLook } from "./look";
@@ -203,11 +204,15 @@ function Panel({ draft, document }: { draft: Draft; document: EcadDocument }) {
       <MovedSince draft={draft} document={document} />
       <WhatRests draft={draft} document={document} />
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-        {look?.problem && <p className="text-error-text">{look.problem}</p>}
+        {look?.problem && (
+          <p className="text-error-text">
+            <Said text={look.problem} />
+          </p>
+        )}
         {look?.breaks.map(({ name, message }) => (
           <p key={`${name ?? ""} ${message}`} className="text-warning">
             {name && `${name}: `}
-            {message}
+            <Said text={message} />
           </p>
         ))}
       </output>

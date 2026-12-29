@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { useServer } from "@/server/store";
+import { Said } from "@/pieces/Said";
 
 import { ENDS, waysOf } from "./choice";
 import { isLooked } from "./look";
@@ -52,7 +53,11 @@ function LimitFields({ draft, way }: { draft: Draft; way: Way }) {
           {unit}
         </span>
       </div>
-      {problem && <p className="mt-1 ml-21.5 text-small text-error-text">{problem}</p>}
+      {problem && (
+        <p className="mt-1 ml-21.5 text-small text-error-text">
+          <Said text={problem} />
+        </p>
+      )}
     </div>
   );
 }

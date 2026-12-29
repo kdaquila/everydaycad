@@ -8,6 +8,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
+import { Said } from "@/pieces/Said";
 
 import { cancelDeleting, finishDeleting, setWithDependents } from "./mode";
 import { type Deletion, useDeleting } from "./state";
@@ -44,7 +45,11 @@ function StepLine({
       <span className="min-w-0 wrap-anywhere">
         {step.name}
         {part && <span className="text-small text-muted"> in {part}</span>}
-        {why && <span className="block text-small text-error-text">{why}</span>}
+        {why && (
+          <span className="block text-small text-error-text">
+            <Said text={why} />
+          </span>
+        )}
       </span>
     </li>
   );
@@ -64,7 +69,11 @@ function JointLine({
       <Icon name={icon} />
       <span className="min-w-0 wrap-anywhere">
         {name}
-        {why && <span className="block text-small text-error-text">{why}</span>}
+        {why && (
+          <span className="block text-small text-error-text">
+            <Said text={why} />
+          </span>
+        )}
       </span>
     </li>
   );
@@ -233,7 +242,7 @@ function Panel({ deletion, document }: { deletion: Deletion; document: EcadDocum
               />
             ) : (
               <li key={where} className="text-small text-error-text">
-                {message}
+                <Said text={message} />
               </li>
             );
           })}

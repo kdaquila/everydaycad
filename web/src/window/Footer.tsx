@@ -30,6 +30,7 @@ import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import { Readout } from "./Readout";
 import { ScriptLabel } from "./ScriptAtWork";
@@ -76,7 +77,12 @@ function Message() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
-  if (said) return <span>{said}</span>;
+  if (said)
+    return (
+      <span>
+        <Said text={said} />
+      </span>
+    );
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
   const isTurned = goesRound(extruding);
   if (extruding?.isPickingTarget)

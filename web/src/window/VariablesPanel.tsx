@@ -12,6 +12,7 @@ import { toSize, usesOf, valueProblem } from "@/state/edits";
 import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
 import { removeVariable } from "@/state/window";
 import { inWords, useWorkedOut } from "@/state/workOut";
+import { Said } from "@/pieces/Said";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -86,7 +87,7 @@ function Cell({
       />
       {problem && (
         <p id={problemId} className="px-2 pb-1.5 text-small text-error-text">
-          {problem}
+          <Said text={problem} />
         </p>
       )}
     </td>
@@ -141,7 +142,7 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
           result?.problem && "text-small text-error-text",
         )}
       >
-        {result && (result.problem ?? inWords(result))}
+        {result && (result.problem ? <Said text={result.problem} /> : inWords(result))}
       </td>
       <td
         className={cn(
