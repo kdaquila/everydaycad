@@ -65,8 +65,12 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
     const area = spot && areaAt(areasOf(step.id), spot.at);
     return area && !area.problem ? [{ sketch: step.id, area, distance: spot.distance }] : [];
   });
-  // The sketches are all drawn over the parts, so the closest one is the one to take.
-  return found.toSorted((a, b) => a.distance - b.distance)[0];
+  // The sketches are all drawn over the parts, so the closest one is the one to take. Of those in one
+  // plane it is the smallest, as the others can be clicked beside that.
+  const closest = Math.min(...found.map(({ distance }) => distance));
+  return found
+    .filter(({ distance }) => distance - closest < 1e-6 * closest)
+    .toSorted((a, b) => a.area.size - b.area.size)[0];
 }
 
 // Places on outlines

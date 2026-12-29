@@ -203,6 +203,20 @@ def test_goes_smoothly_through_several() -> None:
     }
 
 
+@pytest.mark.parametrize("times", [1, dormant(10)])
+def test_goes_smoothly_from_a_slot_through_a_circle_and_back(times: int) -> None:
+    stack = Stack()
+    foot, belly, neck = (
+        stack.at(30 * times * n, name) for n, name in enumerate(("a", "b", "c"))
+    )
+    for sketch in (foot, neck):
+        sketch.slot((-20 * times, -3 * times), (20 * times, 5 * times), 10 * times)
+    belly.circle(20 * times)
+    stack.part.loft([foot, belly, neck], smooth=True)
+    size(stack.part)
+    assert len(stack.part.faces) == 6  # No slivers.
+
+
 def _gauss() -> list[tuple[float, float]]:
     """Places and weights from 0 to 1 that add up exactly for a 5th power."""
     off = sqrt(3 / 5) / 2
@@ -359,6 +373,16 @@ def test_names_stay_when_a_size_changes_or_the_order() -> None:
     assert set[str]().union(*before) - now == {"vase-body/end(s3)"}
 
 
+def test_says_which_sketch_of_it_is_gone() -> None:
+    stack, loft = vase(40, 20, 30)
+    a, b, c = (stack.model.sketches[it] for it in "abc")
+    b.remove(dependents="keep")
+    with pytest.raises(ecad.NotFound, match='"b" of this loft is gone'):
+        _ = loft.sections
+    loft.go_through([a, c])
+    assert size(stack.part) == near(frustum(1600, 900, 60))
+
+
 def test_the_id_of_an_outline_that_is_gone_is_not_used_again() -> None:
     stack, loft = vase(40, 20, 30)
     stack.model.add_sketch("On top", on=stack.part.face(loft.end))
@@ -412,6 +436,13 @@ def test_outlines_in_one_plane_are_refused() -> None:
     square(one, 40)
     square(other, 10)
     assert "lie in one plane" in refused([one, other], stack)
+
+
+def test_a_point_in_the_plane_of_the_outline_is_refused() -> None:
+    stack = Stack()
+    one = stack.at(0, "One")
+    one.rectangle(40, 40)  # The origin is a corner of it.
+    assert "lie in one plane" in refused([one, "origin"], stack)
 
 
 def test_what_would_run_through_itself_is_refused() -> None:

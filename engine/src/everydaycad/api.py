@@ -5986,6 +5986,11 @@ class Loft(_Solid[ft.Loft]):
     @property
     def sections(self) -> "tuple[Outline | LoftPoint, ...]":
         """What it goes through, in order."""
+        there = self._model.sketches
+        for it in format.outlines_of(self.data):
+            if it.sketch not in there:
+                message = f'Sketch "{it.sketch}" of this loft is gone. Pass all that it'
+                raise NotFound(f"{message} should go through to go_through([...]).")
         return tuple(
             LoftPoint(it.at.on, it.at.kind)
             if isinstance(it, ft.PointSection)

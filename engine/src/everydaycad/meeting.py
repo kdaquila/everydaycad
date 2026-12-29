@@ -32,6 +32,8 @@ SAMPLES = 256  # along a curve, to measure how long it is
 ALIKE = 0.02
 """Two places this near, as a part of the stretch that they are on, are one."""
 SAME = 1e-9  # of the way round
+NEAR = 1e-3
+"""The same as a part of the whole way round, for a turn that is only worked out."""
 MOST_JOINTS = 120  # on one outline
 
 
@@ -435,6 +437,14 @@ def _turn(a: _Side, b: _Side) -> Pair:
     turn = (low + high) / 2
     if off(start / count) <= off(turn) + 1e-9:
         turn = start / count  # Then it is most likely meant to be right there.
+    # A joint that ends up all but on another one is meant to be there. Otherwise a
+    # sliver would be left between them.
+    near = min(
+        ((_apart(x + turn, y), x, y) for x in every[0] for y in every[1]),
+        default=(1.0, 0.0, 0.0),
+    )
+    if near[0] < NEAR:
+        return near[1], near[2]
     if every[0]:
         return every[0][0], (every[0][0] + turn) % 1
     if every[1]:

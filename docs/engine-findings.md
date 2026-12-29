@@ -241,6 +241,7 @@ Made for [issue 205](https://github.com/kdaquila/everydaycad/issues/205). [meeti
 - **"Valid" isn't enough here either.** A loft with its outlines in the wrong order runs through itself and is still "valid". So each one is checked with `BRepAlgoAPI_Check`, by the volume, and by whether every side has a name.
 - About 220 random ones, with corners, circles, curves, stars, tilted planes and points at the end, were built and compared with their volume worked out another way. None was more than 1% off. About 5 to 8 in 100 were refused, some of which might have worked.
 - **Smooth ones are refused more often**, above all with outlines like a star, as the surface swings out between them. A smooth one through complex outlines can take a few seconds.
+- **Not every loft can be hollowed out.** From a square to a circle, Open CASCADE's shell doesn't come out right, and is refused. A second loft inside, as a cut, does it.
 
 ## Areas and curved outlines
 

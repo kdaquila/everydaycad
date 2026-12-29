@@ -412,6 +412,10 @@ BROKEN = (
     "Open CASCADE can't make this. Move or resize an outline a little, or change which "
     "corners meet."
 )
+IN_PLANE = (
+    "These lie in one plane, so there is nothing between them. Put them on different "
+    "planes."
+)
 CROSSES = (
     "This would run through itself. Change which corners meet, or the order of the "
     "outlines, or give them more room."
@@ -481,6 +485,8 @@ class _Builder:
 
     def _straight(self, index: int) -> NamedSolid:
         one, other = self._chain[index : index + 2]
+        if _is_flat(one, other):
+            raise NotLofted(IN_PLANE)
         rows = self._matched.rows(index)
         both: list[_Cut | Tip] = [
             ring
@@ -675,10 +681,7 @@ class _Builder:
         solid = made.raw
         size = volume(solid)
         if abs(size) <= 1e-6 * solid.area:
-            message = (
-                "These outlines lie in one plane, so there is nothing between them. "
-            )
-            raise NotLofted(message + "Put them on different planes.")
+            raise NotLofted(IN_PLANE)
         if size < 0:
             solid = Solid(TopoDS.Solid(solid.wrapped.Reversed()))
             made = NamedSolid(
@@ -731,6 +734,19 @@ class _Builder:
         if abs(volume(whole.raw) - want) > 1e-5 * want + 1e-3:
             raise NotLofted(CROSSES)
         return whole
+
+
+def _is_flat(one: _Ring | Tip, other: _Ring | Tip) -> bool:
+    """Whether all of both lies in one plane."""
+    if isinstance(one, Tip):
+        one, other = other, one
+    assert isinstance(one, _Ring)
+    if isinstance(other, Tip):
+        places = [other.middle]
+    else:
+        places = [other.at(place / 16) for place in range(16)]
+    plane = one.section.plane
+    return all(abs((at - plane.origin).dot(plane.z_dir)) < SHORTEST for at in places)
 
 
 def _settle_flat(faces: Mapping[Face, list[str]]) -> None:
