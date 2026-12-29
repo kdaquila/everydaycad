@@ -209,7 +209,7 @@ def left_out(text: str | bytes) -> str:
             "set amount."
         )
     if notes:
-        words = [str(_get(it, "text")) for it in notes]
+        words = [" ".join(str(_get(it, "text")).split()) for it in notes]
         short = [it if len(it) <= 30 else f"{it[:27]}..." for it in words]
         also = "It also has" if links else "EverydayCAD has"
         what = "note" if len(notes) == 1 else "notes"
@@ -218,7 +218,7 @@ def left_out(text: str | bytes) -> str:
             f"{_are_left_out(short)}."
         )
         if not links:
-            said.append("Nothing else is different.")
+            said.append("All else in the file is still there.")
     return " ".join(said)
 
 

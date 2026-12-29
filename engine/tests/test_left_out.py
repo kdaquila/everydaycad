@@ -228,7 +228,7 @@ def test_notes_are_left_out_and_nothing_else(tmp_path: Path):
         model = ecad.open(path)
     assert [str(it.message) for it in told] == [
         "old.ecad.json: EverydayCAD has no notes pinned to a spot any more, so the "
-        'note "Rounder here" is left out. Nothing else is different.'
+        'note "Rounder here" is left out. All else in the file is still there.'
     ]
     assert format.to_text(model.file) == format.to_text(now.file)
     assert path.read_bytes() == old
@@ -242,7 +242,8 @@ def test_notes_are_left_out_and_nothing_else(tmp_path: Path):
 
 
 def test_a_file_with_both_is_told_about_once():
-    both = older(links=[LINK], notes=[NOTE, {**NOTE, "text": "A" * 40}])
+    long = {**NOTE, "text": "A" * 40}
+    both = older(links=[LINK], notes=[{**NOTE, "text": "Rounder\nhere"}, long])
     assert format.left_out(both) == (
         'EverydayCAD has no Motion Links any more, so "Gears" is left out. All parts '
         "stay where they are, and the joints still work. They just don't move each "
