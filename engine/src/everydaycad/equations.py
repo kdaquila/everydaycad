@@ -8,10 +8,10 @@ worked out as how far off it is, in mm.
 
 import math
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ContextDecorator
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -21,15 +21,18 @@ from everydaycad.relations import (
     Apart,
     Beside,
     CirclesTouch,
+    CurveTouches,
     Gap,
     Held,
     LineTouches,
     Middle,
     Mirrored,
     OnCircle,
+    OnCurve,
     Place,
     Radius,
     Relation,
+    RunsOn,
     SameLength,
     SameRadius,
     Segment,
@@ -37,6 +40,9 @@ from everydaycad.relations import (
     Turned,
     is_fixed,
 )
+
+if TYPE_CHECKING:
+    from everydaycad.tracks import Sum
 
 type Numbers = NDArray[np.float64]
 type Places = NDArray[np.intp]
@@ -108,6 +114,39 @@ class Rows:
             self.more[chosen],
         )
 
+    def work_out(self, coordinates: Numbers) -> tuple[Numbers, Numbers]:
+        return _work_out(self, coordinates)
+
+
+@dataclass(frozen=True)
+class Bends:
+    """Equations about curves. Each comes from a sum, which can give two of them."""
+
+    row: Places
+    at: Places
+    """As in `Rows`. A short row is filled up with the 0."""
+    sums: tuple["Sum", ...]
+    is_second: NDArray[np.bool_]
+    """Whether it is the one about what is past an end."""
+
+    def only(self, keep: NDArray[np.bool_], number: Places) -> "Bends":
+        chosen = keep[self.row]
+        sums = tuple(it for it, k in zip(self.sums, chosen.tolist(), strict=True) if k)
+        return Bends(
+            number[self.row[chosen]], self.at[chosen], sums, self.is_second[chosen]
+        )
+
+    def work_out(self, coordinates: Numbers) -> tuple[Numbers, Numbers]:
+        errors, slopes = np.zeros(len(self.row)), np.zeros(self.at.shape)
+        done: dict[int, list[tuple[float, Numbers]]] = {}
+        for n, (sum, second) in enumerate(
+            zip(self.sums, self.is_second.tolist(), strict=True)
+        ):
+            if id(sum) not in done:
+                done[id(sum)] = sum.work_out(coordinates[sum.at])
+            errors[n], slopes[n, : len(sum.at)] = done[id(sum)][int(second)]
+        return errors, slopes
+
 
 class Layout:
     """Which coordinate belongs to what."""
@@ -119,8 +158,11 @@ class Layout:
         self.radii = {id: first + n for n, id in enumerate(place.radii)}
         self.items = {id: [at, at + 1] for id, at in self.points.items()}
         self.items |= {id: [at] for id, at in self.radii.items()}
+        self.rhos = place.rhos
         self.zero = first + len(self.radii)
-        self.count = self.zero + 1
+        self.turn = self.zero + 1
+        """How far curves are turned, in radians. Only `body.py` turns any."""
+        self.count = self.turn + 1
 
     def coordinates(self, place: Place) -> Numbers:
         numbers = np.zeros(self.count)
@@ -137,6 +179,7 @@ class Layout:
                 for id, at in self.points.items()
             },
             {id: float(coordinates[at]) for id, at in self.radii.items()},
+            self.rhos,
         )
 
 
@@ -147,7 +190,7 @@ class Equations:
     unknown: Places
     """Which unknown each coordinate uses, or `count` if it is fixed."""
     count: int
-    rows: tuple[Rows, ...]
+    rows: tuple[Rows | Bends, ...]
     height: int
     """How many equations there are."""
 
@@ -163,8 +206,20 @@ class Equations:
         coordinates = self.coordinates(unknowns)
         errors = np.zeros(self.height)
         for rows in self.rows:
-            errors[rows.row] = _work_out(rows, coordinates)[0]
+            errors[rows.row] = rows.work_out(coordinates)[0]
         return errors
+
+    def past_ends(self, unknowns: Numbers) -> float:
+        """How far anything is past an end of the curve that it is on, in mm."""
+        coordinates = self.coordinates(unknowns)
+        return max(
+            (
+                float(np.abs(rows.work_out(coordinates)[0][rows.is_second]).max())
+                for rows in self.rows
+                if isinstance(rows, Bends) and rows.is_second.any()
+            ),
+            default=0,
+        )
 
     def both(self, unknowns: Numbers) -> tuple[Numbers, Numbers]:
         """The errors, and how each changes with each unknown."""
@@ -174,7 +229,7 @@ class Equations:
         cells: list[Places] = []
         values: list[Numbers] = []
         for rows in self.rows:
-            errors[rows.row], slopes = _work_out(rows, coordinates)
+            errors[rows.row], slopes = rows.work_out(coordinates)
             cells.append((rows.row[:, None] * wide + self.unknown[rows.at]).ravel())
             values.append(slopes.ravel())
         if not cells:
@@ -299,29 +354,39 @@ def _direction(dx: Numbers, dy: Numbers) -> tuple[Numbers, Numbers, Numbers]:
 
 
 def make(
-    relations: Sequence[Relation], layout: Layout, place: Place, *, share: bool = True
+    relations: Sequence[Relation],
+    layout: Layout,
+    place: Place,
+    *,
+    share: bool = True,
+    turning: frozenset[str] = frozenset(),
 ) -> tuple[Equations, list[int]]:
     """The equations, and which relation each one comes from.
 
     With `share`, direct ties become shared unknowns, which leaves far fewer equations.
     Drawings always do.
     The unknowns start from 0, at the coordinates in `place` or right beside them.
+    The handles of the curves in `turning` turn by one more unknown.
     """
-    maker = _Maker(layout, layout.coordinates(place))
+    maker = _Maker(layout, layout.coordinates(place), turning)
     for number, relation in enumerate(relations):
         maker.add(number, relation, share)
     return maker.finish()
 
 
 class _Maker:
-    def __init__(self, layout: Layout, start: Numbers) -> None:
+    def __init__(self, layout: Layout, start: Numbers, turning: frozenset[str]) -> None:
         self._layout = layout
         self._start = start
         self._parent = list(range(layout.count))
         self._offset = [0.0] * layout.count
         """How much more each coordinate is than its parent."""
         self._found: dict[Kind, list[tuple[int, list[int], float, Spot]]] = {}
+        self._bends: list[tuple[int, Sum, bool]] = []
+        self._turning = turning
         self._from: list[int] = []
+        if not turning:
+            self._tie(layout.zero, layout.turn, 0)
         for id, coordinates in layout.items.items():
             if is_fixed(id):
                 for at in coordinates:
@@ -391,6 +456,20 @@ class _Maker:
             case Mirrored(a, b, line):
                 note("mirrored", self._xy(a, b, *line), 0, (1, 0))
                 note("mirrored", self._xy(a, b, *line), 0, (0, 0))
+            case OnCurve() | CurveTouches() | RunsOn():
+                self._bend(number, relation)
+
+    def _bend(self, number: int, rule: OnCurve | CurveTouches | RunsOn) -> None:
+        from everydaycad.tracks import Sum, sizes_of  # which needs `flat.py`
+
+        layout = self._layout
+        points = layout.points
+        at = {id: complex(*self._start[n : n + 2].tolist()) for id, n in points.items()}
+        weight = max(min(sizes_of(rule, at)), 1e-3)
+        sum = Sum(rule, layout, self._turning, weight)
+        for second in range(sum.count):
+            self._bends.append((len(self._from), sum, bool(second)))
+            self._from.append(number)
 
     def _xy(self, *points: str) -> list[int]:
         at = (self._layout.points[point] for point in points)
@@ -444,5 +523,24 @@ class _Maker:
             )
             for kind, found in self._found.items()
         )
-        whole = Equations(base, unknown, len(free), rows, len(self._from))
+        every = (*rows, *self._finish_bends())
+        whole = Equations(base, unknown, len(free), every, len(self._from))
         return whole, self._from
+
+    def _finish_bends(self) -> Iterator[Bends]:
+        if not self._bends:
+            return
+        wide = max(len(sum.at) for _, sum, _ in self._bends)
+        zero = self._layout.zero
+        yield Bends(
+            np.array([row for row, *_ in self._bends], dtype=np.intp),
+            np.array(
+                [
+                    [*sum.at, *[zero] * (wide - len(sum.at))]
+                    for _, sum, _ in self._bends
+                ],
+                dtype=np.intp,
+            ),
+            tuple(sum for _, sum, _ in self._bends),
+            np.array([second for *_, second in self._bends], dtype=np.bool_),
+        )

@@ -1122,6 +1122,12 @@ export interface SketchShape {
     [k: string]: number;
   };
   /**
+   * What the rho of each conic comes to, which can be a formula. Left out if there are none.
+   */
+  rhos?: {
+    [k: string]: number;
+  };
+  /**
    * What its lines close off, to pick from. No two overlap. Left out if the sketch couldn't be solved.
    */
   areas?: AreaShape[];
@@ -1460,6 +1466,12 @@ export interface SketchPlace {
    * Of circles and arcs.
    */
   radii: {
+    [k: string]: number;
+  };
+  /**
+   * What the rho of each conic comes to, which can be a formula. Left out if there are none.
+   */
+  rhos?: {
     [k: string]: number;
   };
 }

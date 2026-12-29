@@ -31,7 +31,7 @@ from everydaycad.blend import Group, NotBlended, bend_after, blend
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts
 from everydaycad.faces import make_face
-from everydaycad.flat import read_shapes
+from everydaycad.flat import lined_up, read_shapes
 from everydaycad.format import (
     CALLED,
     GEOMETRY,
@@ -1088,7 +1088,7 @@ class _Builder:
             try:
                 solved = solve(with_outside(sketch, outside), self._formulas)
                 places = {id: complex(*at) for id, at in solved.points.items()}
-                alike = keep_mirrored(sketch, places)
+                alike = keep_mirrored(lined_up(sketch, solved), places)
                 flat = FlatSketch(alike, inside(solved))
             except (SketchError, FormulaError) as error:
                 _raise_if_too_deep(error)

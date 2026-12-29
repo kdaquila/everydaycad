@@ -182,16 +182,55 @@ def test_construction_lines_cut_and_can_be_cut():
     assert ends(sketch, "l2") == [(30, -10), (30, 0)]
 
 
-def test_nothing_is_held_to_a_curve():
+def test_an_end_stays_on_the_curve_it_was_cut_against():
     _, _, sketch = drawing()
     sketch.path([(0, 0), (40, 0)])
     sketch.path(
         [ecad.PathPoint(20, -10, "free", ahead=(9, 9)), (30, 10)],
     )
     result = sketch.trim("l1", (39, 0))
-    assert len(result.ends) == 1
-    assert result.constraints == []
-    assert sketch.loose  # It can still be solved.
+    [end] = result.ends
+    [tie] = result.constraints
+    assert sketch.constraints[tie].items == (end, "s1")
+
+    def off() -> float:
+        curve = flat.read_shapes(sketch.data, place(sketch))["s1"]
+        at = complex(*place(sketch).points[end])
+        return abs(curve.at(curve.nearest(at)) - at)
+
+    assert off() < 1e-6
+    [start, *_] = [it.id for it in sketch.data.points if it.at == (20, -10)]
+    sketch.drag(start, (24, -14))
+    assert off() < 1e-6
+
+
+@pytest.mark.parametrize("is_conic", [False, True])
+def test_what_is_tied_to_a_curve_stays_on_the_part_where_it_is(is_conic: bool):
+    _, _, sketch = drawing()
+    if is_conic:
+        curve = sketch.conic((0, 0), (60, 0), (30, 50), 0.5).conic_id
+    else:
+        first = ecad.PathPoint(0, 0, "free", ahead=(20, 35))
+        last = ecad.PathPoint(60, 0, "free", behind=(-20, 35))
+        [curve] = sketch.path([first, last]).shapes
+    for x in (25, 35):
+        sketch.path([(x, -5), (x, 60)])
+    dots = [sketch.path([(x, 40), (x, 50)]).points[0] for x in (10, 30, 50)]
+    ties = [sketch.coincident(dot, curve) for dot in dots]
+    top = sketch.path([(0, 70), (12, 75)]).shapes[0]
+    touch = sketch.tangent(top, curve)
+    result = sketch.trim(curve, (30, 26))
+    first, second = result.shapes
+    # The tangent line touches it on the left, as it goes up there.
+    assert {*ties, touch} & {*result.lost} == {ties[1]}
+    assert sketch.constraints[ties[0]].items == (dots[0], first)
+    assert sketch.constraints[ties[2]].items == (dots[2], second)
+    assert first in sketch.constraints[touch].items
+    assert len(result.constraints) == 2
+    shapes = flat.read_shapes(sketch.data, place(sketch))
+    for end, id in zip(result.ends, (first, second), strict=True):
+        at = complex(*place(sketch).points[end])
+        assert abs(shapes[id].at(shapes[id].nearest(at)) - at) < 1e-6
 
 
 @pytest.mark.parametrize(

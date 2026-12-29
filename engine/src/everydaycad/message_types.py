@@ -777,6 +777,10 @@ class SketchPlace(BaseModel):
     """
     Of circles and arcs.
     """
+    rhos: dict[str, float] | None = None
+    """
+    What the rho of each conic comes to, which can be a formula. Left out if there are none.
+    """
 
 
 class OutsideShape(BaseModel):
@@ -1609,6 +1613,10 @@ class SketchShape(BaseModel):
     radii: dict[str, float]
     """
     The same for the size of each circle.
+    """
+    rhos: dict[str, float] | None = None
+    """
+    What the rho of each conic comes to, which can be a formula. Left out if there are none.
     """
     areas: list[AreaShape] | None = None
     """

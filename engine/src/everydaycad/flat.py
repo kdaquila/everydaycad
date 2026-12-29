@@ -145,6 +145,12 @@ class Bent:
         return (ends + 3 * cross(b, c) + 3 * cross(b, d) + 6 * cross(c, d)) / 20
 
     def nearest(self, place: complex) -> float:
+        found = [_within(root.real) for root in self.feet(place)]
+        return min((0.0, 1.0, *found), key=lambda t: abs(self.at(t) - place))
+
+    def feet(self, place: complex) -> list[complex]:
+        """Where it goes straight past a place, whether that is in between its ends or
+        not. The ones that aren't real numbers are no places on it."""
         import numpy as np  # which scripts that measure nothing don't need to load
 
         # Seen from there, the curve and the way it goes are square to each other.
@@ -155,8 +161,15 @@ class Bent:
         for i, one in enumerate(gap):
             for j, other in enumerate(way):
                 slope[i + j] += dot(one, other)
-        found = [_within(t) for t in np.roots(slope).real.tolist()]
-        return min((0.0, 1.0, *found), key=lambda t: abs(self.at(t) - place))
+        return [complex(root) for root in np.roots(slope)]
+
+    def turns(self, along: complex) -> list[float]:
+        """Where it runs this way, whether it is in between its ends or not."""
+        import numpy as np
+
+        a, b, c, d = (cross(along, pole) for pole in self.poles)
+        slope = [d - a + 3 * (b - c), 2 * (c - 2 * b + a), b - a]
+        return [root.real for root in np.roots(slope) if abs(root.imag) < 1e-9]
 
     def meets_itself(self) -> tuple[float, float] | None:
         """Where a curve that makes a loop crosses itself."""
@@ -252,6 +265,11 @@ class Bow:
         return (cross(part.start, part.end) + beside) / 2
 
     def nearest(self, place: complex) -> float:
+        found = [_within(root.real) for root in self.feet(place)]
+        return min((0.0, 1.0, *found), key=lambda t: abs(self.at(t) - place))
+
+    def feet(self, place: complex) -> list[complex]:
+        """The same as for a cubic curve."""
         import numpy as np  # which scripts that measure nothing don't need to load
 
         # Seen from there, the curve and the way it goes are square to each other.
@@ -264,8 +282,7 @@ class Bow:
         )
         slope = np.polymul(gap.real, way.real)
         slope = np.polyadd(slope, np.polymul(gap.imag, way.imag))
-        found = [_within(t) for t in np.roots(slope).real.tolist()]
-        return min((0.0, 1.0, *found), key=lambda t: abs(self.at(t) - place))
+        return [complex(root) for root in np.roots(slope)]
 
     def turns(self, along: complex) -> list[float]:
         """Where it runs this way, whether it is in between its ends or not."""
@@ -343,11 +360,14 @@ def read_shapes(
             case Curve():
                 found[shape.id] = _bend(sketch, shape, places)
             case Conic():
-                found[shape.id] = _bow(shape, places)
+                rho = shape.rho
+                if isinstance(rho, str):
+                    rho = solved.rhos[shape.id]
+                found[shape.id] = _bow(shape, rho, places)
     return found
 
 
-def _bow(conic: Conic, places: Mapping[str, complex]) -> Flat:
+def _bow(conic: Conic, rho: float, places: Mapping[str, complex]) -> Flat:
     start, corner, end = (places[id] for id in (conic.start, conic.corner, conic.end))
     way = end - start
     if abs(way) < TOUCH:
@@ -358,7 +378,7 @@ def _bow(conic: Conic, places: Mapping[str, complex]) -> Flat:
             message = f"Conic {conic.id} folds back on itself. Move its corner."
             raise SketchError(message)
         return Straight(start, end)
-    return Bow(start, corner, end, conic.rho / (1 - conic.rho))
+    return Bow(start, corner, end, rho / (1 - rho))
 
 
 type Side = Literal["start", "end"]
@@ -422,6 +442,14 @@ def partner_of(sketch: Sketch, end: End) -> End | None:
         and (shape.id, other) != (curve.id, side)
     ]
     return others[0] if len(others) == 1 else None
+
+
+def lined_up(sketch: Sketch, solved: Place) -> Sketch:
+    """The same as `line_up_handles`, but as a new sketch."""
+    if any(point.type in {"symmetric", "smooth"} for point in sketch.points):
+        sketch = sketch.model_copy(deep=True)
+        line_up_handles(sketch, solved)
+    return sketch
 
 
 def line_up_handles(sketch: Sketch, solved: Place) -> None:

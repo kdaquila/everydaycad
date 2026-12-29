@@ -6630,8 +6630,10 @@ def _made_picture(**fields: Any) -> ft.Picture:
     return _make(ft.Picture, **fields)
 
 
-def _check_rho(rho: float) -> None:
-    if not 0.01 <= rho <= 0.99:
+def _check_rho(rho: Size, model: Model) -> None:
+    is_number = isinstance(rho, int | float)
+    value = rho if is_number else Formulas(model.file.variables).number(rho)
+    if not 0.01 <= value <= 0.99:
         raise ValueError(f"rho has to be from 0.01 to 0.99, not {rho}.")
 
 
@@ -7065,7 +7067,12 @@ class Sketch(Step[ft.Sketch]):
         place = self._motion().start
         id, spot = self.shape(shape).id, self._spot(at)
         new, point, second = reshape.split(
-            self._as_shown(place), place.points, id, spot, self._new_id_in
+            self._as_shown(place),
+            place.points,
+            id,
+            spot,
+            self._new_id_in,
+            place.rhos.get(id, 0),
         )
         from everydaycad.areas import find_areas
         from everydaycad.flat import read_shapes
@@ -7075,6 +7082,7 @@ class Sketch(Step[ft.Sketch]):
         now = Place(
             {it.id: it.at for it in new.points} | {**place.points},
             {**place.radii, second: place.radii.get(id, 0)},
+            place.rhos,
         )
         try:
             areas = find_areas(self.data, place), find_areas(new, now)
@@ -7177,15 +7185,18 @@ class Sketch(Step[ft.Sketch]):
             message = f"{id} is projected from {edge}, so it has the shape of that."
             raise SketchError(f"{message} Take out that constraint first.")
 
-    def set_rho(self, conic: str, rho: float) -> Edited:
+    def set_rho(self, conic: str, rho: Size) -> Edited:
         """Make a conic curve go further towards its corner, or less far. `rho` is from
-        0.01 to 0.99, as in `conic`."""
+        0.01 to 0.99, or a formula, as in `conic`."""
         shape, place = self.shape(conic), self._motion().start
         if not isinstance(shape, ft.Conic):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
-        _check_rho(rho)
+        _check_rho(rho, self._model)
         new = bending.with_shape(
-            self.data, shape.model_copy(update={"rho": float(rho)})
+            self.data,
+            shape.model_copy(
+                update={"rho": rho if isinstance(rho, str) else float(rho)}
+            ),
         )
         new = keep_mirrored(new, _complex(place), [shape.id])
         return self._edit(new, place, [shape.id], None)
@@ -7387,7 +7398,8 @@ class Sketch(Step[ft.Sketch]):
         return Lookup("constraint", rules, {}, "Use a method such as tangent to add.")
 
     def coincident(self, a: str, b: str) -> str:
-        """Hold two points together, a point on a line or circle, or two lines in line.
+        """Hold two points together, a point on a line, circle or curve, or two lines in
+        line. A point on a curve can slide along it, but not past its ends.
         For two circles or arcs, their centers. For an edge that goes through the
         sketch, the place where it does."""
         rounds = {
@@ -7412,7 +7424,12 @@ class Sketch(Step[ft.Sketch]):
         return self._level_on_purpose("vertical", items)
 
     def tangent(self, a: str, b: str) -> str:
-        """Let a circle or arc touch a line, or another circle or arc."""
+        """Let a circle or arc touch a line, or another circle or arc. A line, circle or
+        arc can touch a curve or conic anywhere along its length.
+
+        Where the two meet at a point, they go on smoothly from each other there. That
+        is how a conic joins anything. The end of a curve does it with
+        `set_point_type(point, "smooth")`, and then its handle follows."""
         return self._tie_on_purpose("tangent", a, b)
 
     def equal(self, a: str, b: str) -> str:
@@ -8011,15 +8028,15 @@ class Sketch(Step[ft.Sketch]):
         start: tuple[Size, Size] | str,
         end: tuple[Size, Size] | str,
         corner: tuple[Size, Size] | str,
-        rho: float = 0.5,
+        rho: Size = 0.5,
     ) -> Conic:
         """Add part of an ellipse, parabola or hyperbola from `start` to `end`.
 
         It leaves both of them towards `corner`, so it goes on smoothly from a line that
         points there. `rho` is how far it goes towards the corner, from 0.01 to 0.99,
         measured from halfway between the ends: less than 0.5 is an ellipse, 0.5 a
-        parabola and more a hyperbola. The id of a corner that is already there does for
-        any of the three points too.
+        parabola and more a hyperbola. It can be a formula with variables. The id of a
+        corner that is already there does for any of the three points too.
         """
         given = (start, end, corner)
         places = self._spots(*given)
@@ -8030,7 +8047,7 @@ class Sketch(Step[ft.Sketch]):
         if abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < 1e-9 * long**2:
             message = "The corner is in line with both ends, so there is no curve."
             raise ValueError(f"{message} Move it to one side.")
-        _check_rho(rho)
+        _check_rho(rho, self._model)
         self._settle(*given)
         ids = [self._joined(*pair) for pair in zip(given, places, strict=True)]
         id = self._new_id("k")

@@ -27,15 +27,18 @@ from everydaycad.relations import (
     Apart,
     Beside,
     CirclesTouch,
+    CurveTouches,
     Gap,
     Held,
     LineTouches,
     Middle,
     Mirrored,
     OnCircle,
+    OnCurve,
     Place,
     Radius,
     Relation,
+    RunsOn,
     SameLength,
     SameRadius,
     Segment,
@@ -47,6 +50,7 @@ from everydaycad.relations import (
     ids_in,
     is_fixed,
     relations,
+    rhos_of,
     segments,
     settled,
 )
@@ -65,6 +69,8 @@ MET = 1e-9  # mm, how well our own solving meets every equation
 SHORT = 0.01  # mm, what counts as nothing for a line, unless it was drawn that short
 TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
+
+CurveRule = OnCurve | CurveTouches | RunsOn
 
 type Rules = list[tuple[str, Relation]]
 type SolvedSketch = Place
@@ -87,7 +93,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     Nothing turns over or changes sides on the way. Raises `SketchError`, which names
     what clashes.
     """
-    start = drawn(sketch)
+    start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
     _check_drawings(sketch, formulas, start)
     try:
         return _solve_from(sketch, formulas, start)
@@ -101,7 +107,12 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
         try:
             return _solve_from(sketch, formulas, turned)
         except SketchError:
-            ids = _find_chain(rules, error.clashing)
+            about_curves = {id for id, rule in rules if isinstance(rule, CurveRule)}
+            ids = (
+                []
+                if about_curves.intersection(error.clashing)
+                else _find_chain(rules, error.clashing)
+            )
             if not ids:
                 raise error from None
             message = f"These can't all be true at once: {', '.join(ids)}."
@@ -179,7 +190,8 @@ def _is_same_way(a: float, b: float) -> bool:
 
 def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
     """The first line that each of these is about, turned square about the point it
-    shares with the other line, or else its middle. None if there is nothing to turn."""
+    shares with the other line, or else its middle. A point goes to the middle of its
+    curve. None if there is nothing to turn."""
     points = dict(start.points)
     for id, rule in rules:
         match rule:
@@ -187,6 +199,12 @@ def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
                 lines = [b, a]
             case Gap(_, a, b):
                 lines = [(a, b)]
+            case OnCurve(point, curve) if id in clashing and not is_fixed(point):
+                from everydaycad.tracks import middle_of  # which needs `flat.py`
+
+                # Right beside an end, nothing says which way it should slide.
+                points[point] = middle_of(curve, points)
+                continue
             case _:
                 continue
         free = [it for it in lines if not (is_fixed(it[0]) or is_fixed(it[1]))]
@@ -207,8 +225,11 @@ def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketc
         return solved
     flipped: SketchError | None = None
     clash: SketchError | None = None
+    has_curves = any(isinstance(rule, CurveRule) for _, rule in rules)
     try:
+        # It leaves out what is about curves. So it can only say what clashes with that.
         found = _Checker(sketch, rules, start).solve()
+        found = None if has_curves else found
     except SketchError as error:
         # It also says so of points that meet on the line they are mirrored in.
         if not any(isinstance(rule, Mirrored) for _, rule in rules):
@@ -416,6 +437,7 @@ class _Checker:
             return Place(
                 {id: points[id] for id in start.points},
                 {id: radii.get(id, radius) for id, radius in start.radii.items()},
+                start.rhos,
             )
         if ids := self._named(self._gcs.diagnose().conflicting):
             message = f"These can't all be true at once: {', '.join(ids)}."
@@ -504,6 +526,8 @@ class _Checker:
                 return [gcs.tangent_line_circle(self._line(line), circles[circle])]
             case CirclesTouch(a, b, _):
                 return [gcs.tangent_circle_circle(circles[a], circles[b])]
+            case OnCurve() | CurveTouches() | RunsOn():
+                return []  # See `tracks.py`.
 
 
 @dataclass

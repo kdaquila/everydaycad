@@ -27,6 +27,7 @@ SMALLEST = 0.01  # mm, how short a line or radius can be made
 STEPS = 30  # for one pull
 THERE = 1e-4  # mm, how near to the best place a pull stops
 CRUMB = 0.01  # mm between the places it remembers, to go back the same way
+CRAWL = 1e-6  # how small a part of the way it still goes, near the end of a curve
 TURN = 0.3  # how much a line may change in one step, next to its length
 SWAY = 0.06  # how far things sway, next to the size of the sketch
 FRAMES = 10  # on each side of a sway
@@ -144,6 +145,14 @@ class Path:
             next = now.at + step
             after = self._all.coordinates(next)
             came = math.dist(self._at(next), first_at)
+            past = self._all.past_ends(next)
+            if past > MET / 10:
+                # It stops right before the end of the curve that it runs along.
+                far = float(np.abs(step).max())
+                care *= min(max(0.99 * (1 - past / max(far, TINY)), 0.1), 0.9)
+                if care < CRAWL:
+                    break
+                continue
             leaps = np.abs(after - first).max() > max(LEAP * came, jump)
             if leaps or not self._spans.are_fine(after, self.start, before):
                 found = None

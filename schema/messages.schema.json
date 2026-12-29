@@ -888,6 +888,13 @@
           },
           "description": "The same for the size of each circle."
         },
+        "rhos": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "What the rho of each conic comes to, which can be a formula. Left out if there are none."
+        },
         "areas": {
           "type": "array",
           "items": { "$ref": "#/$defs/AreaShape" },
@@ -1283,6 +1290,13 @@
         "radii": {
           "type": "object",
           "description": "Of circles and arcs.",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "rhos": {
+          "type": "object",
+          "description": "What the rho of each conic comes to, which can be a formula. Left out if there are none.",
           "additionalProperties": {
             "type": "number"
           }

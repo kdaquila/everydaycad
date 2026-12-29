@@ -301,4 +301,4 @@ def _read(
 
 def _plain(place: Place) -> mt.SketchPlace:
     own = inside(place)
-    return mt.SketchPlace(points=own.points, radii=own.radii)
+    return mt.SketchPlace(points=own.points, radii=own.radii, rhos=own.rhos or None)

@@ -246,7 +246,7 @@ def test_names_lengths_that_make_no_triangle():
 
 @pytest.mark.parametrize(
     ("kind", "items"),
-    [("coincident", "p1 s1"), ("tangent", "l2 s1"), ("coincident", "p1 plate/l1")],
+    [("coincident", "l2 s1"), ("equal", "l2 s1"), ("coincident", "p1 plate/l1")],
 )
 def test_refuses_what_it_cannot_solve_yet(kind: str, items: str):
     drawing = sketches.Drawing()

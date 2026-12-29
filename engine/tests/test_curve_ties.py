@@ -1,0 +1,385 @@
+"""Points, lines and circles that are held to curves and conics."""
+
+import math
+import random
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+from curves import (
+    Bends,
+    bend_between,
+    off_curve,
+    off_touch,
+    shapes_at,
+)
+from sketches import Spot
+
+from everydaycad.equations import Layout, make
+from everydaycad.format_types import Sketch, Variable
+from everydaycad.formulas import Formulas
+from everydaycad.motion import Motion, look_at, says_nothing_new, try_new
+from everydaycad.relations import Place, SketchError, centers, drawn, relations
+
+type Making = Callable[[Bends], str]
+
+GOOD = 1e-6  # mm
+
+
+def cubic(d: Bends) -> str:
+    a, b = d.point(0, 0), d.point(60, 10)
+    return d.bend(a, b, (10, 40), (-20, 30))
+
+
+def conic(d: Bends, rho: float | str = 0.4) -> str:
+    return d.conic(d.point(0, 0), d.point(25, 50), d.point(60, 10), rho)
+
+
+def between_lines(d: Bends) -> str:
+    """Smooth at one end, worked out at the other."""
+    a, b = d.point(0, 0), d.point(60, 10)
+    d.line(d.point(-20, -30), a)
+    d.line(b, d.point(90, -20))
+    d.types |= {a: "smooth", b: "automatic"}
+    return d.bend(a, b, (11.0940039, 16.6410059))
+
+
+def beside_curves(d: Bends) -> str:
+    """Worked out at both ends, from an arc and from another curve."""
+    a, b = d.point(0, 0), d.point(60, 10)
+    d.arc(d.point(-15, 0), d.point(-15, -15), a)
+    d.bend(b, d.point(90, 30))
+    d.types |= {a: "automatic", b: "automatic"}
+    return d.bend(a, b)
+
+
+def mirrored(d: Bends) -> str:
+    """The mirror image of another one."""
+    line = d.line(d.point(0, -10), d.point(60, -12))
+    first = d.bend(d.point(1, -25), d.point(59, -35), (9, -38), (-21, -29))
+    image = d.bend(d.point(0, 5), d.point(60, 11), (10, 40), (-20, 30))
+    d.rule("symmetric", first, image, about=line)
+    return image
+
+
+SHAPES = [cubic, conic, between_lines, beside_curves, mirrored]
+
+
+def each_tie(d: Bends, curve: str) -> None:
+    d.rule("coincident", d.point(30, 28), curve)
+    d.rule("tangent", d.line(d.point(0, 45), d.point(70, 40)), curve)
+    d.rule("tangent", d.circle(d.point(30, 60), 15), curve)
+    # Where they meet, they run on.
+    on = d.point(40, 27)
+    d.rule("coincident", on, curve)
+    d.rule("tangent", curve, d.line(on, d.point(70, 20)))
+    end = next(it for it in d.shapes if it["id"] == curve)["end"]
+    d.rule("tangent", d.arc(d.point(80, 30), str(end), d.point(100, 30)), curve)
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_slopes_say_how_the_errors_change(shape: Making) -> None:
+    d = Bends()
+    each_tie(d, shape(d))
+    sketch, formulas = d.sketch(), Formulas()
+    start = look_at_start(d)
+    rules = [rule for _, rule in relations(sketch, formulas, start)]
+    layout = Layout(start, centers(sketch))
+    equations, _ = make(rules, layout, start, share=False)
+    dice = np.random.default_rng(3)
+    for _ in range(5):
+        at = dice.normal(size=equations.count) * 0.5
+        slopes = equations.both(at)[1]
+        way = dice.normal(size=equations.count)
+        step = 1e-6
+        change = equations.errors(at + step * way) - equations.errors(at - step * way)
+        assert np.abs(change / (2 * step) - slopes @ way).max() < 1e-4
+
+
+def look_at_start(d: Bends) -> Place:
+    return drawn(d.sketch())
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_point_stays_on_a_curve_while_anything_is_dragged(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 28)
+    d.rule("coincident", on, curve)
+    _drag_everything(d, lambda sketch, place: off_curve(sketch, place, on, curve))
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("round", [False, True])
+def test_a_line_or_circle_stays_tangent_while_anything_is_dragged(
+    shape: Making, round: bool
+) -> None:
+    d = Bends()
+    curve = shape(d)
+    if round:
+        other = d.circle(d.point(30, 60), 15)
+    else:
+        other = d.line(d.point(0, 45), d.point(70, 40))
+    d.rule("tangent", other, curve)
+    _drag_everything(d, lambda sketch, place: off_touch(sketch, place, other, curve))
+
+
+def _drag_everything(d: Bends, off: Callable[[Sketch, Place], float]) -> None:
+    """Pulls every point along a winding path, and checks after every pull."""
+    motion = Motion(d.sketch(), Formulas())
+    assert off(motion.sketch, motion.start) < 1e-4
+    dice = random.Random(5)
+    for item in d.points:
+        drag, before = motion.grab(item), motion.start
+        (x, y), way = drag.at, dice.uniform(0, math.tau)
+        for _ in range(10):
+            way += dice.uniform(-0.5, 0.5)
+            x, y = x + 2 * math.cos(way), y + 2 * math.sin(way)
+            drag.pull((x, y))
+            assert off(motion.sketch, drag.place) < 1e-4, (item, x, y)
+            most = max(
+                math.dist(at, drag.place.points[id]) for id, at in before.points.items()
+            )
+            assert most < 25, (item, x, y, "jumped")
+            before = drag.place
+
+
+# Tying something new
+
+
+def added(d: Bends, rule: str) -> tuple[Motion, Motion]:
+    """What the app does when a constraint is made."""
+    sketch = d.sketch()
+    before = look_at(
+        sketch.model_copy(update={"constraints": sketch.constraints[:-1]}), []
+    )
+    after = try_new(sketch, [rule], [])
+    d.points = {id: after.start.points[id] for id in d.points}
+    return before, after
+
+
+def moved(before: Motion, after: Motion) -> set[str]:
+    at = after.start.points
+    return {
+        id for id, was in before.start.points.items() if math.dist(was, at[id]) > 1e-4
+    }
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_what_gets_tied_goes_to_the_curve(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 50)
+    before, after = added(d, d.rule("coincident", on, curve))
+    assert moved(before, after) == {on}
+    assert off_curve(after.sketch, after.start, on, curve) < 1e-4
+    assert after.freedoms == before.freedoms - 1
+
+    a, b = d.point(0, 55), d.point(70, 52)
+    line = d.line(a, b)
+    before, after = added(d, d.rule("tangent", line, curve))
+    assert moved(before, after) <= {a, b}
+    assert off_touch(after.sketch, after.start, line, curve) < 1e-4
+    length = math.dist(after.start.points[a], after.start.points[b])
+    assert length == pytest.approx(math.dist((0, 55), (70, 52)))
+
+    center = d.point(90, 60)
+    circle = d.circle(center, 12)
+    before, after = added(d, d.rule("tangent", curve, circle))
+    assert moved(before, after) == {center}
+    assert after.start.radii[circle] == pytest.approx(12)
+    assert off_touch(after.sketch, after.start, circle, curve) < 1e-4
+
+
+@pytest.mark.parametrize("shape", [cubic, conic])
+def test_a_fixed_point_brings_the_curve_to_it(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 50)
+    d.fix(on)
+    _, after = added(d, d.rule("coincident", on, curve))
+    assert after.start.points[on] == pytest.approx((30, 50))
+    assert off_curve(after.sketch, after.start, on, curve) < 1e-4
+
+
+@pytest.mark.parametrize("shape", [cubic, conic])
+def test_a_point_stops_at_the_end_of_a_curve(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 28)
+    d.fix(*list(d.points)[:-1])
+    d.rule("coincident", on, curve)
+    motion = Motion(d.sketch(), Formulas())
+    assert motion.freedoms == 1
+    drag = motion.grab(on)
+    for x in (45, 55, 65, 80, 120):
+        drag.pull((x, 5))
+        assert off_curve(motion.sketch, drag.place, on, curve) < GOOD
+    assert drag.at == pytest.approx((60, 10), abs=0.01)
+    drag.pull((30, 28))
+    assert math.dist(drag.at, (30, 28)) < 5
+    # What is pulled right to the end can come back from there.
+    assert motion.grab(on).can_move
+
+
+def test_a_point_right_at_the_end_can_be_pulled_along() -> None:
+    d = Bends()
+    curve = cubic(d)
+    on = d.point(60, 10)
+    d.fix("p1", "p2")
+    d.rule("coincident", on, curve)
+    motion = Motion(d.sketch(), Formulas())
+    drag = motion.grab(on)
+    drag.pull((50, 25))
+    assert off_curve(motion.sketch, drag.place, on, curve) < GOOD
+    assert math.dist(drag.at, (60, 10)) > 5
+
+
+def test_a_line_through_a_point_on_a_curve_turns_until_it_is_tangent() -> None:
+    d = Bends()
+    curve = cubic(d)
+    d.fix("p1", "p2")
+    on = d.point(30.817903, 27.378233)
+    d.rule("coincident", on, curve)
+    line = d.line(on, d.point(60, 60))
+    before, after = added(d, d.rule("tangent", line, curve))
+    assert off_touch(after.sketch, after.start, line, curve) < 1e-4
+    assert after.freedoms == before.freedoms - 1
+    # And stays so when it slides along the curve.
+    drag = after.grab(on)
+    for x in range(32, 50, 3):
+        drag.pull((x, 25))
+        assert off_touch(after.sketch, drag.place, line, curve) < 1e-4
+
+
+# Smooth joins
+
+
+def test_conics_join_lines_arcs_curves_and_each_other_smoothly() -> None:
+    def join(make: Callable[[Bends, str], str], t: float) -> None:
+        d = Bends()
+        start = d.point(0, 0)
+        corner = d.point(25, 50)
+        bow = d.conic(start, corner, d.point(60, 10), 0.4)
+        other = make(d, start)
+        before, after = added(d, d.rule("tangent", bow, other))
+        sketch = after.sketch
+        assert moved(before, after) == {corner} | (
+            {d.shapes[1]["corner"]} if d.shapes[1]["kind"] == "conic" else set()
+        )
+        assert after.freedoms == before.freedoms - 1
+        way = 180 if t == 0 else 0
+        turned = abs(bend_between(sketch, after.start, (other, t), (bow, 0)))
+        assert turned == pytest.approx(way, abs=1e-4)
+        dice = random.Random(2)
+        for item in d.points:
+            drag = after.grab(item)
+            x, y = drag.at
+            for _ in range(8):
+                x, y = x + dice.uniform(-2, 2), y + dice.uniform(-2, 2)
+                drag.pull((x, y))
+                turned = abs(bend_between(sketch, drag.place, (other, t), (bow, 0)))
+                assert turned == pytest.approx(way, abs=1e-4)
+
+    join(lambda d, p: d.line(d.point(-30, -10), p), 1)
+    join(lambda d, p: d.line(p, d.point(-30, -10)), 0)
+    join(lambda d, p: d.arc(d.point(20, -20), p, d.point(0, -40)), 0)
+    join(lambda d, p: d.conic(d.point(-50, 0), d.point(-20, -30), p, 0.7), 1)
+    join(lambda d, p: d.bend(d.point(-50, 0), p, (0, 20), (-15, -15)), 1)
+
+
+def test_a_curve_goes_on_from_a_conic_at_a_smooth_point() -> None:
+    d = Bends()
+    a, corner, b = d.point(0, 0), d.point(25, 50), d.point(60, 10)
+    bow = d.conic(a, corner, b, 0.4)
+    curve = d.bend(b, d.point(120, 0), (10, -15), (-10, 20))
+    d.types[b] = "smooth"
+    on = d.point(90, -5)
+    d.rule("coincident", on, curve)
+    _drag_everything(d, lambda sketch, place: off_curve(sketch, place, on, curve))
+    motion = Motion(d.sketch(), Formulas())
+    drag = motion.grab(corner)
+    drag.pull((40, 40))
+    turned = bend_between(motion.sketch, drag.place, (bow, 1), (curve, 0))
+    assert turned == pytest.approx(0, abs=1e-3)
+
+
+# What can't be, and what is there already
+
+
+def test_two_curves_that_do_not_meet_cannot_be_tangent() -> None:
+    d = Bends()
+    one = cubic(d)
+    other = d.bend(d.point(0, 80), d.point(60, 80), (10, 10))
+    d.rule("tangent", one, other)
+    with pytest.raises(SketchError, match="Join their ends first"):
+        look_at(d.sketch(), [])
+
+
+def test_a_clash_with_a_curve_is_named() -> None:
+    d = Bends()
+    curve = cubic(d)
+    on = d.point(30, 80)
+    d.fix("p1", "p2", on)
+    tie = d.rule("coincident", on, curve)
+    with pytest.raises(SketchError) as error:
+        look_at(d.sketch(), [])
+    assert tie in error.value.clashing
+    assert len(error.value.clashing) < 7
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_tie_that_is_there_already_says_nothing_new(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 28)
+    first = d.rule("coincident", on, curve)
+    again = d.rule("coincident", on, curve)
+    assert says_nothing_new(d.sketch(), [again], [])
+    assert not says_nothing_new(d.sketch(), [first, again], [])
+
+
+# Moving and turning by an exact amount
+
+
+@pytest.mark.parametrize("shape", [cubic, conic])
+def test_what_is_tied_comes_along_when_a_curve_is_turned(shape: Making) -> None:
+    d = Bends()
+    curve = shape(d)
+    on = d.point(30, 28)
+    d.rule("coincident", on, curve)
+    line = d.line(d.point(0, 45), d.point(70, 40))
+    d.rule("tangent", line, curve)
+    motion = Motion(d.sketch(), Formulas())
+    body = motion.body([curve])
+    assert body.go(math.radians(50), (3, -4))
+    # The handles are turned as the app and the API do it.
+    turned = motion.sketch.model_copy(deep=True)
+    for it in turned.shapes:
+        if it.kind == "curve":
+            for side in ("start_handle", "end_handle"):
+                way = complex(*getattr(it, side)) * complex(
+                    math.cos(math.radians(50)), math.sin(math.radians(50))
+                )
+                setattr(it, side, (way.real, way.imag))
+    assert off_curve(turned, body.place, on, curve) < GOOD
+    assert off_touch(turned, body.place, line, curve) < 1e-5
+
+
+def test_rho_can_be_a_variable() -> None:
+    d = Bends()
+    curve = conic(d, "bulge / 2")
+    d.fix("p1", "p2", "p3")
+    on = d.point(30, 28)
+    d.rule("coincident", on, curve)
+    ends: list[Spot] = []
+    for bulge in (0.8, 1.2):
+        motion = look_at(d.sketch(), [Variable(name="bulge", value=bulge)])
+        assert motion.start.rhos == {curve: pytest.approx(bulge / 2)}
+        assert off_curve(motion.sketch, motion.start, on, curve) < GOOD
+        ends.append(motion.start.points[on])
+    assert math.dist(*ends) > 3
+    assert shapes_at(motion.sketch, motion.start)[curve]
+    for wrong in (2.5, 0):
+        with pytest.raises(SketchError, match=r"from 0\.01 to 0\.99"):
+            look_at(d.sketch(), [Variable(name="bulge", value=wrong)])
