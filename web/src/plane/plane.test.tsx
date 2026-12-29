@@ -33,7 +33,7 @@ import { heading, useView } from "@/view/view";
 import { editPlaced, isLost } from "./mode";
 import { usePlane } from "./state";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 const [WIDTH, HEIGHT] = [800, 600];
 
 const row: Sketch = {

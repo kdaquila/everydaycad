@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
@@ -120,6 +120,7 @@ function build(built: EcadFile): Solids {
 beforeAll(useEngine);
 afterAll(stopEngine);
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   useJoint.setState(useJoint.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
@@ -130,7 +131,10 @@ beforeEach(() => {
   select(null);
   render(<App />);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const joints = () => currentDocument()!.joints;
 const armAt = () => currentDocument()!.parts[1]!.place;
@@ -139,12 +143,20 @@ const isWaiting = () => {
   const { draft, look } = useJoint.getState();
   return draft !== undefined && !whyNotDone(draft) && !isLooked(look);
 };
+/** So that the panel asks again right away, as if someone took their time between two changes. */
+const letTimePass = () => vi.setSystemTime(Date.now() + 1000);
 /** The page builds what is in the file by now, and the engine answers the panel. */
 const answered = () =>
   act(async () => {
+    letTimePass();
     useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
-    do await settled();
-    while (isWaiting());
+    await settled();
+    while (isWaiting()) {
+      await new Promise((done) => setTimeout(done, 10));
+      letTimePass();
+      await settled();
+    }
+    letTimePass();
   });
 const press = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }));

@@ -12,7 +12,7 @@ import { ToolsPanel } from "@/window/ToolsPanel";
 
 import { cancelCustomizing, useCustomizing } from "./state";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
   localStorage.clear();

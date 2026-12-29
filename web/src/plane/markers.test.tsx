@@ -14,7 +14,7 @@ import { startingWindow, useWindow } from "@/state/window";
 
 import { usePlane } from "./state";
 
-const user = userEvent.setup();
+const user = userEvent.setup({ delay: null });
 
 function open(steps: Step[] = [], problems: Problem[] = []) {
   const { documents, ...rest } = newFile("Document 1");

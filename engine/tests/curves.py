@@ -99,10 +99,11 @@ def bend_between(
 
 
 def _least(off: Callable[[float], float]) -> float:
-    """The least of it from 0 to 1. First coarse, and then finer around the best."""
+    """The least of it from 0 to 1. First all along, and then finer around the best. If
+    it misses that, it says too much and never too little, so no test passes by it."""
     low, high = 0.0, 1.0
-    for _ in range(12):
-        step = (high - low) / 200
-        best = min((low + step * n for n in range(201)), key=off)
+    for steps in (200, *[20] * 15):
+        step = (high - low) / steps
+        best = min((low + step * n for n in range(steps + 1)), key=off)
         low, high = max(best - 2 * step, 0), min(best + 2 * step, 1)
     return off(best)
