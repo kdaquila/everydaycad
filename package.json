@@ -26,6 +26,7 @@
   "type": "module",
   "scripts": {
     "start": "node web/start.ts",
+    "python": "uv run --project engine python",
     "dev": "vp -C web dev",
     "check": "node tools/check.ts",
     "dormant": "node tools/dormant.ts",

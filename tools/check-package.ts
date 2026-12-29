@@ -324,6 +324,15 @@ async function check() {
   assert.match(guide.output(), /a guide for AI agents/);
   done("ran a script with the installed copy, and printed the guide for agents");
 
+  // The way that people do it in a clone, where npm starts it in the repo.
+  const inClone = path.join(files, "in a clone.py");
+  writeFileSync(inClone, "import sys\nimport everydaycad\nprint(sys.argv[1:])\nsys.exit(3)\n");
+  const [node, asked] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
+  const fromClone = start(node, [...asked, inClone, "--size", "5"]);
+  assert.equal(await ended(fromClone), 3, fromClone.output());
+  assert.match(fromClone.output(), /\['--size', '5'\]/);
+  done("ran a script with `npm run python`");
+
   // Kill only the launcher, so that Python has to notice by itself.
   assert(second.process.pid && first.process.pid);
   const seconds = family(second.process.pid);

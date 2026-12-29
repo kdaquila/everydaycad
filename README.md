@@ -103,7 +103,7 @@ model.save(by="My script", note="Thicker, and in brass")
 Then open a terminal in the folder of the repo, and run it there. Paths in a script start from the folder that you run it in, which is why this one says `../my-parts/`.
 
 ```
-uv run --project engine python ../my-parts/thicker.py
+npm run python ../my-parts/thicker.py
 ```
 
 It prints the size before and after, and the tag in the app gets thicker and turns to brass.

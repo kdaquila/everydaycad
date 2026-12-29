@@ -5,10 +5,12 @@ For scripts and AI agents. An agent starts with the [guide](../engine/src/everyd
 Write a script, and run it with the engine in your clone of this repo. [The README](../README.md#install) says how to get one. In the folder of the clone:
 
 ```
-uv run --project engine python path/to/script.py
+npm run python path/to/script.py
 ```
 
-Your files can be anywhere. Paths in a script start from the folder you run it in, so from the clone, a file can be `../my-parts/Key tag.ecad.json`. To run it from another folder, give the way to `engine` from there, such as `uv run --project ../everydaycad/engine python script.py`. With `-m everydaycad` in place of the script, it prints the guide.
+Your files can be anywhere. Paths in a script start from the folder of the clone, so a file can be `../my-parts/Key tag.ecad.json`. If something behind it starts with a dash, npm needs `--` first: `npm run python -- path/to/script.py --size 5`, or `npm run python -- -m everydaycad`, which prints the guide.
+
+In another folder, run `uv run --project ../everydaycad/engine python script.py`, with the way to `engine` from there. Then paths start from that folder.
 
 There are eight complete scripts to start from:
 
