@@ -47,7 +47,7 @@ from everydaycad.arraying import (
     Within,
     moved,
 )
-from everydaycad.blend import Group, NotBlended, bend_after, blend
+from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_after
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts
 from everydaycad.faces import make_face
@@ -2818,10 +2818,10 @@ class _Blending:
             wrong_one = self._explain(error, groups[error.group].size, called)
             if error.is_hopeless(groups[error.group].size):
                 edge = groups[error.group].edges[error.edge]
-                named = ((it.name, it.shape) for it in shapes.edges)
-                wrong_one = replace(
-                    wrong_one, why=wrong_one.why + bend_after(edge, named)
-                )
+                named = [(it.name, it.shape) for it in shapes.edges]
+                more = bend_after(edge, named)
+                more = more or sharp_end_after(edge, (it for _, it in named))
+                wrong_one = replace(wrong_one, why=wrong_one.why + more)
             refusal = WrongFields([wrong_one])
             refusal.ran_out_of_time = error.ran_out_of_time
             raise refusal from error
