@@ -12,15 +12,20 @@ import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
-import { quickArrows } from "./arrows";
+import { PathView } from "@/sweep/PathView";
+
+import { baseOf, quickArrows } from "./arrows";
 import { planeOn } from "./choices";
 import { type Draft, type Spot, useQuick } from "./state";
 
 const sizeOf = (typed: string) => Math.max(valueOf(typed) ?? 0, 0);
 
-/** The outline of its sketch, where nothing is drawn for a size that nobody knows yet. */
+/**
+ * Its outline on what it is on, where nothing is drawn for a size that nobody knows yet. Of a coil it
+ * is what the wire goes round.
+ */
 function outlineOf({ kind, width, depth, diameter }: Draft, [x, y]: Position): Position[] {
-  if (kind === "cylinder") {
+  if (kind !== "box") {
     const radius = sizeOf(diameter) / 2;
     return radius ? around([x, y], radius, 0, 2 * Math.PI) : [];
   }
@@ -48,6 +53,21 @@ function Outline({ draft, spot, color }: { draft: Draft; spot: Spot; color: stri
   );
 }
 
+/** The outline of a pipe, where it starts. */
+function PipeStart({ draft }: { draft: Draft }) {
+  const base = baseOf(draft);
+  const points = flat(outlineOf(draft, [0, 0]));
+  if (!base || !points.length) return null;
+  return (
+    <OnPlane plane={base.plane}>
+      <WideLine points={points} color="selected" width={3} onTop />
+    </OnPlane>
+  );
+}
+
+const Arrows = ({ far }: { far: number }) =>
+  quickArrows(far).map((arrow) => <DragArrow key={arrow.name} arrow={arrow} />);
+
 /** Where a click would move it to. All of the outline would be in the way of the one it has. */
 function NextMiddle({ spot }: { spot: Spot }) {
   const middle = useMemo((): [number, number, number] => [...spot.at, 0], [spot]);
@@ -71,6 +91,14 @@ export function QuickView() {
   const isAtArrow = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   if (!draft) return null;
   const { spot } = draft;
+  if (draft.kind === "pipe")
+    return (
+      <>
+        <PathView />
+        <PipeStart draft={draft} />
+        <Arrows far={far} />
+      </>
+    );
   if (!spot || !planeOn(spot))
     return (
       <>
@@ -82,9 +110,7 @@ export function QuickView() {
     <>
       <Outline draft={draft} spot={spot} color="selected" />
       {aimed && !isAtArrow && <NextMiddle spot={aimed} />}
-      {quickArrows(far).map((arrow) => (
-        <DragArrow key={arrow.name} arrow={arrow} />
-      ))}
+      <Arrows far={far} />
     </>
   );
 }

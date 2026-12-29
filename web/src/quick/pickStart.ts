@@ -19,7 +19,7 @@ import { PICK_START, planeOn } from "./choices";
 import { putAt } from "./mode";
 import { type Spot, useQuick } from "./state";
 
-/* The mouse in the 3D view, while a plane or a face is picked for a box or a cylinder. */
+/* The mouse in the 3D view, while a plane or a face is picked for a quick solid. */
 
 /** How far away a click on a plane still counts, in times how far the camera is from its target. */
 const FAR = 3;

@@ -235,6 +235,7 @@ const starts = {
   "a hole": run("hole"),
   "a box": run("quickBox"),
   "a cylinder": run("quickCylinder"),
+  "a pipe": run("quickPipe"),
   "a revolve": run("revolve"),
   "a sweep": run("sweep"),
   "a joint": run("joint"),

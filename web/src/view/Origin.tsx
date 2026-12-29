@@ -15,7 +15,9 @@ const AXES = [
 export function Origin() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
   const isPlacing = usePlane(({ draft }) => draft !== undefined && !draft.picks.some(Boolean));
-  const isStarting = useQuick(({ draft }) => draft !== undefined && !draft.spot);
+  const isStarting = useQuick(
+    ({ draft }) => draft !== undefined && draft.kind !== "pipe" && !draft.spot,
+  );
   if (isSketching || isPlacing || isStarting) return null;
   return AXES.map((axis) => <WideLine key={axis.color} width={3} {...axis} />);
 }

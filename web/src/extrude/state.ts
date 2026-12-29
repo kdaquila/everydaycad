@@ -134,7 +134,11 @@ export const PATHS = "+paths";
  */
 export function keptSketches({ draft }: ExtrudeState) {
   if (goesRound(draft) || draft?.isPickingAbout) return draft?.sketch;
-  if (draft?.kind !== "sweep") return undefined;
-  const homes = new Set(draft.path.map(({ on }) => on.split("/")[0]!));
-  return [...homes, ...(draft.isPickingPath ? [PATHS] : [])].join(" ");
+  return draft?.kind === "sweep" ? pathSketches(draft) : undefined;
+}
+
+/** The same for a path: the sketches that it goes along, and those that it could go along. */
+export function pathSketches({ path, isPickingPath }: Pick<Draft, "path" | "isPickingPath">) {
+  const homes = new Set(path.map(({ on }) => on.split("/")[0]!));
+  return [...homes, ...(isPickingPath ? [PATHS] : [])].join(" ");
 }

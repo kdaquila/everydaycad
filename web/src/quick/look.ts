@@ -1,10 +1,21 @@
 import { makeLook } from "@/model/stepLook";
 import { currentDocument, openFile } from "@/state/file";
 
-import { fileWith, SIZES } from "./choices";
-import { type Sizes, useQuick } from "./state";
+import { fileWith } from "./choices";
+import { type Kind, SIZES, type Sizes, useQuick } from "./state";
 
-/* What the engine makes of the box or cylinder in the panel. */
+/* What the engine makes of the solid in the panel. */
+
+/** What the outline of a step is here. Nobody has seen the sketch yet that it is in. */
+const OUTLINES: Partial<Record<Kind, string>> = { pipe: "pipe", coil: "wire" };
+
+/** Where the engine says something about each field of the step. */
+const FIELDS: [RegExp, keyof Sizes][] = [
+  [/^extent/, "height"],
+  [/^path\/pitch/, "pitch"],
+  [/^path\/turns/, "turns"],
+];
+const IN_STEP = new Set(FIELDS.map(([, name]) => name));
 
 export const { useLook, problemNow, problemAt, keepUp } = makeLook<keyof Sizes>({
   want() {
@@ -18,9 +29,13 @@ export const { useLook, problemNow, problemAt, keepUp } = makeLook<keyof Sizes>(
     const { draft } = useQuick.getState();
     const index = dimensions.findIndex(({ id }) => at.startsWith(`dimensions/${id}/`));
     const name = draft && SIZES[draft.kind][index];
-    return name === "height" ? undefined : name;
+    return name && IN_STEP.has(name) ? undefined : name;
   },
-  inStep: (at) => (at.startsWith("extent") ? "height" : undefined),
+  inStep: (at) => FIELDS.find(([pattern]) => pattern.test(at))?.[1],
+  reword(message) {
+    const { draft } = useQuick.getState();
+    return message.replaceAll("outline", (draft && OUTLINES[draft.kind]) ?? "outline");
+  },
 });
 
 useQuick.subscribe((now, was) => {

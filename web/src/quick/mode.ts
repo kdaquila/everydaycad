@@ -1,12 +1,13 @@
 import { useAreas } from "@/area/state";
 import { madeBefore, usualReverse, whyNotOperation } from "@/extrude/choices";
 import { holdPreview } from "@/extrude/look";
-import type { EcadFile, Extrude } from "@/format";
+import type { EcadDocument, EcadFile, Extrude } from "@/format";
 import { spotClicked, whyNotNow } from "@/hole/mode";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
 import { isNoting, useNotes } from "@/notes/state";
-import { drawnPlanes } from "@/plane/bases";
+import { shownParts } from "@/model/open";
+import { drawnPlanes, isInFile } from "@/plane/bases";
 import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { selectedStep } from "@/sketch/mode";
@@ -15,22 +16,41 @@ import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } f
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
-import { fileWith, whyNotReady } from "./choices";
+import { fileWith, homeIn, whyNotReady } from "./choices";
 import { problemNow } from "./look";
-import { type Draft, isQuick, type Kind, type Sizes, type Spot, useQuick } from "./state";
+import { type Draft, isQuick, type Kind, SIZES, type Sizes, type Spot, useQuick } from "./state";
 
 /*
- * Making a box or a cylinder. It is only a quick way to a sketch and an extrude, which open in their
- * own panels afterwards. Nothing is in the file until OK.
+ * Making a box, a cylinder, a sphere, a pipe or a coil. It is only a quick way to a sketch and an
+ * extrude, a revolve or a sweep, which open in their own panels afterwards. Nothing is in the file
+ * until OK.
  */
 
 const { getState: get, setState: set } = useQuick;
 
-const START: Sizes = { width: "20", depth: "20", diameter: "20", height: "10" };
+const START: Sizes = {
+  width: "20",
+  depth: "20",
+  diameter: "20",
+  height: "10",
+  wall: "1",
+  wire: "2",
+  pitch: "5",
+  turns: "5",
+};
+/** What suits one of them better. */
+const OWN: Partial<Record<Kind, Partial<Sizes>>> = { pipe: { diameter: "6" } };
 
 // Starting
 
 export const whyNotQuick = whyNotNow;
+
+/** A pipe needs something to go along. */
+export const whyNotPipe = () =>
+  whyNotNow() ??
+  (shownParts().length || files.currentDocument()?.steps.some(({ kind }) => kind === "sketch")
+    ? undefined
+    : "Draw the path in a sketch first, such as a line.");
 
 /** The plane that is selected in the list, or the spot that was just clicked on a face. */
 function chosenBefore(): Spot | undefined {
@@ -41,7 +61,7 @@ function chosenBefore(): Spot | undefined {
 }
 
 export function startQuick(kind: Kind) {
-  const spot = chosenBefore();
+  const spot = kind === "pipe" ? undefined : chosenBefore();
   // Only one thing at a time can be picked for.
   cancelPickAgain();
   select(null);
@@ -51,8 +71,12 @@ export function startQuick(kind: Kind) {
   const document = files.currentDocument();
   const draft: Draft = {
     ...START,
+    ...OWN[kind],
     kind,
     documentId: document?.id ?? "",
+    path: [],
+    corners: "round",
+    isPickingPath: kind === "pipe",
     operation: "new",
     isOperationChosen: false,
     part: madeBefore(document).at(-1)?.id,
@@ -77,6 +101,30 @@ const usual = ({ operation, spot }: Pick<Draft, "operation" | "spot">) =>
 
 export const isTurned = (draft: Draft) => draft.reverse !== usual(draft);
 
+/** What it does for a start, and to which part, when it is on this one. */
+function purposeOf(draft: Draft, home: string | undefined): Pick<Draft, "operation" | "part"> {
+  const own = madeBefore(files.currentDocument()).find(({ id }) => id === home);
+  // As with Extrude, what isn't on a part is most likely the next one.
+  const operation = draft.isOperationChosen ? draft.operation : own ? "add" : "new";
+  return { operation, part: own?.id ?? draft.part };
+}
+
+/** Changes what a pipe goes along, or whether that is being picked. */
+export function choosePath({
+  path,
+  isPickingPath,
+}: Partial<Pick<Draft, "path" | "isPickingPath">>) {
+  const { draft } = get();
+  if (!draft) return;
+  const next = {
+    path: path ?? draft.path,
+    isPickingPath: isPickingPath ?? draft.isPickingPath,
+  };
+  const home = homeIn({ kind: "pipe", path: next.path });
+  const isOther = home !== homeIn(draft);
+  choose({ ...next, ...(isOther && purposeOf(draft, home)) });
+}
+
 /** Puts it on a plane or a face, or somewhere else on the same one. */
 export function putAt(spot: Spot) {
   const { draft } = get();
@@ -86,10 +134,7 @@ export function putAt(spot: Spot) {
     choose({ spot });
     return;
   }
-  const own = madeBefore(files.currentDocument()).find(({ id }) => id === spot.home);
-  // As with Extrude, what isn't on a part is most likely the next one.
-  const operation = draft.isOperationChosen ? draft.operation : own ? "add" : "new";
-  const part = own?.id ?? draft.part;
+  const { operation, part } = purposeOf(draft, spot.home);
   // Whoever turned it round before meant that for here too.
   const reverse = usual({ operation, spot }) !== isTurned(draft);
   choose({ spot, operation, part, reverse });
@@ -160,13 +205,21 @@ function follow() {
     cancelQuick();
     return;
   }
+  followPath(document);
   const made = madeBefore(document);
   if (draft.part && made.some(({ id }) => id === draft.part)) return;
   const part = made.at(-1)?.id;
   if (part === draft.part) return;
   const operation = part ? draft.operation : "new";
   const reverse = isTurned(draft) ? draft.reverse : usual({ ...draft, operation });
-  set({ draft: { ...draft, part, operation, reverse } });
+  set({ draft: { ...get().draft!, part, operation, reverse } });
+}
+
+/** Leaves out what isn't in the file any more. An edge can also be gone, and the panel says that. */
+function followPath(document: EcadDocument) {
+  const { draft } = get();
+  const path = draft?.path.filter(({ on }) => isInFile({ on }, document)) ?? [];
+  if (draft && path.length < draft.path.length) set({ draft: { ...draft, path } });
 }
 
 /** Something else can have used the same ids meanwhile. Then the ones from here get other ids. */
@@ -177,13 +230,14 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const documentId = newIdOf(ids, "documents", home.id);
   const partId = (old: string | undefined) =>
     old && newIdOf(ids, "documents", home.id, "parts", old);
-  const { spot } = draft;
+  const { spot, path } = draft;
   const moved = spot && {
     ...spot,
     on: withNewIds({ on: spot.on }, home, ids).on,
     home: partId(spot.home),
   };
-  set({ draft: { ...draft, documentId, part: partId(draft.part), spot: moved }, aimed: undefined });
+  const next = { documentId, part: partId(draft.part), spot: moved };
+  set({ draft: { ...draft, ...next, path: withNewIds(path, home, ids) }, aimed: undefined });
 }
 
 /** What was typed has to use the name that a variable has by now. */
@@ -192,13 +246,10 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
   for (const [old, name] of renamedVariables(was, now, files.isMadeHere())) {
     const { draft } = get();
     if (!draft) return;
-    const renamed = (typed: string) => renameInFormulas({ distance: typed }, old, name).distance;
-    const sizes: Sizes = {
-      width: renamed(draft.width),
-      depth: renamed(draft.depth),
-      diameter: renamed(draft.diameter),
-      height: renamed(draft.height),
-    };
+    const renamed = (size: keyof Sizes) =>
+      // Under a name that the file has for a size, or it wouldn't be taken for one.
+      renameInFormulas({ distance: draft[size] }, old, name).distance;
+    const sizes = Object.fromEntries(SIZES[draft.kind].map((size) => [size, renamed(size)]));
     set({ draft: { ...draft, ...sizes } });
   }
 }

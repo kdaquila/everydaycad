@@ -14,13 +14,13 @@ import { AxisRow } from "@/revolve/AxisRow";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 
-import { chooseEdge, clearPath, removePiece, showPiece } from "./pickPath";
+import { chooseEdge, clearPath, type PathDraft, removePiece, showPiece } from "./pickPath";
 
 const FOLLOWS: [Follows, string][] = [
   ["along", "Along lines"],
   ["helix", "Helix"],
 ];
-const CORNERS: [Draft["corners"], string][] = [
+export const CORNERS: [Draft["corners"], string][] = [
   ["sharp", "Cut at an angle"],
   ["round", "Rounded"],
 ];
@@ -49,16 +49,16 @@ function useTrouble(draft: Draft) {
   return { piece: pieceAt(known.where), choices: known.choices ?? NONE };
 }
 
-interface PieceProps {
+interface PieceProps extends Pick<PathRowProps, "onChoose"> {
   piece: Piece;
-  draft: Draft;
+  draft: PathDraft;
   document: EcadDocument;
   /** What to pick from instead, if something is wrong with it. */
   choices?: Thing[];
 }
 
 /** One line, curve or edge of the path. A lost one can be picked again, in the view or from a list. */
-function PieceRow({ piece: { id, on }, draft, document, choices }: PieceProps) {
+function PieceRow({ piece: { id, on }, draft, document, choices, onChoose }: PieceProps) {
   const isReplacing = draft.replacing === id;
   return (
     <li className="flex flex-col gap-1">
@@ -89,9 +89,7 @@ function PieceRow({ piece: { id, on }, draft, document, choices }: PieceProps) {
           type="button"
           aria-pressed={isReplacing}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
-          onClick={() =>
-            choose(isReplacing ? { replacing: undefined } : { replacing: id, isPickingPath: true })
-          }
+          onClick={() => onChoose({ isPickingPath: true, replacing: isReplacing ? undefined : id })}
         >
           {isReplacing ? "Click another one in the view" : "Pick again"}
         </button>
@@ -119,10 +117,17 @@ function PieceRow({ piece: { id, on }, draft, document, choices }: PieceProps) {
   );
 }
 
+interface PathRowProps {
+  draft: PathDraft;
+  document: EcadDocument;
+  onChoose: (chosen: Pick<PathDraft, "isPickingPath" | "replacing">) => void;
+  /** The piece that something is wrong with, and what to pick from instead. */
+  trouble?: { piece?: string; choices: Thing[] };
+}
+
 /** The lines, curves and edges that it goes along. */
-function PathRow({ draft, document }: { draft: Draft; document: EcadDocument }) {
+export function PathRow({ draft, document, onChoose, trouble }: PathRowProps) {
   const { path, isPickingPath, replacing } = draft;
-  const trouble = useTrouble(draft);
   const isPicking = isPickingPath && replacing === undefined;
   return (
     <div className="grid grid-cols-[78px_minmax(0,1fr)] gap-2">
@@ -136,6 +141,7 @@ function PathRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
                 piece={piece}
                 draft={draft}
                 document={document}
+                onChoose={onChoose}
                 choices={trouble?.piece === piece.id ? trouble.choices : undefined}
               />
             ))}
@@ -145,7 +151,7 @@ function PathRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
           type="button"
           aria-pressed={isPicking}
           className="rounded-control border border-dashed border-border px-2 py-1 text-left text-muted hover:bg-raised aria-pressed:border-focus aria-pressed:text-icon-line"
-          onClick={() => choose({ isPickingPath: !isPicking, replacing: undefined })}
+          onClick={() => onChoose({ isPickingPath: !isPicking, replacing: undefined })}
         >
           {path.length
             ? isPicking
@@ -222,6 +228,7 @@ function HelixFields({ draft, document }: { draft: Draft; document: EcadDocument
 /** What a sweep goes along, and how. */
 export function SweepFields({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const { follows, corners, path } = draft;
+  const trouble = useTrouble(draft);
   return (
     <>
       <ToolGroup label="What it goes along">
@@ -241,7 +248,7 @@ export function SweepFields({ draft, document }: { draft: Draft; document: EcadD
         <HelixFields draft={draft} document={document} />
       ) : (
         <>
-          <PathRow draft={draft} document={document} />
+          <PathRow draft={draft} document={document} onChoose={choose} trouble={trouble} />
           {(path.length > 1 || corners === "round") && (
             <SelectField
               label="Sharp turns"

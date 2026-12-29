@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import { choose, TOO_LATE, TWINS } from "@/extrude/mode";
+import { choose as chooseInSweep, TOO_LATE, TWINS } from "@/extrude/mode";
 import { type Draft, useExtrude } from "@/extrude/state";
 import type { Sketch } from "@/format";
 import { isSame } from "@/isSame";
@@ -9,6 +9,8 @@ import { shownParts } from "@/model/open";
 import { hover, isOnlyCounted, type Picked } from "@/model/selection";
 import { isAfter, itemIn, nameOf, shownPlane } from "@/plane/bases";
 import { closest, offLine, pixelOf, shownSketches } from "@/plane/pickBase";
+import { choosePath } from "@/quick/mode";
+import { pipeOf, useQuick } from "@/quick/state";
 import { openedUp } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -22,7 +24,20 @@ import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
 import { useView } from "@/view/view";
 
-/* Picking what a sweep goes along, in the 3D view: shapes of sketches, and edges of parts. */
+/*
+ * Picking what a sweep or a quick pipe goes along, in the 3D view: shapes of sketches, and edges of
+ * parts.
+ */
+
+/** What is needed of the tool that it is for. A pipe is always new, and has no outline yet. */
+export type PathDraft = Pick<Draft, "path" | "isPickingPath"> &
+  Partial<Pick<Draft, "id" | "before" | "sketch" | "replacing">>;
+
+const draftNow = (): PathDraft | undefined =>
+  pipeOf(useQuick.getState()) ?? useExtrude.getState().draft;
+
+const choose = (chosen: Partial<Pick<Draft, "path" | "isPickingPath" | "replacing">>) =>
+  pipeOf(useQuick.getState()) ? choosePath(chosen) : chooseInSweep(chosen);
 
 /** What a click would take, by name. A shape of a sketch brings along what it is joined to. */
 export const useAimedPath = create<{ aimed: string[] }>(() => ({ aimed: [] }));
@@ -32,15 +47,17 @@ function aimAt(aimed: string[]) {
 }
 
 // It can also be over, or be picked in the panel, while one is lit up.
-useExtrude.subscribe(({ draft }) => {
-  if (!draft?.isPickingPath) aimAt([]);
-});
+const stopAiming = () => {
+  if (!draftNow()?.isPickingPath) aimAt([]);
+};
+useExtrude.subscribe(stopAiming);
+useQuick.subscribe(stopAiming);
 
 /**
  * The solids to pick edges from. The preview of a new sweep has it in the part already, so those from
  * before that are used. A step that is there already shows what was before it while this is picked.
  */
-function solidsBefore({ id }: Draft): Solid[] {
+function solidsBefore({ id }: PathDraft): Solid[] {
   if (id) return shownParts().map(({ solid }) => solid);
   const ids = new Set(currentDocument()?.parts.map((part) => part.id));
   return useServer.getState().solids?.parts.filter((part) => ids.has(part.id)) ?? [];
@@ -55,7 +72,7 @@ function edgeCalled(name: string, solids: Solid[]) {
 }
 
 /** Where a piece of a path is in the view, to draw it. Nothing if it is gone. */
-export function lineOf(on: string, draft: Draft): number[] | Float32Array | undefined {
+export function lineOf(on: string, draft: PathDraft): number[] | Float32Array | undefined {
   const { sketch, shape } = itemIn(on) ?? {};
   if (!sketch || !shape) return edgeCalled(on, solidsBefore(draft))?.line;
   const plane = shownPlane(sketch);
@@ -95,7 +112,7 @@ export function chainFrom(sketch: Sketch, id: string): string[] {
 }
 
 /** The shape of a sketch under the mouse. Those are drawn over the parts. */
-function shapeUnder({ id: own, sketch: outline }: Draft, lens: Lens, x: number, y: number) {
+function shapeUnder({ id: own, sketch: outline }: PathDraft, lens: Lens, x: number, y: number) {
   const drawn = shownSketches()
     .filter(({ sketch }) => sketch.id !== outline && !isAfter({ on: `${sketch.id}/` }, own))
     .flatMap(({ sketch, plane }) =>
@@ -109,7 +126,7 @@ function shapeUnder({ id: own, sketch: outline }: Draft, lens: Lens, x: number, 
   return closest(drawn, EDGE_REACH);
 }
 
-function under(draft: Draft, element: HTMLElement, mouse: { x: number; y: number }) {
+function under(draft: PathDraft, element: HTMLElement, mouse: { x: number; y: number }) {
   const { x, y } = pixelIn(element, mouse);
   const lens = lensOf(element);
   const drawn = shapeUnder(draft, lens, x, y);
@@ -120,7 +137,7 @@ function under(draft: Draft, element: HTMLElement, mouse: { x: number; y: number
 }
 
 /** The piece that is this already. The file may call an edge something else. */
-function placeIn(draft: Draft, on: string) {
+function placeIn(draft: PathDraft, on: string) {
   const solids = solidsBefore(draft);
   const edge = itemIn(on) ? undefined : edgeCalled(on, solids);
   return draft.path.findIndex(
@@ -129,7 +146,7 @@ function placeIn(draft: Draft, on: string) {
 }
 
 /** What a click on this would take, or put away. */
-function namesFor(draft: Draft, found: ReturnType<typeof under>): string[] {
+function namesFor(draft: PathDraft, found: ReturnType<typeof under>): string[] {
   if (!found) return [];
   if ("kind" in found) return found.kind === "edge" ? [found.name] : [];
   const { sketch, id } = found;
@@ -139,7 +156,7 @@ function namesFor(draft: Draft, found: ReturnType<typeof under>): string[] {
 
 /** Lights up what a click would take. */
 export function aimPath(element: HTMLElement, mouse: { x: number; y: number } | undefined) {
-  const { draft } = useExtrude.getState();
+  const draft = draftNow();
   if (!draft) return;
   const found = mouse ? under(draft, element, mouse) : null;
   const names = namesFor(draft, found);
@@ -151,7 +168,7 @@ export function aimPath(element: HTMLElement, mouse: { x: number; y: number } | 
 }
 
 export function clickPath(element: HTMLElement, mouse: { x: number; y: number }) {
-  const { draft } = useExtrude.getState();
+  const draft = draftNow();
   const found = draft && under(draft, element, mouse);
   if (!draft || !found) return;
   if ("kind" in found) chooseEdge(found);
@@ -160,7 +177,7 @@ export function clickPath(element: HTMLElement, mouse: { x: number; y: number })
 
 /** The edge that was clicked, or why it can't be that one. */
 export function chooseEdge({ kind, name }: Picked) {
-  const { draft } = useExtrude.getState();
+  const draft = draftNow();
   if (!draft) return;
   if (kind !== "edge") say("Pick a line or a curve of a sketch, or an edge.");
   else if (isOnlyCounted(name)) say(TWINS);
@@ -170,7 +187,7 @@ export function chooseEdge({ kind, name }: Picked) {
 
 /** Adds these to the path, takes one out that is in it, or puts one in place of another. */
 function takePieces(names: string[]) {
-  const { draft } = useExtrude.getState();
+  const draft = draftNow();
   const [first] = names;
   if (!draft || first === undefined) return;
   const { path, replacing } = draft;
@@ -193,7 +210,7 @@ function takePieces(names: string[]) {
 }
 
 /** The faces along a piece are named after its id, so what was in the path before gets the same one. */
-function idFor({ before }: Draft, path: Draft["path"], on: string) {
+function idFor({ before }: PathDraft, path: PathDraft["path"], on: string) {
   const known = before?.kind === "sweep" && before.path.kind === "along" ? before.path.items : [];
   const was = known.find((piece) => piece.on === on)?.id;
   const taken = [...path, ...known].map(({ id }) => id);
@@ -203,7 +220,7 @@ function idFor({ before }: Draft, path: Draft["path"], on: string) {
 }
 
 export function removePiece(id: string) {
-  const { draft } = useExtrude.getState();
+  const draft = draftNow();
   if (!draft) return;
   choose({ path: draft.path.filter((piece) => piece.id !== id), replacing: undefined });
   aimAt([]);
