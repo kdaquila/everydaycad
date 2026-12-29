@@ -44,7 +44,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 ### What can still go wrong
 
 - A program that doesn't know the lock, had the file open, and is still writing into it more than 10 seconds after it was swapped out.
-- On Windows the file is missing for about 0.2 ms during the swap. EverydayCAD's own reading waits for it. Another program could stumble.
+- On Windows the file is missing for about 0.2 ms during the swap. EverydayCAD's own reading waits for it, and up to 5 seconds if a swap is held up. It also never asks Windows for the real name of a file that may be swapped (`disk.real_path`), as the answer can be the name in the history folder. Another program could stumble.
 - On a disk that can't swap (some network drives), step 6 is a check followed by a replace, with a tiny gap between them.
 - The lock doesn't reach other computers. In a folder synced by OneDrive or the like, two computers are two programs that don't know each other's lock.
 - If someone deletes the history while the connection is down, a save that is sent again can't be recognized. It is combined like any other.

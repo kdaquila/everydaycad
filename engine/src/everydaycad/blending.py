@@ -15,9 +15,10 @@ import io
 import json
 import os
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from math import dist, hypot, sqrt, sumprod
 from typing import Any, BinaryIO
 
 from nanocct import TopoDS
@@ -40,10 +41,32 @@ from nanocct.BRepGProp import BRepGProp
 from nanocct.BRepLProp import BRepLProp_SLProps
 from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
 from nanocct.BRepTools import BRepTools
-from nanocct.Geom import Geom_OffsetSurface, Geom_ToroidalSurface
+from nanocct.Geom import (
+    Geom_BezierCurve,
+    Geom_BSplineCurve,
+    Geom_BSplineSurface,
+    Geom_Curve,
+    Geom_OffsetSurface,
+    Geom_Plane,
+    Geom_RectangularTrimmedSurface,
+    Geom_Surface,
+    Geom_SurfaceOfLinearExtrusion,
+    Geom_SurfaceOfRevolution,
+    Geom_ToroidalSurface,
+    Geom_TrimmedCurve,
+)
+from nanocct.Geom2d import (
+    Geom2d_BezierCurve,
+    Geom2d_BSplineCurve,
+    Geom2d_Curve,
+    Geom2d_Line,
+    Geom2d_TrimmedCurve,
+)
+from nanocct.Geom2dConvert import Geom2dConvert
 from nanocct.GeomAbs import GeomAbs_CurveType, GeomAbs_JoinType, GeomAbs_SurfaceType
-from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
-from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.GeomAPI import GeomAPI, GeomAPI_ProjectPointOnSurf
+from nanocct.GeomConvert import GeomConvert
+from nanocct.gp import gp_Dir, gp_Dir2d, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.GProp import GProp_GProps
 from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from nanocct.Message import Message
@@ -99,11 +122,56 @@ def each(numbered: Numbered) -> Iterator[TopoDS_Shape]:
     return (numbered.FindKey(at) for at in range(1, numbered.Extent() + 1))
 
 
-def carry_out(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
-    return hollow(job, solid) if job["kind"] == "shell" else blend(job, solid)
+def carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
+    if job["kind"] == "shell":
+        return hollow(job, _read(data))
+    if job.get("is_soft"):
+        return _blend_soft(job, data)
+    try:
+        return blend(job, _read(data))
+    except Failed as failure:
+        failure.reply["can_be_soft"] = _can_be_soft(data)
+        raise
 
 
-def blend(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
+def _can_be_soft(data: bytes) -> bool:
+    try:
+        # What the smallest one can't do, the others can't either.
+        solid = _read(data)
+        _give_back(solid)
+        return _soften(solid, min(HAIRS)) is not None
+    except Exception:  # Any of Open CASCADE's
+        return False
+
+
+def _blend_soft(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
+    """On a copy whose curves without a handle end a tiny bit differently."""
+    reason = Failed("failed")
+    for hair in HAIRS:
+        try:
+            solid = _read(data)
+            _give_back(solid)
+            changed = _soften(solid, hair)
+            if changed is not None:
+                return blend(job, solid, changed)
+        except Failed as failure:
+            if failure.reply["why"] == "uneven":
+                reason = failure
+        except Exception:  # Any of Open CASCADE's. Another amount may do.
+            continue
+    raise reason
+
+
+def _read(data: bytes) -> TopoDS_Shape:
+    solid = TopoDS_Shape()
+    BinTools.Read_s(solid, io.BytesIO(data))
+    return solid
+
+
+def blend(
+    job: dict[str, Any], solid: TopoDS_Shape, changed: Numbered | None = None
+) -> tuple[Reply, TopoDS_Shape]:
+    """`changed` are the faces that `_soften` changed, if it did."""
     edges = number(solid, EDGE)
     if edges.Extent() != job["edges"]:
         raise RuntimeError("the solid came through differently")
@@ -125,7 +193,10 @@ def blend(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape
                 if owner[contour] != place:
                     raise Failed("clash", index)
                 continue
-            work.Add(group["size"], edge)
+            try:
+                work.Add(group["size"], edge)
+            except Exception as error:  # Any of Open CASCADE's
+                raise Failed("failed") from error
             if not work.Contour(edge):
                 raise Failed("smooth", index)
             owner[work.NbContours()] = place
@@ -147,7 +218,15 @@ def blend(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape
     }
     if _swallows(work, faces, reply["faces"]):
         raise Failed("swallows")
-    kept = {news.FindIndex(face) for face in each(faces)}
+    if changed is not None:
+        for face in each(news):
+            if _make_free(TopoDS.Face(face)):
+                changed.Add(face)
+    kept = {
+        news.FindIndex(face)
+        for face in each(faces)
+        if changed is None or not changed.Contains(face)
+    }
     touched = [face for at, face in enumerate(each(news), 1) if at not in kept]
     old = {at for became in reply["faces"] for at in became}
     made = [face for at, face in enumerate(each(news)) if at not in old]
@@ -267,6 +346,378 @@ def _way(edge: TopoDS_Edge, sign: int) -> gp_Vec:
     curve.D1(curve.FirstParameter() if sign > 0 else curve.LastParameter(), at, way)
     size = way.Magnitude()
     return way.Multiplied(sign / size) if size > 1e-12 else way
+
+
+# Curves that end without a handle. Those are infinitely bent there, and stand still, so
+# Open CASCADE can't round or bevel anything beside such an end. If it failed, they
+# get an end that is a tiny bit different, and it is tried again.
+
+HAIRS = 1e-4, 3e-5, 1e-5, 1e-6
+"""mm. How far from a straight line the last bit of a curve gets that is given an even
+bend. Which one works is a matter of luck. On 120 rims of random outlines, each of these
+did about 95, and one of them did 116."""
+NUDGE = 1e-6  # mm. For a curve that can't have that, such as one beside a slanted side.
+CHANGED = 1e-5
+"""mm. How far apart an edge and a face can be where one was changed. An even bend moves
+a curve by less than a tenth of the first of `HAIRS`."""
+STILL = 1e-9  # mm
+SLANT = 1e-6  # mm
+
+type Place = tuple[float, ...]
+type Curve = Geom_BSplineCurve | Geom2d_BSplineCurve
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """What to change about a curve, so that it doesn't stand still at one end."""
+
+    is_last: bool
+    knot: float | None
+    """Where its last bit starts. That gets an even bend, or without it only a nudge."""
+
+
+def _soften(solid: TopoDS_Shape, hair: float) -> Numbered | None:
+    """Changes the curves of this solid that end without a handle, and what is on them.
+    Gives the faces with such a curve, or None, without changing anything, if there are
+    none, or if it can't be done."""
+    edges, faces = number(solid, EDGE), number(solid, FACE)
+    stiff = _stiff(edges, faces)
+    axes = _axes(edges, faces)
+    kept: dict[int, set[bool]] = {}  # the ends of each that stay as they are
+    found: dict[int, tuple[Geom_BSplineCurve, TopLoc_Location]] = {}
+    for at, shape in enumerate(each(edges)):
+        edge = TopoDS.Edge(shape)
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        place = TopLoc_Location()
+        curve, start, end = BRep_Tool.Curve_s(edge, place)
+        spline = _as_spline(curve)
+        if not spline:
+            continue
+        kept[at] = _ends_on(spline, axes.get(at, []), place)
+        if endings := _endings(spline, 0 if at in stiff else hair, kept[at]):
+            if any(it.knot and _is_cut_in(it, spline, (start, end)) for it in endings):
+                return None
+            found[at] = spline, place
+    if not found:
+        return None
+    changed_faces = Numbered()
+    sides: dict[int, tuple[Geom_Surface, TopLoc_Location]] = {}
+    lines: list[tuple[TopoDS_Edge, Geom2d_BSplineCurve, TopoDS_Face]] = []
+    for at, shape in enumerate(each(faces)):
+        face = TopoDS.Face(shape)
+        beside = [TopoDS.Edge(it) for it in each(number(face, EDGE))]
+        bare = [it for it in beside if edges.FindIndex(it) - 1 in found]
+        if bare:
+            changed_faces.Add(face)
+        place = TopLoc_Location()
+        surface = BRep_Tool.Surface_s(face, place)
+        if isinstance(surface, Geom_Plane):
+            for edge in bare:
+                flat, *_ = BRep_Tool.CurveOnSurface_s(edge, face)
+                line = _as_flat_spline(flat)
+                number_of = edges.FindIndex(edge) - 1
+                own = 0 if number_of in stiff else hair
+                if not line or not (endings := _endings(line, own, kept[number_of])):
+                    return None
+                for ending in endings:
+                    _change(line, ending)
+                lines.append((edge, line, face))
+        elif changed := _soft_side(
+            surface, 0 if any(edges.FindIndex(it) - 1 in stiff for it in bare) else hair
+        ):
+            sides[at] = changed, place
+            changed_faces.Add(face)
+        elif bare:
+            return None
+    builder = BRep_Builder()
+    for at, (spline, place) in found.items():
+        for ending in _endings(spline, 0 if at in stiff else hair, kept[at]):
+            _change(spline, ending)
+        builder.UpdateEdge(TopoDS.Edge(edges.FindKey(at + 1)), spline, place, CHANGED)
+    for edge, line, face in lines:
+        builder.UpdateEdge(edge, line, face, CHANGED)
+    for at, (surface, place) in sides.items():
+        face = TopoDS.Face(faces.FindKey(at + 1))
+        _put_on(face, surface, place, CHANGED)
+        for vertex in each(number(face, VERTEX)):
+            builder.UpdateVertex(TopoDS.Vertex(vertex), CHANGED)
+    return changed_faces
+
+
+def _give_back(solid: TopoDS_Shape) -> None:
+    """Where a cut went on past a flat face, Open CASCADE works out the edge there
+    again, as another curve that is close to the one of the side. This gives it that of
+    the side, so that both can be changed in the same way."""
+    edges, faces = number(solid, EDGE), number(solid, FACE)
+    flat: dict[int, tuple[TopoDS_Face, Geom_Plane, TopLoc_Location]] = {}
+    sides: list[tuple[TopoDS_Face, Geom_SurfaceOfLinearExtrusion, TopLoc_Location]] = []
+    for shape in each(faces):
+        face, place = TopoDS.Face(shape), TopLoc_Location()
+        surface = BRep_Tool.Surface_s(face, place)
+        if isinstance(surface, Geom_RectangularTrimmedSurface):
+            surface = surface.BasisSurface()
+        if isinstance(surface, Geom_SurfaceOfLinearExtrusion):
+            sides.append((face, surface, place))
+        elif isinstance(surface, Geom_Plane):
+            for edge in each(number(face, EDGE)):
+                flat[edges.FindIndex(edge)] = face, surface, place
+    builder = BRep_Builder()
+    for face, surface, place in sides:
+        curve = _as_spline(surface.BasisCurve())
+        if not curve or not _endings(curve, 0):
+            continue
+        for shape in each(number(face, EDGE)):
+            edge = TopoDS.Edge(shape.Oriented(TopAbs_Orientation.TopAbs_FORWARD))
+            own = _as_spline(BRep_Tool.Curve_s(edge, TopLoc_Location())[0])
+            if not own or _endings(own, 0) or edges.FindIndex(shape) not in flat:
+                continue
+            line, start, end = BRep_Tool.CurveOnSurface_s(edge, face)
+            a, b = line.Value(start), line.Value(end)
+            if abs(a.Y() - b.Y()) > SLANT:
+                continue  # It isn't straight across the side.
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            new, way, low, high = curve, 1, a.X(), b.X()
+            if low > high:
+                new, way = curve.Reversed(), -1
+                low, high = first + last - low, first + last - high
+            assert isinstance(new, Geom_Curve)
+            # Right at the end, and not a hair past it.
+            low = first if abs(low - first) < 1e-6 * (last - first) else low
+            high = last if abs(high - last) < 1e-6 * (last - first) else high
+            up = gp_Vec(surface.Direction()).Multiplied(a.Y())
+            there = new.Translated(up)
+            assert isinstance(there, Geom_Curve)
+            old = BRepAdaptor_Curve(edge)
+            if any(
+                there.Value(it).Transformed(place.Transformation()).Distance(place_at)
+                > CHANGED
+                for it, place_at in ((low, old.Value(start)), (high, old.Value(end)))
+            ):
+                continue
+            level, plane, plane_at = flat[edges.FindIndex(shape)]
+            seen = there.Transformed(
+                plane_at.Transformation().Inverted().Multiplied(place.Transformation())
+            )
+            assert isinstance(seen, Geom_Curve)
+            across = Geom2d_Line(
+                gp_Pnt2d(0 if way > 0 else first + last, a.Y()), gp_Dir2d(way, 0)
+            )
+            builder.UpdateEdge(edge, there, place, CHANGED)
+            builder.UpdateEdge(edge, across, face, CHANGED)
+            builder.UpdateEdge(edge, GeomAPI.To2d_s(seen, plane.Pln()), level, CHANGED)
+            builder.Range(edge, low, high)
+            for vertex in each(number(edge, VERTEX)):
+                builder.UpdateVertex(TopoDS.Vertex(vertex), CHANGED)
+
+
+def _stiff(edges: Numbered, faces: Numbered) -> set[int]:
+    """The edges that can only have a nudge: those of a slanted side, and of an upright
+    one that has such an edge too. Otherwise the two wouldn't fit any more."""
+    slanted: list[set[int]] = []
+    upright: list[set[int]] = []
+    for face in each(faces):
+        own = {edges.FindIndex(edge) - 1 for edge in each(number(face, EDGE))}
+        surface = BRep_Tool.Surface_s(TopoDS.Face(face))
+        if isinstance(surface, Geom_BSplineSurface):
+            slanted.append(own)
+        elif isinstance(
+            surface, Geom_SurfaceOfLinearExtrusion | Geom_SurfaceOfRevolution
+        ):
+            upright.append(own)
+    stiff = set[int]().union(*slanted)
+    while more := [own for own in upright if own & stiff and not own <= stiff]:
+        stiff.update(*more)
+    return stiff
+
+
+def _axes(edges: Numbered, faces: Numbered) -> dict[int, list[gp_Lin]]:
+    """What the sides beside each edge were turned about."""
+    found: dict[int, list[gp_Lin]] = {}
+    for shape in each(faces):
+        place = TopLoc_Location()
+        surface = BRep_Tool.Surface_s(TopoDS.Face(shape), place)
+        if isinstance(surface, Geom_SurfaceOfRevolution):
+            axis = gp_Lin(surface.Axis()).Transformed(place.Transformation())
+            for edge in each(number(shape, EDGE)):
+                found.setdefault(edges.FindIndex(edge) - 1, []).append(axis)
+    return found
+
+
+def _ends_on(
+    curve: Geom_BSplineCurve, axes: list[gp_Lin], place: TopLoc_Location
+) -> set[bool]:
+    """Which ends of a curve, the last or the first, are on the axis it was turned
+    about. There is no edge to round there, and with another end, Open CASCADE calls the
+    tip of the side broken."""
+    ends = {False: curve.StartPoint(), True: curve.EndPoint()}
+    return {
+        is_last
+        for is_last, end in ends.items()
+        if any(
+            it.Distance(end.Transformed(place.Transformation())) < 1e-7 for it in axes
+        )
+    }
+
+
+def _as_spline(curve: Geom_Curve | None) -> Geom_BSplineCurve | None:
+    """A copy, if it is one that can end without a handle."""
+    if isinstance(curve, Geom_TrimmedCurve):
+        curve = curve.BasisCurve()
+    if not isinstance(curve, Geom_BezierCurve | Geom_BSplineCurve):
+        return None
+    copy = curve.Copy()
+    assert isinstance(copy, Geom_Curve)
+    return GeomConvert.CurveToBSplineCurve_s(copy)
+
+
+def _as_flat_spline(curve: Geom2d_Curve | None) -> Geom2d_BSplineCurve | None:
+    if isinstance(curve, Geom2d_TrimmedCurve):
+        curve = curve.BasisCurve()
+    if not isinstance(curve, Geom2d_BezierCurve | Geom2d_BSplineCurve):
+        return None
+    copy = curve.Copy()
+    assert isinstance(copy, Geom2d_Curve)
+    return Geom2dConvert.CurveToBSplineCurve_s(copy)
+
+
+def _endings(curve: Curve, hair: float, kept: Collection[bool] = ()) -> list[_Ending]:
+    """`kept` says which ends stay as they are: the last, or the first."""
+    count, found = curve.NbPoles(), list[_Ending]()
+    if curve.IsPeriodic() or curve.IsRational() or count < 4:
+        return found
+    for is_last in (False, True):
+        a, b, c, d = (
+            _place(curve.Pole(count + 1 - at if is_last else at)) for at in range(1, 5)
+        )
+        if is_last in kept or dist(a, b) > STILL or dist(a, c) <= STILL:
+            continue
+        knot = None
+        if count == 4 and curve.Degree() == 3 and hair:
+            # It leaves the line that it starts along with the third power of how far it
+            # is on its way.
+            way, there = _unit(_less(c, a)), _less(d, a)
+            along = sumprod(way, there)
+            away = sqrt(max(sumprod(there, there) - along**2, 0))
+            if away > CHANGED:
+                part = min((hair / away) ** (1 / 3), 0.1)
+                low, high = curve.FirstParameter(), curve.LastParameter()
+                part = 1 - part if is_last else part
+                knot = low + (high - low) * part
+        found.append(_Ending(is_last, knot))
+    return found
+
+
+def _is_cut_in(ending: _Ending, curve: Curve, ends: tuple[float, float]) -> bool:
+    """Whether an edge starts or ends within the last bit of its curve. Its end would
+    move then."""
+    assert ending.knot is not None
+    end = curve.LastParameter() if ending.is_last else curve.FirstParameter()
+    low, high = sorted((ending.knot, end))
+    slip = 1e-9 * (curve.LastParameter() - curve.FirstParameter())
+    return any(low + slip < it < high - slip for it in ends)
+
+
+def _change(curve: Curve, ending: _Ending) -> None:
+    if ending.knot is not None:
+        curve.InsertKnot(ending.knot, 2)
+    count = curve.NbPoles()
+
+    def at(number: int) -> int:
+        return count + 1 - number if ending.is_last else number
+
+    a, c, d = (_place(curve.Pole(at(number))) for number in (1, 3, 4))
+    if ending.knot is None:
+        # Never past the next pole, which can be just as close.
+        part = min(0.5, NUDGE / dist(a, c))
+        new = tuple(x + (y - x) * part for x, y in zip(a, c, strict=True))
+    else:
+        low, high = curve.FirstParameter(), curve.LastParameter()
+        part = abs(ending.knot - (high if ending.is_last else low)) / (high - low)
+        joint = tuple(x + (y - x) * part for x, y in zip(c, d, strict=True))
+        # It ends to one side of the straight way there, so it starts as far to the
+        # other side.
+        chord, end = _less(joint, a), _unit(_less(joint, c))
+        way = _unit(chord)
+        turned = 2 * sumprod(end, way)
+        third = dist(joint, a) / 3
+        new = tuple(
+            x + third * (turned * y - z) for x, y, z in zip(a, way, end, strict=True)
+        )
+    if isinstance(curve, Geom_BSplineCurve):
+        curve.SetPole(at(2), gp_Pnt(*new))
+    else:
+        curve.SetPole(at(2), gp_Pnt2d(*new))
+
+
+def _soft_side(surface: Geom_Surface, hair: float) -> Geom_Surface | None:
+    """What a side becomes with such curves changed, or None if it has none."""
+    if isinstance(surface, Geom_RectangularTrimmedSurface):
+        surface = surface.BasisSurface()
+    if isinstance(surface, Geom_SurfaceOfLinearExtrusion | Geom_SurfaceOfRevolution):
+        curve = _as_spline(surface.BasisCurve())
+        kept = set[bool]()
+        if curve and isinstance(surface, Geom_SurfaceOfRevolution):
+            kept = _ends_on(curve, [gp_Lin(surface.Axis())], TopLoc_Location())
+        if not curve or not (endings := _endings(curve, hair, kept)):
+            return None
+        for ending in endings:
+            _change(curve, ending)
+        if isinstance(surface, Geom_SurfaceOfRevolution):
+            return Geom_SurfaceOfRevolution(curve, surface.Axis())
+        return Geom_SurfaceOfLinearExtrusion(curve, surface.Direction())
+    if not isinstance(surface, Geom_BSplineSurface) or surface.IsURational():
+        return None
+    changed = surface.Copy()
+    assert isinstance(changed, Geom_BSplineSurface)
+    is_changed = False
+    for row in range(1, surface.NbVPoles() + 1):
+        curve = surface.VIso(surface.VKnot(1)) if row == 1 else None
+        if row == surface.NbVPoles():
+            curve = surface.VIso(surface.VKnot(surface.NbVKnots()))
+        # Only at its edges, as the side of what gets wider is straight in between.
+        if not isinstance(curve, Geom_BSplineCurve):
+            continue
+        for ending in _endings(curve, 0):
+            _change(curve, ending)
+            number = curve.NbPoles() - 1 if ending.is_last else 2
+            changed.SetPole(number, row, curve.Pole(number))
+            is_changed = True
+    return changed if is_changed else None
+
+
+def _place(at: gp_Pnt | gp_Pnt2d) -> Place:
+    if isinstance(at, gp_Pnt):
+        return at.X(), at.Y(), at.Z()
+    return at.X(), at.Y()
+
+
+def _less(a: Place, b: Place) -> Place:
+    return tuple(x - y for x, y in zip(a, b, strict=True))
+
+
+def _unit(way: Place) -> Place:
+    size = hypot(*way)
+    return tuple(it / size for it in way)
+
+
+def _make_free(face: TopoDS_Face) -> bool:
+    """Makes a side of an extrude into a free surface, if its curve has several pieces.
+    Open CASCADE only measures those one by one in a surface like that. Gives whether it
+    did."""
+    place = TopLoc_Location()
+    surface = BRep_Tool.Surface_s(face, place)
+    if not isinstance(surface, Geom_SurfaceOfLinearExtrusion):
+        return False
+    curve = surface.BasisCurve()
+    if not isinstance(curve, Geom_BSplineCurve) or curve.NbKnots() < 3:
+        return False
+    _, _, low, high = BRepTools.UVBounds_s(face)
+    start, end = curve.FirstParameter(), curve.LastParameter()
+    whole = Geom_RectangularTrimmedSurface(surface, start, end, low, high)
+    free = GeomConvert.SurfaceToBSplineSurface_s(whole)
+    _put_on(face, free, place, BRep_Tool.Tolerance_s(face))
+    return True
 
 
 # Checking. "Valid" only says that everything meets within what each corner and edge
@@ -1044,7 +1495,16 @@ def _make_plain(face: TopoDS_Face) -> None:
     if small < LOOSE:
         return
     torus = Geom_ToroidalSurface(axes, basis.MajorRadius(), small)
-    # Both go by the same angles, so the lines on it stay as they are.
+    # Both go by the same angles.
+    _put_on(face, torus, place, BRep_Tool.Tolerance_s(face))
+
+
+def _put_on(
+    face: TopoDS_Face, surface: Geom_Surface, place: TopLoc_Location, loose: float
+) -> None:
+    """Gives a face another surface, on which every place has the same two numbers. So
+    the lines on it stay as they are."""
+    old = BRep_Tool.Surface_s(face, TopLoc_Location())
     forward, back = (
         TopAbs_Orientation.TopAbs_FORWARD,
         TopAbs_Orientation.TopAbs_REVERSED,
@@ -1052,15 +1512,15 @@ def _make_plain(face: TopoDS_Face) -> None:
     builder = BRep_Builder()
     for shape in each(number(face, EDGE)):
         edge = TopoDS.Edge(shape.Oriented(forward))
-        line, *_ = BRep_Tool.CurveOnSurface_s(edge, surface, place)
-        loose = BRep_Tool.Tolerance_s(edge)
+        line, *_ = BRep_Tool.CurveOnSurface_s(edge, old, place)
+        reach = max(BRep_Tool.Tolerance_s(edge), loose)
         if BRep_Tool.IsClosed_s(edge, face):  # the seam, which is on both ends of it
             turned = TopoDS.Edge(shape.Oriented(back))
-            other, *_ = BRep_Tool.CurveOnSurface_s(turned, surface, place)
-            builder.UpdateEdge(edge, line, other, torus, place, loose)
+            other, *_ = BRep_Tool.CurveOnSurface_s(turned, old, place)
+            builder.UpdateEdge(edge, line, other, surface, place, reach)
         else:
-            builder.UpdateEdge(edge, line, torus, place, loose)
-    builder.UpdateFace(face, torus, place, BRep_Tool.Tolerance_s(face))
+            builder.UpdateEdge(edge, line, surface, place, reach)
+    builder.UpdateFace(face, surface, place, max(BRep_Tool.Tolerance_s(face), loose))
 
 
 def _has_dead_end(face: TopoDS_Face) -> bool:
@@ -1166,9 +1626,7 @@ def main() -> None:
 
 def _answer(job: dict[str, Any], data: bytes) -> tuple[Reply, bytes]:
     try:
-        solid = TopoDS_Shape()
-        BinTools.Read_s(solid, io.BytesIO(data))
-        reply, result = carry_out(job, solid)
+        reply, result = carry_out(job, data)
         return reply, BinTools.Write_s(result)
     except Failed as failure:
         return failure.reply, b""

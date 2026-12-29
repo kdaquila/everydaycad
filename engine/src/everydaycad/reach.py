@@ -465,11 +465,25 @@ SWEPT = (GeomType.CYLINDER, GeomType.EXTRUSION)
 """A curve pushed straight on. Which way it faces only changes along the curve."""
 
 
+def _is_swept(cap: Face) -> bool:
+    if cap.geom_type != GeomType.BSPLINE:
+        return cap.geom_type in SWEPT
+    # A fillet can leave the side of an extrude as a free surface.
+    free = BRepAdaptor_Surface(cap.wrapped).BSpline()
+    if free.VDegree() != 1 or free.NbVPoles() != 2 or free.IsURational():
+        return False
+    over = [
+        gp_Vec(free.Pole(number, 1), free.Pole(number, 2))
+        for number in range(1, free.NbUPoles() + 1)
+    ]
+    return all((it - over[0]).Magnitude() < 1e-9 * over[0].Magnitude() for it in over)
+
+
 def _rises(cap: Face, way: Vector) -> list[float]:
     """How much a face points along this way, all over it."""
     if cap.geom_type == GeomType.PLANE:
         return [cap.normal_at().dot(way)]
-    if cap.geom_type in SWEPT:
+    if _is_swept(cap):
         # The face is somewhere on each of these lines, however thin or hollow it is.
         return [_rise(cap, way, step / TURNS) for step in range(TURNS + 1)]
     count = 7
@@ -483,8 +497,18 @@ def _rises(cap: Face, way: Vector) -> list[float]:
 TURNS = 48
 
 
+HAIR = 1e-6  # of a curve
+"""How far from its ends to ask which way a face points. Right at one without a handle
+the curve stands still, so nothing tells."""
+
+
+def _out(cap: Face, along: float) -> Vector:
+    """Which way a swept face points there."""
+    return cap.normal_at(min(max(along, HAIR), 1 - HAIR), 0.5)
+
+
 def _rise(cap: Face, way: Vector, along: float) -> float:
-    return cap.normal_at(along, 0.5).dot(way)
+    return _out(cap, along).dot(way)
 
 
 EDGE = 1e-2
@@ -496,7 +520,7 @@ as wide as 1/20000 of its radius."""
 def _facing(cap: Face, way: Vector) -> list[Face]:
     """The parts of a face that point along this way."""
     rises = _rises(cap, way)
-    if cap.geom_type not in SWEPT:
+    if not _is_swept(cap):
         return [cap] if max(rises) > _slack(cap) else []
     if min(rises) > EDGE:
         return [cap]
@@ -515,7 +539,7 @@ def _facing(cap: Face, way: Vector) -> list[Face]:
                 low = middle
             else:
                 high = middle
-        at, out = cap.position_at(low, 0.5), cap.normal_at(low, 0.5)
+        at, out = cap.position_at(low, 0.5), _out(cap, low)
         across = out.cross(cap.position_at(low, 1) - cap.position_at(low, 0))
         flat = gp_Pln(_pnt(at), gp_Dir(*across))
         made = BRepBuilderAPI_MakeFace(flat, -size, size, -size, size)
