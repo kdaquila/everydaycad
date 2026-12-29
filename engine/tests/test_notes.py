@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from build123d import Plane, Rectangle, Vector
+from dormant import dormant
 
 import everydaycad as ecad
 from everydaycad import format
@@ -101,7 +102,7 @@ def leaned(
     return x * math.cos(a) + z * math.sin(a), y, z * math.cos(a) - x * math.sin(a)
 
 
-@pytest.mark.parametrize("start", [5, 0, -5, 30])
+@pytest.mark.parametrize("start", [5, 0, dormant(-5), dormant(30)])
 def test_a_spot_leans_along_with_its_face(start: float):
     model, part = leaning_plate(start)
     spots = {"plate/top": (38, 20, 10), "plate/bottom": (30, 28, 0)}

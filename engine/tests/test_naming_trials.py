@@ -255,6 +255,7 @@ def around(radius: float, z: float, degrees: float) -> Place:
 # The trials
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("width", [5, 20, 45])
 @pytest.mark.parametrize("degrees", [10, 90, 200, 359, 360])
 @pytest.mark.parametrize("inner", [0, 10])
@@ -274,6 +275,7 @@ def test_revolve(inner: float, width: float, degrees: float):
     check(ring, expected)
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("length", [20, 50, 90])
 @pytest.mark.parametrize("turns", [0, 1, 2, 3])
 @pytest.mark.parametrize("rounded", [False, True])
@@ -318,6 +320,7 @@ def square(z: float, half: float) -> Outline:
     return Outline((-h, -h, z), (h, -h, z), (h, h, z), (-h, h, z))
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("sizes", [(20, 10), (10, 20), (20, 10, 15), (20, 5, 20, 5)])
 def test_loft_with_flat_sides(sizes: tuple[float, ...]):
     sections = {f"s{i}": square(30 * i, half) for i, half in enumerate(sizes)}
@@ -333,6 +336,7 @@ def test_loft_with_flat_sides(sizes: tuple[float, ...]):
     check(vase, expected)
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("waist", [5, 12, 30])
 def test_smooth_loft(waist: float):
     sections = {f"s{i}": square(30 * i, h) for i, h in enumerate((20, waist, 20))}
@@ -351,6 +355,7 @@ def test_smooth_loft(waist: float):
     )
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 def test_a_loft_between_outlines_with_different_numbers_of_lines():
     sections = {
         "s0": square(0, 20),
@@ -372,6 +377,7 @@ def test_a_loft_between_outlines_with_different_numbers_of_lines():
             find("face", f"vase/{id}(s0)", found)
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("size", [(60, 40, 20), (90, 40, 20), (30, 80, 50)])
 @pytest.mark.parametrize("wall", [1, 4])
 def test_shell(size: Place, wall: float):
@@ -404,6 +410,7 @@ def test_shell(size: Place, wall: float):
     check(both, expected | rim)
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("round", [True, False])
 @pytest.mark.parametrize("size", [1, 3])
 @pytest.mark.parametrize("width", [30, 60, 90])
@@ -437,6 +444,7 @@ def test_fillet_and_chamfer(width: float, size: float, round: bool):
     check(blended, old | new | {"soft/corner": (middle.X, middle.Y, middle.Z)})
 
 
+@pytest.mark.dormant  # The tool is real by now, with tests of its own.
 @pytest.mark.parametrize("round", [True, False])
 def test_a_blend_leaves_flush_faces_apart(round: bool):
     # Made on `shape`, where they are one face, the boss's names would spread to the

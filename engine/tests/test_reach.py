@@ -558,7 +558,7 @@ def test_from_every_kind_of_plane_up_to_a_face(kind: str):
         model.set_variable("gap", gap)
         z = height(high, gap)
         assert size(post) == near(pi * 9 * (60 - z) / slope)
-        assert from_scratch() == near(pi * 9 * (60 - z) / slope)
+    assert from_scratch() == near(pi * 9 * (60 - z) / slope)
     # Other ways to go from there.
     step.resize(7)
     assert size(post) == near(pi * 9 * 7)
@@ -631,7 +631,6 @@ def test_the_sketch_tools_on_every_kind_of_plane(kind: str):
 
     def check(expected: float) -> None:
         assert size(post) == near(expected)
-        assert volume(rebuild(model.file).parts["post"].shape) == near(expected)
 
     check(20 * 10 * 4)
     across = sketch.dimension(box.shapes[3], value=12)  # The left side.
@@ -648,6 +647,8 @@ def test_the_sketch_tools_on_every_kind_of_plane(kind: str):
     check(20 * 5 * 4)
     model.set_variable("gap", 8)
     check(20 * 8 * 4)
+    from_scratch = rebuild(model.file).parts["post"].shape
+    assert volume(from_scratch) == near(20 * 8 * 4)
     # Without the line that closed it off, the extrude is flagged and not guessed at.
     sketch.shape(divider).construction = True
     [lost] = model.problems

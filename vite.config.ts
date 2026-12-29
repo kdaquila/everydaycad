@@ -112,11 +112,11 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_m[o-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} --ignore=tests/test_importing.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_m[p-z]*.py" "--ignore-glob=tests/test_mo[!t]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!o-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!o-z]*.py" "--ignore-glob=tests/test_mot*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },

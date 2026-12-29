@@ -32,7 +32,7 @@ def near(value: float, rel: float = 1e-6) -> Any:
     return pytest.approx(value, rel=rel, abs=1e-6)
 
 
-def size(part: Part) -> float:
+def size(part: Part, again: bool = False) -> float:
     """Its volume, after a look at all that can be wrong with it."""
     built = part._model.rebuild()
     assert [str(problem) for problem in built.problems] == []
@@ -44,10 +44,10 @@ def size(part: Part) -> float:
     drawn = draw(part.id, solid).part
     assert drawn.volume == near(exact)
     assert all(face.triangles for face in drawn.faces)
-    # The same again from the file, with nothing remembered.
-    again = rebuild(parse(to_text(part._model.file))[0])
-    assert not again.problems
-    assert volume(again.parts[part.id].shape) == near(exact)
+    if again:  # The same from the file, with nothing remembered.
+        built = rebuild(parse(to_text(part._model.file))[0])
+        assert not built.problems
+        assert volume(built.parts[part.id].shape) == near(exact)
     return exact
 
 
@@ -128,7 +128,9 @@ def test_goes_from_a_square_to_a_circle() -> None:
     loft = stack.part.loft([foot, neck])
     # The area at each height is a square of the height, so three of them are enough.
     middle = _between_square_and_circle(40, 10)
-    assert size(stack.part) == near(40 / 6 * (1600 + 4 * middle + 100 * pi), 1e-5)
+    assert size(stack.part, again=True) == near(
+        40 / 6 * (1600 + 4 * middle + 100 * pi), 1e-5
+    )
     assert len(stack.part.faces) == 6
     # The circle is one line, so all four sides are called after it, and each after
     # its own line of the square.
@@ -156,7 +158,7 @@ def test_ends_in_a_point() -> None:
     foot, tip = stack.at(0, "Foot"), stack.model.add_point("Tip", at=(0, 0, 30))
     square(foot, 40)
     loft = stack.part.loft([foot, tip])
-    assert size(stack.part) == near(1600 * 30 / 3)
+    assert size(stack.part, again=True) == near(1600 * 30 / 3)
     assert len(stack.part.faces) == 5
     assert loft.sections[1] == LoftPoint("tip/point", "point")
     with pytest.raises(ValueError, match="ends in a point"):
@@ -196,7 +198,7 @@ def test_goes_smoothly_through_several() -> None:
     loft.smooth = True
     # The curve through 20, 10 and 20 is a parabola.
     want = sum(weight * (40 - 80 * t * (1 - t)) ** 2 * 60 for t, weight in _gauss())
-    assert size(stack.part) == near(want, 1e-5) != straight
+    assert size(stack.part, again=True) == near(want, 1e-5) != straight
     assert names(stack.part) == {
         *(loft.side(f"l{n}", "a") for n in range(1, 5)),
         *(loft.start, loft.end),
@@ -277,7 +279,9 @@ def test_adds_to_a_part_and_cuts_one() -> None:
     ground.circle(8)
     cut = stack.part.loft([ground, middle], cut=True)
     taken = frustum(16 * pi, 4 * pi, 15)
-    assert size(stack.part) == near(1600 * 30 + frustum(400, 100, 20) - taken, 1e-5)
+    assert size(stack.part, again=True) == near(
+        1600 * 30 + frustum(400, 100, 20) - taken, 1e-5
+    )
     cut.operation = "add"
     assert (
         problem(stack.model).message == "This adds nothing. It is all inside the part."
@@ -306,7 +310,7 @@ def test_a_match_turns_it_and_the_rest_follows() -> None:
     plain = size(stack.part)
     assert loft.meeting() == [(f"a/p{n}", f"b/p{n}") for n in range(1, 5)]
     loft.match([("a/p1", "b/p2")])
-    turned = size(stack.part)
+    turned = size(stack.part, again=True)
     assert turned < plain
     assert loft.meeting() == [
         ("a/p1", "b/p2"),

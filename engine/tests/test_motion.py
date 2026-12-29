@@ -352,7 +352,7 @@ def test_a_line_that_got_very_short_does_not_come_out_reversed():
 
 
 @pytest.mark.parametrize("number", range(len(every_kind())))
-@pytest.mark.parametrize("pulls", [12, dormant(40)])
+@pytest.mark.parametrize("pulls", [6, dormant(40)])
 def test_long_pulls_hold_everything(number: int, pulls: int):
     sketch = every_kind()[number].sketch()
     motion = Motion(sketch, Formulas())

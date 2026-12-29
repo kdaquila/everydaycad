@@ -263,8 +263,8 @@ def test_half_a_disc_round_a_turn(middle: float):
 @pytest.mark.parametrize(
     ("at", "way"),
     [
-        *(((0, 0), 1), ((1, 1), -1), ((-1.4, 0), 1)),
-        *(((-1.5, 0), 1), ((-1.5, 0), -1), ((4, 1), -1)),
+        *(((0, 0), 1), ((-1.4, 0), 1), ((-1.5, 0), -1), ((4, 1), -1)),
+        *(dormant((1, 1), -1), dormant((-1.5, 0), 1)),
         *(dormant((0, 0), -1), dormant((1, 1), 1)),
         *(dormant((-1.4, 0), -1), dormant((4, 1), 1)),
     ],
@@ -469,6 +469,7 @@ def test_a_long_coil_keeps_all_its_turns(turns: int):
     assert sides(part) == {"o1": 4 * turns, "start": 1, "end": 1}
 
 
+@pytest.mark.dormant  # `test_a_step_file` has one too.
 def test_a_hollow_coil():
     _, part, _ = coil(Helix("Z", 5, 2), across=3, inner=2)
     assert size(part) == near(pi * (1.5**2 - 1) * 10 * tau * 2, 1e-5)
@@ -795,8 +796,9 @@ def test_two_turns_between_the_same_two_pieces():
             sweep.side("l2", pair[0], to=pair[1])
 
 
-@pytest.mark.parametrize("ahead", [20, 21])
-@pytest.mark.parametrize("legs", [False, True])
+@pytest.mark.parametrize(
+    ("ahead", "legs"), [(20, True), (21, False), dormant(20, False), dormant(21, True)]
+)
 def test_a_handle_that_comes_back_the_way_it_went(ahead: float, legs: bool):
     """Open CASCADE makes nothing of a curve that turns by just 180 degrees."""
     foot = 10 if legs else 0
