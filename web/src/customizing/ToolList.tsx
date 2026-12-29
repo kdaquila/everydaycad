@@ -6,7 +6,7 @@ import { type CommandId, commandOf } from "@/commands/commands";
 import { Icon } from "@/pieces/Icon";
 import { toolRow } from "@/pieces/ToolButton";
 
-import { listMark, startDrag, useCarried } from "./drag";
+import { focusTool, listMark, startDrag, useCarried } from "./drag";
 import {
   type ListName,
   moveHeld,
@@ -51,7 +51,7 @@ function onKey(event: KeyboardEvent, tool: CommandId) {
   else {
     const next = lists[to.list][to.index]!;
     setActive(next);
-    document.querySelector<HTMLElement>(`[data-tool=${next}]`)?.focus();
+    focusTool(next);
   }
 }
 

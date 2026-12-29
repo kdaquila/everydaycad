@@ -1,7 +1,9 @@
 import { useEffect } from "react";
+import { flushSync } from "react-dom";
 
 import { isShown } from "@/state/window";
 
+import { focusTool } from "./drag";
 import { cancelCustomizing, putBack, useCustomizing } from "./state";
 
 /** Another menu or window that is open has Esc for itself. */
@@ -24,8 +26,13 @@ export function useEscape() {
       // One thing at a time, or it would end the current tool or fold the news as well.
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (useCustomizing.getState().held) putBack();
-      else cancelCustomizing(true);
+      const { held } = useCustomizing.getState();
+      if (!held) {
+        cancelCustomizing(true);
+        return;
+      }
+      flushSync(putBack);
+      if (held.by === "keys") focusTool(held.tool); // It can be another button by now.
     }
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });

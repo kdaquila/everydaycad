@@ -135,8 +135,9 @@ test("all of it works with the keyboard", async () => {
   await user.keyboard(" {ArrowRight}{ArrowDown} {ArrowUp}");
   expect(screen.getByRole("status").textContent).toBe("Point in space: in the flap-out, 1 of 3");
 
-  // Esc first puts back what is held.
-  await user.keyboard("{Escape}");
+  // Esc first puts back what is held, also from the other list, and the focus goes along.
+  await user.keyboard("{ArrowLeft}{Escape}");
+  expect(document.activeElement).toBe(button("Point in space"));
   expect(useCustomizing.getState().lists.flapOut).toEqual(["plane", "placePoint", "ucs"]);
   await user.keyboard("{Tab}{Tab}{Enter}");
   expect(kept().reference).toEqual({ column: ["axis"], flapOut: ["plane", "placePoint", "ucs"] });

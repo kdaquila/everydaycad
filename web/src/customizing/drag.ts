@@ -25,6 +25,9 @@ export const firstTool = () =>
   listElement("column")?.querySelector<HTMLElement>("[data-tool]") ??
   null;
 
+export const focusTool = (tool: CommandId) =>
+  document.querySelector<HTMLElement>(`[data-tool=${tool}]`)?.focus();
+
 /** What someone sees as one of the two: the whole panel, or the whole flap-out. */
 const areaOf = (name: ListName) =>
   listElement(name)?.closest(name === "column" ? "[data-tools-panel]" : "[role=dialog]");
