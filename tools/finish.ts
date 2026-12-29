@@ -404,11 +404,11 @@ async function showTests(head: string) {
   }
   if (run)
     console.log(
-      `\nIts tests run on \`main\` now: ${run.html_url}\nWait for them in the background, and if they fail, repair that before anything else:\ngh run watch ${run.id} --compact --exit-status --interval 30`,
+      `Its tests run on \`main\` now: ${run.html_url}\nWait for them in the background, and if they fail, repair that before anything else:\ngh run watch ${run.id} --compact --exit-status --interval 30`,
     );
   else
     console.log(
-      "\nGitHub hasn't started its tests on `main` yet. Look for them: gh run list --workflow tests.yml",
+      "GitHub hasn't started its tests on `main` yet. Look for them: gh run list --workflow tests.yml",
     );
 }
 
@@ -439,8 +439,8 @@ if (number) {
     // Not forced, so it is refused if `main` got something new in the meantime.
     if (!isIn(head, MAIN)) git("push", "origin", `${head}:refs/heads/main`);
     console.log(`\nOn main: ${head}`);
-    await closeIssues(number, issues);
     await showTests(head);
+    await closeIssues(number, issues);
   }
 } else {
   const more = [

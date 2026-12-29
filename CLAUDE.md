@@ -1,6 +1,6 @@
 # Rules for agents
 
-To do an issue, use the skill `issue`. To merge a pull request, use `finish`, and only if the user has told you to merge. Both are in `.claude/skills/`.
+To do an issue, use the skill `issue`. To merge a pull request, use `finish`, which says when you may. Both are in `.claude/skills/`.
 
 The repository is public. The user's name, address and folders never go in it.
 

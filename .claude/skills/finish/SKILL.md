@@ -21,7 +21,7 @@ One of someone else only if the user told you to.
    npm run finish -- 12
    ```
 
-   If it says `NOT READY`, don't work around it. Whoever has the pull request puts it right.
+   If it says `NOT READY`, don't work around it. Whoever has the pull request puts it right. If the tests on `main` failed after someone else's merge, that is theirs to repair: wait for it, or ask if nobody is on it.
 2. Read the list of commits, what is under "To look at", and what the pull request says wasn't tested. Commits of another issue mean that you land that too.
 3. Run the last line that it shows. It lands exactly that commit and closes the issues. If `main` has moved on, it is refused, and the branch has to merge that and be checked again.
 4. If it says `LAST ONE`, read the parent issue. Close it if everything it asks for is done. If not, say what is missing.
