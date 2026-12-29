@@ -110,7 +110,7 @@ def bake(
         return True
 
     now, frame, mark = 0.0, go(0), swing.mark()
-    keys = [(now, frame)]
+    keys: list[tuple[float, Places]] = [(now, frame)]
     count = max(FEWEST, math.ceil(abs(end - start) / STEP[what]))
     ahead = [each / count for each in range(count, 0, -1)]
     known: dict[float, tuple[Places, Mark]] = {}
