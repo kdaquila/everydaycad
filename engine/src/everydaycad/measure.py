@@ -300,7 +300,10 @@ def _hides_pieces(face: cad.Face) -> bool:
     while surface.GetType() == GeomAbs_SurfaceType.GeomAbs_OffsetSurface:
         surface = surface.BasisSurface()
     if surface.GetType() in SWEPT:
-        return surface.BasisCurve().GetType() == SPLINE
+        curve = surface.BasisCurve()
+        # Turned from a plain spline, it is right as it is, and 3e-7 off otherwise.
+        is_turned = surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfRevolution
+        return curve.GetType() == SPLINE and (curve.IsRational() or not is_turned)
     return is_moved and surface.GetType() == SPLINE_SURFACE
 
 
