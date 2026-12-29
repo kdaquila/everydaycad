@@ -102,7 +102,8 @@ export default defineConfig({
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
       // Two of them side by side on one machine. `test_server.py` takes longer than the others of its
-      // machine together, so those have room for `test_blend.py`, the slowest one. All new files go by their first letters: up to `test_me`, and what is after.
+      // machine together, so those have room for `test_blend.py`, the slowest of the engine. All new
+      // files go by their first letters: up to `test_me`, and what is after.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
