@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 from typing import cast
 
+import build123d as cad
 import pytest
 from build123d import Plane, Shape, Solid
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
@@ -315,6 +316,35 @@ def test_the_side_of_an_extruded_curve(handle: float):
     part.cut(slope, name="Slope")
     assert part._model.problems == []
     assert part.face("arch/s1").area == close(whole / 2, rel=1e-7)
+
+
+def test_a_low_side_high_above_its_sketch():
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    point = ecad.PathPoint
+    outline.path(
+        [
+            point(-20, 0, ahead=(0, 20), type="free"),
+            point(20, 0, behind=(0, 20), type="free"),
+        ]
+    )
+    outline.path([(-20, 0), (20, 0)])
+    part.extrude(outline, 10000, name="Arch")
+    whole = max(edge.length for edge in part.edges if edge.kind != "line")
+    slope = part.add_sketch("Slope", on="XZ")
+    slope.path([(-30, -1), (30, -1), (30, 9999.87), (-30, 9999.93)], closed=True)
+    part.cut(slope, name="Slope")
+    assert part.face("arch/s1").area == close(whole * 0.1, rel=1e-6)
+
+
+@pytest.mark.parametrize("radius", [1, 10, 15])
+def test_the_side_of_an_ellipse(radius: float):
+    edge = cad.Edge.make_ellipse(20, radius)
+    solid = Solid.extrude(cad.Face(cad.Wire([edge])), cad.Vector(0, 0, 20))
+    side = max(solid.faces(), key=lambda face: face.geom_type != cad.GeomType.PLANE)
+    turns = [math.tau * at / 100000 for at in range(100000)]
+    around = sum(math.hypot(20 * math.sin(t), radius * math.cos(t)) for t in turns)
+    assert measure.area(side) == close(around * math.tau / 100000 * 20, rel=1e-9)
 
 
 @pytest.mark.parametrize("rho", [0.05, 0.6, 0.8, 0.95, 0.99])

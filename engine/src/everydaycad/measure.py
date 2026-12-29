@@ -39,10 +39,6 @@ SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
 EVEN = 1.25
 EVEN_ENOUGH = 3.0
 MOST_SPLITS = 20
-SPLINES = {
-    GeomAbs_CurveType.GeomAbs_BSplineCurve,
-    GeomAbs_CurveType.GeomAbs_BezierCurve,
-}
 # Where to look on a piece of a curve from -1 to 1, and how much each place counts.
 GAUSS = [
     (float(at), float(by))
@@ -271,10 +267,7 @@ def area(face: cad.Face) -> float:
     if _is_simple(face):
         return _quick_area(face.wrapped)
     surface = BRepAdaptor_Surface(face.wrapped)
-    if (
-        surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion
-        and surface.BasisCurve().GetType() in SPLINES
-    ):
+    if surface.GetType() == GeomAbs_SurfaceType.GeomAbs_SurfaceOfExtrusion:
         return _extruded_area(face, surface)
     return _area(_in_pieces(face))
 
@@ -284,8 +277,11 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
     a tall curve, and was up to 2% off.
 
     It is added up along the outline: how far each bit of that goes along the curve,
-    times how high up it is. What is on the way back is taken away again."""
+    times how high up it is. What is on the way back is taken away again. The height
+    counts from the middle of the face, as the ends of its edges don't quite meet, and
+    that would count for more from further away."""
     curve, way = surface.BasisCurve(), surface.Direction()
+    base = (surface.FirstVParameter() + surface.LastVParameter()) / 2
 
     def under(line: Geom2dAdaptor_Curve, start: float, end: float) -> float:
         middle, half = (start + end) / 2, (end - start) / 2
@@ -294,7 +290,7 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
             at, along = gp_Pnt2d(), gp_Vec2d()
             line.D1(middle + half * place, at, along)
             pace = curve.DN(at.X(), 1).Crossed(gp_Vec(way)).Magnitude()
-            found += weight * at.Y() * along.X() * pace
+            found += weight * (at.Y() - base) * along.X() * pace
         return found * half
 
     def closer(
@@ -308,7 +304,7 @@ def _extruded_area(face: cad.Face, surface: BRepAdaptor_Surface) -> float:
             line, middle, end, halves[1], depth - 1
         )
 
-    close = PRECISE / 100 * _quick_area(face.wrapped)
+    close = PRECISE / 1000 * _quick_area(face.wrapped)
     total = 0.0
     explorer = TopExp_Explorer(face.wrapped, TopAbs_ShapeEnum.TopAbs_EDGE)
     while explorer.More():
