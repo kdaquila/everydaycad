@@ -251,7 +251,7 @@ test("another click takes a line out, and an edge can go in", () => {
   clickAt(-20, 0, 40);
   expect(names()).toEqual(["s1 route/l1", "s2 route/l2"]);
   fireEvent.click(button("Remove route/l2"));
-  act(() => useWindow.setState({ showOrigin: false }));
+  act(() => useWindow.setState({ showAxes: false }));
   clickAt(5, 0, 0);
   expect(names()).toEqual(["s1 route/l1", "s2 plate/l1 & plate/bottom"]);
   clickAt(5, 0, 0);
@@ -315,7 +315,7 @@ test("a piece that goes and comes back keeps its id, and no id is used twice", (
   // The rest of the route comes along.
   expect(names()).toEqual(["s2 route/l2", "s1 route/l1", "s3 route/l3"]);
   fireEvent.click(button("Remove route/l3"));
-  act(() => useWindow.setState({ showOrigin: false }));
+  act(() => useWindow.setState({ showAxes: false }));
   act(() => useExtrude.setState({ draft: { ...draft(), path: [{ id: "s3", on: "route/l1" }] } }));
   clickAt(5, 0, 0);
   expect(names()).toEqual(["s3 route/l1", "s6 plate/l1 & plate/bottom"]);
@@ -328,7 +328,7 @@ test("a saved sweep gets another path once the old one is cleared", () => {
   fireEvent.click(button("Clear the path"));
   expect(draft()).toMatchObject({ path: [], isPickingPath: true });
   expect(screen.queryByRole("button", { name: "Clear the path" })).toBeNull();
-  act(() => useWindow.setState({ showOrigin: false }));
+  act(() => useWindow.setState({ showAxes: false }));
   clickAt(5, 0, 0);
   // Its id is new, so no name of the old path ends up on it.
   expect(names()).toEqual(["s3 plate/l1 & plate/bottom"]);

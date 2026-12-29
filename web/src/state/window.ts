@@ -86,7 +86,7 @@ interface WindowState extends Arrangement {
   /** Names what the mouse is over in the view. */
   hovered: string;
   showGrid: boolean;
-  showOrigin: boolean;
+  showAxes: boolean;
 }
 
 const start: WindowState = {
@@ -106,7 +106,7 @@ const start: WindowState = {
   notice: "",
   hovered: "",
   showGrid: true,
-  showOrigin: true,
+  showAxes: true,
 };
 
 /** Small windows start with the side panels folded, so there is room for the view. */

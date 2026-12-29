@@ -185,7 +185,7 @@ const placing = <const Id extends string>(
   run: () => startPlacing(kind),
 });
 
-/** A light for Material preview. Picking one shows it right away. */
+/** A light for Material preview. Picking one never changes the way the parts are shown. */
 const lighting = <const Id extends Light>(
   command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn"> & { id: Id },
 ): Command & { id: Id } => ({
@@ -193,7 +193,7 @@ const lighting = <const Id extends Light>(
   menu: "View",
   icon: "light",
   isOn: () => useView.getState().light === command.id,
-  run: () => useView.setState({ light: command.id, shading: "materials" }),
+  run: () => useView.setState({ light: command.id }),
 });
 
 /** A tool that holds things in the open sketch. If what is selected fits, it does that right away. */
@@ -1089,13 +1089,13 @@ const list = [
     run: () => useWindow.setState(({ showGrid }) => ({ showGrid: !showGrid })),
   },
   {
-    id: "showOrigin",
-    name: "Origin",
+    id: "showAxes",
+    name: "Axes",
     menu: "View",
-    icon: "origin",
+    icon: "axes",
     help: "Shows the X, Y and Z axes.",
-    isOn: () => useWindow.getState().showOrigin,
-    run: () => useWindow.setState(({ showOrigin }) => ({ showOrigin: !showOrigin })),
+    isOn: () => useWindow.getState().showAxes,
+    run: () => useWindow.setState(({ showAxes }) => ({ showAxes: !showAxes })),
   },
   {
     id: "xray",
@@ -1175,11 +1175,19 @@ const list = [
   lighting({
     id: "studio",
     name: "Studio light",
-    help: "Soft and even, from big lamps.",
+    help: "For Material preview. Soft and even, from big lamps.",
     startsGroup: true,
   }),
-  lighting({ id: "workshop", name: "Workshop light", help: "Warm, under two long tubes." }),
-  lighting({ id: "outdoors", name: "Outdoor light", help: "Low sun and a blue sky." }),
+  lighting({
+    id: "workshop",
+    name: "Workshop light",
+    help: "For Material preview. Warm, under two long tubes.",
+  }),
+  lighting({
+    id: "outdoors",
+    name: "Outdoor light",
+    help: "For Material preview. Low sun and a blue sky.",
+  }),
   {
     id: "history",
     name: "History",
