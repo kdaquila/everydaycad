@@ -285,9 +285,42 @@ print(spring.volume)  # 1579.136315
 - `grip.follow(path)` changes the path. What was in it before keeps the names of its faces. `grip.round_corners` can be set too, and `model.sweeps` finds them all.
 - A coil of up to about 50 turns takes a second or two. Cutting it into something takes longer, up to 20 seconds for 50 turns.
 
+## Going from one outline to another
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Vase")
+vase = model.add_part("Vase")
+foot = vase.add_sketch("Foot")
+foot.rectangle(40, 40, at=(-20, -20))
+belly = vase.add_sketch("Belly", on=model.add_plane("Middle", on="XY", offset=30))
+belly.circle(56)
+neck = vase.add_sketch("Neck", on=model.add_plane("Top", on="XY", offset=60))
+neck.circle(24)
+body = vase.loft([foot, belly, neck], smooth=True, name="Body")
+print(vase.volume)  # 116221.040067
+
+spike = model.add_part("Spike")
+square = spike.add_sketch("Square")
+square.rectangle(30, 30)
+tip = model.add_point("Tip", at=(0, 0, 45))
+spike.loft([square, tip])
+print(spike.volume)  # 13500.0
+```
+
+- `loft(sections)` goes through two sketches or more, in that order, each on a plane of its own. They can have different numbers of lines, and lean. For one area of a sketch, pass `Outline(foot, areas=[...])`. Each sketch can be in it once. The first or the last can be a point: "origin", a point of a sketch such as "top/p1", a point that a step made, or a corner of a part.
+- It goes straight from each to the next, or with `smooth=True` in one smooth surface through all of them. That makes a difference from three on.
+- All outlines need as many holes, and each hole goes all the way through. There can be none if it ends in a point.
+- Corners meet the corners nearest to them. `body.meeting()` says which do. If it comes out twisted, say which two meet, and the rest goes by that: `matches=[("foot/p1", "neck/p3")]`. A place on a line or circle has how far along it is, from 0 to 1: `("belly/o1", 0.25)`. A circle starts at the right, and goes counter-clockwise. `body.match([...])` does it later, and `body.match(None)` leaves it to EverydayCAD again.
+- What would run through itself is refused, and `model.problems` says so. Often the order is wrong, or a smooth one has too little room, and a straight one works.
+- `cut`, `keep_lines`, `name` and `note` are as in `extrude`.
+- `body.start` and `body.end` are the flat ends. `body.side("l1", foot)` is the side at a line of an outline. In a straight one, an outline in the middle has two there, so say where it goes: `side("o1", belly, to=neck)`.
+- `body.go_through([neck, belly, foot])` changes the outlines or their order. Those that were in it before keep the names of their faces, as long as the same ones are next to each other. `body.sections` has them, `body.smooth` can be set, and `model.lofts` finds them all.
+
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.fillets`, `model.chamfers`, `model.shells`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.lofts`, `model.fillets`, `model.chamfers`, `model.shells`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
@@ -300,13 +333,13 @@ print(spring.volume)  # 1579.136315
 - `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
-  - Areas that extrudes take are followed through `split` and `close_gap`, and so are the paths of sweeps.
+  - Areas that extrudes take are followed through `split` and `close_gap`, and so are the paths of sweeps and the outlines of lofts.
 - `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`. A formula is worked out once, and the handle doesn't follow when a variable changes. The points of a `conic` do.
 - `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
 - `sketch.remove_dimension(id)` takes a size out. The shape stays as big as it is now. `sketch.set_label(id, (0, -8))` puts its label somewhere else, and `None` leaves that to the app.
 - `sketch.put_on(plate.top)` moves a sketch to another face, plane or UCS.
-- `step.operation = "cut"` turns an extrude, revolve or sweep into a cut, and `"add"` turns it back. On a face that turns it round too, as a cut goes into the face and an add out of it. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document, which has to be made before that step. The step that makes a part stays as it is.
+- `step.operation = "cut"` turns an extrude, revolve, sweep or loft into a cut, and `"add"` turns it back. On a face that turns it round too, as a cut goes into the face and an add out of it. `reverse` and `keep_lines` can be changed the same way. `step.put_in(lid)` moves it to another part in the same document, which has to be made before that step. The step that makes a part stays as it is.
 - Steps and parts have `rename(name)`, which keeps the id. `step.group = "Bolts"` puts a step in a group in the list of the app, and `None` takes it out. Neither builds any shape again.
 - `step.dependents` lists the steps that can't be there without this one, straight away or by way of another. `part.dependents` lists those in other parts.
 - `remove()` takes out a step or part. If another step would break it is refused, and says what. A note that loses its spot doesn't stop it, but is in `broken`. To go on anyway:
@@ -867,7 +900,7 @@ Everything between points, lines, arcs and circles can be solved. A distance bet
 
 ## Faces
 
-`extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis), and for `sweep` [here](#running-a-sketch-along-a-path).
+`extrude` and `cut` give back the step they made, which names its faces for you. For `revolve`, see [above](#turning-a-sketch-around-an-axis), for `sweep` [here](#running-a-sketch-along-a-path), and for `loft` [here](#going-from-one-outline-to-another).
 
 - `plate.top` is the end on the side its sketch faces, and `plate.bottom` is the other end. For a pocket cut into a face, `bottom` is its floor.
 - `plate.side(shape.right_line)` is the side that one line, arc, circle or curve made. `rectangle` gives back `bottom_line`, `right_line`, `top_line` and `left_line`, and its `corners`, which also name the upright edges of the extrude, as in `f"{plate.id}/{corner}"`. `circle` gives back `circle_id`.
@@ -1213,7 +1246,7 @@ Measuring a part raises `BuildError`, which says what to fix, if a step that par
 
 After a change, only the steps it affects are built again, so asking for measurements between changes is quick. In a big model, still draw first and measure after: with 190 parts, each round of changing and measuring took about 0.2 seconds, and adding a part without measuring 0.003.
 
-An `extrude`, `revolve` or `sweep` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
+An `extrude`, `revolve`, `sweep` or `loft` that adds nothing or doesn't touch the part, and a cut that misses it, are problems too.
 
 New steps always go at the end.
 

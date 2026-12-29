@@ -54,7 +54,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 |---|---|---|
 | Revolve | The side each line makes. **After a full turn, flat faces are missing**, but they can be found for certain by the circles their ends make | `ring/l1`, `ring/start`, `ring/end` |
 | Sweep ([built since](#sweeps), with other names) | The side for each pair of outline line and path line. Rounded turns come from the path's points | `pipe/l1(l12)`, `pipe/start` |
-| Loft | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
+| Loft ([built since](#lofts), with other names) | The sides each line touches. **Outlines with different numbers of lines** get cut up, so some lines make several sides | `vase/l1(s0)`, `vase/start` |
 | Shell ([built since](#shells)) | The inside of each face. What is left of an opened face keeps its name | `hollow/inside(plate/l1)` |
 | Fillet, chamfer ([built since](#fillets-and-chamfers), with other names) | The face each edge or corner makes | `soft/side[near plate/l1, plate/top]`, `soft/corner` |
 | Combine ([built since](#combining-whole-parts)) | The same as for an add or a cut | `peg/top` |
@@ -67,7 +67,7 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
 - **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
 - **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
 - **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.
-- **A loft between a square and a triangle** can't name every side by one line. A name that fits several sides is refused, as always.
+- **A loft between a square and a triangle** can't name every side by one line. Since lofts are built, the outlines are cut to fit each other first, so every side is known by a line at each end.
 - **Corners rounded on all sides** may touch only other rounded faces, so nothing told them apart in the trial. Since fillets are built, a corner is named after the faces that met there.
 - **Sketch lines can be added and removed today**, and this was tested on real extrudes. Sides keep the names of their lines, whatever order those are in. The side of a deleted line is lost and flagged, and its id isn't used again while something in the file mentions it. A script that keeps names of its own can't count on that. If a line is split in two, the old name stays with the half that keeps the old id.
 - **A sketch point keeps its name too.** If a new line cuts a corner off, `plate/p2` is the edge above wherever p2 is now, next to the new side.
@@ -230,6 +230,17 @@ Tried out for [issue 204](https://github.com/kdaquila/everydaycad/issues/204), b
 | Circle | 1.2 s | 4.4 s | 20 s |
 
 - A coil on its own takes about 1 second for 200 turns. A hollow one of 50 turns takes 1.3 seconds, as the hollow is put into the solid as a shell. Cutting it out took 14. Drawing takes seconds more for long ones.
+
+## Lofts
+
+Made for [issue 205](https://github.com/kdaquila/everydaycad/issues/205). [meeting.py](../engine/src/everydaycad/meeting.py) says which places meet, and [loft.py](../engine/src/everydaycad/loft.py) builds the solid with `BRepOffsetAPI_ThruSections`.
+
+- **Open CASCADE can match outlines with different numbers of lines itself** (`CheckCompatibility`), but doesn't say which piece came from which line, and it twists. So both outlines are cut into as many pieces first, and that is turned off. Then the sides come in a known order, and get their names from that.
+- **Which corners meet:** sharp corners go to sharp corners, whichever way round twists the least. Those left over end up along a line of the other outline. An outline without sharp corners, such as a circle, is turned to where all of it is nearest. What a person matched comes first, and the rest goes by that.
+- **A side goes by a line of an outline and its neighbor**: `vase/l1(s1-s2)`. So a name stays when a size changes, and when the order does, as long as those two are still neighbors. Through all outlines in one smooth surface, it is `vase/l1(s1)`.
+- **"Valid" isn't enough here either.** A loft with its outlines in the wrong order runs through itself and is still "valid". So each one is checked with `BRepAlgoAPI_Check`, by the volume, and by whether every side has a name.
+- About 220 random ones, with corners, circles, curves, stars, tilted planes and points at the end, were built and compared with their volume worked out another way. None was more than 1% off. About 5 to 8 in 100 were refused, some of which might have worked.
+- **Smooth ones are refused more often**, above all with outlines like a star, as the surface swings out between them. A smooth one through complex outlines can take a few seconds.
 
 ## Areas and curved outlines
 
