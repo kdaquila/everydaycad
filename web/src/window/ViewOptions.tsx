@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Icon } from "@/pieces/Icon";
-import { Tip } from "@/pieces/Tip";
 
 import { useCommandState } from "./useCommandState";
 
@@ -26,7 +25,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One of the commands, as a line that is ticked while it is on. */
+/** One of the commands, as a line that is ticked while it is on. A card with help would cover the rest. */
 function Option({
   id,
   type,
@@ -40,20 +39,18 @@ function Option({
   const command = commandOf(id);
   const { isOn = false } = useCommandState(command);
   return (
-    <Tip name={command.name} help={command.help} side="left">
-      <label className="flex h-control items-center gap-2.5 rounded-control px-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
-        <input
-          type={type}
-          name={type === "radio" ? "light" : undefined}
-          className="sr-only"
-          checked={isOn}
-          onChange={() => runCommand(command)}
-        />
-        {type === "checkbox" && <Icon name={command.icon} />}
-        <span className="flex-1">{name}</span>
-        <span aria-hidden>{isOn && "✓"}</span>
-      </label>
-    </Tip>
+    <label className="flex h-control items-center gap-2.5 rounded-control px-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
+      <input
+        type={type}
+        name={type === "radio" ? "light" : undefined}
+        className="sr-only"
+        checked={isOn}
+        onChange={() => runCommand(command)}
+      />
+      {type === "checkbox" && <Icon name={command.icon} />}
+      <span className="flex-1">{name}</span>
+      <span aria-hidden>{isOn && "✓"}</span>
+    </label>
   );
 }
 
