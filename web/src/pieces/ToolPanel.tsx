@@ -167,17 +167,20 @@ export function ToolPanel(props: Props) {
       </header>
       <div
         ref={content}
-        className={cn("flex flex-col gap-2.5 px-3 py-3", scrolls && "overflow-y-auto *:shrink-0")}
+        className={cn(scrolls && "overflow-x-hidden overflow-y-auto [scrollbar-width:thin]")}
         // Below the title bar, but never too low to use when the panel is near the bottom.
         style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
       >
-        {refusal && (
-          // It stays at the top, as the rest may be scrolled, or below the window.
-          <p className="sticky -top-3 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
-            <Said text={refusal} />
-          </p>
-        )}
-        {children}
+        {/* As wide as the panel, also beside a scrollbar. That goes over the padding, so nothing moves. */}
+        <div className="flex flex-col gap-2.5 p-3" style={{ width: WIDTH }}>
+          {refusal && (
+            // It stays at the top, as the rest may be scrolled, or below the window.
+            <p className="sticky top-0 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
+              <Said text={refusal} />
+            </p>
+          )}
+          {children}
+        </div>
       </div>
     </form>
   );

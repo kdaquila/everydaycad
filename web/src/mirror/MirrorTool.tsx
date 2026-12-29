@@ -85,7 +85,7 @@ function WhatSteps({ draft, document, trouble }: RowProps) {
       <span className="pt-1 text-muted">Mirror</span>
       <div className="flex min-w-0 flex-col gap-1">
         {steps.length > 0 && (
-          <ul className="flex max-h-48 flex-col overflow-y-auto">
+          <ul className="scrollbar-room flex max-h-48 flex-col overflow-y-auto">
             {steps.map((step) => (
               <li
                 key={step.id}

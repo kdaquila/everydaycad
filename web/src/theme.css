@@ -127,6 +127,12 @@
   --shadow-float: 0 10px 34px #000a, 0 0 0 1px #0008;
 }
 
+/* For a list with buttons at its right, which stay in place as its scrollbar comes and goes. */
+@utility scrollbar-room {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
