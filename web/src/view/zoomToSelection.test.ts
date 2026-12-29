@@ -50,6 +50,22 @@ const file: EcadFile = {
       steps: [
         sketch,
         { id: "flat", name: "Flat", kind: "plane", place: { kind: "lean", on: "XY" } },
+        {
+          id: "row",
+          name: "Row",
+          kind: "array",
+          parts: ["box"],
+          shape: { kind: "line", axis: "X", distance: 500, count: 2 },
+        },
+        {
+          id: "copy",
+          name: "Copy",
+          kind: "insert",
+          part: "far",
+          original: "box",
+          array: "row",
+          number: 2,
+        },
       ],
       joints: [],
       rigid_groups: [{ id: "both", name: "Both", parts: ["box", "far"] }],
@@ -181,6 +197,12 @@ test("a step in the list is where it was drawn, or among everything if it has no
   show(step("flat"));
   expect(target()).toEqual([0, 0, 30]);
   expect(view().pose.distance).toBeGreaterThan(500);
+});
+
+test("an array of whole parts is where its originals and copies are", () => {
+  show(step("row"));
+  expect(target()).toEqual([260, 50, 25]);
+  expect(useWindow.getState().notice).toBe("");
 });
 
 test("in an open sketch it goes to its shapes, and keeps facing it", () => {
