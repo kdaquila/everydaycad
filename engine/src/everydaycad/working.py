@@ -8,6 +8,8 @@ docs/shared-file.md says more.
 
 import ctypes
 import errno
+import json
+import math
 import os
 import sys
 import time
@@ -61,10 +63,9 @@ def mark(path: Path, by: str) -> None:
         try:
             _hold(handle)
             # Only now, so whatever has contents was held.
-            text = Marker(file=path.name, by=by).model_dump_json()
-            os.write(handle, text.encode())
+            os.write(handle, json.dumps({"file": path.name, "by": by}).encode())
         except BaseException:
-            os.close(handle)
+            _let_go((by, handle, marker))
             raise
         _held[path] = by, handle, marker
         if before:  # It has said its name since.
@@ -151,6 +152,7 @@ class Scripts:
     def __init__(self, home: Home) -> None:
         self._folder = home.path / FOLDER
         self._scripts: dict[str, _Script] = {}
+        self._looked = -math.inf
 
     def look(self) -> None:
         """See who came, and who ended since the last time."""
@@ -159,6 +161,8 @@ class Scripts:
         except OSError:  # Mostly because no script was ever here.
             names = set[str]()
         now = time.monotonic()
+        # It ended after the last look. That can be long ago, if no page was open.
+        last, self._looked = self._looked, now
         for name in names:
             script = self._scripts.get(name)
             is_new = script is None
@@ -171,15 +175,15 @@ class Scripts:
                     script = _Script(found)
                 if not _is_held(marker):
                     # One that was never seen alive ended somewhere after it began.
-                    age = abs(time.time() - marker.stat().st_mtime) if is_new else 0
-                    script.ended = now - age
+                    age = abs(time.time() - marker.stat().st_mtime)
+                    script.ended = now - age if is_new else last
             except (OSError, ValidationError):
                 continue  # It is only just being made, or going. Next time, then.
             self._scripts[name] = script
         for name, script in list(self._scripts.items()):
             if name not in names:
                 if script.ended is None:
-                    script.ended = now
+                    script.ended = last
                 elif script.ended < now - LINGER:
                     del self._scripts[name]
 

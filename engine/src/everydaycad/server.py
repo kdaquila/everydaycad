@@ -807,6 +807,8 @@ class Server:
         now = self._stamps = await asyncio.to_thread(self.folder.look)
         if now.keys() != before.keys():
             self._tell_all(self._files())
+        await asyncio.to_thread(self.folder.scripts.look)
+        self._tell_who_works()
         await self._look_at_imports()
         for name in {name for page in self.pages for name in page.known}:
             stamp = now.get(name)
@@ -815,8 +817,6 @@ class Server:
             if settled and self._compared.get(name, ()) != stamp:
                 await self._compare(name, stamp)
                 self._compared[name] = stamp
-        await asyncio.to_thread(self.folder.scripts.look)
-        self._tell_who_works()
 
     def _tell_who_works(self) -> None:
         """Tell each page about scripts that have its files open, if that is new."""

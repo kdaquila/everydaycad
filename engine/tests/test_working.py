@@ -134,6 +134,20 @@ def no_markers(path: Path) -> None:
     (path.parent / FOLDER / working.FOLDER).write_text("in the way")
 
 
+def test_opens_with_a_name_that_is_not_valid_text(path: Path):
+    ecad.open(path, by="\ud83d")
+    assert on(working.Scripts(Home(path.parent))) == NOBODY
+
+
+def test_one_that_ended_while_no_page_was_open_is_not_news(path: Path):
+    scripts = working.Scripts(Home(path.parent))
+    ecad.open(path)
+    assert on(scripts) == (["a script"], False)
+    end(path)
+    with later(working.LINGER + 1):
+        assert on(scripts) == NOBODY
+
+
 @pytest.mark.parametrize("trouble", [no_folder, no_markers])
 def test_opens_when_it_cannot_leave_a_marker(
     path: Path, trouble: Callable[[Path], None]
