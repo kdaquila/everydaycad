@@ -97,7 +97,7 @@ def hollow(
         return done
     if done.why not in {*CERTAIN, "room", "end", "stands", "crashed"}:
         done.works = work.largest(walls.thickness)
-    done.ran_out_of_time = done.why in STOPPED
+    done.ran_out_of_time = work.was_stopped
     raise done
 
 
@@ -113,6 +113,8 @@ class _Shell(Namer):
         self.WALL = "outside" if is_outward else "inside"
         self._is_outward = is_outward
         self._keep_going = keep_going
+        self.was_stopped = False
+        """Whether anything was, for taking too long."""
 
     def attempt(self, thickness: Mapping[Face, float]) -> NamedSolid | NotHollowed:
         solid = self._solid
@@ -168,6 +170,7 @@ class _Shell(Namer):
         places = [found.get(it) for it in ("face", "other")]
         face, other = (None if it is None else called[faces[it]] for it in places)
         error = NotHollowed(found["why"], face)
+        self.was_stopped |= error.why in STOPPED
         error.other = other
         error.size = found.get("far")
         return error

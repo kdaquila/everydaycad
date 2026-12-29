@@ -18,6 +18,7 @@ from everydaycad import helper
 from everydaycad.api import Extrude, Part, PathPoint
 from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
 from everydaycad.format import parse, to_text
+from everydaycad.helper import TookTooLong
 from everydaycad.measure import volume
 from everydaycad.naming import combine
 from everydaycad.places import cubic
@@ -284,6 +285,25 @@ def test_taking_forever_ends(monkeypatch: pytest.MonkeyPatch, why: str):
     assert caught.value.ran_out_of_time
     monkeypatch.undo()
     assert blend("soft", "fillet", part, [Group(1, edges)]).shape.is_valid
+
+
+def test_a_busy_computer_is_not_blamed_on_an_edge(monkeypatch: pytest.MonkeyPatch):
+    model, part, _ = plate()
+    names = [f"plate/p{at}" for at in range(1, 5)]
+    corners = part.fillet(names, 2, name="Corners")
+    asked: list[object] = []
+
+    def busy(*job: object) -> None:
+        asked.append(job)
+        raise TookTooLong(was_busy=True)
+
+    monkeypatch.setattr(_helper, "ask", busy)
+    assert "The computer was too busy" in problem(model)[1]
+    assert len(asked) == 1  # Another try would take as long.
+    monkeypatch.undo()
+    for size in (3, 2):  # It isn't remembered.
+        corners.resize(size)
+        assert part.volume
 
 
 def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.MonkeyPatch):

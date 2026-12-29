@@ -45,9 +45,13 @@ KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
 PATIENCE = 5  # seconds that other work waits for a job that doesn't end
 EXPORT_PATIENCE = 60  # the same for an export, as a person asked for that and waits
-# A build gets a second try after the others, and that may take longer. On a slow or
-# busy computer, one can take more than 5 seconds each time and still be fine.
-LAST_PATIENCE = 60
+# A build gets another try after the others, and twice as long each time. On a slow or
+# busy computer, one can take more than 5 seconds and still be fine.
+MOST_TRIES = 3
+TOO_SLOW = (
+    "took too long, and other work waited. Undo the last change, or try again when the "
+    "computer is less busy."
+)
 IMPORT_PATIENCE = 75  # and for the first build with an import, which has to be read
 # After that, drawing one with many holes takes seconds that nothing can break into.
 # Stopping the process would cost more, as it had to read the file again.
@@ -242,7 +246,7 @@ class Worker:
         # The files that the process has read by now, with their folders.
         self._imported: set[tuple[Path | None, str]] = set()
         self._waiting: list[tuple[float, Job]] = []  # with when each was given
-        self._stopped: list[Build] = []  # those that took too long once
+        self._stopped: list[Job] = []  # once for each time that one took too long
         self._wake = asyncio.Event()
 
     def give(self, job: Job) -> None:
@@ -327,8 +331,9 @@ class Worker:
                     patience = max(patience, IMPORTED_PATIENCE)
                 if not dropped and not self._imported.issuperset(used):
                     patience = IMPORT_PATIENCE
-                if job in self._stopped and not dropped:
-                    patience = max(patience, LAST_PATIENCE)
+                if not dropped:
+                    longer = PATIENCE * 2 ** self._stopped.count(job)
+                    patience = max(patience, longer)
                 left = max(first, started) + patience - time.monotonic()
                 if left <= 0:
                     self._give_up(job)
@@ -365,8 +370,8 @@ class Worker:
             if ask and ask.format != "step" and ask.fineness != "coarse":
                 about += " Try a coarser fineness."
             self._hear(_no_answer(job, about))
-        elif job in self._stopped:
-            self._hear(_failed(job, "took too long. Undo the last change."))
+        elif self._stopped.count(job) == MOST_TRIES - 1:
+            self._hear(_failed(job, TOO_SLOW))
         elif self._is_wanted(job):  # It gets one more try, after the others.
             self._stopped.append(job)
             self._waiting.append((time.monotonic(), job))

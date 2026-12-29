@@ -386,6 +386,8 @@ class _Blend(Namer):
 
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
         """Raises `NotBlended` about the edge that can't be done."""
+        if no.why == "busy":  # Then nothing says that it is about an edge.
+            raise NotBlended(no.why, 0, 0, None)
         flat = [(g, e) for g, it in enumerate(groups) for e in range(len(it.edges))]
         if no.edge:
             g, e = next(it for it in flat if groups[it[0]].edges[it[1]] == no.edge)
@@ -404,6 +406,8 @@ class _Blend(Namer):
             middle = (low + high) // 2
             tried = self.attempt(only(flat[:middle]))
             if isinstance(tried, _No):
+                if tried.why == "busy":
+                    raise NotBlended(tried.why, 0, 0, None)
                 high, no = middle, tried
             else:
                 low = middle

@@ -15,11 +15,12 @@ from contextlib import suppress
 from pathlib import Path
 from threading import Event, Lock, Thread, Timer
 from time import monotonic
-from typing import IO, Any
+from typing import IO, Any, override
 
 from everydaycad.worked import Other
 
 STARTING = 60  # seconds
+LOOK_EVERY = 0.1
 BUSY = 6
 """How many times longer a job can take by the clock than it may work, as a computer can
 be busy with other things. What waits forever is stopped then too."""
@@ -30,43 +31,6 @@ class TookTooLong(Exception):
         super().__init__()
         self.was_busy = was_busy
         """Whether it hardly got to work, so that nothing may be wrong with the job."""
-
-
-class _Limit:
-    """Stops a process that works for too long. Nothing in that process can, as Open
-    CASCADE doesn't let anything else run there."""
-
-    def __init__(
-        self, process: subprocess.Popen[bytes], other: Other, seconds: float
-    ) -> None:
-        self._process = process
-        self._other = other
-        self._seconds = seconds
-        self._before = other.worked()
-        self._is_done = Event()
-        self.ran_out: TookTooLong | None = None
-        self._thread = Thread(target=self._watch, daemon=True)
-        self._thread.start()
-
-    def worked(self) -> float:
-        return self._other.worked() - self._before
-
-    def _watch(self) -> None:
-        end = monotonic() + self._seconds * BUSY
-        # It can't have worked for longer than it is there.
-        left = self._seconds
-        while not self._is_done.wait(max(0.0, min(left, end - monotonic()))):
-            left = max(self._seconds - self.worked(), 0.0)
-            if left and monotonic() < end:
-                left = max(left, 0.02)
-                continue
-            self.ran_out = TookTooLong(was_busy=left > 0)
-            self._process.kill()
-            return
-
-    def lift(self) -> None:
-        self._is_done.set()
-        self._thread.join()
 
 
 class Helper:
@@ -80,6 +44,7 @@ class Helper:
         self._other: Other | None = None  # the same one, as soon as it is ready
         self.worked = 0.0
         """For how many seconds it did, in all jobs."""
+        self._talk: _Talk | None = None  # the last one
         self._lock = Lock()
         atexit.register(self.stop)
         if hasattr(os, "register_at_fork"):
@@ -102,27 +67,33 @@ class Helper:
             # If this process is gone by then, it stops by itself.
             by_itself = seconds * BUSY + 5
             other.end_after(seconds + 5)
-            limit = _Limit(process, other, seconds)
+            about = {**job, "size": len(data), "seconds": by_itself}
+            sent = json.dumps(about).encode() + b"\n" + data
+            talk = self._talk = _Talk(process, sent)
+            before = other.worked()
             try:
-                assert process.stdin and process.stdout
-                about = {**job, "size": len(data), "seconds": by_itself}
-                process.stdin.write(json.dumps(about).encode() + b"\n" + data)
-                process.stdin.flush()
-                reply = _receive(process.stdout)
-            except BaseException as error:  # Even Ctrl+C, as its reply may still come.
-                self._count(limit)
+                try:
+                    self._wait(talk, other, seconds)
+                finally:
+                    self.worked += other.worked() - before
+                if not talk.reply:
+                    raise EOFError
+            except BaseException:  # Even Ctrl+C, as its reply may still come.
                 self.stop()
-                if not isinstance(error, OSError | EOFError):
-                    raise
-                raise limit.ran_out or EOFError from error
-            self._count(limit)
-            if limit.ran_out:  # Just too late, so there is a reply and no process.
-                self.stop()
-            return reply
+                raise
+            return talk.reply
 
-    def _count(self, limit: _Limit) -> None:
-        limit.lift()
-        self.worked += limit.worked()
+    def _wait(self, talk: "_Talk", other: Other, seconds: float) -> None:
+        """Nothing in the other process can stop it, as Open CASCADE doesn't let
+        anything else run there. This one looks often, as Windows only hears Ctrl+C in
+        between."""
+        before = other.worked()
+        end = monotonic() + seconds * BUSY
+        while not talk.is_over.wait(min(LOOK_EVERY, seconds)):
+            if other.worked() - before >= seconds:
+                raise TookTooLong
+            if monotonic() >= end:
+                raise TookTooLong(was_busy=True)
 
     def _start(self) -> subprocess.Popen[bytes]:
         # With -P, the files beside it can't be taken for libraries of the same name.
@@ -162,6 +133,8 @@ class Helper:
             other.close()
         if process:
             process.kill()
+            if self._talk:
+                self._talk.join()  # It ends with the process.
             for stream in (process.stdin, process.stdout):
                 with suppress(OSError):
                     if stream:
@@ -170,8 +143,33 @@ class Helper:
 
     def forget(self) -> None:
         """In a copy of this process, which can't share the other one."""
-        self._process = self._other = None
+        self._process = self._other = self._talk = None
         self._lock = Lock()
+
+
+class _Talk(Thread):
+    """Sends a job, and waits for the reply."""
+
+    def __init__(self, process: subprocess.Popen[bytes], sent: bytes) -> None:
+        super().__init__(daemon=True)
+        self._process = process
+        self._sent = sent
+        self.reply: tuple[dict[str, Any], bytes] | None = None
+        """Nothing if the other process is gone."""
+        self.is_over = Event()
+        self.start()
+
+    @override
+    def run(self) -> None:
+        try:
+            assert self._process.stdin and self._process.stdout
+            self._process.stdin.write(self._sent)
+            self._process.stdin.flush()
+            self.reply = _receive(self._process.stdout)
+        except (OSError, EOFError):
+            pass
+        finally:
+            self.is_over.set()
 
 
 class Budget:

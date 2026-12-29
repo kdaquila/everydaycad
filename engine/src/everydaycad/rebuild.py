@@ -2178,7 +2178,7 @@ ARRAY_AXIS = "shape/axis"
 ACROSS = "across"
 TOO_BUSY = (
     "The computer was too busy to finish this, so it was stopped. Close other "
-    "programs, and then change anything to try again."
+    "programs, and try again. In the app, any change does that."
 )
 MOST_IN_ALL = 2500
 """How many solids one array can add or cut, with those of the arrays in it."""

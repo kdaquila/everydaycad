@@ -1,10 +1,12 @@
 """How long a job in a process of its own may take."""
 
+import _thread
 import subprocess
 import sys
 import time
 from collections.abc import Generator
 from pathlib import Path
+from threading import Timer
 
 import pytest
 
@@ -63,6 +65,16 @@ def test_waiting_forever_is_stopped_too(asked: Helper, monkeypatch: pytest.Monke
     with pytest.raises(TookTooLong) as caught:
         asked.ask({"sleeps": 60, "seconds": 0.2}, b"")
     assert caught.value.was_busy
+
+
+def test_ctrl_c_is_heard_right_away(asked: Helper):
+    # A blocked read isn't left for it on Windows.
+    Timer(0.3, _thread.interrupt_main).start()
+    start = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        asked.ask({"sleeps": 60, "seconds": 60}, b"")
+    assert time.monotonic() - start < 5
+    asked.ask({"seconds": 60}, b"")  # It doesn't get the reply of the other one.
 
 
 def test_a_crash_is_no_lack_of_time(asked: Helper):
