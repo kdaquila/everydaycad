@@ -66,6 +66,7 @@ from everydaycad.imports import ImportFiles
 from everydaycad.kept import SUFFIX, Author, Seen, Source, look, sha256
 from everydaycad.merge import Side, shared_parts
 from everydaycad.mirroring import keep_mirrored, leading
+from everydaycad.order import why_not_copy
 from everydaycad.placing import AXES, DRAWN, Placing, in_wholes, moving, turning
 
 if TYPE_CHECKING:
@@ -478,7 +479,7 @@ class Model:
 
     @property
     def inserts(self) -> Lookup["Insert"]:
-        """Every copy of a part from another document, by the step that makes it."""
+        """Every copy that follows a part, by the step that makes it."""
         return self._find("inserted part", Insert)
 
     def _find[T: "AnyStep"](self, what: str, kind: type[T]) -> Lookup[T]:
@@ -613,24 +614,30 @@ class Model:
         name: str | None = None,
         note: str | None = None,
     ) -> "Part":
-        """Put a copy of a part from another document of this file into this one.
+        """Put a copy of a part into a document. The original can be in the same
+        document, or in another one of this file.
 
-        The copy always has the shape of the original, also when that changes later, and
-        its material and color until you give it its own. It starts where the original
-        was drawn, and has a place, a name and joints of its own. Do this again for
-        another copy.
+        The copy always has the shape that the original has after all its steps, also
+        when that changes later, and its material and color until you give it its own.
+        It starts where the original was drawn, and has a place, a name and joints of
+        its own. Do this again for another copy.
 
         Everything works on it as on any other part, and what you add to it or cut from
         it stays with the copy. Its faces and edges have the names of the original, with
         the id of the copy's step in front: `crank-2/crank-bar/top`. `Part.called` gives
-        those. Two documents can't each have a part of the other.
+        those.
+
+        The original can't be built on a copy of itself, also not by way of other parts,
+        as neither could be built first. That is a problem at the copy. For a copy that
+        doesn't follow the original, use `Document.duplicate_parts`.
         """
         home = self._document(document)
         part = self.parts[original] if isinstance(original, str) else original
-        self._check_original(home, part)
-        chosen = format.free_part_name(home, part.name) if name is None else name
-        # "Bar 2" gets bar-2 or bar-3, not bar-2-2.
-        id = format.new_copy_id(self.file, part.name if name is None else name)
+        self._check_original(part)
+        if name is None:
+            chosen, id = format.name_copy(self.file, home, part.name)
+        else:
+            chosen, id = name, format.new_copy_id(self.file, name)
         made = _make(ft.Part, id=id, name=chosen)
         step = _make(
             ft.Insert,
@@ -645,14 +652,11 @@ class Model:
         home.steps.append(step)
         return Part(self, made, home)
 
-    def _check_original(self, home: ft.EcadDocument, part: "Part") -> None:
-        """Refuse a part that this document can't have a copy of."""
+    def _check_original(self, part: "Part") -> None:
+        """Refuse a part that there can't be a copy of."""
         if part._model is not self:
             raise ValueError(f'Part "{part.id}" isn\'t in this model.')
         part._check_here()
-        direct = format.needs(self.file)
-        if wrong := format.why_not_from(self.file, home, part._home, direct):
-            raise ValueError(wrong)
 
     def import_file(
         self, path: str | Path, *, document: "Document | str | None" = None
@@ -799,7 +803,7 @@ class Model:
         that was, so that they never fit anything else."""
         from everydaycad.elsewhere import elsewhere
 
-        # Copies of the part in other documents have those faces too.
+        # Copies of the part have those faces too.
         copies = format.called_on_copies(self.file, step.part, step.id)
         for document, called in [(home, step.id), *copies]:
             texts = format.strings(document.model_dump(warnings=False))
@@ -1749,11 +1753,12 @@ class Model:
             message = 'dependents has to be "refuse", "remove" or "keep"'
             raise ValueError(f'{message}, not "{dependents}".')
         removal = removing.plan(home, steps, parts)
-        copies = removing.copies(self.file, parts)
+        copies = removing.copies(self.file, parts, home, steps)
         if dependents == "refuse":
             inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
             others = [it for it in removing.named(home, removal) if it not in inside]
-            _refuse_if_used(what, [*inside, *others, *removing.named_copies(copies)])
+            named = removing.named_copies(copies, home)
+            _refuse_if_used(what, [*inside, *others, *named])
         # A joint that goes lets go of its parts, and they stay where they are.
         places = [(part, part.place) for part in home.parts]
         grouped = [(group, group.parts) for group in home.rigid_groups or []]
@@ -1776,6 +1781,9 @@ class Model:
         for document, more in gone_too:
             removing.carry_out(document, more, with_dependents=True)
         gone = {*removal.steps, *(removal.dependents if is_all else ())}
+        for document, more in gone_too:
+            if document is home:
+                gone |= {*more.steps, *more.dependents}
         changed = {part for id, part in in_parts.items() if id in gone and part}
         effects = self._effects(before, home, changed)
         # Other problems are told about, but are no reason to stop.
@@ -1798,7 +1806,12 @@ class Model:
         return Removed(
             steps=[
                 *(step.id for step in old.steps if step.id in gone),
-                *(id for it in others for id in (*it.steps, *it.dependents)),
+                *(
+                    id
+                    for document, more in gone_too
+                    if document is not home
+                    for id in (*more.steps, *more.dependents)
+                ),
             ],
             parts=[*removal.parts, *(id for it in others for id in it.parts)],
             joints=[*removal.joints, *(id for it in others for id in it.joints)],
@@ -1806,9 +1819,20 @@ class Model:
                 *removal.groups,
                 *(id for it in others for id in it.groups),
             ],
-            back=[id for id in were_used if id not in format.used_up(home)]
-            + [id for it in others for id in it.back],
-            freed=[*removal.freed, *(id for it in others for id in it.freed)],
+            back=[
+                id
+                for id in were_used
+                if id not in format.used_up(home) and id in self.parts
+            ]
+            + [
+                id
+                for document, more in gone_too
+                if document is not home
+                for id in more.back
+            ],
+            freed=[
+                id for it in (removal, *others) for id in it.freed if id in self.steps
+            ],
             moved=effects.moved,
             reshaped=effects.reshaped,
             broken=effects.broken,
@@ -2423,7 +2447,7 @@ class Document:
         them, such as one more key of a piano. `moved` is how far from the originals the
         copies are.
 
-        A part that is a copy from another document (see `Model.insert_part`) becomes
+        A part that is a copy of another one (see `Model.insert_part`) becomes
         one more copy of the same original, and follows that. Any other part gets steps
         of its own, so nothing that you change in the original changes the copy. The
         sketches and planes that those steps use come along, whatever part they are in.
@@ -2806,7 +2830,8 @@ class Part:
 
     @property
     def dependents(self) -> list[str]:
-        """The ids of the steps in other parts that can't be there without this one."""
+        """The ids of the steps in other parts that can't be there without this one.
+        `copies` has the parts that follow it."""
         self._check_here()
         return removing.plan(self._home, parts={self.id}).dependents
 
@@ -2847,12 +2872,12 @@ class Part:
             message += f'part "{by.data.part}" now. Use that one, or remove '
             raise ValueError(f'{message}"{by.id}" first.')
 
-    # Copies in other documents
+    # Copies
 
     @property
     def original(self) -> "Part | None":
-        """The part in another document that this is a copy of. None if it isn't one, or
-        if that part is gone. See `Model.insert_part`, and `Insert.original` to make it
+        """The part that this is a copy of, and follows. None if it isn't one, or if
+        that part is gone. See `Model.insert_part`, and `Insert.original` to make it
         a copy of another one."""
         step = self._insert
         if step is None or step.original not in self._model.parts:
@@ -2861,7 +2886,7 @@ class Part:
 
     @property
     def copies(self) -> list["Part"]:
-        """The parts in other documents that are copies of this one."""
+        """The parts that are copies of this one, and follow it."""
         return [
             self._model.parts[step.part]
             for _, step in format.inserts_in(self._model.file)
@@ -6126,13 +6151,13 @@ def _lost_original(step: ft.Insert) -> str:
 
 
 class Insert(Step[ft.Insert]):
-    """A copy of a part from another document. See `Model.insert_part`."""
+    """A copy that follows a part. See `Model.insert_part`."""
 
     @property
     def original(self) -> Part:
         """The part that it is a copy of. Set this to make it a copy of another one.
         What you built on its faces goes by the steps of the original, so that has a
-        problem then."""
+        problem then. A part that needs this copy itself is refused."""
         if self.data.original not in self._model.parts:
             raise ValueError(_lost_original(self.data))
         return self._model.parts[self.data.original]
@@ -6141,7 +6166,9 @@ class Insert(Step[ft.Insert]):
     def original(self, original: "Part | str") -> None:
         self._check_here()
         part = self._model.parts[original] if isinstance(original, str) else original
-        self._model._check_original(self._home, part)
+        self._model._check_original(part)
+        if wrong := why_not_copy(self._model.file, self.id, part.id):
+            raise ValueError(wrong)
         self.data.original = part.id
 
 

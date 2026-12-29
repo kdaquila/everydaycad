@@ -12,7 +12,7 @@ export interface Effects {
   moved: string[];
   /** Parts with another shape now, such as one with an extrude that goes up to a face that moved. */
   reshaped: string[];
-  /** What is wrong now and wasn't before, also with copies of its parts in other documents. */
+  /** What is wrong now and wasn't before, also with copies of its parts. */
   broken: Problem[];
 }
 
@@ -87,7 +87,7 @@ function isReshaped(was: Solid, now: Solid, reaches: boolean) {
 
 /**
  * What is different in this document, which is the one from after the change. `parts` are those whose
- * shape was changed on purpose, and `sketch` is the one whose lines were.
+ * shape was changed on purpose, which counts for their copies too, and `sketch` is the one whose lines were.
  */
 export function compareBuilds(
   before: Solids,
@@ -113,10 +113,17 @@ export function compareBuilds(
   const reshaped = new Set(
     different(before.parts, after.parts, (was, now) => isReshaped(was, now, reaching.has(now.id))),
   );
+  // Copies follow their original, so nobody has to be told that they changed as well.
+  const meant = new Set(parts);
+  for (let size = -1; size !== meant.size;) {
+    ({ size } = meant);
+    for (const step of document.steps)
+      if (step.kind === "insert" && meant.has(step.original)) meant.add(step.part);
+  }
   const known = new Set(before.problems.map(({ where }) => where));
   return {
     moved: document.steps.map(({ id }) => id).filter((id) => id !== sketch && moved.has(id)),
-    reshaped: document.parts.map(({ id }) => id).filter((id) => reshaped.has(id) && !parts.has(id)),
+    reshaped: document.parts.map(({ id }) => id).filter((id) => reshaped.has(id) && !meant.has(id)),
     broken: after.problems.filter(
       ({ where }) => where.startsWith("documents/") && !known.has(where),
     ),

@@ -409,7 +409,7 @@ class _Merge:
                     if key not in format.GEOMETRY:
                         continue
                     for step, _, tag in ON_WIDTH.findall(text):
-                        # On a copy of a part, the step is in another document.
+                        # On a copy of a part, it is a step of the original.
                         for path in self.sides[side].steps_called(step):
                             yield from self._lost_tag(cell, path, tag, side, other)
 

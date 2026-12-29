@@ -23,6 +23,7 @@ import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
 import { ShellTool } from "@/shell/ShellTool";
+import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
 import { useSizing } from "@/sketch/dimensions/sizing";
@@ -47,6 +48,8 @@ import { SidesDialog } from "@/window/SidesDialog";
 import { TopBar } from "@/window/TopBar";
 import { VariableTool } from "@/window/VariableTool";
 import { ViewBar } from "@/window/ViewBar";
+
+keepLeftOn();
 
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {

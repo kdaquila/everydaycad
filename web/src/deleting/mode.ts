@@ -22,7 +22,7 @@ import { carryOut, carryOutCopies, planCopies, planRemoval } from "@/state/remov
 import { hasDraft, say, useWindow } from "@/state/window";
 
 import { type Deletion, isDeleting, useDeleting, whyNotBesideDeleting } from "./state";
-import { inWords, listed } from "./words";
+import { copiesHere, inWords, listed } from "./words";
 
 /*
  * Deleting steps and parts. If nothing else needs them they just go, as undo brings them back. If
@@ -107,7 +107,7 @@ function plan(document: EcadDocument, wanted: Deletion["asked"]) {
   const file = files.openFile();
   return {
     removal: planRemoval(document, wanted),
-    copies: file ? planCopies(file, wanted.parts) : [],
+    copies: file ? planCopies(file, wanted.parts, document.id, wanted) : [],
   };
 }
 
@@ -115,7 +115,12 @@ function plan(document: EcadDocument, wanted: Deletion["asked"]) {
 function put(deletion: Deletion) {
   const { removal, effects } = deletion;
   const hurt = effects?.broken.flatMap((problem) => stepOf(problem) ?? []) ?? [];
-  set({ deletion, doomed: new Set([...removal.steps, ...removal.dependents, ...hurt]) });
+  const along = deletion.copies.flatMap(({ removal: { steps, dependents } }) => [
+    ...steps,
+    ...dependents,
+  ]);
+  const doomed = new Set([...removal.steps, ...removal.dependents, ...along, ...hurt]);
+  set({ deletion, doomed });
 }
 
 const without = (file: EcadFile, { documentId, removal, copies, withDependents }: Deletion) =>
@@ -156,8 +161,14 @@ async function tryOut() {
 }
 
 /** The steps that go, and the parts that have another shape because of that. */
-function whatChanges({ steps }: EcadDocument, { removal, withDependents }: Deletion) {
-  const gone = new Set([...removal.steps, ...(withDependents ? removal.dependents : [])]);
+function whatChanges({ steps }: EcadDocument, deletion: Deletion) {
+  const { removal, withDependents } = deletion;
+  const here = copiesHere(deletion);
+  const gone = new Set([
+    ...removal.steps,
+    ...(withDependents ? removal.dependents : []),
+    ...(here ? [...here.steps, ...here.dependents] : []),
+  ]);
   const parts = steps.flatMap(({ id, part }) => (part !== undefined && gone.has(id) ? [part] : []));
   return { steps: [...gone], parts };
 }

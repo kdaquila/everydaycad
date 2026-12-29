@@ -99,16 +99,16 @@ function leaningOn(document: EcadDocument, { id, keep, others }: Combine) {
     .map(idOf);
 }
 
+/** What was asked to go, by id. */
+interface Asked {
+  steps?: string[];
+  parts?: string[];
+  joints?: string[];
+  groups?: string[];
+}
+
 /** What goes when these steps and parts are taken out. */
-export function planRemoval(
-  document: EcadDocument,
-  asked: {
-    steps?: string[];
-    parts?: string[];
-    joints?: string[];
-    groups?: string[];
-  },
-): Removal {
+export function planRemoval(document: EcadDocument, asked: Asked): Removal {
   const parts = new Set(asked.parts);
   const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
   const going = needing(document, [
@@ -152,24 +152,53 @@ export function comingBack(document: EcadDocument, gone: ReadonlySet<string>) {
   return [...usedUp(document).keys()].filter((id) => !left.has(id));
 }
 
-/** What goes from another document. */
-export interface ElsewhereRemoval {
+/** What goes along because it is a copy, or needs one, from one document. */
+export interface CopiesRemoval {
   documentId: string;
   removal: Removal;
 }
 
 /**
- * What goes from other documents when these parts do: the copies of them, and copies of those, with
- * all that is in them or needs them.
+ * What goes along when these parts do: the copies of them, and copies of those, with all that is in
+ * them or needs them. For their own document `home`, that is what goes on top of what `planRemoval`
+ * says for what was asked.
  */
-export function planCopies(file: EcadFile, parts: string[]): ElsewhereRemoval[] {
+export function planCopies(
+  file: EcadFile,
+  parts: string[],
+  home?: string,
+  asked: Asked = { parts },
+): CopiesRemoval[] {
   const gone = withCopies(file, parts);
   for (const id of parts) gone.delete(id);
   return file.documents.flatMap((document) => {
     const there = document.parts.map(({ id }) => id).filter((id) => gone.has(id));
     if (!there.length) return [];
-    return [{ documentId: document.id, removal: planRemoval(document, { parts: there }) }];
+    const removal =
+      document.id === home
+        ? planMore(document, asked, there)
+        : planRemoval(document, { parts: there });
+    return [{ documentId: document.id, removal }];
   });
+}
+
+const more = (all: string[], before: string[]) => all.filter((id) => !before.includes(id));
+
+/** What else goes when these copies in the same document go too. A sketch that only they still needed
+ * isn't freed then, and goes as well. */
+function planMore(document: EcadDocument, asked: Asked, copies: string[]): Removal {
+  const first = planRemoval(document, asked);
+  const both = planRemoval(document, { ...asked, parts: [...(asked.parts ?? []), ...copies] });
+  const gone = [...first.steps, ...first.dependents];
+  return {
+    parts: more(both.parts, first.parts),
+    steps: more(both.steps, gone),
+    dependents: more(both.dependents, gone),
+    freed: more(both.freed, first.freed),
+    joints: more(both.joints, first.joints),
+    groups: more(both.groups, first.groups),
+    back: more(both.back, first.back),
+  };
 }
 
 const idOf = ({ id }: { id: string }) => id;
@@ -199,7 +228,7 @@ export function settled(file: EcadFile, documentId: string, placed: PlacedPart[]
 }
 
 /** Takes the copies out as well, with all that is in them or needs them. */
-export const carryOutCopies = (file: EcadFile, copies: ElsewhereRemoval[]): EcadFile =>
+export const carryOutCopies = (file: EcadFile, copies: CopiesRemoval[]): EcadFile =>
   copies.reduce(
     (before, { documentId, removal }) => carryOut(before, documentId, removal, true),
     file,

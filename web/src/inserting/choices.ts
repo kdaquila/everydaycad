@@ -1,7 +1,7 @@
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import type { Solid } from "@/server/shapes";
-import { whyNotFrom } from "@/state/copies";
 import { addInsert, changeInsert, makesPart, makesSolid } from "@/state/edits";
+import { whyNotCopies } from "@/state/order";
 
 import type { Draft } from "./state";
 
@@ -10,24 +10,31 @@ export const MOST = 50;
 /** How far copies are from each other and from the rest, in mm. */
 const GAP = 10;
 
-/** What there is to copy in another document, or why this one can't have a part of it. */
+/** What there is to copy in a document. */
 export interface Source {
   document: EcadDocument;
-  parts: Part[];
-  whyNot?: string;
+  /** Whether that is the one that the copies go into. */
+  isHere: boolean;
+  /** Its parts, some with why there can't be a copy of them. */
+  parts: { part: Part; whyNot?: string }[];
 }
 
-/** The other documents that have parts, each with those that something makes. */
-export function sourcesFor(file: EcadFile, document: EcadDocument): Source[] {
-  return file.documents.flatMap((home) => {
-    if (home === document) return [];
-    const parts = home.parts.filter(({ id }) =>
-      home.steps.some((step) => makesPart(step) && step.part === id),
-    );
-    return parts.length
-      ? [{ document: home, parts, whyNot: whyNotFrom(file, document, home) }]
-      : [];
+/** The documents that have parts, this one first, each with those that something makes. `step` is a
+ * copy that is there already, which can't be one of a part that needs it. */
+export function sourcesFor(file: EcadFile, document: EcadDocument, step?: string): Source[] {
+  const own = document.steps.find(({ id }) => id === step)?.part;
+  const others = file.documents.filter((home) => home !== document);
+  const found = [document, ...others].flatMap((home) => {
+    const made = new Set(home.steps.flatMap((each) => (makesPart(each) ? [each.part] : [])));
+    const parts = home.parts.filter(({ id }) => made.has(id) && id !== own);
+    return parts.length ? [{ document: home, isHere: home === document, parts }] : [];
   });
+  const ids = found.flatMap(({ parts }) => parts.map(({ id }) => id));
+  const whyNot = step === undefined ? undefined : whyNotCopies(file, step, ids);
+  return found.map((source) => ({
+    ...source,
+    parts: source.parts.map((part) => ({ part, whyNot: whyNot?.get(part.id) })),
+  }));
 }
 
 /** How many copies were asked for, if that is a number of them. */

@@ -998,8 +998,8 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         found = FROM_OTHER.fullmatch(item)
         return kind_of(document, found[1]) if found else None
     if isinstance(made, Insert):
-        # What the original calls it. That is in another document, so this goes by what
-        # points are called everywhere.
+        # What the original calls it. That can be in another document, so this goes by
+        # what points are called everywhere.
         own = item[found.end() :] if (found := MAKER.match(item)) else item
         while behind := BEHIND.fullmatch(own) or FROM_OTHER.fullmatch(own):
             own = MAKER.sub("", behind[1], count=1)
@@ -1415,7 +1415,7 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         yield from _check_group(document, group, f"{path}/rigid_groups/{group.id}")
 
 
-# Copies of parts from other documents
+# Copies of parts
 
 
 def homes_of(file: EcadFile) -> dict[str, EcadDocument]:
@@ -1433,53 +1433,55 @@ def inserts_in(file: EcadFile) -> list[tuple[EcadDocument, Insert]]:
     ]
 
 
-def all_steps(
-    document: EcadDocument,
-    homes: Mapping[str, EcadDocument],
-    within: Sequence[EcadDocument] = (),
-) -> list[str]:
+def all_steps(document: EcadDocument, homes: Mapping[str, EcadDocument]) -> list[str]:
     """Every step that made something in a document, in order and as it is called there:
     after the step of a copy come those of the original, such as `crank-2/crank-bar`.
     `homes` has the document of each part."""
-    found: list[str] = []
-    for step in document.steps:
-        found.append(step.id)
-        home = homes.get(step.original) if isinstance(step, Insert) else None
-        if home and not any(home is each for each in (document, *within)):
-            others = all_steps(home, homes, (*within, document))
-            found += [f"{step.id}/{id}" for id in others]
-    return found
+    pieces: dict[int, dict[str, set[str]]] = {}
+    known: dict[str, list[str]] = {}
 
+    def behind(original: str, copied: tuple[str, ...]) -> list[str]:
+        """The steps that made a part, as they are called there."""
+        home = homes.get(original)
+        if home is None or original in copied:
+            return []
+        if original not in known:
+            if id(home) not in pieces:
+                pieces[id(home)] = within(home)
+            parts = pieces[id(home)].get(original, set())
+            own = [it for it in home.steps if it.part in parts and builds(it)]
+            known[original] = named(own, (*copied, original))
+        return known[original]
 
-def needs(file: EcadFile) -> dict[str, set[str]]:
-    """The documents that each document has copies of parts from, by id."""
-    homes = homes_of(file)
-    return {
-        document.id: {
-            homes[step.original].id
-            for step in document.steps
-            if isinstance(step, Insert) and step.original in homes
-        }
-        for document in file.documents
-    }
+    def named(steps: Iterable[Step], copied: tuple[str, ...]) -> list[str]:
+        found: list[str] = []
+        for step in steps:
+            found.append(step.id)
+            if isinstance(step, Insert):
+                found += [f"{step.id}/{id}" for id in behind(step.original, copied)]
+        return found
 
-
-def all_needed(document: str, needs: Mapping[str, Collection[str]]) -> set[str]:
-    """Every document that this one can't be built without, by way of others too."""
-    found: set[str] = set()
-    waiting = [document]
-    while waiting:
-        more = set(needs.get(waiting.pop(), ())) - found
-        found |= more
-        waiting += more
-    return found
+    return named(document.steps, ())
 
 
 def free_part_name(document: EcadDocument, name: str) -> str:
-    """This name, or with a number after it if a part of the document has it already."""
+    """This name, or the next one after it if a part of the document has it already:
+    Bar 2 for Bar, and Bar 3 for Bar 2."""
     taken = {part.name for part in document.parts}
-    names = (name if n == 1 else f"{name} {n}" for n in count(1))
+    if name not in taken:
+        return name
+    stem, number = split_name(name)
+    names = (f"{stem} {n}" for n in count(number + 1))
     return next(it for it in names if it not in taken)
+
+
+def split_name(name: str) -> tuple[str, int]:
+    """Bar and 2 for "Bar 2", and Bar and 1 for "Bar"."""
+    found = NUMBERED.fullmatch(name)
+    return (found[1], int(found[2])) if found else (name, 1)
+
+
+NUMBERED = re.compile(r"(.*[^ ]) +([0-9]{1,6})", re.DOTALL)
 
 
 def called_on_copies(
@@ -1506,51 +1508,20 @@ def called_on_copies(
 
 
 def _check_copies(file: EcadFile) -> Iterator[Problem]:
+    from everydaycad.order import circles  # That goes by what is in here.
+
     inserts = inserts_in(file)
     if not inserts:
         return
-    homes, direct = homes_of(file), needs(file)
+    homes, wrong = homes_of(file), circles(file)
     for document, step in inserts:
         where = f"documents/{document.id}/steps/{step.id}/original"
-        home = homes.get(step.original)
-        if home is None:
+        if step.original not in homes:
             message = f'The part that this is a copy of, "{step.original}", isn\'t in '
             message += "this file any more. Pick another one, or take this one out."
             yield Problem(where, message)
-        elif message := why_not_from(file, document, home, direct):
+        elif message := wrong.get((document.id, step.id)):
             yield Problem(where, message)
-
-
-def why_not_from(
-    file: EcadFile,
-    document: EcadDocument,
-    home: EcadDocument,
-    direct: Mapping[str, Collection[str]],
-) -> str | None:
-    """Why this document can't have a copy of a part of `home`, if it can't. `direct`
-    is what `needs` found."""
-    if home.id == document.id:
-        return (
-            f'That part is in "{document.name}" itself. Insert a part from another '
-            "document."
-        )
-    if document.id not in all_needed(home.id, direct):
-        return None
-    if document.id not in direct[home.id]:
-        between = next(
-            it.name
-            for it in file.documents
-            if it.id in direct[home.id] and document.id in all_needed(it.id, direct)
-        )
-        return (
-            f'"{home.name}" has a part from "{between}", which can\'t be built without '
-            f'"{document.name}". So "{document.name}" can\'t have a part from '
-            f'"{home.name}", as neither could be built first.'
-        )
-    return (
-        f'"{home.name}" already has a part from "{document.name}" in it. Two documents '
-        "can't each have a part of the other, as neither could be built first."
-    )
 
 
 def _check_joint(
@@ -2291,6 +2262,16 @@ def new_copy_id(file: EcadFile, name: str) -> str:
     return new_copy_ids(file)(name)
 
 
+def name_copy(file: EcadFile, document: EcadDocument, original: str) -> tuple[str, str]:
+    """What to call another copy of a part with this name, and its id. They have the
+    same number if that is free."""
+    name = free_part_name(document, original)
+    id = new_copy_id(file, name)
+    if id != slug(name):  # bar-3, and not bar-2-2
+        id = new_copy_id(file, split_name(original)[0])
+    return name, id
+
+
 def new_copy_ids(file: EcadFile) -> Callable[[str], str]:
     """The same for many at a time."""
     return _handing_out(_taken_ids(file, "part") | _taken_ids(file, "step"))
@@ -2318,7 +2299,7 @@ def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     if kind in {"part", "step"}:
         for document in file.documents:
             for thing in _with_mentions(document):
-                for key, text in _mentions(thing):
+                for key, text in mentions(thing):
                     if kind == "step":
                         taken.update(steps_used(key, text))
                         if key in GEOMETRY:
@@ -2328,12 +2309,16 @@ def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
     return taken
 
 
-def _next_id(taken: set[str], name: str) -> str:
+def slug(name: str) -> str:
+    """The id that something with this name has, if that is free."""
     folded = unicodedata.normalize("NFKD", name.casefold())
     plain = folded.encode("ascii", "ignore").decode()
-    words = re.findall("[a-z0-9]+", plain)
-    slug = "-".join(words) or "item"
-    names = (slug if n == 1 else f"{slug}-{n}" for n in count(1))
+    return "-".join(re.findall("[a-z0-9]+", plain)) or "item"
+
+
+def _next_id(taken: set[str], name: str) -> str:
+    plain = slug(name)
+    names = (plain if n == 1 else f"{plain}-{n}" for n in count(1))
     return next(id for id in names if id not in taken)
 
 
@@ -2358,7 +2343,7 @@ def item_ids(
     for document in file.documents:
         for item in _with_mentions(document):
             is_ours = isinstance(item, FROM_SKETCH) and item.sketch == sketch.id
-            for key, text in _mentions(item):
+            for key, text in mentions(item):
                 if ("/" in text and key in GEOMETRY) or (is_ours and key == "around"):
                     taken.update(ITEM_IN_NAME.findall(text))
             if isinstance(item, Loft):
@@ -2381,7 +2366,7 @@ def _with_mentions(
     yield from document.rigid_groups or []
 
 
-def _mentions(thing: Step | Joint | RigidGroup) -> Iterator[tuple[str, str]]:
+def mentions(thing: Step | Joint | RigidGroup) -> Iterator[tuple[str, str]]:
     """Every text in it that can hold the id of something else, with its field.
 
     Making an id goes through the whole file, and a script makes hundreds. Sketches and

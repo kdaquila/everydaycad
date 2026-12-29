@@ -46,9 +46,26 @@ export function whatGoes(deletion: Deletion, document: EcadDocument) {
   return listed(counts.filter((each): each is string => Boolean(each)));
 }
 
+/** What goes along in this same document with the copies there, if they go. */
+export const copiesHere = ({ copies, documentId, withDependents }: Deletion) =>
+  withDependents ? copies.find((each) => each.documentId === documentId)?.removal : undefined;
+
+/** What stays in no part, as other parts use it. */
+export function freedBy(deletion: Deletion) {
+  const here = copiesHere(deletion);
+  const { freed } = deletion.removal;
+  return here ? [...freed.filter((id) => !here.steps.includes(id)), ...here.freed] : freed;
+}
+
 /** The parts that a combine had used up, and that are parts of their own again after this. */
-export function partsBack({ removal, withDependents }: Deletion, document: EcadDocument) {
-  if (withDependents || !removal.back.length) return removal.back;
+export function partsBack(deletion: Deletion, document: EcadDocument) {
+  const { removal, withDependents } = deletion;
+  if (withDependents) {
+    const here = copiesHere(deletion);
+    const back = removal.back.filter((id) => !here?.parts.includes(id));
+    return [...back, ...(here?.back ?? [])];
+  }
+  if (!removal.back.length) return removal.back;
   const back = comingBack(document, new Set(removal.steps));
   return back.filter((id) => !removal.parts.includes(id));
 }
@@ -60,7 +77,8 @@ export function inWords(
   documents: EcadDocument[] = [document],
 ) {
   const { asked, removal, copies, withDependents, effects } = deletion;
-  const { dependents, freed, joints, groups } = removal;
+  const { dependents, joints, groups } = removal;
+  const freed = freedBy(deletion);
   const inside = asked.parts.length ? removal.steps.length - asked.steps.length : 0;
   const isOne = isAskedOne(deletion);
   const freedJoints = joints.filter((id) => !asked.joints.includes(id)).length;
@@ -72,13 +90,15 @@ export function inWords(
       count(groups.length - asked.groups.length, "rigid group"),
   ].filter((each): each is string => Boolean(each));
   const others = withDependents ? copies.flatMap((each) => each.removal.parts).length : 0;
+  const isAway = copies.every((each) => each.documentId !== deletion.documentId);
   const goes =
     whatGoes(deletion, document) +
     (also.length ? `, with ${listed(also)}` : "") +
     (along
       ? `${also.length ? "," : ""} and ${count(along, "step")} built on ${isOne ? "it" : "them"}`
       : "") +
-    (others ? `, and ${others === 1 ? "1 copy" : `${others} copies`} in other documents` : "");
+    (others ? `, and ${others === 1 ? "1 copy" : `${others} copies`}` : "") +
+    (others && isAway ? " in other documents" : "");
   const isAlone = isOne && !others && !also.length && !along;
   const broken = new Set(effects?.broken.flatMap((problem) => stepOf(problem) ?? []));
   const loose = new Set(effects?.broken.flatMap((problem) => jointOf(problem) ?? []));

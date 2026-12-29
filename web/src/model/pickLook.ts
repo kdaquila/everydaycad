@@ -1,6 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 
-import { before, isHolding, judge, stopHolding } from "@/extrude/look";
+import { before, circleIn, isHolding, judge, stopHolding } from "@/extrude/look";
 import type { EcadDocument, EcadFile } from "@/format";
 import type { Problem, Thing } from "@/server/messages";
 import type { Edge, Face, Solid, Solids } from "@/server/shapes";
@@ -120,9 +120,8 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
       // What is typed since then can have other rows.
       if (file !== wanted.file) return;
       const { problem, breaks } = judge(file, solids.problems, wanted.step);
-      const troubles = foundIn(solids.problems, draft.documentId, wanted.step).flatMap(
-        (found) => troubleOf(found, draft) ?? [],
-      );
+      const found = circleIn(file) ? [] : foundIn(solids.problems, draft.documentId, wanted.step);
+      const troubles = found.flatMap((each) => troubleOf(each, draft) ?? []);
       set({ look: { file, troubles, problem: troubles.length ? undefined : problem, breaks } });
     },
   );

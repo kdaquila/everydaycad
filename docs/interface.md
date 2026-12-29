@@ -267,16 +267,18 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 - A double-click on the step opens it too, to pick another solid or a newer version. So does Pick again, when the file or the solid is missing.
 - To add another kind of file that has solids, put its ending in `KINDS` in `imports.py` and in `TAKES` in `mode.ts`. What can't be a solid needs a step or a field of its own in the schema, and a part of the panel for it.
 
-**The Insert part panel** is in `web/src/inserting/`. It shows the parts of the other documents. Those that can't be used are gray, with the reason. The engine builds the copies before OK, so they are in the view already.
+**The Insert part panel** is in `web/src/inserting/`. It shows the parts of this document first, and then those of the others. A new copy can be of any part. For a copy that is there already, those that need it are gray, with the reason. The engine builds the copies before OK, so they are in the view already.
 
 - `placesFor` in `choices.ts` puts new copies beside what is there, with their long sides next to each other.
-- `state/copies.ts` knows which part is a copy of which, and what follows from that: `whyNotFrom` says why a document can't be used, `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
+- `state/copies.ts` knows which part is a copy of which, and what follows from that: `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
+- `state/order.ts` finds the copies that their original needs, by the same rules as `order.py`, and `order.python.test.ts` compares the two. A tool that would make such a circle, as Combine can, says so in its panel. `change` in `state/file.ts` refuses any other change that would.
+- While a tool or a sketch shows all parts where they were drawn, a copy is right inside its original. So `model/twins.ts` leaves all but one of them out of the view: the one that is worked on, or else the one that is selected, such as in the list, or else the original. Copies with steps of their own stay, as they look different.
 - A double-click on the step opens it as "Copy of", to pick another original. So does Pick again, when the original is gone.
-- Deleting a part names its copies in other documents. They go along, or stay with a mark.
+- Deleting a part names its copies, here and in other documents. They go along, or stay with a mark.
 
 **The Duplicate with joints panel** is in `web/src/duplicating/`. It copies the selected parts with the joints between them, as one step to undo. A click on a part adds it or leaves it out, and so does the list.
 
-- It says which parts get steps of their own, and which are one more copy of a part in another document that they follow.
+- It says which parts get steps of their own, and which are one more copy of the part that they follow.
 - `state/duplicating.ts` makes the copies, the same way as `duplicating.py`, and `duplicating.python.test.ts` compares the two. It needs to know where the engine found the joints, so OK waits while the parts are being built.
 - A joint to a part that isn't copied has a box to tick. It is on if it leads to what is grounded. One that can't be made at the new place is off, with the reason. Those with `sides` have the same boxes, but they come along unchanged. So one is off if it would pull the copy back, and that changes while the distance is typed.
 - A rigid group with parts that aren't copied has such a box too, above the joints. It puts the copies in that group. It is on if the group leads to what is grounded, and then the joints of those copies start out off, as the group holds them already. If it is off, two or more copies get a group of their own.

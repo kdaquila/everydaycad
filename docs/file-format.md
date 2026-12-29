@@ -300,9 +300,9 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 
 Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.
 
-## Copies of a part from another document
+## Copies of a part
 
-A step of the kind `insert` makes a part that is a copy of one in another document of the same file:
+A step of the kind `insert` makes a part that is a copy of another one in the same file, in this document or another one:
 
 ```json
 { "id": "crank-2", "name": "Crank", "kind": "insert", "part": "crank-2", "original": "crank" }
@@ -311,7 +311,8 @@ A step of the kind `insert` makes a part that is a copy of one in another docume
 - **`original`** is the id of a part. The copy has the finished shape of that part, where that was drawn, and follows it when it changes. It is the first step of its part.
 - **What is its own:** the name, `place`, joints, `grounded`, and any steps after this one, such as a hole that only this copy has. `color` and `material` are the original's until the copy has its own.
 - **Faces, edges and corners** have the names of the original, with the id of this step in front of each: `crank/top` is `crank-2/crank/top` on the copy, and the edge `crank/l1 & crank/top` is `crank-2/crank/l1 & crank-2/crank/top`. A copy can be the original of another one. Then there is one more in front.
-- **An original can't be in the same document,** and two documents can't each have a copy of the other's part, also not by way of a third one. Neither could be built first. That is a problem at `original`, and so is a part that is gone.
+- **It looks ahead.** Every other step sees the parts as they are at its own place in the list. A copy has what its original is after all its steps, also if those come later in the list or in another document. If a combine uses the original up, the copy has what it was right before that.
+- **An original can't need its own copy,** straight away or by way of others, as neither could be built first. That goes by single steps: a pin on the copy that is part of the original is such a circle, and a copy of one part with a pin on another copy of it is none. A circle is a problem at `original`, and so is a part that is gone. The rest of the file is still built.
 - Sketches, planes, axes, points and coordinate systems of the original don't come along.
 
 A file without such steps is as it was before there were any.

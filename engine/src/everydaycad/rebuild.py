@@ -7,6 +7,7 @@ step reads has to go into its key as well. When in doubt, put in more: that only
 time. `tests/test_memory.py` compares this with building from scratch.
 """
 
+from bisect import bisect_right
 from collections.abc import (
     Callable,
     Collection,
@@ -52,7 +53,6 @@ from everydaycad.format import (
     kind_of,
     lean_problem,
     limits_of,
-    needs,
     outlines_of,
     outside_fields,
     sketches_of,
@@ -148,6 +148,7 @@ from everydaycad.naming import (
     does_something,
     has_loose_piece,
 )
+from everydaycad.order import Order
 from everydaycad.outside import Fixed, Outside, with_outside
 from everydaycad.places import (
     AXES,
@@ -371,10 +372,22 @@ def _rebuild(
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
     bench = _Bench(memory, imports)
+    order = Order(file)
     homes = homes_of(file)
-    for document in _in_order(file):
-        builder = _Builder(document, formulas, result, bench, is_outdated, homes)
-        builder.build()
+    builders = [
+        _Builder(document, number, formulas, result, bench, is_outdated, homes, order)
+        for number, document in enumerate(file.documents)
+    ]
+    bench.homes = {
+        part.id: number
+        for number, document in enumerate(file.documents)
+        for part in document.parts
+    }
+    for number in order.building():
+        home = bisect_right(order.starts, number) - 1
+        builders[home].build(number - order.starts[home])
+    for builder, document in zip(builders, file.documents, strict=True):
+        builder.finish()
         used = used_up(document)
         for joint in document.joints:
             if not used.keys().isdisjoint(joint.parts):
@@ -385,37 +398,29 @@ def _rebuild(
             result.problems.extend(p for p in problems if p not in result.problems)
             if limits:
                 result.limits[joint.id] = limits
-    for id, made in bench.parts.items():
+    made = bench.finished()
+    for id, each in made.items():
         if is_outdated():
             raise Outdated
-        result.parts[id] = bench.solid(made)
-    memory.last = {made.key: result.parts[id] for id, made in bench.parts.items()}
+        result.parts[id] = bench.solid(each)
+    memory.last = {each.key: result.parts[id] for id, each in made.items()}
+    _sort(file, result.problems, len(found))
     result.problems[:] = in_words(file, result.problems)
     return result
 
 
-def _in_order(file: EcadFile) -> list[EcadDocument]:
-    """The documents, each after those that it has copies of parts from. Where they need
-    each other, `check` found fault with those copies, and any order will do."""
-    direct = needs(file)
-    documents = {document.id: document for document in file.documents}
-    ordered: dict[str, EcadDocument] = {}
-    started: set[str] = set()
-
-    def put(id: str) -> None:
-        if id in started:
-            return
-        started.add(id)
-        for other in documents:
-            if other in direct[id]:
-                put(other)
-        ordered[id] = documents[id]
-
-    for id in documents:
-        put(id)
-    # Two documents with one id are a problem, but both are still built.
-    others = [it for it in file.documents if ordered[it.id] is not it]
-    return [*ordered.values(), *others]
+def _sort(file: EcadFile, problems: list[Problem], start: int) -> None:
+    """Put the problems from here on in the order of the file, as that isn't always the
+    order in which things are built."""
+    places: dict[tuple[str, ...], int] = {}
+    for document in file.documents:
+        for kind, things in (("steps", document.steps), ("joints", document.joints)):
+            for thing in things:
+                path = ("documents", document.id, kind, thing.id)
+                places.setdefault(path, len(places))
+    problems[start:] = sorted(
+        problems[start:], key=lambda it: places.get(tuple(it.where.split("/")[:4]), -1)
+    )
 
 
 def _limits_of(
@@ -460,26 +465,55 @@ class _Made:
     """Carries out the last step, given the solid before it."""
 
 
+type _Version = tuple[int, _Made | None]
+"""A part from the step at this place in the list on. None once a combine used it up."""
+
+
 class _Bench:
-    """The parts as they are at this point in a build, for all documents."""
+    """The parts of all documents, after each step that changed them.
+
+    Steps aren't always built in the order of the list, but each has to see the parts as
+    they are at its place in there. So all versions stay. That takes next to nothing, as
+    only the memory holds their solids."""
 
     def __init__(self, memory: Memory, imports: ImportFiles) -> None:
         self.memory = memory
         self.imports = imports
-        self.parts: dict[str, _Made] = {}
-        self.used: dict[str, _Made] = {}
-        """Those that a combine used up, as they were then. Copies of them in other
-        documents stay."""
+        self.homes: dict[str, int] = {}
+        """The number of the document that each part is in."""
+        self.versions: dict[tuple[int, str], list[_Version]] = {}
+        """By the number of the document and the id of the part, from old to new."""
         self.sketch_keys: dict[str, Key] = {}
         self._held: dict[Key, NamedSolid] = {}
 
-    def put(self, part: str, made: _Made, solid: NamedSolid | None) -> None:
-        if part in self.parts:
-            self._held.pop(self.parts[part].key, None)
-        self.parts[part] = made
+    def put(
+        self, part: tuple[int, str], at: int, made: _Made, solid: NamedSolid | None
+    ) -> None:
+        versions = self.versions.setdefault(part, [])
+        if versions and (before := versions[-1][1]):
+            self._held.pop(before.key, None)
+        versions.append((at, made))
         if solid:  # So that it stays for the next step, however little room there is.
             self._held[made.key] = solid
             self.memory.solids.put(made.key, solid)
+
+    def version(self, part: tuple[int, str], at: int) -> tuple[int, _Made] | None:
+        """A part as it is right before this place in the list, and since where."""
+        for since, made in reversed(self.versions.get(part, ())):
+            if since < at:
+                return (since, made) if made else None
+        return None
+
+    def original(self, part: str) -> _Made | None:
+        """What a copy of a part is made from: what it is after all its steps, or was
+        when a combine used it up."""
+        versions = self.versions.get((self.homes[part], part), ())
+        return next((made for _, made in reversed(versions) if made), None)
+
+    def finished(self) -> dict[str, _Made]:
+        """The parts that are there in the end, in the order of the file."""
+        started = sorted(self.versions.items(), key=lambda it: (it[0][0], it[1][0][0]))
+        return {id: made for (_, id), it in started if (made := it[-1][1])}
 
     def solid(self, made: _Made) -> NamedSolid:
         waiting: list[_Made] = []
@@ -523,18 +557,27 @@ type Wanted = Literal[
 
 
 class _Builder:
-    """Carries out one document's steps, in order."""
+    """Carries out one document's steps."""
 
     def __init__(
         self,
         document: EcadDocument,
+        number: int,
         formulas: Formulas,
         result: Rebuild,
         bench: _Bench,
         is_outdated: Callable[[], bool],
         homes: Mapping[str, EcadDocument],
+        order: Order,
     ) -> None:
         self._homes = homes
+        self._number = number
+        self._order = order
+        self._index = 0
+        """The place in the list that everything is seen from now."""
+        self._open: list[tuple[int, int, str, str, list[str] | None]] = []
+        """Problems that still need what there is to pick from: which one, the place of
+        its step, the field, the name in it, and the only ones that will do."""
         self._is_outdated = is_outdated
         self._document = document
         self._formulas = formulas
@@ -548,64 +591,83 @@ class _Builder:
         if self._is_outdated():
             raise Outdated
 
-    def build(self) -> None:
-        for step in self._document.steps:
-            self._keep_going()
-            here = f"documents/{self._document.id}/steps/{step.id}"
-            # A step that `check` found fault with is already listed. Skipping it means
-            # the code below never meets a missing point or sketch.
-            fine = outside_fields(step, here) if isinstance(step, Sketch) else set()
-            if self._has_problem(step.id, fine):
-                if isinstance(step, Sketch):
-                    self._add_choices(step, here, "on", step.on)
-                elif isinstance(step, Extrude) and isinstance(step.extent, FaceExtent):
-                    self._add_choices(step, here, TARGET, step.extent.face)
-                elif isinstance(step, Revolve):
-                    self._add_choices(step, here, AXIS, step.axis)
-                elif isinstance(step, Sweep):
-                    path = step.path.model_dump(warnings=False)
-                    for where, key, text in strings(path, "path"):
-                        if key in GEOMETRY:
-                            self._add_choices(step, here, where, text)
-                elif isinstance(step, Loft):
-                    for section in step.sections:
-                        if isinstance(section, PointSection):
-                            where = f"sections/{section.id}/at/on"
-                            self._add_choices(step, here, where, section.at.on)
-                elif isinstance(step, MARKERS):
-                    place = step.place.model_dump(warnings=False)
-                    for where, key, text in strings(place, "place"):
-                        if key in GEOMETRY:
-                            self._add_choices(step, here, where, text)
-                elif isinstance(step, (Fillet, Chamfer)):
-                    for where, _, text in _edges_in(step):
-                        self._add_choices(step, here, where, text)
-                elif isinstance(step, Shell):
-                    for where, text in _faces_in(step):
-                        self._add_choices(step, here, where, text)
-                continue
-            try:
-                self._carry_out(step)
-            except PickAgain as error:
-                where = f"{here}/{error.field}"
-                choices = self._choices(step, error.field, error.name)
-                if error.among is not None:
-                    choices = tuple(it for it in choices if it.name in error.among)
-                problem = Problem(where, str(error), choices)
-                self._result.problems.append(problem)
-            except WrongFields as error:
-                wrong = [self._wrong_field(step, here, it) for it in error.wrong]
-                self._result.problems.extend(wrong)
-            except AreaLost as error:
-                self._result.problems.append(Problem(f"{here}/areas", str(error)))
-            except (StepError, NoPlace, SketchError, FormulaError) as error:
-                self._result.problems.append(Problem(here, str(error)))
-            except (
-                RuntimeError,
-                ValueError,
-            ) as error:  # Open CASCADE's, and build123d's
-                message = f"Open CASCADE couldn't build this: {error}."
-                self._result.problems.append(Problem(here, message))
+    def build(self, at: int) -> None:
+        """Carry out the step at this place in the list."""
+        self._index = at
+        step = self._document.steps[at]
+        self._keep_going()
+        here = f"documents/{self._document.id}/steps/{step.id}"
+        # A step that `check` found fault with is already listed. Skipping it means
+        # the code below never meets a missing point or sketch.
+        fine = outside_fields(step, here) if isinstance(step, Sketch) else set()
+        if self._has_problem(step.id, fine):
+            if isinstance(step, Sketch):
+                self._add_choices(here, "on", step.on)
+            elif isinstance(step, Extrude) and isinstance(step.extent, FaceExtent):
+                self._add_choices(here, TARGET, step.extent.face)
+            elif isinstance(step, Revolve):
+                self._add_choices(here, AXIS, step.axis)
+            elif isinstance(step, Sweep):
+                path = step.path.model_dump(warnings=False)
+                for where, key, text in strings(path, "path"):
+                    if key in GEOMETRY:
+                        self._add_choices(here, where, text)
+            elif isinstance(step, Loft):
+                for section in step.sections:
+                    if isinstance(section, PointSection):
+                        where = f"sections/{section.id}/at/on"
+                        self._add_choices(here, where, section.at.on)
+            elif isinstance(step, MARKERS):
+                place = step.place.model_dump(warnings=False)
+                for where, key, text in strings(place, "place"):
+                    if key in GEOMETRY:
+                        self._add_choices(here, where, text)
+            elif isinstance(step, (Fillet, Chamfer)):
+                for where, _, text in _edges_in(step):
+                    self._add_choices(here, where, text)
+            elif isinstance(step, Shell):
+                for where, text in _faces_in(step):
+                    self._add_choices(here, where, text)
+            return
+        try:
+            self._carry_out(step)
+        except PickAgain as error:
+            where = f"{here}/{error.field}"
+            self._choose_later(error.field, error.name, error.among)
+            self._result.problems.append(Problem(where, str(error)))
+        except WrongFields as error:
+            for it in error.wrong:
+                self._result.problems.append(self._wrong_field(here, it))
+        except AreaLost as error:
+            self._result.problems.append(Problem(f"{here}/areas", str(error)))
+        except (StepError, NoPlace, SketchError, FormulaError) as error:
+            self._result.problems.append(Problem(here, str(error)))
+        except (
+            RuntimeError,
+            ValueError,
+        ) as error:  # Open CASCADE's, and build123d's
+            message = f"Open CASCADE couldn't build this: {error}."
+            self._result.problems.append(Problem(here, message))
+
+    def _choose_later(
+        self, field: str, lost: str, among: list[str] | None = None
+    ) -> None:
+        """The next problem needs what there is to pick from. That is found when all is
+        built, as something earlier in the list can still be missing until then."""
+        index = len(self._result.problems)
+        self._open.append((index, self._index, field, lost, among))
+
+    def finish(self) -> None:
+        """Say what there is to pick from where a name is lost. From here on, everything
+        is seen as it is after all steps."""
+        problems = self._result.problems
+        for index, at, where, lost, among in self._open:
+            self._index = at
+            found = self._choices(self._document.steps[at], where, lost)
+            if among is not None:
+                found = tuple(it for it in found if it.name in among)
+            problems[index] = replace(problems[index], choices=found)
+        self._index = len(self._document.steps)
 
     def relate(self, joint: Relationship, here: str) -> None:
         """Find what a relationship is on, and what it holds, or what is wrong."""
@@ -776,15 +838,15 @@ class _Builder:
         if not is_wrong and len(self._result.problems) == before:
             self._result.joints[joint.id] = planes[0], planes[-1]
 
-    def _wrong_field(self, step: Step, here: str, wrong: Wrong) -> Problem:
+    def _wrong_field(self, here: str, wrong: Wrong) -> Problem:
         where = f"{here}/{wrong.field}"
         if not wrong.lost:
             return Problem(where, wrong.why)
         if maker := self._broken_maker(wrong.lost):  # It may come back by itself.
             message = f'Step "{maker}" has a problem. Fix that first.'
             return Problem(where, message)
-        choices = self._choices(step, wrong.field, wrong.lost)
-        return Problem(where, wrong.why, choices)
+        self._choose_later(wrong.field, wrong.lost)
+        return Problem(where, wrong.why)
 
     def _broken_maker(self, name: str) -> str | None:
         """A step that can't be built, and without which nothing has this name: one of
@@ -810,13 +872,11 @@ class _Builder:
             for p in self._result.problems
         )
 
-    def _add_choices(self, step: Step, here: str, field: str, name: str) -> None:
+    def _add_choices(self, here: str, field: str, name: str) -> None:
         """For what is on something of a step that is gone, or that comes later."""
-        problems = self._result.problems
-        for index, problem in enumerate(problems):
+        for index, problem in enumerate(self._result.problems):
             if problem.where == f"{here}/{field}":
-                choices = self._choices(step, field, name)
-                problems[index] = replace(problem, choices=choices)
+                self._open.append((index, self._index, field, name, None))
 
     def _choices(self, step: Step, field: str, lost: str) -> tuple[Choice, ...]:
         """What fits in this field instead of a lost name, as things are at this step.
@@ -924,8 +984,18 @@ class _Builder:
                 return ()
 
     def _candidates(self) -> Iterator[tuple[str, Candidates]]:
-        """What there is to pick from on each part, as things are at this step."""
+        """What there is to pick from on each part, as things are at this step. A copy
+        of what this step shapes isn't in it, as neither could be built first."""
+        start = self._order.starts[self._number]
+        after = (
+            self._order.users(start + self._index)
+            if self._order.has_copies and self._index < len(self._document.steps)
+            else ()
+        )
         for part, made in self._made():
+            version = self._version(part)
+            if after and version and start + version[0] in after:
+                continue
             candidates = self._memory.candidates.get(made.key)
             if candidates is None:
                 candidates = _find_candidates(self._bench.solid(made))
@@ -934,8 +1004,16 @@ class _Builder:
 
     def _made(self) -> list[tuple[str, _Made]]:
         """This document's parts, as things are at this step."""
-        parts = self._bench.parts
-        return [(id, parts[id]) for id in self._parts if id in parts]
+        found = ((id, self._version(id)) for id in self._parts)
+        return [(id, version[1]) for id, version in found if version]
+
+    def _version(self, part: str) -> tuple[int, _Made] | None:
+        return self._bench.version((self._number, part), self._index)
+
+    def _part(self, id: str) -> _Made | None:
+        """One of them."""
+        version = self._version(id)
+        return version[1] if version else None
 
     def _carry_out(self, step: Step) -> None:
         match step:
@@ -1452,7 +1530,7 @@ class _Builder:
         result = self._result.sketches.get(step.sketch)
         if not isinstance(sketch, Sketch) or result is None:
             raise StepError(f'Sketch "{step.sketch}" has a problem. Fix that first.')
-        before = self._bench.parts.get(step.part)
+        before = self._part(step.part)
         if before is None and step.operation != "new":
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
@@ -1505,7 +1583,7 @@ class _Builder:
         met = key_of(self._text(step), tuple(keys))
         lofting = _Lofting(step, drawn, points, self._memory.meeting, met)
         self._result.lofts[step.id] = lofting
-        before = self._bench.parts.get(step.part)
+        before = self._part(step.part)
         if before is None and step.operation != "new":
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
@@ -1517,7 +1595,7 @@ class _Builder:
             raise StepError(refused.why)
 
     def _blend(self, step: Fillet | Chamfer) -> None:
-        before = self._bench.parts.get(step.part)
+        before = self._part(step.part)
         if before is None:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
@@ -1528,7 +1606,7 @@ class _Builder:
             raise WrongFields(refused.wrong)
 
     def _shell(self, step: Shell) -> None:
-        before = self._bench.parts.get(step.part)
+        before = self._part(step.part)
         if before is None:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
@@ -1539,20 +1617,22 @@ class _Builder:
             raise WrongFields(refused.wrong)
 
     def _combine(self, step: Combine) -> None:
-        parts = self._bench.parts
         named = {part.id: part.name for part in self._document.parts}
-        before = parts.get(step.part)
+        before = self._part(step.part)
         if before is None:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
+        found = [self._part(id) for id in combined(step)]
         wrong = [
             Wrong(f"others/item {number}/part", f"{named[id]} wasn't made. {FIX_MAKER}")
-            for number, id in enumerate(combined(step), 1)
-            if id not in parts
+            for number, (id, made) in enumerate(
+                zip(combined(step), found, strict=True), 1
+            )
+            if made is None
         ]
         if wrong:
             raise WrongFields(wrong)
-        others = [parts[id] for id in combined(step)]
+        others = [made for made in found if made]
         given = _given_names(self._document) if step.keep else frozenset[str]()
         key = key_of(
             self._text(step),
@@ -1588,7 +1668,7 @@ class _Builder:
             raise WrongFields(refused.wrong)
         if not step.keep:
             for id in combined(step):
-                self._bench.used[id] = parts.pop(id)
+                self._bench.versions[self._number, id].append((self._index, None))
 
     def _import(self, step: Import) -> None:
         try:
@@ -1606,14 +1686,18 @@ class _Builder:
 
     def _insert(self, step: Insert) -> None:
         home = self._homes[step.original]  # `check` made sure
-        parts = self._bench.parts | self._bench.used
-        original = parts.get(step.original)
+        original = self._bench.original(step.original)
         if original is None:
             name = next(it.name for it in home.parts if it.id == step.original)
-            message = f'"{name}" in "{home.name}" has no shape, so there is nothing to '
-            message += "copy. Look at the steps that make it there."
+            is_here = home is self._document
+            called = f'"{name}"' if is_here else f'"{name}" in "{home.name}"'
+            message = f"{called} has no shape, so there is nothing to copy. Look at "
+            message += f"the steps that make it{'' if is_here else ' there'}."
             raise WrongFields([Wrong("original", message)])
-        given = _given_names(home)
+        # Only those on it, or naming a line of another part would build this again.
+        given = frozenset(
+            it for it in _given_names(home) if it.partition("/")[0] in original.steps
+        )
         # Its own solid is in the key by what it was made of, and all else that can tell
         # two of these apart is the step.
         key = key_of("insert", step.id, original.key, tuple(sorted(given)))
@@ -1675,7 +1759,7 @@ class _Builder:
             if not has_run_out:
                 self._memory.made.put(key, refused)
         if not refused:
-            self._bench.put(step.part, made, solid)
+            self._bench.put((self._number, step.part), self._index, made, solid)
         return refused
 
     def _stop(self, step: Extrude) -> tuple["_Stop", Plain]:

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { type ShownPart, shownParts, useShownParts } from "@/model/open";
+import { notInside, type ShownPart, shownParts, useShownParts } from "@/model/open";
 import type { Solid } from "@/server/shapes";
 
 import { type Cut, cutSolid, NO_OUTLINE, type Opened } from "./cut";
@@ -50,7 +50,8 @@ export const visibleParts = () => visible(shownParts(), cutNow());
 /** The same, of solids that aren't in the view, such as those from before a step. */
 export function openedUp(solids: Solid[]) {
   const cut = cutNow();
-  return cut ? solids.flatMap((solid) => open(solid, cut)?.solid ?? []) : solids;
+  const there = notInside(solids);
+  return cut ? there.flatMap((solid) => open(solid, cut)?.solid ?? []) : there;
 }
 export const visibleSolids = () => visibleParts().map(({ solid }) => solid);
 
