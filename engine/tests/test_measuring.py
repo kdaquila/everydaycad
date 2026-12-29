@@ -305,6 +305,28 @@ def test_a_conic_with_an_end_size(rho: float):
     assert side.area == close(by_triangles(side.exact, volume=False), rel=3e-4)
 
 
+def test_the_tall_side_of_a_conic_with_an_end_size():
+    part = ecad.new("Test").add_part("Part")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 120), 0.5)
+    outline.path([conic.start, conic.end])
+    step = part.extrude(outline, 20, end_size=60)
+    # Added up from 8000 flat strips. It was 0.2% off.
+    side = part.face(f"{step.id}/{conic.conic_id}")
+    assert side.area == close(2205.36146, rel=1e-7)
+
+
+def test_a_cup_that_flares():
+    part = ecad.new("Test").add_part("Cup")
+    outline = part.add_sketch("Outline")
+    conic = outline.conic((-20, 0), (20, 0), (0, 40), 0.5)
+    outline.path([conic.start, conic.end])
+    part.extrude(outline, 20, end_size=130, name="Cup")
+    part.shell(1, "cup/top")
+    # Open CASCADE calls its inside not valid once it is splines, but it is right.
+    assert part.volume == close(by_triangles(part.solid), rel=1e-4)
+
+
 def test_a_bowl_from_a_conic():
     part = ecad.new("Test").add_part("Bowl")
     outline = part.add_sketch("Outline", on="XZ")

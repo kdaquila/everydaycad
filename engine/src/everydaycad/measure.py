@@ -36,6 +36,7 @@ SPLINE_SURFACE = GeomAbs_SurfaceType.GeomAbs_BSplineSurface
 EVEN = 1.25
 EVEN_ENOUGH = 3.0
 MOST_SPLITS = 20
+PIECES = 4
 NOT_MEASURED = (
     "One of its curved faces can't be measured exactly, so there is no volume or area. "
     "A slightly different size often helps."
@@ -254,9 +255,9 @@ def area(face: cad.Face) -> float:
     return _area(_in_pieces(face))
 
 
-def _area(shape: TopoDS.TopoDS_Shape) -> float:
+def _area(shape: TopoDS.TopoDS_Shape, exact: float = STRICT) -> float:
     result = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, result, STRICT)
+    BRepGProp.SurfaceProperties_s(shape, result, exact)
     return result.Mass()
 
 
@@ -346,8 +347,12 @@ def _as_spline(face: cad.Face) -> cad.Face:
     is_moved = _is_moved(BRepAdaptor_Surface(face.wrapped))
     # The inside of a bowl is right as it is, and then two ways of measuring agree. That
     # of a cup is not, and they are as far apart as it is off.
-    apart = _quick_area(face.wrapped) / _area(face.wrapped) - 1 if is_moved else 1
-    if abs(apart) < PRECISE:
+    quick = _quick_area(face.wrapped) if is_moved else 0.0
+    # The rough one first, as the strict one is slow where it is far off.
+    if is_moved and all(
+        math.isclose(_area(face.wrapped, exact), quick, rel_tol=near)
+        for exact, near in ((1e-3, 1e-3), (STRICT, PRECISE))
+    ):
         return face
     try:
         shape = BRepBuilderAPI_NurbsConvert(_bare(face), True).Shape()
@@ -356,9 +361,10 @@ def _as_spline(face: cad.Face) -> cad.Face:
     found = cad.Face(TopoDS.Face(shape))
     if not is_moved or found.is_valid:
         return found
-    # The converter can lose its way there, and what it gives is of no use.
-    if abs(apart) < 5e-5:
-        return face
+    # The converter can lose its way there, but not each time that it isn't valid.
+    for each in (found, face):
+        if math.isclose(_area(each.wrapped), quick, rel_tol=1e-4):
+            return each
     raise NotMeasured(NOT_MEASURED)
 
 
@@ -390,29 +396,40 @@ def _is_uneven(face: cad.Face) -> bool:
 def _uneven_places(
     surface: Geom_BSplineSurface, most: float
 ) -> tuple[list[float], list[float]]:
-    """The middles of the pieces where some weights are more than `most` times others,
-    along both ways of the surface."""
-    if not surface.IsURational() and not surface.IsVRational():
-        return [], []
-    weights = np.asarray(surface.Weights())
+    """Where to split it, along both ways: in the middles of the pieces where some
+    weights are more than `most` times others."""
+    held = surface.Weights()  # None if they are all the same
+    size = surface.NbUPoles(), surface.NbVPoles()
+    weights = np.ones(size) if held is None else np.asarray(held)
+    degrees = surface.UDegree(), surface.VDegree()
     along_u, along_v = [], []
     # All the way round it is a circle, which is even enough.
     if not surface.IsUPeriodic():
-        limit = EVEN if surface.NbUKnots() == 2 else most
-        along_u = _uneven(weights, surface.UKnotSequence(), surface.UDegree(), limit)
+        along_u = _uneven(weights, surface.UKnotSequence(), degrees, most)
     if not surface.IsVPeriodic():
-        limit = EVEN if surface.NbVKnots() == 2 else most
-        along_v = _uneven(weights.T, surface.VKnotSequence(), surface.VDegree(), limit)
+        along_v = _uneven(weights.T, surface.VKnotSequence(), degrees[::-1], most)
     return along_u, along_v
 
 
 def _uneven(
-    weights: Floats, knots: NCollection_Array1[float], degree: int, most: float
+    weights: Floats,
+    knots: NCollection_Array1[float],
+    degrees: tuple[int, int],
+    most: float,
 ) -> list[float]:
+    """Along one way of a surface. `degrees` has that of this way first."""
+    degree, across = degrees
+    places = np.asarray(knots).tolist()
+    if degree > 1 and len(places) == 2 * (degree + 1):  # in one piece
+        # With straight lines across, its area can be 0.2% off even with even weights.
+        if across == 1:
+            start, end = places[0], places[-1]
+            return [start + (end - start) * n / PIECES for n in range(1, PIECES)]
+        most = EVEN
     if weights.max() <= most * weights.min():
         return []
     found: list[float] = []
-    for number, (start, end) in enumerate(pairwise(np.asarray(knots).tolist())):
+    for number, (start, end) in enumerate(pairwise(places)):
         if end > start:
             here = weights[number - degree : number + 1]
             if (here.max(0) / here.min(0)).max() > most:
