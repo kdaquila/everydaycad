@@ -66,6 +66,13 @@ const file: EcadFile = {
           array: "row",
           number: 2,
         },
+        {
+          id: "grid",
+          name: "Grid",
+          kind: "array",
+          repeats: ["row"],
+          shape: { kind: "line", axis: "Y", distance: 500, count: 2 },
+        },
       ],
       joints: [],
       rigid_groups: [{ id: "both", name: "Both", parts: ["box", "far"] }],
@@ -117,6 +124,7 @@ const offCenter = (camera: Camera, at: [number, number, number]) => {
 
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
+  useSelection.setState({ selected: [], hovered: null });
   useEditing.setState(useEditing.getInitialState(), true);
   useSection.setState(useSection.getInitialState(), true);
   useWindow.setState({ notice: "" });
@@ -200,8 +208,11 @@ test("a step in the list is where it was drawn, or among everything if it has no
 });
 
 test("an array of whole parts is where its originals and copies are", () => {
-  show(step("row"));
-  expect(target()).toEqual([260, 50, 25]);
+  for (const id of ["row", "grid"]) {
+    useView.setState({ pose: HOME });
+    show(step(id));
+    expect(target()).toEqual([260, 50, 25]);
+  }
   expect(useWindow.getState().notice).toBe("");
 });
 
@@ -221,4 +232,8 @@ test("in an open sketch it goes to its shapes, and keeps facing it", () => {
   expect(view().facing).toBe(true);
   // The parts are where they were drawn while a sketch is open.
   expect(goTo()).toEqual([100, 50, 25]);
+  // A part can still be selected in the list.
+  useSelection.setState({ selected: [part("far")] });
+  expect(goTo()).toEqual([10, 10, 10]);
+  expect(goTo("c1")).toEqual([300, 200, 0]);
 });

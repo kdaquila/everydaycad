@@ -14,7 +14,7 @@ import { useEditing } from "@/sketch/tools/editing/editing";
 import { usePiece } from "@/sketch/tools/editing/piece";
 import { wholeOf } from "@/state/combining";
 import { currentDocument } from "@/state/file";
-import { isArrayCopy, isOfParts } from "@/state/repeating";
+import { isOfParts, originalsOf } from "@/state/repeating";
 import { say } from "@/state/window";
 
 import { fit } from "./orbit";
@@ -78,14 +78,10 @@ function ofStep(step: Step | undefined, solids: Solid[]): Sight[] {
     const points = plane ? inSpace(plane, drawnIn(step)) : [];
     return [{ points, around: aroundOn(points) }];
   }
-  if (isOfParts(step)) {
-    // Each copy is a part of its own, with a step that says which array made it.
-    const copies = currentDocument()?.steps.filter(
-      (each) => isArrayCopy(each) && each.array === step.id,
-    );
-    const parts = [...(step.parts ?? []), ...(copies ?? []).map((each) => each.part)];
-    return parts.flatMap((id) => (id === undefined ? [] : wholePart(solids, id)));
-  }
+  const document = currentDocument();
+  // Its copies are parts of their own, also those of the arrays in it.
+  if (document && isOfParts(step))
+    return originalsOf(document, { repeats: [step.id] }).flatMap((id) => wholePart(solids, id));
   // Those are drawn as big at any distance, so what they are among says how much to show.
   const made = [
     ...madePlanes().map(({ id, plane }) => ({ id, at: plane.at })),
@@ -147,13 +143,14 @@ function inSketch(sketch: Sketch, plane: Plane, selected: string[]): Sight[] {
 export function zoomToSelection() {
   const { open } = useSketch.getState();
   const sketch = openSketch();
-  const items = useEditing.getState().selected;
-  const things = useSelection.getState().selected;
-  const isDrawing = open !== undefined && sketch !== undefined;
-  const solids = isDrawing ? [] : visibleSolids();
-  const sights = isDrawing
-    ? inSketch(sketch, open.place.plane, items)
-    : things.flatMap((thing) => sightsOf(thing, solids));
+  const items = open && sketch ? useEditing.getState().selected : [];
+  // Rows of the list can still be selected beside an open sketch.
+  const things = items.length ? [] : useSelection.getState().selected;
+  const solids = things.length ? visibleSolids() : [];
+  const sights =
+    open && sketch && items.length
+      ? inSketch(sketch, open.place.plane, items)
+      : things.flatMap((thing) => sightsOf(thing, solids));
   const seen = sights.filter(({ points }) => points.length);
   if (seen.length) {
     const box = new Box3().setFromPoints(seen.flatMap(({ points }) => points));
@@ -162,6 +159,6 @@ export function zoomToSelection() {
     return;
   }
   zoomToFit();
-  if ((isDrawing ? items : things).length)
+  if (items.length || things.length)
     say("What is selected isn't in the view, so this shows everything.");
 }
