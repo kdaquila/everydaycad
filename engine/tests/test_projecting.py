@@ -404,6 +404,22 @@ def test_a_projected_conic_cannot_be_changed_by_hand():
     assert to_text(arch.model.file) == before
 
 
+@pytest.mark.parametrize("take_out", ["remove_constraint", "remove_items"])
+def test_without_its_constraint_it_keeps_the_shape_that_it_had(take_out: str):
+    arch = Arch()
+    top = arch.sketch()
+    id = top.project(arch.edge)
+    arch.base.set_rho(arch.bow.conic_id, 0.7)
+    getattr(top, take_out)("c1")
+    assert arch.bow_in(top, id).weight == pytest.approx(0.7 / 0.3)
+    plate = Plate()
+    curve = plate.top.project(bent_plate(plate))
+    plate.base.set_handle(plate.outline.shapes[2], "start", (10, 60))
+    before = plate.shape(plate.top, curve).at(0.5)
+    getattr(plate.top, take_out)("c1")
+    assert plate.shape(plate.top, curve).at(0.5) == near(before)
+
+
 def test_things_are_tied_to_a_projected_conic():
     arch = Arch()
     top = arch.sketch()

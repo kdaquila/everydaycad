@@ -21,6 +21,7 @@ import { lostIn } from "@/sketch/lost";
 import { asShown, keepMirrored } from "@/sketch/mirroring";
 import { bendBy } from "@/sketch/moving/state";
 import { pickRuleAgain } from "@/sketch/pickRule";
+import { keepProjected } from "@/sketch/projecting";
 import { KINDS, type Rule, rulesOf } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { usePixel } from "@/sketch/usePixel";
@@ -162,7 +163,8 @@ export function deleteItems(
   const edit = (now: Sketch) =>
     isJoining
       ? dissolve(asShown(now), solvedIn(now).points, ids[0]!)
-      : also(remove(now, ids, kept));
+      : // Without its constraint, what was projected keeps the shape that it had.
+        also(remove(keepProjected(now, solvedIn(now).points), ids, kept));
   if (isJoining)
     apply(edit, sketch, what, ids, aroundJoined(sketch, ids[0]!), joinedAt(sketch, ids[0]!));
   else apply(edit, sketch, what, ids);

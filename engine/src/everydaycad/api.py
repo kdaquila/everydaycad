@@ -7977,12 +7977,19 @@ class Sketch(Step[ft.Sketch]):
         """Take out points, lines, arcs, circles, curves, constraints and dimensions,
         and what can't be there without them: the lines at a point, points that nothing
         uses any more, and constraints and dimensions. The rest stays where it is."""
+        from everydaycad.flat import lined_up
+
         lists = self.data.points, self.data.constraints, self.data.dimensions
         there = {it.id for each in lists for it in each}
         gone = [id if id in there else self.shape(id).id for id in ids]
         built = self._model.rebuild().sketches.get(self.id)
         place = built.solved if built else None
-        now = self._as_shown(place) if place else self.data
+        now = self.data
+        if built:
+            now = keep_mirrored(
+                lined_up(self._as_projected(built.flat.source), built.solved),
+                _complex(built.solved),
+            )
         return self._edit(reshape.remove(now, gone), place, [], None)
 
     def _as_shown(self, place: "Place") -> ft.Sketch:
@@ -8246,8 +8253,23 @@ class Sketch(Step[ft.Sketch]):
         self._check_here()
         rule = self.constraints[id]  # says what there is, if this isn't
         if result := self._model.rebuild().sketches.get(self.id):
+            self.data.shapes = self._as_projected(result.flat.source).shapes
             self._put(result.solved)
         self.data.constraints.remove(rule)
+
+    def _as_projected(self, built: ft.Sketch) -> ft.Sketch:
+        """With the handles and rho that what is projected got from its edge. Those that
+        are written down can be older, and count once nothing holds them any more."""
+        from everydaycad.projecting import edge_of
+
+        shapes = {shape.id: shape for shape in built.shapes}
+        kept = [
+            shapes[it.id].model_copy(deep=True)
+            if it.id in shapes and edge_of(self.data, it.id)
+            else it
+            for it in self.data.shapes
+        ]
+        return self.data.model_copy(update={"shapes": kept})
 
     def _tie_on_purpose(
         self,
