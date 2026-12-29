@@ -32,7 +32,8 @@ export function RenameField({
   onClose: () => void;
 }) {
   // Another program can change them meanwhile. Only typing something else overrules that.
-  const [start] = useState({ name, description });
+  // The browser has one kind of line break, and the file can have another. That isn't typing.
+  const [start] = useState({ name, description: description?.replace(/\r\n?/g, "\n") });
   const [startsBelow] = useState(isDescribing);
   const both = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);

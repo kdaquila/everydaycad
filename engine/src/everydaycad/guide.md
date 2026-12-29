@@ -85,7 +85,7 @@ model.picture("after.png")
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
 - What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save.
 - Use one name in `by` every time, also in `ecad.open`, and say in `note` what you did. The person sees both, with an Undo button.
-- To say what a thing is for, give it a `description`: `set_variable`, `part`, every step and every joint take one. The person sees it when they hover over it in the app. Read those that are there before you change something, and correct one that isn't true any more.
+- To say what a thing is for, give it a `description`: `set_variable`, `add_part`, every step and every joint take one. The person sees it when they hover over it in the app. Read those that are there before you change something, and correct one that isn't true any more.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.
 
 ## Sketches that hold

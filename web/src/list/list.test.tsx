@@ -210,6 +210,15 @@ test("typing a description leaves a name alone that something else changed meanw
   expect(slab()).toMatchObject({ name: "Plate", description: "Oak" });
 });
 
+test("looking at a description with line breaks from Windows changes nothing", () => {
+  act(() => renameStep("slab", "Slab", "Oak\r\n4 mm"));
+  const before = slab();
+  fireEvent.click(row("Slab"));
+  press("F2");
+  fireEvent.keyDown(inName("Slab"), { key: "Escape" });
+  expect(slab()).toBe(before);
+});
+
 test("hovering over a row shows its description", async () => {
   act(() => renameStep("slab", "", "Cut from\none sheet"));
   expect(row("Slab").getAttribute("aria-describedby")).toBeTruthy();
