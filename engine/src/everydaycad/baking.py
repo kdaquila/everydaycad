@@ -84,19 +84,26 @@ def bake(
         _check_speed(abs(end - start), course.seconds)
 
     swing = Swing(assembly, course.joint)
+    turned = course.turned
+    here = swing.at[what] + turned
+    if what == "angle" and math.isinf(low) and not assembly.counts(course.joint):
+        # Any full turn is as good as another, so take one that is on the way.
+        least = min(start, end)
+        turned += (on := least + (here - least) % 360) - here
+        here = on
 
     def go(share: float) -> dict[str, Placing]:
-        goal = start + (end - start) * share - course.turned
+        goal = start + (end - start) * share - turned
         if not swing.to({what: goal}, is_play=True):
-            at = swing.at[what] + course.turned
+            at = swing.at[what] + turned
             message = f'Joint "{called}" can\'t go from {start:g} to {end:g}{unit}. It'
             message += f" stops at about {round(at, 2):g}{unit}, as other joints or"
             raise Stuck(f"{message} their limits hold it.")
         return dict(seen(assembly.placings | swing.placings))
 
-    def is_fine(a: Places, half: Places, b: Places, turned: float) -> bool:
+    def is_fine(a: Places, half: Places, b: Places, linked: float) -> bool:
         """Whether a part that is halfway between two keys is where it should be."""
-        if turned > 90:  # So far that a turn could look like a smaller one.
+        if linked > 90:  # So far that a turn could look like a smaller one.
             return False
         for id, size in sizes.items():
             if a[id] == half[id] == b[id]:
@@ -109,38 +116,58 @@ def bake(
                 return False
         return True
 
-    now, frame, mark = 0.0, go(0), swing.mark()
-    keys: list[tuple[float, Places]] = [(now, frame)]
     count = max(FEWEST, math.ceil(abs(end - start) / STEP[what]))
-    ahead = [each / count for each in range(count, 0, -1)]
-    known: dict[float, tuple[Places, Mark]] = {}
+
+    def play(now: float, frame: Places, goal: float) -> list[tuple[float, Places]]:
+        """The keys on the way from where it is now."""
+        nonlocal fastest
+        mark = swing.mark()
+        keys = [(now, frame)]
+        steps = math.ceil(abs(goal - now) * count - 1e-9)
+        ahead = [goal + (now - goal) * each / steps for each in range(steps)]
+        known: dict[float, tuple[Places, Mark]] = {}
+
+        def reach(share: float) -> Places:
+            """The same as `go`, but once for each key that is asked for."""
+            if share in known:
+                swing.back_to(known[share][1])
+            else:
+                known[share] = go(share), swing.mark()
+            return known[share][0]
+
+        while ahead:
+            then = ahead[-1]
+            middle = (now + then) / 2
+            half, after = reach(middle), reach(then)
+            linked = swing.most_turned(mark)
+            can_halve = abs(then - now) > 1 / count / 2**HALVES
+            if can_halve and not is_fine(frame, half, after, linked):
+                ahead.append(middle)
+                swing.back_to(mark)
+                continue
+            most = max(_turn(frame[id], after[id]) for id in sizes)
+            fastest = max(fastest, most / abs(then - now))
+            ahead.pop()
+            now, frame, mark = then, after, swing.mark()
+            keys.append((now, frame))
+            known = {
+                share: it
+                for share, it in known.items()
+                if abs(goal - share) < abs(goal - now)
+            }
+        return keys
+
     fastest = 0.0
-
-    def reach(share: float) -> Places:
-        """The same as `go`, but once for each key that is asked for."""
-        if share in known:
-            swing.back_to(known[share][1])
-        else:
-            known[share] = go(share), swing.mark()
-        return known[share][0]
-
-    while ahead:
-        then = ahead[-1]
-        middle = (now + then) / 2
-        half, after = reach(middle), reach(then)
-        turned = swing.most_turned(mark)
-        can_halve = then - now > 1 / count / 2**HALVES
-        if can_halve and not is_fine(frame, half, after, turned):
-            ahead.append(middle)
-            swing.back_to(mark)
-            continue
-        most = max(_turn(frame[id], after[id]) for id in sizes)
-        fastest = max(fastest, most / (then - now))
-        ahead.pop()
-        now, frame, mark = then, after, swing.mark()
-        keys.append((now, frame))
-        known = {share: it for share, it in known.items() if share > now}
-
+    share = (here - start) / (end - start)
+    if 0 <= share <= 1:
+        # Parts that lie flat on each other can go on in two ways. So it starts from
+        # where the model has them, to both sides, and comes through there.
+        frame, mark = dict(seen(assembly.placings)), swing.mark()
+        back = play(share, frame, 0)
+        swing.back_to(mark)
+        keys = [*reversed(back), *play(share, frame, 1)[1:]]
+    else:
+        keys = play(0, go(0), 1)
     _check_speed(fastest, course.seconds)
     first = keys[0][1]
     moving = [

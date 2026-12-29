@@ -1356,7 +1356,7 @@ model.export("swing.glb", motion=ecad.Motion(pin, angle=(0, 90), seconds=3))
 
 - **From where to where** is `angle`, in degrees, or `distance`, in mm. They count as in `drive`, and can be formulas. None for one of the two is the joint's limit there: `angle=(0, None)`. Without either, it is all of its limits, or 0 to 360 for an angle without any.
 - `seconds` is how long it takes, 2 if you don't say. `name` is what the other program calls it, or else it has the joint's name.
-- The model stays as it is. The motion doesn't start from there, but from where `angle` or `distance` starts.
+- The model stays as it is. The motion doesn't start from there, but from where `angle` or `distance` starts. It passes through there, if that is on the way.
 - If the joint can't go all the way, this raises `Stuck`, and says where it stops. A motion that can't be made for another reason raises `ValueError`. Nothing is written then.
 - With a list of parts, the joint doesn't have to be between two of them, as long as one of them moves.
 - One file has one motion. For another one, export again under another name.

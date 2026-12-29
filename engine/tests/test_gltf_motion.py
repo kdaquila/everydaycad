@@ -215,6 +215,19 @@ def test_a_wheel_that_is_too_fast_to_see(tmp_path: Path):
         model.export(tmp_path / "a.glb", motion=ecad.Motion(small, seconds=0.5))
 
 
+def test_scissors_open_the_way_the_model_has_them(tmp_path: Path):
+    """At 0 they lie flat, and could go on from there in two ways."""
+    model = ecad.open(EXAMPLES / "scissors.ecad.json")
+    cross = model.joints["right-cross"]
+    assert cross.angle == pytest.approx(90)
+    motion = ecad.Motion(cross, angle=(0, 180))
+    player = Player(model.export(tmp_path / "scissors.glb", motion=motion))
+    rest, halfway = player.places(), player.places(0.5)
+    for id, place in rest.items():
+        assert halfway[id] == pytest.approx(place, abs=1e-5), id
+    assert not np.allclose(player.places(0)["upper-right"], rest["upper-right"])
+
+
 def test_the_seconds_it_asks_for_are_enough(tmp_path: Path):
     """What this crank pushes is a little too fast at first, and faster later on."""
     model = ecad.open(EXAMPLES / "four-bar.ecad.json")

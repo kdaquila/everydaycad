@@ -33,7 +33,7 @@ For a joint that slides, use `distance=(0, 20)`, in mm. [More about `Motion`](py
 - The motion only goes one way. Both programs can play it backwards, or to and fro.
 - Exporting changes nothing in the model. The app doesn't save the choice in the file, and only remembers it until the page is loaded again.
 
-**In Blender** (File > Import > glTF 2.0), press Space to play it. It starts at frame 0, and lasts its seconds times the frame rate: 48 frames for 2 seconds at 24 a second. Set the end of the timeline to that. To stop halfway for a picture, go to frame 24. The parts are where the motion starts as soon as the file is open, and not where they are in EverydayCAD.
+**In Blender** (File > Import > glTF 2.0), press Space to play it. It starts at frame 0, and lasts its seconds times the frame rate: 48 frames for 2 seconds at 24 a second. Set the start of the timeline to 0 and its end to that. Blender opens at frame 1, which is already a little on the way, so go to frame 0 to see the start. To stop halfway for a picture, go to frame 24. The parts follow the motion as soon as the file is open, so they aren't where they are in EverydayCAD.
 
 **In Godot**, a scene made from the file has an `AnimationPlayer` with the motion in it. This presses a key as far as you want, from 0 to 1:
 
@@ -46,9 +46,11 @@ func press(share: float) -> void:
 	player.seek(share * player.current_animation_length, true)
 ```
 
-Two things to know:
+Some things to know:
 
-- Godot reads 30 pictures from each second when it imports, and goes straight from one to the next. With many bars on each other, parts can be a few tenths of a mm off in between. For more, set a higher "FPS" under Animation when importing, or let the motion take longer.
+- **Turn off Godot's optimizer.** When Godot imports a file into a project, it throws away keys that it thinks it can do without, and parts can be more than 1 mm off then. Double-click the file, pick the `AnimationPlayer` in the window that opens, and turn off Optimizer > Enabled. What is left comes from the 30 pictures that Godot reads from each second. In most mechanisms that is less than 0.1 mm, and with many bars on each other a few tenths. A higher "FPS" under Animation makes it smaller.
+- Godot changes some characters in a name, such as `:`, `/`, `[` and `,`. If `play` doesn't find the motion, give it a plain name with `name`.
+- It passes through where the parts are now, if that is on the way. This matters for a linkage that can lie flat, such as scissors, as it can go on from there in two ways. If the motion goes somewhere else than you want, first bring the parts to a place on the way that you do want.
 - A wheel that turns more than a quarter turn from one picture to the next would seem to turn the wrong way. Such a motion isn't exported, and the error says how many seconds it needs.
 
 ## A picture from Blender
