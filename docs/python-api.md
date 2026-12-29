@@ -2,13 +2,17 @@
 
 For scripts and AI agents. An agent starts with the [guide](../engine/src/everydaycad/guide.md), which also says how to work, and looks up the rest here. It edits the same `.ecad.json` file as the app, and uses the same engine to build it.
 
-Write a script, and run it from this repo's folder with uv, which fetches everything it needs:
+Write a script, and run it with the Python that came with the app. You need no copy of this repo, and [the README](../README.md#install) says how to install it:
 
 ```
-uv run --project engine python path/to/script.py
+npx everydaycad python path/to/script.py
 ```
 
-Your files can be anywhere. Paths in a script start from the folder you run it in.
+What comes after `python` goes to Python as it is, so `npx everydaycad python -m everydaycad` prints the guide. Your files can be anywhere. Paths in a script start from the folder you run it in.
+
+- In a copy of this repo, `uv run --project engine python path/to/script.py` does the same from the repo's folder, with the engine as it is there.
+- To use it in a Python project of your own, `uv add everydaycad`. It needs Python 3.13. Keep it at the same release as the app, as an older one can't open every file of a newer one.
+- Release 0.1 isn't out yet. [The README](../README.md#before-release-01) says how to run it until then.
 
 There are eight complete scripts to start from:
 

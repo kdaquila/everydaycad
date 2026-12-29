@@ -2,6 +2,8 @@
 /**
  * `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. It can
  * also be one file, or nothing for the EverydayCAD folder in Documents.
+ *
+ * `npx everydaycad python my_part.py` runs a script with the Python that the app runs on.
  */
 
 import { spawn } from "node:child_process";
@@ -19,17 +21,10 @@ function stop(why: unknown): never {
   process.exit(1);
 }
 
-let start: Start;
-try {
-  start = whatToOpen(process.argv[2], "", "npx everydaycad");
-} catch (error) {
-  stop(error);
-}
-const { folder } = start;
-
 const stopping = new AbortController();
 let askedAt = 0;
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+for (const signal of SIGNALS)
   process.on(signal, () => {
     // The second time, it doesn't wait for anything. But one Ctrl+C can arrive twice,
     // from the terminal and from npx.
@@ -53,8 +48,33 @@ function openBrowser(address: string) {
   browser.unref();
 }
 
-async function run() {
-  const python = await installPython(path.join(inPackage, "engine"), userFolder(), stopping.signal);
+const findPython = () =>
+  installPython(path.join(inPackage, "engine"), userFolder(), stopping.signal);
+
+/** Everything after the word `python` is for Python itself. Gives its exit code. */
+async function runPython(args: string[]): Promise<number> {
+  const python = await findPython();
+  try {
+    if (stopping.signal.aborted) return 1;
+    const script = spawn(python.command, args, { stdio: "inherit" });
+    // Ctrl+C reaches the script by itself. What it does then, and how often, is up to the script.
+    for (const signal of SIGNALS) {
+      process.removeAllListeners(signal);
+      process.on(signal, () => signal !== "SIGINT" && script.kill(signal));
+    }
+    python.removeOthers().catch(() => {}); // The next start tries again.
+    return await new Promise((resolve, reject) => {
+      script.on("error", reject);
+      script.on("exit", (code) => resolve(code ?? 1));
+    });
+  } finally {
+    python.release();
+  }
+}
+
+async function openApp(start: Start) {
+  const { folder } = start;
+  const python = await findPython();
   try {
     const server = await keepPythonRunning(
       // -I keeps Python from picking up modules that happen to be in the way.
@@ -96,9 +116,13 @@ async function run() {
   }
 }
 
+const [typed, ...others] = process.argv.slice(2);
+const isScript = typed === "python";
+let code = isScript ? 1 : 0; // An install that was stopped never ran the script.
 try {
-  await run();
+  if (isScript) code = await runPython(others);
+  else await openApp(whatToOpen(typed, "", "npx everydaycad"));
 } catch (error) {
   if (!stopping.signal.aborted) stop(error);
 }
-process.exit();
+process.exit(code);
