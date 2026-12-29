@@ -23,6 +23,12 @@ from everydaycad.naming import NamedSolid, combine, extrude
 from everydaycad.revolve import Turn, revolve
 from everydaycad.shapes import NameLost, Shapes, find, find_shapes
 
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_memory() -> None:
+    """Nothing is shared here, as building it is what these test."""
+
+
 NEAR = 1.6  # mm, a little more than a blend of 1 mm can move an edge
 
 type Place = tuple[float, float, float]

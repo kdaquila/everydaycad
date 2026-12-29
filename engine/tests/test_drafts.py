@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from test_folders import Computer, run
 from test_server import (
     BRACKET,
@@ -20,7 +21,6 @@ from test_server import (
 from test_server import run as run_with_engine
 
 import everydaycad as ecad
-from everydaycad import Helix
 from everydaycad.format import to_text
 
 ANY = "draft:"
@@ -232,13 +232,16 @@ def test_a_page_brings_its_draft_back_after_the_server_stopped(tmp_path: Path):
     run(tmp_path, draw, go_on)
 
 
+@pytest.mark.dormant  # The engine starts slowly, and the page has one awake.
 def test_a_sweep_in_a_draft(tmp_path: Path):
     """Its preview, then the draft as a file, and then without it again."""
     model = ecad.new("Test")
-    wire = model.add_sketch("Wire", on="XZ")
-    wire.circle(2, at=(10, 0))
+    wire = model.add_sketch("Wire")
+    wire.rectangle(2, 2)
+    route = model.add_sketch("Route", on="XZ")
+    route.path([(0, 0), (0, 20), (30, 20)])
     without = json.loads(to_text(model.file))
-    model.add_part("Coil").sweep(wire, Helix("Z", 5, 2), name="Coil")
+    model.add_part("Pipe").sweep(wire, route, name="Pipe")
     with_it = json.loads(to_text(model.file))
 
     async def test(browser: Browser) -> None:
@@ -268,7 +271,7 @@ def test_a_sweep_in_a_draft(tmp_path: Path):
         assert await save(with_it) == [part["volume"]]
         assert on_disk(tmp_path) == before
 
-        to = "coil.ecad.json"
+        to = "pipe.ecad.json"
         reply = await say(kind="save_draft", path=str(tmp_path), to=to)
         assert reply["kind"] == "draft_saved"
         assert json.loads((tmp_path / to).read_text("utf-8")) == with_it

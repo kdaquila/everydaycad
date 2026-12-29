@@ -30,6 +30,12 @@ from everydaycad.worker import Build, _Desk
 
 type Data = dict[str, Any]
 
+
+@pytest.fixture(scope="module", autouse=True)
+def shared_memory() -> None:
+    """Nothing is shared here, as building it is what these test."""
+
+
 SOLID = {"extrude", "revolve", "sweep"}  # the steps that make something solid
 
 

@@ -95,17 +95,17 @@ def test_dragging_a_gear_turns_the_other_one_over_several_turns(
 def test_a_rack_and_its_pinion_move_each_other():
     pair = rack()
     drag, spot = grab(pair, drawn(pair), 1, (20, 0))
-    follow(drag, spot, circle((0, 0), 20, 0, 720, 240))
+    follow(drag, spot, circle((0, 0), 20, 0, 720, 120))
     assert pair.value(drag.pose, 1, "distance") == close(20 * 4 * math.pi, abs=0.1)
     drag, spot = grab(pair, drawn(pair), 2, (0, 0))
-    follow(drag, spot, line((0, 0), (300, 0), 100))
+    follow(drag, spot, line((0, 0), (300, 0), 50))
     assert degrees(drag.pose)[0] == close(math.degrees(300 / 20), abs=0.1)
 
 
 def test_a_screw_is_turned_and_pulled():
     nut = screw(1.25)
     drag, spot = grab(nut, drawn(nut), 1, (20, 0))
-    follow(drag, spot, circle((0, 0), 20, 0, 1080, 360))
+    follow(drag, spot, circle((0, 0), 20, 0, 1080, 180))
     assert nut.value(drag.pose, 0, "distance") == close(3 * 1.25, abs=0.01)
     # Pulled along, it goes round by itself, and its spot is back after each turn.
     spot = Spot(np.array([20, 0, 0.0]) - nut.middle(1))

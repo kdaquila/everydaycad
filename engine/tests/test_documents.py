@@ -8,6 +8,8 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import Extrude, Fillet, Sketch
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 
 def box(name: str = "Box") -> ecad.Model:
     model = ecad.new(name)

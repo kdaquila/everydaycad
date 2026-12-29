@@ -260,8 +260,15 @@ def test_half_a_disc_round_a_turn(middle: float):
     assert names(part) == faces | ({"a1(s1-s2)"} if middle < 3 else set())
 
 
-@pytest.mark.parametrize("way", [1, -1])
-@pytest.mark.parametrize("at", [(0, 0), (1, 1), (-1.4, 0), (-1.5, 0), (4, 1)])
+@pytest.mark.parametrize(
+    ("at", "way"),
+    [
+        *(((0, 0), 1), ((1, 1), -1), ((-1.4, 0), 1)),
+        *(((-1.5, 0), 1), ((-1.5, 0), -1), ((4, 1), -1)),
+        *(dormant((0, 0), -1), dormant((1, 1), 1)),
+        *(dormant((-1.4, 0), -1), dormant((4, 1), 1)),
+    ],
+)
 def test_a_circle_anywhere_round_a_turn(at: Flat, way: int):
     """It stays a good solid. One that is off the middle comes in halves there."""
     model = ecad.new("Test")

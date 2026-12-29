@@ -15,6 +15,8 @@ from everydaycad.api import Sketch
 from everydaycad.format import FormatError, parse, to_text
 from everydaycad.format_types import Curve, Line, Revolute
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 
 def plate(length: float = 60) -> ecad.Model:
     model = ecad.new("Test")

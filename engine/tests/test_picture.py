@@ -15,6 +15,8 @@ import everydaycad as ecad
 from everydaycad.cutaway import Along, Axis, cut_away
 from everydaycad.picture import BACKGROUND, CLASH, EDGE, PART_COLORS, View, draw
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 SIZE = (160, 120)
 
 

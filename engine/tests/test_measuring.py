@@ -13,6 +13,8 @@ from everydaycad import format_types as ft
 from everydaycad.api import Model, Part
 from everydaycad.overlaps import find_overlaps
 
+pytestmark = pytest.mark.usefixtures("nobody_else_saves")
+
 close = pytest.approx
 
 
