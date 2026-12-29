@@ -9,6 +9,8 @@ from build123d import Plane, Shape, Solid
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepGProp import BRepGProp
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
+from nanocct.GeomAbs import GeomAbs_JoinType
 from nanocct.GProp import GProp_GProps
 from test_pipeline import build
 
@@ -322,9 +324,20 @@ def test_a_cup_that_flares():
     conic = outline.conic((-20, 0), (20, 0), (0, 40), 0.5)
     outline.path([conic.start, conic.end])
     part.extrude(outline, 20, end_size=130, name="Cup")
-    part.shell(1, "cup/top")
+    cup = hollowed(part, "cup/top")
     # Open CASCADE calls its inside not valid once it is splines, but it is right.
-    assert part.volume == close(by_triangles(part.solid), rel=1e-4)
+    assert measure.volume(cup) == close(by_triangles(cup), rel=1e-4)
+
+
+def hollowed(part: Part, top: str) -> Solid:
+    """With walls of 1. As `Part.shell` makes it, but without all that it looks into,
+    which takes seconds here."""
+    work = BRepOffset_MakeOffset()
+    mode, join = BRepOffset_Mode.BRepOffset_Skin, GeomAbs_JoinType.GeomAbs_Intersection
+    work.Initialize(part.solid.wrapped, -1, 1e-5, mode, True, False, join)
+    work.AddFace(part.face(top).exact.wrapped)
+    work.MakeThickSolid()
+    return Shape(work.Shape()).solids()[0]
 
 
 def test_a_bowl_from_a_conic():
@@ -334,11 +347,11 @@ def test_a_bowl_from_a_conic():
     outline.path([conic.end, (0, 30), conic.start])
     part.revolve(outline, "Z", name="Bowl")
     [top] = [face.name for face in part.faces if face.kind == "plane"]
-    part.shell(1, top)
+    bowl = hollowed(part, top)
     # It was 8 times too much, as Open CASCADE lost its way on the inside.
     # The wall is 1 thick, so it is between the areas of its two sides.
-    inside, outside = sorted(face.area for face in part.faces)[1:]
-    assert 6800 < inside < part.volume < outside < 7250
+    inside, outside = sorted(measure.area(face) for face in bowl.faces())[1:]
+    assert 6800 < inside < measure.volume(bowl) < outside < 7250
 
 
 def test_a_curve_that_was_cut_beside_a_conic():
