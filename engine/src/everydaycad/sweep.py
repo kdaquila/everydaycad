@@ -228,7 +228,7 @@ def _angle(a: Array, b: Array) -> float:
 def lay_path(pieces: Sequence[Piece], plane: Plane, middle: complex) -> Path:
     """Put pieces in order, from the end that is in the plane of the outline. `middle`
     is the middle of the outline, which says which end that is if both are."""
-    chain, is_closed = _chain(pieces)
+    chain, is_closed = in_chain(pieces)
     at = _array(plane.origin + plane.x_dir * middle.real + plane.y_dir * middle.imag)
     if is_closed:
         return _lay_closed(chain, plane, at)
@@ -297,7 +297,7 @@ def _backward(chain: Sequence[Piece]) -> list[Piece]:
     return [piece.reversed() for piece in reversed(chain)]
 
 
-def _chain(pieces: Sequence[Piece]) -> tuple[list[Piece], bool]:
+def in_chain(pieces: Sequence[Piece]) -> tuple[list[Piece], bool]:
     """The pieces one after another, all going the same way, and whether they close."""
     if not pieces:
         _refuse("The path is empty. Pick a line or an edge to go along.")

@@ -21,12 +21,32 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from math import floor, inf, isfinite, log10
-from typing import Any, Literal, override
+from typing import Any, Literal, NamedTuple, override
 
-from build123d import Axis, Compound, Edge, Face, GeomType, Plane, Solid, Vector
+from build123d import (
+    Axis,
+    CenterOf,
+    Compound,
+    Edge,
+    Face,
+    GeomType,
+    Plane,
+    Solid,
+    Vector,
+)
+from nanocct import TopoDS
 from pydantic import BaseModel
 
 from everydaycad.areas import AreaLost, FlatSketch, Region, SketchAreas
+from everydaycad.arraying import (
+    Item,
+    Laid,
+    Making,
+    NotRepeated,
+    Tool,
+    Within,
+    moved,
+)
 from everydaycad.blend import Group, NotBlended, bend_after, blend
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts
@@ -67,11 +87,14 @@ from everydaycad.format_types import (
     AlongPath,
     AngleExtent,
     Arc,
+    Array,
     AxisPlace,
     AxisStep,
     Chamfer,
     Circle,
+    CircleArray,
     Combine,
+    CurveArray,
     DistanceExtent,
     EcadDocument,
     EcadFile,
@@ -93,10 +116,12 @@ from everydaycad.format_types import (
     MiddlePlace,
     OpenExtent,
     OutlineSection,
+    PathItem,
     PlanePlace,
     PlaneStep,
     PointPlace,
     PointRef,
+    PointsArray,
     PointSection,
     PointStep,
     Relationship,
@@ -119,6 +144,7 @@ from everydaycad.formulas import TOKEN, FormulaError, Formulas
 from everydaycad.importing import READER
 from everydaycad.imports import ImportFiles, NotImported
 from everydaycad.joints import Ranges, Tie, Value
+from everydaycad.laying import Copy, Given, NotLaid, lay
 from everydaycad.loft import (
     MeetingLine,
     NotLofted,
@@ -127,6 +153,7 @@ from everydaycad.loft import (
     lines_between,
     loft,
 )
+from everydaycad.measure import location_of
 from everydaycad.meeting import Pin, Spot
 from everydaycad.memory import (
     Candidates,
@@ -200,6 +227,15 @@ from everydaycad.reach import (
 )
 from everydaycad.relating import NO_MIDDLE, Side, aligned, angled, touching
 from everydaycad.relations import inside
+from everydaycad.repeating import (
+    closure,
+    first_part,
+    is_of_parts,
+    loose_points,
+    renamed,
+    skipped,
+    spread,
+)
 from everydaycad.revolve import (
     ALMOST,
     FULL,
@@ -213,6 +249,7 @@ from everydaycad.revolve import (
     revolve,
 )
 from everydaycad.shapes import (
+    EdgeFinder,
     NameLost,
     find,
     find_corner,
@@ -304,6 +341,14 @@ class SketchResult:
 
 
 @dataclass(frozen=True)
+class ArrayResult:
+    middle: Vector
+    """Of the original, as it is drawn."""
+    copies: list[Copy]
+    """Also those that are skipped."""
+
+
+@dataclass(frozen=True)
 class Rebuild:
     parts: MutableMapping[str, NamedSolid] = field(default_factory=dict)
     """The solid of each part, by part id. A part that no step made yet isn't here."""
@@ -326,6 +371,8 @@ class Rebuild:
     """What each relationship among those joints holds, by its id."""
     lofts: MutableMapping[str, "_Lofting"] = field(default_factory=dict)
     """Every loft whose outlines were found, by step id, to ask which corners meet."""
+    arrays: MutableMapping[str, ArrayResult] = field(default_factory=dict)
+    """Where the copies of each array go, by step id, also if they can't be made."""
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
@@ -586,6 +633,9 @@ class _Builder:
         self._memory = bench.memory
         self._steps = {step.id: step for step in document.steps}
         self._parts = [part.id for part in document.parts]
+        self._shaped: dict[str, _Shaped] = {}
+        """What each step adds or cuts, for the arrays that repeat it."""
+        self._arrays: dict[str, _Array] = {}
 
     def _keep_going(self) -> None:
         if self._is_outdated():
@@ -628,6 +678,11 @@ class _Builder:
             elif isinstance(step, Shell):
                 for where, text in _faces_in(step):
                     self._add_choices(here, where, text)
+            elif isinstance(step, Array):
+                shape = step.shape.model_dump(warnings=False)
+                for where, key, text in strings(shape, "shape"):
+                    if key in GEOMETRY:
+                        self._add_choices(here, where, text)
             return
         try:
             self._carry_out(step)
@@ -668,6 +723,18 @@ class _Builder:
                 found = tuple(it for it in found if it.name in among)
             problems[index] = replace(problems[index], choices=found)
         self._index = len(self._document.steps)
+        for id, array in self._arrays.items():
+            if id in self._result.arrays:
+                continue
+            here = f"documents/{self._document.id}/steps/{id}"
+            try:
+                # The middle of a part is only known now.
+                found = ArrayResult(array.middle(), array.all_copies())
+                self._result.arrays[id] = found
+            except WrongFields as error:
+                problems += [self._wrong_field(here, it) for it in error.wrong]
+            except StepError as error:
+                problems.append(Problem(here, str(error)))
 
     def relate(self, joint: Relationship, here: str) -> None:
         """Find what a relationship is on, and what it holds, or what is wrong."""
@@ -931,6 +998,9 @@ class _Builder:
             return ("straight", "circle", "curved")
         if field in {AXIS, HELIX_AXIS}:
             return ("straight", "round")
+        if isinstance(step, Array):
+            is_axis = field == ARRAY_AXIS
+            return ("straight", "round" if is_axis else "circle", "curved")
         if isinstance(step, Sweep):
             return ("straight", "circle", "curved")
         if isinstance(step, Loft):
@@ -1062,6 +1132,8 @@ class _Builder:
                 self._import(step)
             case Insert():
                 self._insert(step)
+            case Array():
+                self._array(step)
 
     def _text(self, step: Step) -> Key:
         """Stands for all that a step says, and what each variable in it comes to."""
@@ -1488,9 +1560,14 @@ class _Builder:
 
     def _path(self, path: AlongPath) -> tuple[list[Piece], Plain]:
         """The lines and curves of a path, and what those are made from."""
+        return self._pieces_of(path.items, "path/items")
+
+    def _pieces_of(
+        self, items: Sequence[PathItem], where: str
+    ) -> tuple[list[Piece], Plain]:
         pieces: list[Piece] = []
         keys: list[Plain] = []
-        for item in path.items:
+        for item in items:
             on = item.on
             id, _, name = on.partition("/")
             source = self._steps.get(id)
@@ -1501,7 +1578,7 @@ class _Builder:
                 keys.append((item.id, on, self._bench.sketch_keys[id]))
                 continue
 
-            field = f"path/items/{item.id}/on"
+            field = f"{where}/{item.id}/on"
             edge = self._look_up(
                 self._memory.edges,
                 on,
@@ -1536,14 +1613,13 @@ class _Builder:
             raise StepError(message)
 
         making = make(step, sketch, result, self._formulas, given)
-        key = key_of(
-            self._text(step),
-            self._text(sketch),
-            self._bench.sketch_keys[step.sketch],
-            before.key if before else None,
-            given_key,
-        )
+        texts = self._text(step), self._text(sketch)
+        on = self._bench.sketch_keys[step.sketch]
+        key = key_of(*texts, on, before.key if before else None, given_key)
         refused = self._change(step, key, before, making.build)
+        if not refused:
+            own = key_of(*texts, on, given_key)
+            self._shaped[step.id] = _Shaped(making, own, before)
         if refused and refused.field == TARGET:
             assert isinstance(step, Extrude)
             assert isinstance(step.extent, FaceExtent)
@@ -1589,6 +1665,8 @@ class _Builder:
             raise StepError(message)
         key = key_of(self._text(step), before.key if before else None, tuple(keys))
         refused = self._change(step, key, before, lofting.build)
+        if not refused:
+            self._shaped[step.id] = _Shaped(lofting, met, before)
         if refused and refused.wrong:
             raise WrongFields(refused.wrong)
         if refused:
@@ -1599,8 +1677,10 @@ class _Builder:
         if before is None:
             message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
             raise StepError(message)
+        # The key of the part stands for the arrays on it as well.
         key = key_of(self._text(step), before.key)
-        blending = _Blending(step, self._formulas, self._keep_going)
+        arrays = tuple(self._arrays_before(self._index, before))
+        blending = _Blending(step, self._formulas, self._keep_going, arrays)
         refused = self._change(step, key, before, blending.build)
         if refused:
             raise WrongFields(refused.wrong)
@@ -1700,17 +1780,205 @@ class _Builder:
         )
         # Its own solid is in the key by what it was made of, and all else that can tell
         # two of these apart is the step.
-        key = key_of("insert", step.id, original.key, tuple(sorted(given)))
-        self._change(
-            step,
-            key,
-            None,
-            lambda _: self._bench.solid(original).as_copy(step.id, given),
+        place = self._place_of_copy(step)
+        key = key_of(
+            *("insert", step.id, original.key, tuple(sorted(given))),
+            *((place.turn, place.moved) if place else ()),
         )
+
+        def build(_: NamedSolid | None) -> NamedSolid:
+            solid = self._bench.solid(original)
+            if place is None:
+                return solid.as_copy(step.id, given)
+            return solid.as_copy(step.id, given, location_of(place))
+
+        self._change(step, key, None, build)
+
+    def _place_of_copy(self, step: Insert) -> Placing | None:
+        """Where an array puts this copy of a part, if it is in one."""
+        if step.array is None:
+            return None
+        array = self._arrays.get(step.array)
+        if array is None:
+            raise StepError(f'Array "{step.array}" has a problem. Fix that first.')
+        own = str(step.number)
+        found = next((it for it in array.all_copies() if it.id == own), None)
+        called = f"copy {own}" if own.isdecimal() else f'a copy at point "{own}"'
+        if found is None or own in skipped(array.step):
+            message = f'"{array.step.name}" doesn\'t make {called} any more. Delete '
+            raise StepError(f"{message}this part, or bring the copy back.")
+        return found.placing
+
+    # Arrays
+
+    def _array(self, step: Array) -> None:
+        given, given_key = self._array_given(step)
+        array = _Array(step, given, self._formulas, lambda: self._middle(step))
+        if is_of_parts(step):
+            # Only now and not later, so that what is wrong is said here. What needs the
+            # middle of a part has to wait until that is built.
+            if not array.needs_middle:
+                array.all_copies()
+            self._arrays[step.id] = array
+            return
+        assert step.part is not None
+        before = self._part(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        inside = frozenset(closure(self._steps, step))
+        for id in step.repeats or ():
+            if id not in self._shaped and id not in self._arrays:
+                name = self._steps[id].name
+                raise StepError(f'"{name}" has a problem. Fix that first.')
+        left = skipped(step)
+        copies = [it for it in array.all_copies() if it.id not in left]
+        laid = Laid(step.id, inside, tuple(it.id for it in copies))
+        originals = [it for id in step.repeats or () for it in self._items(id)]
+        if len(originals) * len(copies) > MOST_IN_ALL:
+            message = f"That makes {len(originals) * len(copies):,} copies, and an "
+            raise StepError(f"{message}array can make up to {MOST_IN_ALL:,}.")
+        middle = array.middle()
+        self._result.arrays[step.id] = ArrayResult(middle, array.all_copies())
+        array.laid = laid
+        array.copies = [Within(step.id, it.id, it.placing) for it in copies]
+
+        ahead = tuple(self._arrays_before(self._index, before))
+        work: list[tuple[Tool, list[Item]] | Fillet | Chamfer] = []
+        keys: list[Key] = []
+        for other in self._document.steps[: self._index]:
+            if isinstance(other, (Fillet, Chamfer)):
+                names = [edge for group in other.groups for edge in group.edges]
+                every = spread(names, [it.for_spread for it in ahead])
+                if any(renamed(it, inside, step.id, "2") for it in every):
+                    if self._has_problem(other.id):
+                        continue
+                    work.append(other)
+                    keys.append(self._text(other))
+            elif own := [it for it in originals if it.step == other.id]:
+                shaped = self._shaped[other.id]
+                items = [it.on(copy) for copy in array.copies for it in own]
+                work.append((self._tool(other.id, shaped), items))
+                keys.append(shaped.key)
+        left_out = _given_names(self._document)
+        making = Making(
+            laid, ahead, work, left_out, self._formulas.length, self._keep_going
+        )
+        places = tuple(
+            (it.copy, it.placing.turn, it.placing.moved) for it in array.copies
+        )
+        key = key_of(
+            *(step.id, self._text(step), before.key, given_key, places),
+            *(tuple(keys), tuple(sorted(left_out))),
+        )
+        refused = self._change(step, key, before, making.build)
+        if refused:
+            raise StepError(refused.why)
+        self._arrays[step.id] = array
+
+    def _array_given(self, step: Array) -> tuple[Given, Plain]:
+        """What an array goes by that is in the model."""
+        shape = step.shape
+        if isinstance(shape, PointsArray):
+            result = self._solved(shape.sketch)
+            loose = {shape.first, *loose_points(result.source)}
+            plane, places = result.plane, result.solved.points
+            points = {
+                it.id: Vector(
+                    plane.origin
+                    + plane.x_dir * places[it.id][0]
+                    + plane.y_dir * places[it.id][1]
+                )
+                for it in result.source.points
+                if it.id in loose
+            }
+            return Given(points=points), self._bench.sketch_keys[shape.sketch]
+        if isinstance(shape, CurveArray):
+            pieces, keys = self._pieces_of(shape.path, "shape/path")
+            return Given(pieces=pieces), keys
+        if shape.axis is None:
+            return Given(), None
+        axis = self._straight(shape.axis, ARRAY_AXIS)
+        return Given(axis), axis_key(axis)
+
+    def _items(self, id: str) -> list[Item]:
+        """A step that is repeated, or all that an array in there makes."""
+        array = self._arrays.get(id)
+        if array is None:
+            return [Item(id)]
+        own = [it for each in array.step.repeats or () for it in self._items(each)]
+        return own + [it.on(copy) for copy in array.copies for it in own]
+
+    def _arrays_before(self, at: int, part: _Made) -> Iterator[Laid]:
+        """The arrays that made something on a part."""
+        for step in self._document.steps[:at]:
+            array = self._arrays.get(step.id)
+            if array and array.laid and step.id in part.steps:
+                yield array.laid
+
+    def _tool(self, id: str, shaped: "_Shaped") -> Tool:
+        solid = shaped.solid
+        step = solid.step
+        made: list[NamedSolid] = []
+
+        def pieces(part: NamedSolid, item: Item) -> list[NamedSolid]:
+            if isinstance(solid, _Extruding) and not solid.is_fixed:
+                # How far this goes depends on what is there.
+                there = solid.elsewhere(item)
+                if isinstance(step.extent, FaceExtent):
+                    # That comes along if it is on something that is repeated too.
+                    on = {*steps_used("face", step.extent.face)}
+                    by = item.placed_by(
+                        lambda array: not on.isdisjoint(self._inside(array))
+                    )
+                    assert isinstance(there.given, Face)
+                    face = there.given.wrapped.Moved(location_of(by))
+                    there = replace(there, given=Face(TopoDS.Face(face)))
+                try:
+                    return there.pieces(part)
+                except (StepError, NotReached) as error:
+                    if str(error) == solid.MISSES:
+                        return []
+                    which = item.within[-1].copy
+                    message = f'Copy {which} of "{step.name}" doesn\'t work: {error}'
+                    raise NotRepeated(message) from error
+            if not made:
+                before = self._bench.solid(shaped.before) if shaped.before else None
+                made.extend(solid.pieces(before))
+            return moved(made, item)
+
+        return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces)
+
+    def _inside(self, array: str) -> set[str]:
+        step = self._steps[array]
+        assert isinstance(step, Array)
+        return closure(self._steps, step)
+
+    def _middle(self, step: Array) -> Vector:
+        """The middle of what an array repeats, from the first thing in it."""
+        if is_of_parts(step):
+            first = first_part(self._steps, step)
+            made = self._bench.original(first) if first in self._bench.homes else None
+            if made is None:
+                raise StepError(f'Part "{first}" wasn\'t made. {FIX_MAKER}')
+            return self._bench.solid(made).raw.center(CenterOf.MASS)
+        first = (step.repeats or [""])[0]
+        while isinstance(inner := self._steps[first], Array):
+            first = (inner.repeats or [""])[0]
+        shaped = self._shaped[first]
+        if isinstance(shaped.solid, _Extruding):
+            return shaped.solid.middle
+        before = self._bench.solid(shaped.before) if shaped.before else None
+        solids = [it.raw for it in shaped.solid.pieces(before)]
+        whole = sum(it.volume for it in solids)
+        at = Vector()
+        for it in solids:
+            at += it.center(CenterOf.MASS) * (it.volume / whole)
+        return at
 
     def _change(
         self,
-        step: MakesSolid | Fillet | Chamfer | Shell | Combine | Import | Insert,
+        step: MakesSolid | Fillet | Chamfer | Shell | Combine | Import | Insert | Array,
         key: Key,
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
@@ -1742,6 +2010,8 @@ class _Builder:
             except (WrongFace, _WrongAxis) as error:
                 at = AXIS if isinstance(error, _WrongAxis) else TARGET
                 refused = Refused(str(error), at)
+            except NotRepeated as error:
+                refused = Refused(str(error))
             except NotSwept as error:
                 where = f"path/items/{error.piece}"
                 wrong = (Wrong(where, str(error)),) if error.piece else ()
@@ -1759,6 +2029,7 @@ class _Builder:
             if not has_run_out:
                 self._memory.made.put(key, refused)
         if not refused:
+            assert step.part is not None
             self._bench.put((self._number, step.part), self._index, made, solid)
         return refused
 
@@ -1789,6 +2060,52 @@ type _Stop = Face | Callable[[], list[NamedSolid]] | None
 
 
 FIX_MAKER = "Fix the step that makes it."
+ARRAY_AXIS = "shape/axis"
+MOST_IN_ALL = 2500
+"""How many solids one array can add or cut, with those of the arrays in it."""
+
+
+@dataclass(frozen=True)
+class _Shaped:
+    """What a step adds or cuts, without the part that it does that to."""
+
+    solid: "_Solid[Any]"
+    key: Key
+    before: _Made | None
+
+
+@dataclass
+class _Array:
+    """An array and where its copies go."""
+
+    step: Array
+    given: Given
+    formulas: Formulas
+    middle: Callable[[], Vector]
+    laid: Laid | None = None
+    """Only for one that repeats steps of a part."""
+    copies: list[Within] = field(default_factory=list)
+    """Those that aren't skipped, of one that repeats steps of a part."""
+    _all: list[Copy] | None = None
+
+    @property
+    def needs_middle(self) -> bool:
+        shape = self.step.shape
+        return isinstance(shape, CurveArray) or (
+            isinstance(shape, CircleArray) and shape.distance is not None
+        )
+
+    def all_copies(self) -> list[Copy]:
+        """Also those that are skipped."""
+        if self._all is None:
+            try:
+                self._all = lay(self.step.shape, self.given, self.formulas, self.middle)
+            except NotLaid as error:
+                raise WrongFields([Wrong(error.field, str(error))]) from error
+            except NotSwept as error:
+                where = f"shape/path/{error.piece}" if error.piece else "shape/path"
+                raise WrongFields([Wrong(where, str(error))]) from error
+        return self._all
 
 
 def _given_names(home: EcadDocument) -> frozenset[str]:
@@ -1836,13 +2153,13 @@ class _Solid[S: MakesSolid]:
 
     step: S
 
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         """What to add or cut, one solid or more for each area."""
         raise NotImplementedError
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         step = self.step
-        pieces = self._pieces(part)
+        pieces = self.pieces(part)
         if part is None or step.operation == "new":
             new = combine("add", pieces[0], pieces[1:]) if pieces[1:] else pieces[0]
             assert new
@@ -1909,7 +2226,7 @@ class _Extruding(_Making[Extrude, _Stop]):
     MISSES = MISSES
 
     @override
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, plane = self.step, self.result.plane
         way = plane.z_dir * (-1 if step.reverse else 1)
         shape = read_shape(step, self.formulas)
@@ -1920,6 +2237,35 @@ class _Extruding(_Making[Extrude, _Stop]):
             message = "Open CASCADE makes a broken solid here. Change the taper, the "
             raise StepError(message + "end size or a width a little.")
         return pieces
+
+    @property
+    def is_fixed(self) -> bool:
+        """Whether it is the same wherever it is."""
+        return isinstance(self.step.extent, DistanceExtent)
+
+    @property
+    def middle(self) -> Vector:
+        """The middle of what is drawn, as how deep it goes can change."""
+        faces = [
+            make_face(self.result.areas, region, self.result.plane)
+            for region in self._regions()
+        ]
+        whole = sum(it.face.area for it in faces)
+        at = Vector()
+        for it in faces:
+            at += it.face.center(CenterOf.MASS) * (it.face.area / whole)
+        return at
+
+    def elsewhere(self, item: Item) -> "_Extruding":
+        """The same on a copy."""
+        place = item.placing
+        plane = self.result.plane
+        there = Plane(
+            Vector(*place.point(tuple(plane.origin))),
+            Vector(*place.way(tuple(plane.x_dir))),
+            Vector(*place.way(tuple(plane.z_dir))),
+        )
+        return replace(self, result=replace(self.result, plane=there))
 
     def _pushed(
         self, way: Vector, part: NamedSolid | None, shape: Shape | None
@@ -2184,7 +2530,7 @@ class _Revolving(_Making[Revolve, Axis]):
     )
 
     @override
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, plane, areas = self.step, self.result.plane, self.result.areas
         turn = self._turn()
         flat = _axis_in(plane, self.given, step.axis)
@@ -2231,7 +2577,7 @@ class _Sweeping(_Making[Sweep, list[Piece]]):
     MISSES = "This cut misses the part. Check where the sketch and the path are."
 
     @override
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, areas, regions = self.step, self.result.areas, self._regions()
         assert isinstance(step.path, AlongPath)
         # All areas go from the same place, so that they stay beside each other.
@@ -2262,7 +2608,7 @@ class _Coiling(_Making[Sweep, Axis]):
     IS_CHECKED = True
 
     @override
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step, plane, areas = self.step, self.result.plane, self.result.areas
         assert isinstance(step.path, HelixPath)
         flat = _axis_in(plane, self.given, step.path.axis)
@@ -2312,7 +2658,7 @@ class _Lofting(_Solid[Loft]):
     key: Key
 
     @override
-    def _pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
+    def pieces(self, part: NamedSolid | None) -> list[NamedSolid]:
         step = self.step
         return [loft(step.id, self._sections, self._pins, smooth=step.smooth)]
 
@@ -2384,6 +2730,14 @@ def _axis_in(plane: Plane, axis: Axis, called: str) -> FlatAxis:
     raise _WrongAxis(message)
 
 
+class _Called(NamedTuple):
+    """An edge that is rounded or bevelled."""
+
+    name: str
+    place: int
+    """Of the edge in the step that it is there for, counted from 1."""
+
+
 @dataclass(frozen=True)
 class _Blending:
     """One fillet or chamfer. It can only get at what is in its key: see `_blend`."""
@@ -2391,12 +2745,15 @@ class _Blending:
     step: Fillet | Chamfer
     formulas: Formulas
     keep_going: Callable[[], None]
+    arrays: tuple[Laid, ...] = ()
+    """Those on the part. An edge on an original stands for the ones on its copies."""
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
         shapes = find_shapes(part)
         wrong: list[Wrong] = []
         groups: list[Group] = []
+        called: list[list[_Called]] = []
         for number, (size_name, size, names) in enumerate(self._groups(), 1):
             here = f"groups/item {number}"
             found: list[Edge] = []
@@ -2416,12 +2773,15 @@ class _Blending:
                 length = 0.0
                 wrong.append(Wrong(f"{here}/{size_name}", str(error)))
             groups.append(Group(length, found))
+            called.append([_Called(name, at) for at, name in enumerate(names, 1)])
         if wrong:
             raise WrongFields(wrong)
+        if self.arrays:
+            self._add_copies(EdgeFinder(part, shapes), groups, called)
         try:
             return blend(self.step.id, self.step.kind, part, groups, self.keep_going)
         except NotBlended as error:
-            wrong_one = self._explain(error, groups[error.group].size)
+            wrong_one = self._explain(error, groups[error.group].size, called)
             if error.is_hopeless(groups[error.group].size):
                 edge = groups[error.group].edges[error.edge]
                 named = ((it.name, it.shape) for it in shapes.edges)
@@ -2432,6 +2792,24 @@ class _Blending:
             refusal.ran_out_of_time = error.ran_out_of_time
             raise refusal from error
 
+    def _add_copies(
+        self, finder: EdgeFinder, groups: list[Group], called: list[list[_Called]]
+    ) -> None:
+        """The same edges on the copies of arrays. One that is in the step itself keeps
+        the size that it has there."""
+        taken = {edge for group in groups for edge in group.edges}
+        arrays = [it.for_spread for it in self.arrays]
+        for (_, _, names), group, own in zip(
+            self._groups(), groups, called, strict=True
+        ):
+            for place, name in enumerate(names, 1):
+                for copy in spread([name], arrays):
+                    for edge in finder.on_copy(copy) if copy != name else ():
+                        if edge not in taken:
+                            taken.add(edge)
+                            group.edges.append(edge)
+                            own.append(_Called(copy, place))
+
     def _groups(self) -> Iterator[tuple[str, float | str, list[str]]]:
         for group in self.step.groups:
             if isinstance(group, FilletGroup):
@@ -2439,10 +2817,12 @@ class _Blending:
             else:
                 yield "distance", group.distance, group.edges
 
-    def _explain(self, error: NotBlended, size: float) -> Wrong:
+    def _explain(
+        self, error: NotBlended, size: float, called: list[list[_Called]]
+    ) -> Wrong:
         here = f"groups/item {error.group + 1}"
-        size_name, _, names = list(self._groups())[error.group]
-        name = names[error.edge]
+        size_name = list(self._groups())[error.group][0]
+        name, place = called[error.group][error.edge]
         done = "rounded" if self.step.kind == "fillet" else "bevelled"
         about = {
             "smooth": f'The faces beside "{name}" run on into each other, or all '
@@ -2455,7 +2835,7 @@ class _Blending:
             f"be {done}. Move or resize one of them a little.",
         }
         if why := about.get(error.why):
-            return Wrong(f"{here}/edges/item {error.edge + 1}", why)
+            return Wrong(f"{here}/edges/item {place}", why)
         if error.why == "uneven":
             message = f'"{name}" can\'t be bevelled by {size:g} mm, as Open CASCADE '
             message += "makes that wider at one end than at the other. Draw the bevel "
@@ -2464,7 +2844,7 @@ class _Blending:
         if error.is_unsure:
             message = f'"{name}", or an edge before it in this step, can\'t be {done}. '
             message += "Finding out which takes too long, so try them one by one."
-            return Wrong(f"{here}/edges/item {error.edge + 1}", message)
+            return Wrong(f"{here}/edges/item {place}", message)
         if error.why == "slow":
             message = f'Open CASCADE doesn\'t finish when "{name}" is {done} by '
             message += f"{size:g} mm, so it was stopped. Try another size."
