@@ -19,6 +19,12 @@ export const listMark = (name: ListName) => ({ "data-customizing": name });
 const listElement = (name: ListName) =>
   document.querySelector<HTMLElement>(`[data-customizing=${name}]`);
 
+/** Where the keyboard starts: in the flap-out, or in the column if that has all of the tools. */
+export const firstTool = () =>
+  listElement("flapOut")?.querySelector<HTMLElement>("[data-tool]") ??
+  listElement("column")?.querySelector<HTMLElement>("[data-tool]") ??
+  null;
+
 /** What someone sees as one of the two: the whole panel, or the whole flap-out. */
 const areaOf = (name: ListName) =>
   listElement(name)?.closest(name === "column" ? "[data-tools-panel]" : "[role=dialog]");

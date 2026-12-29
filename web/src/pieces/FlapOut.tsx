@@ -32,6 +32,7 @@ export function FlapOut({
   side = "right",
   panel,
   box,
+  boxFocus,
   returnsFocus,
   children,
 }: {
@@ -48,6 +49,8 @@ export function FlapOut({
   panel?: () => Element | null | undefined;
   /** Is there instead of the menu, and stays until this is gone. It says itself how to close it. */
   box?: ReactNode;
+  /** What gets the focus when the box opens. Without this, the first control in it. */
+  boxFocus?: () => HTMLElement | null;
   /** The row gets the focus when the box goes away. For when that was done with the keyboard. */
   returnsFocus?: boolean;
   children: ReactNode;
@@ -131,6 +134,7 @@ export function FlapOut({
           side={side}
           alignOffset={-4}
           collisionAvoidance={AVOIDANCE}
+          initialFocus={boxFocus}
           finalFocus={false}
           className="flex w-60 min-w-0 flex-col overflow-hidden outline-none"
         >

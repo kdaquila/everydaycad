@@ -4,6 +4,7 @@ import { commandOf, whyNotRun } from "@/commands/commands";
 import type { ToolSection } from "@/commands/toolPlaces";
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { CustomizeBox } from "@/customizing/CustomizeBox";
+import { firstTool } from "@/customizing/drag";
 import { startCustomizing, useCustomizing } from "@/customizing/state";
 import { CarriedTool, ToolList } from "@/customizing/ToolList";
 import { useEscape } from "@/customizing/useEscape";
@@ -67,6 +68,7 @@ function SectionFlapOut({
       // At the bottom, there is nothing beside the panel.
       panel={place === "bottom" ? undefined : panel}
       box={isCustomizing && isSeen ? <CustomizeBox section={section} /> : undefined}
+      boxFocus={firstTool}
       returnsFocus={returnsFocus}
     >
       {flapOut.map((id) => (

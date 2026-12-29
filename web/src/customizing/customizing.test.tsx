@@ -208,6 +208,10 @@ test("a row stays with nothing in it, and isn't grey", async () => {
   await user.click(button("More in Notes"));
   expect(await screen.findByText("All of its tools are in sight.")).toBeDefined();
   expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+
+  // The keyboard then starts with the tools in the column.
+  await user.click(screen.getByRole("menuitem", { name: "Customize" }));
+  await waitFor(() => expect(document.activeElement).toBe(button("Note")));
 });
 
 test("what is half done is still there after the panel was folded", async () => {
@@ -216,6 +220,7 @@ test("what is half done is still there after the panel was folded", async () => 
   letGo();
   act(() => noteSqueezed("left", true));
   expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Escape}"); // For something else, as this can't be seen.
   act(() => noteSqueezed("left", false));
   expect(await screen.findByRole("dialog")).toBeDefined();
   expect(namesIn(section("Reference geometry"))).toContain("Axis");
