@@ -108,23 +108,22 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Two of them side by side on one machine. `test_server.py` takes longer than the others of its
-      // machine together, so those have room for `test_blend.py`, the slowest of the engine. All new
-      // files go by their first letters: up to `test_me`, and what is after.
+      // Two of them side by side on one machine. All files go by their first letter: `b`, `i` and `s`
+      // beside `test_server.py`, where there is room, and the others up to `l`, and after it.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:saving": {
-        command: `${pytest} tests/test_saving.py tests/test_importing.py tests/test_blend.py --junitxml=../node_modules/.tmp/saving-tests.xml`,
+        command: `${pytest} --ignore=tests/test_server.py "--ignore-glob=tests/test_[!bis]*.py" --junitxml=../node_modules/.tmp/saving-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} --ignore=tests/test_importing.py --ignore=tests/test_blend.py "--ignore-glob=tests/test_[n-z]*.py" "--ignore-glob=tests/test_m[i-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[bim-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!m-z]*.py" "--ignore-glob=tests/test_m[!i-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!m-rt-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
     },
