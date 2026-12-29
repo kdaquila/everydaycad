@@ -9,7 +9,9 @@ import pytest
 from build123d import Box, Pos, export_step
 
 import everydaycad as ecad
+from everydaycad.api import Edge, Face
 from everydaycad.format import read, write
+from everydaycad.looks import MATERIALS
 
 ROOT = Path(__file__).parents[2]
 EXAMPLE = ROOT / "examples" / "two-plates.ecad.json"
@@ -142,6 +144,50 @@ def test_the_guide_for_agents(
     scripts = ROOT / "examples" / "scripts"
     for name in re.findall(r"`(\w+\.py)`", guide):
         assert (scripts / name).exists()
+
+
+def test_what_the_guide_says_about_hinges_materials_and_exports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    runpy.run_module("everydaycad", run_name="__main__")
+    guide = capsys.readouterr().out
+    named = re.search(r"A part's `material` is (.*)\.", guide)
+    assert named
+    assert re.findall(r'"(.*?)"', named[1]) == list(MATERIALS)
+
+    model = ecad.new("Hinge")
+    model.set_variable("reach", 40)
+    model.set_variable("thick", 4)
+    faces: list[Face] = []
+    rims: list[Edge] = []
+    parts = [model.add_part("Base"), model.add_part("Arm", material="brass")]
+    for part in parts:
+        sketch = part.add_sketch(f"{part.name} outline")
+        sketch.slot((0, 0), ("reach", 0), 12)
+        hole = sketch.circle(5, at=("reach", 0))
+        bar = part.extrude(sketch, "thick", name=f"{part.name} bar")
+        side = bar.top if part is parts[0] else bar.bottom
+        faces.append(part.face(side))
+        rims.append(part.edge(f"{side} & {bar.side(hole.circle_id)}"))
+    base, arm = parts
+    assert ecad.distance(faces[0], faces[1]) == 4
+    at = ("reach", 0, "thick")
+    pin = model.add_revolute(
+        "Pin", base, arm, at=at, direction=(0, 0, 1), limits=(0, 90)
+    )
+    model.set_variable("reach", 60)
+    assert pin.where and pin.where.at == (60, 0, 4)
+    pin.remove()
+    pin = model.add_revolute("Rims", base, arm, (rims[0], rims[1]))
+    model.set_variable("reach", 50)
+    assert pin.where and pin.where.at == (50, 0, 4)
+    assert arm.moved == (0, 0, 4)
+
+    for ending in re.findall(r"^- `(\.\w+)`:", guide, re.MULTILINE):
+        model.export(tmp_path / f"hinge{ending}")
+    model.export(tmp_path / "arm.stl", [arm])
+    names = ["arm.stl", "hinge.glb", "hinge.step", "hinge.stl"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == names
 
 
 def test_what_the_guide_says_about_sketches():

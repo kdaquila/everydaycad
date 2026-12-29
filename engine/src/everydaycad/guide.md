@@ -48,10 +48,11 @@ for edge in plate.edges:
 # (10.0, 25.0, 5.0)
 # (70.0, 25.0, 5.0)
 model.save("wall-plate.ecad.json", by="Claude", note="First version")
+model.export("wall-plate.step")
 model.picture("wall-plate.png")
 ```
 
-Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`.
+Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. A part's `material` is "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
 
 ## Changing a file
 
@@ -109,9 +110,9 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - The first `part.extrude(sketch, 5)` makes the part. Later ones add to it, and have to touch it. `part.cut(sketch)` goes all the way through, `part.cut(sketch, 3)` 3 mm deep. A cut is an extrude too.
 - `part.revolve(sketch, "Z")` turns a sketch around an axis. `part.sweep(ring, route)` runs one along the lines of another, square to the start of it, as for a pipe or a handle. `part.sweep(wire, ecad.Helix("Z", pitch=5, turns=8))` makes a coil. `part.loft([foot, belly, neck])` goes from one outline to the next, each on a plane of its own, and `smooth=True` rounds it. Look at a picture of it: if it is twisted, `matches=[("foot/p1", "neck/p3")]` says which corners meet. `part.fillet` and `part.chamfer` do what they say. `part.shell(2, slab.top)` hollows out the part, with walls of 2 mm and the top open: round the corners before that. `part.hole` is Quick hole in the app, a shortcut for a sketch with circles and a cut of it. `ecad.screw("M6")` has the hole sizes for screws.
 - Parts that touch never join by themselves. `base.combine(peg)` makes them one, and `base.combine(peg, "cut")` cuts one with the other, where they are now. The peg is used up by that, unless you give `keep=True`, and its joints are off. Remove the step to have it back.
-- To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, as `model.problems` says nothing about that, and measure the gaps with `ecad.distance(face, other_face)`.
+- To make a part that fits another, build its first sketch on a face of the other one: `lid.add_sketch("Lid outline", on=slab.top)`. Use the same variables. Then check that `model.overlaps()` is empty, as `model.problems` says nothing about that, and measure the gaps with `ecad.distance(lid.face(rim.bottom), box.face(slab.top))`.
 - For layers around each other, such as felt on wood, draw one closed outline for each, and cut the inner one's sketch out of the outer part: `felt.cut(wood_outline)`. Then they fit, whatever anyone changes. The same curve drawn in two sketches comes apart as soon as someone pulls at one. `hammer.py` does this.
-- Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=(10, 0, 4), direction=(0, 0, 1), limits=(0, 90))`. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. It never goes past `limits`, and driving it further raises `Stuck`. What is glued to the arm moves along with `model.add_rigid("Glue", arm, head, "origin")`, for parts drawn where they belong. Several parts that never move against each other are one with `model.add_rigid_group("Rotor", [shaft, blade, cap])`. The first part of a document stays while others move, unless `part.grounded = True` says that another one does. Other joints, such as a slider, are in `docs/python-api.md` under "Joints". For any mix of what is free, use `model.add_joint("Stage", base, arm, ("base/top", "arm/bottom"), slides="xy")`. If you know what lies flat, lines up or touches, and not which joint that is, use `model.add_align`, `add_angle`, `add_center` or `add_tangent`, one for each thing: they are under "Relationships" there.
+- Where one part turns on another, add the hinge too. For parts drawn where they belong: `pin = model.add_revolute("Pin", base, arm, at=("reach", 0, "thick"), direction=(0, 0, 1), limits=(0, 90))`. With formulas in `at`, the hinge follows the variables. In place of `at` and `direction`, `(base.edge(name), arm.edge(name))` takes a round edge of each part, and brings the arm there. Then `pin.drive(angle=90)` swings the arm, so look at a picture and at `model.overlaps()` there too, and drive it back to 0. It never goes past `limits`, and driving it further raises `Stuck`. What is glued to the arm moves along with `model.add_rigid("Glue", arm, head, "origin")`, for parts drawn where they belong. Several parts that never move against each other are one with `model.add_rigid_group("Rotor", [shaft, blade, cap])`. The first part of a document stays while others move, unless `part.grounded = True` says that another one does. Other joints, such as a slider, are in `docs/python-api.md` under "Joints". For any mix of what is free, use `model.add_joint("Stage", base, arm, ("base/top", "arm/bottom"), slides="xy")`. If you know what lies flat, lines up or touches, and not which joint that is, use `model.add_align`, `add_angle`, `add_center` or `add_tangent`, one for each thing: they are under "Relationships" there.
 - If a program of the person's needs to know where the joints are, such as a simulation, `where = joint.where` has the numbers, with the parts where they are now: `where.at`, `where.axis`, `where.slides`, `where.limits` and `where.slide_limits`. They say how the second part of `joint.parts` moves, seen from the first one, in mm and degrees. `where` is None if the joint has a problem, and `joint.problem` says which. The signs are in `docs/python-api.md` under "Where a joint is, for other programs". Take them from there and don't guess.
 - For the same part several times, draw it once and put in copies: `wheel = model.insert_part(original, name="Front wheel")`, or with `document="Cart"` in another document. They follow the original, so don't make that one need its own copy, as with `original.combine(wheel)`. A copy calls a face of it `wheel.called(disc.top)`, so use that for joints and for what you build on the copy. `scissors.py` does this.
 - For a row, a ring or a grid of the same thing, make one and repeat it, and don't draw them all: `part.array_line(hole, "X", 20, count=5)`, `part.array_circle(hole, "Z", count="bolts")`, and an array of an array for a grid. `array_curve`, `array_transform` and `array_points` are the other shapes. `count` is with the original, which is number 1. Add a fillet or chamfer to the original only, and it goes on every copy. `array.called(hole.side("o1"), 3)` is the name on copy 3. On `model` instead of a part, the same methods repeat whole parts, as linked copies: `model.array_circle(bolt, "Z", count="bolts")`. `vent_cover.py` does both.
@@ -139,6 +140,16 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - If a size you were asked for can't be made, such as a fillet that is too big, the problem says what works. Use that only if it makes no real difference, and say so.
 - If sizes are variables, try each a bit smaller and bigger. `model.problems` and `model.overlaps()` have to stay empty. Set them back before you save.
 
+## Exporting
+
+`model.export("hinge.glb")` saves every part for other programs. How the name ends says what it is:
+
+- `.step`: exact solids, for FEA and other CAD programs.
+- `.glb`: triangles with names, colors, materials and hinges, for Blender and Godot.
+- `.stl`: only triangles.
+
+`model.export("arm.stl", [arm])` takes only those parts. It replaces a file that is there. Save the `.ecad.json` as well, as only that keeps the steps and variables.
+
 ## Saving, and clashes
 
 - What the person changed while your script ran stays. It is in your model after `save()`, and a warning says what it was. Read it, then check `model.problems` and the sizes again, as both changes together may not fit.
@@ -163,6 +174,7 @@ What agents get wrong most:
 | `add_plane(..., angle=15)` to lean it | `toward_x=15` or `toward_y=15` |
 | `revolve(sketch, "Y")` for a sketch on XZ | `"Z"` or `"X"`: the axes of the document |
 | `sketch.dimension(line, 80)` | `sketch.dimension(line, value=80)` |
+| `ecad.distance(slab.top, rim.bottom)`, two names | `ecad.distance(box.face(slab.top), lid.face(rim.bottom))` |
 
 Use the API rather than writing the JSON yourself. It checks each step, and keeps ids and names right.
 
