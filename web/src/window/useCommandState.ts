@@ -1,6 +1,7 @@
 import { useAreas } from "@/area/state";
 import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
+import { useLoft } from "@/loft/state";
 import { useShell } from "@/shell/state";
 import type { Command } from "@/commands/commands";
 import { useDeleting } from "@/deleting/state";
@@ -44,6 +45,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useExtrude(answer);
   useBlend(answer);
   useShell(answer);
+  useLoft(answer);
   useCombine(answer);
   useHole(answer);
   useQuick(answer);

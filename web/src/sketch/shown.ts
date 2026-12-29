@@ -1,19 +1,29 @@
-import { PATHS } from "@/extrude/state";
+import { EVERY, PATHS } from "@/extrude/state";
 import type { EcadDocument, Sketch, Step } from "@/format";
 import type { Picked } from "@/model/selection";
-import { isFromSketch, isMarker, namesIn } from "@/state/edits";
+import {
+  areasFrom,
+  isMarker,
+  makesSolid,
+  mentionedBy,
+  namesIn,
+  outlinesOf,
+  sketchesOf,
+} from "@/state/edits";
 
 /** Whether another step was made from a sketch. */
 const isOutline = (id: string, document: EcadDocument | undefined) =>
-  document?.steps.some((step) => isFromSketch(step) && step.sketch === id) ?? false;
+  document?.steps.some((step) => sketchesOf(step).includes(id)) ?? false;
 
-/** Whether a sweep goes along lines of a sketch. */
+/** Whether a sweep goes along lines of a sketch, or a loft starts or ends in a point of it. */
 const isPath = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
     (step) =>
-      step.kind === "sweep" &&
-      step.path.kind === "along" &&
-      step.path.items.some(({ on }) => on.startsWith(`${id}/`)),
+      (step.kind === "sweep" &&
+        step.path.kind === "along" &&
+        step.path.items.some(({ on }) => on.startsWith(`${id}/`))) ||
+      (step.kind === "loft" &&
+        step.sections.some((each) => each.kind === "point" && each.at.on.startsWith(`${id}/`))),
   ) ?? false;
 
 /** Whether another step was made from a sketch, or along it. */
@@ -50,14 +60,22 @@ function withoutShapes(was: Sketch, document: EcadDocument | undefined): Lost {
   const gone = [...was.shapes, ...was.points].map(({ id }) => id).filter((id) => !kept.has(id));
   if (!gone.length) return NONE;
   const pushes = steps.flatMap((step) =>
-    isFromSketch(step) && step.sketch === was.id ? [step] : [],
+    makesSolid(step) && sketchesOf(step).includes(was.id) ? [step] : [],
   );
   const isEmpty = !left.some((shape) => !shape.construction);
-  const emptied = pushes.filter(({ areas }) => isEmpty && !areas);
+  const emptied = pushes.filter((step) => isEmpty && !areasFrom(step, was.id));
   // Lines are named after the sketch, and the faces and edges they make after the step.
-  const homes = [was.id, ...pushes.map(({ id }) => id)];
+  const homes = [was.id, ...pushes.flatMap(({ id, kind }) => (kind === "loft" ? [] : [id]))];
   const lost = [
     `(${homes.join("|")})/(${gone.join("|")})(?![\\w-])`,
+    // On a loft they say which outline as well, as in vase/l1(s2).
+    ...pushes.flatMap((step) =>
+      step.kind === "loft"
+        ? outlinesOf(step)
+            .filter(({ sketch }) => sketch === was.id)
+            .map(({ id }) => `${step.id}/(${gone.join("|")})\\(${id}[-)]`)
+        : [],
+    ),
     // Nothing that these made is there any more.
     ...emptied.map(({ id }) => `${id}/`),
   ];
@@ -65,8 +83,9 @@ function withoutShapes(was: Sketch, document: EcadDocument | undefined): Lost {
   const around = new Set(gone.flatMap((id) => [id, `-${id}`]));
   const users = steps.filter((step) => {
     if (step.id === was.id || emptied.some(({ id }) => id === step.id)) return false;
-    if (isFromSketch(step) && step.sketch === was.id)
-      if (step.areas?.some((area) => area.around.some((id) => around.has(id)))) return true;
+    if (areasFrom(step, was.id)?.some((area) => area.around.some((id) => around.has(id))))
+      return true;
+    if (step.kind === "loft" && mentionedBy(step, was.id).some((id) => around.has(id))) return true;
     return names.test(JSON.stringify({ ...step, name: "", note: "" }));
   });
   const placed = users.filter((step) => isMarker(step));
@@ -115,6 +134,7 @@ export const isShown = (
   selected: Picked[],
   kept: string | undefined,
 ) =>
+  kept === EVERY ||
   kept?.split(" ").includes(id) ||
   (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
   selected.some(({ kind, name }) => kind === "step" && name === id) ||

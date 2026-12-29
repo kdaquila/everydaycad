@@ -2,6 +2,7 @@ import { whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
 import { whyNotBesideBlend } from "@/blend/state";
+import { whyNotBesideLoft } from "@/loft/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
@@ -197,6 +198,7 @@ export function startVariable() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideLoft() ??
     whyNotBesideCombine() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??

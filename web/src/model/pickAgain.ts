@@ -3,6 +3,7 @@ import { whyNotBesideCombine } from "@/combining/state";
 import { create } from "zustand";
 
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
@@ -73,6 +74,10 @@ export function startPickAgain(where: string) {
   }
   if (isBlending()) {
     say(whyNotBesideBlend() ?? "");
+    return;
+  }
+  if (isLofting()) {
+    say(whyNotBesideLoft() ?? "");
     return;
   }
   if (isShelling()) {

@@ -9,7 +9,7 @@ import { isOutside, outsideOf } from "@/sketch/outside";
 import { whatLostBy } from "@/sketch/shown";
 import { aboutSketch } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
-import { goesByMiddle, isFromSketch, itemIds, leansOn } from "@/state/edits";
+import { areasFrom, goesByMiddle, itemIds, leansOn } from "@/state/edits";
 import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
 
@@ -70,11 +70,10 @@ const shapeIn = (sketch: Sketch, id: string) => sketch.shapes.find((shape) => sh
 /** The areas that other steps take of a sketch, as those can go by other names without the piece. */
 const picksOf = (sketch: Sketch): AreaPicks =>
   Object.fromEntries(
-    currentDocument()?.steps.flatMap((step) =>
-      isFromSketch(step) && step.sketch === sketch.id && step.areas
-        ? [[step.id, step.areas.map(({ around }) => around)]]
-        : [],
-    ) ?? [],
+    currentDocument()?.steps.flatMap((step) => {
+      const areas = areasFrom(step, sketch.id);
+      return areas ? [[step.id, areas.map(({ around }) => around)]] : [];
+    }) ?? [],
   );
 
 /** What moves along with the start of a line, and what does with its middle. */

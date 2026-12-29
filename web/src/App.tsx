@@ -24,6 +24,7 @@ import { NotePins } from "@/notes/NotePins";
 import { NoteTool } from "@/notes/NoteTool";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
+import { LoftTool } from "@/loft/LoftTool";
 import { ShellTool } from "@/shell/ShellTool";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
@@ -128,6 +129,7 @@ export function App() {
       <ExtrudeTool />
       <BlendTool />
       <ShellTool />
+      <LoftTool />
       <CombineTool />
       <HoleTool />
       <QuickTool />

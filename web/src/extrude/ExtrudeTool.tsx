@@ -23,6 +23,7 @@ import {
   hasTarget,
   madeBefore,
   NAMES,
+  type OperationDraft,
   problemsIn,
   usualReverse,
   whyNotOperation,
@@ -82,7 +83,7 @@ export function Operation({
   onChoose = chooseOperation,
   onPart = (part) => choose({ part }),
 }: {
-  draft: Pick<Draft, "before" | "id" | "kind" | "operation" | "part">;
+  draft: OperationDraft;
   document: EcadDocument;
   onChoose?: (operation: Extrude["operation"]) => void;
   onPart?: (part: string) => void;

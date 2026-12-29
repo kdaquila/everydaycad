@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
+import { editLoft } from "@/loft/mode";
+import { useLoft } from "@/loft/state";
 import { editShell } from "@/shell/mode";
 import { useShell } from "@/shell/state";
 import { editCombine } from "@/combining/mode";
@@ -112,6 +114,17 @@ const file: EcadFile = {
           path: { kind: "helix", axis: "X", pitch: 2, turns: 3 },
         },
         {
+          id: "neck",
+          name: "Neck",
+          kind: "loft",
+          part: "plate",
+          operation: "add",
+          sections: [
+            { id: "s1", kind: "outline", sketch: "drawn" },
+            { id: "s2", kind: "point", at: { kind: "point", on: "origin" } },
+          ],
+        },
+        {
           id: "motor",
           name: "Motor",
           kind: "import",
@@ -179,6 +192,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useShell.setState(useShell.getInitialState(), true);
+  useLoft.setState(useLoft.getInitialState(), true);
   useCombine.setState(useCombine.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
   useQuick.setState(useQuick.getInitialState(), true);
@@ -237,6 +251,7 @@ const starts = {
   "a cylinder": run("quickCylinder"),
   "a revolve": run("revolve"),
   "a sweep": run("sweep"),
+  "a loft": run("loft"),
   "a joint": run("joint"),
   "a motion link": run("motionLink"),
   "a rigid group": run("rigidGroup"),
@@ -256,6 +271,7 @@ const starts = {
   "changing a shell": () => editShell("thin"),
   "changing a revolve": () => editExtrude("ball"),
   "changing a sweep": () => editExtrude("coil"),
+  "changing a loft": () => editLoft("neck"),
   "changing an import": () => editImport("motor"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
@@ -279,6 +295,8 @@ const open = {
   "a new combine": starts["a combine"],
   "a combine": starts["changing a combine"],
   "a sweep": starts["changing a sweep"],
+  "a new loft": starts["a loft"],
+  "a loft": starts["changing a loft"],
   "a hole": starts["a hole"],
   "a box": starts["a box"],
   "a new joint": starts["a joint"],
@@ -298,6 +316,7 @@ const now = () => ({
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
   shell: useShell.getState().draft,
+  loft: useLoft.getState().draft,
   combine: useCombine.getState().draft,
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,

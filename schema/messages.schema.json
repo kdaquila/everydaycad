@@ -867,8 +867,14 @@
       "required": ["section", "item"],
       "properties": {
         "section": { "type": "string", "description": "The id of the outline in the loft." },
-        "item": { "type": "string", "description": "A point, line, arc, circle or curve of its sketch." },
-        "along": { "type": "number", "description": "How far along that it is, from 0 to 1. Left out for a point." }
+        "item": {
+          "type": "string",
+          "description": "A point, line, arc, circle or curve of its sketch."
+        },
+        "along": {
+          "type": "number",
+          "description": "How far along that it is, from 0 to 1. Left out for a point."
+        }
       }
     },
     "SketchShape": {

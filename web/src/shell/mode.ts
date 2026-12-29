@@ -1,6 +1,7 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
 import { useAreas } from "@/area/state";
 import { whyNotBesideCombine } from "@/combining/state";
+import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
 import { holdPreview } from "@/extrude/look";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
@@ -46,7 +47,11 @@ function whyNotNow() {
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   return (
-    whyNotBesideBlend() ?? whyNotBesideShell() ?? whyNotBesideDeleting() ?? whyNotBesideSection()
+    whyNotBesideBlend() ??
+    whyNotBesideShell() ??
+    whyNotBesideLoft() ??
+    whyNotBesideDeleting() ??
+    whyNotBesideSection()
   );
 }
 
@@ -376,6 +381,9 @@ useAreas.subscribe(({ picking }) => {
 });
 usePickAgain.subscribe(({ where }) => {
   if (where) cancelShell();
+});
+useLoft.subscribe(() => {
+  if (isLofting()) cancelShell();
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelShell();

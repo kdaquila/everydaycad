@@ -4,6 +4,8 @@ import { useAreas } from "@/area/state";
 import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
 import { askForFace } from "@/shell/choices";
+import { askForMore } from "@/loft/choices";
+import { useLoft } from "@/loft/state";
 import { useShell } from "@/shell/state";
 import { PICK_EDGES } from "@/blend/choices";
 import { goesRound, useExtrude } from "@/extrude/state";
@@ -61,6 +63,7 @@ function Message() {
   const isPickingAreas = useAreas((state) => state.picking !== undefined);
   const extruding = useExtrude((state) => state.draft);
   const blending = useBlend((state) => state.draft);
+  const lofting = useLoft((state) => state.draft);
   const shelling = useShell((state) => state.draft);
   const combining = useCombine((state) => state.draft);
   const drilling = useHole((state) => state.draft);
@@ -88,6 +91,7 @@ function Message() {
       ? "Click lines, curves or edges to go along, or one of them to take it out."
       : "Click the line, curve or edge that it goes along instead.";
   if (blending) return PICK_EDGES[blending.kind];
+  if (lofting) return askForMore(lofting);
   if (shelling) return askForFace(shelling);
   if (combining)
     return combining.part === undefined

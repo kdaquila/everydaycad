@@ -6,6 +6,8 @@ import { isCombining, useCombine } from "@/combining/state";
 import { isPickingAreas, useAreas } from "@/area/state";
 import { aimEdge, clickEdge } from "@/blend/pickEdge";
 import { isBlending, useBlend } from "@/blend/state";
+import { aimLoft, clickLoft } from "@/loft/picking";
+import { isLofting, useLoft } from "@/loft/state";
 import { aimFace, clickFace } from "@/shell/pickFace";
 import { isShelling, useShell } from "@/shell/state";
 import { useArrow } from "@/extrude/arrow";
@@ -109,6 +111,7 @@ function takerOf() {
   if (draft && !draft.sketch) return { aim: aimSketch, click: clickSketch };
   if (draft?.isPickingPath) return { aim: aimPath, click: clickPath };
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
+  if (isLofting()) return { aim: aimLoft, click: clickLoft };
   if (isShelling()) return { aim: aimFace, click: clickFace };
   if (isCombining()) return { aim: aimPart, click: clickCombined };
   if (isDrilling()) return { aim: aimSpot, click: clickSpot };
@@ -231,6 +234,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopShell = useShell.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopLoft = useLoft.subscribe((now, before) => {
+      if (now.draft !== before.draft) look();
+    });
     const stopCombine = useCombine.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -258,6 +264,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       listeners.abort();
       stopBlend();
       stopShell();
+      stopLoft();
       stopCombine();
       stopHole();
       stopQuick();

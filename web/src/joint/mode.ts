@@ -1,4 +1,5 @@
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { whyResting } from "@/state/resting";
 import { whyNotBesideCombine } from "@/combining/state";
@@ -91,6 +92,7 @@ function whyNotNow() {
   if (hasDraft()) return "Finish the new variable first.";
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();

@@ -15,6 +15,7 @@ import { isNoting, useNotes } from "@/notes/state";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
+import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
@@ -52,7 +53,11 @@ function whyNotNow() {
   if (isQuick()) return whyNotBesideQuick();
   if (whyNotBesideJoint()) return whyNotBesideJoint();
   return (
-    whyNotBesideBlend() ?? whyNotBesideShell() ?? whyNotBesideDeleting() ?? whyNotBesideSection()
+    whyNotBesideBlend() ??
+    whyNotBesideShell() ??
+    whyNotBesideLoft() ??
+    whyNotBesideDeleting() ??
+    whyNotBesideSection()
   );
 }
 
@@ -372,6 +377,9 @@ useNotes.subscribe(() => {
 });
 useAreas.subscribe(({ picking }) => {
   if (picking) cancelBlend();
+});
+useLoft.subscribe(() => {
+  if (isLofting()) cancelBlend();
 });
 useShell.subscribe(() => {
   if (isShelling()) cancelBlend();

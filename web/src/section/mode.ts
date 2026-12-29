@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
@@ -64,6 +65,7 @@ function whyNotOpen() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideLoft() ??
     whyNotBesideCombine() ??
     whyNotBesideHole() ??
     whyNotBesideQuick() ??
@@ -353,6 +355,7 @@ usePlane.subscribe(closeFor(isPlacing));
 useNotes.subscribe(closeFor(isNoting));
 useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
+useLoft.subscribe(closeFor(isLofting));
 useShell.subscribe(closeFor(isShelling));
 useCombine.subscribe(closeFor(isCombining));
 useHole.subscribe(closeFor(isDrilling));

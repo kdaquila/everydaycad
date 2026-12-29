@@ -1,7 +1,7 @@
-import type { EcadDocument } from "@/format";
+import type { EcadDocument, Loft } from "@/format";
 import { useServer } from "@/server/store";
 import { onOriginal } from "@/state/copies";
-import { isFromSketch, isMarker } from "@/state/edits";
+import { drawnIn, isMarker, makesSolid } from "@/state/edits";
 
 import type { Picked } from "./selection";
 
@@ -24,6 +24,10 @@ const SURFACES: [RegExp, string][] = [
   [/^(?:inner )?ball /, "Ball"],
   [/^(?:inner )?ring /, "Ring"],
 ];
+
+/** Which end of a loft a flat end is, as in `end(s1)`. */
+const endOf = ({ sections: [first] }: Loft, name = "") =>
+  name.endsWith(`end(${first.id})`) ? "Start" : "End";
 
 /** The name of the part that this is on, by the step in front. */
 function partOn(name: string, document: EcadDocument | undefined) {
@@ -85,10 +89,14 @@ export function describe(
     // By its step, as not everyone who asks knows the part.
     return `${what} of ${document?.parts.find(({ id }) => id === step.part)?.name ?? step.name}`;
   }
-  const made = isFromSketch(step) ? step : undefined;
+  const made = makesSolid(step) ? step : undefined;
   const isCut = made?.operation === "cut";
   const ends: Record<string, string> =
-    made && made.kind !== "extrude" ? { start: "Start", end: "End" } : {};
+    made?.kind === "loft"
+      ? { end: endOf(made, tagged) }
+      : made && made.kind !== "extrude"
+        ? { start: "Start", end: "End" }
+        : {};
   const where = ends[side ?? ""]
     ? ends[side ?? ""]
     : side?.startsWith("top")
@@ -102,11 +110,14 @@ export function describe(
           : isCut
             ? "Wall"
             : "Side";
-  const sketch = document?.steps.find(({ id }) => id === made?.sketch);
+  const drawn = made && drawnIn({ steps: [made] })(made.id, tagged?.slice(side?.length ?? 0) ?? "");
+  const sketch = document?.steps.find(({ id }) => id === drawn);
   const line = sketch?.kind === "sketch" ? sketch.shapes.find(({ id }) => id === side) : undefined;
   if (line?.name) return `${line.name} of ${step?.name ?? partName}`;
   return `${where} of ${step?.name ?? partName}`;
 }
+
+const END = /\/(top|bottom|start|end|ledge)(?:\(|$)/;
 
 /** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
 export function describeEdge(called: string, document: EcadDocument | undefined): string {
@@ -124,9 +135,10 @@ export function describeEdge(called: string, document: EcadDocument | undefined)
   if (second === undefined)
     return `${kind === "revolve" || kind === "sweep" || kind === "import" ? "Edge" : "Corner"} of ${nameOf(first)}`;
   if (first !== second) return `Between ${nameOf(first)} and ${nameOf(second)}`;
-  const end = sides
-    .map((side) => /\/(top|bottom|start|end|ledge)(?:\(|$)/.exec(side)?.[1])
-    .find(Boolean);
+  const ended = sides.find((side) => END.test(side));
+  const end = END.exec(ended ?? "")?.[1];
+  const step = document?.steps.find(({ id }) => id === first);
+  if (step?.kind === "loft" && end) return `${endOf(step, ended)} of ${step.name}`;
   const places: Record<string, string> = {
     top: "Top",
     bottom: "Bottom",

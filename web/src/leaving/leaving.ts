@@ -5,6 +5,8 @@ import { cancelCombine, finishCombine, whyNotReady as whyNotCombined } from "@/c
 import { useCombine } from "@/combining/state";
 import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
+import { cancelLoft, finishLoft, whyNotDone as whyNotLofted } from "@/loft/mode";
+import { useLoft } from "@/loft/state";
 import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
 import { useShell } from "@/shell/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
@@ -74,6 +76,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotBlended(blend),
       finish: finishBlend,
       drop: cancelBlend,
+    };
+  const { draft: loft } = useLoft.getState();
+  if (loft?.isTouched)
+    return {
+      what: "loft",
+      whyNot: whyNotLofted(loft),
+      finish: finishLoft,
+      drop: cancelLoft,
     };
   const { draft: shell } = useShell.getState();
   if (shell?.isTouched)

@@ -127,6 +127,9 @@ export const goesRound = (draft: Pick<Draft, "kind" | "follows"> | undefined) =>
 /** Stands for every sketch that nothing is made of, beside the ids of other ones. */
 export const PATHS = "+paths";
 
+/** In what is kept: every sketch, as any of them can be picked. */
+export const EVERY = "+every";
+
 /**
  * The sketches whose lines stay in the view, by their ids, with spaces between them: the one that is
  * being turned, as one of them can be the axis, one that a point is being picked of, and those that a

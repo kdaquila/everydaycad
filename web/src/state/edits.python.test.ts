@@ -1078,6 +1078,77 @@ step.keep_lines = True`,
     model.sketches["base-outline"], ecad.Helix("X", "length", 3), name="Sweep 1")
 step.follow(ecad.Helix("X", 5, height=40, left_handed=True, reverse=True))`,
   ],
+  "a new part from one outline to another": [
+    edits.loftPart(plates, "two-plates", {
+      partName: "Part 1",
+      name: "Loft 1",
+      sections: [
+        { id: "s1", kind: "outline", sketch: "base-outline" },
+        { id: "s2", kind: "outline", sketch: "arm-outline" },
+      ],
+      smooth: false,
+      matches: [],
+    }),
+    `model.add_part("Part 1").loft([model.sketches["base-outline"],
+    model.sketches["arm-outline"]], name="Loft 1")`,
+  ],
+  "a loft that cuts, and then ends in a point": [
+    edits.changeLoft(
+      edits.addLoft(plates, "two-plates", {
+        name: "Loft 1",
+        part: "base",
+        operation: "cut",
+        sections: [
+          { id: "s1", kind: "outline", sketch: "base-outline" },
+          { id: "s2", kind: "outline", sketch: "arm-outline" },
+        ],
+        smooth: false,
+        matches: [
+          {
+            id: "m1",
+            places: [
+              { section: "s1", item: "p1" },
+              { section: "s2", item: "l1", along: 0.25 },
+            ],
+          },
+        ],
+      }),
+      "loft-1",
+      {
+        part: "base",
+        operation: "add",
+        sections: [
+          {
+            id: "s2",
+            kind: "outline",
+            sketch: "arm-outline",
+            areas: edits.toAreas([["l1", "l2", "l3", "l4"]]),
+          },
+          { id: "s1", kind: "outline", sketch: "base-outline" },
+          { id: "s3", kind: "point", at: { kind: "point", on: "origin" } },
+        ],
+        smooth: true,
+        matches: [
+          {
+            id: "m1",
+            places: [
+              { section: "s1", item: "p1" },
+              { section: "s2", item: "p2" },
+            ],
+          },
+        ],
+        keep_lines: true,
+      },
+    ),
+    `outlines = [model.sketches["base-outline"], model.sketches["arm-outline"]]
+step = model.parts["base"].loft(outlines, cut=True, name="Loft 1",
+    matches=[("base-outline/p1", ("arm-outline/l1", 0.25))])
+step.go_through([ecad.Outline(outlines[1], [["l1", "l2", "l3", "l4"]]), outlines[0], "origin"])
+step.match([("base-outline/p1", "arm-outline/p2")])
+step.smooth = True
+step.operation = "add"
+step.keep_lines = True`,
+  ],
   "parts from another program": [imported(kit), importing({ "kit-0a1b2c3d.step": kit })],
   "a newer version of what was imported": [
     update(kit, newerKit, { "my-kit": "Rotor" }),

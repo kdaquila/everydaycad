@@ -221,12 +221,17 @@ def draw_point(id: str, at: Vector) -> mt.PointShape:
     return mt.PointShape(id=id, at=(*at,))
 
 
+def _tidy(along: float | None) -> float | None:
+    """So that 0.875 doesn't come out as 0.8749999."""
+    return along if along is None else round(along, 6)
+
+
 def draw_loft(id: str, lines: Iterable[MeetingLine]) -> mt.LoftShape:
     """Which corners meet. The places have the names that a match in the file has."""
     drawn: list[mt.MeetingLine] = []
     for line in lines:
         one, other = (
-            mt.MeetingPlace(section=section, item=spot.on, along=spot.at)
+            mt.MeetingPlace(section=section, item=spot.on, along=_tidy(spot.at))
             for section, spot in zip(line.sections, line.spots, strict=True)
         )
         a, b = line.places

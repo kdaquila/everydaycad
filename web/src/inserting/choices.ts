@@ -1,7 +1,7 @@
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import type { Solid } from "@/server/shapes";
 import { whyNotFrom } from "@/state/copies";
-import { addInsert, changeInsert, isFromSketch, makesPart } from "@/state/edits";
+import { addInsert, changeInsert, makesPart, makesSolid } from "@/state/edits";
 
 import type { Draft } from "./state";
 
@@ -116,7 +116,7 @@ export const isBuiltOn = ({ steps }: EcadDocument, part: string | undefined) =>
   steps.some(
     (step) =>
       step.part === part &&
-      (isFromSketch(step) ||
+      (makesSolid(step) ||
         step.kind === "fillet" ||
         step.kind === "chamfer" ||
         step.kind === "shell"),

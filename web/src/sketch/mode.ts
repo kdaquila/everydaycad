@@ -3,6 +3,7 @@ import { whyNotBesideCombine } from "@/combining/state";
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { whyNotBesideBlend } from "@/blend/state";
+import { whyNotBesideLoft } from "@/loft/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
@@ -99,6 +100,7 @@ export const whyNotStart = () =>
   whyNotBesideExtrude() ??
   whyNotBesideBlend() ??
   whyNotBesideShell() ??
+  whyNotBesideLoft() ??
   whyNotBesideCombine() ??
   whyNotBesideHole() ??
   whyNotBesideQuick() ??

@@ -83,6 +83,8 @@ import {
 } from "@/sketch/mode";
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
+import { editLoft, startLoft, whyNotEditLoft, whyNotLoft } from "@/loft/mode";
+import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
@@ -620,7 +622,25 @@ const list = [
     whyNot: () => whyNotEditExtrude(selectedStep(), "sweep"),
     run: () => editExtrude(selectedStep()),
   },
-  later({ id: "loft", name: "Loft", menu: "Create", icon: "loft" }),
+  {
+    id: "loft",
+    name: "Loft",
+    menu: "Create",
+    icon: "loft",
+    help: "Goes from one outline to another, such as from a square foot to a round neck.",
+    isOn: isLofting,
+    whyNot: whyNotLoft,
+    run: startLoft,
+  },
+  {
+    id: "editLoft",
+    name: "Edit loft",
+    menu: "Create",
+    icon: "loft",
+    help: "Opens the loft that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditLoft(selectedStep()),
+    run: () => editLoft(selectedStep()),
+  },
   {
     id: "quickBox",
     name: "Quick box",
@@ -820,6 +840,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
+      whyNotBesideLoft() ??
       whyNotBesideCombine() ??
       whyNotBesideHole() ??
       whyNotBesideQuick() ??

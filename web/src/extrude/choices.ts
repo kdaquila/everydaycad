@@ -12,6 +12,7 @@ import {
   extrudePart,
   type FromSketch,
   makesPart,
+  type MakesSolid,
   toAreas,
   toSize,
   valueProblem,
@@ -60,10 +61,16 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
   return parts.filter((part) => made.has(part.id) && !used?.has(part.id));
 }
 
+/** What there is to know of a step to choose between those. */
+export interface OperationDraft extends Pick<Draft, "id" | "operation" | "part"> {
+  kind: MakesSolid["kind"];
+  before?: MakesSolid;
+}
+
 /** Why it can't add, cut or make a new part, or nothing when it can. */
 export function whyNotOperation(
   operation: Extrude["operation"],
-  { before, id, kind }: Pick<Draft, "before" | "id" | "kind">,
+  { before, id, kind }: Pick<OperationDraft, "before" | "id" | "kind">,
   document: EcadDocument | undefined,
 ) {
   if (operation === before?.operation) return undefined;

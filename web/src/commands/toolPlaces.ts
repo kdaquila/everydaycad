@@ -24,7 +24,7 @@ export const TOOL_SECTIONS: ToolSection[] = [
   {
     title: "Solid",
     column: ["extrude", "fillet"],
-    flapOut: ["revolve", "sweep", "shell", "hole", "combine", "quickBox", "quickCylinder"],
+    flapOut: ["revolve", "sweep", "loft", "shell", "hole", "combine", "quickBox", "quickCylinder"],
   },
   {
     title: "Assemble",

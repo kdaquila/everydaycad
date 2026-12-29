@@ -11,6 +11,7 @@ import type {
   RigidGroup,
   Note,
   NoteSpot,
+  Loft,
   Shell,
   Sketch,
   Variable,
@@ -466,6 +467,9 @@ export const roundsIn = (document: EcadDocument | undefined, id: string | undefi
     (step): step is Fillet | Chamfer =>
       (step.kind === "fillet" || step.kind === "chamfer") && step.id === id,
   );
+
+export const loftIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is Loft => step.kind === "loft" && step.id === id);
 
 export const shellIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Shell => step.kind === "shell" && step.id === id);

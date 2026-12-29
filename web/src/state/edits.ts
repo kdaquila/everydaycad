@@ -10,10 +10,12 @@ import type {
   Import,
   Insert,
   Joint,
+  Loft,
   Material,
   MotionLink,
   Note,
   NoteSpot,
+  OutlineSection,
   Part,
   PlaneStep,
   PointStep,
@@ -212,6 +214,7 @@ function takenItemIds(file: EcadFile, sketch: Sketch) {
   // Areas and face names elsewhere can still mention a line that was deleted.
   for (const thing of file.documents.flatMap(({ steps, notes = [] }) => [...steps, ...notes])) {
     const isOnIt = "sketch" in thing && thing.sketch === sketch.id;
+    if ("kind" in thing && thing.kind === "loft") mentionedBy(thing, sketch.id).forEach(take);
     mapText(thing, (text, field) =>
       (GEOMETRY.has(field) && text.includes("/")) || (field === "around" && isOnIt)
         ? take(text)
@@ -369,14 +372,21 @@ export function withNewItems(sketch: Sketch, document: string, ids: NewId[]): Sk
   };
 }
 
-/** The sketch that each step was made from. */
-const sketchesOf = ({ steps }: EcadDocument) =>
-  new Map(
-    steps.flatMap((each) => {
-      if (isFromSketch(each)) return [[each.id, each.sketch]];
-      return each.kind === "sketch" ? [[each.id, each.id]] : []; // As in row/l1.
-    }),
-  );
+/**
+ * Finds the sketch that something in a name is drawn in: by the step in front of it, and what comes
+ * right after it. On a loft that says which outline, as in `vase/l1(s2)`. As `drawn_in` in format.py.
+ */
+export function drawnIn({ steps }: Pick<EcadDocument, "steps">) {
+  const byId = new Map(steps.map((each) => [each.id, each]));
+  return (id: string, after: string) => {
+    const step = byId.get(id);
+    if (isFromSketch(step)) return step.sketch;
+    if (step?.kind === "sketch") return id; // As in row/l1.
+    if (step?.kind !== "loft") return undefined;
+    const outline = /^\(([a-z]+\d+)[-)]/.exec(after)?.[1];
+    return outlinesOf(step).find((each) => each.id === outline)?.sketch;
+  };
+}
 
 /** All the steps in front of a name, and the point or line after them, if that is what it has. */
 const NAMED = /(?<![a-z0-9/-])((?:[a-z0-9-]+\/)+)((?:[a-z]+[0-9]+(?![a-z0-9]))?)/g;
@@ -388,7 +398,7 @@ const NAMED = /(?<![a-z0-9/-])((?:[a-z0-9-]+\/)+)((?:[a-z]+[0-9]+(?![a-z0-9]))?)
 function followOriginals(file: EcadFile, document: EcadDocument, ids: NewId[]) {
   const homes = homesOf(file);
   const follow = (name: string) =>
-    name.replace(NAMED, (all: string, steps: string, item: string) => {
+    name.replace(NAMED, (all: string, steps: string, item: string, at: number) => {
       const [first = "", ...others] = steps.slice(0, -1).split("/");
       if (!others.length) return all; // It is about something of this document itself.
       let [home, step] = [document, first];
@@ -400,7 +410,7 @@ function followOriginals(file: EcadFile, document: EcadDocument, ids: NewId[]) {
         [home, step] = [next, other];
         said.push(newIdOf(ids, "documents", home.id, "steps", step));
       }
-      const sketch = sketchesOf(home).get(step);
+      const sketch = drawnIn(home)(step, name.slice(at + all.length));
       const now = sketch === undefined ? item : newItemIdOf(ids, home.id, sketch, item);
       return `${said.join("/")}/${now}`;
     });
@@ -438,14 +448,14 @@ export function withNewIds<Data>(
   const part = find("parts");
   const step = find("steps");
   const joint = find("joints");
-  const sketches = sketchesOf(document);
+  const sketchOf = drawnIn(document);
   return mapText(data, (text, field) => {
     if (PARTS.has(field)) return part(text);
     if (STEPS.has(field)) return step(text);
     if (JOINTS.has(field)) return joint(text);
     if (!GEOMETRY.has(field)) return text;
-    const renamed = text.replace(ITEM_OF_STEP, (_, from: string, item: string) => {
-      const sketch = sketches.get(from);
+    const renamed = text.replace(ITEM_OF_STEP, (all: string, from: string, item: string, at) => {
+      const sketch = sketchOf(from, text.slice(Number(at) + all.length));
       return `${from}/${sketch ? newItemIdOf(ids, document.id, sketch, item) : item}`;
     });
     return (renamed === text ? text : inOrder(renamed, steps)).replace(STEP_IN_NAME, step);
@@ -547,6 +557,41 @@ function roomIn(file: EcadFile, document: string, sketch: Sketch, ids: NewId[]):
   );
 }
 
+/**
+ * What a loft goes through, with new ids for what its areas and matches have of the sketches. The
+ * sketches themselves still have the old ones.
+ */
+export function withNewDrawn<Own extends { sections: LoftSection[]; matches?: Match[] }>(
+  { sections, matches }: Own,
+  document: string,
+  ids: NewId[],
+): Pick<Own, "sections" | "matches"> {
+  const sketches = new Map(outlinesOf({ sections }).map(({ id, sketch }) => [id, sketch]));
+  const follow = (sketch: string, item: string) => newItemIdOf(ids, document, sketch, item);
+  const next = {
+    sections: sections.map((section) =>
+      section.kind === "outline"
+        ? mapText(section, (text, field) => {
+            if (field !== "around") return text;
+            const item = text.replace(/^-/, "");
+            return text.slice(0, text.length - item.length) + follow(section.sketch, item);
+          })
+        : section,
+    ),
+    ...(matches && {
+      matches: matches.map((match) => ({
+        ...match,
+        places: match.places.map((place) => ({
+          ...place,
+          item: follow(sketches.get(place.section) ?? "", place.item),
+        })),
+      })),
+    }),
+  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- There are as many as before.
+  return next as Pick<Own, "sections" | "matches">;
+}
+
 /** What each file became, so that the same version stays the same object everywhere. */
 const withIds = new WeakMap<EcadFile, { ids: NewId[]; to: EcadFile }>();
 
@@ -595,6 +640,7 @@ function putIds(file: EcadFile, ids: NewId[]): EcadFile {
       });
     const steps = document.steps.map((step) => {
       if (step.kind === "sketch") return withNewItems(step, document.id, free);
+      if (step.kind === "loft") return { ...step, ...withNewDrawn(step, document.id, free) };
       if (!isFromSketch(step)) return step;
       return mapText(step, (text, field) => {
         if (field !== "around") return text;
@@ -836,14 +882,42 @@ export function toAreas(areas: string[][]): Extrude["areas"] {
 /** A step that makes something solid out of the areas of a sketch. */
 export type FromSketch = Extrude | Revolve | Sweep;
 
+/** The same, with those that go by several sketches. */
+export type MakesSolid = FromSketch | Loft;
+
+export const makesSolid = (step: Step | undefined): step is MakesSolid =>
+  isFromSketch(step) || step?.kind === "loft";
+
 /** Whether a part starts with this step. */
-export const makesPart = (step: Step): step is FromSketch | Import | Insert =>
+export const makesPart = (step: Step): step is MakesSolid | Import | Insert =>
   step.kind === "import" ||
   step.kind === "insert" ||
-  (isFromSketch(step) && step.operation === "new");
+  (makesSolid(step) && step.operation === "new");
 
 export const isFromSketch = (step: Step | undefined): step is FromSketch =>
   step?.kind === "extrude" || step?.kind === "revolve" || step?.kind === "sweep";
+
+/** The outlines that a loft goes through, without the points. */
+export const outlinesOf = ({ sections }: { sections: LoftSection[] }): OutlineSection[] =>
+  sections.flatMap((section) => (section.kind === "outline" ? [section] : []));
+
+/** The sketches that a step makes something solid from. */
+export const sketchesOf = (step: Step): string[] =>
+  step.kind === "loft"
+    ? outlinesOf(step).map(({ sketch }) => sketch)
+    : isFromSketch(step)
+      ? [step.sketch]
+      : [];
+
+/** The points and lines of a sketch that a loft has in its areas and matches. */
+export function mentionedBy({ sections, matches }: Loft, sketch: string): string[] {
+  const ours = outlinesOf({ sections }).filter((each) => each.sketch === sketch);
+  const around = ours.flatMap(({ areas = [] }) => areas.flatMap((area) => area.around));
+  const places = (matches ?? []).flatMap((match) =>
+    match.places.filter(({ section }) => ours.some(({ id }) => id === section)),
+  );
+  return [...around.map((name) => name.replace(/^-/, "")), ...places.map(({ item }) => item)];
+}
 
 /** What there is to choose about all of them. Without areas it takes the whole sketch. */
 type Chosen = Pick<Extrude, "part" | "operation" | "areas" | "keep_lines">;
@@ -975,7 +1049,7 @@ export const changeExtrude = (file: EcadFile, id: string, push: Push): EcadFile 
  * What a step calls something on one of its widths, such as `l1(w1)`, or along a piece of its path,
  * such as `l1(s1)` or `l1(s1-s2)`. As in `format.py`.
  */
-const TAGGED = /(?:[a-z]+[0-9]+|ledge)\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|back)\)/g;
+const TAGGED = /(?:[a-z]+[0-9]+|ledge|end)\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|back)\)/g;
 
 /**
  * An id for another width of an extrude, or another piece of a path. It is none that is in use, or that
@@ -999,8 +1073,79 @@ export function newWidthId(file: EcadFile, document: EcadDocument, others: strin
 /** The parts of a step that the names of its faces mention. */
 function tagsOf(step: Step): { id: string }[] {
   if (step.kind === "extrude") return step.widths ?? [];
+  if (step.kind === "loft") return step.sections;
   return step.kind === "sweep" && step.path.kind === "along" ? step.path.items : [];
 }
+
+// Lofts
+
+export type LoftSection = Loft["sections"][number];
+type Match = NonNullable<Loft["matches"]>[number];
+
+/** What there is to choose about one. */
+export interface Lofted extends Pick<Loft, "part" | "operation" | "keep_lines"> {
+  /** In order. A loft needs two or more. */
+  sections: LoftSection[];
+  smooth: boolean;
+  matches: Match[];
+}
+
+/** The file leaves out what makes no difference, like the Python API does. */
+function loftFrom(
+  step: Pick<Loft, "id" | "name" | "note" | "group">,
+  { part, operation, sections, smooth, matches, keep_lines }: Lofted,
+): Loft {
+  const [first, second, ...others] = sections;
+  if (!first || !second) throw new Error("A loft needs two outlines, or an outline and a point.");
+  return {
+    ...step,
+    kind: "loft",
+    part,
+    operation,
+    sections: [first, second, ...others],
+    ...(smooth && { smooth }),
+    ...(isAny(matches) && { matches }),
+    ...(keep_lines && operation === "add" && { keep_lines }),
+  };
+}
+
+/** Adds a loft at the end of a document's steps. */
+export const addLoft = (
+  file: EcadFile,
+  documentId: string,
+  { name, ...lofted }: { name: string } & Lofted,
+): EcadFile => addStep(file, documentId, loftFrom({ id: newId(file, "step", name), name }, lofted));
+
+/** Adds a part with the loft that makes it. Sketches that aren't in a part yet go along. */
+export function loftPart(
+  file: EcadFile,
+  documentId: string,
+  { partName, ...lofted }: { name: string; partName: string } & Omit<Lofted, "part" | "operation">,
+): EcadFile {
+  const part = newId(file, "part", partName);
+  const added: EcadFile = {
+    ...file,
+    documents: file.documents.map((document) =>
+      document.id === documentId
+        ? { ...document, parts: [...document.parts, { id: part, name: partName }] }
+        : document,
+    ),
+  };
+  const joined = outlinesOf(lofted).reduce(
+    (before, { sketch: id }) =>
+      changeSketch(before, id, (sketch) => (sketch.part ? sketch : { ...sketch, part })),
+    added,
+  );
+  return addLoft(joined, documentId, { ...lofted, part, operation: "new" });
+}
+
+/** Changes everything that was chosen about a loft. */
+export const changeLoft = (file: EcadFile, id: string, lofted: Lofted): EcadFile =>
+  changeSome(file, [id], (step) => {
+    if (step.kind !== "loft") return step;
+    const { name, note, group } = step;
+    return loftFrom({ id, name, ...(note && { note }), ...(group && { group }) }, lofted);
+  });
 
 // Combines
 
@@ -1150,13 +1295,28 @@ export const changeShell = (file: EcadFile, id: string, hollow: Hollow): EcadFil
     }),
   );
 
-/** Lets an extrude or a revolve take these areas of its sketch, each by the shapes around it. */
-function pickAreas(file: EcadFile, id: string, picks: string[][]): EcadFile {
+/** The areas that a step takes of a sketch, if it names them. */
+export const areasFrom = (step: Step, sketch: string): Area[] | undefined =>
+  step.kind === "loft"
+    ? outlinesOf(step).find((each) => each.sketch === sketch)?.areas
+    : isFromSketch(step) && step.sketch === sketch
+      ? step.areas
+      : undefined;
+
+/** The step with these areas of a sketch, in place of those that it took. */
+function withAreas(step: Step, sketch: string, areas: NonNullable<Extrude["areas"]>): Step {
+  if (isFromSketch(step)) return step.sketch === sketch ? { ...step, areas } : step;
+  if (step.kind !== "loft") return step;
+  const [first, second, ...others] = step.sections;
+  const change = (section: LoftSection): LoftSection =>
+    section.kind === "outline" && section.sketch === sketch ? { ...section, areas } : section;
+  return { ...step, sections: [change(first), change(second), ...others.map(change)] };
+}
+
+/** Lets a step take these areas of a sketch, each by the shapes around it. */
+function pickAreas(file: EcadFile, id: string, sketch: string, picks: string[][]): EcadFile {
   const areas = toAreas(picks);
-  if (!areas) return file;
-  return changeSteps(file, (steps) =>
-    steps.map((step) => (isFromSketch(step) && step.id === id ? { ...step, areas } : step)),
-  );
+  return areas ? changeSome(file, [id], (step) => withAreas(step, sketch, areas)) : file;
 }
 
 /**
@@ -1169,22 +1329,21 @@ export const putTrimmed = (
   picks: Record<string, string[][]>,
 ): EcadFile => {
   let next = changeSketch(file, sketch.id, () => sketch);
-  for (const [step, areas] of Object.entries(picks)) next = pickAreas(next, step, areas);
+  for (const [step, areas] of Object.entries(picks)) next = pickAreas(next, step, sketch.id, areas);
   return next;
 };
 
-/** Changes the names of the areas that extrudes and revolves take of a sketch, after its lines were changed. */
+/** Changes the names of the areas that other steps take of a sketch, after its lines were changed. */
 export const followAreas = (
   file: EcadFile,
   sketch: string,
   follow: (around: string[]) => string[],
 ): EcadFile =>
   changeSteps(file, (steps) =>
-    steps.some((step) => isFromSketch(step) && step.sketch === sketch && step.areas)
+    steps.some((step) => areasFrom(step, sketch))
       ? steps.map((step) => {
-          if (!isFromSketch(step) || step.sketch !== sketch || !step.areas) return step;
-          const areas = toAreas(step.areas.map(({ around }) => follow(around)));
-          return areas ? { ...step, areas } : step;
+          const areas = toAreas(areasFrom(step, sketch)?.map(({ around }) => follow(around)) ?? []);
+          return areas ? withAreas(step, sketch, areas) : step;
         })
       : steps,
   );

@@ -1,4 +1,5 @@
 import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
+import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
 import { awake } from "@/state/combining";
 import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
@@ -58,6 +59,7 @@ export function whyNotExport() {
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
   if (isBlending()) return whyNotBesideBlend();
+  if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
   if (isDrilling()) return whyNotBesideHole();
@@ -208,6 +210,9 @@ useExtrude.subscribe(() => {
 });
 useBlend.subscribe(() => {
   if (isBlending()) cancelExport();
+});
+useLoft.subscribe(() => {
+  if (isLofting()) cancelExport();
 });
 useShell.subscribe(() => {
   if (isShelling()) cancelExport();

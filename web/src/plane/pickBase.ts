@@ -3,6 +3,7 @@ import type { Vector3 } from "three";
 import { keptSketches, useExtrude } from "@/extrude/state";
 import type { Position } from "@/format";
 import { isSame } from "@/isSame";
+import { keptByLoft, useLoft } from "@/loft/state";
 import { hover, type Picked, useSelection } from "@/model/selection";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
@@ -65,7 +66,7 @@ type Seeker = Pick<Draft, "id" | "kind" | "picks">;
 export function shownSketches() {
   const document = currentDocument();
   const { selected } = useSelection.getState();
-  const kept = keptSketches(useExtrude.getState());
+  const kept = keptSketches(useExtrude.getState()) ?? keptByLoft(useLoft.getState());
   return (document?.steps ?? []).flatMap((step) => {
     const plane =
       step.kind === "sketch" && isShown(step, document!, selected, kept)

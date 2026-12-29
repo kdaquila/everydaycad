@@ -5,6 +5,7 @@ import { editCombine } from "@/combining/mode";
 import { usedUp } from "@/state/combining";
 import { areasOf } from "@/area/areas";
 import { editBlend } from "@/blend/mode";
+import { editLoft } from "@/loft/mode";
 import { editShell } from "@/shell/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
@@ -104,13 +105,15 @@ const canPickAgain = ({ where, choices }: Problem, step: Step) =>
       ? where.endsWith("/original")
       : step.kind === "combine"
         ? where.includes("/others/")
-        : isFromSketch(step)
-          ? where.endsWith(`/${targetField(step.kind)}`) ||
-            (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
-            (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-          : Boolean(choices?.length) ||
-            (isMarker(step) && LOST.test(where)) ||
-            (step.kind === "sketch" && lostRule(where, step) !== undefined);
+        : step.kind === "loft"
+          ? /\/(?:sections|matches)\//.test(where)
+          : isFromSketch(step)
+            ? where.endsWith(`/${targetField(step.kind)}`) ||
+              (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
+              (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
+            : Boolean(choices?.length) ||
+              (isMarker(step) && LOST.test(where)) ||
+              (step.kind === "sketch" && lostRule(where, step) !== undefined);
 
 /** The constraint or dimension that a problem is about, if what it was tied to is gone. */
 function lostRule(where: string, sketch: Sketch) {
@@ -137,6 +140,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
     );
   else if (isFromSketch(step)) editExtrude(id);
   else if (isRounds(step)) editBlend(id);
+  else if (kind === "loft") editLoft(id);
   else if (kind === "shell") editShell(id);
   else if (kind === "import") editImport(id);
   else if (kind === "insert") editInsert(id);

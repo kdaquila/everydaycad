@@ -342,14 +342,17 @@ export function Dot({
   at,
   color,
   size = 14,
+  order = 2,
 }: {
   at: [number, number, number];
   color: string;
   size?: number;
+  /** Of things that are drawn over everything, a higher one goes over a lower one. */
+  order?: number;
 }) {
   const place = useMemo(() => new Float32Array(at), [at]);
   return (
-    <points renderOrder={2}>
+    <points renderOrder={order}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[place, 3]} />
       </bufferGeometry>
