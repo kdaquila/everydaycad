@@ -695,6 +695,7 @@ Built for [issue 261](https://github.com/kdaquila/everydaycad/issues/261), in [d
 
 - 5 of 256 cuts with random outlines through a plate were wrong, all with a taper, by 0.6 to 89 mm³. For one of them nothing was taken away, and it said that the cut misses the part.
 - For some outlines it goes wrong at nearly every taper, so a slightly different one doesn't always help.
+- **A very short handle sets it off.** Triangles with one curved corner were cut through the same plate at random tapers. With a handle of 0.01 to 0.07 mm, 211 of 230 had one of the signs below, and more than 50 were wrong. With both handles 1 mm or longer, none of 879 had one. The outlines above that went wrong and were kept for the tests have such handles too.
 - None of about 100 curved outlines without a taper went wrong, and none of 729 pairs of boxes, balls, rods, cones, tubes, rings and rounded boxes, cut and joined, many of them flush or only touching. One join of those came out broken, which was refused before too.
 
 **How it is noticed:** a wrong result always had a sign, and looking for those takes 0.04 to 1.3 ms for all of a sample file, and 4.5 ms for a part of 162 steps that takes 7 seconds. No join or cut in the samples has one.
