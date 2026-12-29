@@ -120,6 +120,38 @@ def test_a_fillet_on_the_other_side_is_only_there():
     assert size_of(model, "bracket") == pytest.approx(2 * BRACKET - SOFT)
 
 
+@pytest.mark.parametrize("on, across", [("XY", "YZ"), ("XZ", "YZ"), ("YZ", "XZ")])
+def test_two_halves_of_a_hole_are_one_hole(on: str, across: str):
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline", on=on)
+    outline.rectangle(40, 20, at=(0, -10))
+    part.extrude(outline, 5, name="Base")
+    spot = part.add_sketch("Spot", on=on)
+    spot.circle(8, at=(0, 0))
+    part.cut(spot, name="Hole")
+    part.mirror(across, name="Whole")
+    assert len(model.rebuild().parts["plate"].shape.faces()) == 7
+    part.fillet("base/top & hole/o1", 0.5)
+    assert not model.problems
+
+
+def test_half_a_ring_makes_a_ring():
+    model = ecad.new("Test")
+    part = model.add_part("Ring")
+    half = part.add_sketch("Half")
+    half.arc((0, -10), (0, 10), 10)
+    half.arc((0, -5), (0, 5), 5)
+    half.path([(0, 10), (0, 5)])
+    half.path([(0, -10), (0, -5)])
+    part.extrude(half, 5, name="Base")
+    part.mirror("YZ", name="Whole")
+    assert size_of(model, "ring") == pytest.approx(75 * pi * 5)
+    solid = model.rebuild().parts["ring"].shape
+    assert solid.is_valid
+    assert len(solid.faces()) == 4
+
+
 # Steps of a part
 
 
@@ -134,6 +166,23 @@ def test_a_step_goes_on_the_other_side_with_its_fillet():
     two = size_of(model) - PLATE
     mirror.remove()
     assert two == pytest.approx(2 * (size_of(model) - PLATE))
+
+
+@pytest.mark.parametrize("is_first", [True, False])
+def test_a_fillet_goes_along_where_the_other_side_is_on_another_face(is_first: bool):
+    """A peg on the left end of a plate is on its right end there."""
+    model, part, _ = plate()
+    sketch = part.add_sketch("Lug", on="base/l4")
+    sketch.circle(6, at=(5, 5))
+    peg = part.extrude(sketch, 8, name="Peg")
+    if is_first:
+        part.fillet("peg/o1 & base/l4", 1)
+    mirror = part.mirror("YZ", peg, name="Flip")
+    if not is_first:
+        part.fillet("peg/o1 & base/l4", 1)
+    both = size_of(model) - PLATE
+    mirror.remove()
+    assert both == pytest.approx(2 * (size_of(model) - PLATE))
 
 
 def test_a_cut_through_all_is_worked_out_again():

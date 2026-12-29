@@ -46,6 +46,7 @@ from everydaycad.arraying import (
     NotRepeated,
     Tool,
     Within,
+    edges_on_copy,
     moved,
     other_half,
 )
@@ -1864,7 +1865,8 @@ class _Builder:
                 raise StepError(f'"{name}" has a problem. Fix that first.')
         left = skipped(step)
         copies = [it for it in array.all_copies() if it.id not in left]
-        laid = Laid(step.id, inside, tuple(it.id for it in copies))
+        flip = copies[0].placing if isinstance(step, Mirror) else None
+        laid = Laid(step.id, inside, tuple(it.id for it in copies), flip)
         originals = [it for id in step.repeats or () for it in self._items(id)]
         if len(originals) * len(copies) > MOST_IN_ALL:
             message = f"That makes {len(originals) * len(copies):,} copies, and an "
@@ -1934,7 +1936,7 @@ class _Builder:
         if refused := self._change(step, key, before, build):
             raise StepError(refused.why)
         inside = frozenset(closure(self._steps, step))
-        array.laid = Laid(step.id, inside, (MIRRORED,))
+        array.laid = Laid(step.id, inside, (MIRRORED,), flip)
         self._arrays[step.id] = array
 
     def _flip(self, step: Mirror | Insert, across: str) -> tuple[Placing, Plain]:
@@ -2916,12 +2918,23 @@ class _Blending:
         the size that it has there."""
         taken = {edge for group in groups for edge in group.edges}
         arrays = [it.for_spread for it in self.arrays]
+        made_by = {
+            other: array
+            for array in self.arrays
+            if array.flip
+            for _, _, names in self._groups()
+            for name in names
+            for copy in array.copies
+            if (other := renamed(name, array.inside, array.id, copy))
+        }
         for (_, _, names), group, own in zip(
             self._groups(), groups, called, strict=True
         ):
             for place, name in enumerate(names, 1):
                 for copy in spread([name], arrays):
-                    for edge in finder.on_copy(copy) if copy != name else ():
+                    if copy == name:
+                        continue
+                    for edge in edges_on_copy(finder, name, copy, made_by.get(copy)):
                         if edge not in taken:
                             taken.add(edge)
                             group.edges.append(edge)

@@ -823,7 +823,7 @@ print(len(right.faces), round(left.volume) == round(right.volume))  # 10 True
 - **`part.mirror(across, what)`** puts one step or several on the other side too. These are the same ones that an array can repeat, and arrays.
 - **`part.mirrored_copy(across)`** makes a linked part. It changes along with its original, and lies on the other side of where that is now. After that it has a place of its own.
 - **A fillet or chamfer can't be mirrored by itself.** Put it on the original, before the mirror or after it, and it goes on the other side.
-- `mirror.called(name)` says what the other side calls a face or edge of the original: `flip/2(peg/top)` for `peg/top`. On a mirrored copy, use `left.called(name)`.
+- `mirror.called(name)` says what the other side calls a face or edge of the original: `flip/2(peg/top)` for `peg/top`. An edge where what you mirror meets the rest of the part can be on another face there, so look those up in `part.edges`. On a mirrored copy, use `left.called(name)`.
 - Change it with `mirror.across` and `mirror.use(...)`. For a mirrored copy, that is `model.inserts["left"].across`. `model.mirrors` has all of the first kind.
 - What turns one way comes out the other way: the image of a right-handed thread is left-handed.
 - **It takes longer with many.** On a plate, 100 holes take about a quarter of a second and 400 about one. A bevel on each of them makes that five seconds.

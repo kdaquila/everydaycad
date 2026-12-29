@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from build123d import Edge
 
 from everydaycad.blend import Group, NotBlended, blend
-from everydaycad.combining import put
+from everydaycad.combining import put, ready_to_mirror
 from everydaycad.format_types import (
     Chamfer,
     Extrude,
@@ -104,10 +104,25 @@ class Laid:
     """Every step that it repeats."""
     copies: tuple[str, ...]
     """Those that aren't skipped."""
+    flip: Placing | None = None
+    """For a mirror, what puts things on the other side."""
 
     @property
     def for_spread(self) -> tuple[str, Collection[str], Collection[str]]:
         return self.id, self.inside, self.copies
+
+
+def edges_on_copy(
+    finder: EdgeFinder, original: str, copy: str, array: Laid | None
+) -> list[Edge]:
+    """The edges on a copy, by the name that they should have. On the other side of a
+    mirror, a step can meet another face than it does here: a peg on the left end is on
+    the right end there. So then it goes by where that is. `array` is what made the
+    copy, if that is all that did."""
+    found = finder.on_copy(copy)
+    if not found and array and array.flip:
+        found = finder.across(original, copy, array.flip.undone)
+    return found
 
 
 @dataclass(frozen=True)
@@ -131,7 +146,7 @@ class Making:
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
-        now = part
+        now = ready_to_mirror(part) if self.is_mirror else part
         is_changed = False
         for work in self.work:
             if isinstance(work, (Fillet, Chamfer)):
@@ -242,9 +257,11 @@ class Making:
             for copy in self.laid.copies:
                 for name in names:
                     own = renamed(name, self.laid.inside, self.laid.id, copy)
-                    for edge in finder.on_copy(own) if own else ():
+                    if not own:
+                        continue
+                    for edge in edges_on_copy(finder, name, own, self.laid):
                         if edge not in taken:
-                            edges.setdefault(edge, own or "")
+                            edges.setdefault(edge, own)
             taken.update(edges)
             if edges:
                 groups.append(Group(self.size_of(size), [*edges]))
@@ -293,6 +310,7 @@ def other_half(
         }
 
     image = put(part, across)
+    part = ready_to_mirror(part)
     image = replace(
         image,
         raw_names=names(image.raw_names),
