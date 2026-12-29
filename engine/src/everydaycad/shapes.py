@@ -25,10 +25,14 @@ from functools import partial
 from typing import Any
 
 from build123d import Edge, Face, Vertex
+from nanocct.BRep import BRep_Tool
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.gp import gp_Pnt
 
 from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound, untagged
 from everydaycad.naming import NamedSolid
+from everydaycad.placing import Placing
 
 AND = " & "
 
@@ -472,6 +476,7 @@ class EdgeFinder:
         self._edges = shapes.edges
         self._at: dict[str, set[int]] = {}
         faces = [solid.names[it.shape] for it in shapes.faces]
+        self._faces = [*zip(shapes.faces, faces, strict=True)]
         for index, edge in enumerate(shapes.edges):
             for name in edge.points:
                 self._at.setdefault(name, set()).add(index)
@@ -491,6 +496,40 @@ class EdgeFinder:
             found = [it for it in some if self._edges[it].fits(base)]
             found = found if len(found) == 1 else []
         return [self._edges[it].shape for it in found]
+
+    def across(self, original: str, name: str, back: Placing) -> list[Edge]:
+        """The same for the other side of a mirror, where the step can meet a face with
+        another name: the one that lies where the image of the first one would be.
+        `back` puts things on the side of the original."""
+        base, near = _split(name)
+        both = zip(base.split(AND), _split(original)[0].split(AND), strict=True)
+        parts = [(it, it != was) for it, was in both]
+        there = [self._at.get(it, set[int]()) for it, is_new in parts if is_new]
+        met = [
+            [face.shape for face, own in self._faces if it in own]
+            for it, is_new in parts
+            if not is_new
+        ]
+        if not there or not met:
+            return []
+        on_copy = [self._edges[at].shape for at in sorted(set.intersection(*there))]
+        found = [
+            edge
+            for edge in on_copy
+            if all(any(_would_lie_on(edge, face, back) for face in on) for on in met)
+        ]
+        return found if not near or len(found) == 1 else []
+
+
+def _would_lie_on(edge: Edge, face: Face, place: Placing) -> bool:
+    """Whether an edge would be on the surface of a face, if it were put there."""
+    surface = BRep_Tool.Surface_s(face.wrapped)
+    for step in range(5):
+        at = gp_Pnt(*place.point(tuple(edge.position_at(step / 4))))
+        nearest = GeomAPI_ProjectPointOnSurf(at, surface)
+        if not nearest.NbPoints() or nearest.LowerDistance() > 1e-5:
+            return False
+    return True
 
 
 def _counted(name: str) -> str | None:

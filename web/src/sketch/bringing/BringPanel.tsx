@@ -5,6 +5,7 @@ import { aboveZero, PlainNumber } from "@/pieces/PlainNumber";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { type FoundShape, sizeOf, type Unit, UNITS } from "@/state/linework";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import {
   cancelBringing,
@@ -128,9 +129,15 @@ export function BringPanel() {
       />
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-        {problem && <p className="text-error-text">{problem}</p>}
+        {problem && (
+          <p className="text-error-text">
+            <Said text={problem} />
+          </p>
+        )}
         {lines.warnings.map((warning) => (
-          <p key={warning}>{warning}</p>
+          <p key={warning}>
+            <Said text={warning} />
+          </p>
         ))}
       </output>
     </ToolPanel>

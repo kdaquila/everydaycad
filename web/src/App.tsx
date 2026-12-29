@@ -23,6 +23,7 @@ import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
 import { ArrayTool } from "@/array/ArrayTool";
+import { MirrorTool } from "@/mirror/MirrorTool";
 import { ShellTool } from "@/shell/ShellTool";
 import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
@@ -129,6 +130,7 @@ export function App() {
       <BlendTool />
       <ShellTool />
       <ArrayTool />
+      <MirrorTool />
       <LoftTool />
       <CombineTool />
       <HoleTool />

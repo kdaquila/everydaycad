@@ -7,6 +7,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import {
   canGoHalfway,
@@ -196,12 +197,16 @@ function Outcome({ draft }: { draft: Draft }) {
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere text-muted empty:hidden">
       {asked && <p>{asked}</p>}
       {isFinishing && <p>Working out where the parts go…</p>}
-      {problem && <p className="text-error-text">{problem}</p>}
+      {problem && (
+        <p className="text-error-text">
+          <Said text={problem} />
+        </p>
+      )}
       {!asked && !problem && look?.left && <p>{leftInWords(look.left)}</p>}
       {!asked &&
         look?.warnings.map((message) => (
           <p key={message} className="text-warning">
-            {message}
+            <Said text={message} />
           </p>
         ))}
       {isChanged(draft) && !isSettled(draft) && losesFormulas(draft) && (

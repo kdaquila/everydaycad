@@ -17,6 +17,7 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { sketchIn, useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import {
   canTurnRound,
@@ -270,10 +271,14 @@ function Outcome() {
   return (
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-      {problem && !isAboutShape() && <p className="text-error-text">{problem}</p>}
+      {problem && !isAboutShape() && (
+        <p className="text-error-text">
+          <Said text={problem} />
+        </p>
+      )}
       {state.look?.breaks.map(({ name, message }) => (
         <p key={name} className="text-warning">
-          {name} won't work after this. {message}
+          {name} won't work after this. <Said text={message} />
         </p>
       ))}
     </output>

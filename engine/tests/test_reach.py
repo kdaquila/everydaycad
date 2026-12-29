@@ -433,6 +433,36 @@ def test_a_cut_through_the_next_curved_thing(around: list[PathPoint]):
     assert size(part) == near(blob * 0.9 + 100 * 10 * 100)
 
 
+# A drop with its tip down. Its curves have no handle there, so they stand still. After
+# a fifth of each, they are 2.4 mm from the middle.
+DROP = [(0, 20), PathPoint(0, 40, ahead=(-25, 0))]
+UNDER = 75 * (20 * 0.2**2 - 20 * 0.2**3 + 30 * 0.2**4 - 52 * 0.2**5 + 20 * 0.2**6)
+"""The area under one of them up to there, down to the ground."""
+
+
+def test_a_cut_through_the_next_thing_with_a_tip():
+    model = ecad.new("Test")
+    part, _, _ = bar(model, "Drop", *DROP)
+    part.cut(square(part, 20), up_to="next")
+    assert size(part) == near(2 * 150 * 90)
+
+
+def test_an_extrude_up_to_the_next_thing_with_a_tip():
+    model = ecad.new("Test")
+    bar(model, "Drop", *DROP)
+    post = model.add_part("Post")
+    post.extrude(square(post, 2.4), up_to="next")
+    assert size(post) == near(2 * UNDER * 10)
+
+
+def test_up_to_a_face_that_starts_at_a_tip():
+    model = ecad.new("Test")
+    _, _, sides = bar(model, "Drop", *DROP)
+    post = model.add_part("Post")
+    post.extrude(square(post, 1.2, at=1.2), up_to=sides[0])
+    assert size(post) == near(UNDER * 10)
+
+
 @pytest.mark.parametrize("thick", [4, dormant(1), dormant(0.5), 0.1])
 def test_a_thin_frame_cuts_only_the_next_wall(thick: float):
     model = ecad.new("Test")

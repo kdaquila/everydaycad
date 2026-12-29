@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Said } from "@/pieces/Said";
 
 /** A label with its control beside it, and what's wrong underneath. */
 export function LabelledRow({
@@ -22,7 +23,7 @@ export function LabelledRow({
       </label>
       {problem && (
         <p id={problemId} className="mt-1 ml-21.5 text-small wrap-anywhere text-error-text">
-          {problem}
+          <Said text={problem} />
         </p>
       )}
     </div>

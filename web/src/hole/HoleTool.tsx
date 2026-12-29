@@ -8,6 +8,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import { problemsIn } from "./choices";
 import { placeOn, problemAt, problemNow, useLook } from "./look";
@@ -75,7 +76,11 @@ function Spots({ draft }: { draft: Draft }) {
               ? "Click to add more"
               : "Click a flat face"}
         </span>
-        {problem && <p className="text-small text-error-text">{problem}</p>}
+        {problem && (
+          <p className="text-small text-error-text">
+            <Said text={problem} />
+          </p>
+        )}
       </div>
     </div>
   );

@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { useAreas } from "@/area/state";
 import { editArray } from "@/array/mode";
 import { useArray } from "@/array/state";
+import { editMirror } from "@/mirror/mode";
+import { useMirroring } from "@/mirror/state";
 import { editBlend } from "@/blend/mode";
 import { useBlend } from "@/blend/state";
 import { editLoft } from "@/loft/mode";
@@ -142,6 +144,14 @@ const file: EcadFile = {
           repeats: ["ball"],
           shape: { kind: "line", count: 2, axis: "X", distance: 5 },
         },
+        {
+          id: "flip",
+          name: "Flip",
+          kind: "mirror",
+          part: "plate",
+          across: "YZ",
+          repeats: ["ball"],
+        },
         { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 5 } },
         { id: "frame", name: "Frame", kind: "ucs", place: { at: { kind: "point", on: "origin" } } },
       ],
@@ -183,6 +193,7 @@ beforeEach(() => {
   useBlend.setState(useBlend.getInitialState(), true);
   useShell.setState(useShell.getInitialState(), true);
   useArray.setState(useArray.getInitialState(), true);
+  useMirroring.setState(useMirroring.getInitialState(), true);
   useLoft.setState(useLoft.getInitialState(), true);
   useCombine.setState(useCombine.getInitialState(), true);
   useHole.setState(useHole.getInitialState(), true);
@@ -244,6 +255,7 @@ const starts = {
   "a sweep": run("sweep"),
   "a loft": run("loft"),
   "an array": run("array"),
+  "a mirror": run("mirror"),
   "a joint": run("joint"),
   "a rigid group": run("rigidGroup"),
   "a variable": run("newVariable"),
@@ -263,6 +275,7 @@ const starts = {
   "changing a sweep": () => editExtrude("coil"),
   "changing a loft": () => editLoft("neck"),
   "changing an array": () => editArray("row"),
+  "changing a mirror": () => editMirror("flip"),
   "changing an import": () => editImport("motor"),
   "changing a plane": () => editPlaced("far"),
   "changing a UCS": () => editPlaced("frame"),
@@ -288,6 +301,8 @@ const open = {
   "a loft": starts["changing a loft"],
   "a new array": starts["an array"],
   "an array": starts["changing an array"],
+  "a new mirror": starts["a mirror"],
+  "a mirror": starts["changing a mirror"],
   "a hole": starts["a hole"],
   "a box": starts["a box"],
   "a pipe": starts["a pipe"],
@@ -305,6 +320,7 @@ const now = () => ({
   shell: useShell.getState().draft,
   loft: useLoft.getState().draft,
   array: useArray.getState().draft,
+  mirror: useMirroring.getState().draft,
   combine: useCombine.getState().draft,
   hole: useHole.getState().draft,
   quick: useQuick.getState().draft,

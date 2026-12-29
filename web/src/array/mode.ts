@@ -29,6 +29,7 @@ import {
   isArray,
   isArrayCopy,
   isOfParts,
+  isRepeating,
   whyNotRepeated,
 } from "@/state/repeating";
 import { say, useWindow } from "@/state/window";
@@ -165,7 +166,7 @@ export function toggleStep(id: string | undefined) {
   }
   const holder = repeats.find((it) => {
     const other = stepIn(it);
-    return isArray(other) && closure(document.steps, other).has(step.id);
+    return isRepeating(other) && closure(document.steps, other).has(step.id);
   });
   const why = isTheirs
     ? isOfParts(step)
@@ -182,7 +183,7 @@ export function toggleStep(id: string | undefined) {
   } else if (isAfter({ on: `${step.id}/` }, draft.id)) say(LATE_PART);
   else if (holder) say(`${nameOf(holder)} brings that along already.`);
   else {
-    const brought = isArray(step) ? closure(document.steps, step) : new Set<string>();
+    const brought = isRepeating(step) ? closure(document.steps, step) : new Set<string>();
     const kept = repeats.filter((it) => !brought.has(it));
     choose({
       ...(!isTheirs && { part: step.part }),

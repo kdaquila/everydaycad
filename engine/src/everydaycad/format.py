@@ -64,6 +64,7 @@ from everydaycad.format_types import (
     MeetingAxis,
     MeetingPoint,
     MiddlePlace,
+    Mirror,
     OtherJoint,
     OutlinePlace,
     OutlineSection,
@@ -620,6 +621,7 @@ SIZES = {
 }
 GEOMETRY = {
     "on",
+    "across",
     "face",
     "edges",
     "faces",
@@ -1065,7 +1067,7 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
     if isinstance(made, Combine):
         found = FROM_OTHER.fullmatch(item)
         return kind_of(document, found[1]) if found else None
-    if isinstance(made, Array):
+    if isinstance(made, (Array, Mirror)):
         copy = repeating.COPY.fullmatch(item)
         return kind_of(document, copy[2]) if copy else None
     if isinstance(made, Insert):
@@ -1485,8 +1487,17 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
             yield from _check_shell(document, step, here)
         elif isinstance(step, Array):
             yield from _check_array(document, step, steps, checker, here)
+        elif isinstance(step, Mirror):
+            yield from _check_repeats(step, steps, here)
+            yield from checker.flat(step.across, f"{here}/across")
         elif isinstance(step, Insert):
             yield from _check_array_copy(document, step, steps, here)
+            if step.across is not None:
+                yield from checker.flat(step.across, f"{here}/across")
+            if step.across is not None and step.array is not None:
+                message = "A copy in an array can't be mirrored too. Mirror the "
+                message += "original, or take one of the two out."
+                yield Problem(f"{here}/across", message)
 
     for part in document.parts:
         if wrong := place_problem(part, f"{path}/parts/{part.id}/place"):
@@ -2156,14 +2167,24 @@ def _check_array(
             yield Problem(here, "Say which steps this repeats, in repeats.")
     elif not (repeats or parts):
         yield Problem(here, "Say which parts this repeats, in parts.")
-    for name, ids in (("repeats", repeats), ("parts", parts)):
-        for id in _repeated(ids):
-            yield Problem(f"{here}/{name}", f'"{id}" is in here twice. Take one out.')
+    for id in _repeated(parts):
+        yield Problem(f"{here}/parts", f'"{id}" is in here twice. Take one out.')
     there = {part.id for part in document.parts}
     for number, id in enumerate(parts, 1):
         if id not in there:
             message = f'There is no part "{id}". {_no_part(id, document)}'
             yield Problem(f"{here}/parts/item {number}", message)
+    yield from _check_repeats(step, steps, here)
+    yield from _check_array_shape(step.shape, steps, checker, f"{here}/shape")
+
+
+def _check_repeats(
+    step: repeating.Repeating, steps: Mapping[str, Step], here: str
+) -> Iterator[Problem]:
+    """The steps that an array or a mirror repeats."""
+    repeats = step.repeats or []
+    for id in _repeated(repeats):
+        yield Problem(f"{here}/repeats", f'"{id}" is in here twice. Take one out.')
     for number, id in enumerate(repeats, 1):
         where = f"{here}/repeats/item {number}"
         if (other := steps.get(id)) is None:
@@ -2175,20 +2196,26 @@ def _check_array(
                 it
                 for it in repeats
                 if it != id
-                and isinstance(outer := steps.get(it), Array)
+                and isinstance(outer := steps.get(it), (Array, Mirror))
                 and id in repeating.closure(steps, outer)
             ),
             None,
         ):
             message = f'"{holder}" brings "{id}" along already. Take this one out.'
             yield Problem(where, message)
-    yield from _check_array_shape(step.shape, steps, checker, f"{here}/shape")
 
 
-def why_not_repeated(array: Array, other: Step) -> str | None:
-    """Why an array can't repeat a step."""
+def why_not_repeated(array: repeating.Repeating, other: Step) -> str | None:
+    """Why an array or a mirror can't repeat a step."""
     called = f'"{other.name}"'
+    is_mirror = isinstance(array, Mirror)
     if isinstance(other, (Fillet, Chamfer)):
+        if is_mirror:
+            return (
+                f"{called} is a {other.kind}, and those can't be mirrored. Take it "
+                "out. One on the original goes on the other side by itself, also if it "
+                "is added after the mirror."
+            )
         return (
             f"{called} is a {other.kind}, and those can't be repeated. Take it out. "
             "One on the original goes on every copy by itself, also if it is added "
@@ -2199,17 +2226,26 @@ def why_not_repeated(array: Array, other: Step) -> str | None:
             return None
         return f"{called} is a step of a part, and this repeats whole parts."
     if repeating.is_of_parts(other):
-        return f"{called} repeats whole parts, and this repeats steps of one part."
+        does = "mirrors" if is_mirror else "repeats"
+        return f"{called} repeats whole parts, and this {does} steps of one part."
+    if repeating.is_of_whole(other):
+        return (
+            f"{called} makes the other half of the whole part, so it isn't something "
+            f"to {'mirror' if is_mirror else 'repeat'} by itself."
+        )
     if not isinstance(other, repeating.REPEATABLE):
         return (
-            f"{called} is a {other.kind}, and an array only repeats steps that add to "
-            "a part or cut it, and other arrays."
+            f"{called} is a {other.kind}, and {'a mirror' if is_mirror else 'an array'}"
+            " only repeats steps that add to a part or cut it, and arrays and mirrors "
+            "of those."
         )
     if other.part != array.part:
-        return f"{called} is a step of another part. Give that an array of its own."
+        its = "a mirror" if is_mirror else "an array"
+        return f"{called} is a step of another part. Give that {its} of its own."
     if isinstance(other, MAKES_SOLID) and other.operation == "new":
         return (
-            f"{called} makes the part itself. Repeat the whole part, or make this a "
+            f"{called} makes the part itself. {'Mirror' if is_mirror else 'Repeat'} "
+            "the whole part, or make this a "
             "step that adds to a part."
         )
     return None

@@ -5,6 +5,7 @@ import { isSame } from "@/isSame";
 import { isRepeatingSteps, useArray } from "@/array/state";
 import { isBlending, useBlend } from "@/blend/state";
 import { isLofting, useLoft } from "@/loft/state";
+import { isMirroringAsDrawn, useMirroring } from "@/mirror/state";
 import { isShelling, useShell } from "@/shell/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
@@ -21,7 +22,7 @@ import { useSketch } from "@/sketch/state";
 import { awake, placesInWholes, usedUp } from "@/state/combining";
 import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
-import { withArrayCopies } from "@/state/repeating";
+import { isMirrorImage, withArrayCopies } from "@/state/repeating";
 
 import { usePreview } from "./preview";
 import { atWork, hiddenTwins, useAtWork } from "./twins";
@@ -56,6 +57,7 @@ export const isAsDrawn = () =>
   isExtruding() ||
   isBlending() ||
   isRepeatingSteps() ||
+  isMirroringAsDrawn() ||
   isShelling() ||
   isLofting() ||
   isDrilling() ||
@@ -67,6 +69,7 @@ export function useAsDrawn() {
   const isExtrudingNow = useExtrude((state) => state.draft !== undefined);
   const isBlendingNow = useBlend((state) => state.draft !== undefined);
   const isRepeatingNow = useArray(({ draft }) => draft?.of === "steps");
+  const isMirroringNow = useMirroring(({ draft }) => draft !== undefined && !draft.isNew);
   const isLoftingNow = useLoft((state) => state.draft !== undefined);
   const isShellingNow = useShell((state) => state.draft !== undefined);
   const isDrillingNow = useHole((state) => state.draft !== undefined);
@@ -77,6 +80,7 @@ export function useAsDrawn() {
     isExtrudingNow ||
     isBlendingNow ||
     isRepeatingNow ||
+    isMirroringNow ||
     isShellingNow ||
     isLoftingNow ||
     isDrillingNow ||
@@ -99,6 +103,7 @@ export function onAsDrawn(tell: () => void) {
     useExtrude,
     useBlend,
     useArray,
+    useMirroring,
     useShell,
     useLoft,
     useHole,
@@ -197,7 +202,7 @@ type Preview = NonNullable<ReturnType<typeof usePreview.getState>["preview"]>;
 
 /** Materials, colors and places are those of the open file, as they can change under a preview. */
 function showPreview(
-  { file, solids }: Preview,
+  { file, solids, step }: Preview,
   open: EcadFile | null,
   document: EcadDocument | undefined,
   placeOf: PlaceOf,
@@ -206,6 +211,10 @@ function showPreview(
   const home = file.documents.find(({ id }) => id === document?.id);
   // A part that isn't in the open file yet, such as a copy, is where the preview has it.
   const news = new Map(home?.parts.flatMap((it) => (looks.has(it.id) ? [] : [[it.id, it]])));
+  // So is a mirror image that goes across something else now.
+  const made = home?.steps.find(({ id }) => id === step);
+  const image = isMirrorImage(made) ? home?.parts.find(({ id }) => id === made.part) : undefined;
+  if (image && !isSame(image.place, looks.get(image.id)?.place)) news.set(image.id, image);
   const parts = show(file, home, solids, (id = "") =>
     news.has(id) ? news.get(id)?.place : placeOf(id),
   );

@@ -20,6 +20,7 @@ import { whyNotBesideSection } from "@/section/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { whyNotBesideArray } from "@/array/state";
+import { whyNotBesideMirror } from "@/mirror/state";
 import { whyNotBesideShell } from "@/shell/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { wholeOf } from "@/state/combining";
@@ -63,6 +64,7 @@ function whyNotNow() {
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
     whyNotBesideArray() ??
+    whyNotBesideMirror() ??
     whyNotBesideLoft() ??
     whyNotBesideDeleting() ??
     whyNotBesideSection()

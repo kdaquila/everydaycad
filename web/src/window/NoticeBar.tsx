@@ -10,6 +10,7 @@ import { type Notice, type OpenClash, type OutsideNews, useServer } from "@/serv
 import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { showPanel, useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 /** Whether the open file is a draft, which has no history. */
 const isUnsaved = () => isDraft(useServer.getState().name);
@@ -29,14 +30,15 @@ function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
     earlier === 0 || isUnsaved()
       ? ""
       : `${earlier === 1 ? "The change" : `The ${earlier} changes`} before that ${earlier === 1 ? "is" : "are"} in the history.`;
-  return [
-    `${who}${note ? `: “${note.replace(/\.$/, "")}”.` : "."}`,
-    sumUp(changes),
-    warning,
-    before,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const told = [sumUp(changes), warning].filter(Boolean).join(" ");
+  return (
+    <>
+      {`${who}${note ? `: “${note.replace(/\.$/, "")}”.` : "."}`}
+      {told && " "}
+      <Said isAboutFile text={told} />
+      {before && ` ${before}`}
+    </>
+  );
 }
 
 function textOf(notice: Notice) {
@@ -44,7 +46,7 @@ function textOf(notice: Notice) {
     case "news":
       return textOfNews(notice);
     case "warning":
-      return notice.text;
+      return <Said isAboutFile text={notice.text} />;
     case "kept-copy":
       return `${shortName(notice.original)} couldn't be combined with yours, so both versions are kept. Yours is now in ${shortName(notice.copy)}, which is open.`;
     case "broken":
@@ -125,8 +127,8 @@ function clashItem(clash: OpenClash, index: number): Item {
     text: (
       <>
         You and {whoMade(clash.by)} changed the same thing, and it has their version for now.{" "}
-        <b className="font-semibold">Yours:</b> {sumUp(clash.mine)}{" "}
-        <b className="font-semibold">Theirs:</b> {sumUp(clash.theirs)}
+        <b className="font-semibold">Yours:</b> <Said isAboutFile text={sumUp(clash.mine)} />{" "}
+        <b className="font-semibold">Theirs:</b> <Said isAboutFile text={sumUp(clash.theirs)} />
       </>
     ),
     actions: [

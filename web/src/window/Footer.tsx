@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { useAreas } from "@/area/state";
 import { askFor as askForArray } from "@/array/choices";
 import { useArray } from "@/array/state";
+import { askFor as askForMirror } from "@/mirror/choices";
+import { useMirroring } from "@/mirror/state";
 import { useCombine } from "@/combining/state";
 import { useBlend } from "@/blend/state";
 import { askForFace } from "@/shell/choices";
@@ -30,6 +32,7 @@ import { useServer } from "@/server/store";
 import { SketchHint } from "@/sketch/SketchHint";
 import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import { Readout } from "./Readout";
 import { ScriptLabel } from "./ScriptAtWork";
@@ -66,6 +69,7 @@ function Message() {
   const lofting = useLoft((state) => state.draft);
   const shelling = useShell((state) => state.draft);
   const repeating = useArray((state) => state.draft);
+  const mirroring = useMirroring((state) => state.draft);
   const combining = useCombine((state) => state.draft);
   const drilling = useHole((state) => state.draft);
   const quick = useQuick((state) => state.draft);
@@ -76,7 +80,12 @@ function Message() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
-  if (said) return <span>{said}</span>;
+  if (said)
+    return (
+      <span>
+        <Said text={said} />
+      </span>
+    );
   if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
   const isTurned = goesRound(extruding);
   if (extruding?.isPickingTarget)
@@ -94,6 +103,7 @@ function Message() {
   if (lofting) return askForMore(lofting);
   if (shelling) return askForFace(shelling);
   if (repeating) return askForArray(repeating);
+  if (mirroring) return askForMirror(mirroring);
   if (combining)
     return combining.part === undefined
       ? "Click the part that stays."

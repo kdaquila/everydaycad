@@ -16,6 +16,7 @@ import { useBringing } from "@/sketch/bringing/state";
 import { useHole } from "@/hole/state";
 import { useQuick } from "@/quick/state";
 import { useJoint } from "@/joint/state";
+import { useMirroring } from "@/mirror/state";
 import { useGrouping } from "@/grouping/state";
 import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
@@ -46,6 +47,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useBlend(answer);
   useShell(answer);
   useArray(answer);
+  useMirroring(answer);
   useLoft(answer);
   useCombine(answer);
   useHole(answer);

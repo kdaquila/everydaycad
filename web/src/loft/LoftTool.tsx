@@ -16,6 +16,7 @@ import { isAfter } from "@/plane/bases";
 import { type LoftSection, outlinesOf } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
+import { Said } from "@/pieces/Said";
 
 import { isResting, nameOfPlace, nameOfSection, PICK_POINT } from "./choices";
 import { type Trouble, useLook, useMeeting } from "./look";
@@ -105,7 +106,11 @@ function SectionRow({ draft, document, section, index, trouble }: RowProps) {
           ✕
         </button>
       </div>
-      {trouble && <p className="text-small wrap-anywhere text-error-text">{trouble.message}</p>}
+      {trouble && (
+        <p className="text-small wrap-anywhere text-error-text">
+          <Said text={trouble.message} />
+        </p>
+      )}
       {isPoint && (trouble || isReplacing) && (
         <button
           type="button"
@@ -317,7 +322,9 @@ function Corners({
                   </button>
                 </div>
                 {trouble && (
-                  <p className="text-small wrap-anywhere text-error-text">{trouble.message}</p>
+                  <p className="text-small wrap-anywhere text-error-text">
+                    <Said text={trouble.message} />
+                  </p>
                 )}
               </li>
             );
