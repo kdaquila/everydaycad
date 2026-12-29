@@ -468,11 +468,12 @@ def test_both_edges_of_a_wide_housing_can_be_rounded_and_bevelled(kind: str):
     left = part.fillet(LEFT, size, name="Left")
     right = part.chamfer(RIGHT, size, name="Right")
     assert not model.problems
-    sides = [
-        part.face(step.side(name)) for step, name in ((left, LEFT), (right, RIGHT))
-    ]
-    middles = [side.exact.bounding_box().center().X for side in sides]
-    assert middles[0] < 30 < middles[1]
+    for step, its in ((left, LEFT), (right, RIGHT)):
+        # The seam of a slanted one leaves its face in two pieces.
+        new = [face for face in part.faces if step.side(its).split("[")[0] in face.name]
+        middles = [face.exact.bounding_box().center().X for face in new]
+        assert middles
+        assert all((middle < 30) == (its == LEFT) for middle in middles)
 
 
 def test_the_faces_of_two_such_fillets_have_names_of_their_own():
