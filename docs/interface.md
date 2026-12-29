@@ -9,7 +9,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | For | Use |
 |---|---|
 | The panel of the current tool | `ToolPanel` |
-| A size, which may be a formula | `NumberField` |
+| A size, which may be a formula | `NumberField`, or `NumberInput` where its label doesn't fit |
 | Other text | `TextField` |
 | Any other control with a label | `LabelledRow` |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
@@ -123,7 +123,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `choices.ts` makes the sketch with the tools of the sketch, and holds it fully. A rectangle has a construction line from corner to corner, and the middle of that has the dimensions from the origin. So the solid stays centered when a size changes. The wall of a pipe is the length of a construction line across it, as there is no dimension between two circles.
   - A pipe and a coil leave a plane as well, as the outline has to be square to the path, or in a plane with the axis of the helix. `pipe.ts` finds where a pipe can start. At a straight piece the plane goes by the path and follows it. At a circle or a curve it goes by a construction line, which `guide.ts` adds: in the sketch of that curve, or for an edge in a sketch of its own with the edge projected into it. So the pipe follows those too. For a conic the line goes to its corner. Only for a curve with handles that line has the numbers of the handle, so it has to be changed as well if the curve starts another way later.
   - `model/stepLook.ts` shows the preview and says what is wrong with it. Quick hole uses it too.
-- A panel that can get long has `scrolls` on its `ToolPanel`, so that it never runs out of the window.
+- A panel that can get long has `scrolls` on its `ToolPanel`, so that it never runs out of the window. Its scrollbar goes over the padding, so nothing moves when it appears. A list in a panel with buttons at its right has `scrollbar-room` beside `overflow-y-auto`, for the same reason.
 - `view/pick.ts` finds what is at a pixel. Corners win over edges, and edges over faces.
 - A part the engine sends again unchanged has the same `key`, and stays the same object (`server/shapes.ts`). So `Parts.tsx` only draws the parts that changed. Never change a solid in place.
 - `view/looks.ts` says how a part looks, from its material, its color and its place in the list. The numbers for materials and lights are in the engine's `looks.json`, which `looks.py` reads as well, so pictures from Python look the same. To add a material, put it there and in the schema.
@@ -269,9 +269,10 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
 2. OK (✓) and Cancel (✗) are always in the title bar, in that order. Never add them at the bottom.
-3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing.
-4. The title is the name of the tool or step.
-5. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
+3. A problem is shown under its own field, once something has been typed there. Until the panel is complete, OK is grey, and hovering over it or pressing Enter says what is missing. If no problem is in sight in the panel by then, `ToolPanel` shows it at the top, until it changes.
+4. The first click into a size selects all of it, to type over, and the next one places the cursor. `NumberField` and `NumberInput` do that.
+5. The title is the name of the tool or step.
+6. Going to another document or file never loses what is in a panel. If something was chosen or typed, a small window asks: finish it first, throw it away, or stay here. A panel as it started just closes, and an open sketch closes like with ✓, as all of it is saved already. Undo and Redo wait instead, if they would go to another document. If something is started while another file is still on its way, that file waits for the answer.
 
 That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would lose, so a new kind of panel needs a few lines in `unfinished`. `moves.ts` has every way to another document or file. Call those, and never `openDocument` or `openAnother` by themselves.
 

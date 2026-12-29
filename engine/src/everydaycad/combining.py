@@ -17,6 +17,7 @@ from build123d import Compound, Edge, Solid
 from nanocct import TopoDS
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Transform
 
+from everydaycad.doubting import WrongResult
 from everydaycad.format import from_other
 from everydaycad.measure import transformation_of, volume
 from everydaycad.naming import (
@@ -136,6 +137,14 @@ def combine_parts(
             now = _use(operation, now, other, part, keep_lines=keep_lines)
         except NotCombined as error:
             raise NotCombined(number, str(error)) from error
+        except WrongResult as error:
+            message = (
+                f"Open CASCADE can't work out where {other.name} meets the part. If "
+            )
+            message += (
+                "one of them has slanted sides, change their taper, widths or size "
+            )
+            raise NotCombined(number, f"{message}a little.") from error
         except RuntimeError as error:  # Open CASCADE's
             raise NotCombined(number, _unsure(other)) from error
     if operation == "intersect":

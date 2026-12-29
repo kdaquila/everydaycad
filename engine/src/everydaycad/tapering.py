@@ -128,6 +128,8 @@ class TaperedPush(Push):
     shape: Shape
     back: float = 0
     """How far it also goes the other way."""
+    within: tuple[float, float] = (-math.inf, math.inf)
+    """What is made of it, by how far that is from the sketch, the way it faces."""
 
     @cached_property
     def _moving(self) -> Moving:
@@ -293,6 +295,9 @@ class TaperedPush(Push):
     ) -> NamedSolid:
         # Where it is only scaled, nothing moves out or in.
         plan = self._moving.plan if self.shape.pieces or not scaling else None
+        sections = [it for each in sections for it in each.part(*self.within)]
+        if not sections:
+            raise Misses
         return build(
             self.step, self.areas, plan, self.plane, sections, self.called, scaling
         )

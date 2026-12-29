@@ -271,7 +271,7 @@ def length(edge: cad.Edge) -> float:
 
 
 def area(face: cad.Face) -> float:
-    if _is_simple(face):
+    if is_simple(face):
         return _quick_area(face.wrapped)
     if _is_extruded(face):
         close = PRECISE / 1000 * _quick_area(face.wrapped)
@@ -406,7 +406,7 @@ def middle(shape: cad.Solid | cad.Compound) -> Place:
 
 def _volume(solid: cad.Solid) -> float:
     result = GProp_GProps()
-    if _is_simple(solid):
+    if is_simple(solid):
         BRepGProp.VolumeProperties_s(solid.wrapped, result)
         return result.Mass()
     if any(
@@ -592,7 +592,7 @@ def _uneven(
     return found
 
 
-def _is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
+def is_simple(shape: cad.Face | cad.Solid | cad.Compound) -> bool:
     """Whether the quick way is exact, which it is without any freely curved edges or
     faces. A scaled arc is a curved face between circles."""
     simple = {GeomType.LINE, GeomType.CIRCLE}
