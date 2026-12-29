@@ -3,6 +3,7 @@ import { useShownParts } from "@/model/open";
 import { solvedIn, useBuilt } from "./built";
 import { rhoOf } from "./conic";
 import { usePieceHint } from "./PieceView";
+import { projectedIn } from "./projecting";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 import { useEditing } from "./tools/editing/editing";
@@ -18,6 +19,8 @@ function useConicHint() {
   const sketch = moving ?? saved;
   const shape = sketch?.shapes.find(({ id }) => id === selected[0]);
   if (isPiece || selected.length !== 1 || !sketch || shape?.kind !== "conic") return undefined;
+  if (projectedIn(sketch).has(shape.id))
+    return "This curve follows an edge of a part, so it can't be pulled. Change that part instead.";
   const rho = rhoOf(shape, solvedIn(sketch));
   const what =
     Math.abs(rho - 0.5) < 0.0005 ? "a parabola" : rho < 0.5 ? "part of an ellipse" : "a hyperbola";
