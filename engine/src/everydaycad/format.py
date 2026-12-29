@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import cache
 from itertools import count, pairwise
 from pathlib import Path
 from typing import Any, Literal, override
@@ -162,6 +163,16 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
     Anything that doesn't fit the schema raises `FormatError`, and a file that needs a
     later release raises `TooNew`.
     """
+    file = _read_text(text)
+    return file, check(file)
+
+
+def reread(file: EcadFile) -> EcadFile:
+    """What this data is after saving it and opening it again."""
+    return _read_text(to_text(file))
+
+
+def _read_text(text: str | bytes) -> EcadFile:
     try:
         data: object = json.loads(text, object_pairs_hook=_no_repeats)
     except FormatError:
@@ -174,7 +185,7 @@ def parse(text: str | bytes) -> tuple[EcadFile, list[Problem]]:
         raise FormatError(Problem("", "The file should be a JSON object, {...}."))
     file = _fit_schema(upgrade(data))
     file.needs = None  # Only for opening it. `to_text` works it out again.
-    return file, check(file)
+    return file
 
 
 def write(
@@ -343,11 +354,28 @@ def explain(error: ValidationError, made: Mapping[str, object] | None = None) ->
 
 def _has_half(value: object) -> bool:
     """Whether it is text that can't be saved. JSON can hold half an emoji."""
-    return isinstance(value, str) and bool(re.search("[\ud800-\udfff]", value))
+    return (
+        isinstance(value, str)
+        and not value.isascii()  # the quickest to ask, and nearly always so
+        and bool(re.search("[\ud800-\udfff]", value))
+    )
+
+
+def _is_usable(value: object) -> bool:
+    """Whether `_unusable` finds nothing. It is asked for all of a file, many times."""
+    if isinstance(value, dict):
+        return all(map(_is_usable, value.values()))
+    if isinstance(value, (list, tuple)):
+        return all(map(_is_usable, value))
+    if isinstance(value, (int, float)):
+        return abs(value) <= sys.float_info.max
+    return value is not None and not _has_half(value)
 
 
 def _unusable(data: Json) -> Iterator[Problem]:
     """Values that pydantic lets through, but the schema or JSON doesn't."""
+    if _is_usable(data):
+        return
     for where, _, value in _values(data):
         if value is None:
             message = "can't be null. Give it a value, or leave the field out if it "
@@ -547,15 +575,16 @@ def check(file: EcadFile) -> list[Problem]:
         for name in variables
         if name in RESERVED
     ]
+    data = file.model_dump(warnings=False)
     problems += [
         Problem(where, no_variable(name, variables))
-        for where, key, text in strings(file.model_dump(warnings=False))
+        for where, key, text in strings(data)
         if key in SIZES
         for name in FORMULA_PART.findall(text)
         if name and name != "pi" and name not in variables
     ]
-    for document in file.documents:
-        problems += _check_document(document)
+    for document, its_data in zip(file.documents, data["documents"], strict=True):
+        problems += _check_document(document, its_data)
     problems += _check_copies(file)
     return in_words(file, problems)
 
@@ -1094,7 +1123,8 @@ def _a(name: str) -> str:
     return f"{'an' if name[0] in 'aeio' else 'a'} {name}"
 
 
-def _check_document(document: EcadDocument) -> Iterator[Problem]:
+def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
+    """`data` is what `model_dump` gives for it, as making that takes a while."""
     path = f"documents/{document.id}"
     parts = {part.id for part in document.parts}
     steps = {step.id: step for step in document.steps}
@@ -1108,9 +1138,10 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         if isinstance(step, FROM_SKETCH) and step.operation == "new"
     } - parts
 
-    for step in document.steps:
+    for step, its_data in zip(document.steps, data["steps"], strict=True):
         here = f"{path}/steps/{step.id}"
-        for where, key, text in strings(step.model_dump(warnings=False), here):
+        texts = [*strings(its_data, here)]
+        for where, key, text in texts:
             if key in GEOMETRY:
                 yield from _check_name(document, text, where)
             for id in steps_used(key, text):
@@ -1145,7 +1176,7 @@ def _check_document(document: EcadDocument) -> Iterator[Problem]:
         if isinstance(step, Sketch):
             yield from checker.sketch_on(step.on, f"{here}/on")
             used_by = {it.kind for it in document.steps if _is_from(it, step.id)}
-            yield from _check_sketch(step, here, used_by | ALWAYS)
+            yield from _check_sketch(step, here, used_by | ALWAYS, texts)
         elif isinstance(step, MARKERS):
             yield from checker.marker(step, here)
         elif isinstance(step, FROM_SKETCH):
@@ -1817,8 +1848,12 @@ def _is_from(step: Step, sketch: str) -> bool:
 
 
 def _check_sketch(
-    sketch: Sketch, path: str, used_by: Collection[str]
+    sketch: Sketch,
+    path: str,
+    used_by: Collection[str],
+    texts: Iterable[tuple[str, str, str]],
 ) -> Iterator[Problem]:
+    """`texts` is what `strings` finds in it."""
     kinds = {"origin": "p"} | dict.fromkeys(SKETCH_AXES, "l")
     kinds |= {point.id: "p" for point in sketch.points}
     kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
@@ -1828,7 +1863,7 @@ def _check_sketch(
     for id in _repeated(item.id for item in items):
         message = "This id is used more than once in the sketch. Give each its own."
         yield Problem(f"{path}/{id}", message)
-    for where, key, text in strings(sketch.model_dump(warnings=False), path):
+    for where, key, text in texts:
         if key in {"start", "end", "center", "corner"} and text not in points:
             message = f'There is no point "{text}" in this sketch.'
             yield Problem(where, f"{message} {instead(text, own)}")
@@ -2096,12 +2131,19 @@ def _gather(
     if isinstance(value, str):
         found.append((path, key, value))
     elif isinstance(value, dict):
+        start = path.lstrip("/")
         for name, inner in value.items():
             if isinstance(inner, (str, dict, list, tuple)):
-                _gather(inner, f"{path}/{name}".lstrip("/"), name, found)
+                where = f"{start}/{name}" if start else name.lstrip("/")
+                if isinstance(inner, str):
+                    found.append((where, name, inner))
+                else:
+                    _gather(inner, where, name, found)
     elif isinstance(value, (list, tuple)):
         for index, inner in enumerate(value):
-            if isinstance(inner, (str, dict, list, tuple)):
+            if isinstance(inner, str):
+                found.append((f"{path}/item {index + 1}", key, inner))
+            elif isinstance(inner, (dict, list, tuple)):
                 _gather(inner, f"{path}/{_label(inner, index)}", key, found)
 
 
@@ -2131,12 +2173,14 @@ def _repeated(names: Iterable[str]) -> list[str]:
 # Layout. Points, lines, constraints and so on get one line each.
 
 OPENED = {"", "documents", "steps", "joints", "rigid_groups", "links"}
+_name = cache(json.dumps)  # There are only as many as the format has fields.
+_single = json.JSONEncoder(ensure_ascii=False).encode
 
 
 def _layout(value: object, key: str = "", indent: str = "") -> str:
     inner = indent + "  "
     if isinstance(value, dict):
-        fields = [f"{json.dumps(k)}: {_layout(v, k, inner)}" for k, v in value.items()]
+        fields = [f"{_name(k)}: {_layout(v, k, inner)}" for k, v in value.items()]
         if key not in OPENED:
             return "{ " + ", ".join(fields) + " }"
         return "{\n" + ",\n".join(inner + f for f in fields) + f"\n{indent}}}"
@@ -2147,4 +2191,4 @@ def _layout(value: object, key: str = "", indent: str = "") -> str:
         return "[\n" + ",\n".join(inner + i for i in items) + f"\n{indent}]"
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
         value = int(value)  # 10.0 and 10 are the same size, and so are -0.0 and 0
-    return json.dumps(value, ensure_ascii=False)
+    return _single(value)

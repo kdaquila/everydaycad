@@ -63,8 +63,7 @@ class Snapshot:
     def __init__(self, file: EcadFile) -> None:
         self.things: dict[Key, Fields] = {}
         self.orders: dict[Key, list[str]] = {}
-        same, _ = format.parse(format.to_text(file))
-        self._add(same.model_dump(mode="json"), (), "")
+        self._add(format.reread(file).model_dump(mode="json"), (), "")
 
     @cached_property
     def _by_id(self) -> dict[Key, list[Key]]:
