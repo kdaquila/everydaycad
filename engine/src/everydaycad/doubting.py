@@ -9,7 +9,7 @@ See "Cuts that go wrong" in `docs/engine-findings.md`.
 
 from collections.abc import Sequence
 
-from build123d import Compound, Solid, Vector
+from build123d import Compound, Face, GeomType, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BOPAlgo import (
     BOPAlgo_AlertUnableToOrientTheShape,
@@ -18,9 +18,10 @@ from nanocct.BOPAlgo import (
 )
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_BooleanOperation, BRepAlgoAPI_Splitter
+from nanocct.BRepClass3d import BRepClass3d_SolidClassifier
 from nanocct.Message import Message_Gravity
 from nanocct.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
-from nanocct.TopAbs import TopAbs_ShapeEnum
+from nanocct.TopAbs import TopAbs_ShapeEnum, TopAbs_State
 
 HARMLESS = BOPAlgo_AlertUnableToOrientTheShape
 """Common with whole balls and rounded corners. It never came with a wrong result."""
@@ -73,13 +74,16 @@ def check(work: BRepAlgoAPI_BooleanOperation, first: Volumes, others: Volumes) -
         raise WrongResult
 
 
-def check_split(work: BRepAlgoAPI_Splitter, whole: Solid | Compound) -> None:
-    """The same for a solid that was only split."""
+def check_split(work: BRepAlgoAPI_Splitter, whole: Solid | Compound, by: Face) -> None:
+    """The same for a solid that was only split by a face."""
     from everydaycad.measure import volume
 
     if is_doubtful(work, [whole]):
         size = volume(whole)
-        if abs(volume(_compound(work.Shape())) - size) > 1e-3 + 1e-5 * size:
+        made = _compound(work.Shape())
+        if abs(volume(made) - size) > 1e-3 + 1e-5 * size:
+            raise WrongResult
+        if len(made.solids()) == 1 and _runs_through(whole, by):
             raise WrongResult
 
 
@@ -113,10 +117,10 @@ def _adds_up(
         added = sum(map(volume, others))
     except NotMeasured:
         return False
-    operation = work.Operation()
-    if operation == BOPAlgo_Operation.BOPAlgo_CUT and not both:
+    if not both and _share_room(first, others):
         # That fits together, but a whole hole was lost this way.
         return False
+    operation = work.Operation()
     try:
         size = sum(map(volume, first))
         if operation != BOPAlgo_Operation.BOPAlgo_FUSE:
@@ -127,15 +131,51 @@ def _adds_up(
             is_one = len(others) == 1
             more = added - both if is_one else piece(BOPAlgo_Operation.BOPAlgo_CUT21)
             want = size + more
+        # A big part with curves is only measured this well.
+        is_exact = all(map(is_simple, first))
+        near = 1e-7 if is_exact else 1e-5
+        off = abs(made - want)
+        if off <= 1e-3 + near * size + 1e-5 * added:
+            return True
+        # Some thin walls that follow a curve are only measured this well.
+        is_near = not is_exact and off <= 5e-5 * size
+        return is_near and len(others) == 1 and others_do()
     except NotMeasured:
         # The part can have a face like that far from here, and nothing is wrong then.
         try:
             return len(others) == 1 and others_do()
         except NotMeasured:
             return False
-    # A big part with curves is only measured this well.
-    near = 1e-7 if all(map(is_simple, first)) else 1e-5
-    return abs(made - want) <= 1e-3 + near * size + 1e-5 * added
+
+
+def _runs_through(whole: Solid | Compound, face: Face) -> bool:
+    """Whether a flat face that is wide enough has some of a solid on both sides."""
+    if face.geom_type != GeomType.PLANE:
+        return False
+    at, out = face.center(), face.normal_at()
+    sides = [(corner.center() - at).dot(out) for corner in whole.vertices()]
+    return min(sides) < -LOOSE and max(sides) > LOOSE
+
+
+def _share_room(first: Volumes, others: Volumes) -> bool:
+    """Whether an edge of one runs through the inside of another. This is worked out
+    without Open CASCADE's cuts, for when those find nothing in common."""
+    ones = [solid for it in first for solid in it.solids()]
+    rest = [solid for it in others for solid in it.solids()]
+    places = [k / 8 for k in range(1, 8)]
+    for these, those in ((ones, rest), (rest, ones)):
+        spots = [edge @ at for it in these for edge in it.edges() for at in places]
+        for solid in those:
+            box = solid.bounding_box()
+            inside = BRepClass3d_SolidClassifier(solid.wrapped)
+            for spot in spots:
+                if all(
+                    a < b < c for a, b, c in zip(box.min, spot, box.max, strict=True)
+                ):
+                    inside.Perform(spot.to_pnt(), LOOSE)
+                    if inside.State() == TopAbs_State.TopAbs_IN:
+                        return True
+    return False
 
 
 def _compound(shape: TopoDS.TopoDS_Shape) -> Compound:

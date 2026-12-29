@@ -708,9 +708,11 @@ Built for [issue 261](https://github.com/kdaquila/everydaycad/issues/261), in [d
 
 A sign alone doesn't mean that it is wrong: many with a corner loose by up to 0.19 mm are right. So only then, more is done:
 
-1. **A cut is made again with a solid that stops right at the flat face where the part ends.** That solid has an edge there already, so there is nothing to find. This was right each time.
-2. **If that can't be, or is doubtful too, it is measured.** What is left and what both have in common has to add up to the part. Open CASCADE knows already where the solids meet, so making those is quick, but measuring curved sides can take seconds. If the part can't be measured, the solid that is cut away has to add up instead. What is right is kept.
+1. **A cut is made again with a solid that stops right at the flat face where the part ends.** That solid has an edge there already, so there is nothing to find. This was right each time. Copies and mirror images of a cut get the same. Only what is above and below the cut counts, so a higher block beside it doesn't matter.
+2. **If that can't be, or is doubtful too, it is measured.** What is left and what both have in common has to add up to the part. Open CASCADE knows already where the solids meet, so making those is quick, but measuring curved sides can take seconds. If the part can't be measured, the solid that is cut away has to add up instead. What is right is kept. That lets through what is off by about 0.001%: up to 0.16 mm³ of 8380 was seen. If the two have nothing in common, it looks whether an edge of one runs through the other, as whole holes were lost that way.
 3. **What is wrong is refused**, with a message to change the taper, the widths or the size.
+
+The same check is on whole parts that are combined, on `model.overlaps()`, and on parts that a picture cuts open. Those can't be made again in another way, so there it only refuses. Before, `overlaps()` found nothing where two parts share 7607 mm³, and one picture showed 13,596 mm³ of a piece of 7607.
 
 A cut that is made again takes about a second longer, and one that is measured up to about 3 seconds. Both are remembered like any other step.
 
@@ -720,7 +722,7 @@ A cut that is made again takes about a second longer, and one that is measured u
 
 **Measured each time instead**, a cut with curved sides would take 0.4 to 2 seconds longer, and it wouldn't find more.
 
-**Not solved:** where such a hole comes out through a round or slanted face, or where something with such sides is joined on, there is no other way to make it yet. Those that are wrong are refused.
+**Not solved:** where such a hole comes out through a round or slanted face, or where something with such sides is joined on, there is no other way to make it yet. Those that are wrong are refused. A part that comes with corners loose by 1 mm or more can hide a new fault near them. That was only seen with a box made that way on purpose.
 
 ## Combining whole parts
 

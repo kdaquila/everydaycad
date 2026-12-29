@@ -10,6 +10,7 @@ from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_BooleanOperation, BRepAlgoAPI_Common
 from nanocct.NCollection import NCollection_List
 
+from everydaycad.doubting import WrongResult, check
 from everydaycad.measure import Place, tidy, triple, volume
 
 TOO_SMALL = 1e-6  # cubic mm. Less than this is only rounding error.
@@ -67,9 +68,18 @@ def meet(a: BoundBox, b: BoundBox) -> bool:
 def _shared(
     a: str, first: Solid | Compound, b: str, second: Solid | Compound
 ) -> list[Solid]:
-    result = run(BRepAlgoAPI_Common(), first, second)
+    work = BRepAlgoAPI_Common()
+    result = run(work, first, second)
     if result is None:
         raise RuntimeError(f'Open CASCADE couldn\'t compare "{a}" with "{b}".')
+    try:
+        check(work, [first], [second])
+    except WrongResult as error:
+        message = (
+            f'Open CASCADE can\'t work out how much "{a}" and "{b}" overlap. If one '
+        )
+        message += "of them has slanted sides, change their taper, widths or size a "
+        raise RuntimeError(f"{message}little.") from error
     return list(result.solids())
 
 

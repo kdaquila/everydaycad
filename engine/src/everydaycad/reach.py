@@ -179,9 +179,13 @@ def _stopped_by(
 ) -> tuple[NamedSolid | None, bool]:
     """The piece from the sketch to the first of these that stops all of it, and
     whether one of them cut it up."""
-    cuts = False
+    cuts, wrong = False, None
     for end in ends:
-        started = _started(push, long, end)
+        try:
+            started = _started(push, long, end)
+        except WrongResult as error:
+            wrong = error  # Another one can still stop it.
+            continue
         if len(started) == 1 and started[0].is_stopped(push.way):
             return started[0].solid, cuts
         cuts = cuts or len(started) > 1
@@ -189,6 +193,8 @@ def _stopped_by(
         is_round = target.geom_type == GeomType.CYLINDER
         if is_round and end is not target and _touches(long, end):
             break
+    if wrong:
+        raise wrong
     return None, cuts
 
 
@@ -300,7 +306,7 @@ def _started(push: Push, long: NamedSolid, end: Face) -> list[_Piece]:
     """What touches the sketch, once a face has split a long push."""
     work = BRepAlgoAPI_Splitter()
     _do(work, [long.raw], [end])
-    check_split(work, long.raw)
+    check_split(work, long.raw, end)
     return [it for it in _pieces(work, push, long, [end]) if it.starts]
 
 

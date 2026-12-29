@@ -2059,17 +2059,24 @@ class _Builder:
 
         def closely(part: NamedSolid, item: Item) -> list[NamedSolid] | None:
             # What stops at a face doesn't go past the part.
-            if item.placing.flipped or not isinstance(solid, _Extruding):
+            if not isinstance(solid, _Extruding):
                 return None
             if isinstance(solid.step.extent, FaceExtent):
                 return None
-            closer = solid.elsewhere(item).closely(part)
+            place = item.placing
+            there = solid if place.flipped else solid.elsewhere(item)
+            part = put(part, place.undone) if place.flipped else part
             try:
-                return closer.pieces(part) if closer else None
+                closer = there.closely(part, there.pieces(part))
+                found = closer.pieces(part) if closer else None
+                if found and place.flipped:
+                    return [put(it, place) for it in found]
+                return found
             except (StepError, NotReached, WrongWidth, WrongResult) as error:
                 return [] if str(error) == solid.MISSES else None
 
-        return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces, closely)
+        wrong = _missed(step)
+        return Tool(step, solid.MISSES, solid.IS_CHECKED, pieces, closely, wrong)
 
     def _inside(self, array: str) -> set[str]:
         step = self._steps[array]
@@ -2304,9 +2311,12 @@ class _Solid[S: MakesSolid]:
         """What to add or cut, one solid or more for each area."""
         raise NotImplementedError
 
-    def closely(self, part: NamedSolid) -> "_Solid[S] | None":
+    def closely(
+        self, part: NamedSolid, pieces: Sequence[NamedSolid]
+    ) -> "_Solid[S] | None":
         """The same, but it stops right where the part ends, if it goes past a flat
-        face there. Then Open CASCADE has less to work out."""
+        face there. Then Open CASCADE has less to work out. `pieces` are what it is made
+        of without that."""
         return None
 
     def _combined(
@@ -2319,7 +2329,7 @@ class _Solid[S: MakesSolid]:
         with suppress(WrongResult):
             changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
             return pieces, changed
-        if closer := self.closely(part):
+        if closer := self.closely(part, pieces):
             with suppress(WrongResult, NotReached, StepError, WrongWidth):
                 others = closer.pieces(part)
                 return others, combine(operation, part, others, keep_lines=keep)
@@ -2399,10 +2409,12 @@ class _Extruding(_Making[Extrude, _Stop]):
     """See `TaperedPush`."""
 
     @override
-    def closely(self, part: NamedSolid) -> "_Extruding | None":
+    def closely(
+        self, part: NamedSolid, pieces: Sequence[NamedSolid]
+    ) -> "_Extruding | None":
         if self.step.operation != "cut" or not read_shape(self.step, self.formulas):
             return None
-        low, high = _flat_ends(part, self.result.plane)
+        low, high = _flat_ends(part, self.result.plane, pieces)
         if (low, high) == self.within:
             return None
         return replace(self, within=(low, high))
@@ -2694,12 +2706,30 @@ def _farthest(shape: Solid | Compound, push: ScaledPush) -> float:
     return far
 
 
-def _flat_ends(part: NamedSolid, plane: Plane) -> tuple[float, float]:
+def _flat_ends(
+    part: NamedSolid, plane: Plane, pieces: Sequence[NamedSolid]
+) -> tuple[float, float]:
     """Where a part ends below and above a plane, on the sides where it ends in a face
-    that lies along the plane."""
-    low, high = heights(part.raw, plane)
-    ends = [-math.inf, math.inf]
+    that lies along the plane. Only what is above or below these pieces counts, so a
+    higher block beside them doesn't matter."""
+    back = plane.location.inverse()
+    tools = [it.raw.moved(back).bounding_box() for it in pieces]
+    near: list[tuple[Face, float, float]] = []
     for face in part.raw_names:
+        box = face.moved(back).bounding_box()
+        if any(
+            box.min.X < it.max.X + ROUNDING
+            and it.min.X < box.max.X + ROUNDING
+            and box.min.Y < it.max.Y + ROUNDING
+            and it.min.Y < box.max.Y + ROUNDING
+            for it in tools
+        ):
+            near.append((face, box.min.Z, box.max.Z))
+    ends = [-math.inf, math.inf]
+    if not near:
+        return ends[0], ends[1]
+    low, high = min(it[1] for it in near), max(it[2] for it in near)
+    for face, _, _ in near:
         if face.geom_type != GeomType.PLANE:
             continue
         if abs(face.normal_at().dot(plane.z_dir)) < 1 - 1e-12:

@@ -13,6 +13,7 @@ A mirror that repeats steps is made here too, as an array with one copy that is 
 """
 
 from collections.abc import Callable, Collection, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 
 from build123d import Edge
@@ -96,6 +97,8 @@ class Tool:
     """What is added or cut there, by the names of the original."""
     closely: Callable[[NamedSolid, Item], list[NamedSolid] | None]
     """The same, but stopping right where the part ends. None if that can't be."""
+    wrong: str
+    """What to say if Open CASCADE gets it wrong."""
 
 
 @dataclass(frozen=True)
@@ -190,20 +193,9 @@ class Making:
             "plane a little.",
         )
         try:
-            changed = combine(operation, part, pieces, keep_lines=keep)
+            pieces, changed = self._combined(part, tool, items, pieces, keep=keep)
         except WrongResult:
-            closer: list[NamedSolid] = []
-            for item in items:
-                self.keep_going()
-                found = tool.closely(part, item)
-                if found is None:
-                    raise missed from None
-                closer += [self._called(it, item) for it in found]
-            pieces = closer
-            try:
-                changed = combine(operation, part, pieces, keep_lines=keep)
-            except WrongResult:
-                raise missed from None
+            raise NotRepeated(tool.wrong) from None
         self.keep_going()
         if tool.is_checked and not adds_up(operation, part, pieces, changed):
             raise missed
@@ -227,6 +219,34 @@ class Making:
             if not adds_up(operation, part, pieces, changed):
                 raise missed
         return changed
+
+    def _combined(
+        self,
+        part: NamedSolid,
+        tool: Tool,
+        items: list[Item],
+        pieces: list[NamedSolid],
+        *,
+        keep: bool,
+    ) -> tuple[list[NamedSolid], NamedSolid | None]:
+        """What it was made with too. Raises `WrongResult` if nothing works."""
+        operation = "cut" if tool.step.operation == "cut" else "add"
+        with suppress(WrongResult):
+            changed = combine(operation, part, pieces, keep_lines=keep, no_doubt=True)
+            return pieces, changed
+        closer: list[NamedSolid] = []
+        is_closer = False
+        for item in items:
+            self.keep_going()
+            found = tool.closely(part, item)
+            is_closer = is_closer or found is not None
+            there = tool.pieces(part, item) if found is None else found
+            closer += [self._called(it, item) for it in there]
+        if is_closer and closer:
+            with suppress(WrongResult):
+                return closer, combine(operation, part, closer, keep_lines=keep)
+        # Now it is worth measuring, which can take seconds.
+        return pieces, combine(operation, part, pieces, keep_lines=keep)
 
     def _called(self, solid: NamedSolid, item: Item) -> NamedSolid:
         def names[T](things: dict[T, list[str]]) -> dict[T, list[str]]:

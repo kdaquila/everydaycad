@@ -3,6 +3,7 @@
 See "Cuts that go wrong" in `docs/engine-findings.md`.
 """
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -68,8 +69,18 @@ def outline(part: Part, points: Any, on: Any) -> Sketch:
     return sketch
 
 
+sizes: dict[tuple[int, float, float], float] = {}
+
+
 def pushed(points: Any, distance: float, taper: float) -> float:
     """How big it is by itself, where nothing is cut."""
+    key = id(points), distance, taper
+    if key not in sizes:
+        sizes[key] = _pushed(points, distance, taper)
+    return sizes[key]
+
+
+def _pushed(points: Any, distance: float, taper: float) -> float:
     model = ecad.new("Test")
     part = model.add_part("Tool")
     part.extrude(outline(part, points, "XY"), distance, taper=taper)
@@ -115,6 +126,57 @@ def test_copies_of_such_a_cut():
     part.array_line(cut, count=3, by=(80, 0, 0))
     want = 2 * (FULL - pushed(LOOSE, HIGH, -9))
     assert size(part) == pytest.approx(want, abs=0.1)
+
+
+def test_the_mirror_image_of_such_a_cut():
+    _, part = plate(160)
+    cut = part.cut(outline(part, WIDE, "plate/top"), taper=-4.87)
+    part.mirror(part.add_plane("Middle", "YZ", offset=40), [cut])
+    want = 2 * (FULL - pushed(WIDE, HIGH, -4.87))
+    assert size(part) == pytest.approx(want, abs=0.1)
+
+
+def test_beside_blocks_that_are_higher_and_lower():
+    _, part = plate()
+    for side in ("plate/top", "plate/bottom"):
+        block = part.add_sketch("Block", on=side)
+        block.rectangle(8, 8, at=(30, 30))
+        part.extrude(block, 6)
+    part.cut(outline(part, LOST, "plate/top"), taper=-3.2)
+    want = FULL - pushed(LOST, HIGH, -3.2) + 2 * 8 * 8 * 6
+    assert size(part) == pytest.approx(want, abs=0.05)
+
+
+@pytest.mark.parametrize(
+    ("points", "taper"), [(LOOSE, -9), (WIDE, -4.87), (LOST, -3.2)]
+)
+def test_a_wrong_overlap_is_never_given(points: Any, taper: float):
+    model, part = plate()
+    tool = model.add_part("Tool")
+    tool.extrude(outline(tool, points, "XY"), HIGH + 3, taper=taper)
+    with pytest.raises(RuntimeError, match='how much "plate" and "tool" overlap'):
+        model.overlaps()
+    if points is LOST:
+        part.combine(tool, "intersect")
+        [problem] = model.problems
+        assert "can't work out where Tool meets the part" in problem.message
+
+
+def test_a_picture_is_never_cut_open_wrongly(tmp_path: Path):
+    """This one showed nearly twice of what is left."""
+    model, _ = plate()
+    tool = model.add_part("Tool")
+    tool.extrude(outline(tool, LOST, "XY"), HIGH + 6, taper=-3.2)
+    with pytest.raises(RuntimeError, match="Move the cut a little"):
+        model.picture(tmp_path / "open.png", parts=[tool], cut={"z": HIGH})
+
+
+@pytest.mark.parametrize("up_to", ["next", "plate/bottom"])
+def test_a_lost_cut_up_to_something_gives_the_real_reason(up_to: Any):
+    model, part = plate()
+    part.cut(outline(part, LOST, "plate/top"), up_to=up_to, taper=-3.2)
+    [problem] = model.problems
+    assert "can't work out where the slanted sides" in problem.message
 
 
 def test_a_doubtful_result_that_is_right_is_kept():
