@@ -1362,10 +1362,10 @@ def called_on_copies(
     while waiting:
         original, called = waiting.pop()
         for document in file.documents:
-            by = used_up(document).get(original)
-            if by and by.part not in done:  # It has those faces from there on.
-                done.add(by.part)
-                waiting.append((by.part, called))
+            for by in document.steps:  # That part has those faces from there on.
+                if original in combined(by) and by.part and by.part not in done:
+                    done.add(by.part)
+                    waiting.append((by.part, called))
         for document in file.documents:
             for it in document.steps:
                 if not isinstance(it, Insert) or it.original != original:

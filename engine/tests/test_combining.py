@@ -152,6 +152,8 @@ def test_what_is_about_a_part_that_is_used_up_rests(model: ecad.Model):
     ):
         with pytest.raises(ValueError, match='used up by "combine-1"'):
             refused()
+    with pytest.raises(ValueError, match='is off, as "combine-1" used up a part'):
+        pin.drive(angle=10)
     gone = step.remove()
     assert gone.back == ["peg"]
     assert model.joints["pin"].id == pin.id

@@ -8,6 +8,8 @@ import { startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import { startDuplicating } from "@/duplicating/mode";
 import { useDuplicate } from "@/duplicating/state";
+import { chooseSketch, startExtrude } from "@/extrude/mode";
+import { useExtrude } from "@/extrude/state";
 import { partsFor as exported } from "@/export/mode";
 import type { Combine, EcadFile, Step } from "@/format";
 import { isGroundOn, whyNotGround } from "@/grouping/ground";
@@ -251,6 +253,38 @@ test("changing it keeps where the parts were, until someone asks for where they 
   expect(last()).toEqual({ ...joined, keep: true });
 });
 
+test("it waits for an answer about what is chosen now", async () => {
+  await start();
+  await pick("base", "peg");
+  await ready();
+  // Something else changed the file, and the engine isn't done with that.
+  act(() => useServer.setState({ file: { ...file }, saved: false }));
+  await press("Cut");
+  await press("OK");
+  expect(notice()).toMatch(/still being built/);
+  expect(currentDocument()?.steps).toHaveLength(3);
+});
+
+test("a sketch of a part that is used up goes on with the whole", () => {
+  const now = withStep(joined);
+  now.documents[0]!.steps.push({
+    id: "more",
+    name: "More",
+    kind: "sketch",
+    part: "peg",
+    on: "XY",
+    points: [],
+    shapes: [],
+    constraints: [],
+    dimensions: [],
+  });
+  open(now);
+  act(() => startExtrude());
+  act(() => chooseSketch("more"));
+  expect(useExtrude.getState().draft).toMatchObject({ operation: "add", part: "base" });
+  act(() => useExtrude.setState({ draft: undefined }));
+});
+
 test("nothing is changed by only looking at it", async () => {
   const now = withStep(joined);
   open(now);
@@ -284,6 +318,8 @@ test("a part that is used up is only a piece of another one for the other tools"
   const row = screen.getByRole("button", { name: /^Peg/ });
   expect(row.textContent).toContain("Used by Combine 1");
   expect(screen.getByRole("button", { name: /^Hinge/ }).textContent).toContain("Off · ");
+  expect(screen.getByRole("button", { name: /^Pair/ }).textContent).toContain("Off · ");
+  expect(screen.getByRole("button", { name: /^All/ }).textContent).not.toContain("Off");
   act(() => editJoint("hinge"));
   expect(notice()).toMatch(/Hinge is off, as Combine 1 used up a part of it/);
   expect(useJoint.getState().draft).toBeUndefined();

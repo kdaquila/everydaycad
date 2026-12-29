@@ -78,8 +78,9 @@ export function movedSince(draft: Draft, file: EcadFile, placed: PlacedPart[]): 
   if (!home || !draft.keep || !draft.before?.keep || draft.part === undefined) return [];
   const placeOf = placesOf(home);
   const { part } = draft;
+  const used = usedUp(home); // One that a later combine used up isn't anywhere by itself.
   return draft.others.flatMap(({ part: id, was }) =>
-    was && hasMoved(part, was, placeOf) ? [id] : [],
+    was && !used.has(id) && hasMoved(part, was, placeOf) ? [id] : [],
   );
 }
 

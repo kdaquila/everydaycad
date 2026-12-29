@@ -637,6 +637,11 @@ class Assembly:
             called = _called_together(self.document, parts)
             raise Stuck(f'{called} both parts of joint "{joint}", so it can\'t move.')
         if not (found := self._joint(joint)):
+            used = format.used_up(self.document)
+            parts = next(it.parts for it in self.document.joints if it.id == joint)
+            if by := next((used[id] for id in parts if id in used), None):
+                message = f'Joint "{joint}" is off, as "{by.id}" used up a part of it.'
+                raise Stuck(message)
             raise Stuck(f'Joint "{joint}" has a problem. Fix that first.')
         group, number = found
         values: dict[Value, float] = {}

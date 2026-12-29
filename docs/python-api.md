@@ -967,7 +967,7 @@ print(round(peg.volume, 3))  # 1005.31
 
 - `base.combine([peg, pin], "cut")` takes several. The operation is `"join"`, `"cut"` or `"intersect"`, and `base` is the part that stays.
 - They are used where they are now, also if joints put them there. Moving a part or a joint later doesn't change the shape.
-- A part that is used up has no solid, and its joints, rigid groups, notes and material are off. `model.remove(joined)` brings all of it back, where it is on the whole then.
+- A part that is used up has no solid, and its joints, rigid groups, notes and material are off. `joined.remove()` brings all of it back, where it is on the whole then.
 - `keep=True` keeps the used parts too. Then `joined.called(rod.top)` is what a face is called on `base`, and `joined.place_again()` uses the parts where they are now.
 - `joined.use([pin])` takes other parts instead. `model.combines` finds a step again.
 - What would leave nothing, change nothing or give loose pieces is in `model.problems`, and the parts stay as they were.

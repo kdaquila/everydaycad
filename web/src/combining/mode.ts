@@ -1,4 +1,5 @@
 import { useAreas } from "@/area/state";
+import { isWaiting } from "@/duplicating/look";
 import { holdPreview } from "@/extrude/look";
 import type { Combine, EcadFile } from "@/format";
 import { whyNotNow } from "@/inserting/mode";
@@ -147,6 +148,8 @@ export function whyNotReady({ part, others }: Draft) {
   const { connection, engine } = useServer.getState();
   if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
   if (engine === "failed") return "The engine isn't running, so nothing can be combined now.";
+  // What is shown can be about an earlier choice until then.
+  if (isWaiting()) return "The parts are still being built. Try again in a moment.";
   const look = lookNow();
   // It can go wrong in ways that only the engine finds, and it takes parts away.
   return look ? look.problem : "This is still being tried. Try again in a moment.";

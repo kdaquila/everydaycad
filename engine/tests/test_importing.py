@@ -759,3 +759,19 @@ def test_joints_hold_imported_parts(make: Make, tmp_path: Path):
     updated = model.update_import(base, kit(-10))
     assert [it.where.split("/")[2:4] for it in updated.broken] == [["joints", "pin"]]
     assert arm.moved == place
+
+
+def test_names_on_a_whole_never_move_either_while_the_part_is_kept(make: Make):
+    model, part = imported(make("posts", plate((10, 14), (50, 10))))
+    base = model.add_part("Base")
+    outline = base.add_sketch("Outline")
+    outline.rectangle(60, 20)
+    base.extrude(outline, 2)
+    whole = base.combine(part, keep=True)
+    first = base.add_note("The first post", on=whole.called("posts/flat z 14"))
+    other = base.add_note("The plate", on=whole.called("posts/flat z 4"))
+    copy = model.insert_part(base, document=model.add_document("Other"))
+    there = copy.add_note("The first post", on=copy.called(first.on))
+    updated = model.update_import(part, make("posts", plate((10, 10), (50, 14))))
+    assert first.problem and there.problem and not other.problem
+    assert len(updated.broken) == 2

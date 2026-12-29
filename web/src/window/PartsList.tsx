@@ -346,10 +346,11 @@ const ratioOf = ({ moves: [one, two], ratio, reverse }: MotionLink) =>
 const LinkRow = memo(function LinkRow({
   link,
   between,
+  isResting,
   problems,
   isRenaming,
   ...state
-}: RowState & { link: MotionLink; between: string; problems: Problem[] }) {
+}: RowState & { link: MotionLink; between: string; isResting: boolean; problems: Problem[] }) {
   const { id, name } = link;
   const [key, things] = [linkKey(id), [linkThing(link)]];
   if (isRenaming)
@@ -363,7 +364,7 @@ const LinkRow = memo(function LinkRow({
       icon="link"
       name={name}
       depth={0}
-      detail={`${between} · ${ratioOf(link)}`}
+      detail={`${isResting ? "Off · " : ""}${between} · ${ratioOf(link)}`}
       problems={messagesOf(problems)}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={open}
@@ -665,6 +666,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
             <LinkRow
               key={link.id}
               link={link}
+              isResting={link.joints.some(isResting)}
               between={[...new Set(link.joints)]
                 .map((id) => joints.get(id) ?? "a joint that is gone")
                 .join(" and ")}
@@ -686,7 +688,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
             <RigidGroupRow
               key={group.id}
               group={group}
-              holds={group.parts.map((id) => parts.get(id) ?? "a part that is gone").join(", ")}
+              holds={
+                (group.parts.filter((id) => !used.has(id)).length < 2 &&
+                group.parts.some((id) => used.has(id))
+                  ? "Off · "
+                  : "") + group.parts.map((id) => parts.get(id) ?? "a part that is gone").join(", ")
+              }
               problems={wrong.get(rigidGroupKey(group.id)) ?? NONE}
               isSelected={selected.some(
                 (thing) => thing.kind === "rigid_group" && thing.name === group.id,

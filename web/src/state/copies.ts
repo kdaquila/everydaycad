@@ -1,6 +1,6 @@
 import type { EcadDocument, EcadFile, Insert, Part } from "@/format";
 
-import { usedUp } from "./combining";
+import { combinedIn } from "./combining";
 
 /*
  * Parts that are copies of a part in another document of the same file. `format.py` has the same
@@ -86,10 +86,12 @@ export function calledOnCopies(file: EcadFile, part: string, step: string) {
   const done = new Set([part]);
   for (let next = waiting.shift(); next; next = waiting.shift()) {
     for (const document of file.documents) {
-      const by = usedUp(document).get(next.original);
-      if (!by || done.has(by.part)) continue;
-      done.add(by.part); // It has those faces from there on.
-      waiting.push({ original: by.part, called: next.called });
+      for (const by of document.steps) {
+        if (!combinedIn(by).includes(next.original) || by.part === undefined) continue;
+        if (done.has(by.part)) continue;
+        done.add(by.part); // It has those faces from there on.
+        waiting.push({ original: by.part, called: next.called });
+      }
     }
     for (const document of file.documents)
       for (const insert of insertsOf(document)) {
