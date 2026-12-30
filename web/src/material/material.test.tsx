@@ -220,6 +220,21 @@ test("dragging a slider shows at once, and is saved once", () => {
   expect(openFile()).toEqual(before);
 });
 
+test("a key that is let go doesn't end a drag", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  fireEvent.pointerDown(slider("Roughness"));
+  slide("Roughness", 0.5);
+  fireEvent.keyUp(slider("Roughness"), { key: "Shift" });
+  expect(openFile()).toBe(before);
+  slide("Roughness", 0.7);
+  fireEvent.pointerUp(slider("Roughness"));
+  expect(own()?.[0]?.realistic.roughness).toBe(0.7);
+  act(() => void undo());
+  expect(openFile()).toEqual(before);
+});
+
 test("the slider keeps the keyboard when it makes a material of your own", () => {
   renderPanel();
   pick("base");

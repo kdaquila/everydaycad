@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { NumberInput } from "./NumberInput";
@@ -29,6 +29,7 @@ export function SliderField({
   onDone: () => void;
 }) {
   const [typed, setTyped] = useState<string>();
+  const isHeld = useRef(false); // By the mouse, a finger or a pen.
   const problemId = useId();
   const isEmpty = !typed?.trim();
   const now = Number(typed);
@@ -69,12 +70,25 @@ export function SliderField({
             setTyped(undefined);
             onTry(Number(target.value));
           }}
+          onPointerDown={() => {
+            isHeld.current = true;
+          }}
           onPointerUp={({ currentTarget }) => {
+            isHeld.current = false;
             onDone();
             currentTarget.blur(); // So that the keys are for the view again, as after a click on a button.
           }}
-          onKeyUp={onDone}
-          onBlur={onDone}
+          onPointerCancel={() => {
+            isHeld.current = false;
+            onDone();
+          }}
+          onKeyUp={() => {
+            if (!isHeld.current) onDone(); // Letting go of Shift doesn't end a drag.
+          }}
+          onBlur={() => {
+            isHeld.current = false;
+            onDone();
+          }}
         />
         <NumberInput
           inputMode="decimal"
