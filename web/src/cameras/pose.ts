@@ -28,8 +28,11 @@ export function nearestShape(aspect: number): Shape {
 
 /** Without a turn it is upright, or has x to the right if it looks straight down or up. */
 function lookingAt(at: Vector3, target: Vector3): Pose {
+  const distance = at.distanceTo(target);
+  // Rounding must not turn a view that is straight up or down, as in `picture.py`.
+  const straight = (way: number) => (Math.abs(way) < distance * 1e-9 ? 0 : way);
   const { x, y, z } = at.clone().sub(target);
-  return lookFrom({ ...HOME, target, distance: at.distanceTo(target) }, x, y, z);
+  return lookFrom({ ...HOME, target, distance }, straight(x), straight(y), straight(z));
 }
 
 /** Where the 3D view is when it looks through this camera. */

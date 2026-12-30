@@ -291,3 +291,16 @@ def test_a_camera_shows_the_parts_of_its_document(tmp_path: Path):
     camera = model.add_camera("Top", (20, 15, 900), (20, 15, 0), document="box")
     image = pixels(model.picture(tmp_path / "a.png", camera=camera).read_bytes())
     assert not is_there(image)[:300].any()
+
+
+@pytest.mark.parametrize("along_plane", [False, True])
+def test_a_cut_takes_the_side_that_the_camera_is_on(tmp_path: Path, along_plane: bool):
+    """Though this one looks towards the other side of it, as it stands at a slant."""
+    model = box_model()
+    model.add_camera("Slant", (15, -200, 10), (10, 0, 10))
+    here = model.add_plane("Middle", "YZ", offset=20) if along_plane else None
+    cut: Any = {"on": here} if here else {"x": 20}
+    path = model.picture(tmp_path / "cut.png", camera="Slant", cut=cut)
+    # What is left starts at x = 20, which is right of the middle.
+    seen = np.flatnonzero(is_there(pixels(path.read_bytes())).any(axis=0))
+    assert seen.min() > 600

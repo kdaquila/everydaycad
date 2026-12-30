@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { useServer } from "@/server/store";
-import { newIdOf, oldDocumentId } from "@/state/edits";
+import { type NewId, newIdOf, oldDocumentId } from "@/state/edits";
 import { cameraIn, currentDocument, useCurrentDocument, useFile } from "@/state/file";
 
 /* The cameras themselves are in the file. This is only what the page remembers about them. */
@@ -26,24 +26,23 @@ export function useActiveCamera() {
   );
 }
 
-/** The same camera in the file as it is now, if it is still there. */
-function followed(id: string | undefined) {
+/** The same camera in the file as it is now, if it is still there. What just got a new id goes by that,
+ * as its old one is someone else's camera now. */
+function followed(id: string | undefined, ids: NewId[]) {
   const document = currentDocument();
   if (id === undefined || !document) return undefined;
-  if (cameraIn(document, id)) return id;
-  const ids = useServer.getState().newIds ?? [];
   const now = newIdOf(ids, "documents", oldDocumentId(ids, document.id), "cameras", id);
-  return cameraIn(document, now) && now;
+  return cameraIn(document, now)?.id;
 }
 
-function follow() {
+function follow(ids: NewId[] = []) {
   const { active, renaming } = useCameras.getState();
-  const next = { active: followed(active), renaming: followed(renaming) };
+  const next = { active: followed(active, ids), renaming: followed(renaming, ids) };
   if (next.active !== active || next.renaming !== renaming) useCameras.setState(next);
 }
 useServer.subscribe((now, before) => {
   if (now.file === before.file) return; // Such as a file that got another name.
-  if (now.name === before.name) follow();
+  if (now.name === before.name) follow(now.newIds === before.newIds ? [] : (now.newIds ?? []));
   else useCameras.setState({ active: undefined, renaming: undefined });
 });
 useFile.subscribe((now, before) => now.currentId !== before.currentId && follow());

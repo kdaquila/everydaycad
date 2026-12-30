@@ -23,6 +23,11 @@ function seen(view: CameraView) {
   });
 }
 
+test("rounding doesn't turn a camera that looks straight down", () => {
+  const view: CameraView = { at: [0.1 + 0.2, 0, 100], look_at: [0.3, 0, 0], shape: [4, 3] };
+  expect(axes(poseOf(view)).right.x).toBeCloseTo(1);
+});
+
 // Where `picture.draw` puts these two points, from -1 to 1.
 test.each<[string, Spot, number, CameraView["lens"], number[][]]>([
   [

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { Camera, EcadFile } from "@/format";
+import { useRender } from "@/render/state";
 import { useServer } from "@/server/store";
 import { addDocument, newFile } from "@/state/edits";
 import { currentDocument, openDocument, redo, undo } from "@/state/file";
@@ -166,7 +167,11 @@ test("a camera that gets another id is still the one that you went to", async ()
         ...now!,
         documents: now!.documents.map((each) => ({
           ...each,
-          cameras: each.cameras!.map((camera) => ({ ...camera, id: "front-2" })),
+          // The other one was added by a script, under the same id.
+          cameras: [
+            { ...front, name: "Theirs" },
+            { ...front, id: "front-2" },
+          ],
         })),
       },
       newIds: [{ where: ["documents", "document-1", "cameras", "front"], id: "front-2" }],
@@ -174,4 +179,47 @@ test("a camera that gets another id is still the one that you went to", async ()
   );
   expect(useCameras.getState().active).toBe("front-2");
   act(() => void undo());
+});
+
+/** A finished render of the view as it is, twice as wide as high. */
+function showRender() {
+  const picture = Object.assign(document.createElement("canvas"), { width: 800, height: 400 });
+  const done = { stage: "done", samples: 64, shown: 64, picture, parts: [] } as const;
+  act(() => useRender.setState({ render: { ...done, parts: [] } }));
+}
+const isRendered = () => useRender.getState().render !== undefined;
+
+test("a render keeps the edge on top, and the panel leaves its view alone", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  showRender();
+  const order = screen.getByTestId("render").compareDocumentPosition(edge()!);
+  expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The view is narrower than the picture now, which got smaller to fit in.
+  expect(Number.parseFloat(edge()!.style.height)).toBeCloseTo((100 * 0.75) / 1.1);
+
+  const { pose } = view();
+  const before = cameras();
+  for (const name of ["Hinge side", "Save this view", "Update from this view"]) {
+    await user.click(screen.getByRole("button", { name }));
+    expect(useWindow.getState().notice).toBe("Close the render first.");
+  }
+  await user.selectOptions(screen.getByLabelText("Lens"), "Perspective");
+  await user.selectOptions(screen.getByLabelText("Shape"), "1:1");
+  await user.click(screen.getByLabelText("Edge of the picture"));
+  expect(view().pose).toBe(pose);
+  expect(cameras()).toBe(before);
+  expect(edge()).not.toBeNull();
+  expect(isRendered()).toBe(true);
+
+  // Without its camera the view shows less around it, so it isn't the view of the render any more.
+  await choose("Hinge side", "Delete");
+  expect(isRendered()).toBe(false);
+});
+
+test("a draft that is saved under another name keeps the camera", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  act(() => useServer.setState({ name: "Saved" }));
+  expect(useCameras.getState().active).toBe("front");
 });

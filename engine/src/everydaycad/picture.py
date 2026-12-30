@@ -21,7 +21,7 @@ from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
-from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
+from everydaycad.cutaway import AXES, Along, Cut, Opened, cut_away, find_clashes
 from everydaycad.looks import (
     LIGHTS,
     Lamps,
@@ -262,7 +262,7 @@ def draw(
     whole = float(np.linalg.norm(high - low))
     shown = [Opened(part) for part in parts]
     if cut:
-        shown = cut_away(parts, cut, tuple(toward))
+        shown = cut_away(parts, cut, _to_viewer(cut, toward, camera))
     width, height = size[0] * FINER, size[1] * FINER
     detail = whole / 2000
     meshes: list[tuple[Array, Array, NDArray[np.bool_]]] = []
@@ -429,6 +429,24 @@ def _toward(view: View | Place) -> Array:
         raise ValueError(f"{message}, such as (1, -2, 0.5).")
     # Rounding must not turn a view that is straight up or down.
     return _unit(np.where(abs(_unit(toward)) < 1e-9, 0, toward))
+
+
+def _to_viewer(cut: Cut, toward: Array, camera: Camera | None) -> Place:
+    """Where the viewer is, as seen from a cut. With perspective a camera can look past
+    a cut that it is behind, so where it is counts, not which way it looks."""
+    way = toward.copy()
+    if camera and not camera.is_flat:
+        if isinstance(cut, Along):
+            plane = cut.plane
+            way = np.subtract(
+                camera.at, tuple(plane.origin + plane.z_dir * cut.distance)
+            )
+        else:
+            for axis, at in cut.items():
+                if axis in AXES:  # if not, `cut_away` says so
+                    way[AXES.index(axis)] = camera.at[AXES.index(axis)] - at
+    x, y, z = way
+    return float(x), float(y), float(z)
 
 
 def _box(parts: Iterable[Exact]) -> tuple[Array, Array]:
