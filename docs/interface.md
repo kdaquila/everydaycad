@@ -278,6 +278,8 @@ That question is in `web/src/leaving/`. `leaving.ts` knows what each panel would
 
 **The Export panel** is in `web/src/export/`. It makes the same files as `model.export` in Python, by sending the open file to the engine, which answers with the new file or with everything that is in the way. Nothing goes in the user's folder: the browser keeps it with its downloads, under a new name if there is one like it already. It only has what is in the open file, so it waits until other tools are done. Nothing is lost when it closes, so any other tool can take over. The next export starts with the same format. To add a format, put it in `KINDS` in `exporting.py`, in the schema, and in `FORMATS` in `ExportTool.tsx`.
 
+SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, and `outlines.py` for the files). The panel then goes by what is selected, and the engine makes the file right away, as only that says how big it comes out. OK hands out that same file. It is made again when the selection or the open file changes.
+
 **The Import panel** is in `web/src/importing/`. The command asks for a file first, and the panel then says what is in it. Nothing changes before OK, and that is one step to undo.
 
 - The server reads the file (`POST /imports?name=`), keeps it in the folder `imports`, and answers with the solids, or with why it can't be used. `GET /imports/<name>` says the same of a file that is there. Both go through the worker, which steps aside when something else has to be built.

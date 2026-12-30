@@ -7,7 +7,7 @@ A free, lightweight CAD app for hobbyists who design parts together with an AI a
 - **You draw an outline and turn it into a solid.** Every step stays in a list, so you can go back and change a size later.
 - **Your agent can do all of it too.** You see what it changed, with an Undo button.
 - **Parts can move.** Join them with hinges and slides, and drag them to see how far they go.
-- **Take your parts further**, into simulations, Blender, game engines or other CAD programs. It exports STEP, STL and glTF.
+- **Take your parts further**, into simulations, Blender, game engines or other CAD programs. It exports STEP, STL and glTF, and flat outlines as SVG and DXF for laser and craft cutters.
 - **It runs on your own computer**, on Windows or Linux, in your browser. Your parts are plain files in a folder of yours.
 
 It is for making things as a hobby. It has no 2D drawings, sheet metal or simulation of its own. [Design decisions](docs/decisions.md) says what it is and isn't for.

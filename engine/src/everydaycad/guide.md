@@ -147,6 +147,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - `.step`: exact solids, for FEA and other CAD programs.
 - `.glb`: triangles with names, colors, materials and hinges, for Blender and Godot.
 - `.stl`: only triangles.
+- `.svg` and `.dxf`: the outline of one sketch or one flat face in its real size, for laser cutters, craft cutters and CNC routers. Pass that instead of parts: `model.export("lid.svg", lid.face("lid/top"))` or `model.export("lid.dxf", sketch)`. Construction lines are left out. Tell the person `model.exported_size`, in mm, so they can compare it with what the cutter's program shows.
 
 `model.export("arm.stl", [arm])` takes only those parts. It replaces a file that is there. Save the `.ecad.json` as well, as only that keeps the steps and variables.
 
