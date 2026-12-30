@@ -135,16 +135,19 @@ export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | 
 
 /**
  * Whether a sketch that isn't open is in the view: nothing was made from it yet, it is selected, or
- * the tool that is open needs its lines. `kept` is from `keptSketches`.
+ * the tool that is open needs its lines. `kept` is from `keptSketches`. Those of a hidden part only
+ * show if they are asked for by name.
  */
 export const isShown = (
-  { id }: Sketch,
+  { id, part = "" }: Sketch,
   document: EcadDocument,
   selected: Picked[],
   kept: string | undefined,
+  hidden: ReadonlySet<string>,
 ) =>
-  kept === EVERY ||
   kept?.split(" ").includes(id) ||
-  (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
   selected.some(({ kind, name }) => kind === "step" && name === id) ||
-  !isUsed(id, document);
+  (!hidden.has(part) &&
+    (kept === EVERY ||
+      (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
+      !isUsed(id, document)));

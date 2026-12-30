@@ -2,9 +2,13 @@ import { create } from "zustand";
 
 import { useArray } from "@/array/state";
 import { useBlend } from "@/blend/state";
+import { useCombine } from "@/combining/state";
+import { useDuplicate } from "@/duplicating/state";
 import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
+import { useGrouping } from "@/grouping/state";
 import { useHole } from "@/hole/state";
+import { useJoint } from "@/joint/state";
 import { useLoft } from "@/loft/state";
 import { useMirroring } from "@/mirror/state";
 import { usePlane } from "@/plane/state";
@@ -13,7 +17,7 @@ import { useShell } from "@/shell/state";
 import { useThread } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
 import { homesOf, insertOf } from "@/state/copies";
-import { PARTS, stepsNamedIn, textsIn } from "@/state/edits";
+import { PARTS, STEPS, stepsNamedIn, textsIn } from "@/state/edits";
 import { builds, isArrayCopy } from "@/state/repeating";
 
 import { type Picked, useSelection } from "./selection";
@@ -33,7 +37,12 @@ const idsIn = (thing: object | undefined) =>
           textsIn(thing).flatMap(({ text, field }) =>
             text.includes("/")
               ? stepsNamedIn(text).map((id) => `step ${id}`)
-              : [`${PARTS.has(field) ? "part" : "step"} ${text}`],
+              : PARTS.has(field)
+                ? [`part ${text}`]
+                : // Anything else is a choice such as "cut", which can be the id of a step as well.
+                  field === "id" || STEPS.has(field)
+                  ? [`step ${text}`]
+                  : [],
           ),
         ),
       ].join("\n")
@@ -50,7 +59,14 @@ const STORES = [
   useThread,
   useHole,
   useQuick,
+  useCombine,
 ] as const;
+
+/** A joint has an id of its own, which can be that of a step too. So only what it is on counts. */
+const joined = (draft: { sides: object } | undefined) => idsIn(draft && { sides: draft.sides });
+
+/** For a rigid group and for copies, those are the parts that are selected. */
+const taken = (draft: { parts: string[] } | undefined) => idsIn(draft && { parts: draft.parts });
 
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
 
@@ -66,6 +82,9 @@ export const atWork = () =>
   together([
     idsIn({ sketch: useSketch.getState().open?.id }),
     ...STORES.map((store) => idsIn(store.getState().draft)),
+    joined(useJoint.getState().draft),
+    taken(useGrouping.getState().draft),
+    taken(useDuplicate.getState().draft),
     picked(useSelection.getState().selected),
     picked(useLeftOn.getState().selected),
   ]);
@@ -83,13 +102,17 @@ export function useAtWork() {
     useThread(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
     useQuick(({ draft }) => idsIn(draft)),
+    useCombine(({ draft }) => idsIn(draft)),
+    useJoint(({ draft }) => joined(draft)),
+    useGrouping(({ draft }) => taken(draft)),
+    useDuplicate(({ draft }) => taken(draft)),
     useSelection(({ selected }) => picked(selected)),
     useLeftOn(({ selected }) => picked(selected)),
   ]);
 }
 
 /** The parts that those have to do with, also by way of a sketch that is on one. */
-function partsAt({ steps }: EcadDocument, work: string) {
+export function partsAt({ steps }: EcadDocument, work: string) {
   const ids = new Set(work.split("\n"));
   const parts = new Set(
     [...ids].flatMap((id) => (id.startsWith("part ") ? [id.slice("part ".length)] : [])),

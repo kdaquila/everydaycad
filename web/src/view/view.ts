@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from "three";
 import { create } from "zustand";
 
-import { shownParts } from "@/model/open";
+import { wholeParts } from "@/section/shown";
 
 import type { Light } from "./looks";
 import {
@@ -145,11 +145,11 @@ export const turnBy = (yaw: number, pitch: number) => flyTo(turn(heading().pose,
 export const turnAround = () => flyTo(opposite(heading().pose));
 export const zoomBy = (factor: number) => flyTo(zoom(heading().pose, factor));
 
-/** The box around every part, which is empty while there are none. */
+/** The box around every part that isn't hidden, which is empty while there are none. */
 export function boxOfParts() {
   const box = new Box3();
   const point = new Vector3();
-  for (const { solid } of shownParts()) {
+  for (const { solid } of wholeParts()) {
     for (let i = 0; i < solid.positions.length; i += 3)
       box.expandByPoint(point.fromArray(solid.positions, i));
   }

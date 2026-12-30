@@ -454,12 +454,13 @@ def test_only_what_follows_is_built_again(
         before: Any,
         build: Callable[[Any], Any],
         *more: Any,
+        **named: Any,
     ) -> Any:
         def noted(solid: Any) -> Any:
             done.append(step.id)
             return build(solid)
 
-        return change(self, step, key, before, noted, *more)
+        return change(self, step, key, before, noted, *more, **named)
 
     monkeypatch.setattr(module._Builder, "_change", counted)
     again = rebuild(model.file, memory=memory)

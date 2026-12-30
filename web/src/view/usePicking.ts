@@ -28,6 +28,7 @@ import { isQuick, pipeOf, useQuick } from "@/quick/state";
 import { aimPlace, clickPlace } from "@/joint/pickPlace";
 import { isJointing, useJoint } from "@/joint/state";
 import { togglePart } from "@/grouping/mode";
+import { useHiding } from "@/hiding/state";
 import { isGrouping, useGrouping } from "@/grouping/state";
 import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
@@ -308,6 +309,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (now.draft !== before.draft) look();
     });
     const stopSection = useSection.subscribe(look);
+    const stopHiding = useHiding.subscribe(look);
     const stopMove = useMove.subscribe(look);
     return () => {
       listeners.abort();
@@ -324,6 +326,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopGrouping();
       stopCopying();
       stopSection();
+      stopHiding();
       stopMove();
       stopExtrude();
       stopAreas();

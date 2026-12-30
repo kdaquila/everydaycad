@@ -14,6 +14,7 @@ import { useExtrude } from "@/extrude/state";
 import { useImport } from "@/importing/state";
 import { useInsert } from "@/inserting/state";
 import { useBringing } from "@/sketch/bringing/state";
+import { useHiding } from "@/hiding/state";
 import { useHole } from "@/hole/state";
 import { useQuick } from "@/quick/state";
 import { useJoint } from "@/joint/state";
@@ -65,6 +66,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useDuplicate(answer);
   useBringing(answer);
   useSection(answer);
+  useHiding(answer);
   useMove(answer);
   useCustomizing(answer);
   useRender(answer);

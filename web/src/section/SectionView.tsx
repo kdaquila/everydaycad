@@ -2,7 +2,6 @@ import { useMemo } from "react";
 
 import type { Position } from "@/format";
 import { DragArrow } from "@/extrude/ExtrudeView";
-import { useShownParts } from "@/model/open";
 import { useMadePlanes } from "@/plane/bases";
 import { squareOf } from "@/sketch/originPlanes";
 import { toSketch, toSpace } from "@/sketch/plane";
@@ -12,7 +11,7 @@ import { WideLine } from "@/view/WideLine";
 import { Vector3 } from "three";
 
 import { sectionArrow } from "./arrow";
-import { cutOf } from "./shown";
+import { cutOf, useWholeParts } from "./shown";
 import { type Section, useSection } from "./state";
 
 /** How far the frame reaches past the parts, for their size. */
@@ -20,7 +19,7 @@ const ROOM = 0.06;
 
 /** The plane it cuts along, as a frame around all parts. */
 function Frame({ section }: { section: Section }) {
-  const parts = useShownParts();
+  const parts = useWholeParts();
   const { base } = section;
   const [left, bottom, right, top] = useMemo((): [number, number, number, number] => {
     const [least, most]: [Position, Position] = [
@@ -62,7 +61,7 @@ function Handles({ section }: { section: Section }) {
   const far = useView((view) => view.pose.distance);
   const aimed = useSection((state) => state.aimed);
   const made = useMadePlanes();
-  useShownParts(); // The arrow is in the middle of them.
+  useWholeParts(); // The arrow is in the middle of them.
   const arrow = sectionArrow(far, section);
   return (
     <>

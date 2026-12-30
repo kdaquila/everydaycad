@@ -183,6 +183,8 @@ test("a click on the face at the other end starts it there", () => {
   face("rod/head");
   expect(notice()).toContain("isn't a round face");
   click("Part of it");
+  face("plate/top", "plate");
+  expect(notice()).toContain("isn't at an end of the round one");
   face("rod/head");
   expect(draft()).toMatchObject({ face: SIDE, start: "rod/head" });
 });

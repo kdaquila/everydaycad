@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { hiddenNow, useHidden } from "@/hiding/look";
 import { notInside, type ShownPart, shownParts, useShownParts } from "@/model/open";
 import type { Solid } from "@/server/shapes";
 
@@ -32,6 +33,22 @@ function open(solid: Solid, cut: Cut) {
   return opened;
 }
 
+// Without the hidden ones
+
+const seen = (parts: ShownPart[], hidden: ReadonlySet<string>) =>
+  hidden.size ? parts.filter(({ solid }) => !hidden.has(solid.id)) : parts;
+
+/** The parts that aren't hidden, and all of each: what there is to look at, to light and to zoom to. */
+export const wholeParts = () => seen(shownParts(), hiddenNow());
+
+export function useWholeParts() {
+  const parts = useShownParts();
+  const hidden = useHidden();
+  return useMemo(() => seen(parts, hidden), [parts, hidden]);
+}
+
+// As far as the section leaves them
+
 function visible(parts: ShownPart[], cut: Cut | undefined): VisiblePart[] {
   return parts.flatMap((part) => {
     const opened = cut ? open(part.solid, cut) : { solid: part.solid, outline: NO_OUTLINE };
@@ -46,17 +63,18 @@ export function cutNow() {
 }
 
 /** What is left to see and to click. Whatever is measured or looked up needs `shownParts` instead. */
-export const visibleParts = () => visible(shownParts(), cutNow());
+export const visibleParts = () => visible(wholeParts(), cutNow());
 /** The same, of solids that aren't in the view, such as those from before a step. */
 export function openedUp(solids: Solid[]) {
   const cut = cutNow();
-  const there = notInside(solids);
+  const hidden = hiddenNow();
+  const there = notInside(solids).filter(({ id }) => !hidden.has(id));
   return cut ? there.flatMap((solid) => open(solid, cut)?.solid ?? []) : there;
 }
 export const visibleSolids = () => visibleParts().map(({ solid }) => solid);
 
 export function useVisibleParts() {
-  const parts = useShownParts();
+  const parts = useWholeParts();
   const section = useSection(({ section: made, isOn }) => (isOn ? made : undefined));
   return useMemo(() => visible(parts, section && cutOf(section)), [parts, section]);
 }

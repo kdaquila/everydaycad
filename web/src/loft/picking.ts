@@ -1,3 +1,4 @@
+import { notHidden } from "@/hiding/look";
 import { Vector3 } from "three";
 import { create } from "zustand";
 
@@ -58,7 +59,7 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lensOf(element), x, y);
   const { sketches } = useBuilt.getState();
-  const found = (currentDocument()?.steps ?? []).flatMap((step) => {
+  const found = notHidden(currentDocument()?.steps ?? []).flatMap((step) => {
     const shape = step.kind === "sketch" ? sketches.get(step.id) : undefined;
     if (!shape || isAfter({ on: `${step.id}/` }, draft.id)) return [];
     const spot = meet(planeOf(shape.plane), ray);

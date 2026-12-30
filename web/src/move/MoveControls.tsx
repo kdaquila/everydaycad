@@ -12,7 +12,8 @@ import { Vector3 } from "three";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/pieces/NumberInput";
 import { alongLine } from "@/extrude/arrow";
-import { type ShownPart, useShownParts } from "@/model/open";
+import type { ShownPart } from "@/model/open";
+import { useWholeParts } from "@/section/shown";
 import { groundedIn, hangsOnJoints } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
 import { useSelection } from "@/model/selection";
@@ -83,7 +84,7 @@ export function MoveControls() {
 function Controls() {
   const [element, setElement] = useState<HTMLElement | null>(null);
   const selected = useSelection((state) => state.selected);
-  const parts = useShownParts();
+  const parts = useWholeParts();
   const isHeld = useMove((state) => state.drag !== undefined);
   const part = partToMove(selected, parts);
 

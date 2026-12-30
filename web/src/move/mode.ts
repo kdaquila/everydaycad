@@ -20,6 +20,8 @@ import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isGrouping, useGrouping } from "@/grouping/state";
 import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
+import { hiddenNow } from "@/hiding/look";
+import { wholeParts } from "@/section/shown";
 import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -103,7 +105,7 @@ export const partsWith = (selected: Picked[]) => [
 ];
 
 /** The one part that is selected, or has something selected on it, if the view has it. */
-export function partToMove(selected = useSelection.getState().selected, parts = shownParts()) {
+export function partToMove(selected = useSelection.getState().selected, parts = wholeParts()) {
   const [id, ...others] = partsWith(selected);
   return others.length ? undefined : parts.find(({ solid }) => solid.id === id);
 }
@@ -121,7 +123,10 @@ export function switchMove() {
     stopMove();
     return;
   }
-  const part = partToMove()?.solid.id;
+  const [first, ...others] = partsWith(useSelection.getState().selected);
+  // A hidden one stays selected, so that the hint can say why it doesn't move.
+  const isHidden = first !== undefined && !others.length && hiddenNow().has(first);
+  const part = isHidden ? first : partToMove()?.solid.id;
   useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   usePickAgain.setState(usePickAgain.getInitialState(), true);

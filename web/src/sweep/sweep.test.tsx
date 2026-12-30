@@ -388,12 +388,12 @@ test("it follows new ids and new names of variables", () => {
 
 test("its path is hidden once it is used, and is there again while one is picked", () => {
   const home = withSteps(pipe).documents[0]!;
-  const isSeen = (kept: string | undefined) => isShown(route, home, [], kept);
+  const isSeen = (kept: string | undefined) => isShown(route, home, [], kept, new Set());
   expect(isUsed("route", home)).toBe(true);
   expect(isSeen(undefined)).toBe(false);
   expect(isSeen("route")).toBe(true);
   expect(isSeen("+paths")).toBe(true);
-  expect(isShown(ring, home, [], "+paths")).toBe(false);
+  expect(isShown(ring, home, [], "+paths", new Set())).toBe(false);
   const around = { ...spring, path: { ...spring.path, axis: "route/l1" } } as Sweep;
   expect(holdsOthers("route", withSteps(around).documents[0])).toBe(true);
 });

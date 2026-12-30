@@ -5,11 +5,13 @@ import {
   DropdownMenuContent,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import type { IconName } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { isGroundOn } from "@/grouping/ground";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { showDocument } from "@/leaving/moves";
+import { areHidden } from "@/hiding/mode";
 import { select } from "@/model/selection";
 import { usedUp } from "@/state/combining";
 import { homesOf, insertOf } from "@/state/copies";
@@ -20,11 +22,11 @@ import { jointKey, partKey, partThing, rigidGroupKey, rowsOf } from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
-function CommandAction({ id, name }: { id: CommandId; name?: string }) {
+function CommandAction({ id, name, icon }: { id: CommandId; name?: string; icon?: IconName }) {
   const command = commandOf(id);
   return (
     <MenuAction
-      icon={command.icon}
+      icon={icon ?? command.icon}
       name={name ?? command.name}
       shortcut={command.keys?.[0]}
       help={command.help}
@@ -107,6 +109,18 @@ export function RowMenu() {
             name={isFolded ? "Unfold" : "Fold"}
             onClick={() => setFolded([key], !isFolded)}
           />
+        )}
+        {kind === "part" && (
+          <>
+            <DropdownMenuSeparator />
+            <CommandAction
+              id="hidePart"
+              name={areHidden() ? "Show" : "Hide"}
+              icon={areHidden() ? "shown" : "hidden"}
+            />
+            <CommandAction id="hideOthers" />
+            <CommandAction id="showAll" />
+          </>
         )}
         <DropdownMenuSeparator />
         {kind === "step" && <CommandAction id="group" />}
