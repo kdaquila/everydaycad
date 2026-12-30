@@ -270,7 +270,9 @@ class _Writer:
             "max": places.max(axis=0).tolist(),
         }
         facing = _y_up(normals).astype(np.float32)
-        uvs = (laid_out / 1000).astype(np.float32)
+        # Blender counts v from the bottom, as 1 - v. This way both are 0 there at the
+        # origin of the part, so that scaling a texture leaves it where it starts.
+        uvs = (laid_out / 1000 + (0, 1)).astype(np.float32)
         order = triangles.astype(np.uint32).ravel()
         piece = {
             "attributes": {
@@ -342,7 +344,13 @@ class _Writer:
                 material["pbrMetallicRoughness"]["baseColorTexture"] = {
                     "index": self._texture(look.texture, pattern),
                     # The UV map is in meters, and this is how often it fits in one.
-                    "extensions": {FITTING: {"scale": [1000 / pattern.size] * 2}},
+                    # In v, the part's origin is at 1.
+                    "extensions": {
+                        FITTING: {
+                            "scale": [1000 / pattern.size] * 2,
+                            "offset": [0, -1000 / pattern.size],
+                        }
+                    },
                 }
             if look.opacity < 1:
                 material["alphaMode"] = "BLEND"

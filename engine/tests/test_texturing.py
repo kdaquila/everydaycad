@@ -102,7 +102,9 @@ def test_it_moves_along_with_the_part():
 def places(glb: Glb, part: str) -> np.ndarray:
     """The UV map of a part, in mm."""
     [piece] = glb.json["meshes"][glb.parts[part]["mesh"]]["primitives"]
-    return glb._list(piece["attributes"]["TEXCOORD_0"], np.float32, 2) * 1000
+    found = glb._list(piece["attributes"]["TEXCOORD_0"], np.float32, 2)
+    # Blender turns v into 1 - v, and has 0 at the part's origin then.
+    return (found - (0, 1)) * 1000
 
 
 def test_gltf_has_a_uv_map_at_real_size_for_every_part(tmp_path: Path):
@@ -135,7 +137,9 @@ def test_gltf_has_the_texture_of_each_material_once(tmp_path: Path):
         if name != "plain"
     }
     assert used["wood"] == used["Dark wood"] != used["steel"]
-    [scale, _] = used["wood"]["extensions"]["KHR_texture_transform"]["scale"]
+    fitting = used["wood"]["extensions"]["KHR_texture_transform"]
+    [scale, _] = fitting["scale"]
+    assert fitting["offset"] == [0, -scale]
     assert scale == pytest.approx(1000 / texture("wood").size)
     assert glb.json["extensionsUsed"] == ["KHR_texture_transform"]
     images = [

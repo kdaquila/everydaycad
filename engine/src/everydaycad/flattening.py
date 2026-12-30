@@ -36,8 +36,9 @@ def onto_plane(points: Array, normal: Array, sides: Sequence[Array]) -> Array:
     right = right - (right @ normal) * normal
     right /= np.linalg.norm(right)
     up = np.cross(normal, right)
-    # So that the front and the back of a part are the same way up.
-    if up @ (1e-6, 1e-3, 1) < 0:
+    # So that all sides of a part are the same way up. For a post, that is along it.
+    upward = right if abs(right[2]) > abs(up[2]) + 1e-6 else up
+    if upward @ (1e-6, 1e-3, 1) < 0:
         right, up = -right, -up
     return np.stack((points @ right, -(points @ up)), axis=-1)
 

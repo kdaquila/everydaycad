@@ -64,12 +64,13 @@ Blender shows `extras` as custom properties. Its importer turns the model Z up a
 
 ## Textures
 
-Every part has a UV map, whatever its material, so your own textures fit on it. **1 in the UV map is 1 meter on the part.** Flat faces are laid out flat, and round ones are unrolled. Up in the picture is up in the map.
+Every part has a UV map, whatever its material, so your own textures fit on it. **1 in the UV map is 1 meter on the part.** In the file itself, v is 1 at the origin and grows downward, as glTF counts it from the top. Flat faces are laid out flat, and round ones are unrolled. Up in the picture is up in the map.
 
-- It starts at the origin of the part, as it was drawn, and u goes along the part's longest side. So a texture stays where it is when the part gets longer.
-- **To put your own texture on in Blender:** add an Image Texture to the material, and connect the UV output of a Texture Coordinate node to it through a Mapping node. For a picture that is 200 mm wide in real life, set Scale to 5 in the Mapping node, as 1 / 0.2 is 5. If it isn't square, X and Y each go by their own side.
+- It starts at the origin of the part, as it was drawn: in Blender, 0, 0 is there. u goes along the part's longest side. So a texture stays where it is when the part gets longer. Only when another side becomes the longest does it turn along with that.
+- The longest side is that along x, y or z. For a part that is drawn at an angle, it is the one along its own edges.
+- **To put your own texture on in Blender:** add an Image Texture to the material, and connect the UV output of a Texture Coordinate node to it through a Mapping node. For a picture that is 200 mm wide in real life, set Scale to 5 in the Mapping node, as 1 / 0.2 is 5. If it isn't square, X and Y each go by their own side. Leave Location at 0.
 - Pieces of the map lie on top of each other, as each face goes by the same origin. That is right for a texture that repeats. To paint on a part or to bake light, make another UV map, with Smart UV Project for example.
-- A ball, a ring or a fillet can't be laid flat without stretching. There it has the right size along the middle of the face, and gets tighter to the sides.
+- A ball, a ring, a rounded corner, a bend in a pipe or a loft can't be laid flat without stretching. There it has the right size along the middle of the face, and is stretched or squeezed away from it. On a loft from a square to a circle that was up to 1.6 times.
 - A part from an STL or OBJ file has no faces, so its map is laid on from six sides, each triangle from the one that it faces most. Slanted ones are stretched, up to 1.7 times.
 
 The built-in textures are small gray pictures inside the file, which are multiplied with the color. Their size is in the glTF extension `KHR_texture_transform`, which Blender and Godot know. A program without it shows each picture 1 meter wide.

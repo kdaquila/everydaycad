@@ -1455,7 +1455,7 @@ red.roughness = 0.6  # changes the lid and the knob
 
 - `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity` and `texture` replace what that has. You can set each of them later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
-- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
+- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away afterwards. In `add_material`, `None` is the same as leaving it out. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.

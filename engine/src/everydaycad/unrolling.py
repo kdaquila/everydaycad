@@ -4,7 +4,8 @@ Each point of a face gets two numbers in mm, u and v. Seen from outside, the rig
 texture is where u grows, and its bottom where v grows, as in glTF. So nothing is
 mirrored.
 
-- u goes along the longest side of the part, as far as the face lets it.
+- u goes along the longest side of the part, as far as the face lets it. That is one of
+  x, y and z, or for a part that is drawn at an angle, the way that it lies.
 - Both are measured from the part's origin, so a texture stays where it is when the part
   gets longer.
 - A cylinder is unrolled by its exact radius. Once around is exactly its circumference
@@ -18,7 +19,7 @@ mirrored.
 import math
 
 import numpy as np
-from build123d import Face, Shape
+from build123d import Face, GeomType, Plane, Shape
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
 from nanocct.GeomAbs import GeomAbs_SurfaceType as Kind
 from nanocct.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Vec
@@ -28,6 +29,10 @@ from everydaycad.flattening import longest_first, onto_plane
 from everydaycad.meshing import FaceMesh
 
 type Array = NDArray[np.float64]
+
+TIGHTER = 0.9
+"""How much smaller the box around a part has to be along its own edges than along x, y
+and z, to go by those edges."""
 
 STEPS = 256
 """Pieces that a curve is measured in."""
@@ -40,7 +45,7 @@ class Unroller:
     """
 
     def __init__(self, shape: Shape) -> None:
-        self._sides = longest_first(tuple(shape.bounding_box().size))
+        self._sides = _sides_of(shape)
 
     def lay_out(self, face: Face, mesh: FaceMesh) -> Array:
         """u and v of each point of the face's mesh."""
@@ -128,6 +133,46 @@ class Unroller:
         if abs(_unit(along_u) @ long) >= abs(_unit(along_v) @ long) - 1e-6:
             return np.stack((first, -outward * second), axis=1)
         return np.stack((second, outward * first), axis=1)
+
+
+def _sides_of(shape: Shape) -> list[Array]:
+    """Three directions, square to each other: that of the longest side first."""
+    size = shape.bounding_box().size
+    sides = longest_first(tuple(size))
+    edges = [
+        (float(np.linalg.norm(way)), way)
+        for edge in shape.edges()
+        if edge.geom_type == GeomType.LINE
+        for way in [np.array(tuple(edge.end_point() - edge.start_point()))]
+    ]
+    if not edges:
+        return sides
+    longest = max(length for length, _ in edges)
+    # The first of those that are equally long, as rounding must not decide it.
+    first = _ahead(next(way for length, way in edges if length > 0.999 * longest))
+    if first.max() > 1 - 1e-6:
+        return sides  # It lies along x, y or z.
+    others = [
+        (length, way) for length, way in edges if abs(way @ first) < 1e-3 * length
+    ]
+    if others:
+        longest = max(length for length, _ in others)
+        other = next(way for length, way in others if length > 0.999 * longest)
+    else:
+        other = np.eye(3)[np.argmin(abs(first).round(6))]
+    second = _ahead(other - (other @ first) * first)
+    plane = Plane((0, 0, 0), tuple(first), tuple(np.cross(first, second)))
+    own = shape.moved(plane.location.inverse()).bounding_box().size
+    if math.prod(own) > TIGHTER * math.prod(size):
+        return sides
+    ways = np.array((first, second, np.cross(first, second)))
+    return [ways[int(np.argmax(it))] for it in longest_first(tuple(own))]
+
+
+def _ahead(way: Array) -> Array:
+    """One long, and pointing the way of x, y or z that it goes along most."""
+    way = _unit(way)
+    return way * (1 if way[np.argmax(abs(way).round(6))] > 0 else -1)
 
 
 class _Around:

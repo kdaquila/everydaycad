@@ -170,3 +170,19 @@ def test_a_cube_goes_along_x():
     cube = Solid.make_box(20, 20.000001, 20, Plane(Location((1, 2, 3))))
     [top] = [it for it in unrolled(cube) if it[1].normals[0] @ (0, 0, 1) > 0.9]
     assert top[2][:, 0] == pytest.approx(top[1].points[:, 0])
+
+
+@pytest.mark.parametrize("turn", [0, 30, 60, 120, 200])
+def test_it_goes_along_the_longest_side_also_if_that_is_at_an_angle(turn: float):
+    bar = Rot(0, 0, turn) * Pos(60, 0, 0) * Box(120, 20, 5)
+    for face, _, flat in unrolled(bar):
+        wide, high = np.ptp(flat, axis=0)
+        if face.area > 20 * 5 + 1:  # not the ends
+            assert wide == pytest.approx(120, abs=1e-3)
+            assert high < 20 + 1e-3
+
+
+def test_all_sides_of_a_post_are_the_same_way_up():
+    for face, mesh, flat in unrolled(Box(10, 12, 90)):
+        if abs(face.normal_at().Z) < 0.5:
+            assert flat[:, 0] == pytest.approx(mesh.points[:, 2])
