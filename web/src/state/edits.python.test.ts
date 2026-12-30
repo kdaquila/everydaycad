@@ -1026,6 +1026,37 @@ shell.close_faces("arm/top")
 shell.resize(1.5)
 shell.outward = False`,
   ],
+  "a thread of a common size": [
+    edits.addThread(plates, "two-plates", {
+      name: "Thread 1",
+      part: "arm",
+      face: "arm-hole/o1",
+      size: "M6",
+    }),
+    `model.parts["arm"].thread("arm-hole/o1", "M6", name="Thread 1")`,
+  ],
+  "a thread that is changed in every way": [
+    edits.changeThread(
+      edits.addThread(plates, "two-plates", {
+        name: "Thread 1",
+        part: "arm",
+        face: "arm/l1",
+        size: "M6",
+      }),
+      "thread-1",
+      {
+        face: "arm-hole/o1",
+        pitch: "pin / 8",
+        reach: { face: "arm/top", distance: 2 },
+        left_handed: true,
+      },
+    ),
+    `thread = model.parts["arm"].thread("arm/l1", "M6", name="Thread 1")
+thread.move_to("arm-hole/o1")
+thread.resize(pitch="pin / 8")
+thread.set_length(2, "arm/top")
+thread.left_handed = True`,
+  ],
   "a chamfer with another size and fewer edges": [
     edits.changeRounds(
       edits.addRounds(plates, "two-plates", {

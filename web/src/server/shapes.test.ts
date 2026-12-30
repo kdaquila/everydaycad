@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
+import { rodForTest } from "@/thread/rodForTest";
 import { meshForTest, messageForTest, solidForTest } from "@/model/solidForTest";
 
 import { placedSolid } from "@/move/placedSolid";
@@ -65,4 +66,12 @@ test("an exported file comes after a head of its own", () => {
   expect(head).toEqual({ kind: "exported", reply_to: 7 });
   expect([...new Uint8Array(data, next)]).toEqual([1, 2, 3]);
   expect(() => readShapes(data)).toThrow("aren't shapes");
+});
+
+test("a part with a thread has where each point is on it, also beside others", () => {
+  const rod = rodForTest("rod", "screw");
+  const [read] = readShapes(messageForTest(rod)).parts;
+  expect(read).toMatchObject({ faces: rod.faces, turns: rod.turns });
+  const [plain] = readShapes(messageForTest(rodForTest("rod"))).parts;
+  expect(plain!.turns).toBeUndefined();
 });

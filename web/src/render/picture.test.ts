@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 
 import { boxForTest } from "@/section/solidsForTest";
 import { lookOf } from "@/state/materials";
+import { rodForTest } from "@/thread/rodForTest";
 import type { Light } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
@@ -172,4 +173,29 @@ test("each part has the texture of its material, where it is in the 3D view", ()
   expect(surface(wood).map).toBe(picture);
   expect(wood!.geometry.getAttribute("uv").array).toEqual(box.uvs);
   expect(surface(plain).map).toBeNull();
+});
+
+test.each([false, true])("a thread leans along its turns (left-handed: %s)", (isLeft) => {
+  const solid = rodForTest("rod", "screw", isLeft);
+  const picture = new Texture();
+  const parts = [{ solid, look: lookOf(null, "steel") }];
+  const [smooth, threaded] = meshes(makeScene(subject({ parts }), new Map(), picture));
+  expect(surface(smooth).normalMap).toBeNull();
+  expect(surface(threaded).normalMap).toBe(picture);
+  const { index } = threaded!.geometry;
+  expect(smooth!.geometry.index!.count + index!.count).toBe(solid.triangles.length);
+  const [tangents, normals] = ["tangent", "normal"].map((name) =>
+    threaded!.geometry.getAttribute(name),
+  );
+  for (let at = 0; at < index!.count; at++) {
+    const corner = index!.getX(at);
+    const [along, out] = [new Vector3(), new Vector3().fromBufferAttribute(normals, corner)];
+    along.set(tangents!.getX(corner), tangents!.getY(corner), tangents!.getZ(corner));
+    expect(along.length()).toBeCloseTo(1);
+    expect(along.dot(out)).toBeCloseTo(0);
+    // Up the rod, and a little against the way it winds.
+    expect(along.z).toBeGreaterThan(0.99);
+    const around = new Vector3(0, 0, 1).cross(out).dot(along);
+    expect(Math.sign(around)).toBe(isLeft ? 1 : -1);
+  }
 });

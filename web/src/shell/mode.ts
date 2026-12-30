@@ -23,6 +23,7 @@ import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } f
 import { awake } from "@/state/combining";
 import * as files from "@/state/file";
 import { hasDraft, say, useWindow } from "@/state/window";
+import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
 
 import { askForFace, choicesOf, facesIn, fileWith, hasFaces, whyNotReady } from "./choices";
 import { faceCalled, problemNow } from "./look";
@@ -49,6 +50,7 @@ function whyNotNow() {
   return (
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideLoft() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
@@ -380,6 +382,9 @@ useAreas.subscribe(({ picking }) => {
 });
 usePickAgain.subscribe(({ where }) => {
   if (where) cancelShell();
+});
+useThread.subscribe(() => {
+  if (isThreading()) cancelShell();
 });
 useLoft.subscribe(() => {
   if (isLofting()) cancelShell();

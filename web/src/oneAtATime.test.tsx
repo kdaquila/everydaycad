@@ -13,6 +13,8 @@ import { editLoft } from "@/loft/mode";
 import { useLoft } from "@/loft/state";
 import { editShell } from "@/shell/mode";
 import { useShell } from "@/shell/state";
+import { editThread } from "@/thread/mode";
+import { useThread } from "@/thread/state";
 import { editCombine } from "@/combining/mode";
 import { useCombine } from "@/combining/state";
 import { commandOf, commands, runCommand } from "@/commands/commands";
@@ -89,6 +91,7 @@ const file: EcadFile = {
           groups: [{ edges: ["plate/l1+plate/top"], radius: 1 }],
         },
         { id: "thin", name: "Thin", kind: "shell", part: "plate", thickness: 1 },
+        { id: "screw", name: "Screw", kind: "thread", part: "plate", face: "plate/o1", size: "M6" },
         {
           id: "ball",
           name: "Ball",
@@ -192,6 +195,7 @@ beforeEach(() => {
   useExtrude.setState(useExtrude.getInitialState(), true);
   useBlend.setState(useBlend.getInitialState(), true);
   useShell.setState(useShell.getInitialState(), true);
+  useThread.setState(useThread.getInitialState(), true);
   useArray.setState(useArray.getInitialState(), true);
   useMirroring.setState(useMirroring.getInitialState(), true);
   useLoft.setState(useLoft.getInitialState(), true);
@@ -247,6 +251,7 @@ const starts = {
   "an extrude": run("extrude"),
   "a fillet": run("fillet"),
   "a shell": run("shell"),
+  "a thread": run("thread"),
   "a hole": run("hole"),
   "a box": run("quickBox"),
   "a cylinder": run("quickCylinder"),
@@ -271,6 +276,7 @@ const starts = {
   "changing an extrude": () => editExtrude("plate"),
   "changing a fillet": () => editBlend("soft"),
   "changing a shell": () => editShell("thin"),
+  "changing a thread": () => editThread("screw"),
   "changing a revolve": () => editExtrude("ball"),
   "changing a sweep": () => editExtrude("coil"),
   "changing a loft": () => editLoft("neck"),
@@ -293,6 +299,8 @@ const open = {
   "a fillet": starts["changing a fillet"],
   "a new shell": starts["a shell"],
   "a shell": starts["changing a shell"],
+  "a new thread": starts["a thread"],
+  "a thread": starts["changing a thread"],
   "a revolve": starts["changing a revolve"],
   "a new combine": starts["a combine"],
   "a combine": starts["changing a combine"],
@@ -318,6 +326,7 @@ const now = () => ({
   extrude: useExtrude.getState().draft,
   blend: useBlend.getState().draft,
   shell: useShell.getState().draft,
+  thread: useThread.getState().draft,
   loft: useLoft.getState().draft,
   array: useArray.getState().draft,
   mirror: useMirroring.getState().draft,
