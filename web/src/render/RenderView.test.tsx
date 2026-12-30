@@ -12,7 +12,11 @@ import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
-import { useView } from "@/view/view";
+import { goTo, switchEdge } from "@/cameras/mode";
+import { poseOf } from "@/cameras/pose";
+import { useCameras } from "@/cameras/state";
+import type { Camera } from "@/format";
+import { moveTo, useView } from "@/view/view";
 
 import type { Subject } from "./scene";
 import { useRender } from "./state";
@@ -43,6 +47,7 @@ beforeEach(() => {
   openForTest(file);
   useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } }));
   useRender.setState(useRender.getInitialState(), true);
+  useCameras.setState(useCameras.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   useView.setState({ ...useView.getInitialState(), shading: "realistic" });
 });
@@ -119,6 +124,50 @@ test("the 3D view shows until the first picture is there", async () => {
   });
   expect(status()).toBe("Done, 64 samples");
   expect(bar().queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+const upright: Camera = {
+  id: "upright",
+  name: "Upright",
+  at: [0, -100, 0],
+  look_at: [0, 0, 0],
+  lens: "orthographic",
+  shape: [9, 16],
+};
+/** Goes to a camera in a view of 1200 × 800 pixels, and gives back what a render is of. */
+async function renderFrom(before: () => void = () => {}) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1200, 800),
+  );
+  const file = newFile("Hinge");
+  file.documents[0]!.parts.push({ id: "plate", name: "Plate" });
+  file.documents[0]!.cameras = [upright];
+  openForTest(file);
+  useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } }));
+  await open();
+  await act(async () => useView.setState({ aspect: 1.5 }));
+  await act(async () => goTo("upright"));
+  await act(async () => before());
+  await act(async () => void fireEvent.click(viewBar().getByRole("button", { name: "Render" })));
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
+  return startTracing.mock.calls[0]![0];
+}
+
+test("a render from a camera is only of its picture, also while the view is on its way", async () => {
+  const subject = await renderFrom();
+  expect(subject).toMatchObject({ width: 735, height: 1306, isOrthographic: true });
+  expect(subject.pose).toEqual(poseOf(upright));
+});
+
+test("a render goes by the edge that shows: after a turn too, and not once it is off", async () => {
+  const turned = { ...poseOf(upright), pitch: 0.4 };
+  const subject = await renderFrom(() => moveTo(turned));
+  expect(subject).toMatchObject({ width: 735, height: 1306, pose: turned });
+  expect(subject.pose.wide).toBeUndefined();
+  cleanup();
+  startTracing.mockClear();
+  useRender.setState({ render: undefined });
+  expect(await renderFrom(switchEdge)).toMatchObject({ width: 1200, height: 800 });
 });
 
 test("the view is locked meanwhile, and free again afterwards", async () => {

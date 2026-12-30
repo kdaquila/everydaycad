@@ -192,9 +192,9 @@ test("a camera that gets another id is still the one that you went to", async ()
   act(() => void undo());
 });
 
-/** A finished render of the view as it is, twice as wide as high. */
+/** A finished render. */
 function showRender() {
-  const picture = Object.assign(document.createElement("canvas"), { width: 800, height: 400 });
+  const picture = Object.assign(document.createElement("canvas"), { width: 1600, height: 900 });
   const done = { stage: "done", samples: 64, shown: 64, picture, parts: [] } as const;
   act(() => useRender.setState({ render: { ...done, parts: [] } }));
 }
@@ -206,8 +206,13 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
   showRender();
   const order = screen.getByTestId("render").compareDocumentPosition(edge()!);
   expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // The view is narrower than the picture now, which got smaller to fit in.
-  expect(Number.parseFloat(edge()!.style.height)).toBeCloseTo((100 * 0.75) / 1.1);
+  // The render has only what is inside the edge, so that is where it is, also in another window.
+  for (const aspect of [1.5, 0.8]) {
+    act(() => useView.setState({ aspect }));
+    const { height, aspectRatio } = screen.getByTestId("render-picture").style;
+    expect(Number.parseFloat(height)).toBeCloseTo(100 / wideOf(view()));
+    expect([height, aspectRatio]).toEqual([edge()!.style.height, edge()!.style.aspectRatio]);
+  }
 
   const { pose } = view();
   const before = cameras();

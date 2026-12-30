@@ -11,10 +11,12 @@ import { useServer } from "@/server/store";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { measure } from "@/view/RealLights";
+import { widened } from "@/view/orbit";
 import { themeColor } from "@/view/themeColor";
-import { isOrthographic, useView, XRAY_OPACITY } from "@/view/view";
+import { heading, isOrthographic, useView, XRAY_OPACITY } from "@/view/view";
 
 import type { Subject } from "./scene";
+import { type Size, sizeOf } from "./size";
 import { type Render, useRender } from "./state";
 import type { Tracing } from "./tracer";
 
@@ -97,8 +99,9 @@ export const isSameAs = (before: VisiblePart[], now: VisiblePart[]) =>
     return isSameShape && isSame({ ...look, shaded: "" }, { ...other.look, shaded: "" });
   });
 
-function subjectOf(parts: VisiblePart[], size: { width: number; height: number }) {
-  const view = useView.getState();
+function subjectOf(parts: VisiblePart[], size: Size) {
+  // It may still be on its way to a camera.
+  const view = { ...useView.getState(), ...heading() };
   // The ground stays where it is when the view is cut open.
   const around = measure(wholeParts());
   if (!around) return undefined;
@@ -108,17 +111,18 @@ function subjectOf(parts: VisiblePart[], size: { width: number; height: number }
       return { solid, look: view.xray && isSolid ? { ...look, opacity: XRAY_OPACITY } : look };
     }),
     light: view.light,
-    pose: view.pose,
+    // The view shows more than the picture of a camera. A render is only of the picture.
+    pose: widened(view.pose, 1),
     isOrthographic: isOrthographic(view),
     around,
     background: themeColor("view"),
-    ...size,
+    ...sizeOf(size, view.frame),
   };
   return subject;
 }
 
 /** Starts on the picture, once the view knows its size in pixels. Gives back how to end it. */
-export function trace(size: { width: number; height: number }) {
+export function trace(size: Size) {
   const started = get().render;
   if (!started) return () => {};
   const { picture, parts } = started;

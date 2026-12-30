@@ -65,6 +65,12 @@ const AROUND = 1.1;
 export const wideOf = ({ frame, aspect }: Pick<View, "frame" | "aspect">) =>
   frame === undefined ? 1 : Math.max(1, frame / aspect) * AROUND;
 
+/** Where the picture of a camera is in the view, for an element over it. */
+export const placeOf = ({ frame, pose }: View) => ({
+  aspectRatio: frame,
+  height: `${100 / (pose.wide ?? 1)}%`,
+});
+
 /** The shape of what has to be in the view, as `fit` wants it. */
 export const shapeToFit = () => get().frame ?? get().aspect;
 

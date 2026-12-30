@@ -1,11 +1,13 @@
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { ToolButton } from "@/pieces/ToolButton";
 import { useVisibleParts } from "@/section/shown";
+import { placeOf, useView } from "@/view/view";
 import { useAnswer } from "@/window/useCommandState";
 
 import {
@@ -119,15 +121,19 @@ function Controls({ render }: { render: Render }) {
   );
 }
 
-/** The picture, over the 3D view that it was made of. It takes the mouse, as the view is locked. */
+/**
+ * The picture, over the 3D view that it was made of. It takes the mouse, as the view is locked.
+ * While the edge of a camera's picture shows, it is only what is inside that, and nothing is around.
+ */
 function Picture({ render }: { render: Render }) {
+  const view = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const place = useView(useShallow(placeOf));
   const { picture, shown } = render;
   useEffect(() => {
-    const place = box.current;
-    if (!place) return undefined;
-    place.replaceChildren(picture);
-    const { width, height } = place.getBoundingClientRect();
+    if (!view.current) return undefined;
+    box.current?.replaceChildren(picture);
+    const { width, height } = view.current.getBoundingClientRect();
     const pixels = window.devicePixelRatio;
     return trace({
       width: Math.max(Math.round(width * pixels), 1),
@@ -135,8 +141,21 @@ function Picture({ render }: { render: Render }) {
     });
   }, [picture]);
   return (
-    <div data-testid="render" className={cn("absolute inset-0", shown !== undefined && "bg-view")}>
-      <div ref={box} className={cn("size-full", shown === undefined && "invisible")} />
+    <div
+      ref={view}
+      data-testid="render"
+      className={cn("absolute inset-0", shown !== undefined && "bg-view")}
+    >
+      <div
+        ref={box}
+        data-testid="render-picture"
+        className={cn(
+          "absolute top-1/2 left-1/2 -translate-1/2",
+          place.aspectRatio === undefined && "w-full",
+          shown === undefined && "invisible",
+        )}
+        style={place}
+      />
     </div>
   );
 }

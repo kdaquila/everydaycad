@@ -9,6 +9,7 @@ import { linear, sunOf } from "@/view/realMaterial";
 
 import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
 import { makeScene, type Subject } from "./scene";
+import { sizeOf } from "./size";
 import { nextPicture } from "./steps";
 
 const box = boxForTest("box", [0, 0, 0], [10, 10, 10]);
@@ -143,6 +144,21 @@ test.each([true, false])(
     expect(ray.intersectObjects(meshes(made))[0]?.object).toBe(meshes(made)[0]);
   },
 );
+
+test.each([16 / 9, 1, 9 / 16, 1200 / 800])(
+  "the picture of a camera, %s as wide as high, has as many pixels as the view",
+  (frame) => {
+    const { width, height } = sizeOf({ width: 1200, height: 800 }, frame);
+    expect(width / height).toBeCloseTo(frame, 2);
+    expect(Math.abs((width * height) / (1200 * 800) - 1)).toBeLessThan(0.002);
+  },
+);
+
+test("without the edge of a camera it has the size of the view, and no side is too long", () => {
+  expect(sizeOf({ width: 1201, height: 799 })).toEqual({ width: 1201, height: 799 });
+  expect(sizeOf({ width: 3840, height: 2160 }, 10)).toEqual({ width: 8192, height: 819 });
+  expect(sizeOf({ width: 3840, height: 2160 }, 1 / 10)).toEqual({ width: 819, height: 8192 });
+});
 
 function allPictures(wanted: number) {
   const pictures: number[] = [];

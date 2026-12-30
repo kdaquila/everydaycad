@@ -1342,7 +1342,7 @@ const list = [
     name: "Edge of the picture",
     menu: "View",
     icon: "camera",
-    help: "Shows what will be in the picture of the camera that you went to.",
+    help: "Shows what will be in the picture of the camera that you went to. While it shows, a render is only of that.",
     isOn: () => useCameras.getState().showsEdge,
     whyNot: whyNotEdge,
     run: switchEdge,
