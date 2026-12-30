@@ -171,6 +171,9 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
   - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it, on every part that has the material. The file gets it once, at the end. Its sections have the names of the ways to show parts, Shaded and Realistic.
+  - `MaterialField.tsx` is the field that shows the material, and the grid of balls that it opens. The grid is a popover, and closes once one is picked. It opens on the material that the parts have. The arrow keys go through it, Enter picks, and Esc closes it without a change.
+  - If the parts differ, the field says so, and no ball is marked. A copy that follows its original has "(as original)" behind the name, and the last ball in the grid goes back to that.
+  - The balls are only drawn when the grid is open, as each takes a moment. The field only needs its own.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
 ## The list of parts and steps

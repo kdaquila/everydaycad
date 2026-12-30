@@ -1,0 +1,206 @@
+import { type KeyboardEvent, useRef, useState } from "react";
+
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { Material } from "@/format";
+import { LabelledRow } from "@/pieces/fields";
+import { Icon } from "@/pieces/Icon";
+import { MenuAction } from "@/pieces/MenuAction";
+import { setMaterial } from "@/state/file";
+import { BUILT_IN, isBuiltIn, lookOf, materialName } from "@/state/materials";
+import { ballsOf } from "@/view/swatches";
+
+import { areFollowing, type Chosen, originalOf } from "./chosen";
+
+/** As many as `grid-cols-4` puts beside each other. */
+const COLUMNS = 4;
+
+/** How far each key goes in the grid. */
+const STEPS: Partial<Record<string, number>> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -COLUMNS,
+  ArrowDown: COLUMNS,
+};
+
+function goThroughGrid(event: KeyboardEvent<HTMLElement>) {
+  const step = STEPS[event.key];
+  if (!step || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  const balls = [...event.currentTarget.querySelectorAll("button")];
+  const at = balls.findIndex((ball) => ball === document.activeElement);
+  if (at < 0) return; // Such as in the menu of a ball.
+  event.preventDefault(); // It would scroll.
+  balls[at + step]?.focus();
+}
+
+/** A picture of the material, or its plain color where the browser can't draw one. */
+function Ball({ ball, color, isSmall }: { ball?: string; color: string; isSmall?: boolean }) {
+  if (ball) return <img src={ball} alt="" className={isSmall ? "size-6" : "size-12"} />;
+  return (
+    <span
+      className={isSmall ? "m-0.5 size-5 rounded-full" : "m-1 size-10 rounded-full"}
+      style={{ background: color }}
+    />
+  );
+}
+
+function Swatch({
+  ball,
+  color,
+  isOn,
+  children,
+  onPick,
+  onMenu,
+}: {
+  ball: string | undefined;
+  color: string;
+  isOn: boolean;
+  children: string;
+  onPick: () => void;
+  onMenu?: (x: number, y: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={isOn}
+      title={children}
+      className="flex min-w-0 flex-col items-center gap-0.5 rounded-control px-0.5 py-1.5 text-small text-muted hover:bg-raised hover:text-text aria-pressed:bg-raised aria-pressed:text-text aria-pressed:not-focus-visible:outline-2 aria-pressed:not-focus-visible:-outline-offset-2 aria-pressed:not-focus-visible:outline-accent"
+      onClick={onPick}
+      onContextMenu={(event) => {
+        if (!onMenu) return;
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
+      }}
+    >
+      <Ball ball={ball} color={color} />
+      <span className="line-clamp-2 max-w-full wrap-anywhere">{children}</span>
+    </button>
+  );
+}
+
+/** All that these parts can have. */
+function Swatches({
+  material: current,
+  onPicked,
+  onDelete,
+  ...chosen
+}: Chosen & {
+  material: Material | null;
+  onPicked: () => void;
+  onDelete: (material: Material) => void;
+}) {
+  const { file, parts } = chosen;
+  const [menu, setMenu] = useState<{ material: Material; x: number; y: number }>();
+  const original = originalOf(chosen);
+  const isFollowing = original !== undefined && areFollowing(parts);
+  const choices = [...BUILT_IN, ...(file.materials ?? []).map(({ id }) => id)];
+  const all = original === undefined ? choices : [...choices, original];
+  const balls = ballsOf(all.map((material) => lookOf(file, material)));
+  const anchor = menu && { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) };
+  const pick = (material: Material | undefined) => {
+    setMaterial(
+      parts.map(({ id }) => id),
+      material,
+    );
+    onPicked();
+  };
+  return (
+    <fieldset aria-label="Materials" className="grid grid-cols-4 gap-1">
+      {choices.map((material, index) => (
+        <Swatch
+          key={material}
+          ball={balls[index]}
+          color={lookOf(file, material).color}
+          isOn={!isFollowing && current === material}
+          onPick={() => pick(material)}
+          onMenu={isBuiltIn(material) ? undefined : (x, y) => setMenu({ material, x, y })}
+        >
+          {materialName(file, material)}
+        </Swatch>
+      ))}
+      {original !== undefined && (
+        <Swatch
+          ball={balls.at(-1)}
+          color={lookOf(file, original).color}
+          isOn={isFollowing}
+          onPick={() => pick(undefined)}
+        >
+          As original
+        </Swatch>
+      )}
+      {menu && (
+        <DropdownMenu
+          key={`${menu.material} ${menu.x} ${menu.y}`}
+          defaultOpen
+          onOpenChange={(isOpen) => !isOpen && setMenu(undefined)}
+        >
+          <DropdownMenuContent anchor={anchor}>
+            <MenuAction
+              icon="delete"
+              name="Delete material"
+              onClick={() => onDelete(menu.material)}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </fieldset>
+  );
+}
+
+/** Shows the material of these parts, or that they differ. Click it for all the others. */
+export function MaterialField({
+  material,
+  onDelete,
+  ...chosen
+}: Chosen & {
+  /** Null if they have different ones. */
+  material: Material | null;
+  onDelete: (material: Material) => void;
+}) {
+  const { file, parts } = chosen;
+  const [isOpen, setIsOpen] = useState(false);
+  const grid = useRef<HTMLDivElement>(null);
+  const look = material === null ? undefined : lookOf(file, material);
+  const name = material === null ? "Different materials" : materialName(file, material);
+  const says = material !== null && areFollowing(parts) ? `${name} (as original)` : name;
+  return (
+    <LabelledRow label="Material">
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <PopoverTrigger
+          aria-label={`Material: ${says}`}
+          title={says}
+          className="flex min-h-control w-full min-w-0 items-center gap-1.5 rounded-control border border-border bg-input px-1.5 py-0.5 text-left hover:bg-raised aria-expanded:bg-raised"
+        >
+          {look && (
+            <span className="shrink-0">
+              <Ball isSmall ball={ballsOf([look])[0]} color={look.color} />
+            </span>
+          )}
+          <span className="line-clamp-2 min-w-0 flex-1 leading-tight wrap-anywhere">{says}</span>
+          <Icon name="down" />
+        </PopoverTrigger>
+        <PopoverContent
+          ref={grid}
+          aria-label="Materials"
+          onKeyDown={goThroughGrid}
+          className="w-80 max-w-(--available-width) min-w-0 outline-none"
+          initialFocus={() =>
+            grid.current?.querySelector<HTMLElement>("[aria-pressed=true]") ??
+            grid.current?.querySelector("button") ??
+            null
+          }
+        >
+          <Swatches
+            {...chosen}
+            material={material}
+            onPicked={() => setIsOpen(false)}
+            onDelete={(each) => {
+              setIsOpen(false);
+              onDelete(each);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </LabelledRow>
+  );
+}
