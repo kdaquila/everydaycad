@@ -5,6 +5,11 @@
 
 export interface Panel {
   isOpen: () => boolean;
+  /**
+   * Finishes what is still being typed or tried. If that takes a moment, this calls `then` once it is
+   * done, and gives back that it waits.
+   */
+  waitsFor?: (then: () => void) => boolean;
   /** Closes it, and keeps all that was done. When another tool takes its place, `isGivingWay`. */
   close: (isGivingWay: boolean) => void;
   /** What Enter does in the view, if that isn't closing it. */
@@ -29,6 +34,16 @@ export const isPanelOpen = () => openOne() !== undefined;
 export function giveWay() {
   // Closing one could open another, such as the tool that it was started from.
   for (const panel of panels) if (panel.isOpen()) panel.close(true);
+}
+
+/**
+ * The same, for the start of a tool. What was only just typed can still be with the engine. Then this
+ * calls `again` a little later, and gives back that it waits.
+ */
+export function mustWait(again: () => void) {
+  if (panels.some((panel) => panel.isOpen() && panel.waitsFor?.(again))) return true;
+  giveWay();
+  return false;
 }
 
 /** Gives back whether there was a panel for it. */

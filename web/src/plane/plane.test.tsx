@@ -9,7 +9,7 @@ import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { PlaneShape, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { cancelSketch, editSketch, finishSketch, startOnPlane } from "@/sketch/mode";
+import { closeSketch, startOnPlane } from "@/sketch/mode";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { changeIds, newFile } from "@/state/edits";
@@ -271,17 +271,15 @@ test("a sketch starts on a plane that leans, with its x to the right", async () 
   expect(axes(heading().pose).back.z).toBeCloseTo(c);
   expect(screen.getAllByText("Pin plane").length).toBeGreaterThan(1);
 
-  act(finishSketch);
+  act(closeSketch);
   expect(heading().pose.roll).toBeUndefined();
 });
 
 test("only one tool at a time asks for the mouse", () => {
   start();
   act(() => runCommand(commandOf("sketch")));
-  expect(said()).toBe("Finish the plane first.");
-  press("Escape");
-
-  act(() => runCommand(commandOf("sketch")));
+  expect(usePlane.getState().draft).toBeUndefined();
+  expect(useSketch.getState().isPicking).toBe(true);
   start();
   expect(useSketch.getState().isPicking).toBe(false);
   press("Escape");
@@ -352,14 +350,13 @@ test("a base or document that goes away isn't saved", () => {
   expect(usePlane.getState().draft).toBeUndefined();
 });
 
-test("cancelling a new sketch keeps it if a plane leans from its line", () => {
+test("a new sketch that is still empty stays if a plane leans from its line", () => {
   open();
   act(() => startOnPlane("XY"));
   const id = steps()[0]!.id;
   act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: `${id}/l1` } }, "Plane"));
-  act(cancelSketch);
+  act(closeSketch);
   expect(steps()).toHaveLength(2);
-  expect(said()).toMatch(/^Kept Sketch 1/);
 });
 
 test("an open panel goes on with its own plane and line when they get other ids", async () => {
@@ -383,21 +380,6 @@ test("an open panel goes on with its own plane and line when they get other ids"
   const planes = currentDocument()!.steps.filter((step) => step.kind === "plane");
   expect(planes[0]).toEqual(pinPlane);
   expect(planes[1]).toMatchObject({ id: "pin-plane-2", place: { on: "row-2/l4", toward_x: 8 } });
-});
-
-test("cancelling a sketch on a plane only takes back what was drawn", () => {
-  const drawing: Sketch = { ...row, id: "pin", name: "Pin", on: "pin-plane/plane" };
-  open([pinPlane, drawing], [built]);
-  const { solids } = useServer.getState();
-  const shape = { id: "pin", plane: built.plane, outline: [], points: {}, radii: {}, outside: {} };
-  act(() => useServer.setState({ solids: { ...solids!, sketches: [shape] } }));
-  act(() => editSketch("pin"));
-  expect(useSketch.getState().open).toBeDefined();
-  act(() => changeSketch("pin", (sketch) => ({ ...sketch, shapes: [] })));
-  outside({ ...pinPlane, place: { ...pinPlane.place, toward_y: 12 } });
-  act(cancelSketch);
-  expect(currentDocument()!.steps[1]).toEqual(drawing);
-  expect(plane()?.place).toMatchObject({ toward_x: 5, toward_y: 12 });
 });
 
 /** Another program saves the whole file like this. */
@@ -464,14 +446,4 @@ test("Esc changes nothing if nothing was changed", async () => {
   expect(usePlane.getState().draft).toBeUndefined();
   expect(plane()?.place).toEqual(place);
   expect(useFile.getState().past).toHaveLength(0);
-});
-
-test("cancelling a sketch says which plane it took the line from", () => {
-  open([row]);
-  act(() => editSketch("row"));
-  const extra = { id: "l2", kind: "line", start: "p2", end: "p1" } as const;
-  act(() => changeSketch("row", (it) => ({ ...it, shapes: [...it.shapes, extra] })));
-  act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: "row/l2" } }, "Plane"));
-  act(cancelSketch);
-  expect(said()).toMatch(/Plane 1 needs something else to be measured from now\.$/);
 });

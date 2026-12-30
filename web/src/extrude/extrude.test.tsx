@@ -14,11 +14,11 @@ import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
-import { cancelSketch, editSketch } from "@/sketch/mode";
-import { sayWhatLost } from "@/sketch/shown";
+import { editSketch } from "@/sketch/mode";
+import { sayWhatLost, whatLostBy } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
-import { changeSketch, openFile, setMaterial, undo } from "@/state/file";
+import { changeSketch, currentDocument, openFile, setMaterial, sketchIn, undo } from "@/state/file";
 import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
@@ -729,6 +729,12 @@ const push = (change: Partial<Extrude>): Extrude => ({
   extent: { kind: "distance", distance: 2 },
   ...change,
 });
+/** What is said to be lost without the last line of a sketch. */
+function withoutLast(id: string) {
+  const was = sketchIn(currentDocument(), id)!;
+  return whatLostBy({ ...was, shapes: was.shapes.slice(0, -1) }, was, currentDocument());
+}
+
 test.each([
   ["an area of it", [push({ areas: [{ around: ["o1", "-o2"] }] })], "Push needs"],
   [
@@ -750,7 +756,7 @@ test.each([
     "",
   ],
 ] as [string, Extrude[], string][])(
-  "cancelling a sketch says which steps used what it takes away: %s",
+  "taking a line out of a sketch says which steps used it: %s",
   (_what, made, expected) => {
     act(() => editSketch("boss"));
     const drawn = { id: "o2", kind: "circle", center: "p1", radius: 2 } as const;
@@ -761,13 +767,12 @@ test.each([
       const next = { ...home!, steps: [...home!.steps, ...made] };
       useServer.setState({ file: { ...file, documents: [next, ...rest] } });
     });
-    act(cancelSketch);
-    const wanted = expected && ` ${expected} something that this took away. Pick it again.`;
-    expect(notice()).toBe(`Undid the changes to Boss. Ctrl+Z brings them back.${wanted}`);
+    const wanted = expected && `${expected} something that this took away. Pick it again.`;
+    expect(withoutLast("boss")).toBe(wanted);
   },
 );
 
-test("cancelling a sketch says so when it leaves nothing to extrude", () => {
+test("taking a line out of a sketch says so when it leaves nothing to extrude", () => {
   const [home] = base.documents;
   const without = home!.steps.map((step) => (step.id === "loose" ? { ...step, shapes: [] } : step));
   open({ ...base, documents: [{ ...home!, steps: without }] });
@@ -780,8 +785,7 @@ test("cancelling a sketch says so when it leaves nothing to extrude", () => {
     const next = { ...now!, steps: [...now!.steps, push({ sketch: "loose" })] };
     useServer.setState({ file: { ...file, documents: [next] } });
   });
-  act(cancelSketch);
-  expect(notice()).toContain("Push has nothing left to push in Loose.");
+  expect(withoutLast("loose")).toContain("Push has nothing left to push in Loose.");
 });
 
 test("it goes towards the face, whatever is chosen before or after it", () => {
@@ -912,7 +916,7 @@ test("when there is nothing left to cut, it doesn't go through all of it", () =>
   expect(draft()).toMatchObject({ operation: "new", goes: "distance" });
 });
 
-test("cancelling a sketch also names what was made from a point, or from what is gone", () => {
+test("it also names what was made from a point, or from what is gone", () => {
   const home: Sketch = { ...sketch("row", "Row", "XY"), points: [], shapes: [] };
   const now = {
     ...base.documents[0]!,

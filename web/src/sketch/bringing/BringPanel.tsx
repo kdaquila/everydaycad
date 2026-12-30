@@ -38,7 +38,7 @@ const inWords = (shapes: FoundShape[]) =>
   }).join(", ");
 
 /** Enter in a field only finishes that field. A size that can't be used doesn't go unnoticed. */
-function onOk() {
+function onImport() {
   const field = document.activeElement;
   const wrong = document.querySelector("form input[aria-invalid=true]");
   if (field instanceof HTMLInputElement) {
@@ -63,9 +63,8 @@ export function BringPanel() {
   return (
     <ToolPanel
       title="Import"
-      whyNotOk={problem}
-      onOk={onOk}
-      onCancel={cancelBringing}
+      action={{ name: "Import", run: onImport, whyNot: problem }}
+      onClose={cancelBringing}
       keepsFocus
       scrolls
     >

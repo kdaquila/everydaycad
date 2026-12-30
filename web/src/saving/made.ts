@@ -2,6 +2,7 @@ import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { changeIds, type NewId, newIdOf } from "@/state/edits";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
+import { isArrayCopy, isOfParts } from "@/state/repeating";
 import { useServer } from "@/server/store";
 
 /*
@@ -106,6 +107,30 @@ function withOldIds(next: EcadFile, base: EcadFile, last: Omit<Made, "id">): Eca
 }
 
 /**
+ * With the copies of whole parts that an array had made already. The engine takes out those that are
+ * too many, and the others keep their names and looks.
+ */
+function withCopies(next: EcadFile, { result }: Omit<Made, "id">): EcadFile {
+  const documents = next.documents.map((document) => {
+    const was = documentIn(result, document.id);
+    const arrays = new Set(document.steps.filter(isOfParts).map(({ id }) => id));
+    const there = new Set(document.steps.map(({ id }) => id));
+    const copies = (was?.steps ?? [])
+      .filter(isArrayCopy)
+      .filter(({ id, array }) => arrays.has(array) && !there.has(id));
+    if (!copies.length) return document;
+    const theirs = new Set(copies.map(({ part }) => part));
+    const parts = was!.parts.filter(({ id }) => theirs.has(id));
+    return {
+      ...document,
+      parts: [...document.parts, ...parts],
+      steps: [...document.steps, ...copies],
+    };
+  });
+  return { ...next, documents };
+}
+
+/**
  * Puts what a tool makes now in the place of what it made before. `made` is from the file without it, and
  * `file` is the open one.
  */
@@ -115,7 +140,7 @@ export function putBack(
   base: EcadFile,
   last: Omit<Made, "id">,
 ): Omit<Made, "id"> {
-  const result = withOldIds(made, base, last);
+  const result = withCopies(withOldIds(made, base, last), last);
   const documents = result.documents.map((document) => {
     const [now, was, before] = [file, last.result, base].map((it) => documentIn(it, document.id));
     return withLists(
@@ -210,6 +235,14 @@ export function withMade<Next extends { file: EcadFile; step?: string }>(next: N
 
 /** What `withMade` gave back, as the tool made it. */
 const plain = new WeakMap<EcadFile, EcadFile>();
+
+/** The same change to what `withMade` gave back and to what the tool made, as from the engine. */
+export function changeMade(file: EcadFile, change: (file: EcadFile) => EcadFile) {
+  const next = change(file);
+  const as = plain.get(file);
+  if (as) plain.set(next, change(as));
+  return next;
+}
 
 /** Keeps in mind what the open panel is about to save. `next` is from `withMade`, and `saved` holds the same. */
 export function noteMade(next: EcadFile, saved: EcadFile, id: string) {

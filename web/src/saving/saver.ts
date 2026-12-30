@@ -38,7 +38,14 @@ interface Wanted {
 }
 
 interface Tool<Panel extends Draft> {
+  /** What Esc does, if the panel doesn't close at once. */
+  escape?: () => void;
   useDraft: UseBoundStore<StoreApi<{ draft?: Panel }>>;
+  /**
+   * Whether it has all it needs as soon as it opens. Then it waits for a choice, or for Enter, as
+   * opening a panel shouldn't make anything.
+   */
+  waitsForChoice?: boolean;
   /** What the file has to be, from `withMade`. */
   want: () => Wanted | undefined;
   /** Whether the engine has looked at this version, and what it found wrong. */
@@ -78,10 +85,12 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   const draftNow = () => useDraft.getState().draft;
 
+  const isWaiting = (draft: Panel) => Boolean(tool.waitsForChoice && !draft.id && !madeNow());
+
   /** What isn't saved yet. */
   function unsaved() {
     const draft = draftNow();
-    if (!draft || (draft.id && !draft.isTouched)) return undefined;
+    if (!draft || ((draft.id || isWaiting(draft)) && !draft.isTouched)) return undefined;
     const next = want();
     if (!next?.step || isSame(next.file, files.openFile())) return undefined;
     return { file: next.file, step: next.step };
@@ -155,6 +164,20 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     if (!isGivingWay && id) pick(id);
   }
 
+  /** Enter also closes it, but first says what is missing or wrong, so that it can be put right. */
+  function enter() {
+    const draft = draftNow();
+    if (!draft) return;
+    if (isWaiting(draft)) useDraft.setState({ draft: { ...draft, isTouched: true } });
+    const next = unsaved();
+    const isOpen = draft.isTouched || !(draft.id ?? madeNow());
+    const reason =
+      (next && isWrong(next.file) ? problem() : undefined) ??
+      (isOpen ? tool.whyNotReady(draft) : undefined);
+    if (reason) say(reason);
+    else close();
+  }
+
   useDraft.subscribe(({ draft }, { draft: before }) => {
     if (draft === before) return;
     if (!draft) {
@@ -217,6 +240,6 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     else clear();
   });
 
-  addPanel({ isOpen: () => draftNow() !== undefined, close });
+  addPanel({ isOpen: () => draftNow() !== undefined, close, enter, escape: tool.escape });
   return { close, flush };
 }

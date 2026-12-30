@@ -18,6 +18,8 @@ interface Props {
   onCancel?: () => void;
   /** Closes it. What was done is saved already, so this takes nothing back. */
   onClose?: () => void;
+  /** For something that is done once, such as an export. It gets a button, and Enter does it too. */
+  action?: { name: string; run: () => void; whyNot?: string };
   /** What still has to be chosen before there is anything to save. */
   needs?: string;
   /** Leaves the keyboard with the view, instead of going to the first field. */
@@ -63,15 +65,16 @@ function showsProblem(content: HTMLElement) {
 
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
-  const { title, whyNotOk, onOk, onCancel, onClose, needs } = props;
+  const { title, whyNotOk, onOk, onCancel, onClose, needs, action } = props;
   const { keepsFocus, isSecond, scrolls, children } = props;
   const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  /** Why Enter did nothing, until that changes. */
+  /** Why Enter did nothing, until the next thing you do. */
   const [refusal, setRefusal] = useState<string>();
-  if (refusal && refusal !== whyNotOk) setRefusal(undefined);
+  const isStill = !action || action.whyNot === refusal;
+  const isRefused = useWindow(({ notice }) => isStill && Boolean(notice) && notice === refusal);
   useEffect(
     () =>
       onEnterTried(() => {
@@ -90,7 +93,7 @@ export function ToolPanel(props: Props) {
     first?.select();
   }, [keepsFocus]);
 
-  const isSaving = onClose !== undefined;
+  const isSaving = onClose !== undefined && !action;
   useEffect(() => {
     const element = form.current;
     if (!element || !isSaving) return undefined;
@@ -161,13 +164,12 @@ export function ToolPanel(props: Props) {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (onClose) return;
-        if (!whyNotOk) {
-          onOk?.();
-          return;
-        }
-        say(whyNotOk);
-        afterEnter();
+        const whyNot = action ? action.whyNot : whyNotOk;
+        if (whyNot) {
+          say(whyNot);
+          afterEnter();
+        } else if (action) action.run();
+        else onOk?.();
       }}
     >
       <header
@@ -219,15 +221,30 @@ export function ToolPanel(props: Props) {
         style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
       >
         {/* As wide as the panel, also beside a scrollbar. That goes over the padding, so nothing moves. */}
-        <div className="flex flex-col gap-2.5 p-3" style={{ width: WIDTH }}>
-          {refusal && (
+        <div className="group/content flex flex-col gap-2.5 p-3" style={{ width: WIDTH }}>
+          {isRefused && refusal && (
             // It stays at the top, as the rest may be scrolled, or below the window.
             <p className="sticky top-0 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
               <Said text={refusal} />
             </p>
           )}
           {children}
-          {needs && <p className="text-small text-muted">{needs}</p>}
+          {needs && (
+            // What is wrong with a field comes first, and is mostly the same.
+            <p className="text-small text-muted group-has-[p.text-error-text]/content:hidden">
+              {needs}
+            </p>
+          )}
+          {action && (
+            <Tip name={action.name} shortcut="Enter" whyNot={action.whyNot}>
+              <button
+                type="submit"
+                className="h-control w-full rounded-control bg-accent text-on-accent hover:brightness-110 aria-disabled:bg-raised aria-disabled:text-unavailable"
+              >
+                {action.name}
+              </button>
+            </Tip>
+          )}
         </div>
       </div>
     </form>

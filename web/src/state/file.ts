@@ -18,7 +18,6 @@ import type {
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
 import { DRAFT, isDraft } from "@/server/drafts";
-import type { Author } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
@@ -430,25 +429,6 @@ export const updateImports = (newer: Parameters<typeof edits.updateImports>[2]) 
 /** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
-
-/** Takes back older changes to a sketch, the last one first, and keeps what others did since. */
-export function takeBackInSketch(
-  id: string,
-  changes: { before: Sketch; after: Sketch }[],
-  others: Author[] = [],
-) {
-  const file = openFile();
-  const { apply } = useServer.getState();
-  if (!file) return;
-  for (const { before, after } of changes.toReversed()) {
-    apply({
-      before: edits.changeSketch(file, id, () => after),
-      after: edits.changeSketch(file, id, () => before),
-      note: `Undid changes to ${before.name}.`,
-      others,
-    });
-  }
-}
 
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));

@@ -12,7 +12,7 @@ import { usePickAgain } from "@/model/pickAgain";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { editSketch, finishSketch } from "@/sketch/mode";
+import { editSketch, closeSketch } from "@/sketch/mode";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { pickUnder } from "@/sketch/tools/constraints/picking";
@@ -282,7 +282,7 @@ test("a sketch keeps the view cut open, and the cut can be switched meanwhile", 
   expect(cutNow()).toBeUndefined();
   run("section");
   expect(cutNow()).toBeDefined();
-  act(() => finishSketch());
+  act(() => closeSketch());
   expect(cutNow()).toBeDefined();
 });
 

@@ -7,27 +7,18 @@ import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { select, useSelection } from "@/model/selection";
 import { meshForTest, solidForTest } from "@/model/solidForTest";
 import type { Author, SketchShape } from "@/server/messages";
-import { type Notice, type OpenClash, useServer } from "@/server/store";
+import { useServer } from "@/server/store";
 import { changeSketch as withSketch, newFile } from "@/state/edits";
-import {
-  addVariable,
-  canRedo,
-  canUndo,
-  changeSketch,
-  changeVariable,
-  currentDocument,
-  openFile,
-  redo,
-  undo,
-} from "@/state/file";
+import { canRedo, canUndo, changeSketch, currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { say, startingWindow, useWindow } from "@/state/window";
+import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { editSketch, finishSketch, hasTurnedAway, startTool } from "./mode";
+import { editSketch, closeSketch, hasTurnedAway, startTool } from "./mode";
 import { ORIGIN_PLANES, toPixel } from "./plane";
+import { useExtrude } from "@/extrude/state";
 import { useSketch } from "./state";
 import { type DrawingTool, drawingTools, type Spot } from "./tools";
 
@@ -153,6 +144,7 @@ test("S and Enter start a sketch on XY, and Enter leaves it", async () => {
   expect(useView.getState().pose.pitch).toBeCloseTo(Math.PI / 2);
   expect(useView.getState().facing).toBe(true);
 
+  act(() => changeSketch("sketch-1", ({ id, on }) => drawing(id, on)));
   await user.keyboard("{Enter}");
   expect(isOpen()).toBe(false);
   expect(useView.getState().pose).toEqual(HOME);
@@ -203,7 +195,7 @@ test("a face that is selected is used right away, but not a round one", async ()
   expect(sketch()).toBeUndefined();
 });
 
-test("Esc removes a new sketch that is still empty, and never one with something in it", async () => {
+test("Esc closes a sketch, and a new one that is still empty goes away", async () => {
   await user.keyboard("s{Enter}{Escape}");
   expect(isOpen()).toBe(false);
   expect(sketch()).toBeUndefined();
@@ -211,24 +203,40 @@ test("Esc removes a new sketch that is still empty, and never one with something
   await user.keyboard("s{Enter}");
   act(() => changeSketch("sketch-1", ({ id, on }) => drawing(id, on)));
   await user.keyboard("{Escape}{Escape}");
-  expect(isOpen()).toBe(true);
+  expect(isOpen()).toBe(false);
   expect(sketch()?.shapes).toHaveLength(1);
-  expect(footer("Press Enter or ✓ to leave the sketch.")).not.toBeNull();
 });
 
-test("✗ puts a sketch back the way it was, and undo brings the changes back", async () => {
+test("✗ only closes a sketch, and undo takes back what was drawn", async () => {
   act(() => openCube([drawing("old")]));
   await user.dblClick(screen.getByText("old"));
-  expect(isOpen()).toBe(true);
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
 
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
   expect(isOpen()).toBe(false);
-  expect(sketch()).toEqual(drawing("old"));
+  expect(sketch()?.shapes).toHaveLength(0);
+  expect(footer("Undid")).toBeNull();
 
   act(() => void undo());
-  expect(sketch()?.shapes).toHaveLength(0);
+  expect(sketch()).toEqual(drawing("old"));
   expect(canRedo()).toBe(true);
+});
+
+test("a new sketch that is still empty goes away when a tool takes its place", async () => {
+  await user.keyboard("s{Enter}");
+  await user.keyboard("e");
+  expect(isOpen()).toBe(false);
+  expect(sketch()).toBeUndefined();
+  expect(useExtrude.getState().draft).toBeDefined();
+});
+
+test("another sketch can be opened from the list, and the first one keeps what was drawn", async () => {
+  act(() => openCube([drawing("old"), drawing("other")]));
+  await user.dblClick(screen.getByText("old"));
+  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
+  await user.dblClick(screen.getByText("other"));
+  expect(useSketch.getState().open?.id).toBe("other");
+  expect(sketch()?.shapes).toHaveLength(0);
 });
 
 /** An agent changes the open sketch, as the server would tell it. */
@@ -244,185 +252,14 @@ function agentChanges(
   });
 }
 
-test("✗ leaves what an agent changed in the sketch meanwhile", async () => {
-  const apply = vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
-  act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
-  const c = { id: "c", at: [5, 5] satisfies Position };
-  agentChanges((now) => ({ ...now, points: [...now.points, c] }));
-  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-
-  const before = drawing("old");
-  expect(sketch()).toEqual({ ...before, points: [...before.points, c] });
-  expect(apply).not.toHaveBeenCalled();
-  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
-});
-
-test("✗ also takes back what was drawn before the agent's change, and only that", async () => {
-  const apply = vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
-  act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
-  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  agentChanges((now) => ({ ...now, description: "Agent" }));
-
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-
-  // The server puts this together with the agent's change.
-  expect(apply).toHaveBeenCalledOnce();
-  const { before, after } = apply.mock.calls[0]![0];
-  expect(before.documents[0]?.steps).toEqual([{ ...drawing("old"), shapes: [] }]);
-  expect(after.documents[0]?.steps).toEqual([drawing("old")]);
-  expect(sketch()?.description).toBe("Agent");
-});
-
-/** Your own drawing, an agent's change, and then ✗, which only the server can finish. */
-async function cancelAfterAgent() {
-  const apply = vi
-    .spyOn(useServer.getState(), "apply")
-    .mockImplementation(() => useServer.setState({ saved: false }));
-  act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
-  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  agentChanges((now) => ({ ...now, description: "Agent" }));
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(apply).toHaveBeenCalledOnce();
-  expect(footer("Undoing your changes to old…")).not.toBeNull();
-}
-
-/** Their version of this sketch is another one than yours. */
-const clashWith = (by: OpenClash["by"], id = "old"): OpenClash => ({
-  mine: [],
-  theirs: [],
-  file: openFile()!,
-  base: withSketch(openFile()!, id, (now) => ({ ...now, description: "Theirs" })),
-  by,
-  isUndoable: false,
-});
-
-test("✗ says that it undid your changes once that is so", async () => {
-  await cancelAfterAgent();
-  act(() => useServer.setState({ saved: true }));
-  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
-});
-
-test("✗ says so when some of it clashed", async () => {
-  await cancelAfterAgent();
-  const clash = clashWith([{ kind: "script", name: "Claude" }]);
-  act(() => useServer.setState({ clashes: [clash], saved: true }));
-  expect(
-    footer(
-      "Undid your changes to old, except where Claude changed the same thing. Choose above which to keep.",
-    ),
-  ).not.toBeNull();
-});
-
-test("✗ doesn't count a clash about something else", async () => {
-  await cancelAfterAgent();
-  const clash = { ...clashWith([{ kind: "script", name: "Claude" }]), base: openFile()! };
-  act(() => useServer.setState({ clashes: [clash], saved: true }));
-  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
-});
-
-test("✗ still says how it went when saving works after a while", async () => {
-  await cancelAfterAgent();
-  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
-  act(() => useServer.setState({ notice: { ...failed, isRetried: true } }));
-  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
-  act(() => useServer.setState({ notice: null }));
-  act(() => useServer.setState({ saved: true }));
-  expect(footer("Undid your changes to old, and nothing that Claude did.")).not.toBeNull();
-});
-
-test("✗ doesn't say that it worked after it was refused for good", async () => {
-  await cancelAfterAgent();
-  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
-  act(() => useServer.setState({ notice: failed }));
-  act(() => useServer.setState({ notice: null }));
-  act(() => useServer.setState({ saved: true }));
-  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
-});
-
-test("✗ in a new sketch with nothing in it has nothing to say later", async () => {
-  vi.spyOn(useServer.getState(), "apply").mockImplementation(() => {});
-  act(() => useServer.setState({ saved: false }));
-  await user.keyboard("s{Enter}");
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()).toBeUndefined();
-  act(() => say("Something else."));
-  act(() => useServer.setState({ clashes: [clashWith([])], saved: true }));
-  expect(footer("Something else.")).not.toBeNull();
-});
-
-test("✗ says so when it couldn't be saved, and doesn't talk over what came later", async () => {
-  const failed: Notice = { kind: "failed", doing: "save", name: "test", problems: [] };
-  await cancelAfterAgent();
-  act(() => useServer.setState({ notice: failed }));
-  expect(footer("Couldn't undo all of your changes to old.")).not.toBeNull();
-
-  act(() => say("Something else."));
-  act(() => useServer.setState({ saved: true }));
-  expect(footer("Something else.")).not.toBeNull();
-});
-
-test("✗ corrects what it said when an agent saved at that same moment", async () => {
-  act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
-  act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(footer("Undid the changes to old. Ctrl+Z brings them back.")).not.toBeNull();
-  act(() => useServer.setState({ clashes: [clashWith([])], saved: true }));
-  expect(
-    footer(
-      "Undid your changes to old, except where another program changed the same thing. Choose above which to keep.",
-    ),
-  ).not.toBeNull();
-});
-
-test("✗ keeps what someone did that nobody knows the name of", async () => {
-  await user.keyboard("s{Enter}");
-  agentChanges((now) => ({ ...drawing(now.id), name: now.name }), []);
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()?.points).toHaveLength(2);
-  expect(footer("Kept Sketch 1, because another program changed it too.")).not.toBeNull();
-});
-
-test("✗ doesn't bring back what an agent did and the person undid", async () => {
-  act(() => openCube([drawing("old")]));
-  await user.dblClick(screen.getByText("old"));
-  agentChanges((now) => ({ ...now, description: "Agent" }));
-  act(() => void undo());
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()).toEqual(drawing("old"));
-
-  await user.dblClick(screen.getByText("old"));
-  agentChanges((now) => ({ ...now, description: "Agent" }));
-  act(() => void undo());
-  act(redo);
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()?.description).toBe("Agent");
-});
-
-test("leaving out what is the default doesn't count as a change by someone else", async () => {
-  await user.keyboard("s{Enter}");
-  const line = { id: "l", kind: "line", start: "a", end: "b", construction: false } as const;
-  act(() => changeSketch("sketch-1", (now) => ({ ...now, shapes: [line] })));
-  agentChanges((now) => ({ ...now, shapes: [{ id: "l", kind: "line", start: "a", end: "b" }] }));
-
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(sketch()).toBeUndefined();
-});
-
 test("✗ keeps a new sketch that an agent drew in", async () => {
   await user.keyboard("s{Enter}");
   agentChanges((now) => ({ ...drawing(now.id), name: now.name }));
 
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
 
   expect(isOpen()).toBe(false);
   expect(sketch()?.points).toHaveLength(2);
-  expect(footer("Kept Sketch 1, because Claude changed it too.")).not.toBeNull();
 });
 
 test("✗ keeps a new sketch that another step uses by now", async () => {
@@ -444,7 +281,7 @@ test("✗ keeps a new sketch that another step uses by now", async () => {
     });
   });
 
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
 
   expect(isOpen()).toBe(false);
   expect(steps().map(({ id }) => id)).toEqual(["sketch-1", "e"]);
@@ -536,7 +373,8 @@ test("the keys of drawing tools need an open sketch, new or not", async () => {
   expect(useSketch.getState().tool).toBeUndefined();
   await user.keyboard("r");
   expect(useSketch.getState().tool).toBe("rectangle");
-  act(finishSketch);
+  act(() => changeSketch("sketch-1", ({ id, on }) => drawing(id, on)));
+  act(closeSketch);
 
   await user.keyboard("c");
   expect(isOpen()).toBe(false);
@@ -595,24 +433,6 @@ test("opening another file with a sketch of the same id leaves the first one alo
   expect(sketch()).toEqual(drawing("sketch-1"));
 });
 
-test("✗ goes back to formulas with the new name of a variable", async () => {
-  const sized: Sketch = {
-    ...drawing("old"),
-    dimensions: [{ id: "d", kind: "distance", items: ["l"], value: "w" }],
-  };
-  act(() => {
-    openCube([sized]);
-    addVariable({ name: "w", value: 3 });
-  });
-  await user.dblClick(screen.getByRole("button", { name: "old" }));
-  act(() => changeVariable(openFile()!.variables[0]!, { name: "width" }));
-  act(() => changeSketch("old", (now) => ({ ...now, dimensions: [] })));
-
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-
-  expect(sketch()?.dimensions).toMatchObject([{ id: "d", value: "width" }]);
-});
-
 test("an open sketch doesn't keep the page busy", async () => {
   await user.keyboard("s{Enter}");
   await nextFrame();
@@ -633,7 +453,7 @@ test("Enter in a field of a tool stays in the sketch, and the shortcuts go on wo
   await user.type(screen.getByLabelText("Sides"), "6{Enter}");
   expect(isOpen()).toBe(true);
   expect(document.activeElement).toBe(document.body);
-  await user.click(screen.getByRole("button", { name: "OK" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
   expect(isOpen()).toBe(false);
 });
 

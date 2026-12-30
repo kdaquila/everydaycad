@@ -1,19 +1,7 @@
 import { flushSync } from "react-dom";
 
-import { escapeBlend, finishBlend } from "@/blend/mode";
 import { escapeCombine, finishCombine } from "@/combining/mode";
 import { isCombining } from "@/combining/state";
-import { isBlending } from "@/blend/state";
-import { escapeLoft, finishLoft } from "@/loft/mode";
-import { isLofting } from "@/loft/state";
-import { escapeArray, finishArray } from "@/array/mode";
-import { escapeShell, finishShell } from "@/shell/mode";
-import { escapeThread, finishThread } from "@/thread/mode";
-import { isArraying } from "@/array/state";
-import { escapeMirror, finishMirror } from "@/mirror/mode";
-import { isMirroring } from "@/mirror/state";
-import { isShelling } from "@/shell/state";
-import { isThreading } from "@/thread/state";
 import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
 import { cancelExport, finishExport } from "@/export/mode";
@@ -24,8 +12,6 @@ import { cancelDuplicate, finishDuplicate } from "@/duplicating/mode";
 import { isDuplicating } from "@/duplicating/state";
 import { cancelInsert, finishInsert } from "@/inserting/mode";
 import { isInserting } from "@/inserting/state";
-import { finishBringing } from "@/sketch/bringing/bringing";
-import { isBringing } from "@/sketch/bringing/state";
 import { enterPanel, escapePanel, isPanelOpen } from "@/saving/panels";
 import { escapeHole, finishHole } from "@/hole/mode";
 import { isDrilling } from "@/hole/state";
@@ -47,7 +33,6 @@ import { stopRender } from "@/render/mode";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
 import { afterEnter } from "@/pieces/refusal";
-import { onEnter, onEscape } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { escape, finishTool, say, useWindow } from "@/state/window";
 
@@ -138,13 +123,6 @@ export function onKeyDown(event: KeyboardEvent) {
     } else if (
       useWindow.getState().draft ||
       !(
-        escapePanel() ||
-        escapeBlend() ||
-        escapeShell() ||
-        escapeThread() ||
-        escapeArray() ||
-        escapeMirror() ||
-        escapeLoft() ||
         escapeCombine() ||
         escapeHole() ||
         escapeQuick() ||
@@ -153,7 +131,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapePlacing() ||
         escapeSection() ||
         escapeMove() ||
-        onEscape()
+        escapePanel()
       )
     ) {
       if (!useWindow.getState().draft) select(null);
@@ -163,12 +141,6 @@ export function onKeyDown(event: KeyboardEvent) {
   const isBesideTool =
     isDeleting() ||
     isPanelOpen() ||
-    isBlending() ||
-    isShelling() ||
-    isThreading() ||
-    isArraying() ||
-    isMirroring() ||
-    isLofting() ||
     isCombining() ||
     isDrilling() ||
     isQuick() ||
@@ -182,20 +154,13 @@ export function onKeyDown(event: KeyboardEvent) {
     // Or the row that has the focus would be clicked too.
     const isInPanel = isExporting() || isImporting() || isInserting() || isDuplicating();
     if (isBesideTool || isInPanel || useWindow.getState().draft) event.preventDefault();
-    if (enterPanel()) say("");
-    else if (isDeleting()) finishDeleting();
+    if (isDeleting()) finishDeleting();
     else if (isPickingAgain()) finishPickAgain();
     else if (isExporting()) void finishExport();
     else if (isImporting()) finishImport();
     else if (isInserting()) finishInsert();
     else if (isDuplicating()) finishDuplicate();
     else if (useWindow.getState().draft) finishTool();
-    else if (isBlending()) finishBlend();
-    else if (isShelling()) finishShell();
-    else if (isThreading()) finishThread();
-    else if (isArraying()) finishArray();
-    else if (isMirroring()) finishMirror();
-    else if (isLofting()) finishLoft();
     else if (isCombining()) finishCombine();
     else if (isDrilling()) finishHole();
     else if (isQuick()) finishQuick();
@@ -204,8 +169,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isPlacing()) finishPlacing();
     else if (isSectioning()) finishSection();
     else if (isMoving()) escapeMove();
-    else if (isBringing()) finishBringing();
-    else if (!onEnter() && editSelected()) event.preventDefault();
+    else if (!enterPanel() && editSelected()) event.preventDefault();
     afterEnter();
   }
   // A click on nothing in a tab gives the focus to the whole panel.

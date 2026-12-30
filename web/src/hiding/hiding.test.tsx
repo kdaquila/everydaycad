@@ -93,8 +93,6 @@ const draw = (id: string) =>
       id,
       place: { plane: ORIGIN_PLANES.XY!, outline: [] },
       view: { pose: HOME, facing: false },
-      earlier: [],
-      others: [],
     },
   });
 const started = { stage: "preparing", samples: 0, shown: undefined } as const;

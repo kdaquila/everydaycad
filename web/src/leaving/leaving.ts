@@ -2,19 +2,7 @@ import { create } from "zustand";
 
 import { cancelCombine, finishCombine, whyNotReady as whyNotCombined } from "@/combining/mode";
 import { useCombine } from "@/combining/state";
-import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/mode";
-import { useBlend } from "@/blend/state";
-import { cancelLoft, finishLoft, whyNotDone as whyNotLofted } from "@/loft/mode";
-import { useLoft } from "@/loft/state";
-import { cancelArray, finishArray, whyNotDone as whyNotRepeated } from "@/array/mode";
-import { cancelShell, finishShell, whyNotDone as whyNotHollowed } from "@/shell/mode";
-import { useArray } from "@/array/state";
-import { cancelMirror, finishMirror, whyNotDone as whyNotMirrored } from "@/mirror/mode";
-import { useMirroring } from "@/mirror/state";
-import { useShell } from "@/shell/state";
-import { cancelThread, finishThread, whyNotDone as whyNotThreaded } from "@/thread/mode";
-import { useThread } from "@/thread/state";
-import { giveWay } from "@/saving/panels";
+import { giveWay, mustWait } from "@/saving/panels";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
 import { useHole } from "@/hole/state";
 import { cancelQuick, finishQuick, whyNotDone as whyNotMade } from "@/quick/mode";
@@ -35,9 +23,6 @@ import { isBringing, useBringing } from "@/sketch/bringing/state";
 import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
 import { cancelPlacing, finishPlacing, isChanged, whyNotPlaced } from "@/plane/mode";
 import { CALLED, usePlane } from "@/plane/state";
-import { afterAdding } from "@/sketch/adding";
-import { finishSketch } from "@/sketch/mode";
-import { useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { askToSave } from "@/state/askToSave";
 import { emptyDraft, hasUnsavedDraft, openFile, shortName, undo } from "@/state/file";
@@ -60,54 +45,6 @@ export interface Unfinished {
 
 /** What would be lost by going to another document. */
 export function unfinished(): Unfinished | undefined {
-  const { draft: blend } = useBlend.getState();
-  if (blend?.isTouched)
-    return {
-      what: blend.kind,
-      whyNot: whyNotBlended(blend),
-      finish: finishBlend,
-      drop: cancelBlend,
-    };
-  const { draft: loft } = useLoft.getState();
-  if (loft?.isTouched)
-    return {
-      what: "loft",
-      whyNot: whyNotLofted(loft),
-      finish: finishLoft,
-      drop: cancelLoft,
-    };
-  const { draft: shell } = useShell.getState();
-  if (shell?.isTouched)
-    return {
-      what: "shell",
-      whyNot: whyNotHollowed(shell),
-      finish: finishShell,
-      drop: cancelShell,
-    };
-  const { draft: thread } = useThread.getState();
-  if (thread?.isTouched)
-    return {
-      what: "thread",
-      whyNot: whyNotThreaded(thread),
-      finish: finishThread,
-      drop: cancelThread,
-    };
-  const { draft: array } = useArray.getState();
-  if (array?.isTouched)
-    return {
-      what: "array",
-      whyNot: whyNotRepeated(array),
-      finish: finishArray,
-      drop: cancelArray,
-    };
-  const { draft: mirror } = useMirroring.getState();
-  if (mirror?.isTouched)
-    return {
-      what: "mirror",
-      whyNot: whyNotMirrored(mirror),
-      finish: finishMirror,
-      drop: cancelMirror,
-    };
   const { draft: combine } = useCombine.getState();
   if (combine?.isTouched)
     return {
@@ -241,19 +178,9 @@ export function whenFinished(move: Move) {
   else move.go();
 }
 
-/** The same, for when the open sketch closes too. All of that is saved already, so it is like ✓. */
+/** The same, once what was only just typed is saved too. */
 export function leaveFor(move: Move) {
-  if (!useSketch.getState().open) {
-    whenFinished(move);
-    return;
-  }
-  finishSketch();
-  afterAdding(() => {
-    if (useSketch.getState().open) {
-      say("The size you typed can't be used yet. Change it, or press Esc.");
-      move.stay?.();
-    } else whenFinished(move);
-  });
+  if (!mustWait(() => leaveFor(move))) whenFinished(move);
 }
 
 /** Stays where it is, with everything as it was. */

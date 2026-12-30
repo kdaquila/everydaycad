@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test
 import type { Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { finishSketch } from "@/sketch/mode";
+import { closeSketch } from "@/sketch/mode";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import { openInPage, sketchNow, user } from "@/sketch/tools/editing/mouseForTest";
 import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
@@ -71,7 +71,7 @@ test("in another sketch it lands at the same x and y, also once the original is 
   all();
   await press("{Control>}c{/Control}");
   await press("{Delete}");
-  act(finishSketch);
+  act(closeSketch);
   await act(settled);
   act(() => {
     const { file, change } = useServer.getState();

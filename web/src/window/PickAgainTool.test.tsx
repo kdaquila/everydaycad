@@ -8,7 +8,7 @@ import { type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { finishSketch, startOnPlane, startSketch } from "@/sketch/mode";
+import { closeSketch, startOnPlane, startSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
@@ -165,7 +165,7 @@ test("starting a sketch ends it, and an open sketch has to be finished first", (
   expect(isPickingAgain()).toBe(false);
   expect(useWindow.getState().notice).toBe("Finish the sketch first.");
   expect(useSketch.getState().open).toBeDefined();
-  act(finishSketch);
+  act(closeSketch);
   begin();
   click(top);
   press("Enter");

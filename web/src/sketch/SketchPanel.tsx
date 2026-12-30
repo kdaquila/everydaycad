@@ -9,7 +9,7 @@ import { useCurrentDocument } from "@/state/file";
 import { BringPanel } from "./bringing/BringPanel";
 import { HeldDrawings } from "./bringing/HeldDrawings";
 import { BRING } from "./bringing/state";
-import { cancelSketch, finishSketch, PICK_ONE, startOnPlane, stopPicking } from "./mode";
+import { closeSketch, startOnPlane, stopPicking } from "./mode";
 import { MissingPicture } from "./PictureView";
 import { ORIGIN_PLANES } from "./plane";
 import { SolvingRows } from "./SolvingRows";
@@ -17,13 +17,6 @@ import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
 const row = "grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2";
-
-/** Enter in a field only finishes that field, and gives the keyboard back to the view. */
-function onOk() {
-  const field = document.activeElement;
-  if (field instanceof HTMLInputElement) field.blur();
-  else finishSketch();
-}
 
 const aim = (aimed?: string) => useSketch.setState({ aimed });
 
@@ -33,7 +26,7 @@ function StartPanel() {
   const made = useMadePlanes();
   useEffect(() => first.current?.focus(), []);
   return (
-    <ToolPanel title="New sketch" whyNotOk={PICK_ONE} onOk={() => {}} onCancel={stopPicking}>
+    <ToolPanel title="New sketch" onClose={stopPicking}>
       <div className={row}>
         <span className="text-muted">On</span>
         <ToolGroup>
@@ -92,7 +85,7 @@ export function SketchPanel() {
   if (isBringing) return <BringPanel />;
   const { name, on, part = "" } = sketch;
   return (
-    <ToolPanel key={sketch.id} title={name} onOk={onOk} onCancel={cancelSketch} keepsFocus>
+    <ToolPanel key={sketch.id} title={name} onClose={closeSketch} keepsFocus>
       <div className={row}>
         <span className="text-muted">On</span>
         <span className="truncate">{nameOf({ on, part }, document)}</span>

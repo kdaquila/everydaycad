@@ -329,41 +329,6 @@ test("points and lines from both sides stay, though they had the same ids", asyn
   expect(lines(file())).toEqual([]);
 });
 
-test("taking back changes to a sketch keeps what someone else drew in it", async () => {
-  const before = sketch("s");
-  const withPoints = (...points: ReturnType<typeof point>[]) =>
-    make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [{ ...before, points }])]);
-  await write(withPoints());
-  await until(() => expect(file().documents[0]?.steps).toHaveLength(1));
-  page.changeSketch("s", (now) => ({ ...now, points: [point("p1", 1)] }));
-  await settled();
-  const after = page.sketchIn(page.currentDocument(), "s")!;
-  await write(withPoints(point("p1", 1), point("p2", 2)));
-  await until(() => expect(page.sketchIn(page.currentDocument(), "s")?.points).toHaveLength(2));
-  page.takeBackInSketch("s", [{ before, after }]);
-  await settled();
-  expect((await disk()).documents[0]?.steps).toEqual([{ ...before, points: [point("p2", 2)] }]);
-});
-
-const withSketch = (step: Sketch) => make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [step])]);
-
-test("taking back a change that clashes names who the page knows of", async () => {
-  const before = { ...sketch("s"), points: [point("p1", 0)] };
-  const after = { ...before, points: [point("p1", 1)] };
-  await open(withSketch(before));
-  page.changeSketch("s", () => after);
-  await settled();
-  await write(withSketch({ ...before, points: [point("p1", 2)] }));
-  await until(() => expect(outline(file()).points[0]?.at).toEqual([2, 0]));
-
-  // The page has seen that change, so for the server nobody is new.
-  const claude = { kind: "script", name: "Claude" } as const;
-  page.takeBackInSketch("s", [{ before, after }], [claude]);
-  await settled();
-  expect(state().clashes.map(({ by }) => by)).toEqual([[claude]]);
-  expect(outline(await disk()).points[0]?.at).toEqual([2, 0]);
-});
-
 /** A polygon around this place, with its center, as the Polygon tool draws it. */
 function withPolygon(from: EcadFile, x: number, sides = 3) {
   const on = outline(from);
@@ -392,10 +357,9 @@ function polygons(from: EcadFile) {
 test.each([
   ["somewhere else", 90],
   ["in the same place", 10],
-])("a polygon from each side stays whole, and ✗ takes back yours: %s", async (_, there) => {
+])("a polygon from each side stays whole: %s", async (_, there) => {
   const empty = make({ x: 1, y: 1, z: 1 }, [doc("d", "D", [sketch("s")])]);
   await open(empty);
-  const before = outline(file());
   const mine = withPolygon(file(), 10);
   const was = state().newIds;
   await meanwhile(() => page.changeSketch("s", () => outline(mine)), withPolygon(empty, there, 4));
@@ -404,11 +368,5 @@ test.each([
   expect(polygons(file())).toEqual(both);
   expect(polygons(await disk())).toEqual(both);
   expect(state().newIds).not.toBe(was);
-
-  // What ✗ remembers has the new ids too.
-  const after = edits.withNewItems(outline(mine), "d", state().newIds ?? []);
-  page.takeBackInSketch("s", [{ before, after }]);
-  await settled();
-  expect(outline(await disk())).toEqual(outline(withPolygon(empty, there, 4)));
   expect(state().clashes).toEqual([]);
 });

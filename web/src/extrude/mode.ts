@@ -12,7 +12,7 @@ import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import type { AreaShape } from "@/server/messages";
 import { baseDocument } from "@/saving/made";
-import { giveWay } from "@/saving/panels";
+import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
 import { liesIn } from "@/revolve/plane";
@@ -65,7 +65,7 @@ export const whyNotExtrude = () =>
 
 /** Starts with the sketch that is selected, or else with the only one that nothing uses yet. */
 const start = (kind: Draft["kind"]) => () => {
-  giveWay();
+  if (mustWait(start(kind))) return;
   const document = baseDocument();
   const selected = files.sketchIn(document, selectedStep());
   const canBe = ({ id }: Sketch) => kind !== "sweep" || areasOf(id).length > 0;
@@ -119,7 +119,7 @@ export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) 
 
 /** Opens an extrude, a revolve, a sweep or a cut. If what it needs is lost, it asks for another one. */
 export function editExtrude(id: string | undefined) {
-  giveWay();
+  if (mustWait(() => editExtrude(id))) return;
   const problem = whyNotEditExtrude(id);
   const document = baseDocument();
   const step = files.extrudeIn(document, id);
