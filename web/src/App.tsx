@@ -19,6 +19,8 @@ import { browser } from "@/leaving/folders";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
+import { RenderView } from "@/render/RenderView";
+import { useRender } from "@/render/state";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
@@ -67,6 +69,7 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
 
 export function App() {
   const shows = useWindow((state) => state.shows);
+  const isRendering = useRender((state) => state.render !== undefined);
   useEffect(() => {
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -96,9 +99,10 @@ export function App() {
                   <ScriptBorder />
                   <SketchOverlay />
                   <MoveControls />
+                  <RenderView />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
-                    <ViewCube />
+                    {!isRendering && <ViewCube />}
                   </div>
                   <Footer />
                 </main>

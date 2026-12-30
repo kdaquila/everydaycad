@@ -38,14 +38,15 @@ function Option({
   name?: string;
 }) {
   const command = commandOf(id);
-  const { isOn = false } = useCommandState(command);
+  const { isOn = false, whyNot } = useCommandState(command);
   return (
-    <label className="flex h-control items-center gap-2.5 rounded-control px-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus">
+    <label className="flex h-control items-center gap-2.5 rounded-control px-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus has-aria-disabled:text-unavailable">
       <input
         type={type}
         name={type === "radio" ? "light" : undefined}
         className="sr-only"
         checked={isOn}
+        aria-disabled={whyNot ? true : undefined}
         onChange={() => runCommand(command)}
       />
       {type === "checkbox" && <Icon name={command.icon} />}

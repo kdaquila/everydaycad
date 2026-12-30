@@ -42,6 +42,7 @@ import { useLeaving } from "@/leaving/leaving";
 import { escapeMove } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { isPlacing } from "@/plane/state";
+import { stopRender } from "@/render/mode";
 import { escapeSection, finishSection } from "@/section/mode";
 import { isSectioning } from "@/section/state";
 import { afterEnter } from "@/pieces/refusal";
@@ -123,6 +124,8 @@ export function onKeyDown(event: KeyboardEvent) {
       say("");
     } else if (isExporting()) {
       cancelExport();
+    } else if (stopRender()) {
+      say("");
     } else if (isImporting()) {
       cancelImport();
     } else if (isInserting()) {

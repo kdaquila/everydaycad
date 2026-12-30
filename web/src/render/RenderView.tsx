@@ -1,0 +1,152 @@
+import { cn } from "cn";
+import { useEffect, useRef } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/pieces/Icon";
+import { Tip } from "@/pieces/Tip";
+import { ToolButton } from "@/pieces/ToolButton";
+import { useVisibleParts } from "@/section/shown";
+import { useAnswer } from "@/window/useCommandState";
+
+import {
+  choose,
+  closeRender,
+  findOut,
+  goOn,
+  isBusy,
+  isSameAs,
+  openRender,
+  savePicture,
+  stopRender,
+  trace,
+  whyNotLock,
+} from "./mode";
+import { type Render, SAMPLES, useRender } from "./state";
+
+const count = (samples: number) => `${samples} ${samples === 1 ? "sample" : "samples"}`;
+
+/** What it is doing, in a few words. */
+function saying({ stage, samples, shown }: Render, wanted: number) {
+  switch (stage) {
+    case "preparing":
+      return "Getting ready…";
+    case "rendering":
+      return `${samples} of ${count(wanted)}`;
+    case "denoising":
+      return "Removing the grain…";
+    case "stopped":
+      return `Stopped at ${count(shown ?? samples)}`;
+    case "done":
+      return `Done, ${count(shown ?? samples)}`;
+    default:
+      return "The graphics chip gave up.";
+  }
+}
+
+/** What there is to do with a render. It is over the view, so there is no panel for it. */
+function RenderBar({ render }: { render: Render }) {
+  const wanted = useRender((state) => state.samples);
+  const denoise = useRender((state) => state.denoise);
+  const now = useVisibleParts();
+  const isOld = !isSameAs(render.parts, now);
+  const isAgain = isOld || render.stage === "failed";
+  return (
+    <div
+      role="toolbar"
+      aria-label="Render"
+      className="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5"
+    >
+      <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
+      <label className="flex items-center gap-2">
+        Samples
+        <select
+          className="h-control rounded-control border border-border bg-input px-1.5 text-text"
+          value={wanted}
+          onChange={({ target }) => choose({ samples: Number(target.value) })}
+        >
+          {SAMPLES.map((samples) => (
+            <option key={samples}>{samples}</option>
+          ))}
+        </select>
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={denoise}
+          onChange={({ target }) => choose({ denoise: target.checked })}
+        />
+        Denoise
+      </label>
+      <div className="flex items-center">
+        {isAgain ? (
+          <Tip
+            name="Render again"
+            help={isOld ? "The parts have changed since this picture was started." : undefined}
+            side="bottom"
+          >
+            <Button className="text-link" onClick={openRender}>
+              Render again
+            </Button>
+          </Tip>
+        ) : isBusy(render) ? (
+          <Tip name="Stop" shortcut="Esc" help="Keeps the best picture so far." side="bottom">
+            <Button onClick={stopRender}>Stop</Button>
+          </Tip>
+        ) : (
+          (render.shown ?? 0) < wanted && <Button onClick={goOn}>Go on</Button>
+        )}
+        <Tip
+          name="Save PNG"
+          whyNot={render.shown === undefined ? "There's no picture yet." : undefined}
+          side="bottom"
+        >
+          <Button className="aria-disabled:text-unavailable" onClick={savePicture}>
+            <Icon name="save" />
+            Save PNG
+          </Button>
+        </Tip>
+        <ToolButton compact icon="close" name="Close render" onClick={closeRender} />
+      </div>
+    </div>
+  );
+}
+
+/** The picture, over the 3D view that it was made of. It takes the mouse, as the view is locked. */
+function Picture({ render }: { render: Render }) {
+  const box = useRef<HTMLDivElement>(null);
+  const { picture, shown } = render;
+  useEffect(() => {
+    const place = box.current;
+    if (!place) return undefined;
+    place.replaceChildren(picture);
+    const { width, height } = place.getBoundingClientRect();
+    const pixels = window.devicePixelRatio;
+    return trace({
+      width: Math.max(Math.round(width * pixels), 1),
+      height: Math.max(Math.round(height * pixels), 1),
+    });
+  }, [picture]);
+  return (
+    <div data-testid="render" className={cn("absolute inset-0", shown !== undefined && "bg-view")}>
+      <div ref={box} className={cn("size-full", shown === undefined && "invisible")} />
+    </div>
+  );
+}
+
+export function RenderView() {
+  const render = useRender((state) => state.render);
+  useEffect(() => void findOut(), []);
+  // A tool can also be opened from the list. It needs the view.
+  const isInWay = useAnswer(() => whyNotLock() !== undefined);
+  useEffect(() => {
+    if (isInWay) closeRender();
+  }, [isInWay]);
+  if (!render) return null;
+  return (
+    <>
+      <Picture render={render} />
+      <RenderBar render={render} />
+    </>
+  );
+}

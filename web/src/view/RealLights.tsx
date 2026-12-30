@@ -10,7 +10,7 @@ import { useView } from "./view";
 const SHADOW_PIXELS = 2048;
 
 /** The ball around all parts, and how low they go. */
-function measure(parts: ShownPart[]) {
+export function measure(parts: ShownPart[]) {
   const box = new Box3();
   const point = new Vector3();
   for (const { solid } of parts)

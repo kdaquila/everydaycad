@@ -37,6 +37,9 @@ const { getState: get, setState: set } = useView;
 
 export const isOrthographic = (view: View) => view.orthographic || view.facing;
 
+/** How much of a part covers what is behind it with X-ray on, from 0 to 1. */
+export const XRAY_OPACITY = 0.42;
+
 /** How long the axes are, in millimeters. */
 export const AXIS_SIZE = 65;
 const originBox = new Box3(new Vector3(), new Vector3(AXIS_SIZE, AXIS_SIZE, AXIS_SIZE));
