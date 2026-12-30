@@ -336,6 +336,13 @@ The `material` of a part alone decides how it looks. It is one of these, or the 
 - **The two sections are named after the ways to show parts.** `shaded` is for Shaded, with and without edges, for plain pictures and for STEP. `realistic` is for Realistic, pictures that ask for it, and glTF. If `shaded` is left out, its color is the same as in `realistic`.
 - **Colors** are always `#` and six digits or small letters. `roughness`, `metallic` and `opacity` go from 0 to 1, and all of them have to be there.
 - **`texture`** in `realistic` is the pattern on the surface. It can be left out, and is one of `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`, called after the built-in material that has it. Its light and dark spots are multiplied with the color.
+- **`coat` and `sheen`** in `realistic` can be left out, and then there are none. A coat is a clear, shiny layer on top, and a sheen a soft glow at the edges. One that is there has all of its fields, and its numbers go from 0 to 1 too. With an `amount` of 0 nothing shows, but the rest is remembered:
+
+  ```json
+  "coat": { "amount": 0.8, "roughness": 0.1 },
+  "sheen": { "amount": 0.5, "roughness": 0.5, "color": "#ffffff" }
+  ```
+
 - **Those that are built in** aren't in the file, and can't be changed. What they look like is in `engine/src/everydaycad/looks.json`. None of your own can have such a name as its id.
 - A part with a material that isn't there is a problem at `material`, and looks plain until you pick another one. The file still opens.
 - There are no physical properties, such as density, yet.

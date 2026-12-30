@@ -20,6 +20,10 @@
     "plastic": { "picture": "plastic.png", "size": 30 },
     "acrylic": { "picture": "acrylic.png", "size": 80 }
   },
+  "without": {
+    "coat": { "amount": 0, "roughness": 0.1 },
+    "sheen": { "amount": 0, "roughness": 0.5, "color": "#ffffff" }
+  },
   "exposure": 0.85,
   "lights": {
     "studio": {

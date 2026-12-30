@@ -21,7 +21,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from copy import deepcopy
-from dataclasses import KW_ONLY, dataclass, replace
+from dataclasses import KW_ONLY, asdict, dataclass, replace
 from functools import wraps
 from itertools import chain, count, pairwise
 from pathlib import Path
@@ -761,6 +761,11 @@ class Model(_Repeats["Part | Array"]):
         metallic: float | None = None,
         opacity: float | None = None,
         texture: ft.Texture | None = None,
+        coat: float | None = None,
+        coat_roughness: float | None = None,
+        sheen: float | None = None,
+        sheen_roughness: float | None = None,
+        sheen_color: str | None = None,
     ) -> "Material":
         """Make a material of your own, which any part in the file can have.
 
@@ -771,14 +776,20 @@ class Model(_Repeats["Part | Array"]):
         shaded = look.shaded if color is None else color
         if shaded_color is not None:
             shaded = shaded_color
-        realistic = _make(
-            ft.RealisticLook,
-            color=look.color if color is None else color,
-            roughness=look.roughness if roughness is None else roughness,
-            metallic=look.metalness if metallic is None else metallic,
-            opacity=look.opacity if opacity is None else opacity,
-            texture=look.texture if texture is None else texture,
+        given: dict[str, float | str | None] = dict(
+            color=color,
+            roughness=roughness,
+            metallic=metallic,
+            opacity=opacity,
+            texture=texture,
+            coat=coat,
+            coat_roughness=coat_roughness,
+            sheen=sheen,
+            sheen_roughness=sheen_roughness,
+            sheen_color=sheen_color,
         )
+        given = {name: it for name, it in given.items() if it is not None}
+        realistic = _realistic(look, given)
         return self._add_material(name, realistic, _shaded(shaded, realistic))
 
     def _add_material(
@@ -3265,6 +3276,10 @@ class Material:
     `color` is for Realistic, which renders and `.glb` files show too, and so are
     `roughness`, `metallic`, `opacity` and `texture`. `shaded_color` is for the shaded
     views, plain pictures and STEP files.
+
+    `coat` is a clear, shiny layer on top, and `sheen` a soft glow at the edges. Both
+    are 0 at first, and show in the app and in `.glb` files, but not in pictures from
+    `Model.picture`.
     """
 
     def __init__(self, model: Model, id: str) -> None:
@@ -3352,6 +3367,51 @@ class Material:
         self._change(texture=texture)
 
     @property
+    def coat(self) -> float:
+        """How much of a clear, shiny layer is on top, such as varnish. From 0 to 1."""
+        return self._look.coat.amount
+
+    @coat.setter
+    def coat(self, coat: float) -> None:
+        self._change(coat=coat)
+
+    @property
+    def coat_roughness(self) -> float:
+        """That of the coat alone, from 0 for a mirror to 1 for felt."""
+        return self._look.coat.roughness
+
+    @coat_roughness.setter
+    def coat_roughness(self, coat_roughness: float) -> None:
+        self._change(coat_roughness=coat_roughness)
+
+    @property
+    def sheen(self) -> float:
+        """How much of a soft glow there is at the edges, as on velvet. From 0 to 1."""
+        return self._look.sheen.amount
+
+    @sheen.setter
+    def sheen(self, sheen: float) -> None:
+        self._change(sheen=sheen)
+
+    @property
+    def sheen_roughness(self) -> float:
+        """From 0 for a glow only at the very edge to 1 for one all over."""
+        return self._look.sheen.roughness
+
+    @sheen_roughness.setter
+    def sheen_roughness(self, sheen_roughness: float) -> None:
+        self._change(sheen_roughness=sheen_roughness)
+
+    @property
+    def sheen_color(self) -> str:
+        """The color of the sheen, such as "#ffffff"."""
+        return self._look.sheen.color
+
+    @sheen_color.setter
+    def sheen_color(self, sheen_color: str) -> None:
+        self._change(sheen_color=sheen_color)
+
+    @property
     def parts(self) -> "list[Part]":
         """Every part that has it, also the copies that have it from their original."""
         has = looks.materials_on(self._model.file)
@@ -3383,9 +3443,9 @@ class Material:
         own = self._own
         return looks.KNOWN[self._id].look if own is None else looks.look_of(own)
 
-    def _change(self, **values: object) -> None:
+    def _change(self, **values: float | str | None) -> None:
         own = self._changing()
-        own.realistic = _make(ft.RealisticLook, **{**dict(own.realistic), **values})
+        own.realistic = _realistic(self._look, values)
 
     def _changing(self) -> ft.OwnMaterial:
         """The data of it, unless it can't be changed."""
@@ -3401,6 +3461,35 @@ class Material:
             it is self._own for it in self._model.file.materials or []
         ):
             raise ValueError(f'Material "{self.id}" isn\'t in this model any more.')
+
+
+def _realistic(
+    look: "looks.Look", values: Mapping[str, float | str | None]
+) -> ft.RealisticLook:
+    """This look with some settings changed, by their names here."""
+    new = dict(values)
+
+    def layer[T: BaseModel](
+        model: type[T], name: str, now: looks.Coat | looks.Sheen
+    ) -> T:
+        names = {"amount": name, "roughness": f"{name}_roughness"}
+        names |= {"color": f"{name}_color"}
+        fields = {key: new.pop(names[key], was) for key, was in asdict(now).items()}
+        try:
+            return _make(model, **fields)
+        except ValueError as error:
+            # It has the name in the file, which here is that of another setting.
+            field, rest = str(error).split(" ", 1)
+            raise ValueError(f"{names.get(field, field)} {rest}") from None
+
+    coat = layer(ft.Coat, "coat", look.coat)
+    sheen = layer(ft.Sheen, "sheen", look.sheen)
+    changed = replace(
+        look,
+        coat=looks.Coat(**coat.model_dump()),
+        sheen=looks.Sheen(**sheen.model_dump()),
+    )
+    return _make(ft.RealisticLook, **{**dict(looks.realistic_of(changed)), **new})
 
 
 def _shaded(color: str, realistic: ft.RealisticLook) -> ft.ShadedLook | None:

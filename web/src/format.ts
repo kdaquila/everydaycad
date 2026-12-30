@@ -213,6 +213,35 @@ export interface RealisticLook {
    * Left out for an even color.
    */
   texture?: Texture;
+  coat?: Coat;
+  sheen?: Sheen;
+}
+/**
+ * A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.
+ */
+export interface Coat {
+  /**
+   * From 0 for none to 1 for all of it.
+   */
+  amount: number;
+  /**
+   * That of the layer alone. From 0 for a mirror to 1 for felt.
+   */
+  roughness: number;
+}
+/**
+ * A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.
+ */
+export interface Sheen {
+  /**
+   * From 0 for none to 1 for all of it.
+   */
+  amount: number;
+  /**
+   * From 0 for a glow only at the very edge to 1 for one all over.
+   */
+  roughness: number;
+  color: Color;
 }
 /**
  * Parts, the steps that build them, and the joints between them.

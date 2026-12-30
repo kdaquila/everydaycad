@@ -31,7 +31,7 @@ from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
 from everydaycad.freeing import free_in
 from everydaycad.looks import linear_color
-from everydaycad.materials import Dress, dressed
+from everydaycad.materials import Dress, Look, dressed
 from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
@@ -118,6 +118,12 @@ class _Writer:
             **self._pictures(),
             "buffers": [{"byteLength": len(self._data)}],
         }
+        used = {name for it in self._materials for name in it.get("extensions", {})}
+        if self._textures:
+            used.add(FITTING)
+        if used:
+            # Not as required ones, so that others show the part without them.
+            gltf["extensionsUsed"] = sorted(used)
         text = json.dumps(gltf, separators=(",", ":")).encode()
         text += b" " * (-len(text) % 4)
         size = 28 + len(text) + len(self._data)
@@ -354,6 +360,8 @@ class _Writer:
                 }
             if look.opacity < 1:
                 material["alphaMode"] = "BLEND"
+            if layers := _layers(look):
+                material["extensions"] = layers
             if dress.name:
                 material["extras"] = {"material": dress.name}
             self._materials.append(material)
@@ -383,7 +391,6 @@ class _Writer:
                 {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}
             ],
             "textures": [{"source": i, "sampler": 0} for i in numbers],
-            "extensionsUsed": [FITTING],
         }
 
     def _store(self, data: bytes, **about: int) -> int:
@@ -512,3 +519,21 @@ def _y_up(vectors: Array) -> Array:
 
 def _meters(points: Array) -> Array:
     return _y_up(points) / 1000
+
+
+def _layers(look: Look) -> Json:
+    """What is on top of the surface, which plain glTF has no words for."""
+    layers: Json = {}
+    if look.coat.amount > 0:
+        layers["KHR_materials_clearcoat"] = {
+            "clearcoatFactor": look.coat.amount,
+            "clearcoatRoughnessFactor": look.coat.roughness,
+        }
+    if look.sheen.amount > 0:
+        # It has no amount of its own, so a weaker one has a darker color.
+        color = linear_color(look.sheen.color) * look.sheen.amount
+        layers["KHR_materials_sheen"] = {
+            "sheenColorFactor": color.round(4).tolist(),
+            "sheenRoughnessFactor": look.sheen.roughness,
+        }
+    return layers

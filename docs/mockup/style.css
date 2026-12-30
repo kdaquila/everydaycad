@@ -209,7 +209,9 @@ input[type=range]{width:100%;accent-color:var(--act);padding:0;height:22px}
 #matbtn:hover{background:var(--raise)}#matbtn img{width:24px;height:24px}
 #matbtn::after{content:"";margin-left:auto;width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px);flex:none}
 #p-material .f:first-of-type{margin-top:0}#p-material input[type=color]{padding:3px}#p-material input[type=range]{border:0;background:none}
-#p-material .f{grid-template-columns:98px minmax(0,1fr)}
+#p-material .f{grid-template-columns:98px minmax(0,1fr)}#p-material .f.amt{grid-template-columns:78px minmax(0,1fr) 44px}#p-material .amt .n{padding:0 5px}#p-material .f:has(:disabled){opacity:.45}
+#p-material [data-fold]{display:flex;align-items:center;gap:7px;margin:4px 12px;padding:4px 0;color:var(--dim)}#p-material [data-fold]:hover{color:var(--ink)}
+#p-material [data-fold]::before{content:"";width:7px;height:7px;border:solid;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}#p-material [data-fold][aria-expanded=true]::before{transform:rotate(45deg) translateY(-2px)}
 #p-material h4{margin:10px 12px 2px;font-size:13px;font-weight:400;color:var(--dim)}#p-material p{margin:8px 12px 2px;font-size:13px;color:var(--dim)}
 #p-material [data-do]{display:block;margin:2px 12px;padding:4px 0;color:#a9d0ff}#p-material [data-do]:hover{text-decoration:underline}
 .num:focus-within .res{display:none}

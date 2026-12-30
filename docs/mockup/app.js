@@ -54,8 +54,10 @@ const seed = () => ({
       { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p2', r: 5, edges: [{ ext: 'B', kind: 'top' }] },
       { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] }] });
 // The material alone decides how a part looks. A part has the id of one, and plain without. `shaded` is its color outside Realistic, if that is another one.
-const mat = (name, color, rough, metal, dens, trans = 0) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, color, rough, metal, trans, dens });
-const LIB = [mat('Plain', '#a9bccd', .45, 0), mat('Steel', '#a9adb2', .32, 1, 7.85), mat('Cast iron', '#54575b', .5, .75, 7.2), mat('Brass', '#d6a24a', .22, 1, 8.5), mat('Aluminum', '#d3d6d9', .4, 1, 2.7), mat('Maple', '#d9a566', .52, 0, .7), mat('Felt', '#e6e1d3', 1, 0, .35), mat('Black plastic', '#17181a', .38, 0, 1.24), mat('Clear acrylic', '#dfeef2', .06, 0, 1.18, .75)];
+const mat = (name, color, rough, metal, dens, opacity = 1) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, color, rough, metal, opacity, dens });
+// What a material has for a coat and a sheen that it doesn't say.
+const NONE = { coat: 0, coatRough: .1, sheen: 0, sheenRough: .5, sheenColor: '#ffffff' };
+const LIB = [mat('Plain', '#a9bccd', .45, 0), mat('Steel', '#a9adb2', .32, 1, 7.85), mat('Cast iron', '#54575b', .5, .75, 7.2), mat('Brass', '#d6a24a', .22, 1, 8.5), mat('Aluminum', '#d3d6d9', .4, 1, 2.7), mat('Maple', '#d9a566', .52, 0, .7), mat('Felt', '#e6e1d3', 1, 0, .35), mat('Black plastic', '#17181a', .38, 0, 1.24), mat('Clear acrylic', '#dfeef2', .06, 0, 1.18, .25)];
 
 const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars'], on: 'vars', closed: true } } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
@@ -268,7 +270,7 @@ function envFor(r, k = 'Studio', rot = 0) {
   for (const [w, h, x, y, z, ...c] of L.p) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), side: 2 })); m.position.set(x, y, z); m.lookAt(0, 0, 0); g.add(m); }
   g.rotation.z = rot * Math.PI / 180; const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .03); p.dispose(); g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); return t;
 }
-const real = (m, o) => new THREE.MeshPhysicalMaterial({ side: 2, color: lin(m.color), roughness: m.rough, metalness: m.metal, ...o, ...(m.trans ? { transparent: true, opacity: Math.max(.08, 1 - m.trans), depthWrite: false } : {}) });
+const real = (m, o) => new THREE.MeshPhysicalMaterial({ side: 2, color: lin(m.color), roughness: m.rough, metalness: m.metal, clearcoat: m.coat ?? 0, clearcoatRoughness: m.coatRough ?? NONE.coatRough, sheen: m.sheen ?? 0, sheenRoughness: m.sheenRough ?? NONE.sheenRough, sheenColor: lin(m.sheenColor || NONE.sheenColor), ...o, ...(m.opacity < 1 ? { transparent: true, opacity: m.opacity, depthWrite: false } : {}) });
 const mats = () => [...LIB, ...file().mats], matOf = id => { const m = doc().parts.find(p => p.id === id)?.mat; return mats().find(x => x.id === m) || LIB[0]; };
 let env1, envKey = '';
 function relight() {
@@ -845,7 +847,7 @@ function thumb(id) {
 }
 const balls = {}; let env3, ball;
 function swatch(m) {
-  const k = JSON.stringify([m.color, m.rough, m.metal, m.trans]); if (balls[k]) return balls[k];
+  const k = JSON.stringify([m.color, m.rough, m.metal, m.opacity, m.coat, m.coatRough, m.sheen, m.sheenRough, m.sheenColor]); if (balls[k]) return balls[k];
   try {
     R3 ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R3.setSize(112, 112, false); R3.outputEncoding = THREE.sRGBEncoding; R3.toneMapping = THREE.ACESFilmicToneMapping; R3.toneMappingExposure = .85;
     env3 ??= envFor(R3); ball ??= new THREE.SphereGeometry(1, 48, 32); const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(28, 1, .1, 20), l = new THREE.DirectionalLight(0xffffff, 1), q = real(m, {}); c.up.set(0, 0, 1); c.position.set(1.4, -4, 1.6); c.lookAt(0, 0, 0); l.position.set(-2, -3, 4); s.environment = env3.texture; s.add(l, new THREE.Mesh(ball, q)); R3.render(s, c); q.dispose(); return balls[k] = R3.domElement.toDataURL();
@@ -969,14 +971,17 @@ const usedBy = m => file().docs.flatMap(d => d.parts.filter(p => (p.mat || 'plai
 // One that is built in stays as it is. Changing it makes one of your own, for this part only.
 function ownCopy(p, m) { const base = m.name.replace(/ \d+$/, ''); let n = 2; while (mats().some(x => x.name === `${base} ${n}`)) n++; const c = { ...clone(m), id: `${m.id}-${Date.now()}`, name: `${base} ${n}` }; file().mats.push(c); p.mat = c.id; return c; }
 const changing = () => { const p = matPart(), m = matOf(p.id); return file().mats.includes(m) ? m : ownCopy(p, m); };
+const matOpen = {}; // Which of Coat and Sheen is unfolded. One that a material has unfolds by itself.
 function drawMat() {
-  const p = matPart(), m = matOf(p.id), own = file().mats.includes(m), used = usedBy(m).length, color = (k, v) => `<label class="f"><span>Color</span><input type="color" data-m="${k}" value="${v}"></label>`, rng = (k, n) => `<label class="f"><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k]}"></label>`;
+  const p = matPart(), m = matOf(p.id), own = file().mats.includes(m), used = usedBy(m).length, color = (k, v) => `<label class="f"><span>Color</span><input type="color" data-m="${k}" value="${v}"></label>`, rng = (k, n, off) => `<label class="f amt"${off ? ` title="Give it an amount first."` : ''}><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k] ?? NONE[k]}"${off ? ' disabled' : ''}><input type="text" class="n" inputmode="decimal" aria-label="${n}" data-n="${k}" value="${m[k] ?? NONE[k]}"${off ? ' disabled' : ''}></label>`,
+    fold = (k, n, rows) => `<button data-fold="${k}" aria-expanded="${!!matOpen[k]}">${n}</button>${matOpen[k] ? rows : ''}`;
+  if (matOpen.of !== m) { matOpen.of = m; for (const k of ['coat', 'sheen']) if (m[k]) matOpen[k] = true; }
   if (P.material.el.contains(document.activeElement) && document.activeElement.type === 'range') return;
   P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div><div class="f"><span>Material</span><button id="matbtn" aria-haspopup="dialog" aria-label="Material: ${esc(m.name)}"><img src="${swatch(m)}" alt=""><span>${esc(m.name)}</span></button></div>
   ${own ? `<label class="f"><span>Name</span><input type="text" data-m="name" value="${esc(m.name)}"></label>` : ''}
   <h4>Shaded</h4>${color('shaded', m.shaded || m.color)}${m.shaded ? '<button data-do="same">Same as Realistic</button>' : ''}
-  <h4>Realistic</h4>${color('color', m.color)}${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}
-  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Another color makes a material of your own for this part.</p>'}`;
+  <h4>Realistic</h4>${color('color', m.color)}${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('opacity', 'Opacity')}${fold('coat', 'Coat', rng('coat', 'Amount') + rng('coatRough', 'Roughness', !m.coat))}${fold('sheen', 'Sheen', rng('sheen', 'Amount') + rng('sheenRough', 'Roughness', !m.sheen) + (m.sheen ? color('sheenColor', m.sheenColor || NONE.sheenColor) : ''))}
+  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Any change here makes a material of your own for this part.</p>'}`;
 }
 // All the materials, in a popup that closes once one is picked.
 function matGrid() {
@@ -987,10 +992,10 @@ function matGrid() {
   p.onkeydown = e => { const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); bs[bs.indexOf(document.activeElement) + by]?.focus(); };
 }
 let matB = null;
-P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); changing()[k] = e.target.type === 'color' ? e.target.value : +e.target.value; paint(); };
-P.material.el.onchange = e => { const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); changing().name = n; } touch(b); e.target.blur(); all(); };
+P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); changing()[k] = e.target.type === 'color' ? e.target.value : +e.target.value; const n = e.target.type === 'range' && e.target.nextElementSibling; if (n) n.value = e.target.value; paint(); };
+P.material.el.onchange = e => { const u = e.target.dataset.n, v = +e.target.value; if (u) { if (v >= 0 && v <= 1 && e.target.value.trim()) { const b = snapFile(); changing()[u] = v; touch(b); } e.target.blur(); return all(); } const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); changing().name = n; } touch(b); e.target.blur(); all(); };
 P.material.el.onclick = e => {
-  const t = e.target, what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id); if (t.closest('#matbtn')) $('#pop').hidden ? matGrid() : closePop();
+  const t = e.target, what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id), fold = t.dataset.fold; if (fold) { matOpen[fold] = !matOpen[fold]; return drawMat(); } if (t.closest('#matbtn')) $('#pop').hidden ? matGrid() : closePop();
   if (what === 'same') { touch(snapFile()); delete m.shaded; all(); }
   if (what === 'split') { touch(snapFile()); ownCopy(p, m); all(); }
   if (what === 'del') { const u = usedBy(m), r = t.getBoundingClientRect(); popup(r.left - 40, r.top - 90, [{ n: `Delete ${m.name}`, i: 'del', f: () => { touch(snapFile()); u.forEach(x => { x.mat = 'plain'; }); file().mats = file().mats.filter(x => x !== m); all(); } }, { n: 'Keep it', f: () => {} }], { cap: `${u.map(x => x.name).join(', ')} ${u.length === 1 ? 'gets' : 'get'} Plain instead.` }); }

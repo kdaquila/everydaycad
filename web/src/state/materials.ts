@@ -1,10 +1,12 @@
 import type {
   BuiltInMaterial,
+  Coat,
   EcadFile,
   Material,
   OwnMaterial,
   Part,
   RealisticLook,
+  Sheen,
   Texture,
 } from "@/format";
 import { isSame } from "@/isSame";
@@ -25,26 +27,30 @@ export interface Look {
   roughness: number;
   metalness: number;
   opacity: number;
+  /** A clear layer on top. With an amount of 0 there is none, and the same goes for the sheen. */
+  coat: Coat;
+  sheen: Sheen;
   /** The color for Shaded. */
   shaded: string;
   /** The pattern on it in Realistic, if there is any. It is in `view/textures.ts`. */
   texture?: Texture | undefined;
 }
 
-/** The two halves of a material, named after the ways to show parts. */
-export type Section = "shaded" | "realistic";
-
 /** What every new part has. It says nothing about what the part is made of. */
 export const PLAIN = "plain";
 
-const known: Record<BuiltInMaterial, Omit<Look, "shaded" | "texture"> & { texture?: string }> =
-  numbers.materials;
+/** What a look has for a coat and a sheen that it doesn't say. */
+const without: Pick<Look, "coat" | "sheen"> = numbers.without;
+const known: Record<
+  BuiltInMaterial,
+  Omit<Look, "shaded" | "coat" | "sheen" | "texture"> & { texture?: string }
+> = numbers.materials;
 const isTexture = (name: string | undefined): name is Texture =>
   name !== undefined && name in numbers.textures;
 const builtIn = new Map<string, Look>(
   Object.entries(known).map(([name, { texture, ...look }]) => [
     name,
-    { ...look, shaded: look.color, ...(isTexture(texture) && { texture }) },
+    { ...without, ...look, shaded: look.color, ...(isTexture(texture) && { texture }) },
   ]),
 );
 export const BUILT_IN = [...builtIn.keys()];
@@ -56,9 +62,9 @@ const ownLooks = new WeakMap<OwnMaterial, Look>();
 function lookOfOwn(own: OwnMaterial): Look {
   const before = ownLooks.get(own);
   if (before) return before;
-  const { color, roughness, metallic, opacity, texture } = own.realistic;
-  const shaded = own.shaded?.color ?? color;
-  const look = { color, roughness, metalness: metallic, opacity, shaded, texture };
+  const { metallic, ...realistic } = own.realistic;
+  const shaded = own.shaded?.color ?? realistic.color;
+  const look = { ...without, ...realistic, metalness: metallic, shaded };
   ownLooks.set(own, look);
   return look;
 }
@@ -181,34 +187,66 @@ export function separateMaterial(
 ): [file: EcadFile, id: string] {
   const { color, roughness, metalness, opacity, texture } = lookOf(file, material);
   const own = ownMaterial(file, material);
+  // Its own words, as those have all that it can say.
+  const realistic = own?.realistic ?? {
+    color,
+    roughness,
+    metallic: metalness,
+    opacity,
+    ...(texture && { texture }),
+  };
   const [next, id] = add(file, {
     name: capital(freeName(file, splitName(own?.name ?? material)[0])),
     ...(own?.shaded && { shaded: own.shaded }),
-    realistic: { color, roughness, metallic: metalness, opacity, ...(texture && { texture }) },
+    realistic,
   });
   return [putMaterial(next, parts, id), id];
 }
 
-/**
- * Gives the material of these parts another color in one of its sections. One that is built in stays as it is, and the
- * parts get one of their own. Without a color, the shaded one is the same as in Realistic.
- */
-export function colorMaterial(
+/** Changes the material of these parts. One that is built in stays as it is, and they get one of their own. */
+function changeOn(
   file: EcadFile,
   parts: string[],
-  section: Section,
-  color: string | undefined,
+  change: (own: OwnMaterial) => OwnMaterial,
 ): EcadFile {
   const material = materialOn(file, parts[0] ?? "");
   const [next, id] = ownMaterial(file, material)
     ? [file, material]
     : separateMaterial(file, parts, material);
-  return changeOwn(next, id, ({ shaded, ...own }) => {
-    if (section === "shaded") return { ...own, ...(color && { shaded: { color } }) };
-    const realistic = { ...own.realistic, ...(color && { color }) };
-    return { ...own, ...(shaded && { shaded }), realistic };
-  });
+  return changeOwn(next, id, change);
 }
+
+/** Another color for Shaded. Without one, it is the same as in Realistic. */
+export const shadeMaterial = (file: EcadFile, parts: string[], color: string | undefined) =>
+  changeOn(file, parts, ({ shaded: _before, ...own }) => ({
+    ...own,
+    ...(color && { shaded: { color } }),
+  }));
+
+/** Settings of Realistic. A coat and a sheen can be given in part too. */
+export type Settings = Partial<Omit<RealisticLook, "coat" | "sheen">> & {
+  coat?: Partial<Coat>;
+  sheen?: Partial<Sheen>;
+};
+
+/**
+ * Changes some of the settings for Realistic. A coat or sheen that is as good as none is left out, but one with another
+ * roughness or color keeps that for later. `realistic_of` in `materials.py` does the same.
+ */
+export const adjustMaterial = (file: EcadFile, parts: string[], settings: Settings) =>
+  changeOn(file, parts, (own) => {
+    const { coat: oldCoat, sheen: oldSheen, ...rest } = own.realistic;
+    const { coat: newCoat, sheen: newSheen, ...others } = settings;
+    const coat = { ...without.coat, ...oldCoat, ...newCoat };
+    const sheen = { ...without.sheen, ...oldSheen, ...newSheen };
+    const realistic = {
+      ...rest,
+      ...others,
+      ...(!isSame(coat, without.coat) && { coat }),
+      ...(!isSame(sheen, without.sheen) && { sheen }),
+    };
+    return { ...own, realistic };
+  });
 
 export const renameMaterial = (file: EcadFile, material: Material, name: string) =>
   changeOwn(file, material, (own) => ({ ...own, name }));

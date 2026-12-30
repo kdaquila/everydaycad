@@ -9,6 +9,7 @@ import {
   GreaterDepth,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshPhysicalMaterial,
   type Texture,
 } from "three";
 
@@ -35,7 +36,7 @@ import type { Look } from "@/state/materials";
 import { isDark } from "./looks";
 import { Outline } from "./Outline";
 import { spotPlace } from "./pick";
-import { linear, realMaterial } from "./realMaterial";
+import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
@@ -68,35 +69,48 @@ const CUT = 4;
 const CUT_SELECTED = 5;
 const CUT_DOOMED = 6;
 
-/** Changes only the color, as new materials would have to be compiled for each step of a drag. */
-function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
+const seenThrough = (isXray: boolean) => ({
+  transparent: isXray,
+  opacity: isXray ? XRAY_OPACITY : 1,
+  depthWrite: !isXray,
+});
+
+/** Changes only the numbers, as new materials would have to be compiled for each step of a drag. */
+function paint(
+  materials: { color: Color }[],
+  look: Look,
+  isXray: boolean,
+  shading: View["shading"],
+) {
   const [plain, lighter, , , cut] = materials;
-  const read = shading === "realistic" ? linear : (text: string) => new Color(text);
-  const color = read(shading === "realistic" ? look.color : look.shaded);
-  plain?.color.copy(color);
-  cut?.color.copy(color);
-  lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
+  const isReal = shading === "realistic";
+  const read = isReal ? linear : (text: string) => new Color(text);
+  const color = read(isReal ? look.color : look.shaded);
+  for (const each of [plain, lighter, cut]) {
+    each?.color.copy(color);
+    // X-ray makes everything see-through that isn't yet.
+    if (each instanceof MeshPhysicalMaterial) wear(each, look, seenThrough(isXray));
+  }
+  lighter?.color.lerp(read(themeColor("light")), 0.35);
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
 function makeCutMaterials(
-  look: Look,
   isXray: boolean,
   shading: View["shading"],
   leansBack: boolean,
   map: Texture | undefined,
 ) {
-  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading, 0, map);
+  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0, map);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
   });
 }
 
-/** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. `wires` is
+/** How a face is drawn: as it is, under the mouse, and selected. `paint` gives the first two their look. `wires` is
  * how many triangles a mesh has, and 0 for other parts. */
 function makeMaterials(
-  look: Look,
   isXray: boolean,
   shading: View["shading"],
   wires: number,
@@ -109,20 +123,13 @@ function makeMaterials(
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
-    transparent: isXray,
-    opacity: isXray ? XRAY_OPACITY : 1,
-    depthWrite: !isXray,
+    ...seenThrough(isXray),
   };
   if (shading === "realistic") {
-    // Something clear stays clear. X-ray makes everything else so.
-    const seen = {
-      ...options,
-      ...(look.opacity < 1 && clear(look.opacity)),
-      ...(map && { map }),
-    };
+    const surface = { ...options, ...(map && { map }) };
     return [
-      realMaterial(look, seen),
-      realMaterial(look, seen),
+      realMaterial(undefined, surface),
+      realMaterial(undefined, surface),
       new MeshLambertMaterial({
         ...options,
         opacity: isXray ? 0.8 : 1,
@@ -164,15 +171,14 @@ function makeMaterials(
 
 /** For every state a face can be in, by its number. */
 const makeAllMaterials = (
-  look: Look,
   isXray: boolean,
   shading: View["shading"],
   index: number,
   wires: number,
   map?: Texture,
 ) => [
-  ...makeMaterials(look, isXray, shading, wires, map),
-  ...makeCutMaterials(look, isXray, shading, index % 2 === 1, map),
+  ...makeMaterials(isXray, shading, wires, map),
+  ...makeCutMaterials(isXray, shading, index % 2 === 1, map),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -183,8 +189,6 @@ function glowing(name: Parameters<typeof themeColor>[0]) {
     emissive: color.multiplyScalar(0.75),
   };
 }
-
-const clear = (opacity: number) => ({ transparent: true, opacity, depthWrite: false });
 
 const isDoomed = ({ names }: Face, doomed: ReadonlySet<string>) =>
   doomed.size > 0 && names.some((name) => doomed.has(name.split("/", 1)[0]!));
@@ -302,20 +306,12 @@ const Body = memo(function Body(part: BodyProps) {
   const isWhole = selected.some((thing) => isAllOf(thing, drawn));
   const isOutlined = isReal && isWhole;
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
-  const { color, shaded, roughness, metalness, opacity, texture } = { ...saved, ...tried };
-  const map = useTexture(isReal ? texture : undefined);
-  const look = useMemo(
-    () => ({ color, shaded, roughness, metalness, opacity }),
-    [color, shaded, roughness, metalness, opacity],
-  );
-  // The colors are painted on, so that picking one makes nothing anew.
-  const surface = useMemo(
-    () => ({ color: "#ffffff", shaded: "#ffffff", roughness, metalness, opacity }),
-    [roughness, metalness, opacity],
-  );
+  const look = tried ?? saved;
+  const map = useTexture(isReal ? look.texture : undefined);
+  // The look is painted on, so that changing it makes nothing anew, except for another texture.
   const materials = useMemo(
-    () => makeAllMaterials(surface, isXray, shading, index, wires, map),
-    [surface, isXray, shading, index, wires, map],
+    () => makeAllMaterials(isXray, shading, index, wires, map),
+    [isXray, shading, index, wires, map],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(
@@ -324,17 +320,17 @@ const Body = memo(function Body(part: BodyProps) {
   const behind = useMemo(
     () =>
       showsBehind
-        ? makeAllMaterials(surface, true, "edges", index, wires).map((each) =>
+        ? makeAllMaterials(true, "edges", index, wires).map((each) =>
             Object.assign(each, { depthFunc: GreaterDepth, ...ON_LINES }),
           )
         : [],
-    [surface, showsBehind, index, wires],
+    [showsBehind, index, wires],
   );
   useLayoutEffect(() => {
-    paint(materials, look, shading);
-    paint(behind, look, shading);
+    paint(materials, look, isXray, shading);
+    paint(behind, look, true, shading);
     invalidate();
-  }, [materials, behind, look, shading, invalidate]);
+  }, [materials, behind, look, isXray, shading, invalidate]);
   const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look.shaded) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);

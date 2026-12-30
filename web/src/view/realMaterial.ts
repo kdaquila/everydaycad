@@ -3,8 +3,8 @@ import {
   LinearSRGBColorSpace,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  type MeshStandardMaterialParameters,
+  MeshPhysicalMaterial,
+  type MeshPhysicalMaterialParameters,
   PlaneGeometry,
   PMREMGenerator,
   Scene,
@@ -22,20 +22,45 @@ export const linear = (color: string) =>
     .setHex(Number.parseInt(color.slice(1), 16), LinearSRGBColorSpace)
     .convertSRGBToLinear();
 
+/** Coat and sheen, as three.js has them. The 3D view and renders both go by this. */
+export const layersOf = ({ coat, sheen }: Look) => ({
+  clearcoat: coat.amount,
+  clearcoatRoughness: coat.roughness,
+  sheen: sheen.amount,
+  sheenRoughness: sheen.roughness,
+  sheenColor: linear(sheen.color),
+});
+
+/**
+ * Gives a surface another look, also while a slider moves. Making a new one for each move would be
+ * slow, as the graphics card then has to get ready for it again. Something clear stays clear, and
+ * anything else goes by the options.
+ */
+export function wear(
+  material: MeshPhysicalMaterial,
+  look: Look,
+  { transparent = false, opacity = 1, depthWrite = true }: MeshPhysicalMaterialParameters = {},
+) {
+  const { roughness, metalness } = look;
+  const { sheenColor, ...layers } = layersOf(look);
+  const seen =
+    look.opacity < 1
+      ? { transparent: true, opacity: look.opacity, depthWrite: false }
+      : { transparent, opacity, depthWrite };
+  if (material.transparent !== seen.transparent) material.needsUpdate = true;
+  Object.assign(material, { roughness, metalness, ...layers, ...seen });
+  material.color.copy(linear(look.color));
+  material.sheenColor.copy(sheenColor);
+}
+
 /**
  * A surface with reflections. The rest of the view mixes its colors plainly, as the mockup did. So
  * this turns its light into colors for the screen by itself, and lines, dots and the grid look the
  * same in every light.
  */
-export function realMaterial(look: Look, options: MeshStandardMaterialParameters = {}) {
-  const { roughness, metalness, opacity } = look;
-  const material = new MeshStandardMaterial({
-    color: linear(look.color),
-    roughness,
-    metalness,
-    ...(opacity < 1 && { transparent: true, opacity, depthWrite: false }),
-    ...options,
-  });
+export function realMaterial(look?: Look, options: MeshPhysicalMaterialParameters = {}) {
+  const material = new MeshPhysicalMaterial(options);
+  if (look) wear(material, look, options);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.toneMappingExposure = { value: exposure };
     shader.fragmentShader = shader.fragmentShader
