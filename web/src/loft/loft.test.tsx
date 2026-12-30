@@ -22,7 +22,7 @@ import { startingWindow, useWindow } from "@/state/window";
 
 import {
   addOutline,
-  cancelLoft,
+  closeLoft,
   chooseArea,
   choosePlace,
   choosePoint,
@@ -173,16 +173,16 @@ afterEach(cleanup);
 
 test("it goes through the outlines in the order they are picked, and shows that first", async () => {
   run("loft");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  expect(panel()?.textContent).toContain("Pick two outlines or more");
   add("foot");
   expect(looked).toHaveLength(0);
   fireEvent.change(screen.getByRole("combobox", { name: "Add" }), { target: { value: "neck" } });
   await settle();
-  expect(openFile()).toBe(base);
+  expect(last()).toMatchObject({ kind: "loft" });
   expect(usePreview.getState().preview?.step).toBe("loft-1");
 
   click("New part");
-  click("OK");
+  click("Close");
   expect(last()).toEqual({
     id: "loft-1",
     name: "Loft 1",
@@ -347,7 +347,6 @@ test("what is wrong is said, and where", async () => {
   await settle();
   expect(screen.getAllByText("Belly has a hole.")).not.toHaveLength(0);
   expect(screen.getByText("That corner is gone.")).not.toBeNull();
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
 });
 
 test("a lost point is picked again in the panel", () => {
@@ -463,7 +462,7 @@ test("a loft and a quick pipe each keep their sketches in the view", () => {
   expect(shown()).not.toContain("foot"); // The slab is made from it.
   act(() => runCommand(commandOf("loft")));
   expect(shown()).toEqual(["foot", "belly", "neck"]);
-  act(cancelLoft);
+  act(closeLoft);
   expect(shown()).not.toContain("foot");
 
   act(() => runCommand(commandOf("quickPipe")));

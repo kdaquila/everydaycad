@@ -1,3 +1,4 @@
+import { useBaseDocument } from "@/saving/made";
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
@@ -14,20 +15,18 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { isAfter } from "@/plane/bases";
 import { type LoftSection, outlinesOf } from "@/state/edits";
-import { useCurrentDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { Said } from "@/pieces/Said";
 
-import { isResting, nameOfPlace, nameOfSection, PICK_POINT } from "./choices";
+import { isResting, nameOfPlace, nameOfSection, PICK_POINT, whyNotReady } from "./choices";
 import { type Trouble, useLook, useMeeting } from "./look";
 import {
   addOutline,
-  cancelLoft,
   canTurn,
   choose,
   chooseOperation,
   choosePoint,
-  finishLoft,
+  closeLoft,
   matchAll,
   moveSection,
   pickFor,
@@ -35,7 +34,6 @@ import {
   removeMatch,
   removeSection,
   turnBy,
-  whyNotDone,
 } from "./mode";
 import { showMatch } from "./picking";
 import { type Draft, useLoft } from "./state";
@@ -363,7 +361,7 @@ function Corners({
 /** The panel of the loft that is being made or changed. */
 export function LoftTool() {
   const draft = useLoft((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
   useIsUpToDate(undefined); // Whether a sketch has areas changes with this.
   if (!draft || !document) return null;
@@ -373,12 +371,8 @@ export function LoftTool() {
     <ToolPanel
       key={draft.id ?? ""}
       title={name ?? "Loft"}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishLoft}
-      onCancel={() => {
-        say("");
-        cancelLoft();
-      }}
+      onClose={closeLoft}
+      needs={whyNotReady(draft, document)}
       scrolls
       keepsFocus
     >
