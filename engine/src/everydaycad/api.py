@@ -964,7 +964,7 @@ class Model(_Repeats["Part | Array"]):
         home = self._document(document)
         if imports.MESH_NAME.search(str(path)):
             return [self._import_mesh(home, path, unit)]
-        if unit is not None:
+        if unit is not None and Path(path).suffix.lower() in (".step", ".stp"):
             raise ValueError("Only STL and OBJ files need a unit. A STEP file has one.")
         name, contents = self._read_import(path)
         return [self._add_import(home, name, path, it) for it in contents.solids]
@@ -980,6 +980,7 @@ class Model(_Repeats["Part | Array"]):
             message = f"{Path(path).name} doesn't say what unit it is in. It is {x} x "
             message += f'{y} x {z}, so if those are mm, pass unit="mm". It can be '
             raise ValueError(f"{message}{_units()}.")
+        _check_big(contents, unit)
         self._keep_mesh(path, file, data, contents)
         name = " ".join(Path(path).stem.split()) or "Mesh"
         id = format.new_id(self.file, "part", name)
@@ -1004,6 +1005,7 @@ class Model(_Repeats["Part | Array"]):
             message = f'"{source.name}" is a mesh, so it needs another STL or OBJ file.'
             raise ValueError(message)
         file, data, contents = self._read_mesh(path)
+        _check_big(contents, source.unit)
         built = self._with_problems()
         self._keep_mesh(path, file, data, contents)
         steps = [step for step in home.steps if isinstance(step, ft.Mesh)]
@@ -4774,6 +4776,7 @@ def distance(a: Measurable | Place3, b: Measurable | Place3) -> float:
     they touch or overlap."""
     from everydaycad import measure
 
+    _check_whole(a, b)
     return measure.distance(_shape(a), _shape(b))
 
 
@@ -4783,6 +4786,7 @@ def closest_points(
     """Where that shortest way starts and ends. If several are as short, one of them."""
     from everydaycad import measure
 
+    _check_whole(a, b)
     return measure.closest_points(_shape(a), _shape(b))
 
 
@@ -4792,6 +4796,12 @@ def angle(a: Measurable, b: Measurable) -> float | None:
     from everydaycad import measure
 
     return measure.angle(_shape(a), _shape(b))
+
+
+def _check_whole(*things: Measurable | Place3) -> None:
+    for thing in things:
+        if isinstance(thing, Part):
+            works.check(thing, "measureWhole")
 
 
 def _shape(thing: Measurable | Place3) -> "Exact":
@@ -5491,6 +5501,11 @@ def _extent(
         if up_to == "next":
             return ft.OpenExtent(kind="next")
         face = _name(home, up_to)
+        meshes = format.mesh_parts(model.file)
+        for step in home.steps:
+            if step.part in meshes and step.id in format.steps_used("face", face):
+                name = model.parts[step.part].name
+                raise ValueError(works.refusal(name, "upTo"))
         if format.kind_of(home, face) != "face":
             raise ValueError(f'"{face}" isn\'t the name of a face, or "next".')
         return _make(ft.FaceExtent, kind="face", face=face)
@@ -6829,6 +6844,11 @@ class Mesh(Step[ft.Mesh]):
     def unit(self, unit: "MeshUnit") -> None:
         self._check_here()
         _check_unit(unit)
+        from everydaycad.importing import MESH_READER
+
+        with suppress(imports.NotImported):  # Then that is a problem already.
+            files = self._model._import_files
+            _check_big(MESH_READER.contents(self.file, files), unit)
         self.data.unit = unit
 
     @property
@@ -6841,6 +6861,17 @@ class Mesh(Step[ft.Mesh]):
 def _check_unit(unit: str) -> None:
     if unit not in MESH_UNITS:
         raise ValueError(f'The unit is {_units()}, not "{unit}".')
+
+
+def _check_big(contents: "MeshContents", unit: "MeshUnit") -> None:
+    """With the wrong unit, a part can be so big or small that nothing works on it."""
+    from everydaycad.linework import LARGEST, SMALLEST
+
+    size = max(contents.in_unit(unit).size)
+    if not SMALLEST <= size <= LARGEST:
+        message = f'With unit="{unit}" it would be {size:g} mm big, and it has to be '
+        limits = f"between {SMALLEST:g} mm and {LARGEST / 1e6:g} km"
+        raise ValueError(f"{message}{limits}. Pass another unit.")
 
 
 def _units() -> str:

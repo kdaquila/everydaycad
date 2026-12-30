@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
 import { select, useSelection } from "@/model/selection";
-import { solidForTest } from "@/model/solidForTest";
+import { meshForTest, solidForTest } from "@/model/solidForTest";
 import type { Author, SketchShape } from "@/server/messages";
 import { type Notice, type OpenClash, useServer } from "@/server/store";
 import { changeSketch as withSketch, newFile } from "@/state/edits";
@@ -26,7 +26,7 @@ import { lensOf } from "@/view/lens";
 import { HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { editSketch, finishSketch, hasTurnedAway } from "./mode";
+import { editSketch, finishSketch, hasTurnedAway, startTool } from "./mode";
 import { ORIGIN_PLANES, toPixel } from "./plane";
 import { useSketch } from "./state";
 import { type DrawingTool, drawingTools, type Spot } from "./tools";
@@ -671,4 +671,34 @@ test("a double click on a plane doesn't press anything in the sketch", async () 
   fireEvent.pointerDown(view(), { ...mouse, button: 0, buttons: 1 });
 
   expect(press).not.toHaveBeenCalled();
+});
+
+test("clicking a mesh says why it has nothing for a sketch", async () => {
+  const cube = openFile()!;
+  const document = cube.documents[0]!;
+  const kept = { kind: "mesh", part: "scan", file: "s-0a1b2c3d.stl", unit: "mm" } as const;
+  openForTest({
+    ...cube,
+    documents: [
+      {
+        ...document,
+        parts: [{ id: "scan", name: "Scan" }],
+        steps: [{ ...kept, id: "scan", name: "Scan" }, drawing("s")],
+      },
+    ],
+  });
+  const solids = { name: "test.ecad.json", revision: "", sketches: [], problems: [] };
+  useServer.setState({ solids: { ...solids, parts: [meshForTest()] } });
+  act(() => editSketch("s"));
+  const heard = () => useWindow.getState().notice;
+
+  for (const tool of ["project", "dimension", "parallel"]) {
+    act(() => useWindow.setState({ notice: "" }));
+    act(() => startTool(tool));
+    await click([5, 7]);
+    expect(heard()).toMatch(/^"Scan" is a mesh\. It has no edges to bring into a sketch/);
+  }
+  act(() => useWindow.setState({ notice: "" }));
+  await click([40, 40]);
+  expect(heard()).not.toContain("is a mesh");
 });

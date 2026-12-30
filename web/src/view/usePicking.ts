@@ -94,6 +94,12 @@ const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
 const clickCombined = (element: HTMLElement, mouse: { x: number; y: number }) =>
   pickCombined(partAt(element, mouse)?.part);
 
+type ExtrudeDraft = NonNullable<ReturnType<typeof useExtrude.getState>["draft"]>;
+function isPickingIn(whether: (draft: ExtrudeDraft) => boolean | undefined) {
+  const { draft } = useExtrude.getState();
+  return Boolean(draft && whether(draft));
+}
+
 /** What each tool would do with a part that is clicked, as `works.json` calls it. */
 const USES = [
   [isBlending, useBlend, "blend"],
@@ -103,13 +109,14 @@ const USES = [
   [isMirroring, useMirroring, "mirror"],
   [isCombining, useCombine, "combine"],
   [isDrilling, useHole, "build"],
+  [() => Boolean(pipeOf(useQuick.getState())?.isPickingPath), useQuick, "line"],
   [isQuick, useQuick, "build"],
   [isJointing, useJoint, "joint"],
   [isPlacing, usePlane, "placeOn"],
   [isSectioning, useSection, "placeOn"],
-  [() => Boolean(useExtrude.getState().draft?.isPickingTarget), useExtrude, "upTo"],
-  [() => Boolean(useExtrude.getState().draft?.isPickingAbout), useExtrude, "upTo"],
-  [() => Boolean(useExtrude.getState().draft?.isPickingPath), useExtrude, "upTo"],
+  [() => isPickingIn((draft) => draft.isPickingTarget && goesRound(draft)), useExtrude, "line"],
+  [() => isPickingIn((draft) => draft.isPickingTarget), useExtrude, "upTo"],
+  [() => isPickingIn((draft) => draft.isPickingPath), useExtrude, "line"],
 ] as const;
 
 /** Lets a tool have a click. If it finds nothing to use there, and that is on a mesh, it says why. */

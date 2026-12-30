@@ -65,6 +65,7 @@ test("with a mesh selected, what doesn't work on it says why", () => {
   select(part("plate"));
   expect(whyNot("combine")).not.toContain("is a mesh");
   select(null);
+  expect(whyNot("combine")).toContain("a mesh isn't one");
   expect(whyNot("sketch")).toBe("");
 });
 
@@ -74,6 +75,9 @@ test("other places ask about one part, or about a kind of file", () => {
   expect(whyNotWith("scan", "move")).toBeUndefined();
   const [scan, plate] = [{ id: "scan" }, { id: "plate" }];
   expect(whyNotAs([plate, scan], "step")).toContain("STEP only holds exact shapes");
+  expect(whyNotAs([scan, plate, { id: "scan-2" }], "step")).toMatch(
+    /^"Scan" and "Scan 2" are meshes\. STEP only/,
+  );
   expect(whyNotAs([plate], "step")).toBeUndefined();
   expect(whyNotAs([scan], "stl")).toBeUndefined();
 });

@@ -1500,9 +1500,9 @@ model.export("stand and bust.glb")
 
 - **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
 - All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
-- **What works:** looking, pictures and cutting those open, color and material, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance`, and exporting to STL and glTF. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What works:** looking, pictures and cutting those open, color and material, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL and glTF. Sizes are approximate, as a mesh only comes close to the shape it was made from.
 - **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
-- `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the point of it nearest to a place, to measure from.
+- `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the corner of a triangle that is nearest to a place. Measure from that: `ecad.distance(part.mesh.nearest((0, 0, 60)), stand)`. The whole mesh can't be measured from.
 - `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
 
 ### Lines from DXF and SVG

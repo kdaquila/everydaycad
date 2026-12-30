@@ -59,9 +59,15 @@
     },
     {
       "id": "measurePoints",
-      "python": ["Part.size", "Part.volume", "distance", "closest_points"],
+      "python": ["Part.size", "Part.volume"],
       "exact": true,
       "mesh": true
+    },
+    {
+      "id": "measureWhole",
+      "python": ["distance", "closest_points"],
+      "exact": true,
+      "mesh": "Only points on it can be measured from. `part.mesh.nearest((x, y, z))` gives the one nearest to a place."
     },
     {
       "id": "export",
@@ -120,9 +126,15 @@
     },
     {
       "id": "upTo",
-      "steps": ["extrude/extent", "sweep/path"],
+      "steps": ["extrude/extent"],
       "exact": true,
       "mesh": "It has no faces to go up to, only triangles. Measure how far it is, and type the distance."
+    },
+    {
+      "id": "line",
+      "steps": ["revolve/axis", "sweep/path"],
+      "exact": true,
+      "mesh": "It has no edges to turn around or go along, only triangles. Use a line of a sketch instead."
     },
     {
       "id": "blend",

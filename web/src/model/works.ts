@@ -34,11 +34,13 @@ export function meshesNow() {
   return file ? meshesIn(file) : new Set<string>();
 }
 
-function said(id: string, { mesh }: Row) {
-  if (typeof mesh !== "string") return undefined;
+function nameOf(id: string) {
   const parts = useServer.getState().file?.documents.flatMap((document) => document.parts);
-  return `"${parts?.find((part) => part.id === id)?.name ?? id}" is a mesh. ${mesh}`;
+  return parts?.find((part) => part.id === id)?.name ?? id;
 }
+
+const said = (id: string, { mesh }: Row) =>
+  typeof mesh === "string" ? `"${nameOf(id)}" is a mesh. ${mesh}` : undefined;
 
 /** Why something can't be done with this part, if that is because it is a mesh. */
 export function whyNotWith(part: string | undefined, id: RowId): string | undefined {
@@ -50,8 +52,11 @@ export function whyNotWith(part: string | undefined, id: RowId): string | undefi
 export function whyNotAs(parts: { id: string }[], format: string): string | undefined {
   const row = ROWS.find(({ formats }) => formats?.includes(format));
   const meshes = meshesNow();
-  const mesh = parts.find(({ id }) => meshes.has(id));
-  return row && mesh && said(mesh.id, row);
+  const [first, ...others] = parts.filter(({ id }) => meshes.has(id));
+  if (!row || !first || typeof row.mesh !== "string") return undefined;
+  if (!others.length) return said(first.id, row);
+  const names = [first, ...others].map(({ id }) => `"${nameOf(id)}"`);
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} are meshes. ${row.mesh}`;
 }
 
 /** The part that something selected is about: itself, a spot on it, or the step that brought it in. */

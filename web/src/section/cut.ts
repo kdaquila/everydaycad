@@ -116,9 +116,10 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   });
 
   const points = joined(positions, added.positions);
-  const loops = rim
-    .loops()
-    .map((loop) => loop.map((at) => new Vector3().fromArray(points, at * 3)));
+  // A mesh with gaps has no inside, so there is nothing to fill.
+  const loops = (solid.mesh?.closed === false ? [] : rim.loops()).map((loop) =>
+    loop.map((at) => new Vector3().fromArray(points, at * 3)),
+  );
   const made = fill(loops, cut.out);
   const first = points.length / 3;
   const madeFace: Face = {

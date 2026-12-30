@@ -514,6 +514,8 @@ def test_everything_the_table_says_no_to_is_refused_with_its_reason(make: Make):
         "Part.edge": lambda: part.edge("x"),
         "Part.corner": lambda: part.corner("x"),
         "Part.called": lambda: part.called("x"),
+        "distance": lambda: ecad.distance(plate, part),
+        "closest_points": lambda: ecad.closest_points(part, (0, 0, 0)),
         "angle": lambda: ecad.angle(part, top),
         "Model.overlaps": lambda: model.overlaps([part, plate]),
     }
@@ -532,6 +534,17 @@ def test_everything_the_table_says_no_to_is_refused_with_its_reason(make: Make):
 
     with pytest.raises(ValueError, match="can't be joined to another part"):
         plate.combine(part)
+    anything = cast(Any, part)
+    for call, reason in (
+        (lambda: plate.extrude(sketch, up_to="block/mesh"), "no faces to go up to"),
+        (lambda: plate.extrude(sketch, up_to=anything), "no faces to go up to"),
+        (lambda: plate.revolve(sketch, anything), "no edges to turn around"),
+        (lambda: model.add_sketch("Other", on=anything), "no flat faces to sketch on"),
+        (lambda: sketch.project(anything), "no edges to bring into a sketch"),
+        (lambda: model.add_plane("Other", anything), "to put this on"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            call()
     with pytest.raises(ValueError, match="Export it as STL"):
         _ = plate.mesh
     with pytest.warns(UserWarning, match='Left out: "block"'):
@@ -689,3 +702,21 @@ def test_a_mark_at_the_start_of_the_text_is_left_out():
     corners = b"".join(b"vertex %d %d 0\n" % at for at in ((0, 0), (1, 0), (0, 1)))
     data = b"\xef\xbb\xbfsolid a\nouter loop\n" + corners + b"endloop\nendsolid"
     assert len(read_mesh("a.stl", data)) == 1
+
+
+def test_a_unit_that_makes_no_sense_is_refused(make: Make):
+    model = ecad.new("Block")
+    path = make()
+    [part] = model.import_file(path, unit="mm")
+    big = path.with_name("big.obj")
+    big.write_text("v 0 0 0\nv 5000 0 0\nv 0 1 0\nf 1 2 3\n")
+    with pytest.raises(ValueError, match="it has to be between"):
+        model.import_file(big, unit="m")
+    assert list(model.parts) == [part.id]
+    model.meshes[part.id].unit = "m"
+    with pytest.raises(ValueError, match="Pass another unit"):
+        model.update_import(part, big)
+    other = path.with_name("a.ply")
+    other.write_text("ply")
+    with pytest.raises(ValueError, match="can be imported so far"):
+        model.import_file(other, unit="mm")

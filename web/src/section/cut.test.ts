@@ -102,3 +102,11 @@ test("a mesh is cut open too, with its lines, and spots stay where it was drawn"
   const under = castRay([solid], { from: vector(2, 5, 50), way: vector(0, 0, -1) });
   expect(under).toMatchObject({ thing: { kind: "part", part: "scan", name: "" }, distance: 45 });
 });
+
+test("a mesh with gaps has no inside, so nothing is filled there", () => {
+  const mesh = meshForTest();
+  const open = { ...mesh, mesh: { ...mesh.mesh!, closed: false } };
+  const { solid, outline } = cutSolid(open, cutAt(vector(0, 0, 5), vector(0, 0, 1)))!;
+  expect(solid.faces.at(-1)).toMatchObject({ triangles: 0 });
+  expect(outline).toEqual([]);
+});

@@ -6,7 +6,7 @@ import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
-import { whyNotWith } from "@/model/works";
+import { meshesNow, whyNotWith } from "@/model/works";
 import { partsWith } from "@/move/mode";
 import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
@@ -38,9 +38,11 @@ const combineIn = (id: string | undefined): Combine | undefined => {
 export function whyNotCombine() {
   if (whyNotNow()) return whyNotNow();
   const document = files.currentDocument();
-  return document && partsFor(document).length < 2
-    ? "This works on two parts or more. Make another part first."
-    : undefined;
+  if (!document || partsFor(document).length > 1) return undefined;
+  const meshes = meshesNow();
+  return document.parts.some(({ id }) => meshes.has(id))
+    ? "This works on two exact parts or more, and a mesh isn't one. Make another part first."
+    : "This works on two parts or more. Make another part first.";
 }
 
 function begin(draft: Draft) {
