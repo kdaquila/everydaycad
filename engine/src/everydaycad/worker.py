@@ -349,7 +349,12 @@ class Worker:
             can_wait = (Preview, Import, Compare) if reads else Preview
             if _is_urgent(job):  # Or the two would go on stopping each other.
                 can_wait = (Preview, Build)
-            others = [it for it in self._waiting if not isinstance(it[1], can_wait)]
+            # A page that opened the same meanwhile gets the same answer.
+            others = [
+                it
+                for it in self._waiting
+                if not isinstance(it[1], can_wait) and it[1] != job
+            ]
             steps_aside = bool(others) and (reads or isinstance(job, Preview))
             if isinstance(job, Build):
                 steps_aside = any(_is_urgent(it) for _, it in self._waiting)

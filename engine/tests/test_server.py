@@ -1685,6 +1685,24 @@ def test_a_build_steps_aside_for_the_step_that_is_being_changed(tmp_path: Path):
     run(tmp_path, test, strange_engine)
 
 
+def test_opening_the_same_file_again_does_not_stop_its_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.2)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        await page.widen(STOPPABLE)
+        await asyncio.sleep(0.1)
+        other = await Showing.open(browser)
+        for each in (page, other):
+            assert width_of(await each.shapes()) == STOPPABLE
+        assert "takes too long" not in caplog.text
+
+    run(tmp_path, test, strange_engine)
+
+
 @pytest.mark.dormant  # Builds and exports that are stuck are given up in the same way.
 def test_a_stuck_preview_never_stops_the_next(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
