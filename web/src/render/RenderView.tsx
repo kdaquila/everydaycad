@@ -43,8 +43,13 @@ function saying({ stage, samples, shown }: Render, wanted: number) {
   }
 }
 
-/** What there is to do with a render. It is over the view, so there is no panel for it. */
-function RenderBar({ render }: { render: Render }) {
+/** What there is to do with a render. It is in the view, so there is no panel for it. */
+export function RenderBar() {
+  const render = useRender((state) => state.render);
+  return render && <Controls render={render} />;
+}
+
+function Controls({ render }: { render: Render }) {
   const wanted = useRender((state) => state.samples);
   const denoise = useRender((state) => state.denoise);
   const now = useVisibleParts();
@@ -54,7 +59,7 @@ function RenderBar({ render }: { render: Render }) {
     <div
       role="toolbar"
       aria-label="Render"
-      className="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5"
     >
       <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
       <label className="flex items-center gap-2">
@@ -143,10 +148,5 @@ export function RenderView() {
     if (isInWay) closeRender();
   }, [isInWay]);
   if (!render) return null;
-  return (
-    <>
-      <Picture render={render} />
-      <RenderBar render={render} />
-    </>
-  );
+  return <Picture render={render} />;
 }

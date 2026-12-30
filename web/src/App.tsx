@@ -19,7 +19,7 @@ import { browser } from "@/leaving/folders";
 import { unfinishedInFile } from "@/leaving/leaving";
 import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
-import { RenderView } from "@/render/RenderView";
+import { RenderBar, RenderView } from "@/render/RenderView";
 import { useRender } from "@/render/state";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
@@ -102,7 +102,7 @@ export function App() {
                   <RenderView />
                   <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
                     <ViewBar />
-                    {!isRendering && <ViewCube />}
+                    {isRendering ? <RenderBar /> : <ViewCube />}
                   </div>
                   <Footer />
                 </main>

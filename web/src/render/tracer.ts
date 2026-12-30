@@ -1,5 +1,7 @@
 import { loadDenoiser } from "oidn-webgpu";
-import { ACESFilmicToneMapping, WebGPURenderer } from "three/webgpu";
+import { CustomToneMapping, LinearSRGBColorSpace } from "three";
+import { acesFilmicToneMapping, sRGBTransferOETF } from "three/tsl";
+import { WebGPURenderer } from "three/webgpu";
 import { OIDNDenoiser, type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
 import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 
@@ -54,8 +56,14 @@ async function makeRenderer({ width, height }: Subject) {
   await renderer.init();
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
-  // As in `realMaterial`, but here for the whole picture.
-  renderer.toneMapping = ACESFilmicToneMapping;
+  // As in `realMaterial`, light is turned into colors for the screen here, for the whole picture.
+  // The renderer would leave out the second step, as the 3D view switches it off for the page.
+  renderer.library.addToneMapping(
+    (light, bright) => sRGBTransferOETF(acesFilmicToneMapping(light, bright)),
+    CustomToneMapping,
+  );
+  renderer.toneMapping = CustomToneMapping;
+  renderer.outputColorSpace = LinearSRGBColorSpace;
   renderer.toneMappingExposure = exposure;
   return renderer;
 }
