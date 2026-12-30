@@ -150,7 +150,7 @@ test("another color for one that is built in makes a material of your own", () =
   const made = {
     id: "plastic-2",
     name: "Plastic 2",
-    realistic: { color: "#aa0000", roughness: 0.38, metallic: 0, opacity: 1 },
+    realistic: { color: "#aa0000", roughness: 0.38, metallic: 0, opacity: 1, texture: "plastic" },
   };
   expect(own()).toEqual([red, made]);
   expect(parts()?.[0]?.material).toBe("plastic-2");
@@ -307,6 +307,20 @@ test("Ctrl+Z on a slider undoes, and its arrows stay its own", () => {
   expect(isTaken({ key: "Home" })).toBe(false);
   expect(isTaken({ key: "z", ctrlKey: true })).toBe(true);
   expect(openFile()).toEqual(before);
+});
+
+test("a built-in material keeps its texture when it gets a coat", () => {
+  renderPanel();
+  act(() => setMaterial(["base"], "wood"));
+  pick("base");
+  fireEvent.click(button("Coat"));
+  slide("Coat amount", 0.8);
+  expect(useTrying.getState().look?.texture).toBe("wood");
+  fireEvent.pointerUp(slider("Coat amount"));
+  const made = { texture: "wood", coat: { amount: 0.8, roughness: 0.1 } };
+  expect(own()?.[1]?.realistic).toMatchObject(made);
+  typeIn("Roughness", "0.4");
+  expect(own()?.[1]?.realistic).toMatchObject({ ...made, roughness: 0.4 });
 });
 
 test("coat and sheen are folded until a material has them", () => {

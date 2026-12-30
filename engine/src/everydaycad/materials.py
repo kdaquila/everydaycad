@@ -15,7 +15,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from everydaycad import format_types as ft
 from everydaycad.format_types import EcadFile, Insert, OwnMaterial, RealisticLook
 
 type Json = dict[str, Any]
@@ -59,6 +58,8 @@ class Look:
     opacity: float
     shaded: str
     """The color for Shaded."""
+    texture: str | None = None
+    """For Realistic, by its name in `looks.json`. It is in `texturing.py`."""
     coat: Coat = NO_COAT
     sheen: Sheen = NO_SHEEN
 
@@ -87,7 +88,7 @@ def look_of(own: OwnMaterial) -> Look:
     it = own.realistic
     shaded = own.shaded.color if own.shaded else it.color
     return Look(
-        *(it.color, it.roughness, it.metallic, it.opacity, shaded),
+        *(it.color, it.roughness, it.metallic, it.opacity, shaded, it.texture),
         coat=Coat(**it.coat.model_dump()) if it.coat else NO_COAT,
         sheen=Sheen(**it.sheen.model_dump()) if it.sheen else NO_SHEEN,
     )
@@ -97,14 +98,16 @@ def realistic_of(look: Look) -> RealisticLook:
     """What the file says for it. A coat or sheen that is as good as none is left out,
     but one that has another roughness or color keeps that for later."""
     coat, sheen = look.coat, look.sheen
-    return RealisticLook(
-        color=look.color,
-        roughness=look.roughness,
-        metallic=look.metalness,
-        opacity=look.opacity,
-        coat=None if coat == NO_COAT else ft.Coat(**asdict(coat)),
-        sheen=None if sheen == NO_SHEEN else ft.Sheen(**asdict(sheen)),
-    )
+    said: Json = {
+        "color": look.color,
+        "roughness": look.roughness,
+        "metallic": look.metalness,
+        "opacity": look.opacity,
+        "texture": look.texture,
+        "coat": None if coat == NO_COAT else asdict(coat),
+        "sheen": None if sheen == NO_SHEEN else asdict(sheen),
+    }
+    return RealisticLook.model_validate(said)
 
 
 def materials_in(file: EcadFile) -> dict[str, Dress]:
@@ -211,6 +214,7 @@ def _colored(material: str, color: str) -> Json:
         "roughness": look.roughness,
         "metallic": look.metalness,
         "opacity": look.opacity,
+        **({"texture": look.texture} if look.texture else {}),
     }
 
 

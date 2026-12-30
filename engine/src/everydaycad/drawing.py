@@ -10,10 +10,8 @@ from hashlib import sha256
 import numpy as np
 from build123d import Axis, Compound, Face, Plane, Solid, Vector, Vertex
 from nanocct.BRep import BRep_Tool
-from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from nanocct.BRepTools import BRepTools
-from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
@@ -21,6 +19,7 @@ from everydaycad import message_types as mt
 from everydaycad.loft import MeetingLine
 from everydaycad.measure import Exact, Measured, measure, middle, tidy, triple, volume
 from everydaycad.meshes import PartMesh
+from everydaycad.meshing import read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.places import (
     SketchPlace,
@@ -33,9 +32,10 @@ from everydaycad.places import (
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import NameLost
 from everydaycad.solver import SketchError
+from everydaycad.unrolling import Unroller
 
 type Floats = NDArray[np.float32]
-type Mesh = tuple[Floats, Floats, NDArray[np.uint32]]
+type Mesh = tuple[Floats, Floats, Floats, NDArray[np.uint32]]
 
 FLATNESS = 1 / 2000  # how far a flat piece may be off a curve, for the part's size
 SMOOTHNESS = 0.25  # radians of a curve that one flat piece may cover
@@ -90,7 +90,7 @@ class MeshDrawing:
 def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     """All of it is one face to the page, that has no plane, axis or center."""
     mesh = made.mesh
-    points, normals, triangles = mesh.smooth
+    points, normals, uvs, triangles = mesh.laid_out
     face = mt.FaceShape(
         name=made.name,
         names=[made.name],
@@ -112,6 +112,7 @@ def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     numbers = [
         points.astype(np.float32),
         normals.astype(np.float32),
+        uvs.astype(np.float32),
         triangles.astype(np.uint32),
         mesh.lines.astype(np.float32),
     ]
@@ -124,13 +125,14 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     measured = measure(solid)
     shapes = measured.shapes
     size = solid.shape.bounding_box().diagonal
+    unroller = Unroller(solid.shape)
     BRepMesh_IncrementalMesh(
         solid.shape.wrapped, size * FLATNESS, False, SMOOTHNESS, True
     )
-    meshes = {face.exact: _mesh(face.exact) for face in measured.faces}
+    meshes = {face.exact: _mesh(face.exact, unroller) for face in measured.faces}
     # An edge takes its points from a face beside it, so that the two always line up.
     lines: dict[object, Floats] = {}
-    for face, (points, _, _) in meshes.items():
+    for face, (points, *_) in meshes.items():
         for edge in face.edges():
             if edge not in lines:
                 where = TopLoc_Location()
@@ -144,10 +146,10 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
         for found in shapes.edges
     ]
 
-    before = np.cumsum([0, *(len(points) for points, _, _ in meshes.values())])
+    before = np.cumsum([0, *(len(points) for points, *_ in meshes.values())])
     triangles = [
         triangles + np.uint32(start)
-        for (_, _, triangles), start in zip(meshes.values(), before[:-1], strict=True)
+        for (*_, triangles), start in zip(meshes.values(), before[:-1], strict=True)
     ]
     part = mt.PartShape(
         id=id,
@@ -159,7 +161,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
             mt.FaceShape(
                 name=face.name,
                 names=face.names,
-                triangles=len(mesh[2]),
+                triangles=len(mesh[3]),
                 area=face.area,
                 radius=face.radius,
                 plane=_plane(plane) if (plane := face_plane(face.exact)) else None,
@@ -211,9 +213,8 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
             for corner, found in zip(measured.corners, shapes.corners, strict=True)
         ],
     )
-    points = [points for points, _, _ in meshes.values()]
-    normals = [normals for _, normals, _ in meshes.values()]
-    numbers = [*points, *normals, *triangles, *along_edges]
+    points, normals, places, _ = zip(*meshes.values(), strict=True)
+    numbers = [*points, *normals, *places, *triangles, *along_edges]
     data = b"".join(array.tobytes() for array in numbers)
     part.key = sha256(part.model_dump_json().encode() + data).hexdigest()
     # Whoever uses this solid next, such as for a picture, makes a mesh that suits it.
@@ -324,23 +325,16 @@ def _one_line(pieces: list[Floats]) -> Floats:
     return line
 
 
-def _mesh(face: Face) -> Mesh:
-    """Its points, which way the surface faces at each, and its triangles."""
-    where = TopLoc_Location()
-    mesh = BRep_Tool.Triangulation_s(face.wrapped, where)
+def _mesh(face: Face, unroller: Unroller) -> Mesh:
+    """Its points, which way the surface faces at each, where each is on a texture, and
+    its triangles."""
+    mesh = read_mesh(face)
     if not mesh:  # Open CASCADE couldn't. The rest of the part can still be drawn.
         nothing = np.zeros((0, 3), np.float32)
-        return nothing, nothing, np.zeros((0, 3), np.uint32)
-    BRepLib_ToolTriangulatedShape.ComputeNormals_s(face.wrapped, mesh)
-    points = np.asarray(mesh.InternalNodes(), dtype=np.float64)
-    normals = np.array(mesh.InternalNormals(), dtype=np.float32)
-    triangles = np.array(mesh.InternalTriangles(), dtype=np.uint32) - np.uint32(1)
-    if not where.IsIdentity():
-        move = where.Transformation()
-        moved = np.array([[move.Value(r, c) for c in range(1, 5)] for r in range(1, 4)])
-        points = points @ moved[:, :3].T + moved[:, 3]
-        normals = (normals @ moved[:, :3].T).astype(np.float32)
-    if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
-        normals = -normals
-        triangles = triangles[:, ::-1]
-    return points.astype(np.float32), normals, triangles
+        return nothing, nothing, nothing[:, :2], np.zeros((0, 3), np.uint32)
+    return (
+        mesh.points.astype(np.float32),
+        mesh.normals.astype(np.float32),
+        unroller.lay_out(face, mesh).astype(np.float32),
+        mesh.triangles.astype(np.uint32),
+    )

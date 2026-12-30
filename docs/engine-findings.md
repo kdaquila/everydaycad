@@ -829,6 +829,29 @@ Together they add under 4 MB: 1.6 MB of code, 0.2 MB for a worker, and 1.8 MB of
 
 **Not tested:** other graphics cards, Firefox, Linux, and windows much bigger than 1200 × 800.
 
+## Textures and the UV map
+
+Tried on 2026-12-30 for [issue 243](https://github.com/kdaquila/everydaycad/issues/243), on Windows 11. Every part gets a UV map, whether its material has a texture or not.
+
+Before and with the UV map, best of 4 runs:
+
+| Model | Triangles | To the 3D view | Export as glTF | Size of the `.glb` |
+|---|---|---|---|---|
+| Plate with 400 holes, 1,006 faces | 229,612 | 1,579 to 1,692 ms | 1,443 to 1,454 ms | 8.4 to 10.2 MB |
+| Hammer, 8 parts | 28,312 | 412 to 421 ms | 158 to 182 ms | 0.8 to 1.1 MB |
+| Vent cover | 15,036 | 98 to 112 ms | 105 to 109 ms | |
+| Walker | 27,364 | 170 to 196 ms | 283 to 272 ms | |
+
+The triangles are those of the export, which is on Fine. Times go up and down by about a tenth from run to run.
+
+- **It takes up to about 15% longer to show a part or to export one,** and only 1 to 7% for a big one. What goes to the page is about a fifth more.
+- **The size is right in Blender 5.3.** The area of the UV map was that of the real faces to 1 in 10,000, for flat faces, cylinders and cones. A checker of 10 mm gave 6 by 4 squares on a plate of 60 by 40 mm.
+- **Triangles come last.** `bounding_box()` of build123d throws away the triangles that a shape has, so what needs the size of a part has to ask before it is cut into them.
+- **Blender counts v from the bottom.** So v is 1 at the part's origin in the file, which Blender turns into 0. Otherwise a texture that is scaled doesn't start there.
+- **Around a cylinder, u or v grows by exactly 2πR** in one turn, also over several faces, and goes on from one to the next. Only where the round closes is there a line, unless the texture happens to fit.
+
+**Not tested:** how it looks in Godot.
+
 ## Starting with npm
 
 `npx everydaycad <folder>` is built, and works from a locally packed copy. Nothing was published, and release 0.1 is [started from a clone](../README.md#install) instead. `npm run check:package` tests the packed copy on Windows and Linux.

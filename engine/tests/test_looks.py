@@ -176,7 +176,9 @@ def test_materials_in_a_glb(tmp_path: Path):
     assert brass["name"] == "brass"
     assert brass["extras"] == {"material": "brass"}
     # glTF wants colors by amount of light: 214, 162 and 74 of 255 on a screen.
-    assert brass["pbrMetallicRoughness"] == {
+    look_of_it = dict(brass["pbrMetallicRoughness"])
+    look_of_it.pop("baseColorTexture")  # test_texturing.py has those
+    assert look_of_it == {
         "baseColorFactor": [0.6724, 0.3613, 0.0685, 1],
         "metallicFactor": 1,
         "roughnessFactor": 0.22,

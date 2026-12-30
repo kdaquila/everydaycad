@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
+  type Texture,
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
@@ -38,6 +39,7 @@ import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
+import { useTexture } from "./textures";
 import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -92,8 +94,13 @@ function paint(
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
-function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: boolean) {
-  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0);
+function makeCutMaterials(
+  isXray: boolean,
+  shading: View["shading"],
+  leansBack: boolean,
+  map: Texture | undefined,
+) {
+  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0, map);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
@@ -102,7 +109,12 @@ function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: 
 
 /** How a face is drawn: as it is, under the mouse, and selected. `paint` gives the first two their look. `wires` is
  * how many triangles a mesh has, and 0 for other parts. */
-function makeMaterials(isXray: boolean, shading: View["shading"], wires: number) {
+function makeMaterials(
+  isXray: boolean,
+  shading: View["shading"],
+  wires: number,
+  map: Texture | undefined,
+) {
   const isWireframe = shading === "wireframe";
   const options = {
     side: DoubleSide,
@@ -113,9 +125,10 @@ function makeMaterials(isXray: boolean, shading: View["shading"], wires: number)
     ...seenThrough(isXray),
   };
   if (shading === "realistic") {
+    const surface = { ...options, ...(map && { map }) };
     return [
-      realMaterial(undefined, options),
-      realMaterial(undefined, options),
+      realMaterial(undefined, surface),
+      realMaterial(undefined, surface),
       new MeshLambertMaterial({
         ...options,
         opacity: isXray ? 0.8 : 1,
@@ -161,9 +174,10 @@ const makeAllMaterials = (
   shading: View["shading"],
   index: number,
   wires: number,
+  map?: Texture,
 ) => [
-  ...makeMaterials(isXray, shading, wires),
-  ...makeCutMaterials(isXray, shading, index % 2 === 1),
+  ...makeMaterials(isXray, shading, wires, map),
+  ...makeCutMaterials(isXray, shading, index % 2 === 1, map),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -219,10 +233,11 @@ function applyStates(geometry: BufferGeometry, faces: Face[], states: number[]) 
   });
 }
 
-function makeFaces({ positions, normals, triangles }: Solid) {
+function makeFaces({ positions, normals, uvs, triangles }: Solid) {
   return new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
+    .setAttribute("uv", new BufferAttribute(uvs, 2))
     .setIndex(new BufferAttribute(triangles, 1));
 }
 
@@ -291,10 +306,11 @@ const Body = memo(function Body(part: BodyProps) {
   const isOutlined = isReal && isWhole;
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
   const look = tried ?? saved;
-  // The look is painted on, so that changing it makes nothing anew.
+  const map = useTexture(isReal ? look.texture : undefined);
+  // The look is painted on, so that changing it makes nothing anew, except for another texture.
   const materials = useMemo(
-    () => makeAllMaterials(isXray, shading, index, wires),
-    [isXray, shading, index, wires],
+    () => makeAllMaterials(isXray, shading, index, wires, map),
+    [isXray, shading, index, wires, map],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(

@@ -8,7 +8,7 @@ import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 import { exposure } from "@/view/looks";
 
 import { Denoiser } from "./guides";
-import { makeScene, type Subject } from "./scene";
+import { makeScene, type Subject, texturesFor } from "./scene";
 import { nextPicture } from "./steps";
 
 /* The libraries for renders are big, so only `mode.ts` loads this file, for the first render. */
@@ -74,14 +74,14 @@ export async function startTracing(
   first: Wanted,
   { onProgress, onPicture, onNoPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
-  const renderer = await makeRenderer(subject);
+  const [renderer, textures] = await Promise.all([makeRenderer(subject), texturesFor(subject)]);
   const tracer = new WebGPUPathTracer(renderer);
   const denoiser = new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
       loadDenoiser(url, { device, hdr: true }),
     auxWeightsUrl: WEIGHTS,
   });
-  const { scene, camera } = makeScene(subject);
+  const { scene, camera } = makeScene(subject, textures);
   let wanted = first;
   let isRunning = false;
   let isOver = false;
@@ -96,7 +96,7 @@ export async function startTracing(
   let turn = 0;
 
   tracer.setBVHWorker(GenerateMeshBVHWorker);
-  tracer.commonAttributes = ["normal"];
+  tracer.commonAttributes = ["normal", "uv"];
   tracer.dynamicLowRes = false;
   tracer.renderToCanvas = false; // `show` does that, so that nobody sees half of a picture.
   tracer.targetFrameTime = TURN;

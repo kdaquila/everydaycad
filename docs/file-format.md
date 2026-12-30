@@ -335,6 +335,7 @@ The `material` of a part alone decides how it looks. It is one of these, or the 
 - **Only a copy of another part can have no `material`.** It then has that of its original, and follows it. If you leave it out anywhere else, the part is plain.
 - **The two sections are named after the ways to show parts.** `shaded` is for Shaded, with and without edges, for plain pictures and for STEP. `realistic` is for Realistic, pictures that ask for it, and glTF. If `shaded` is left out, its color is the same as in `realistic`.
 - **Colors** are always `#` and six digits or small letters. `roughness`, `metallic` and `opacity` go from 0 to 1, and all of them have to be there.
+- **`texture`** in `realistic` is the pattern on the surface. It can be left out, and is one of `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`, called after the built-in material that has it. Its light and dark spots are multiplied with the color.
 - **`coat` and `sheen`** in `realistic` can be left out, and then there are none. A coat is a clear, shiny layer on top, and a sheen a soft glow at the edges. One that is there has all of its fields, and its numbers go from 0 to 1 too. With an `amount` of 0 nothing shows, but the rest is remembered:
 
   ```json

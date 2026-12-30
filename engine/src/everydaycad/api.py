@@ -760,6 +760,7 @@ class Model(_Repeats["Part | Array"]):
         roughness: float | None = None,
         metallic: float | None = None,
         opacity: float | None = None,
+        texture: ft.Texture | None = None,
         coat: float | None = None,
         coat_roughness: float | None = None,
         sheen: float | None = None,
@@ -780,6 +781,7 @@ class Model(_Repeats["Part | Array"]):
             roughness=roughness,
             metallic=metallic,
             opacity=opacity,
+            texture=texture,
             coat=coat,
             coat_roughness=coat_roughness,
             sheen=sheen,
@@ -2471,6 +2473,7 @@ class Model(_Repeats["Part | Array"]):
             cut=self._cut(cut, length) if cut else None,
             looks=[as_seen[part.id].look for part in shown],
             light=light or ("studio" if realistic else None),
+            placings=[part._placing for part in shown],
             camera=saved._exact() if saved else None,
         )
         path.write_bytes(picture)
@@ -3271,8 +3274,8 @@ class Material:
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
     `color` is for Realistic, which renders and `.glb` files show too, and so are
-    `roughness`, `metallic` and `opacity`. `shaded_color` is for the shaded views, plain
-    pictures and STEP files.
+    `roughness`, `metallic`, `opacity` and `texture`. `shaded_color` is for the shaded
+    views, plain pictures and STEP files.
 
     `coat` is a clear, shiny layer on top, and `sheen` a soft glow at the edges. Both
     are 0 at first, and show in the app and in `.glb` files, but not in pictures from
@@ -3352,6 +3355,16 @@ class Material:
     @opacity.setter
     def opacity(self, opacity: float) -> None:
         self._change(opacity=opacity)
+
+    @property
+    def texture(self) -> str | None:
+        """The pattern on its surface, called after the built-in material that has it,
+        such as "wood". None for an even color."""
+        return self._look.texture
+
+    @texture.setter
+    def texture(self, texture: ft.Texture | None) -> None:
+        self._change(texture=texture)
 
     @property
     def coat(self) -> float:

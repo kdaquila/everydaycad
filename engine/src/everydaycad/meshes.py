@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from everydaycad.flattening import from_its_sides, longest_first
 from everydaycad.imports import NotImported, is_binary
 from everydaycad.kept import sha256
 from everydaycad.linework import UNITS
@@ -171,6 +172,20 @@ class Mesh:
         triangles = np.empty(len(corners), np.int64)
         triangles[order] = number
         return self.points[at[first]], normals[first], triangles.reshape(-1, 3)
+
+    @cached_property
+    def laid_out(self) -> tuple[Points, Points, Flat, Triangles]:
+        """The same as `smooth`, with u and v of each point on a texture before the
+        triangles. A point where that jumps, from one side to the next, is there again
+        for each."""
+        points, normals, triangles = self.smooth
+        flat, side = from_its_sides(points[triangles], longest_first(self.size))
+        corners = triangles.ravel()
+        which = np.column_stack((corners, np.repeat(side, 3)))
+        first, number = _different(which)
+        at = corners[first]
+        flat = flat.reshape(-1, 2)[first]
+        return points[at], normals[at], flat, number.reshape(-1, 3)
 
     def _angles(self) -> Points:
         """Of each triangle at each of its corners."""

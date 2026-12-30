@@ -26,6 +26,8 @@ export interface Mesh {
 export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle" | "corners"> {
   positions: Float32Array;
   normals: Float32Array;
+  /** Where each point is on a texture, in mm: how far right, and how far down. */
+  uvs: Float32Array;
   triangles: Uint32Array;
   faces: Face[];
   edges: Edge[];
@@ -70,7 +72,7 @@ export function readShapes(
       });
       const along = edges.reduce((sum, edge) => sum + edge.points, 0);
       const start = next;
-      next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12;
+      next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12 + points * 8;
       const same = known.get(key);
       if (same) return same;
 
@@ -80,10 +82,11 @@ export function readShapes(
       const take = <Numbers>(
         kind: new (buffer: ArrayBuffer, offset: number, count: number) => Numbers,
         rows: number,
+        wide = 3,
       ) => {
         const from = at;
-        at += rows * 12;
-        return new kind(numbers, from, rows * 3);
+        at += rows * wide * 4;
+        return new kind(numbers, from, rows * wide);
       };
       const positions = take(Float32Array, points);
       return {
@@ -95,6 +98,7 @@ export function readShapes(
         faces: placed,
         positions,
         normals: take(Float32Array, points),
+        uvs: take(Float32Array, points, 2),
         triangles: take(Uint32Array, count),
         edges: edges.map((edge) => ({ ...edge, line: take(Float32Array, edge.points) })),
         ...(mesh && {

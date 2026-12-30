@@ -126,9 +126,16 @@ def _split_lines(lines: Array, on: Slice) -> tuple[Array, Array]:
     )
 
 
-def fill_many(image: Array, depth: Array, corners: Array, colors: Array) -> None:
+def fill_many(
+    image: Array,
+    depth: Array,
+    corners: Array,
+    colors: Array,
+    finish: Callable[[Array], Array] | None = None,
+) -> None:
     """Draw triangles, blending the colors of their corners, where nothing is in front.
-    Both have three rows for each triangle, and `corners` are in pixels."""
+    Both have three rows for each triangle, and `corners` are in pixels. `finish` makes
+    the colors out of what is blended, if that is something else."""
     height, width = depth.shape
     low = np.floor(corners[:, :, :2].min(axis=1)).clip(0).astype(np.int64)
     high = np.ceil(corners[:, :, :2].max(axis=1)).astype(np.int64)
@@ -168,7 +175,7 @@ def fill_many(image: Array, depth: Array, corners: Array, colors: Array) -> None
         which, x, y, shares = which[order], x[order], y[order], shares[order]
         depth[y, x] = z[order]
         mixed = (shares[:, :, None] * colors[some][which]).sum(axis=1)
-        image[y, x] = np.clip(mixed, 0, 1)
+        image[y, x] = np.clip(finish(mixed) if finish else mixed, 0, 1)
 
 
 def _turn(a: Array, b: Array, c: Array) -> Array:

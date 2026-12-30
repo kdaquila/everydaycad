@@ -26,7 +26,7 @@ That is where Blender's installer puts it. For another version, change the numbe
 
 The finished picture uses the graphics card if Blender can. Without one it can take a few minutes. It says which one it uses. Warnings that CUEW or HIPEW failed only mean that there is no NVIDIA or AMD card.
 
-The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file. Parts with the plain material, which every new part has, get satin paint, a bit deeper than the color in the file. The shapes stay exactly as exported, so a sharp edge looks sharp. For rounded edges, add a fillet or chamfer to the model.
+The script lights the model, puts it on a plain backdrop and fits it in the picture, whatever its size. Steel, brass and other [materials](python-api.md#materials) look as they do in the file, with their textures. Parts with the plain material, which every new part has, get satin paint, a bit deeper than the color in the file. The shapes stay exactly as exported, so a sharp edge looks sharp. For rounded edges, add a fillet or chamfer to the model.
 
 ## What is in the file
 
@@ -53,7 +53,7 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `at`, `other_at` | Where the joint is on this node and on the node of the other part, in meters, each in that node's own space. Relationships don't have these. |
   | `axis`, `min`, `max` | Only for a hinge, and the same as in `extras.hinge`, for this part |
 
-- **Materials** use what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for anything clear, such as acrylic. There are no textures.
+- **Materials** use what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for anything clear, such as acrylic. All built-in ones but plain also have a [texture](#textures).
   - A coat and a sheen are the extensions `KHR_materials_clearcoat` and `KHR_materials_sheen`. They are only there if a material has them, and never required, so a program that doesn't know them shows the part without. glTF has no amount for a sheen, so half of one is a sheen in half as bright a color.
   - Blender 5.3 reads both, as Coat and Sheen of its Principled BSDF, with the same numbers. Godot 4.8 opens the file, and leaves both out.
   - Each has the name of the part's material, such as `brass` or "Red plastic", and the same name in `extras.material`. Parts with the same material share it. The numbers are those for Realistic. The color for Shaded isn't in the file.
@@ -63,6 +63,19 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
 - **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`.
 
 Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.
+
+## Textures
+
+Every part has a UV map, whatever its material, so your own textures fit on it. **1 in the UV map is 1 meter on the part.** In the file itself, v is 1 at the origin and grows downward, as glTF counts it from the top. Flat faces are laid out flat, and round ones are unrolled. Up in the picture is up in the map.
+
+- It starts at the origin of the part, as it was drawn: in Blender, 0, 0 is there. u goes along the part's longest side. So a texture stays where it is when the part gets longer. Only when another side becomes the longest does it turn along with that.
+- The longest side is that along x, y or z. For a part that is drawn at an angle, it is the one along its own edges.
+- **To put your own texture on in Blender:** add an Image Texture to the material, and connect the UV output of a Texture Coordinate node to it through a Mapping node. For a picture that is 200 mm wide in real life, set Scale to 5 in the Mapping node, as 1 / 0.2 is 5. If it isn't square, X and Y each go by their own side. Leave Location at 0.
+- Pieces of the map lie on top of each other, as each face goes by the same origin. That is right for a texture that repeats. To paint on a part or to bake light, make another UV map, with Smart UV Project for example.
+- A ball, a ring, a rounded corner, a bend in a pipe or a loft can't be laid flat without stretching. There it has the right size along the middle of the face, and is stretched or squeezed away from it. On a loft from a square to a circle that was up to 1.6 times.
+- A part from an STL or OBJ file has no faces, so its map is laid on from six sides, each triangle from the one that it faces most. Slanted ones are stretched, up to 1.7 times.
+
+The built-in textures are small gray pictures inside the file, which are multiplied with the color. Their size is in the glTF extension `KHR_texture_transform`, which Blender and Godot know. A program without it shows each picture 1 meter wide.
 
 If you add the file to a Godot project of your own, Godot's importer gives a meaning to some endings of a part's name, such as `-col`, `-colonly`, `-noimp`, `-rigid` and `-wheel`. A part called "Lid-noimp" is left out, for example. Rename such a part, or turn off "Use Name Suffixes" and "Use Node Type Suffixes" when importing.
 

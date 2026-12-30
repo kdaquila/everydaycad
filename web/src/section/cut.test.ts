@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { Vector2, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
 import { solidForTest } from "@/model/solidForTest";
@@ -109,4 +109,29 @@ test("a mesh with gaps has no inside, so nothing is filled there", () => {
   const { solid, outline } = cutSolid(open, cutAt(vector(0, 0, 5), vector(0, 0, 1)))!;
   expect(solid.faces.at(-1)).toMatchObject({ triangles: 0 });
   expect(outline).toEqual([]);
+});
+
+test("a texture stays where it is when a part is cut open, and is at real size on the cut", () => {
+  const plate = solidForTest();
+  const { solid: half } = cutSolid(plate, cutAt(vector(4, 0, 0), vector(1, 0, 0)))!;
+  expect(half.uvs).toHaveLength((half.positions.length / 3) * 2);
+  // This one has x to the right and y up.
+  const used = half.faces
+    .filter((face) => !isMadeByCut(face))
+    .flatMap(({ start, triangles }) => [
+      ...half.triangles.subarray(start * 3, (start + triangles) * 3),
+    ]);
+  for (const corner of used) {
+    expect(half.uvs[corner * 2]).toBeCloseTo(half.positions[corner * 3]!);
+    expect(half.uvs[corner * 2 + 1]).toBeCloseTo(-half.positions[corner * 3 + 1]!);
+  }
+
+  const { solid } = cutSolid(hollow, cutAt(vector(9, 9, 9), vector(1, 2, 3)))!;
+  const made = solid.faces.find(isMadeByCut)!;
+  const at = (corner: number) => vector(0, 0, 0).fromArray(solid.positions, corner * 3);
+  const flat = (corner: number) => new Vector2().fromArray(solid.uvs, corner * 2);
+  for (let i = made.start * 3; i < (made.start + made.triangles) * 3; i += 3) {
+    const [a, b] = [solid.triangles[i]!, solid.triangles[i + 1]!];
+    expect(flat(a).distanceTo(flat(b))).toBeCloseTo(at(a).distanceTo(at(b)), 3);
+  }
 });

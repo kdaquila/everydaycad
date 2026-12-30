@@ -1,14 +1,24 @@
 {
   "materials": {
     "plain": { "color": "#a9bccd", "roughness": 0.45, "metalness": 0, "opacity": 1 },
-    "steel": { "color": "#a9adb2", "roughness": 0.32, "metalness": 1, "opacity": 1 },
-    "cast iron": { "color": "#54575b", "roughness": 0.5, "metalness": 0.75, "opacity": 1 },
-    "brass": { "color": "#d6a24a", "roughness": 0.22, "metalness": 1, "opacity": 1 },
-    "aluminum": { "color": "#d3d6d9", "roughness": 0.4, "metalness": 1, "opacity": 1 },
-    "wood": { "color": "#d9a566", "roughness": 0.52, "metalness": 0, "opacity": 1 },
-    "felt": { "color": "#e6e1d3", "roughness": 1, "metalness": 0, "opacity": 1 },
-    "plastic": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1 },
-    "acrylic": { "color": "#dfeef2", "roughness": 0.06, "metalness": 0, "opacity": 0.25 }
+    "steel": { "color": "#a9adb2", "roughness": 0.32, "metalness": 1, "opacity": 1, "texture": "steel" },
+    "cast iron": { "color": "#54575b", "roughness": 0.5, "metalness": 0.75, "opacity": 1, "texture": "cast iron" },
+    "brass": { "color": "#d6a24a", "roughness": 0.22, "metalness": 1, "opacity": 1, "texture": "brass" },
+    "aluminum": { "color": "#d3d6d9", "roughness": 0.4, "metalness": 1, "opacity": 1, "texture": "aluminum" },
+    "wood": { "color": "#d9a566", "roughness": 0.52, "metalness": 0, "opacity": 1, "texture": "wood" },
+    "felt": { "color": "#e6e1d3", "roughness": 1, "metalness": 0, "opacity": 1, "texture": "felt" },
+    "plastic": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1, "texture": "plastic" },
+    "acrylic": { "color": "#dfeef2", "roughness": 0.06, "metalness": 0, "opacity": 0.25, "texture": "acrylic" }
+  },
+  "textures": {
+    "steel": { "picture": "steel.png", "size": 50 },
+    "cast iron": { "picture": "cast-iron.png", "size": 40 },
+    "brass": { "picture": "brass.png", "size": 70 },
+    "aluminum": { "picture": "aluminum.png", "size": 35 },
+    "wood": { "picture": "wood.png", "size": 110 },
+    "felt": { "picture": "felt.png", "size": 35 },
+    "plastic": { "picture": "plastic.png", "size": 30 },
+    "acrylic": { "picture": "acrylic.png", "size": 80 }
   },
   "without": {
     "coat": { "amount": 0, "roughness": 0.1 },

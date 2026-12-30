@@ -436,6 +436,35 @@ def test_it_is_exported_with_triangles_but_not_as_step(make: Make, tmp_path: Pat
         [0.4, 0.1, 0]
     )
 
+    # A texture fits on it at real size, laid on each side from straight ahead.
+    chunk = data[20 + size + 8 :]
+    points, uvs = (
+        np.frombuffer(
+            chunk,
+            "<f4",
+            glb["accessors"][at]["count"] * width,
+            glb["bufferViews"][glb["accessors"][at]["bufferView"]]["byteOffset"]
+            + glb["accessors"][at].get("byteOffset", 0),
+        ).reshape(-1, width)
+        for at, width in (
+            (spot["attributes"]["POSITION"], 3),
+            (spot["attributes"]["TEXCOORD_0"], 2),
+        )
+    )
+    view = glb["accessors"][spot["indices"]]
+    kind = {5121: "<u1", 5123: "<u2", 5125: "<u4"}[view["componentType"]]
+    corners = np.frombuffer(
+        chunk,
+        kind,
+        view["count"],
+        glb["bufferViews"][view["bufferView"]]["byteOffset"]
+        + view.get("byteOffset", 0),
+    ).reshape(-1, 3)
+    for one, other in ((0, 1), (1, 2), (2, 0)):
+        a, b = corners[:, one], corners[:, other]
+        real = np.linalg.norm(points[a] - points[b], axis=1)
+        assert np.linalg.norm(uvs[a] - uvs[b], axis=1) == pytest.approx(real, rel=1e-4)
+
     with pytest.raises(ecad.BuildError, match="STEP only holds exact shapes"):
         model.export(tmp_path / "all.step")
     others = [it for it in model.parts.values() if it.id != part.id]
@@ -724,7 +753,7 @@ def test_the_page_gets_the_size_and_then_the_mesh(tmp_path: Path):
         assert (shape["edges"], shape["corners"]) == ([], [])
         assert shape["mesh"] == {"closed": False, "lines": 13}
         assert shape["middle"] == [200, 100, 50]
-        sizes = (6 * shape["points"], 3 * 11, 6 * 13)
+        sizes = (8 * shape["points"], 3 * 11, 6 * 13)
         assert numbers[-4 * sum(sizes) :] and len(numbers) % 4 == 0
 
         spot = {"part": part.id, "kind": "spot", "name": "400 200 100"}

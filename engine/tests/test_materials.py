@@ -105,6 +105,17 @@ def test_a_coat_and_a_sheen_are_in_the_file_only_if_there_are_any(tmp_path: Path
         model.materials["felt"].sheen = 1
 
 
+def test_a_texture_stays_when_a_coat_is_set(tmp_path: Path):
+    model, _ = plates("A")
+    own = model.add_material("Varnished", like="wood", coat=0.8)
+    own.sheen = 0.5
+    own.roughness = 0.6
+    assert (own.texture, own.coat, own.sheen) == ("wood", 0.8, 0.5)
+    own.texture = None
+    again = ecad.open(model.save(tmp_path / "a.ecad.json")).materials["Varnished"]
+    assert (again.texture, again.coat, again.sheen) == (None, 0.8, 0.5)
+
+
 def test_a_picture_leaves_out_coat_and_sheen(tmp_path: Path):
     model, [a] = plates("A")
     a.material = own = model.materials["plastic"].copy()
@@ -353,7 +364,7 @@ def test_what_a_color_from_another_program_becomes():
     assert (red.material, red.name) == (None, "Red plastic")
     assert red.realistic and red.realistic.roughness == 0.38
     assert red.made and set(red.made["realistic"]) == {
-        *("color", "roughness", "metallic", "opacity"),
+        *("color", "roughness", "metallic", "opacity", "texture"),
     }
     assert from_color("#c0392b", " My  red ").name == "My red"
 

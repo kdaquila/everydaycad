@@ -7,6 +7,7 @@ import type {
   Part,
   RealisticLook,
   Sheen,
+  Texture,
 } from "@/format";
 import { isSame } from "@/isSame";
 
@@ -31,6 +32,8 @@ export interface Look {
   sheen: Sheen;
   /** The color for Shaded. */
   shaded: string;
+  /** The pattern on it in Realistic, if there is any. It is in `view/textures.ts`. */
+  texture?: Texture | undefined;
 }
 
 /** What every new part has. It says nothing about what the part is made of. */
@@ -38,9 +41,17 @@ export const PLAIN = "plain";
 
 /** What a look has for a coat and a sheen that it doesn't say. */
 const without: Pick<Look, "coat" | "sheen"> = numbers.without;
-const known: Record<BuiltInMaterial, Omit<Look, "shaded" | "coat" | "sheen">> = numbers.materials;
+const known: Record<
+  BuiltInMaterial,
+  Omit<Look, "shaded" | "coat" | "sheen" | "texture"> & { texture?: string }
+> = numbers.materials;
+const isTexture = (name: string | undefined): name is Texture =>
+  name !== undefined && name in numbers.textures;
 const builtIn = new Map<string, Look>(
-  Object.entries(known).map(([name, look]) => [name, { ...without, ...look, shaded: look.color }]),
+  Object.entries(known).map(([name, { texture, ...look }]) => [
+    name,
+    { ...without, ...look, shaded: look.color, ...(isTexture(texture) && { texture }) },
+  ]),
 );
 export const BUILT_IN = [...builtIn.keys()];
 export const isBuiltIn = (material: Material) => builtIn.has(material);
@@ -174,10 +185,16 @@ export function separateMaterial(
   parts: string[],
   material: Material,
 ): [file: EcadFile, id: string] {
-  const { color, roughness, metalness, opacity } = lookOf(file, material);
+  const { color, roughness, metalness, opacity, texture } = lookOf(file, material);
   const own = ownMaterial(file, material);
   // Its own words, as those have all that it can say.
-  const realistic = own?.realistic ?? { color, roughness, metallic: metalness, opacity };
+  const realistic = own?.realistic ?? {
+    color,
+    roughness,
+    metallic: metalness,
+    opacity,
+    ...(texture && { texture }),
+  };
   const [next, id] = add(file, {
     name: capital(freeName(file, splitName(own?.name ?? material)[0])),
     ...(own?.shaded && { shaded: own.shaded }),

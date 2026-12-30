@@ -1,4 +1,4 @@
-import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Vector2, Vector3 } from "three";
+import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Texture, Vector2, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
 import { boxForTest } from "@/section/solidsForTest";
@@ -172,4 +172,16 @@ test("a coat and a sheen are in a render, and only where a look has them", () =>
   expect(layered).toMatchObject({ clearcoat: 0.8, clearcoatRoughness: 0.2 });
   expect(layered).toMatchObject({ sheen: 0.6, sheenRoughness: 0.4 });
   expect(layered?.sheenColor).toEqual(linear("#ff8800"));
+});
+
+test("each part has the texture of its material, where it is in the 3D view", () => {
+  const parts = (["wood", "plain"] as const).map((name) => ({
+    solid: box,
+    look: lookOf(null, name),
+  }));
+  const picture = new Texture();
+  const [wood, plain] = meshes(makeScene(subject({ parts }), new Map([["wood", picture]])));
+  expect(surface(wood).map).toBe(picture);
+  expect(wood!.geometry.getAttribute("uv").array).toEqual(box.uvs);
+  expect(surface(plain).map).toBeNull();
 });

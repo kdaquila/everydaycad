@@ -15,6 +15,7 @@ import {
   RepeatWrapping,
   RGBAFormat,
   Scene,
+  type Texture as Picture,
 } from "three";
 
 import type { Solid } from "@/server/shapes";
@@ -24,6 +25,7 @@ import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
+import { loadTexture } from "@/view/textures";
 
 import { lightFor, opacityFor, pictureOfRoom } from "./room";
 
@@ -43,12 +45,13 @@ export interface Subject {
 
 /**
  * The only place that says what a surface is like in a render. What a look gets later goes in here
- * too: textures as `map` and the like, with a `uv` in `shapeOf`.
+ * too.
  */
-function surfaceOf(look: Look) {
+function surfaceOf(look: Look, texture?: Picture) {
   const { color, roughness, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
     color: linear(color),
+    map: texture ?? null,
     roughness,
     metalness,
     ...layersOf(look),
@@ -58,10 +61,11 @@ function surfaceOf(look: Look) {
   });
 }
 
-const shapeOf = ({ positions, normals, triangles }: Solid) =>
+const shapeOf = ({ positions, normals, uvs, triangles }: Solid) =>
   new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
+    .setAttribute("uv", new BufferAttribute(uvs, 2))
     // A copy, as the tracer sorts the triangles, and the 3D view goes by their order.
     .setIndex(new BufferAttribute(triangles.slice(), 1));
 
@@ -80,7 +84,19 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
 }
 
 /** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
-export function makeScene(subject: Subject) {
+/** Those of all parts, loaded. The 3D view has most of them already. */
+export async function texturesFor({ parts }: Subject) {
+  const names = new Set(parts.flatMap(({ look }) => look.texture ?? []));
+  const loaded = await Promise.all(
+    [...names].map(async (name) => [name, await loadTexture(name)] as const),
+  );
+  return new Map(loaded);
+}
+
+export function makeScene(
+  subject: Subject,
+  textures: Awaited<ReturnType<typeof texturesFor>> = new Map(),
+) {
   const { parts, light, around, background } = subject;
   const scene = new Scene();
   const camera = cameraOf(subject);
@@ -101,7 +117,12 @@ export function makeScene(subject: Subject) {
       .multiply(onGround)
       .multiplyScalar(1 / Math.PI);
     const opacity = look.opacity < 1 ? opacityFor(look.opacity, lit, behind) : 1;
-    scene.add(new Mesh(shapeOf(solid), surfaceOf({ ...look, opacity })));
+    scene.add(
+      new Mesh(
+        shapeOf(solid),
+        surfaceOf({ ...look, opacity }, look.texture && textures.get(look.texture)),
+      ),
+    );
   }
 
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the

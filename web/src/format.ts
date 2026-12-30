@@ -18,6 +18,10 @@ export type Id = string;
  */
 export type Color = string;
 /**
+ * A pattern on the surface, called after the built-in material that has it. It darkens the color a little here and there, so it fits any color. It is at real size, on every part.
+ */
+export type Texture = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
+/**
  * What a part has: one that is built in, or the id of one in materials. It alone says how the part looks, and it changes no shape. Every part has one, and plain is what a new part gets, which says nothing about what it is made of. It is only left out for a copy of another part, which then has the one of its original.
  */
 export type Material = BuiltInMaterial | Id;
@@ -205,6 +209,10 @@ export interface RealisticLook {
    * From 0 for nothing to see to 1 for nothing that shows through.
    */
   opacity: number;
+  /**
+   * Left out for an even color.
+   */
+  texture?: Texture;
   coat?: Coat;
   sheen?: Sheen;
 }

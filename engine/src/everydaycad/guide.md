@@ -54,7 +54,7 @@ model.picture("wall-plate.png")
 
 Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. A part's `material` is "plain", "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
 
-The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine and clear plastic too.
+The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine, clear plastic and textures too, such as the grain of wood. A material keeps the texture of what it is `like`.
 
 ## Changing a file
 
@@ -149,7 +149,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 `model.export("hinge.glb")` saves every part for other programs. How the name ends says what it is:
 
 - `.step`: exact solids, for FEA and other CAD programs.
-- `.glb`: triangles with names, colors, materials and hinges, for Blender and Godot.
+- `.glb`: triangles with names, colors, materials, textures and hinges, for Blender and Godot.
 - `.3mf`: triangles with names, colors and materials, in mm. For programs that take 3MF.
 - `.stl`: only triangles.
 - `.svg` and `.dxf`: the outline of one sketch or one flat face in its real size, for laser cutters, craft cutters and CNC routers. Pass that instead of parts: `model.export("lid.svg", lid.face("lid/top"))` or `model.export("lid.dxf", sketch)`. Construction lines are left out. Tell the person `model.exported_size`, in mm, so they can compare it with what the cutter's program shows.

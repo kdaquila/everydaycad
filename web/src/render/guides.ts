@@ -18,8 +18,8 @@ import { OIDNDenoiser } from "three-gpu-pathtracer/webgpu";
  * the ordinary way, which has none.
  */
 
-const plainOf = ({ color, transparent, opacity, side }: MeshPhysicalMaterial) =>
-  new MeshBasicMaterial({ color, transparent, opacity, side, depthWrite: !transparent });
+const plainOf = ({ color, map, transparent, opacity, side }: MeshPhysicalMaterial) =>
+  new MeshBasicMaterial({ color, map, transparent, opacity, side, depthWrite: !transparent });
 
 function facingOf({ transparent, opacity, side }: MeshPhysicalMaterial) {
   const material = new MeshBasicNodeMaterial({ transparent, side, depthWrite: !transparent });

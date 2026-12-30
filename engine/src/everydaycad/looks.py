@@ -4,6 +4,7 @@
 part has which look is in `materials.py`.
 """
 
+from dataclasses import replace
 from functools import cache
 from typing import Any, Literal
 
@@ -49,6 +50,16 @@ class Lamps:
 
     def on(self, normals: Array, look: Look) -> Array:
         """The colors of a surface that faces these ways, as written for a screen."""
+        return to_screen(self._lit(normals, look))
+
+    def under_texture(self, normals: Array, look: Look) -> Array:
+        """What there is without any color of its own, and what that color adds, side by
+        side. A texture only lets some of the second through. Both are light, for
+        `to_screen`."""
+        without = self._lit(normals, replace(look, color="#000000"))
+        return np.concatenate((without, self._lit(normals, look) - without), axis=1)
+
+    def _lit(self, normals: Array, look: Look) -> Array:
         return _lit(normals, self._toward, look, self._light, self._room(normals, look))
 
     def _room(self, normals: Array, look: Look) -> Array:
@@ -112,7 +123,7 @@ def _lit(normals: Array, toward: Array, look: Look, light: Light, room: Array) -
     shine = spread / (np.pi * peak**2) * 0.5 / np.maximum(shade, 1e-6)
     bent = mirror + (1 - mirror) * (1 - np.clip(toward @ half, 0, 1)) ** 5
     color += hit[:, None] * strength * (diffuse / np.pi + shine[:, None] * bent)
-    return _to_screen(color * NUMBERS["exposure"])
+    return color * NUMBERS["exposure"]
 
 
 def _unit(vector: Array) -> Array:
@@ -201,7 +212,8 @@ _BACK = np.array(
 )
 
 
-def _to_screen(color: Array) -> Array:
+def to_screen(color: Array) -> Array:
+    """From light to the colors of a screen."""
     c = color / 0.6 @ _INTO.T
     c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.432951) + 0.238081)
     c = np.clip(c @ _BACK.T, 0, 1)
