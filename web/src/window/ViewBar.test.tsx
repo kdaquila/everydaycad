@@ -51,7 +51,7 @@ test("the dropdown has the rest in sections, each line with its key", async () =
     ]);
   expect(sections).toEqual([
     ["Camera", "Reset viewH", "Zoom to fitHome", "Orthographic5"],
-    ["Section view", "Section view", "Edit section", "Flip"],
+    ["Section", "Section view", "Edit section", "Flip section"],
     ["Show", "Grid✓", "Axes✓"],
     ["Shaded with edges"],
     ["Realistic"],
@@ -77,7 +77,7 @@ test("the options work with only the keyboard, stay open and never change the mo
     "Orthographic",
     "Section view",
     "Edit section",
-    "Flip",
+    "Flip section",
     "Grid",
     "Axes",
     "Edge opacity",
@@ -97,7 +97,7 @@ test("the options work with only the keyboard, stay open and never change the mo
 
 test("what can't be used says why, and does nothing", async () => {
   const options = within(await openOptions());
-  const flip = options.getByRole("button", { name: "Flip" });
+  const flip = options.getByRole("button", { name: "Flip section" });
   expect(flip.ariaDisabled).toBe("true");
   expect(document.getElementById(flip.getAttribute("aria-describedby")!)?.textContent).toBe(
     "Turn on Section view first.",
@@ -133,7 +133,7 @@ test("it closes for the panel of the section, and stays open for the rest of it"
 
   const options = await openOptions();
   const wasFlipped = useSection.getState().section?.isFlipped;
-  await user.click(within(options).getByRole("button", { name: "Flip" }));
+  await user.click(within(options).getByRole("button", { name: "Flip section" }));
   expect(useSection.getState().section?.isFlipped).toBe(!wasFlipped);
   for (const isOn of [false, true]) {
     await user.click(within(options).getByRole("checkbox", { name: "Section view" }));

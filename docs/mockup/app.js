@@ -24,7 +24,7 @@ const I = {
   mirror: '<path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z"/>', chamfer: '<path d="M4 17v-7l6-6h7"/>', line: '<path d="M4 16L16 4"/>', arc: '<path d="M4 15a11 11 0 0112-11"/>', spline: '<path d="M3 14c4-14 9 10 14-8"/>',
   coin: '<path d="M3 15L15 3"/><circle class="f" cx="9" cy="9" r="2.6"/>', hv: '<path d="M3 16h9M16 3v9"/><circle class="f" cx="3.5" cy="16" r="1.7"/><circle class="f" cx="16" cy="3.5" r="1.7"/>',
   mate: '<circle class="f" cx="10" cy="10" r="2"/><path d="M10 10V3M10 10l6 4M10 10l-6 4"/>', part: box, insert: box, undo: '<path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9"/>', redo: '<path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3"/>',
-  del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M3 10l7-6 7 6M5 9v7h10V9"/>',
+  del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M1.8 9.8L10 3l8.2 6.8M4.5 8v9h11V8"/><path class="f" d="M8.25 17v-5.5h3.5V17z"/>',
   shaded: '<path class="f" d="M3 7l7-4 7 4v7l-7 4-7-4z"/>', edges: box.replace('<path', '<path class="f"'), wire: box, preview: '<circle cx="10" cy="10" r="7"/><path class="f" d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z"/>',
   xray: '<path d="M3 3h10v10H3z" stroke-dasharray="2 2"/><path d="M7 7h10v10H7z"/>', grid: '<path d="M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14"/>',
   ortho: '<path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3"/>', persp: '<path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1"/>', axes: '<path d="M8 12V3M8 12h9M8 12l-5 5"/><circle class="f" cx="8" cy="12" r="2"/>', section: '<path d="M3 7l7-4 7 4v7l-7 4-7-4z"/><path class="f" d="M3 7l7 4v7l-7-4z"/>',
@@ -1092,7 +1092,7 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section view' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
+  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip section', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
   $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
   $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
 }

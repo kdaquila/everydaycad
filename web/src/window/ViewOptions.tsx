@@ -36,15 +36,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** One of the commands, as a line. A card with help would cover the rest, so only a reason has one. */
 function Option({
   id,
-  name = commandOf(id).name,
   onPanel,
 }: {
   id: CommandId;
-  name?: string;
   /** After it opened a panel, which needs the room. */
   onPanel?: () => void;
 }) {
   const command = commandOf(id);
+  const { name } = command;
   const { isOn = false, whyNot } = useCommandState(command);
   const shortcut = command.keys?.[0];
   const line = (
@@ -171,10 +170,10 @@ export function ViewOptions() {
           <Option id="zoomToFit" />
           <Option id="orthographic" />
         </Section>
-        <Section title="Section view">
+        <Section title="Section">
           <Option id="section" onPanel={close} />
-          <Option id="editSection" name="Edit section" onPanel={close} />
-          <Option id="flipSection" name="Flip" />
+          <Option id="editSection" onPanel={close} />
+          <Option id="flipSection" />
         </Section>
         <Section title="Show">
           <Option id="showGrid" />
