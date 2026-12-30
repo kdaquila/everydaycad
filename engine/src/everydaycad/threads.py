@@ -50,7 +50,10 @@ class Common:
 def _read() -> dict[str, Common]:
     path = Path(__file__).with_name("threads.json")
     table: dict[str, dict[str, float]] = json.loads(path.read_text("utf-8"))
-    return {name: Common(name, **row) for name, row in table.items()}
+    return {
+        name: Common(name, float(row["width"]), float(row["pitch"]))
+        for name, row in table.items()
+    }
 
 
 COMMON = _read()
