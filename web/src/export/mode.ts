@@ -65,9 +65,8 @@ export function partsFor(
   };
 }
 
-/** What someone is still busy with isn't in the file, so it wouldn't be in the export either. */
-export function whyNotExport() {
-  if (whyNoDocument()) return whyNoDocument();
+/** What has to be finished first, if a tool or a sketch is open. */
+export function whyNotBesideTool() {
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
@@ -84,6 +83,13 @@ export function whyNotExport() {
   if (isSectioning()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
+  return undefined;
+}
+
+/** What someone is still busy with isn't in the file, so it wouldn't be in the export either. */
+export function whyNotExport() {
+  const reason = whyNoDocument() ?? whyNotBesideTool();
+  if (reason) return reason;
   const document = currentDocument();
   return document && (hasPart(document) || document.steps.some(({ kind }) => kind === "sketch"))
     ? undefined
@@ -224,7 +230,7 @@ export function fileNameFor(name: string, format: string) {
 }
 
 /** Hands it to the browser, which keeps it with other downloads and never replaces one. */
-function download(data: Uint8Array<ArrayBuffer>, name: string) {
+export function download(data: Uint8Array<ArrayBuffer> | Blob, name: string) {
   const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;

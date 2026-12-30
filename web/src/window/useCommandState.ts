@@ -22,6 +22,7 @@ import { usePickAgain } from "@/model/pickAgain";
 import { useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
 import { usePlane } from "@/plane/state";
+import { useRender } from "@/render/state";
 import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
@@ -64,6 +65,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useSection(answer);
   useMove(answer);
   useCustomizing(answer);
+  useRender(answer);
   return useView(answer);
 }
 

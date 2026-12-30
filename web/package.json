@@ -9,10 +9,13 @@
     "class-variance-authority": "0.7.1",
     "cmdk": "1.1.1",
     "cn": "0.5.2",
+    "oidn-webgpu": "0.7.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-resizable-panels": "4.28.1",
     "three": "0.188.0",
+    "three-gpu-pathtracer": "0.0.31",
+    "three-mesh-bvh": "0.10.1",
     "zustand": "5.1.1"
   },
   "devDependencies": {
