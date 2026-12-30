@@ -1,7 +1,7 @@
 import { type Matrix4, Vector3 } from "three";
 
 import type { PartPlace } from "@/format";
-import type { Edge, Face, Solid } from "@/server/shapes";
+import type { Edge, Face, Mesh, Solid } from "@/server/shapes";
 
 import { matrixOf, placingOf, writtenOf } from "./placing";
 
@@ -39,6 +39,7 @@ class Placed implements Solid {
   #faces?: Face[];
   #edges?: Edge[];
   #corners?: Solid["corners"];
+  #mesh?: Mesh;
 
   constructor(from: Solid, move: Matrix4, key: string) {
     this.id = from.id;
@@ -68,6 +69,18 @@ class Placed implements Solid {
       ...(axis && { axis: way(axis) }),
       ...(center && { center: at(center) }),
     })));
+  }
+
+  get mesh() {
+    const { mesh } = this.#from;
+    return (
+      mesh &&
+      (this.#mesh ??= {
+        ...mesh,
+        lines: pointsIn(this.#move, mesh.lines),
+        placed: (at) => pointIn(this.#move, at),
+      })
+    );
   }
 
   get edges() {

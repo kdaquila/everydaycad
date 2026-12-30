@@ -70,6 +70,10 @@ IMPORT = (
     "the name of a STEP file in the folder called imports, without any folder in it, "
     'such as "motor-3f9a1c2b.step"'
 )
+MESH = (
+    "the name of an STL or OBJ file in the folder called imports, without any folder "
+    'in it, such as "motor-3f9a1c2b.stl"'
+)
 LIMITS = {
     "greater_than": "more than",
     "greater_than_equal": "at least",
@@ -324,6 +328,8 @@ def _wanted(spot: Spot) -> str:
         return PICTURE
     if spot.field == "file" and "Import" in around:
         return IMPORT
+    if spot.field == "file" and "Mesh" in around:
+        return MESH
     is_pair = any(get_origin(it) is tuple for it in options(spot.wanted))
     if spot.field == "size" and "Picture" in around and is_pair:
         return "how wide and how high it is, in mm, such as [120, 60]"

@@ -642,8 +642,8 @@ export function duplicateParts(file: EcadFile, documentId: string, wanted: Wante
     if (part !== undefined && !every.has(part)) next.part = get("part", owners.get(step.id)!);
     // It goes by the name of its part.
     const was = document.parts.find(({ id }) => id === part)?.name;
-    if ((step.kind === "insert" || step.kind === "import") && step.name === was)
-      next.name = names.part.get(step.part) ?? step.name;
+    const isWhole = step.kind === "insert" || step.kind === "import" || step.kind === "mesh";
+    if (isWhole && step.name === was) next.name = names.part.get(step.part) ?? step.name;
     return next;
   });
   for (const joint of spots)

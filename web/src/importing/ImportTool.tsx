@@ -10,15 +10,17 @@ import {
   cameAs,
   cancelImport,
   chooseReplaced,
+  chooseUnit,
   finishImport,
-  importsIn,
   pickImport,
   pickSolid,
   planFor,
+  replaceableIn,
+  sizeIn,
   stem,
   whyNotReady,
 } from "./mode";
-import { type Draft, useImport } from "./state";
+import { type Draft, type Found, type MeshUnit, useImport } from "./state";
 
 const MOST_LISTED = 50;
 
@@ -30,10 +32,10 @@ function listed(names: string[]) {
 const partName = (document: EcadDocument, id: string) =>
   document.parts.find((part) => part.id === id)?.name ?? id;
 
-/** The files in use, each with the parts that came from it. */
-function filesIn(document: EcadDocument) {
+/** The files in use that this can be a newer version of, each with the parts that came from it. */
+function filesIn(document: EcadDocument, found: Found | undefined) {
   const files = new Map<string, string[]>();
-  for (const { file, part } of importsIn(document))
+  for (const { file, part } of found ? replaceableIn(document, found) : [])
     files.set(file, [...(files.get(file) ?? []), partName(document, part)]);
   return [...files];
 }
@@ -44,6 +46,50 @@ function NewParts({ solids, called }: { solids: FoundSolid[]; called: string }) 
       {solids.length === 1 ? "1 new part" : `${solids.length} new parts`}:{" "}
       <span className="text-muted">{listed(solids.map(({ name }) => name || stem(called)))}</span>
     </p>
+  );
+}
+
+const UNIT_NAMES: Record<MeshUnit, string> = {
+  mm: "Millimeters",
+  cm: "Centimeters",
+  m: "Meters",
+  in: "Inches",
+  ft: "Feet",
+};
+const isUnit = (text: string): text is MeshUnit => Object.hasOwn(UNIT_NAMES, text);
+
+/** The unit of a mesh, as its file doesn't say it, and how big that makes it. */
+function MeshSize({ size, triangles, unit }: NonNullable<Found["mesh"]> & Pick<Draft, "unit">) {
+  const numbers = unit ? sizeIn(size, unit) : size;
+  const shown = numbers.map((value) =>
+    value.toLocaleString("en-US", { maximumSignificantDigits: 5 }),
+  );
+  return (
+    <>
+      <p className="text-small text-muted">
+        A mesh of {triangles.toLocaleString("en-US")} triangles
+      </p>
+      {!unit && (
+        <p className="text-small text-warning">
+          The file doesn't say its unit. Pick it, and check the size.
+        </p>
+      )}
+      <SelectField
+        label="Made in"
+        value={unit ?? ""}
+        options={[...(unit ? [] : [["", "Choose…"] as const]), ...Object.entries(UNIT_NAMES)]}
+        onChange={(chosen) => {
+          if (isUnit(chosen)) chooseUnit(chosen);
+        }}
+      />
+      <p>
+        Size:{" "}
+        <span className="text-muted tabular-nums">
+          {shown.join(" × ")}
+          {unit && " mm"}
+        </span>
+      </p>
+    </>
   );
 }
 
@@ -90,13 +136,13 @@ function Update({ document, draft }: { document: EcadDocument; draft: Draft }) {
   );
 }
 
-/** The panel that brings in parts from another CAD program. */
+/** The panel that brings in parts from another program. */
 export function ImportTool() {
   const { draft } = useImport();
   const document = useCurrentDocument();
   if (!draft || !document) return null;
   const { called, found, problem, replaces, isReading, step } = draft;
-  const files = filesIn(document);
+  const files = filesIn(document, found);
   return (
     <ToolPanel
       title="Import"
@@ -125,13 +171,15 @@ export function ImportTool() {
           onChange={(chosen) => chooseReplaced(chosen || undefined)}
         />
       )}
+      {found?.mesh && <MeshSize {...found.mesh} unit={draft.unit} />}
       {found &&
+        !found.mesh &&
         (replaces ? (
           <Update document={document} draft={draft} />
         ) : (
           <NewParts solids={found.solids} called={called} />
         ))}
-      {found && replaces && called && (
+      {found && !found.mesh && replaces && called && (
         <p className="text-small text-muted">
           What you built on a face stays if the face is still there on the same surface. The rest
           gets a mark in the list.

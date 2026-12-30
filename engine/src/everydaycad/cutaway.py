@@ -5,11 +5,14 @@ from dataclasses import dataclass
 from itertools import combinations
 from typing import Literal
 
+import numpy as np
 from build123d import Compound, Edge, Face, GeomType, Plane, Solid, Vector
 from nanocct import TopoDS
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 
 from everydaycad.doubting import WrongResult, check
+from everydaycad.mesh_picture import OpenedMesh, open_mesh
+from everydaycad.meshes import Mesh
 from everydaycad.overlaps import TOO_SMALL, meet, run
 
 type Axis = Literal["x", "y", "z"]
@@ -45,8 +48,8 @@ class Opened:
 
 
 def cut_away(
-    parts: Sequence[Solid | Compound], cut: Cut, toward: Sequence[float]
-) -> list[Opened]:
+    parts: Sequence[Solid | Compound | Mesh], cut: Cut, toward: Sequence[float]
+) -> list[Opened | OpenedMesh]:
     """What is left of each part.
 
     A cut across x at 10 takes away what is on the viewer's side of x = 10, so that you
@@ -59,11 +62,36 @@ def cut_away(
         if isinstance(cut, Along)
         else _corner(parts, cut, toward)
     )
-    return [_cut(part, space, slices) for part in parts]
+    plain = [(np.array(tuple(at)), np.array(tuple(way))) for at, way in slices]
+    return [
+        open_mesh(part, plain) if isinstance(part, Mesh) else _cut(part, space, slices)
+        for part in parts
+    ]
+
+
+def _ends(
+    parts: Sequence[Solid | Compound | Mesh], plane: Plane | None = None
+) -> tuple[list[float], list[float]]:
+    """The lowest and highest x, y and z of all of them, seen from a plane if given."""
+    ends: list[list[float]] = []
+    for part in parts:
+        if isinstance(part, Mesh):
+            points = part.points
+            if plane:
+                ways = [tuple(it) for it in (plane.x_dir, plane.y_dir, plane.z_dir)]
+                points = (points - tuple(plane.origin)) @ np.array(ways).T
+            ends += [points.min(axis=0).tolist(), points.max(axis=0).tolist()]
+        else:
+            seen = part.moved(plane.location.inverse()) if plane else part
+            box = seen.bounding_box()
+            ends += [[*box.min], [*box.max]]
+    return [min(it) for it in zip(*ends, strict=True)], [
+        max(it) for it in zip(*ends, strict=True)
+    ]
 
 
 def _beside_plane(
-    parts: Sequence[Solid | Compound], cut: Along, toward: Vector
+    parts: Sequence[Solid | Compound | Mesh], cut: Along, toward: Vector
 ) -> tuple[Solid, list[Slice]]:
     """The space to take away, seen from the viewer, and where that ends."""
     plane = cut.plane
@@ -71,9 +99,7 @@ def _beside_plane(
     if abs(slope) < 1e-9:
         message = "From this view, that cut is only seen from its edge."
         raise ValueError(f"{message} Pick another view.")
-    boxes = [part.moved(plane.location.inverse()).bounding_box() for part in parts]
-    low = [min(tuple(box.min)[i] for box in boxes) for i in range(3)]
-    high = [max(tuple(box.max)[i] for box in boxes) for i in range(3)]
+    low, high = _ends(parts, plane)
     if not low[2] + 1e-6 < cut.distance < high[2] - 1e-6:
         reach = f"The parts go from {_tidy(low[2])} to {_tidy(high[2])} from there."
         raise ValueError(f"The cut at distance {cut.distance:g} misses. {reach}")
@@ -94,17 +120,17 @@ def _tidy(value: float) -> str:
 
 
 def _corner(
-    parts: Sequence[Solid | Compound],
+    parts: Sequence[Solid | Compound | Mesh],
     cut: Mapping[Axis, float],
     toward: Sequence[float],
 ) -> tuple[Solid, list[Slice]]:
     """The same, for one or more cuts across an axis."""
     slices: list[Slice] = []
-    boxes = [part.bounding_box() for part in parts]
-    size = max(max(box.max - box.min) for box in boxes)
+    boxes = [_ends([part]) for part in parts]
+    size = max(end - start for box in boxes for start, end in zip(*box, strict=True))
     # The space to take away. It reaches past everything, except where it is cut.
-    low = [min(tuple(box.min)[i] for box in boxes) - size for i in range(3)]
-    high = [max(tuple(box.max)[i] for box in boxes) + size for i in range(3)]
+    low = [min(box[0][i] for box in boxes) - size for i in range(3)]
+    high = [max(box[1][i] for box in boxes) + size for i in range(3)]
     for axis, at in cut.items():
         if axis not in AXES:
             raise ValueError(f'A cut is across x, y or z, not "{axis}".')

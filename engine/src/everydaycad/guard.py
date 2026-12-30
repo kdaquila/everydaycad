@@ -29,6 +29,16 @@ from typing import Annotated, Literal, TypeAliasType, TypeVar, Union, cast
 from everydaycad.closest import closest, quoted
 from everydaycad.format import NotFound
 from everydaycad.formulas import FormulaError
+from everydaycad.works import refusal
+
+MESH_ROWS = {
+    "up_to": "upTo",
+    "add_sketch": "sketchOn",
+    "project": "project",
+    **dict.fromkeys(("add_plane", "add_axis", "add_point", "add_ucs"), "placeOn"),
+    **dict.fromkeys(("revolve", "sweep"), "line"),
+}
+"""Why a part that is a mesh can't be passed there, as `works.json` calls it."""
 
 
 class ArgumentError(TypeError, ValueError):
@@ -608,6 +618,10 @@ class _Rules:
 
     def _misfit(self, name: str, kind: Kind, value: object) -> ArgumentError:
         words = self._words(name) or kind.words or "something else"
+        row = MESH_ROWS.get(name) or MESH_ROWS.get(self.called)
+        is_part = type(value).__name__ == "Part"
+        if row and is_part and getattr(value, "is_mesh", False):
+            return ArgumentError(refusal(str(getattr(value, "name", "")), row))
         message = f"{name} has to be {words}, not {shown(value)}."
         hint = self._hint(name, kind, value)
         kinds = {"Size": WrongSize, "str": WrongName}

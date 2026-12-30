@@ -54,7 +54,7 @@ model.picture("wall-plate.png")
 
 Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. A part's `material` is "plain", "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
 
-The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine and clear plastic too.
+The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine, clear plastic and textures too, such as the grain of wood. A material keeps the texture of what it is `like`.
 
 ## Changing a file
 
@@ -121,6 +121,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - For something that is the same on both sides, make one half and mirror it: `part.mirror("YZ")` joins the other half, `part.mirror("YZ", hole)` does it for one step, and `right.mirrored_copy("YZ", name="Left")` makes a linked left part of a right one. `across` can be any flat face or plane.
 - For a whole mechanism several times, such as the keys of a piano, build one, and then `made = document.duplicate_parts([key, hammer], (0, 24, 0))`. The joints, relationships, rigid groups and limits between those parts come along, and so do the joints to what is grounded. `made.joints["Hammer hinge"]` is the joint of the copy. A part drawn in the document gets steps of its own, so a later change to the original isn't in the copies. Get the first one right before you copy it. A part that is a copy itself still follows its original.
 - A STEP file from another CAD program comes in with `parts = model.import_file("motor.step")`, a part for each solid in it, where that file has it. Build on it and measure it as on any part, but don't guess the names of its faces: take them from `part.faces`. For a newer version of the file use `model.update_import(part, "motor v2.step")`, never a second import, and read what it gives back: `broken` has what lost its face, and `lost` the parts whose solid is gone.
+- An STL or OBJ file comes in as one part that is only triangles, to look at and design around: `[bust] = model.import_file("bust.stl", unit="mm")`. The file doesn't say its unit, so ask the person if the size doesn't make it clear. Color, move, measure and export it (not as STEP), but nothing can be built on it. `part.is_mesh` says so, and each error says what to do instead.
 - A DXF or SVG drawing goes into a sketch: `drawing = sketch.import_file("gasket.dxf")`. Look at `drawing.size` (mm) and `drawing.left_out` before you go on. If the file doesn't say its unit, ask the person, and give `unit="in"` or `width=120`. It stays one piece that moves together, until `sketch.let_go(drawing.name)`.
 
 ## Names
@@ -147,7 +148,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 `model.export("hinge.glb")` saves every part for other programs. How the name ends says what it is:
 
 - `.step`: exact solids, for FEA and other CAD programs.
-- `.glb`: triangles with names, colors, materials and hinges, for Blender and Godot.
+- `.glb`: triangles with names, colors, materials, textures and hinges, for Blender and Godot.
 - `.stl`: only triangles.
 - `.svg` and `.dxf`: the outline of one sketch or one flat face in its real size, for laser cutters, craft cutters and CNC routers. Pass that instead of parts: `model.export("lid.svg", lid.face("lid/top"))` or `model.export("lid.dxf", sketch)`. Construction lines are left out. Tell the person `model.exported_size`, in mm, so they can compare it with what the cutter's program shows.
 

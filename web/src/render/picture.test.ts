@@ -1,0 +1,175 @@
+import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Texture, Vector2, Vector3 } from "three";
+import { expect, test } from "vite-plus/test";
+
+import { boxForTest } from "@/section/solidsForTest";
+import { lookOf } from "@/state/materials";
+import type { Light } from "@/view/looks";
+import { linear, sunOf } from "@/view/realMaterial";
+
+import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
+import { makeScene, type Subject } from "./scene";
+import { nextPicture } from "./steps";
+
+const box = boxForTest("box", [0, 0, 0], [10, 10, 10]);
+const subject = (change: Partial<Subject> = {}): Subject => ({
+  parts: [{ solid: box, look: lookOf(null, "steel") }],
+  light: "studio",
+  pose: { target: new Vector3(5, 5, 5), distance: 60, yaw: 0.5, pitch: 0.5 },
+  isOrthographic: false,
+  around: { center: new Vector3(5, 5, 5), radius: 9, floor: 0 },
+  background: "#3b4045",
+  width: 200,
+  height: 100,
+  ...change,
+});
+const meshes = ({ scene }: ReturnType<typeof makeScene>) =>
+  scene.children.filter((child) => child instanceof Mesh);
+const surface = (mesh?: Mesh) => {
+  if (!(mesh?.material instanceof MeshPhysicalMaterial)) throw new Error("It has no surface.");
+  return mesh.material;
+};
+/** How many of 255 steps of a screen two colors are apart. */
+const apart = (one: Color, two: Color) =>
+  255 *
+  Math.max(
+    ...["r", "g", "b"].map((part) => {
+      const [a, b] = [one, two].map((color) => color.clone().convertLinearToSRGB());
+      return Math.abs(Reflect.get(a!, part) - Reflect.get(b!, part));
+    }),
+  );
+
+test.each<Light>(["studio", "workshop", "outdoors"])(
+  "the sun of %s is where it is in the 3D view, and as strong",
+  (light) => {
+    const { picture, width, height } = pictureOfRoom(light);
+    const { toward, color, intensity } = sunOf(light);
+    // The brightest pixel lies in it.
+    let brightest = 0;
+    for (let at = 0; at < picture.length; at += 4)
+      if (picture[at]! > picture[brightest]!) brightest = at;
+    const pixel = brightest / 4;
+    const up = ((Math.floor(pixel / width) + 0.5) / height - 0.5) * Math.PI;
+    const round = (((pixel % width) + 0.5) / width - 0.5) * 2 * Math.PI;
+    const way = new Vector3(
+      Math.cos(round) * Math.cos(up),
+      Math.sin(up),
+      Math.sin(round) * Math.cos(up),
+    );
+    expect((way.angleTo(toward) * 180) / Math.PI).toBeLessThan(1.6);
+
+    // All that comes from there is as much as from the lamp, but for the little of the room behind.
+    let red = 0;
+    for (let at = 0; at < picture.length; at += 4) {
+      if (picture[at]! < picture[brightest]! / 2) continue;
+      const tall = ((Math.floor(at / 4 / width) + 0.5) / height - 0.5) * Math.PI;
+      red += picture[at]! * Math.cos(tall) * (Math.PI / height) * ((2 * Math.PI) / width);
+    }
+    expect(red / (color.r * intensity)).toBeCloseTo(1, 1);
+  },
+);
+
+test("a color comes out of the picture as it went in", () => {
+  for (const color of ["#3b4045", "#ffffff", "#101418", "#c83c32"]) {
+    // White is more than this way of drawing light can reach.
+    const wanted = linear(color).multiplyScalar(0.7);
+    expect(apart(toneMapped(lightFor(wanted)), wanted)).toBeLessThan(1);
+  }
+});
+
+test.each<Light>(["studio", "workshop", "outdoors"])(
+  "in %s, the empty ground can't be told from the background",
+  (light) => {
+    const made = makeScene(subject({ light }));
+    const { color } = surface(meshes(made)[1]);
+    const lit = color
+      .clone()
+      .multiply(pictureOfRoom(light).onGround)
+      .multiplyScalar(1 / Math.PI);
+    expect(apart(toneMapped(lit), linear("#3b4045"))).toBeLessThan(1);
+  },
+);
+
+test("the ground isn't in the way of a look from below", () => {
+  expect(meshes(makeScene(subject()))).toHaveLength(2);
+  const pose = { target: new Vector3(5, 5, 5), distance: 60, yaw: 0.5, pitch: -0.8 };
+  expect(meshes(makeScene(subject({ pose })))).toHaveLength(1);
+  // Without perspective, a look from just a little below already sees under the parts.
+  const level = { ...pose, pitch: 0 };
+  const below = { ...pose, pitch: -0.05 };
+  expect(meshes(makeScene(subject({ pose: level, isOrthographic: true })))).toHaveLength(2);
+  expect(meshes(makeScene(subject({ pose: below, isOrthographic: true })))).toHaveLength(1);
+});
+
+test("clear parts are see-through, and light goes straight on in them", () => {
+  const look = { ...lookOf(null, "acrylic"), opacity: 0.3 };
+  const clear = surface(meshes(makeScene(subject({ parts: [{ solid: box, look }] })))[0]);
+  expect(clear).toMatchObject({ transparent: true, transmission: 0 });
+  // In light, a bright surface covers much more than on the screen.
+  expect(clear.opacity).toBeGreaterThan(0.03);
+  expect(clear.opacity).toBeLessThan(0.2);
+  expect(surface(meshes(makeScene(subject()))[0])).toMatchObject({
+    transparent: false,
+    opacity: 1,
+  });
+});
+
+const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
+
+test("a clear surface comes out as when the colors are mixed on the screen", () => {
+  for (const gray of [0.02, 0.6]) {
+    const [clear, behind] = [new Color(gray, gray, gray), new Color(0.05, 0.05, 0.05)];
+    const opacity = opacityFor(0.25, clear, behind);
+    const wanted = screen(behind).lerp(screen(clear), 0.25);
+    expect(screen(behind.clone().lerp(clear, opacity)).r).toBeCloseTo(wanted.r, 2);
+  }
+  expect(opacityFor(0.25, new Color(0.1, 0.1, 0.1), new Color(0.1, 0.1, 0.1))).toBe(0.25);
+});
+
+test("the tracer gets its own copy of the triangles, which it sorts", () => {
+  const [mesh] = meshes(makeScene(subject()));
+  const index = mesh!.geometry.index!;
+  expect(index.array).toEqual(box.triangles);
+  expect(index.array).not.toBe(box.triangles);
+});
+
+test.each([true, false])(
+  "the middle of the picture is what the view turns around (orthographic: %s)",
+  (isOrthographic) => {
+    const made = makeScene(subject({ isOrthographic }));
+    const ray = new Raycaster();
+    ray.setFromCamera(new Vector2(0, 0), made.camera);
+    expect(ray.ray.distanceToPoint(new Vector3(5, 5, 5))).toBeLessThan(1e-6);
+    expect(ray.intersectObjects(meshes(made))[0]?.object).toBe(meshes(made)[0]);
+  },
+);
+
+function allPictures(wanted: number) {
+  const pictures: number[] = [];
+  let have = 0;
+  while (have < wanted) {
+    have = nextPicture(have, wanted, true);
+    pictures.push(have);
+  }
+  return pictures;
+}
+
+test("with Denoise there is a picture early, then after four times as many samples", () => {
+  expect(allPictures(3)).toEqual([3]);
+  expect(allPictures(16)).toEqual([16]);
+  expect(allPictures(64)).toEqual([8, 64]);
+  expect(allPictures(256)).toEqual([8, 32, 256]);
+  expect(allPictures(1024)).toEqual([8, 32, 128, 1024]);
+  expect(nextPicture(0, 1024, false)).toBe(1024);
+});
+
+test("each part has the texture of its material, where it is in the 3D view", () => {
+  const parts = (["wood", "plain"] as const).map((name) => ({
+    solid: box,
+    look: lookOf(null, name),
+  }));
+  const picture = new Texture();
+  const [wood, plain] = meshes(makeScene(subject({ parts }), new Map([["wood", picture]])));
+  expect(surface(wood).map).toBe(picture);
+  expect(wood!.geometry.getAttribute("uv").array).toEqual(box.uvs);
+  expect(surface(plain).map).toBeNull();
+});

@@ -32,6 +32,7 @@ from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relati
 from everydaycad.freeing import free_in
 from everydaycad.looks import linear_color
 from everydaycad.materials import Dress, dressed
+from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
@@ -50,7 +51,7 @@ FITTING = "KHR_texture_transform"
 
 def to_glb(
     file: EcadFile,
-    solids: Mapping[str, NamedSolid],
+    solids: Mapping[str, NamedSolid | PartMesh],
     seats: Seats,
     assemblies: Mapping[str, Assembly],
     fineness: Fineness | float,
@@ -81,7 +82,7 @@ class _Hang:
 class _Writer:
     def __init__(
         self,
-        solids: Mapping[str, NamedSolid],
+        solids: Mapping[str, NamedSolid | PartMesh],
         seats: Seats,
         assemblies: Mapping[str, Assembly],
         fineness: Fineness | float,
@@ -252,41 +253,25 @@ class _Writer:
     def _mesh(self, part: Part, dress: Dress, pivot: Array) -> int:
         """One mesh for the part, and which of its triangles belong to which face."""
         solid = self._solids[part.id]
-        shape = solid.shape
-        unroller = Unroller(shape)
-        cut_into_triangles(shape, self._fineness)
-
-        points: list[Array] = []
-        normals: list[Array] = []
-        laid_out: list[Array] = []
-        triangles: list[NDArray[np.int64]] = []
-        faces: list[Json] = []
-        corner = start = 0
-        for face in shape.faces():
-            mesh = read_mesh(face)
-            if mesh is None:
-                raise RuntimeError("Open CASCADE couldn't turn a face into triangles")
-            points.append(mesh.points)
-            normals.append(mesh.normals)
-            laid_out.append(unroller.lay_out(face, mesh))
-            triangles.append(mesh.triangles + corner)
-            count = len(mesh.triangles)
-            names = solid.names[face]
-            faces.append({"names": names, "start": start, "count": count})
-            corner += len(mesh.points)
-            start += count
-        self.triangles += start
+        if isinstance(solid, PartMesh):
+            points, normals, laid_out, triangles = solid.mesh.laid_out
+            faces: list[Json] = [
+                {"names": [solid.name], "start": 0, "count": len(triangles)}
+            ]
+        else:
+            points, normals, laid_out, triangles, faces = self._faces(solid)
+        self.triangles += len(triangles)
 
         index = len(self._meshes)
-        places = _meters(np.concatenate(points) - pivot).astype(np.float32)
+        places = _meters(points - pivot).astype(np.float32)
         spot = self._add(places, "VEC3", FLOATS, CORNERS)
         self._accessors[spot] |= {
             "min": places.min(axis=0).tolist(),
             "max": places.max(axis=0).tolist(),
         }
-        facing = _y_up(np.concatenate(normals)).astype(np.float32)
-        uvs = (np.concatenate(laid_out) / 1000).astype(np.float32)
-        order = np.concatenate(triangles).astype(np.uint32).ravel()
+        facing = _y_up(normals).astype(np.float32)
+        uvs = (laid_out / 1000).astype(np.float32)
+        order = triangles.astype(np.uint32).ravel()
         piece = {
             "attributes": {
                 "POSITION": spot,
@@ -300,6 +285,40 @@ class _Writer:
             {"name": part.name, "primitives": [piece], "extras": {"faces": faces}}
         )
         return index
+
+    def _faces(
+        self, solid: NamedSolid
+    ) -> tuple[Array, Array, Array, NDArray[np.int64], list[Json]]:
+        """Points, the way each faces, where each is on a texture, the triangles, and
+        which are of which face."""
+        unroller = Unroller(solid.shape)
+        cut_into_triangles(solid.shape, self._fineness)
+        points: list[Array] = []
+        normals: list[Array] = []
+        laid_out: list[Array] = []
+        triangles: list[NDArray[np.int64]] = []
+        faces: list[Json] = []
+        corner = start = 0
+        for face in solid.shape.faces():
+            mesh = read_mesh(face)
+            if mesh is None:
+                raise RuntimeError("Open CASCADE couldn't turn a face into triangles")
+            points.append(mesh.points)
+            normals.append(mesh.normals)
+            laid_out.append(unroller.lay_out(face, mesh))
+            triangles.append(mesh.triangles + corner)
+            count = len(mesh.triangles)
+            names = solid.names[face]
+            faces.append({"names": names, "start": start, "count": count})
+            corner += len(mesh.points)
+            start += count
+        return (
+            np.concatenate(points),
+            np.concatenate(normals),
+            np.concatenate(laid_out),
+            np.concatenate(triangles),
+            faces,
+        )
 
     def _material(self, dress: Dress) -> int:
         """Parts of the same material share one. Only one that somebody chose is said in
@@ -396,7 +415,9 @@ def _steady(placing: Placing) -> tuple[float, float, float]:
     return x, y, z
 
 
-def _hangs(home: EcadDocument, solids: Mapping[str, NamedSolid]) -> dict[str, _Hang]:
+def _hangs(
+    home: EcadDocument, solids: Mapping[str, NamedSolid | PartMesh]
+) -> dict[str, _Hang]:
     """What each part hangs on, if anything. A node can only sit under one other, so
     this goes from joint to joint, starting at what stays where it is."""
     problems = [

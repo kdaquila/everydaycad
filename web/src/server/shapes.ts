@@ -10,6 +10,18 @@ export interface Edge extends EdgeShape {
   line: Float32Array;
 }
 
+/** What there is more of a part that is a mesh. All of it is one face, without edges or corners. */
+export interface Mesh {
+  /** If it has gaps, it has no volume. */
+  closed: boolean;
+  /** Where it is sharp or ends. Each two points are one line. */
+  lines: Float32Array;
+  /** Its points where it was drawn, however it was moved since. A spot on it is named after those. */
+  drawn: Float32Array;
+  /** Where one of those is now. */
+  placed: (at: [number, number, number]) => [number, number, number];
+}
+
 /** A part as it is drawn. The points and normals of its faces have three numbers each. */
 export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle" | "corners"> {
   positions: Float32Array;
@@ -19,6 +31,7 @@ export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle
   triangles: Uint32Array;
   faces: Face[];
   edges: Edge[];
+  mesh?: Mesh;
 }
 
 /** What the engine made of one version of a file. */
@@ -50,7 +63,7 @@ export function readShapes(
 
   return {
     ...rest,
-    parts: parts.map(({ id, key, volume, middle, points, corners, faces, edges }) => {
+    parts: parts.map(({ id, key, volume, middle, points, corners, faces, edges, mesh }) => {
       let count = 0;
       const placed = faces.map((face) => {
         const start = count;
@@ -59,7 +72,7 @@ export function readShapes(
       });
       const along = edges.reduce((sum, edge) => sum + edge.points, 0);
       const start = next;
-      next += (2 * points + count + along) * 12 + points * 8;
+      next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12 + points * 8;
       const same = known.get(key);
       if (same) return same;
 
@@ -75,6 +88,7 @@ export function readShapes(
         at += rows * wide * 4;
         return new kind(numbers, from, rows * wide);
       };
+      const positions = take(Float32Array, points);
       return {
         id,
         key,
@@ -82,11 +96,19 @@ export function readShapes(
         middle,
         corners,
         faces: placed,
-        positions: take(Float32Array, points),
+        positions,
         normals: take(Float32Array, points),
         uvs: take(Float32Array, points, 2),
         triangles: take(Uint32Array, count),
         edges: edges.map((edge) => ({ ...edge, line: take(Float32Array, edge.points) })),
+        ...(mesh && {
+          mesh: {
+            closed: mesh.closed,
+            lines: take(Float32Array, 2 * mesh.lines),
+            drawn: positions,
+            placed: (place: [number, number, number]) => place,
+          },
+        }),
       };
     }),
   };

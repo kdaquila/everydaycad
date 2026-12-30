@@ -1,5 +1,6 @@
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
+import { meshesNow } from "@/model/works";
 import { NumberField, SelectField } from "@/pieces/fields";
 import { Outcome, PickedRow } from "@/pieces/picked";
 import { ToolGroup } from "@/pieces/ToolButton";
@@ -82,7 +83,8 @@ function Faces({ draft, document, list, label, troubles }: FacesProps) {
 /** Which part, for a new one. Clicking one of its faces does the same. */
 function PartField({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const there = new Set(solidsBefore().map(({ id }) => id));
-  const parts = document.parts.filter(({ id }) => there.has(id));
+  const meshes = meshesNow();
+  const parts = document.parts.filter(({ id }) => there.has(id) && !meshes.has(id));
   if (draft.id || parts.length < 2) return null;
   return (
     <SelectField

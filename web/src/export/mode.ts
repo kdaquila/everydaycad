@@ -20,6 +20,7 @@ import { describe } from "@/model/names";
 import { shownParts } from "@/model/open";
 import { asLength } from "@/model/readout";
 import { type Picked, useSelection } from "@/model/selection";
+import { whyNotAs, whyNotWith } from "@/model/works";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import type { Outlined } from "@/server/messages";
@@ -65,9 +66,8 @@ export function partsFor(
   };
 }
 
-/** What someone is still busy with isn't in the file, so it wouldn't be in the export either. */
-export function whyNotExport() {
-  if (whyNoDocument()) return whyNoDocument();
+/** What has to be finished first, if a tool or a sketch is open. */
+export function whyNotBesideTool() {
   if (useSketch.getState().open) return "Finish the sketch first.";
   if (isPlacing()) return whyNotBesidePlacing();
   if (isExtruding()) return whyNotBesideExtrude();
@@ -84,6 +84,13 @@ export function whyNotExport() {
   if (isSectioning()) return whyNotBesideSection();
   if (hasDraft()) return "Finish the new variable first.";
   if (usePickAgain.getState().chosen) return "Finish picking the face first.";
+  return undefined;
+}
+
+/** What someone is still busy with isn't in the file, so it wouldn't be in the export either. */
+export function whyNotExport() {
+  const reason = whyNoDocument() ?? whyNotBesideTool();
+  if (reason) return reason;
   const document = currentDocument();
   return document && (hasPart(document) || document.steps.some(({ kind }) => kind === "sketch"))
     ? undefined
@@ -99,6 +106,8 @@ export function outlineOf(document: EcadDocument, selected: Picked[]): Outlined 
   if (others.length) return "Select only one sketch or flat face.";
   if (only.kind === "step" && document.steps.find(({ id }) => id === only.name)?.kind === "sketch")
     return { kind: "sketch", name: only.name };
+  const whyNot = whyNotWith(only.part, "exportOutline");
+  if (whyNot) return whyNot;
   if (only.kind !== "face") return "Select a flat face in the view, or a sketch in the list.";
   const solid = shownParts().find((each) => each.solid.id === only.part)?.solid;
   const face = solid?.faces.find(({ name }) => name === only.name);
@@ -199,7 +208,7 @@ const BUSY = "It is being made. This can take a moment.";
 
 export function whyNotReady(draft: Draft, parts: Part[]) {
   if (draft.isBusy) return BUSY;
-  if (parts.length) return undefined;
+  if (parts.length) return whyNotAs(parts, get().format);
   return draft.isOnlySelected
     ? "Select a part in the view or in the list. Hold Shift for more than one."
     : "There's no part to export yet.";
@@ -224,7 +233,7 @@ export function fileNameFor(name: string, format: string) {
 }
 
 /** Hands it to the browser, which keeps it with other downloads and never replaces one. */
-function download(data: Uint8Array<ArrayBuffer>, name: string) {
+export function download(data: Uint8Array<ArrayBuffer> | Blob, name: string) {
   const url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;

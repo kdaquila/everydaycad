@@ -143,4 +143,4 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1) and some npm packages, whose licenses come with the built page. The engine uses separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).
+MIT, see [LICENSE](LICENSE). The page includes the Inter font (SIL Open Font License 1.1), the [weights of Intel's Open Image Denoise](https://github.com/RenderKit/oidn-weights) (Apache 2.0), which take the grain out of renders, and some npm packages. Their licenses come with the built page. The engine uses separate packages with their own licenses, including build123d (Apache 2.0), and Open CASCADE and planegcs (LGPL).

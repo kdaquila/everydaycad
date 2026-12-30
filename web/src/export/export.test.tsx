@@ -236,6 +236,44 @@ test("clicking the other choice while it is being made doesn't lose the file", a
   expect(isExporting()).toBe(false);
 });
 
+test("a mesh can't be in a STEP file, and the panel says why", async () => {
+  const [home, other] = file.documents;
+  const scan = { id: "scan", name: "Scan" };
+  openForTest({
+    ...file,
+    documents: [
+      {
+        ...home!,
+        parts: [...home!.parts, scan],
+        steps: [
+          ...home!.steps,
+          { ...scan, kind: "mesh", part: "scan", file: "s-0a1b2c3d.stl", unit: "mm" },
+        ],
+      },
+      other!,
+    ],
+  });
+  useServer.setState({ exportParts });
+  start();
+  press("STEP");
+  const form = screen.getByRole("form", { name: "Export" });
+  expect(form.textContent).toContain('"Scan" is a mesh. STEP only holds exact shapes.');
+  expect(button("OK").ariaDisabled).toBe("true");
+  press("STL");
+  expect(form.textContent).not.toContain("is a mesh");
+  press("SVG");
+  act(() => select({ kind: "spot", part: "scan", name: "1 2 3" }));
+  expect(form.textContent).toContain(
+    '"Scan" is a mesh. It has no flat faces to take an outline of',
+  );
+  act(() => select(null));
+  press("STL");
+  await ok();
+  expect(exportParts).toHaveBeenCalledWith(
+    expect.objectContaining({ format: "stl", parts: ["plate", "arm", "scan"] }),
+  );
+});
+
 const drawn = { kind: "step", part: "", name: "drawn" } as const;
 const outlined = (size: [number, number]) => ({ data: new Uint8Array(3), size });
 

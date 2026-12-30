@@ -2,6 +2,7 @@ import type { Position } from "@/format";
 import { type RefObject, useEffect } from "react";
 
 import { hover } from "@/model/selection";
+import { whyNotWith } from "@/model/works";
 import { madePlanes, nameOf } from "@/plane/bases";
 import { visibleSolids } from "@/section/shown";
 import { currentDocument } from "@/state/file";
@@ -22,6 +23,17 @@ import { type DrawingTool, type Spot, toolCalled } from "./tools";
 
 /** A second click this soon, in milliseconds, belongs to the one that started the sketch. */
 const DOUBLE_CLICK = 500;
+
+/** Tools that can pick edges and faces of parts. A mesh has none, so a click on it gets the reason. */
+const TAKES_EDGES = new Set<string>([
+  "project",
+  "dimension",
+  "coincident",
+  "tangent",
+  "parallel",
+  "perpendicular",
+  "symmetric",
+]);
 
 /** The tool that has the press under way. */
 let holder: DrawingTool | undefined;
@@ -62,7 +74,7 @@ function choose(element: HTMLElement, event: Mouse) {
   const { on, face } = aimAt(element, event);
   const start = face ? startOn(face) : PICK_ONE;
   if (on) startOnPlane(on);
-  else if (typeof start === "string") say(start);
+  else if (typeof start === "string") say(whyNotWith(face?.part, "sketchOn") ?? start);
   else sketchOn(start);
 }
 
@@ -178,6 +190,11 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
         holder = tool;
         lastSpot = spot;
         wasTaken = true;
+      } else if (tool && TAKES_EDGES.has(tool.id)) {
+        const { x, y } = pixelIn(element, event);
+        const met = castRay(visibleSolids(), rayAt(lensOf(element), x, y));
+        const whyNot = whyNotWith(met?.thing.part, "project");
+        if (whyNot) say(whyNot);
       }
       look();
     };

@@ -22,6 +22,7 @@ from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
 from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
+from everydaycad.flattening import from_its_sides, longest_first
 from everydaycad.looks import (
     LIGHTS,
     Lamps,
@@ -32,6 +33,14 @@ from everydaycad.looks import (
     to_screen,
 )
 from everydaycad.measure import Exact, Place, in_place
+from everydaycad.mesh_picture import (
+    OpenedMesh,
+    fill_cap,
+    fill_many,
+    stroke_many,
+    whole_mesh,
+)
+from everydaycad.meshes import Mesh
 from everydaycad.meshing import read_mesh
 from everydaycad.overlaps import run
 from everydaycad.placing import Placing
@@ -73,11 +82,11 @@ SMALLEST_SIZE, LARGEST_SIZE = 10, 10_000  # pixels wide or high
 
 
 def draw(
-    parts: Sequence[Solid | Compound],
+    parts: Sequence[Solid | Compound | Mesh],
     view: View | Place = "corner",
     size: tuple[int, int] = (1200, 900),
     *,
-    close_up: Exact | Place | None = None,
+    close_up: Exact | Mesh | Place | None = None,
     across: float | None = None,
     cut: Cut | None = None,
     looks: Sequence[Look] | None = None,
@@ -120,7 +129,9 @@ def draw(
     ]
     low, high = _box(parts)
     whole = float(np.linalg.norm(high - low))
-    shown = [Opened(part) for part in parts]
+    shown: list[Opened | OpenedMesh] = [
+        whole_mesh(part) if isinstance(part, Mesh) else Opened(part) for part in parts
+    ]
     if cut:
         shown = cut_away(parts, cut, tuple(toward))
     width, height = size[0] * FINER, size[1] * FINER
@@ -129,7 +140,7 @@ def draw(
     if close_up is None and across is None:
         # Fit everything in.
         meshes = [
-            _mesh(part.shape, part.made, detail, unroller=unroller)
+            _triangles(part, detail, unroller=unroller)
             for part, unroller in zip(shown, unrollers, strict=True)
         ]
         seen = np.concatenate([corners for corners, *_ in meshes]) @ camera.T
@@ -149,6 +160,10 @@ def draw(
     def to_pixels(points: Array) -> Array:
         moved = (points @ camera.T - middle) * scale
         return moved * (1, -1, 1) + (width / 2, height / 2, 0)
+
+    def from_pixels(points: Array) -> Array:
+        moved = (points - (width / 2, height / 2, 0)) * (1, -1, 1)
+        return (moved / scale + middle) @ camera
 
     def is_near(thing: Face | Edge) -> bool:
         """Whether any of it can be in the picture."""
@@ -178,7 +193,7 @@ def draw(
 
         trim = in_picture
         meshes = [
-            _mesh(part.shape, part.made, detail, trim, unroller)
+            _triangles(part, detail, trim, unroller)
             for part, unroller in zip(shown, unrollers, strict=True)
         ]
     image = np.full((height, width, 3), screen_color(BACKGROUND))
@@ -217,6 +232,26 @@ def draw(
             shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
+        part = shown[index]
+        if isinstance(part, OpenedMesh):
+            colors = shades.reshape(-1, 3, shades.shape[1])
+            fill_many(onto, near, triangles[facing], colors, finish)
+            for cap in part.caps:
+                way = cap.on[1][None]
+                shade = (
+                    lamps.on(way, look)
+                    if lamps
+                    else _light(way) * screen_color(look.color)
+                )
+
+                def is_striped(
+                    x: NDArray[np.int64], y: NDArray[np.int64]
+                ) -> NDArray[np.bool_]:
+                    return (x + leaning * y) % (STRIPE * FINER) < 2 * FINER
+
+                fill_cap(onto, near, cap, to_pixels, from_pixels, shade[0], is_striped)
+            striped = striped[:0]
+            triangles, shades, facing = triangles[:0], shades[:0], facing[:0]
         for triangle, shade, stripes in zip(
             triangles[facing],
             shades.reshape(-1, 3, shades.shape[1]),
@@ -231,9 +266,10 @@ def draw(
     for index in range(len(meshes)):
         if index not in clear:
             paint(index)
-    if len(shown) > 1:
+    exact = [part for part in shown if isinstance(part, Opened)]
+    if len(exact) > 1:
         # Just in front of both parts, which are equally far away there.
-        for clash in find_clashes(shown):
+        for clash in find_clashes(exact):
             corners, *_ = _mesh(Compound([clash]), frozenset(), detail, trim)
             red = np.tile(screen_color(CLASH), (3, 1))
             triangles = to_pixels(corners).reshape(-1, 3, 3)
@@ -250,6 +286,11 @@ def draw(
     for part, look in zip(shown, looks, strict=True):
         color = look.color if light else look.shaded
         ink = screen_color(EDGE_ON_DARK if is_dark(color) else EDGE)
+        if isinstance(part, OpenedMesh):
+            ends = [part.lines, *(cap.outline for cap in part.caps if not cap.others)]
+            lines = to_pixels(np.concatenate(ends).reshape(-1, 3)).reshape(-1, 2, 3)
+            stroke_many(image, behind, lines, ink, FINER)
+            continue
         for line in _edge_lines(part, to_pixels, width, height):
             _stroke(image, behind, line, ink)
 
@@ -285,14 +326,18 @@ def _toward(view: View | Place) -> Array:
     return _unit(np.where(abs(_unit(toward)) < 1e-9, 0, toward))
 
 
-def _box(parts: Iterable[Exact]) -> tuple[Array, Array]:
-    boxes = [part.bounding_box() for part in parts]
-    low = np.min([tuple(box.min) for box in boxes], axis=0)
-    high = np.max([tuple(box.max) for box in boxes], axis=0)
-    return low, high
+def _box(parts: Iterable[Exact | Mesh]) -> tuple[Array, Array]:
+    ends: list[Array] = []
+    for part in parts:
+        if isinstance(part, Mesh):
+            ends += part.box
+        else:
+            box = part.bounding_box()
+            ends += [np.array(tuple(box.min)), np.array(tuple(box.max))]
+    return np.min(ends, axis=0), np.max(ends, axis=0)
 
 
-def _subject(thing: Exact | Place | None, low: Array, high: Array) -> Array:
+def _subject(thing: Exact | Mesh | Place | None, low: Array, high: Array) -> Array:
     """The corners of the box around what to look at, or the one point."""
     if isinstance(thing, tuple):
         return np.array([thing], dtype=float)
@@ -308,6 +353,19 @@ def _unit(vector: Array) -> Array:
 
 def _all_of(face: Face) -> list[Face]:
     return [face]
+
+
+def _triangles(
+    part: Opened | OpenedMesh,
+    detail: float,
+    trim: Callable[[Face], list[Face]] = _all_of,
+    unroller: "_Unrolling | None" = None,
+) -> _Mesh:
+    if isinstance(part, Opened):
+        return _mesh(part.shape, part.made, detail, trim, unroller)
+    corners, normals = part.corners.reshape(-1, 3), part.normals.reshape(-1, 3)
+    places = unroller.lay_out_mesh(corners) if unroller else np.zeros((0, 2))
+    return corners, normals, np.zeros(len(part.corners), bool), places
 
 
 def _mesh(
@@ -364,16 +422,27 @@ class _Unrolling:
     """Where a part is on its texture. That goes by how the part was drawn, so it stays
     the same when the part is moved."""
 
-    def __init__(self, part: Solid | Compound, placing: Placing) -> None:
+    def __init__(self, part: Solid | Compound | Mesh, placing: Placing) -> None:
         self._back = placing.undone
-        self._unroller = Unroller(in_place(part, self._back))
+        self._part = part
+        self._unroller = (
+            None if isinstance(part, Mesh) else Unroller(in_place(part, self._back))
+        )
 
     def lay_out(self, face: Face) -> Array:
         """For a face of the part, or a piece of one, that has its triangles."""
         face = in_place(face, self._back)
         mesh = read_mesh(face)
-        assert mesh is not None  # as it has some
+        assert mesh is not None and self._unroller  # as it has some
         return self._unroller.lay_out(face, mesh)
+
+    def lay_out_mesh(self, corners: Array) -> Array:
+        """For the corners of the triangles of a mesh, or what a cut left of them."""
+        assert isinstance(self._part, Mesh)
+        size = self._part.moved(self._back).size
+        drawn = corners @ np.array(self._back.matrix).T + self._back.moved
+        flat, _ = from_its_sides(drawn.reshape(-1, 3, 3), longest_first(size))
+        return flat.reshape(-1, 2)
 
 
 def _textured(pattern: Texture, step: float, shades: Array) -> Array:

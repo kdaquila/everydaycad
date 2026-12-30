@@ -6,7 +6,7 @@ from pathlib import Path
 
 import ezdxf
 import pytest
-from build123d import Box, Pos, export_step
+from build123d import Box, Pos, export_step, export_stl
 
 import everydaycad as ecad
 from everydaycad.format import read, write
@@ -33,7 +33,7 @@ def test_the_python_api_examples(
     moving, mirroring, projecting, checking, *others = others
     combining, *others = others
     rounding, hollowing, planes, markers, importing, *others = others
-    updating, drawing, exporting = others
+    updating, meshing, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
     def run(script: str) -> None:
@@ -78,6 +78,10 @@ def test_the_python_api_examples(
     for name, wide in (("motor", 40), ("motor v2", 50)):
         export_step(Pos(0, 0, 20) * Box(wide, wide, 40), f"{name}.step")
     run(importing + updating)
+    export_stl(Box(30, 30, 60), "bust.stl")
+    exec(compile(meshing, "python-api.md", "exec"), {})
+    assert "(30.0, 30.0, 60.0)" in capsys.readouterr().out
+    assert (tmp_path / "stand and bust.glb").exists()
     dxf = ezdxf.new(units=4)
     dxf.modelspace().add_lwpolyline([(0, 0), (90, 0), (0, 60)], close=True)
     dxf.saveas("gasket.dxf")

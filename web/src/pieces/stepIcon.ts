@@ -10,4 +10,6 @@ export const iconOf = (step: Step): IconName =>
       ? step.across === undefined
         ? "part"
         : "mirror"
-      : step.kind;
+      : step.kind === "mesh"
+        ? "import"
+        : step.kind;

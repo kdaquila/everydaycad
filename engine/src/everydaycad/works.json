@@ -1,0 +1,210 @@
+{
+  "tools": [
+    {
+      "id": "look",
+      "commands": ["zoomToSelection", "xray", "wireframe", "shaded", "edges", "realistic", "render"],
+      "python": ["Model.picture"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "section",
+      "commands": ["section", "editSection", "flipSection"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "material",
+      "commands": ["material"],
+      "python": ["Part.material", "Part.follows_material"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "move",
+      "commands": ["movePart", "putBack"],
+      "python": ["Part.move", "Part.moved", "Part.turn", "Part.turned", "Part.place", "Part.put_back", "Part.drag"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "hold",
+      "commands": ["rigidGroup", "ground"],
+      "python": ["Model.add_rigid_group", "Model.rigid_groups", "Document.rigid_groups", "Part.grounded"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "manage",
+      "commands": ["copyName", "delete", "rename", "group", "ungroup"],
+      "python": ["Model.add_part", "Model.parts", "Document.parts", "Part.id", "Part.name", "Part.rename", "Part.description", "Part.steps", "Part.dependents", "Part.remove", "Part.used_by", "Part.is_mesh"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "bringIn",
+      "commands": ["import"],
+      "steps": ["import", "mesh"],
+      "python": ["Model.import_file", "Model.update_import", "Model.imports", "Model.meshes"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "copy",
+      "commands": ["insertPart", "duplicateWithJoints"],
+      "steps": ["insert"],
+      "python": ["Model.insert_part", "Model.inserts", "Part.original", "Part.copies", "Document.duplicate", "Document.duplicate_parts"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "measurePoints",
+      "python": ["Part.size", "Part.volume"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "measureWhole",
+      "python": ["distance", "closest_points"],
+      "exact": true,
+      "mesh": "Only points on it can be measured from. `part.mesh.nearest((x, y, z))` gives the one nearest to a place."
+    },
+    {
+      "id": "export",
+      "commands": ["export"],
+      "formats": ["stl", "glb"],
+      "python": ["Model.export", "Model.exported_triangles", "Model.exported_size"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "beside",
+      "python": ["Part.add_sketch", "Part.add_plane", "Part.add_axis", "Part.add_point", "Part.add_ucs"],
+      "exact": true,
+      "mesh": true
+    },
+    {
+      "id": "triangles",
+      "python": ["Part.mesh"],
+      "exact": "It is exact. Export it as STL to get triangles.",
+      "mesh": true
+    },
+    {
+      "id": "exportStep",
+      "formats": ["step"],
+      "exact": true,
+      "mesh": "STEP only holds exact shapes. Export it as STL or glTF."
+    },
+    {
+      "id": "exportOutline",
+      "formats": ["svg", "dxf"],
+      "exact": true,
+      "mesh": "It has no flat faces to take an outline of, only triangles. Export it as STL or glTF."
+    },
+    {
+      "id": "sketchOn",
+      "commands": ["sketch"],
+      "steps": ["sketch"],
+      "exact": true,
+      "mesh": "It has no flat faces to sketch on, only triangles. Sketch on a plane instead."
+    },
+    {
+      "id": "project",
+      "commands": ["project"],
+      "steps": ["sketch/constraints", "sketch/dimensions"],
+      "exact": true,
+      "mesh": "It has no edges to bring into a sketch, only triangles. Measure points on it instead."
+    },
+    {
+      "id": "placeOn",
+      "commands": ["plane", "axis", "placePoint", "ucs"],
+      "steps": ["plane", "axis", "point", "ucs"],
+      "exact": true,
+      "mesh": "It has no faces, edges or corners to put this on, only triangles. Measure points on it, and type where this goes."
+    },
+    {
+      "id": "build",
+      "commands": ["extrude", "revolve", "sweep", "loft", "quickBox", "quickCylinder", "quickSphere", "quickPipe", "quickCoil", "hole"],
+      "steps": ["extrude", "revolve", "sweep", "loft"],
+      "python": ["Part.extrude", "Part.cut", "Part.revolve", "Part.sweep", "Part.loft", "Part.hole"],
+      "exact": true,
+      "mesh": "Nothing can be added to it or cut from it. Make a new part beside it instead."
+    },
+    {
+      "id": "upTo",
+      "steps": ["extrude/extent"],
+      "exact": true,
+      "mesh": "It has no faces to go up to, only triangles. Measure how far it is, and type the distance."
+    },
+    {
+      "id": "line",
+      "steps": ["revolve/axis", "sweep/path"],
+      "exact": true,
+      "mesh": "It has no edges to turn around or go along, only triangles. Use a line of a sketch instead."
+    },
+    {
+      "id": "blend",
+      "commands": ["fillet"],
+      "steps": ["fillet", "chamfer"],
+      "python": ["Part.fillet", "Part.chamfer"],
+      "exact": true,
+      "mesh": "It has no edges to round or bevel, only triangles."
+    },
+    {
+      "id": "shell",
+      "commands": ["shell"],
+      "steps": ["shell"],
+      "python": ["Part.shell"],
+      "exact": true,
+      "mesh": "It has no faces, so it can't be hollowed out."
+    },
+    {
+      "id": "combine",
+      "commands": ["combine"],
+      "steps": ["combine"],
+      "python": ["Part.combine"],
+      "exact": true,
+      "mesh": "It can't be joined to another part, cut one, or be cut."
+    },
+    {
+      "id": "array",
+      "commands": ["array"],
+      "steps": ["array"],
+      "python": ["Part.array_line", "Part.array_circle", "Part.array_curve", "Part.array_transform", "Part.array_points", "Model.array_line", "Model.array_circle", "Model.array_curve", "Model.array_transform", "Model.array_points"],
+      "exact": true,
+      "mesh": "Only exact parts can be repeated. Insert or duplicate it instead."
+    },
+    {
+      "id": "mirror",
+      "commands": ["mirror"],
+      "steps": ["mirror", "insert/across"],
+      "python": ["Part.mirror", "Part.mirrored_copy"],
+      "exact": true,
+      "mesh": "Only exact parts can be mirrored. Mirror it where it was made, and import that."
+    },
+    {
+      "id": "joint",
+      "commands": ["joint"],
+      "joints": ["revolute", "rigid", "slider", "cylindrical", "pin-slot", "planar", "ball", "custom", "align", "angle", "center", "tangent"],
+      "python": ["Model.add_revolute", "Model.add_rigid", "Model.add_slider", "Model.add_cylindrical", "Model.add_pin_slot", "Model.add_planar", "Model.add_ball", "Model.add_joint", "Model.add_align", "Model.add_angle", "Model.add_center", "Model.add_tangent"],
+      "exact": true,
+      "mesh": "It has no faces, edges or corners for a joint to sit on. Put it in a rigid group with another part instead."
+    },
+    {
+      "id": "shapes",
+      "python": ["Part.solid", "Part.faces", "Part.edges", "Part.corners", "Part.face", "Part.edge", "Part.corner", "Part.called", "angle"],
+      "exact": true,
+      "mesh": "It has no exact shape, faces, edges or corners, only triangles. Its `mesh` has those."
+    },
+    {
+      "id": "overlaps",
+      "python": ["Model.overlaps"],
+      "exact": true,
+      "mesh": "Only exact parts can be checked for overlaps."
+    }
+  ],
+  "not_about_parts": {
+    "commands": ["newDocument", "renameDocument", "duplicateDocument", "deleteDocument", "newFile", "open", "openElsewhere", "renameFile", "save", "undo", "redo", "copy", "paste", "dissolve", "nextProblem", "search", "editSketch", "editPlane", "pen", "rectangle", "circle", "arc", "conic", "polygon", "slot", "point", "trace", "editExtrude", "editRevolve", "editSweep", "editLoft", "editBlend", "editShell", "editArray", "editMirror", "dimension", "coincident", "level", "tangent", "equal", "parallel", "perpendicular", "symmetric", "regular", "rattle", "newVariable", "front", "right", "top", "back", "left", "bottom", "opposite", "turnLeft", "turnRight", "turnUp", "turnDown", "zoomIn", "zoomOut", "zoomToFit", "backToSketch", "home", "orthographic", "snapping", "showGrid", "showAxes", "studio", "workshop", "outdoors", "history", "modelLayout", "saveLayout"],
+    "python": ["Model.add_document", "Model.add_material", "Model.materials", "Model.add_sketch", "Model.add_plane", "Model.add_axis", "Model.add_point", "Model.add_ucs", "Model.arrays", "Model.axes", "Model.chamfers", "Model.combines", "Model.documents", "Model.extrudes", "Model.fillets", "Model.joints", "Model.lofts", "Model.mirrors", "Model.planes", "Model.points", "Model.problems", "Model.rebuild", "Model.relationships", "Model.remove_variable", "Model.rename_file", "Model.rename_variable", "Model.revolves", "Model.save", "Model.set_variable", "Model.shells", "Model.sketches", "Model.steps", "Model.sweeps", "Model.ucs", "Model.variable_descriptions", "Model.variables", "Model.work_out", "Document.id", "Document.name", "Document.rename", "Document.steps", "Document.joints", "Document.relationships", "Document.loose", "Document.settle", "Document.remove"]
+  }
+}

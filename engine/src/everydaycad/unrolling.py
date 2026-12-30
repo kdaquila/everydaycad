@@ -24,13 +24,11 @@ from nanocct.GeomAbs import GeomAbs_SurfaceType as Kind
 from nanocct.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Vec
 from numpy.typing import NDArray
 
+from everydaycad.flattening import longest_first, onto_plane
 from everydaycad.meshing import FaceMesh
 
 type Array = NDArray[np.float64]
 
-LONGER = 1.001
-"""How much longer a side has to be to count as the longest. Otherwise rounding would
-decide it for a cube."""
 STEPS = 256
 """Pieces that a curve is measured in."""
 
@@ -42,15 +40,7 @@ class Unroller:
     """
 
     def __init__(self, shape: Shape) -> None:
-        box = shape.bounding_box()
-        left = {i: size for i, size in enumerate(tuple(box.size))}
-        self._sides: list[Array] = []
-        """The directions of x, y and z, the longest side of the part first."""
-        while left:
-            longest = max(left.values())
-            first = next(i for i, size in left.items() if size * LONGER >= longest)
-            self._sides.append(np.eye(3)[first])
-            del left[first]
+        self._sides = longest_first(tuple(shape.bounding_box().size))
 
     def lay_out(self, face: Face, mesh: FaceMesh) -> Array:
         """u and v of each point of the face's mesh."""
@@ -58,7 +48,7 @@ class Unroller:
         surface = BRepAdaptor_Surface(face.wrapped)
         kind = surface.GetType()
         if kind == Kind.GeomAbs_Plane or not mesh.made.HasUVNodes():
-            return self.flat(points, normals.mean(axis=0))
+            return onto_plane(points, normals.mean(axis=0), self._sides)
         places = np.array(mesh.made.InternalUVNodes(), dtype=np.float64)
         if kind == Kind.GeomAbs_Cylinder:
             cylinder = surface.Cylinder()
@@ -83,18 +73,6 @@ class Unroller:
         if abs(around.axis @ self._sides[0]) > math.sqrt(0.5):
             return np.stack((along, outward * turned), axis=1)
         return np.stack((outward * turned, -along), axis=1)
-
-    def flat(self, points: Array, normal: Array) -> Array:
-        """Straight onto a plane that faces this way."""
-        normal = _unit(normal)
-        # The longest side that isn't about square to the plane.
-        right = next(side for side in self._sides if abs(side @ normal) < 0.995)
-        right = _unit(right - (right @ normal) * normal)
-        up = np.cross(normal, right)
-        # So that the front and the back of a part are the same way up.
-        if up @ (1e-6, 1e-3, 1) < 0:
-            right, up = -right, -up
-        return np.stack((points @ right, -(points @ up)), axis=1)
 
     def _any(
         self, surface: BRepAdaptor_Surface, places: Array, points: Array, out: Array

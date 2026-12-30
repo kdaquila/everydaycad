@@ -4,6 +4,8 @@ import type { Measured, Thing } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
+import { spotPlace } from "@/view/pick";
+
 import type { Picked } from "./selection";
 
 export interface Fact {
@@ -38,14 +40,20 @@ export function pairOf(selected: Picked[]): [Thing, Thing] | undefined {
   return a && b && selected.length === 2 && things.length === 2 ? [a, b] : undefined;
 }
 
-/** What to say about the selection. All of it was measured by the engine, not on the triangles. */
+/** Whether what is measured is on a mesh, which is only about as big as what it was made from. */
+export const isApproximate = (selected: Picked[], solids: Solid[] | undefined) =>
+  selected.some(({ part }) => solids?.some(({ id, mesh }) => id === part && mesh));
+
+/** What to say about the selection. All of it was measured by the engine, not on the triangles. Only
+ * a mesh has nothing else. */
 export function factsOf(selected: Picked[], solids: Solid[] | undefined, gap?: Measured): Fact[] {
   const found = selected.map((thing) => {
     const solid = solids?.find(({ id }) => id === thing.part);
     const named = <Item extends { name: string }>(list?: Item[]) =>
       list?.find(({ name }) => name === thing.name);
     return {
-      volume: thing.kind === "part" ? solid?.volume : undefined,
+      volume: thing.kind === "part" && solid?.mesh?.closed !== false ? solid?.volume : undefined,
+      spot: thing.kind === "spot" && solid ? spotPlace(solid, thing.name) : undefined,
       face: thing.kind === "face" ? named(solid?.faces) : undefined,
       edge: thing.kind === "edge" ? named(solid?.edges) : undefined,
       corner: thing.kind === "corner" ? named(solid?.corners) : undefined,
@@ -55,7 +63,7 @@ export function factsOf(selected: Picked[], solids: Solid[] | undefined, gap?: M
   if (!first) return [];
 
   if (found.length === 1) {
-    const { volume, face, edge, corner } = first;
+    const { volume, face, edge, corner, spot } = first;
     if (volume !== undefined)
       return [{ label: "Volume", value: volume / 1000, unit: "cm³", decimals: 3 }];
     if (face)
@@ -65,7 +73,7 @@ export function factsOf(selected: Picked[], solids: Solid[] | undefined, gap?: M
       const round = closed ? length("Diameter", (radius ?? 0) * 2) : length("Radius", radius ?? 0);
       return [...(radius ? [round] : []), length("Length", edge.length)];
     }
-    return (corner?.at ?? []).map((value, axis) => length("XYZ".charAt(axis), value));
+    return (corner?.at ?? spot ?? []).map((value, axis) => length("XYZ".charAt(axis), value));
   }
 
   const facts: Fact[] = [];

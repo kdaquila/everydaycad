@@ -1,5 +1,5 @@
 import { areasOf, isUpToDate, keyOf } from "@/area/areas";
-import { madeBefore } from "@/extrude/choices";
+import { isEmptyPart } from "@/extrude/choices";
 import type { EcadDocument, EcadFile, LoftMatch, OutlinePlace, OutlineSection } from "@/format";
 import { itemIn, nameOf } from "@/plane/bases";
 import type { AreaShape } from "@/server/messages";
@@ -112,8 +112,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
 
 /** The part that one of its sketches is in, if nothing makes that yet. */
 function emptyPart({ sections }: Draft, document: EcadDocument) {
-  const made = new Set(madeBefore(document).map(({ id }) => id));
   return outlinesOf({ sections })
     .map(({ sketch }) => sketchIn(document, sketch)?.part)
-    .find((id) => id && !made.has(id) && document.parts.some((part) => part.id === id));
+    .find((id) => id && isEmptyPart(document, id));
 }

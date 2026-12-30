@@ -229,16 +229,16 @@ export interface Measure {
   items: [Thing, Thing];
 }
 /**
- * A part, or a face, edge or corner of one.
+ * A part, or a face, edge or corner of one. A spot is a point on a mesh.
  */
 export interface Thing {
-  kind: "part" | "face" | "edge" | "corner";
+  kind: "part" | "face" | "edge" | "corner" | "spot";
   /**
    * The part's id.
    */
   part: string;
   /**
-   * Empty for the part itself.
+   * Empty for the part itself. For a spot, its x, y and z where the part was drawn, in mm, with a space in between.
    */
   name: string;
 }
@@ -978,7 +978,7 @@ export interface Measured {
   angle?: number;
 }
 /**
- * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
+ * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), and for a mesh its lines (2 points of 3 floats each). Every number takes 4 bytes, the lowest byte first.
  */
 export interface Shapes {
   kind: "shapes";
@@ -1055,6 +1055,10 @@ export interface PartShape {
   faces: FaceShape[];
   edges: EdgeShape[];
   corners: CornerShape[];
+  /**
+   * Only there if it is a mesh from an STL or OBJ file. All of it is one face then, and it has no edges or corners.
+   */
+  mesh?: MeshShape;
 }
 export interface FaceShape {
   name: ShapeName;
@@ -1158,6 +1162,16 @@ export interface CornerShape {
    * Whether only a seam makes it, in the middle of an edge. It is only there for the names in older files, and can't be picked.
    */
   on_seam?: boolean;
+}
+export interface MeshShape {
+  /**
+   * If it has gaps, it has no volume.
+   */
+  closed: boolean;
+  /**
+   * How many lines there are to draw where it is sharp or ends.
+   */
+  lines: number;
 }
 export interface SketchShape {
   /**

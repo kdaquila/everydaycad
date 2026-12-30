@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
 import { commands, MENUS } from "@/commands/commands";
+import { useRender } from "@/render/state";
 import logo from "@/logo.svg?no-inline";
 
 import { CommandButton } from "./CommandButton";
@@ -12,6 +13,8 @@ import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
 
 function Menus() {
+  // The only thing that some browsers can't do. It is found out right after the start.
+  useRender((state) => state.canRender);
   return (
     <Menubar aria-label="Menus">
       {MENUS.map((menu) => (
@@ -19,7 +22,7 @@ function Menus() {
           <MenubarTrigger>{menu}</MenubarTrigger>
           <MenubarContent sideOffset={2}>
             {commands
-              .filter((command) => command.menu === menu)
+              .filter((command) => command.menu === menu && !command.isHidden?.())
               .map((command) => (
                 <Fragment key={command.id}>
                   {command.startsGroup && <DropdownMenuSeparator />}

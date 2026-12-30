@@ -9,7 +9,8 @@ export function searchCommands(typed: string) {
     return index < 0 ? name.length : index;
   };
   return commands
-    .filter(({ name, menu, also = "" }) => {
+    .filter(({ name, menu, also = "", isHidden }) => {
+      if (isHidden?.()) return false;
       const text = `${menu} ${name} ${also}`.toLowerCase();
       return words.every((word) => text.includes(word));
     })

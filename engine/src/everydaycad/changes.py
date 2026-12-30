@@ -649,6 +649,9 @@ class _Words:
             case "steps" if fields["kind"] == "import":
                 part, file = fields["part"], fields["file"]
                 return f', which makes part {part} of "{fields["solid"]}" in {file}'
+            case "steps" if fields["kind"] == "mesh":
+                part, file, unit = fields["part"], fields["file"], fields["unit"]
+                return f", which makes part {part} of all in {file}, in {unit}"
             case "steps" if fields["kind"] == "insert":
                 part, original = fields["part"], fields["original"]
                 if across := fields.get("across"):

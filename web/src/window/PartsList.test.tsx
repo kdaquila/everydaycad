@@ -225,9 +225,9 @@ test("the icon says that a step cuts, whichever tool made it", () => {
   expect(cuts.map(iconOf)).toEqual(["hole", "hole"]);
 });
 
-const isTagged = (name: string) => within(row(name)).queryByText("STEP") !== null;
+const isTagged = (name: string, tag = "STEP") => within(row(name)).queryByText(tag) !== null;
 
-test("a part from a STEP file has a STEP tag, and so do its copies", () => {
+test("a part from a file has a tag with its type, and so do its copies", () => {
   const home = file.documents[0]!;
   const copy = { kind: "insert", part: "copy", original: "motor" } as const;
   const parts = [
@@ -235,7 +235,11 @@ test("a part from a STEP file has a STEP tag, and so do its copies", () => {
     { id: "copy", name: "Copied part" },
     { id: "third", name: "Third part" },
     { id: "slab-2", name: "Slab copy" },
+    { id: "scan", name: "Scan part" },
+    { id: "scan-2", name: "Scan copy" },
+    { id: "bust", name: "Bust part" },
   ];
+  const mesh = { kind: "mesh", unit: "mm" } as const;
   const array: Step = {
     id: "row",
     name: "Row",
@@ -262,6 +266,9 @@ test("a part from a STEP file has a STEP tag, and so do its copies", () => {
         number: 2,
       },
       { ...copy, id: "slab-2", name: "Slab 2", part: "slab-2", original: "plate" },
+      { ...mesh, id: "scan", name: "Scan", part: "scan", file: "s-0a1b2c3d.stl" },
+      { ...copy, id: "scan-2", name: "Scan 2", part: "scan-2", original: "scan" },
+      { ...mesh, id: "bust", name: "Bust", part: "bust", file: "b-0a1b2c3d.obj" },
     ],
   };
   // One that is in another document than its original.
@@ -275,8 +282,18 @@ test("a part from a STEP file has a STEP tag, and so do its copies", () => {
   useServer.setState({ file: { ...file, documents: [document, other] }, solids: null });
   openDocument("d");
   render(<PartsList />);
-  expect(["Motor part", "Copied part", "Third part"].map(isTagged)).toEqual([true, true, true]);
-  expect(["Plate part", "Slab copy", "Motor$"].map(isTagged)).toEqual([false, false, false]);
+  expect(["Motor part", "Copied part", "Third part"].map((name) => isTagged(name))).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  expect(["Plate part", "Slab copy", "Motor$"].map((name) => isTagged(name))).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  expect(["Scan part", "Scan copy"].map((name) => isTagged(name, "STL"))).toEqual([true, true]);
+  expect([isTagged("Scan part"), isTagged("Bust part", "OBJ")]).toEqual([false, true]);
   // It is read out as what it means.
   expect(screen.getByRole("button", { name: /^Motor part ?, from a STEP file$/i })).toBeTruthy();
 

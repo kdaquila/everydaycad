@@ -212,7 +212,7 @@ test("a new draft says so when an older one with work in it opens instead", asyn
 test("importing a STEP file offers to save the draft first, and then goes on", async () => {
   const file = new File(["solid"], "motor.step");
   act(() => void putImport(file));
-  expect(await screen.findByText(/A STEP file is kept in a folder beside yours/)).toBeDefined();
+  expect(await screen.findByText(/The file is kept in a folder beside yours/)).toBeDefined();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(window()).toBeNull());
   expect(fetched).not.toContain("/imports?name=motor.step&folder=folder");

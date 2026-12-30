@@ -952,6 +952,36 @@ class Import(BaseModel):
     """
 
 
+class Mesh(BaseModel):
+    """
+    Makes a part of all that is in an STL or OBJ file. It is a mesh of flat triangles, to look at and design around. It has no named faces, edges or corners, so nothing can be built on it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["mesh"]
+    description: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    file: Annotated[
+        str,
+        Field(
+            max_length=120,
+            pattern='^[^/\\\\:*?"<>|\\x00-\\x1f.][^/\\\\:*?"<>|\\x00-\\x1f]*-[0-9a-f]{8}\\.(stl|obj)$',
+        ),
+    ]
+    """
+    Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works.
+    """
+    unit: Literal["mm", "cm", "m", "in", "ft"]
+    """
+    What one unit in the file stands for, as neither kind of file says so.
+    """
+
+
 class Mirror(BaseModel):
     """
     Makes the other half of a part, or puts steps of it on the other side as well, and stays live. Without repeats, it mirrors all that the part is by then, and joins the two without a line between them. A fillet or chamfer on the original goes on the other side too, whether it comes before or after this. A face on the other side is named after the original: mirror-1/2(peg/top). For a mirror image that is a part of its own, use an insert step with across.
@@ -1979,6 +2009,7 @@ type Step = Annotated[
     | Chamfer
     | Shell
     | Import
+    | Mesh
     | Insert
     | Combine
     | Array

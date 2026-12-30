@@ -1437,10 +1437,12 @@ Every part has a material, and that alone decides how it looks. These are built 
 | `"cast iron"` | Dark and dull |
 | `"brass"` | Shiny yellow metal |
 | `"aluminum"` | Light, satin metal |
-| `"wood"` | Warm and light brown, without a grain |
+| `"wood"` | Warm and light brown, with a grain |
 | `"felt"` | Off-white, with no shine |
 | `"plastic"` | Black |
 | `"acrylic"` | Clear |
+
+All but `"plain"` have a light texture, so you can tell them apart. It shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
@@ -1451,8 +1453,9 @@ knob.material = red
 red.roughness = 0.6  # changes the lid and the knob
 ```
 
-- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic` and `opacity` replace what that has. You can set each of them later too.
+- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity` and `texture` replace what that has. You can set each of them later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
+- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
@@ -1498,6 +1501,31 @@ print(done.added, done.lost, done.broken)  # [] [] []
 - **A face keeps its name if it is still on the same surface, and at least partly where it was**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. That needs the old file in `imports`, to compare with. [What survives](file-format.md#imports) has it all in a table.
 - `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
 
+### Meshes from STL and OBJ
+
+An STL or OBJ file, such as a scan, is there to look at and design around:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Stand for a bust")
+[bust] = model.import_file("bust.stl", unit="mm")
+print(bust.size)  # check it, as the file doesn't say its unit
+bust.move((0, 0, 5))
+stand = model.add_part("Stand")
+sketch = stand.add_sketch("Stand outline")
+sketch.rectangle(60, 60, at=(-30, -30))
+stand.extrude(sketch, 5)
+model.export("stand and bust.glb")
+```
+
+- **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
+- All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
+- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL and glTF. A texture is laid on it from its six sides, so it can be stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
+- `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the corner of a triangle that is nearest to a place. Measure from that: `ecad.distance(part.mesh.nearest((0, 0, 60)), stand)`. The whole mesh can't be measured from.
+- `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
+
 ### Lines from DXF and SVG
 
 A drawing goes into a sketch, to extrude or to draw around:
@@ -1538,9 +1566,10 @@ print(model.exported_size)  # (90.0, 40.0)
 |---|---|---|
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
-| `.glb` | Triangles with names, colors, materials and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.glb` | Triangles with names, colors, materials, textures and hinges | [Blender and glTF](blender-and-gltf.md) |
 | `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
+- A [mesh](#meshes-from-stl-and-obj) can go in STL and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it. A DXF file names ezdxf instead, the library that writes it.
@@ -1550,7 +1579,7 @@ print(model.exported_size)  # (90.0, 40.0)
 **STL** has only triangles:
 
 - An STL file can't say what its units are. If another program asks, it is mm.
-- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+- Every part is checked before it is written, and has no gaps, except an imported mesh that has some itself. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
 
 ### Outlines for cutters
 

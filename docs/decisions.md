@@ -77,7 +77,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
   - A material has two sections, named after the ways to show parts: Shaded and Realistic. Each has a color, and the shaded one is the same as in Realistic until it is set.
   - Those that are built in stay as they are. Changing one makes a material of your own, which is in the file. Any part can have it, and changing it changes all of them.
   - A copy has the material of its original until it gets another one.
+  - Each one but Plain has a simple built-in texture, at real size, so that steel, wood or felt are easy to tell apart. It looks the same in Realistic, in realistic pictures from Python and in glTF, and doesn't move when the part gets longer. There are no pictures of your own, no texture library, no textures for single faces, and no moving them by hand. glTF files have a UV map for that, to be used in Blender.
 - Lighting presets.
+- **Render** makes a slow, good-looking picture by path tracing, right in the 3D view, with the same materials and lights as Realistic. It is a button there and not a mode: it locks the view, gets better step by step, and can be saved as a PNG. It shows the shapes as they are, so rounded edges come from fillets and chamfers. Clear parts are only see-through: light doesn't bend in them. It is only in the app, not for Python or agents, and needs a browser with WebGPU. Without that, its button is hidden.
 - The panel for the current tool can be dragged by its title bar.
 
 ## Sketching
@@ -202,7 +204,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Left out on purpose
 
-Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, a renderer, and editing parts that have no history.
+Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, and editing parts that have no history.
 
 **Notes pinned to a spot** on a part are left out too. They were built, and taken out again before 0.1 with issue 244, as a screenshot in the chat with an agent does this better. Files that have some still open, without them.
 
