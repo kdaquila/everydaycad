@@ -185,6 +185,8 @@ export function chooseRound(thing: Picked | null) {
   if (kind !== "face") say(PICK_ROUND);
   else if (isOnlyCounted(name)) say(TWINS);
   else if (isEnd(draft, thing)) chooseStart(name);
+  else if (!isRound(face) && !draft.isWhole && !draft.isReplacing && draft.face)
+    say("That face isn't at an end of the round one. Click one that touches it there.");
   else if (!isRound(face)) say(`That isn't a round face. ${PICK_ROUND}`);
   else if (draft.id && part !== draft.part) {
     const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;

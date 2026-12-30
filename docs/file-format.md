@@ -131,7 +131,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It has a `size` or a `pitch`, and never both. The sizes are the common metric ones from `M1.6` to `M30`, each with its usual pitch. The size has to fit the face: a rod is about as wide as the thread, and a hole is anything from the drill for it to its full width. The numbers are in `engine/src/everydaycad/threads.json`. `pitch` is how far one turn goes, and can be a formula.
   - `reach` is there if only part of the face is threaded: `{ "face": "shaft/bottom", "distance": 18 }`. The face is the one where the thread starts, and it touches an end of the round face.
   - `"left_handed": true` turns it the other way.
-  - Arrays, mirrors and combines take threads along, whether the thread comes before or after them in the list. So do copies of the whole part. On the other side of a mirror, a right-handed thread is left-handed.
+  - Arrays, mirrors and combines take threads along (but a threaded rod cuts a plain hole), whether the thread comes before or after them in the list. So do copies of the whole part. On the other side of a mirror, a right-handed thread is left-handed.
   - A face can have one thread. If the face is gone, or something split it before this step, that is a problem at `face`. What a later step leaves of the face keeps the thread.
   - A version from before threads can't open a file that has one.
 - **A combine uses whole parts on another one**: `{ "id": "combine-1", "name": "Combine 1", "kind": "combine", "part": "base", "operation": "join", "others": [{ "part": "peg", "place": { "moved": [10, 0, 5] } }] }`. A `join` makes them one, a `cut` takes the others out of `part`, and an `intersect` keeps only what is in all of them.
