@@ -40,7 +40,8 @@ function Menus() {
 export function TopBar() {
   return (
     <header className="flex h-bar shrink-0 items-center gap-3 bg-bar px-2 max-sm:gap-1">
-      <img className="size-tool shrink-0 max-md:hidden" src={logo} alt="" />
+      {/* Closer than the rest, as the text beside it has room of its own, for the background of File. */}
+      <img className="-mr-2.75 size-tool shrink-0 max-md:hidden" src={logo} alt="" />
       {/* At least as wide as the menus. The name takes what is left, and never asks for more. */}
       <div className="group/bar relative flex min-w-fit flex-1 gap-3">
         <div className="flex min-w-fit flex-2 flex-col">
