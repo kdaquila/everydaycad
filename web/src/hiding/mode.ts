@@ -7,7 +7,7 @@ import { usedUp, wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { say } from "@/state/window";
 
-import { partsAtWork } from "./look";
+import { partsAtWork, withPieces } from "./look";
 import { useHiding } from "./state";
 
 /* Hiding parts, to get at what is behind them. Nothing here ever changes the file. */
@@ -44,9 +44,12 @@ function setHidden(hidden: ReadonlySet<string>) {
 
 // One part, or a few
 
+const isEvery = (parts: string[], hidden: ReadonlySet<string>) =>
+  parts.every((id) => hidden.has(id));
+
 /** Whether all of these are hidden already. */
 export const areHidden = (parts = chosen()) =>
-  parts.length > 0 && parts.every((id) => hiddenIds().has(id));
+  parts.length > 0 && isEvery(parts, withPieces(hiddenIds(), files.currentDocument()));
 
 /** Why these can't be hidden, or be shown again. */
 export function whyNotHide(parts = chosen()) {
@@ -56,7 +59,7 @@ export function whyNotHide(parts = chosen()) {
   const used = usedUp(document);
   const piece = parts.find((id) => used.has(id));
   if (piece !== undefined)
-    return `${names([piece])} is a piece of ${names([wholeOf(document, piece)])} now. Hide that instead.`;
+    return `${names([piece])} is a piece of ${names([wholeOf(document, piece)])} now. Hide or show that instead.`;
   if (areHidden(parts)) return undefined;
   const atWork = partsAtWork();
   const busy = parts.filter((id) => atWork.has(id));
@@ -133,7 +136,10 @@ export function hideOthers() {
 
 // Everything
 
-const hiddenHere = () => partsNow().filter(({ id }) => hiddenIds().has(id));
+function hiddenHere() {
+  const hidden = withPieces(hiddenIds(), files.currentDocument());
+  return partsNow().filter(({ id }) => hidden.has(id));
+}
 
 export const whyNotShowAll = () =>
   files.whyNoDocument() ?? (hiddenHere().length ? undefined : "No part is hidden.");
@@ -141,6 +147,6 @@ export const whyNotShowAll = () =>
 /** Shows every part of this document. */
 export function showAll() {
   const hidden = new Set(hiddenIds());
-  for (const { id } of hiddenHere()) hidden.delete(id);
+  for (const { id } of partsNow()) hidden.delete(id);
   setHidden(hidden);
 }

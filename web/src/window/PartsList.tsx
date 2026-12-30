@@ -47,6 +47,7 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { withPieces } from "@/hiding/look";
 import { switchHidden, whyNotSwitch } from "@/hiding/mode";
 import { useHiding } from "@/hiding/state";
 import { stepsIn } from "@/model/names";
@@ -536,7 +537,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const selected = useSelection((state) => state.selected);
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
-  const hidden = useHiding((state) => state.hidden);
+  const chosenHidden = useHiding((state) => state.hidden);
+  const hidden = useMemo(() => withPieces(chosenHidden, document), [chosenHidden, document]);
   // What was selected out of sight is scrolled to once the list shows.
   const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);

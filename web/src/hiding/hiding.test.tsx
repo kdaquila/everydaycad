@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { useCombine } from "@/combining/state";
 import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadDocument, EcadFile, Step } from "@/format";
@@ -22,6 +23,7 @@ import { HOME } from "@/view/orbit";
 import { boxOfParts } from "@/view/view";
 import { PartsList } from "@/window/PartsList";
 
+import { hiddenNow } from "./look";
 import { useHiding } from "./state";
 
 const sketch = (id: string, part: string, on = "XY"): Step => ({
@@ -79,6 +81,8 @@ const under = () =>
 const drawn = () => shownSketches().length;
 const ids = () => [...useHiding.getState().hidden];
 const row = () => screen.getByRole("button", { name: "Lid" });
+/** The row of the lid, once it says what used it. */
+const piece = () => screen.getByRole("button", { name: /^Lid ?Used by/ });
 const press = (code: KeyboardEventInit) =>
   onKeyDown(new KeyboardEvent("keydown", { key: "v", ...code }));
 /** Opens a sketch, without turning the view to it. */
@@ -243,4 +247,50 @@ test("V hides, Shift+V hides the others, and Alt+V shows all", () => {
   expect(seen()).toEqual(["lid"]);
   press({ altKey: true });
   expect(wholeParts()).toHaveLength(3);
+});
+
+test("what a combine used up is hidden with the part it is in now, and never by itself", () => {
+  select(part("lid"));
+  run("hidePart");
+  const combine: Step = {
+    id: "joined",
+    name: "Joined",
+    kind: "combine",
+    part: "base",
+    others: [{ part: "lid" }],
+    operation: "join",
+  };
+  act(() => change([{ ...home, steps: [...home.steps, combine] }]));
+  render(<PartsList />);
+  expect(piece().className).not.toContain("opacity-50");
+  expect(whyNot("showAll")).toBe("No part is hidden.");
+  expect(whyNot("hidePart")).toBe("Lid is a piece of Base now. Hide or show that instead.");
+  act(() => select(part("base")));
+  run("hidePart");
+  // Its planes and sketches go by this too.
+  expect([...hiddenNow()].toSorted()).toEqual(["base", "lid"]);
+  expect(piece().className).toContain("opacity-50");
+  run("showAll");
+  expect(hiddenNow().size).toBe(0);
+});
+
+test("a choice in a tool isn't taken for a step with that word as its id", () => {
+  open({ ...file, documents: [{ ...home, steps: [sketch("join", "lid")] }] });
+  select(part("lid"));
+  run("hidePart");
+  select(null);
+  const draft = {
+    documentId: "d",
+    part: "base",
+    others: [],
+    operation: "join",
+    keep: false,
+    keepLines: false,
+    isTouched: false,
+  } as const;
+  useCombine.setState({ draft: { ...draft, others: [] } });
+  expect(seen()).toEqual(["base", "pin"]);
+  useCombine.setState({ draft: { ...draft, others: [{ part: "lid" }] } });
+  expect(seen()).toEqual(["base", "lid", "pin"]);
+  useCombine.setState({ draft: undefined });
 });

@@ -14,7 +14,7 @@ import { useQuick } from "@/quick/state";
 import { useShell } from "@/shell/state";
 import { useSketch } from "@/sketch/state";
 import { homesOf, insertOf } from "@/state/copies";
-import { PARTS, stepsNamedIn, textsIn } from "@/state/edits";
+import { PARTS, STEPS, stepsNamedIn, textsIn } from "@/state/edits";
 import { builds, isArrayCopy } from "@/state/repeating";
 
 import { type Picked, useSelection } from "./selection";
@@ -34,7 +34,12 @@ const idsIn = (thing: object | undefined) =>
           textsIn(thing).flatMap(({ text, field }) =>
             text.includes("/")
               ? stepsNamedIn(text).map((id) => `step ${id}`)
-              : [`${PARTS.has(field) ? "part" : "step"} ${text}`],
+              : PARTS.has(field)
+                ? [`part ${text}`]
+                : // Anything else is a choice such as "cut", which can be the id of a step as well.
+                  field === "id" || STEPS.has(field)
+                  ? [`step ${text}`]
+                  : [],
           ),
         ),
       ].join("\n")
@@ -50,9 +55,11 @@ const STORES = [
   useShell,
   useHole,
   useQuick,
-  useJoint,
   useCombine,
 ] as const;
+
+/** A joint has an id of its own, which can be that of a step too. So only what it is on counts. */
+const joined = (draft: { sides: object } | undefined) => idsIn(draft && { sides: draft.sides });
 
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
 
@@ -68,6 +75,7 @@ export const atWork = () =>
   together([
     idsIn({ sketch: useSketch.getState().open?.id }),
     ...STORES.map((store) => idsIn(store.getState().draft)),
+    joined(useJoint.getState().draft),
     picked(useSelection.getState().selected),
     picked(useLeftOn.getState().selected),
   ]);
@@ -84,8 +92,8 @@ export function useAtWork() {
     useShell(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
     useQuick(({ draft }) => idsIn(draft)),
-    useJoint(({ draft }) => idsIn(draft)),
     useCombine(({ draft }) => idsIn(draft)),
+    useJoint(({ draft }) => joined(draft)),
     useSelection(({ selected }) => picked(selected)),
     useLeftOn(({ selected }) => picked(selected)),
   ]);

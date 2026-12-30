@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import type { EcadDocument } from "@/format";
 import { atWork, partsAt, useAtWork } from "@/model/twins";
-import { wholeOf } from "@/state/combining";
+import { usedUp, wholeOf } from "@/state/combining";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { useHiding } from "./state";
@@ -22,11 +22,24 @@ export function partsAtWork() {
   return new Set(document ? worked(document, atWork()) : []);
 }
 
-function without(
+/** What a combine used up is a piece of another part, so it is hidden when that one is. */
+export function withPieces(
   hidden: ReadonlySet<string>,
+  document: EcadDocument | undefined,
+): ReadonlySet<string> {
+  const used = document && usedUp(document);
+  if (!document || !hidden.size || !used?.size) return hidden;
+  const wholes = [...hidden].filter((id) => !used.has(id));
+  const pieces = [...used.keys()].filter((id) => hidden.has(wholeOf(document, id)));
+  return new Set([...wholes, ...pieces]);
+}
+
+function without(
+  chosen: ReadonlySet<string>,
   document: EcadDocument | undefined,
   work: string,
 ): ReadonlySet<string> {
+  const hidden = withPieces(chosen, document);
   if (!hidden.size || !document) return hidden;
   const shown = worked(document, work).filter((id) => hidden.has(id));
   return shown.length ? new Set([...hidden].filter((id) => !shown.includes(id))) : hidden;
