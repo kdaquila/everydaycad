@@ -276,6 +276,10 @@ class Preview(BaseModel):
     id: int
     name: FileName
     file: Content
+    first: str | None = None
+    """
+    The id of a step that is needed right away. If all of it would take too long, the shapes end at that step, and say so in ends_at. Building what is saved steps aside for that, and goes on afterwards.
+    """
 
 
 class Previewed(BaseModel):
@@ -2304,6 +2308,10 @@ class Shapes(BaseModel):
     The preview that these are for. Then the revision is empty. Left out for what is saved.
     """
     revision: Revision
+    ends_at: str | None = None
+    """
+    The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+    """
     parts: list[PartShape]
     sketches: list[SketchShape]
     """

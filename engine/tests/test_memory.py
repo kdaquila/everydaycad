@@ -1366,6 +1366,34 @@ def test_changing_a_result_in_a_script_changes_nothing_else():
         assert built.places["post-spot"].outline == scratch.places["post-spot"].outline
 
 
+def test_can_end_at_the_step_that_someone_waits_for(monkeypatch: pytest.MonkeyPatch):
+    model = two_parts()
+    file = model.file
+    memory = Memory()
+    whole = rebuild(file, memory=memory, first="post")
+    if not whole.ends_at:  # It may be a slow computer, and so end there already.
+        assert whole.parts.keys() == {"base", "lid"}
+
+    monkeypatch.setattr(module, "SOON", -1)
+    model.set_variable("post", 7)
+    built = rebuild(file, memory=memory, first="post")
+    assert (built.ends_at, built.parts.keys()) == ("post", {"base"})
+    until = file.model_copy(deep=True)
+    until.documents[0].steps = until.documents[0].steps[:4]
+    assert exact(built) == exact(rebuild(until))
+    # The rest goes on from there, and comes out as always.
+    scratch = rebuild(file)
+    assert exact(rebuild(file, memory=memory)) == exact(scratch)
+
+    # What is wrong with the step itself is said, with what to pick from instead, and
+    # not what is wrong with later ones.
+    model.sketches["pin-spot"].data.on = "base/gone"
+    assert not rebuild(file, memory=memory, first="post").problems
+    [problem] = rebuild(file, memory=memory, first="pin-spot").problems
+    assert problem.where == "documents/test/steps/pin-spot/on"
+    assert problem.choices
+
+
 def test_how_deep_a_script_is_when_it_builds_is_not_remembered():
     model = two_parts()
     file, _ = format.parse(format.to_text(model.file))

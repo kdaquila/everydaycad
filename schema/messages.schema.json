@@ -481,7 +481,11 @@
         "kind": { "const": "preview" },
         "id": { "type": "integer" },
         "name": { "$ref": "#/$defs/FileName" },
-        "file": { "$ref": "#/$defs/Content" }
+        "file": { "$ref": "#/$defs/Content" },
+        "first": {
+          "type": "string",
+          "description": "The id of a step that is needed right away. If all of it would take too long, the shapes end at that step, and say so in ends_at. Building what is saved steps aside for that, and goes on afterwards."
+        }
       }
     },
     "Previewed": {
@@ -591,6 +595,10 @@
           "description": "The preview that these are for. Then the revision is empty. Left out for what is saved."
         },
         "revision": { "$ref": "#/$defs/Revision" },
+        "ends_at": {
+          "type": "string",
+          "description": "The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is."
+        },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/PartShape" } },
         "sketches": {
           "type": "array",

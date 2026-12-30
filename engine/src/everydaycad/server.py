@@ -464,7 +464,9 @@ class Server:
                     return Previewed(kind="previewed", reply_to=message.id)
                 data = json.dumps(message.file).encode()
                 build = Build(message.name, "", data, folder=self.folder.path)
-                page.preview = worker.Preview(id(page), message.id, build)
+                page.preview = worker.Preview(
+                    id(page), message.id, build, message.first
+                )
                 self._worker.give(page.preview)
                 return None
             case Export():

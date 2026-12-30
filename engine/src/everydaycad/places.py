@@ -2,9 +2,12 @@
 sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import pairwise
 from math import atan2, cos, dist, hypot, log, radians, sin, sqrt, tan, tau
+from typing import Self
 
+import numpy as np
 from build123d import Axis, Edge, Face, GeomType, Plane, Vector
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -39,13 +42,43 @@ class OutlineEdge:
     """Of a circle, or part of one."""
 
 
+class Around:
+    """The outline of a face. A face can have hundreds of holes, so it is only worked
+    out when something needs it, and then kept in little space."""
+
+    def __init__(self, plane: Plane, face: Face) -> None:
+        self._plane = plane
+        self._edges = list(face.edges())
+        self.size = len(self._edges)
+
+    @cached_property
+    def _seen(self) -> "list[tuple[np.ndarray, Spot | None]]":
+        seen = [_seen_in(self._plane, edge) for edge in self._edges]
+        self._edges.clear()
+        return [(np.array(edge.points), edge.center) for edge in seen]
+
+    def edges(self) -> list[OutlineEdge]:
+        return [
+            OutlineEdge([(x, y) for x, y in points.tolist()], center)
+            for points, center in self._seen
+        ]
+
+    def __deepcopy__(self, _: object) -> Self:
+        return self  # Nothing in it changes.
+
+
 @dataclass(frozen=True)
 class SketchPlace:
     plane: Plane
-    outline: list[OutlineEdge] = field(default_factory=list)
-    """Around the face, and around the holes in it. Empty on a plane."""
+    around: Around | None = field(default=None, compare=False)
+    """The face. None on a plane."""
     outside: dict[str, Fixed] = field(default_factory=dict)
     """The edges elsewhere that the sketch is tied to, by name, as seen in it."""
+
+    @property
+    def outline(self) -> list[OutlineEdge]:
+        """Around the face, and around the holes in it. Empty on a plane."""
+        return self.around.edges() if self.around else []
 
 
 def face_plane(face: Face) -> Plane | None:
@@ -113,7 +146,7 @@ def place_on(face: Face) -> SketchPlace | None:
     plane = face_plane(face)
     if plane is None:
         return None
-    return SketchPlace(plane, [_seen_in(plane, edge) for edge in face.edges()])
+    return SketchPlace(plane, Around(plane, face))
 
 
 def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:

@@ -121,7 +121,8 @@ class Candidates:
 
 
 def _count(place: SketchPlace) -> int:
-    return 1 + sum(len(edge.points) for edge in place.outline)
+    # Up to 65 points for each edge, in a seventh of the space that a `Spot` takes.
+    return 1 + 10 * (place.around.size if place.around else 0)
 
 
 def _count_flat(flat: FlatSketch | Refused) -> int:

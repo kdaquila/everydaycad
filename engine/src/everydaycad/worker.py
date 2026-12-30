@@ -100,6 +100,8 @@ class Preview:
     asker: int
     id: int
     build: Build
+    first: str | None = None
+    """The step that someone waits for. The rest can come later."""
 
 
 @dataclass(frozen=True)
@@ -241,6 +243,17 @@ type Reply = Built | Answer | Dropped
 ORDER = (Question, Build, Import, Compare, Export, Preview, Draw)
 
 
+def _is_urgent(job: Job) -> bool:
+    """Whether it is only about one step, which someone is changing right now. Building
+    what is saved goes on after that, from where it was."""
+    return isinstance(job, Preview) and job.first is not None
+
+
+def _turn(job: Job) -> tuple[int, bool]:
+    place = ORDER.index(Build if _is_urgent(job) else type(job))
+    return place, not _is_urgent(job)
+
+
 class Pipe(Protocol):
     """One end of a connection. Its real type depends on the operating system."""
 
@@ -307,7 +320,7 @@ class Worker:
         while True:
             self._forget_unwanted()
             if self._waiting:
-                self._waiting.sort(key=lambda it: ORDER.index(type(it[1])))
+                self._waiting.sort(key=lambda it: _turn(it[1]))
                 return self._waiting.pop(0)[1]
             self._wake.clear()
             await self._wake.wait()
@@ -336,6 +349,8 @@ class Worker:
             can_wait = (Preview, Import, Compare) if reads else Preview
             others = [it for it in self._waiting if not isinstance(it[1], can_wait)]
             steps_aside = bool(others) and (reads or isinstance(job, Preview))
+            if isinstance(job, Build):
+                steps_aside = any(_is_urgent(it) for _, it in self._waiting)
             if not dropped and (steps_aside or not self._is_wanted(job)):
                 dropped = True
                 with suppress(OSError):
@@ -371,7 +386,11 @@ class Worker:
             self._hear(_no_answer(job, f"{what} this crashes the CAD engine."))
         elif isinstance(job, Import | Compare) and reply is None:
             self._hear(_no_answer(job, "Reading this crashes the CAD engine."))
-        elif isinstance(job, Preview | Import | Compare) and self._is_wanted(job):
+        elif (
+            isinstance(job, Build | Preview | Import | Compare)
+            and isinstance(reply, Dropped)
+            and self._is_wanted(job)
+        ):
             self._waiting.append((time.monotonic(), job))  # It stepped aside.
         elif not isinstance(job, Build):
             self._hear(_no_answer(job))
@@ -504,6 +523,7 @@ def pack(
     arrays: Sequence[mt.ArrayCopies] = (),
     synced: Sequence[mt.SyncedCopies] = (),
     reply_to: int | None = None,
+    ends_at: str | None = None,
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
@@ -511,6 +531,7 @@ def pack(
         name=build.name,
         reply_to=reply_to,
         revision=build.revision,
+        ends_at=ends_at,
         parts=[drawing.part for drawing in drawings],
         sketches=list(sketches),
         planes=list(planes) or None,
@@ -668,6 +689,8 @@ class _Desk:
         self._jobs = Queue[Job]()
         self._is_dropped = False
         self._ready: dict[Build, _Ready] = {}
+        self._ended: Drawing | MeshDrawing | None = None
+        """The last part that was drawn before all of its steps were carried out."""
         self._memory: Memory | None = None  # made once the CAD libraries are there
 
     def work(self) -> None:
@@ -686,7 +709,7 @@ class _Desk:
             if isinstance(job, Draw):
                 return self._draw(job)
             if isinstance(job, Preview):
-                built = self._build(job.build, job.id)
+                built = self._build(job.build, job.id, job.first)
                 return Answer(job.asker, built.message)
             if isinstance(job, Export):
                 return self._export(job)
@@ -710,14 +733,16 @@ class _Desk:
         # The server is gone, however it ended. A build may never notice by itself.
         os._exit(0)
 
-    def _rebuild(self, data: bytes) -> "tuple[EcadFile, Rebuild]":
+    def _rebuild(
+        self, data: bytes, first: str | None = None
+    ) -> "tuple[EcadFile, Rebuild]":
         from everydaycad.memory import Memory
         from everydaycad.rebuild import rebuild
 
         self._memory = self._memory or Memory()
         file, found = parse(data)
         built = rebuild(
-            file, lambda: self._is_dropped, self._memory, found, self._imports
+            file, lambda: self._is_dropped, self._memory, found, self._imports, first
         )
         return file, built
 
@@ -781,13 +806,44 @@ class _Desk:
     ) -> "Drawing | MeshDrawing | None":
         """The drawing that was made of this very solid with the same threads, if it is
         still there."""
-        for ready in self._ready.values():
-            drawing = ready.drawings.get(id)
+        known = [ready.drawings.get(id) for ready in self._ready.values()]
+        if self._ended and self._ended.part.id == id:
+            known.append(self._ended)
+        for drawing in known:
             if drawing and drawing.source is solid and drawing.marks == marks:
                 return drawing
         return None
 
-    def _build(self, build: Build, reply_to: int | None = None) -> Built:
+    def _end_at(self, build: Build, built: "Rebuild", reply_to: int | None) -> Built:
+        """Only the part of the step that this ends at. It isn't kept for measuring."""
+        from everydaycad.drawing import draw, draw_loft
+
+        step = built.ends_at
+        problems = list(built.problems)
+        for id, solid in built.parts.items():
+            marks = built.threads.get(id, ())
+            try:
+                self._ended = self._drawn(id, solid, marks) or draw(id, solid, marks)
+            except Exception as error:
+                log.exception("Something went wrong while drawing a part.")
+                message = f"This part can't be drawn: {error}"
+                problems.append(Problem(f"parts/{id}", message))
+                self._ended = None
+        loft, array = built.lofts.get(step), built.arrays.get(step)
+        message = pack(
+            build,
+            [self._ended] if self._ended and built.parts else [],
+            problems,
+            lofts=[draw_loft(step, loft.lines())] if loft else [],
+            arrays=[_array_copies(step, array)] if array else [],
+            reply_to=reply_to,
+            ends_at=step,
+        )
+        return _built(build, message)
+
+    def _build(
+        self, build: Build, reply_to: int | None = None, first: str | None = None
+    ) -> Built:
         from everydaycad.assembling import assemblies
         from everydaycad.drawing import (
             draw,
@@ -816,7 +872,9 @@ class _Desk:
         lofts: list[mt.LoftShape] = []
         problems: list[Problem] = []
         try:
-            file, built = self._rebuild(build.data)
+            file, built = self._rebuild(build.data, first)
+            if built.ends_at:
+                return self._end_at(build, built, reply_to)
             problems += built.problems
             homes = file.documents
             placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}

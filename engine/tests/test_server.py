@@ -1660,6 +1660,29 @@ def test_a_preview_never_stops_a_slow_build(
     run(tmp_path, test, strange_engine)
 
 
+def test_a_build_steps_aside_for_the_step_that_is_being_changed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        await page.widen(NEVER_ENDS)
+        await asyncio.sleep(0.1)
+        for id, width in ((300, 75), (301, 76)):
+            file = with_width(page.file, width)
+            message = {"kind": "preview", "id": id, "name": page.name, "file": file}
+            await page.ws.send_json({**message, "first": "plate"})
+            head, _ = await shapes(page.ws)
+            assert (head["reply_to"], width_of(head)) == (id, width)
+        # It isn't given up for that, and saving something else still ends it.
+        await page.widen(77)
+        head = await page.shapes()
+        assert (width_of(head), any("took too long" in it for it in said(head))) == (
+            77,
+            False,
+        )
+
+    run(tmp_path, test, strange_engine)
+
+
 @pytest.mark.dormant  # Builds and exports that are stuck are given up in the same way.
 def test_a_stuck_preview_never_stops_the_next(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

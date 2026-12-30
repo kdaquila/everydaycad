@@ -22,6 +22,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
 from math import floor, inf, isfinite, log10
+from time import perf_counter
 from typing import Any, Literal, NamedTuple, override
 
 from build123d import (
@@ -305,6 +306,9 @@ from everydaycad.threads import (
     turned_round,
 )
 
+SOON = 0.15
+"""Seconds. What takes longer than this is worth ending early for someone who waits."""
+
 TARGET = "extent/face"
 """Where a step says which face it goes up to."""
 AXIS = "axis"
@@ -410,6 +414,9 @@ class Rebuild:
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
+    ends_at: str = ""
+    """The step that this ends at, if it was asked for first and the rest would have
+    taken longer. Then only its own part is here, as it is right after that step."""
 
     @property
     def copies(self) -> dict[str, list[str]]:
@@ -423,6 +430,7 @@ def rebuild(
     memory: Memory | None = None,
     found: Iterable[Problem] | None = None,
     imports: ImportFiles | None = None,
+    first: str | None = None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -431,15 +439,18 @@ def rebuild(
     `memory` is what earlier builds made. Without it, everything is built from scratch,
     and the result is the same. `found` is what `check` said, if it was asked already.
     `imports` finds the files that parts are imported from. Without it, none is there.
+    `first` is a step that someone waits for. If all of it would take longer than
+    `SOON`, this ends there, and `ends_at` says so.
     """
+    started = perf_counter()
     imports = imports or ImportFiles()
     problems = check(file) if found is None else list(found)
     memory = Memory() if memory is None else memory
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports)
+        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports)
+        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
 
 
 def _rebuild(
@@ -448,6 +459,8 @@ def _rebuild(
     memory: Memory,
     found: list[Problem],
     imports: ImportFiles,
+    first: str | None,
+    started: float,
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -469,9 +482,17 @@ def _rebuild(
         for number, document in enumerate(file.documents)
         for part in document.parts
     }
+    asked: _Asked | None = None
     for number in order.building():
+        if asked and perf_counter() - started > SOON:
+            break
         home = bisect_right(order.starts, number) - 1
-        builders[home].build(number - order.starts[home])
+        at = number - order.starts[home]
+        builders[home].build(at)
+        if first and file.documents[home].steps[at].id == first:
+            asked = _Asked(first, home, at, len(result.problems))
+    if asked and perf_counter() - started > SOON:
+        return _end_at(asked, file, builders[asked.home], bench, result, len(found))
     for builder, document in zip(builders, file.documents, strict=True):
         builder.finish()
         used = used_up(document)
@@ -495,6 +516,42 @@ def _rebuild(
     _sort(file, result.problems, len(found))
     result.problems[:] = in_words(file, result.problems)
     return result
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """The step that someone waits for, once it is built."""
+
+    step: str
+    home: int
+    at: int
+    """The numbers of its document, and of the step in there."""
+    problems: int
+    """How many there were by then."""
+
+
+def _end_at(
+    asked: _Asked,
+    file: EcadFile,
+    builder: "_Builder",
+    bench: "_Bench",
+    result: Rebuild,
+    start: int,
+) -> Rebuild:
+    """Leave out all but the part of that step. What is wrong with the steps after it
+    isn't known yet for all of them, so that is left out as well."""
+    builder.finish()
+    step = file.documents[asked.home].steps[asked.at]
+    part = getattr(step, "part", None)
+    version = bench.version((asked.home, part), asked.at + 1) if part else None
+    if part and version:
+        result.parts[part] = bench.solid(version[1])
+        if version[1].marks:
+            result.threads[part] = version[1].marks
+    del result.problems[asked.problems :]
+    _sort(file, result.problems, start)
+    result.problems[:] = in_words(file, result.problems)
+    return replace(result, ends_at=asked.step)
 
 
 def _sort(file: EcadFile, problems: list[Problem], start: int) -> None:
