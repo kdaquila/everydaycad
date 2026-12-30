@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import numpy as np
 import pytest
-from test_exporting import machine
+from test_exporting import machine, read_3mf
 from test_picture import pixels
 from test_server import NAME, TWO_PLATES, Browser, run, shapes, strange_engine
 
@@ -406,7 +406,7 @@ def test_a_camera_sees_a_mesh_as_a_solid(
     assert (np.abs(one - other).max(axis=2) > 40).mean() < 0.02
 
 
-def test_it_is_exported_as_stl_and_gltf_but_not_as_step(make: Make, tmp_path: Path):
+def test_it_is_exported_with_triangles_but_not_as_step(make: Make, tmp_path: Path):
     model = machine()
     before = model.export(tmp_path / "before.stl")
     solid_triangles = model.exported_triangles or 0
@@ -420,6 +420,11 @@ def test_it_is_exported_as_stl_and_gltf_but_not_as_step(make: Make, tmp_path: Pa
     [again] = ecad.new("Again").import_file(tmp_path / "block.stl", unit="mm")
     assert again.size == (400, 200, 100)
     assert again.mesh.nearest((0, 0, 0)) == (0, 0, 7)
+
+    [block] = read_3mf(model.export(tmp_path / "block.3mf", [part]))
+    assert (block.name, len(block.triangles)) == ("block", 12)
+    assert block.is_model and block.is_closed
+    assert block.triangles.max(axis=(0, 1)).tolist() == [400, 200, 107]
 
     data = model.export(tmp_path / "all.glb").read_bytes()
     size = struct.unpack("<I", data[12:16])[0]
@@ -435,6 +440,26 @@ def test_it_is_exported_as_stl_and_gltf_but_not_as_step(make: Make, tmp_path: Pa
         model.export(tmp_path / "all.step")
     others = [it for it in model.parts.values() if it.id != part.id]
     model.export(tmp_path / "all.step", others)
+
+
+def test_a_mesh_with_a_gap_is_only_a_surface_in_3mf(make: Make, tmp_path: Path):
+    model = ecad.new("Open")
+    [part] = model.import_file(make("a.obj", as_obj(CORNERS, SIDES[:-1])), unit="mm")
+    [found] = read_3mf(model.export(tmp_path / "a.3mf", [part]))
+    assert not found.is_model
+    assert len(found.triangles) == 10
+
+
+def test_a_mesh_that_is_there_twice_is_only_a_surface_in_3mf(
+    make: Make, tmp_path: Path
+):
+    points, order = ball(60)
+    twice = np.concatenate([points[order], points[order]])
+    model = ecad.new("Twice")
+    [part] = model.import_file(make("a.stl", binary(twice)), unit="mm")
+    [found] = read_3mf(model.export(tmp_path / "a.3mf", [part]))
+    assert not found.is_model
+    assert len(found.triangles) == len(part.mesh.triangles)
 
 
 def test_a_newer_file_takes_its_place(make: Make):

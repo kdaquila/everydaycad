@@ -507,17 +507,17 @@
         "kind": { "const": "export" },
         "id": { "type": "integer" },
         "file": { "$ref": "#/$defs/Content" },
-        "format": { "enum": ["step", "stl", "glb", "svg", "dxf"] },
+        "format": { "enum": ["step", "stl", "3mf", "glb", "svg", "dxf"] },
         "parts": {
           "type": "array",
           "items": { "type": "string" },
           "minItems": 1,
-          "description": "Their ids. For step, stl and glb."
+          "description": "Their ids. For step, stl, 3mf and glb."
         },
         "outline": { "$ref": "#/$defs/Outlined", "description": "For svg and dxf." },
         "fineness": {
           "enum": ["coarse", "normal", "fine"],
-          "description": "Only for stl and glb. If left out, stl is normal and glb is fine."
+          "description": "Only for stl, 3mf and glb. If left out, glb is fine and the others are normal."
         }
       }
     },

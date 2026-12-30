@@ -142,6 +142,20 @@ test("STL asks how fine, and says its units", async () => {
   expect(button("STL").ariaPressed).toBe("true");
 });
 
+test("3MF starts on Normal, and is saved with its own ending", async () => {
+  exportParts.mockResolvedValue({ data: new Uint8Array(1), triangles: 1040 });
+  start();
+  press("3MF");
+  expect(fineness().value).toBe("normal");
+  await ok();
+  expect(exportParts).toHaveBeenCalledWith({
+    format: "3mf",
+    parts: ["plate", "arm"],
+    fineness: "normal",
+  });
+  expect(said()).toContain("as Hinge 2 3.3mf");
+});
+
 test("glTF starts on Fine, and has a choice of its own", async () => {
   exportParts.mockResolvedValue({ data: new Uint8Array(1), triangles: 1040 });
   start();

@@ -48,7 +48,7 @@ interface ExportState {
 
 export const useExport = create<ExportState>(() => ({
   format: "step",
-  fineness: { stl: "normal", glb: "fine" },
+  fineness: { stl: "normal", "3mf": "normal", glb: "fine" },
 }));
 
 export const isExporting = () => useExport.getState().draft !== undefined;
