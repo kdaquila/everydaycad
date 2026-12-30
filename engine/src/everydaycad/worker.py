@@ -126,8 +126,10 @@ class Solid:
     name: str
     """Empty if nobody gave it a name."""
     solid: str
-    color: str | None
     material: str | None
+    """One that is built in, or None if there is a new one."""
+    made: dict[str, Any] | None
+    """The name and the look of the new one."""
 
 
 @dataclass(frozen=True)
@@ -725,7 +727,8 @@ class _Desk:
             log.exception("Something went wrong while reading a file to import.")
             return Answer(job.asker, Imported(problem=f"That can't be read: {error}"))
         solids = tuple(
-            Solid(it.name, it.solid, it.color, it.material) for it in contents.solids
+            Solid(it.name, it.solid, it.material.material, it.material.made)
+            for it in contents.solids
         )
         return Answer(job.asker, Imported(solids, tuple(contents.warnings())))
 
@@ -916,7 +919,7 @@ class _Desk:
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.assembling import assemblies
-        from everydaycad.looks import dressed, look_of
+        from everydaycad.materials import dressed
         from everydaycad.measure import in_place
         from everydaycad.picture import draw
         from everydaycad.rebuild import Outdated
@@ -943,7 +946,7 @@ class _Desk:
                         in_place(solid.shape, placings[id])
                         for id, solid in built.parts.items()
                     ]
-                    looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]
+                    looks = [parts[id].look for id in built.parts]
                     picture = draw(solids, size=PICTURE_SIZE, looks=looks)
                     text = b64encode(picture).decode()
                     side.picture = f"data:image/png;base64,{text}"

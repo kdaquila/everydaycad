@@ -19,6 +19,7 @@ import { sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
 import { changeIds, changeVariable } from "@/state/edits";
 import { changeSketch, openFile, setMaterial, undo } from "@/state/file";
+import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
@@ -53,7 +54,7 @@ const plate: Extrude = {
   extent: { kind: "distance", distance: 3 },
 };
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "height", value: 25 }],
   documents: [
     {
@@ -205,7 +206,7 @@ test("a loose sketch makes a part, and goes along with it", () => {
   press("Enter");
   expect(openFile()!.documents[0]!.parts).toEqual([
     { id: "plate", name: "Plate" },
-    { id: "part-1", name: "Part 1" },
+    { id: "part-1", name: "Part 1", material: "plain" },
   ]);
   expect(last()).toMatchObject({ operation: "new", part: "part-1", sketch: "loose" });
   expect(steps()[3]).toMatchObject({ id: "loose", part: "part-1" });
@@ -969,7 +970,7 @@ test("a material picked while a preview is shown is there at once", async () => 
   expect(usePreview.getState().preview).toBeDefined();
   answer = null; // The next one isn't there yet.
   act(() => setMaterial(["plate"], "brass"));
-  expect(shownParts().map(({ material }) => material)).toEqual(["brass"]);
+  expect(shownParts().map(({ look }) => look)).toEqual([lookOf(openFile(), "brass")]);
   expect(isExtruding()).toBe(true);
 });
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Literal
 from everydaycad.api import BuildError, Model, Part, Sketch
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile
-from everydaycad.looks import dressed, look_of
+from everydaycad.materials import dressed
 
 if TYPE_CHECKING:
     from everydaycad.measure import Face
@@ -157,8 +157,8 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
             StepPart(
                 id=part.id,
                 name=part.name,
-                material=looks[part.id].material,
-                look=look_of(looks[part.id], part._home.parts.index(part._part)),
+                material=looks[part.id].name,
+                look=looks[part.id].look,
                 shape=part.solid,
             )
             for part in parts

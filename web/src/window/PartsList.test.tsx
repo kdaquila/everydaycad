@@ -21,7 +21,7 @@ const extrude = {
   extent: { kind: "distance", distance: 10 },
 } as const;
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

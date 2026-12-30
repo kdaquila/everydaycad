@@ -42,7 +42,7 @@ const hinge = (id: string, name: string, one: string, two: string): Joint => ({
 });
 /** A hammer on a frame, and a jack on the hammer that is a copy of a bar. */
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "pitch", value: 24 }],
   documents: [
     {

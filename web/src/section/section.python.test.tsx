@@ -47,7 +47,7 @@ const steps: Step[] = [
   { id: "far", name: "Far", kind: "plane", place: { kind: "lean", on: "XY", offset: 15 } },
 ];
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

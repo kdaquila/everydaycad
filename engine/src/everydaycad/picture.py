@@ -24,7 +24,6 @@ from numpy.typing import NDArray
 from everydaycad.cutaway import Cut, Opened, cut_away, find_clashes
 from everydaycad.looks import (
     LIGHTS,
-    PART_COLORS,
     Lamps,
     Light,
     Look,
@@ -62,6 +61,8 @@ SMALLEST = 1 / 8  # of the whole model, which a close-up shows unless told other
 STRIPE = 14  # pixels from one stripe on a cut face to the next
 CLASH = "#e0463a"  # where a cut goes through two parts that overlap
 FINEST = 1e-5  # mm that a flat piece may be off. Open CASCADE refuses much less.
+# For parts that nobody says a look for, so that they can be told apart.
+PART_COLORS = ["#a9bccd", "#d3b184", "#a8c3a0", "#c5a6bd", "#c3c08f"]
 SMALLEST_SIZE, LARGEST_SIZE = 10, 10_000  # pixels wide or high
 HALF_HIGH = math.tan(math.radians(16))  # of what a camera shows, at 1 mm. As the app.
 NEAR = 1 / 100  # of the way to what a camera looks at. Nothing nearer shows.
@@ -222,9 +223,10 @@ def draw(
     `view` can also be the direction from the parts to the viewer. `close_up` is what to
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
     what is in front of a place on an axis, or of a plane. `looks` says how each part
-    looks, instead of taking `PART_COLORS` in order. Without a `light`, only their
-    colors count. With a `camera`, that says where to look from, how close and with or
-    without perspective, so `view`, `close_up` and `across` are left out.
+    looks, instead of taking `PART_COLORS` in order. With a `light` it is as in
+    Realistic, and without one as in Shaded. With a `camera`, that says where to look
+    from, how close and with or without perspective, so `view`, `close_up` and `across`
+    are left out.
     """
     if light is not None and light not in LIGHTS:
         raise ValueError(
@@ -232,8 +234,9 @@ def draw(
         )
     if looks is None:
         looks = [
-            Look(PART_COLORS[i % len(PART_COLORS)], 0.45, 0, 1)
+            Look(color, 0.45, 0, 1, shaded=color)
             for i in range(len(parts))
+            for color in [PART_COLORS[i % len(PART_COLORS)]]
         ]
     if camera:
         view = cast("Place", tuple(np.subtract(camera.at, camera.look_at)))
@@ -358,7 +361,7 @@ def draw(
         if lamps:
             shades = lamps.on(normals, look)
         else:
-            shades = _light(normals) * screen_color(look.color)
+            shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
         for triangle, shade, stripes in zip(
@@ -391,7 +394,8 @@ def draw(
         raise ValueError(f"{message}, or change how many mm go across.")
     behind = _farthest_near(solid)
     for part, look in zip(shown, looks, strict=True):
-        ink = screen_color(EDGE_ON_DARK if is_dark(look) else EDGE)
+        color = look.color if light else look.shaded
+        ink = screen_color(EDGE_ON_DARK if is_dark(color) else EDGE)
         for line in _edge_lines(part, lens):
             _stroke(image, behind, line, ink, lens)
 

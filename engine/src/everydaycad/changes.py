@@ -21,7 +21,7 @@ type Key = tuple[str, ...]
 type Fields = dict[str, Any]
 
 LISTS = {
-    "": ["variables", "documents"],
+    "": ["variables", "materials", "documents"],
     "documents": ["parts", "steps", "joints", "rigid_groups", "cameras"],
     "steps": ["points", "shapes", "constraints", "dimensions"],
 }
@@ -393,6 +393,13 @@ class _Words:
             case _:
                 return str(value)
 
+    def _material(self, file: Snapshot, id: str | None) -> str:
+        """The material of a part. Only a copy can have none of its own."""
+        if id is None:
+            return "that of its original"
+        own = file.things.get(("materials", id))
+        return f'"{own["name"]}"' if own else id
+
     def _array_shape(self, shape: Fields) -> str:
         """Where the copies of an array go."""
         shape = {key: value for key, value in shape.items() if value is not None}
@@ -579,6 +586,10 @@ class _Words:
             case "variables" | "dimensions":
                 value = self._show("value", fields["value"], self._unit(path, "value"))
                 return f", {value}"
+            case "materials":
+                shaded, color = fields.get("shaded"), fields["realistic"]["color"]
+                also = f", and {shaded['color']} when shaded" if shaded else ""
+                return f", {color}{also}"
             case "joints" if fields["kind"] in format.RELATED:
                 parts = " and ".join(fields["parts"])
                 return f" between {parts}, which {self._related(fields)}"
@@ -735,10 +746,18 @@ class _Words:
             was = self.thing(path, self.old.things[path])
             return f'{_capital(was)} renamed to "{b}".'
         if field == "material":
-            if b is None:
-                return f"{_capital(thing)} is no longer made of {a}."
-            instead = f" instead of {a}" if a else ""
-            return f"{_capital(thing)} is now made of {b}{instead}."
+            was, now = self._material(self.old, a), self._material(self.new, b)
+            return f"Material of {thing} changed from {was} to {now}."
+        if field == "shaded":
+            was, now = (it["color"] if it else "that of Realistic" for it in (a, b))
+            return f"Shaded color of {thing} changed from {was} to {now}."
+        if field == "realistic":
+            said = [
+                f"{it} from {self._show(it, a[it])} to {self._show(it, b[it])}"
+                for it in b
+                if a[it] != b[it]
+            ]
+            return f"Realistic look of {thing} changed: {_and(said)}."
         if field == "place" and path[-2] == "parts":
             if b is None:
                 return f"{_capital(thing)} is back where it was drawn."

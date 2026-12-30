@@ -24,7 +24,7 @@ const TOP = "plate/l1 & plate/top";
 const BOTTOM = "plate/l1 & plate/bottom";
 
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "soft", value: 1 }],
   documents: [
     {

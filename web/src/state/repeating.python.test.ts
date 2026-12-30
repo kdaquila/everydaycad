@@ -244,7 +244,7 @@ test("a new point doesn't get the id of one that an array goes by", () => {
       copy("bolt-2", "bolt", "row", "p4"),
     ],
   };
-  const next = itemIds({ version: 1, variables: [], documents: [home] }, dots);
+  const next = itemIds({ version: 2, variables: [], documents: [home] }, dots);
 
   expect([next("p"), next("p")]).toEqual(["p5", "p6"]);
 });

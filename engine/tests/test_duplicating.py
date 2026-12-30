@@ -637,4 +637,4 @@ def test_the_file_is_saved_and_read_again(model: ecad.Model):
     action(model).duplicate_parts(["frame", "hammer", "jack"], (0, 90, 0))
     text = format.to_text(model.file)
     assert format.to_text(format.parse(text)[0]) == text
-    assert json.loads(text)["version"] == 1
+    assert json.loads(text)["version"] == 2

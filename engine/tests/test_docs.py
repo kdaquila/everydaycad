@@ -10,7 +10,7 @@ from build123d import Box, Pos, export_step
 
 import everydaycad as ecad
 from everydaycad.format import read, write
-from everydaycad.looks import MATERIALS
+from everydaycad.materials import BUILT_IN
 from everydaycad.measure import Edge, Face
 
 ROOT = Path(__file__).parents[2]
@@ -158,7 +158,7 @@ def test_what_the_guide_says_about_hinges_materials_and_exports(
     guide = capsys.readouterr().out
     named = re.search(r"A part's `material` is (.*)\.", guide)
     assert named
-    assert re.findall(r'"(.*?)"', named[1]) == list(MATERIALS)
+    assert re.findall(r'"(.*?)"', named[1]) == list(BUILT_IN)
 
     model = ecad.new("Hinge")
     model.set_variable("reach", 40)

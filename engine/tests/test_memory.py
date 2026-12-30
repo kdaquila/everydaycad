@@ -623,7 +623,7 @@ def new_file(dice: random.Random) -> Data:
         }
         with_ends(document)
         documents.append(document)
-    return {"version": 1, "variables": variables, "documents": documents}
+    return {"version": 2, "variables": variables, "documents": documents}
 
 
 def edit(dice: random.Random, data: Data, number: int) -> None:
@@ -734,13 +734,7 @@ def edit(dice: random.Random, data: Data, number: int) -> None:
                 step["place"] = fresh["place"]
         case 19:
             part = dice.choice(document["parts"])
-            field, looks = dice.choice(
-                [
-                    ("material", ["brass", "acrylic", None]),
-                    ("color", ["#c0392b", "#112233", None]),
-                ]
-            )
-            part[field] = dice.choice(looks)
+            part["material"] = dice.choice(["brass", "acrylic", "plain"])
         case 20:
             made = [it for it in steps if "groups" in it]
             if made and extrudes != [steps[at]]:

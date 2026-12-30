@@ -275,7 +275,7 @@ def test_a_picture_from_a_camera(tmp_path: Path):
     for more in ({"view": "top"}, {"close_up": (0, 0, 0)}, {"across": 20}):
         with pytest.raises(ValueError, match="already says where"):
             model.picture(tmp_path / "d.png", camera=camera, **cast(Any, more))
-    with pytest.raises(ecad.NotFound, match='Did you mean "Front"'):
+    with pytest.raises(ecad.NotFound, match='Did you mean "front"'):
         model.picture(tmp_path / "d.png", camera="Frnt")
     with pytest.raises(ValueError, match="isn't in this model"):
         box_model().picture(tmp_path / "d.png", camera=camera)

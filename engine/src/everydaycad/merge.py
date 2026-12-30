@@ -643,7 +643,7 @@ class _Merge:
             side = sides.get(self.units.get(cell, cell), side)
             if cell in self.cells[side]:
                 cells[cell] = self.cells[side][cell]
-        text = json.dumps({"version": 1, **self._data(cells)})
+        text = json.dumps({"version": 2, **self._data(cells)})
         file, problems = format.parse(text)
         file.based_on = self.based_on
         problems = [p for p in [*problems, *_loops(file)] if p not in self.known]
@@ -670,7 +670,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name not in {"rigid_groups", "cameras"}:
+                if order or name not in {"rigid_groups", "cameras", "materials"}:
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 
@@ -737,6 +737,8 @@ def _mentions(file: Snapshot, cell: Key, value: Any) -> Iterator[Key]:
             found.append((*document, "parts", text))
         elif key == "original":
             found += file.parts_called(text)
+        elif key == "material":
+            found.append(("materials", text))
         elif key == "around":
             if sketch := file.things[cell[:4]].get("sketch"):  # A loft is below.
                 found.append((*document, "steps", sketch, "shapes", text.lstrip("-")))

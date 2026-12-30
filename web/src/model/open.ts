@@ -20,8 +20,8 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { awake, placesInWholes, usedUp } from "@/state/combining";
-import { dressed } from "@/state/copies";
 import { currentDocument, useCurrentDocument } from "@/state/file";
+import { type Look, lookOf, materialOn } from "@/state/materials";
 import { isMirrorImage, withArrayCopies } from "@/state/repeating";
 
 import { usePreview } from "./preview";
@@ -29,7 +29,7 @@ import { atWork, hiddenTwins, useAtWork } from "./twins";
 
 /* What the window shows of the open document: its solids, and what is wrong with it. */
 
-/** A part that can be drawn. Its place in the list decides its color if it has none of its own. */
+/** A part that can be drawn. */
 export interface ShownPart {
   /** Where the view has it. */
   solid: Solid;
@@ -38,8 +38,7 @@ export interface ShownPart {
   /** How it got from there to where it is. Nothing if it is where it was drawn. */
   place?: PartPlace;
   index: number;
-  material: Part["material"];
-  color: Part["color"];
+  look: Look;
 }
 
 // Where the parts are
@@ -189,18 +188,16 @@ function show(
   const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
   return document.parts.flatMap((part, index) => {
     const { id } = part;
-    const { material, color } = dressed(file, document, part);
+    const look = lookOf(file, materialOn(file, id));
     const drawn = byId.get(id);
     const place = placeOf(id);
-    return drawn
-      ? [{ solid: placedSolid(drawn, place), drawn, place, index, material, color }]
-      : [];
+    return drawn ? [{ solid: placedSolid(drawn, place), drawn, place, index, look }] : [];
   });
 }
 
 type Preview = NonNullable<ReturnType<typeof usePreview.getState>["preview"]>;
 
-/** Materials, colors and places are those of the open file, as they can change under a preview. */
+/** Materials and places are those of the open file, as they can change under a preview. */
 function showPreview(
   { file, solids, step }: Preview,
   open: EcadFile | null,
@@ -220,7 +217,7 @@ function showPreview(
   );
   return parts.map((shown) => {
     const part = looks.get(shown.solid.id);
-    return document && part ? { ...shown, ...dressed(open, document, part) } : shown;
+    return part ? { ...shown, look: lookOf(open, materialOn(open, part.id)) } : shown;
   });
 }
 

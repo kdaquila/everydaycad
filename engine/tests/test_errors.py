@@ -260,8 +260,8 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         lambda model, part, sketch: model.save(description="Birch"),
         ['save has no "description". Did you mean "note"?'],
     ),
-    (attribute("colour", "red"), ['no "colour" to set. Did you mean "color"?']),
-    (attribute("color", 5), ["color has to be text, not 5."]),
+    (attribute("colour", "red"), ['no "colour" to set. There is: ']),
+    (attribute("color", "#c0392b"), ['no "color" to set. A part has the color of its']),
     (attribute("name", "Lid"), ["can't be set. Use rename(...)."]),
     (attribute("volume", 5), ["can't be set. It follows from"]),
     (lambda model, part, sketch: part.volum, ['Did you mean "volume"?']),
@@ -314,9 +314,8 @@ def test_what_goes_past_the_checks_works(tmp_path: Path):
         (edge for edge in ["plate/p1", "plate/p2"]), radius=2, name="Plate fillet"
     )
     sketch.circle(5, at=[10, 10])
-    part.color = "#c0392b"
-    part.color = None
-    assert hasattr(part, "color") and not hasattr(part, "colour")
+    part.material = model.add_material("Red", color="#c0392b")
+    assert hasattr(part, "material") and not hasattr(part, "color")
     assert model.problems == []
 
 
@@ -559,7 +558,7 @@ def flat_distance(file: dict[str, Any]) -> None:
 
 
 def two_mistakes(file: dict[str, Any]) -> None:
-    file["documents"][0]["parts"][0]["material"] = "aluminium"
+    file["documents"][0]["parts"][0]["material"] = "Very hard"
     del step(file, "hole-outline")["name"]
 
 
@@ -580,7 +579,10 @@ IN_FILES: list[tuple[Change, list[str]]] = [
     ),
     (
         two_mistakes,
-        ['Did you mean "aluminum"?', "steps/hole-outline/name): is missing."],
+        [
+            "steps/hole-outline/name): is missing.",
+            "plate/material): has to be one built in",
+        ],
     ),
     (
         diameter,
@@ -616,7 +618,7 @@ def test_a_mistake_in_the_form_of_a_file(change: Change, messages: list[str]):
 
 
 def test_broken_json_says_where():
-    text = '{\n  "version": 1,\n  "variables": [],\n}'
+    text = '{\n  "version": 2,\n  "variables": [],\n}'
     with pytest.raises(FormatError, match=r"At line 3, column 18, there is a comma"):
         parse(text)
 

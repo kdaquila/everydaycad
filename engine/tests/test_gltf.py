@@ -366,6 +366,7 @@ def test_limits_past_half_a_turn(tmp_path: Path):
 
 def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
     model, [a, b, c] = plates("A", "B", "C")
+    b.material = "brass"
     hinge(model, a, b, (0, 0, 0))
     hinge(model, b, c, (20, 0, 0))
     everything = Glb(model.export(tmp_path / "all.glb"))
@@ -374,7 +375,7 @@ def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
     assert "hinge" not in some.parts["b"]["extras"]
     assert some.parts["c"]["extras"]["hinge"]["fixed"] == "b"
 
-    # Each part keeps its color, and stays where it is.
+    # Each part keeps its material, and stays where it is.
     def color(glb: Glb, part: str) -> object:
         mesh = glb.json["meshes"][glb.parts[part]["mesh"]]
         material = glb.json["materials"][mesh["primitives"][0]["material"]]

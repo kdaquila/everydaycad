@@ -18,7 +18,7 @@ from everydaycad.since import NotSaid, known, needed_by, order, updated, used_in
 ROOT = Path(__file__).parents[2]
 EXAMPLES = sorted((ROOT / "examples").glob("*.ecad.json"))
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
-NEEDS = "This file needs EverydayCAD 0.2 or newer. Update EverydayCAD to open it."
+NEEDS = "This file needs EverydayCAD 0.3 or newer. Update EverydayCAD to open it."
 
 
 # What is kept about the format
@@ -193,8 +193,8 @@ def test_taking_something_out_needs_an_upgrade():
     with pytest.raises(NotSaid, match=r"was in release 0\.1 and is gone"):
         updated(now, before, "0.2")
 
-    after = updated(now | {"EcadFile.version = 2"}, before, "0.2")
-    assert after["EcadFile.version = 2"] == "0.2"
+    after = updated(now | {"EcadFile.version = 3"}, before, "0.2")
+    assert after["EcadFile.version = 3"] == "0.2"
     more = after.keys() - {"Extrude.widths"}
     assert updated(more, after, "0.2").keys() == more  # That is the same upgrade.
     # It isn't out yet, so it can still go.
@@ -209,8 +209,8 @@ def newer(monkeypatch: pytest.MonkeyPatch) -> str:
     """A file from a later EverydayCAD, in which tapers are new."""
     file = parse(BRACKET)[0]
     with monkeypatch.context() as patch:
-        patch.setattr(since, "SINCE", {**since.SINCE, "Extrude.taper": "0.2"})
-        assert '"needs"' not in to_text(file)
+        patch.setattr(since, "SINCE", {**since.SINCE, "Extrude.taper": "0.3"})
+        assert '"needs": "0.3"' not in to_text(file)
 
         extrude = file.documents[0].steps[1]
         assert isinstance(extrude, Extrude)
@@ -218,7 +218,7 @@ def newer(monkeypatch: pytest.MonkeyPatch) -> str:
         text = to_text(file)
         # That one can open it, and keeps saying what it needs.
         assert to_text(parse(text)[0]) == text
-    assert text.startswith('{\n  "version": 1,\n  "needs": "0.2",\n')
+    assert text.startswith('{\n  "version": 2,\n  "needs": "0.3",\n')
     return text
 
 
@@ -233,11 +233,11 @@ def test_it_says_which_release_a_file_needs(newer: str):
     assert str(error.value) == NEEDS
 
     with pytest.raises(TooNew, match="needs a newer EverydayCAD"):
-        parse('{"version": 2}')
+        parse('{"version": 3}')
 
 
 def test_a_release_that_only_fixed_something_still_opens_it():
-    text = BRACKET.replace('"version": 1,', '"version": 1, "needs": "0.1.0",')
+    text = BRACKET.replace('"needs": "0.2"', '"needs": "0.1.0"')
 
     assert to_text(parse(text)[0]) == BRACKET
 
@@ -247,9 +247,9 @@ def test_a_release_that_only_fixed_something_still_opens_it():
     [
         ('"kind": "fillet"', '"kind": "filet"', 'Did you mean "fillet"?'),
         ('"extent": {', '"extend": {', 'Did you mean "extent"?'),
-        ('"version": 1,', '"version": 1, "need": "0.1",', 'Did you mean "needs"?'),
-        ('"version": 1,', '"version": 1, "needs": 0.2,', 'such as "0.2", not 0.2'),
-        ('"version": 1,', '"version": 1, "needs": "new",', 'such as "0.2", not "new"'),
+        ('"needs": "0.2",', '"need": "0.1",', 'Did you mean "needs"?'),
+        ('"needs": "0.2",', '"needs": 0.2,', 'such as "0.2", not 0.2'),
+        ('"needs": "0.2",', '"needs": "new",', 'such as "0.2", not "new"'),
     ],
 )
 def test_a_mistake_is_never_called_too_new(old: str, new: str, message: str):

@@ -180,13 +180,7 @@ def has_its_own(file: EcadFile, document: EcadDocument, step: Insert) -> bool:
     if part is None:
         return False
     source = next((it for it in document.parts if it.id == step.original), None)
-    if (
-        part.material
-        or part.color
-        or part.description
-        or step.description
-        or part.grounded
-    ):
+    if part.material or part.description or step.description or part.grounded:
         return True
     if source and part.place != source.place and part.place is not None:
         return True

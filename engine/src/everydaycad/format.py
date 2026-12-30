@@ -20,12 +20,12 @@ from dataclasses import dataclass, field
 from functools import cache
 from itertools import count, pairwise
 from pathlib import Path
-from typing import Any, Literal, override
+from typing import Any, Literal, get_args, override
 from uuid import uuid4
 
 from pydantic import ValidationError
 
-from everydaycad import explaining, format_types, repeating, since
+from everydaycad import explaining, format_types, materials, repeating, since
 from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
@@ -70,6 +70,7 @@ from everydaycad.format_types import (
     OtherJoint,
     OutlinePlace,
     OutlineSection,
+    OwnMaterial,
     PairConstraint,
     Part,
     PartPlace,
@@ -102,13 +103,14 @@ from everydaycad.format_types import (
 from everydaycad.freeing import is_all_free, named
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "group", "camera"]
+type Kind = Literal["document", "part", "step", "joint", "group", "camera", "material"]
+KINDS: tuple[Kind, ...] = get_args(Kind.__value__)
 
 HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
 
 # The first entry turns version 1 into version 2, and so on.
-UPGRADES: list[Callable[[Json], Json]] = []
+UPGRADES: list[Callable[[Json], Json]] = [materials.without_colors]
 
 
 @dataclass(frozen=True)
@@ -279,6 +281,7 @@ def _read_text(text: str | bytes) -> EcadFile:
     _take_out(data)
     _describe(data)
     file = _fit_schema(data)
+    materials.fill_in(file)
     file.needs = None  # Only for opening it. `to_text` works it out again.
     return file
 
@@ -388,6 +391,7 @@ def to_text(file: EcadFile, *, just_parsed: bool = False) -> str:
     if not just_parsed:
         # This also turns every size into the number it is read back as.
         file = _fit_schema(file.model_dump(exclude_defaults=True, warnings=False))
+        materials.fill_in(file)
     file = file.model_copy(update={"needs": since.needed_by(file)})
     return _layout(file.model_dump(exclude_defaults=True)) + "\n"
 
@@ -540,6 +544,8 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
     for variable in _list(file, "variables"):
         name = _get(variable, "name")
         places["variables", str(name)] = f"Variable {name}"
+    for own in _list(file, "materials"):
+        places["materials", str(_get(own, "id"))] = f"Material {_called(own)}"
     documents = _list(file, "documents")
     for document in documents:
         home = str(_get(document, "id"))
@@ -702,7 +708,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "group", "camera")
+        for kind in KINDS
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -714,6 +720,7 @@ def check(file: EcadFile) -> list[Problem]:
         for name in variables
         if name in RESERVED
     ]
+    problems += _check_materials(file)
     data = file.model_dump(warnings=False)
     problems += [
         Problem(where, no_variable(name, variables))
@@ -728,6 +735,28 @@ def check(file: EcadFile) -> list[Problem]:
     return in_words(file, problems)
 
 
+def _check_materials(file: EcadFile) -> Iterator[Problem]:
+    own = file.materials or []
+    for it in own:
+        if it.id in materials.KNOWN:
+            message = "A material that is built in has this id. Give it another one."
+            yield Problem(f"materials/{it.id}", message)
+    there = materials.materials_in(file)
+    for document in file.documents:
+        for part in document.parts:
+            if part.material is not None and part.material not in there:
+                where = f"documents/{document.id}/parts/{part.id}/material"
+                yield Problem(where, no_material(part.material, own))
+
+
+def no_material(name: str, own: Iterable[OwnMaterial]) -> str:
+    there = {it.id: it.name for it in own}
+    message = f'There is no material called "{name}".'
+    if ids := [id for id, called in there.items() if called == name]:
+        return f"{message} That is a name. Use the id: {quoted(ids)}."
+    return f"{message} {instead(name, [*materials.BUILT_IN, *there])}"
+
+
 def no_variable(name: str, there: Collection[str]) -> str:
     message = f'There is no variable called "{name}".'
     if not there:
@@ -738,7 +767,10 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | Camera]:
+) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | Camera | OwnMaterial]:
+    if kind == "material":
+        yield from file.materials or []
+        return
     for document in file.documents:
         match kind:
             case "document":
@@ -2617,6 +2649,10 @@ def _taken_ids(file: EcadFile, kind: Kind) -> set[str]:
                             taken.update(ANY_STEP_IN_NAME.findall(text))
                     elif key in {"part", "parts", "original"}:
                         taken.add(text)
+    if kind == "material":
+        taken |= {slug(name) for name in materials.BUILT_IN}
+        parts = (part for document in file.documents for part in document.parts)
+        taken |= {part.material for part in parts if part.material}
     return taken
 
 

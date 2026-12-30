@@ -10,13 +10,22 @@
  */
 export type Size = number | string;
 /**
- * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or cameras in the file share one, but a part and a step can.
+ * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups, cameras or materials in the file share one, but a part and a step can.
  */
 export type Id = string;
 /**
- * What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
+ * Red, green and blue, as written for a screen, such as #c0392b.
  */
-export type Material = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
+export type Color = string;
+/**
+ * What a part has: one that is built in, or the id of one in materials. It alone says how the part looks, and it changes no shape. Every part has one, and plain is what a new part gets, which says nothing about what it is made of. It is only left out for a copy of another part, which then has the one of its original.
+ */
+export type Material = BuiltInMaterial | Id;
+/**
+ * A material that is always there, and that nobody can change.
+ */
+export type BuiltInMaterial =
+  "plain" | "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step =
   | Sketch
   | PlaneStep
@@ -129,13 +138,17 @@ export type JointPlaces = [JointPlace] | [JointPlace, JointPlace];
  * An EverydayCAD file (.ecad.json). Lengths are in millimetres and angles in degrees.
  */
 export interface EcadFile {
-  version: 1;
+  version: 2;
   /**
    * The oldest release of EverydayCAD that can open this file, such as 0.2. It is worked out from what is in the file each time it is saved. Left out if every release can.
    */
   needs?: string;
   based_on?: BasedOn;
   variables: Variable[];
+  /**
+   * The materials that someone made, which any part in the file can have. The built-in ones aren't in here. Left out when there are none.
+   */
+  materials?: OwnMaterial[];
   documents: EcadDocument[];
 }
 /**
@@ -158,6 +171,39 @@ export interface Variable {
   name: string;
   value: Size;
   description?: string;
+}
+/**
+ * A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
+ */
+export interface OwnMaterial {
+  id: Id;
+  name: string;
+  shaded?: ShadedLook;
+  realistic: RealisticLook;
+}
+/**
+ * For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.
+ */
+export interface ShadedLook {
+  color: Color;
+}
+/**
+ * For the realistic view, renders and glTF files.
+ */
+export interface RealisticLook {
+  color: Color;
+  /**
+   * From 0 for a mirror to 1 for felt.
+   */
+  roughness: number;
+  /**
+   * 1 for metal and 0 for everything else.
+   */
+  metallic: number;
+  /**
+   * From 0 for nothing to see to 1 for nothing that shows through.
+   */
+  opacity: number;
 }
 /**
  * Parts, the steps that build them, and the joints between them.
@@ -187,10 +233,6 @@ export interface Part {
   id: Id;
   name: string;
   material?: Material;
-  /**
-   * Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
-   */
-  color?: string;
   place?: PartPlace;
   /**
    * Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.

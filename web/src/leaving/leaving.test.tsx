@@ -45,7 +45,7 @@ const sketch: Sketch = {
 };
 const lost: Sketch = { ...sketch, id: "lost", name: "Lost", part: "plate", on: "plate/gone" };
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

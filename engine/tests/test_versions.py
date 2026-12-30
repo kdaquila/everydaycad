@@ -256,8 +256,10 @@ def move_points(raw: Json) -> None:
             ],
         ),
         (note_part, ['Added description "Birch" to part "Base".']),
-        (part_look(material="wood"), ['Part "Base" is now made of wood.']),
-        (part_look(color="#c0392b"), ['Added color #c0392b to part "Base".']),
+        (
+            part_look(material="wood"),
+            ['Material of part "Base" changed from plain to wood.'],
+        ),
         (
             inside("shapes", name="felt seat"),
             ['Line l2 in sketch "Arm outline" is now called "felt seat".'],
@@ -302,12 +304,12 @@ def test_each_change_is_one_plain_sentence(edit: Edit, sentences: list[str]):
         (
             part_look(material="wood"),
             part_look(material="cast iron"),
-            'Part "Base" is now made of cast iron instead of wood.',
+            'Material of part "Base" changed from wood to cast iron.',
         ),
         (
             part_look(material="wood"),
             part_look(),
-            'Part "Base" is no longer made of wood.',
+            'Material of part "Base" changed from wood to plain.',
         ),
         (
             field("arm", "name", "Arm"),
@@ -475,11 +477,8 @@ def test_descriptions_names_and_ways_to_extrude_are_combined():
     assert merged(ours, theirs) == (edited(*ours, *theirs), [])
 
 
-def test_a_material_from_one_side_and_a_color_from_the_other_are_combined():
-    ours, theirs = part_look(material="wood"), part_look(color="#c0392b")
-    both = part_look(material="wood", color="#c0392b")
-    assert merged([ours], [theirs]) == (edited(both), [])
-    conflict = both_ways([ours], [part_look(material="steel")])
+def test_two_materials_for_one_part_are_a_choice():
+    conflict = both_ways([part_look(material="wood")], [part_look(material="steel")])
     assert conflict.key.endswith("parts/base/material")
 
 

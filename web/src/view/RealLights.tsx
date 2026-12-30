@@ -21,7 +21,7 @@ function measure(parts: ShownPart[]) {
   return { center, radius: Math.max(radius, 1e-3), floor: box.min.z };
 }
 
-/** The light of Material preview: something to reflect, a sun, and shadows on the ground. */
+/** The light of the Realistic mode: something to reflect, a sun, and shadows on the ground. */
 export function RealLights({ parts }: { parts: ShownPart[] }) {
   const light = useView((view) => view.light);
   const get = useThree((state) => state.get);

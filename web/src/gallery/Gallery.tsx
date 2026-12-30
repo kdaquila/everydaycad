@@ -15,7 +15,7 @@ const colors = [
   ["bar", "tabs", "surface", "well", "input", "raised", "float", "view", "tip", "gap", "border"],
   ["text", "muted", "unavailable", "link", "error-text", "focus"],
   ["accent", "selected", "selected-row", "ok", "warning", "error"],
-  ["part-1", "part-2", "part-3", "part-4", "part-5", "edge", "edge-alone"],
+  ["edge", "edge-alone"],
   ["hovered", "selected-face", "selected-glow", "light", "light-below"],
   ["held", "loose", "moving", "axis-x", "axis-y", "axis-z", "plane"],
 ];

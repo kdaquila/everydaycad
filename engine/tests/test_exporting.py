@@ -154,7 +154,9 @@ def machine() -> ecad.Model:
     plate.cut(holes)
 
     lean = model.add_plane("Lean", "XY", offset=30, toward_x=25)
-    tube = model.add_part("Tube", material="brass", color="#c0392b")
+    red = model.add_material("Red brass", like="brass", color="#c0392b")
+    red.shaded_color = "#d04a3c"
+    tube = model.add_part("Tube", material=red)
     end = tube.add_sketch("End", on=lean)
     end.circle(12, at=(20, 20))
     end.circle(11.8, at=(20, 20))
@@ -168,7 +170,7 @@ def machine() -> ecad.Model:
     gap.rectangle(40, 70, at=(20, -10))
     feet.cut(gap)
 
-    curved = model.add_part("Wave")  # without a material
+    curved = model.add_part("Wave")
     wave = curved.add_sketch("Wave", on="XZ")
     bend = ecad.PathPoint(30, 60, type="symmetric", ahead=(5, 10))
     wave.path([(0, 60), bend, (30, 80), (0, 80)], closed=True)
@@ -193,11 +195,15 @@ def test_step_files_open_again_with_the_same_parts(made: ecad.Model, tmp_path: P
         assert product.is_valid
         assert len(product.solids) == len(part.solid.solids())
         assert product.volume == pytest.approx(part.solid.volume, rel=1e-6)
-    assert products[1].color == "#c0392bff"
+    assert products[1].color == "#d04a3cff"  # as in Shaded
     assert len({it.color for it in products}) == 4
     # Open CASCADE itself doesn't look for the material of a part in several pieces.
-    assert [it.material for it in products] == ["steel", "brass", None, None]
-    assert "'acrylic'" in path.read_text("ascii")
+    assert [it.material for it in products] == ["steel", "Red brass", None, None]
+    text = path.read_text("ascii")
+    assert "'acrylic'" in text
+    # Nobody chose what the last one is made of, so the file doesn't say anything.
+    assert text.count("'material name'") == 2 * 3
+    assert "'plain'" not in text
 
     solids = read_solids(path)
     assert len(solids) == 5
@@ -219,7 +225,7 @@ def test_step_files_are_in_mm_and_say_nothing_about_the_computer(
 def test_one_part_in_step(made: ecad.Model, tmp_path: Path):
     path = made.export(tmp_path / "tube.stp", [named(made, "Tube")])
     [product] = read_step(path)
-    assert (product.name, product.material) == ("Tube", "brass")
+    assert (product.name, product.material) == ("Tube", "Red brass")
     assert product.volume == pytest.approx(math.pi * (6**2 - 5.9**2) * 40)
 
 
