@@ -232,7 +232,7 @@ export interface ServerState {
 /** A file for other programs. */
 export interface ExportedFile {
   data: Uint8Array<ArrayBuffer>;
-  /** How many there are, for STL and glTF. */
+  /** How many there are, for STL, 3MF and glTF. */
   triangles?: number;
   /** How wide and high an SVG or DXF comes out, in mm. */
   size?: [number, number];

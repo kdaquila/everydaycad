@@ -1,11 +1,15 @@
-"""Exported STEP and STL files are opened again and compared with the parts."""
+"""Exported STEP, STL and 3MF files are opened again and compared with the parts."""
 
 import math
 import struct
+import zipfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
 
+import lib3mf
 import numpy as np
 import pytest
 from build123d import Compound, Shape, Solid
@@ -122,6 +126,42 @@ def read_stl(path: Path) -> np.ndarray:
     out = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
     assert (np.einsum("ij,ij->i", out, table[:, 0]) >= 0).all()
     return corners
+
+
+class Object:
+    """A part in a 3MF file, as the library of those who made the format reads it."""
+
+    def __init__(self, model: Any, mesh: Any) -> None:
+        self.name = mesh.GetName()
+        self.is_model = mesh.GetType() == lib3mf.ObjectType.Model
+        self.is_closed = mesh.IsManifoldAndOriented()
+        points = np.array([list(it.Coordinates) for it in mesh.GetVertices()])
+        order = [list(it.Indices) for it in mesh.GetTriangleIndices()]
+        self.triangles: np.ndarray = points[order]
+        group, number, has_one = mesh.GetObjectLevelProperty()
+        assert has_one
+        materials = model.GetBaseMaterialGroupByID(group)
+        self.material = materials.GetName(number)
+        color = materials.GetDisplayColor(number)
+        shown = (color.Red, color.Green, color.Blue, color.Alpha)
+        self.color = "#" + "".join(f"{it:02x}" for it in shown)
+
+
+def read_3mf(path: Path) -> list[Object]:
+    model: Any = lib3mf.get_wrapper().CreateModel()
+    reader = model.QueryReader("3mf")
+    reader.SetStrictModeActive(True)
+    reader.ReadFromFile(str(path))
+    assert reader.GetWarningCount() == 0
+    assert model.GetUnit() == lib3mf.ModelUnit.MilliMeter
+    found: list[Object] = []
+    items = model.GetBuildItems()
+    while items.MoveNext():
+        item = items.GetCurrent()
+        assert not item.HasObjectTransform()
+        mesh = model.GetMeshObjectByID(item.GetObjectResourceID())
+        found.append(Object(model, mesh))
+    return found
 
 
 def volume_of(triangles: np.ndarray) -> float:
@@ -277,6 +317,85 @@ def test_an_open_mesh_is_noticed():
     assert not is_closed(np.zeros((0, 3, 3), np.float32))
 
 
+def test_3mf_files_open_again_with_the_same_parts(made: ecad.Model, tmp_path: Path):
+    path = made.export(tmp_path / "all.3mf")
+    count = made.exported_triangles
+    found = read_3mf(path)
+    parts = list(made.parts.values())
+    assert [it.name for it in found] == [part.name for part in parts]
+    assert count == sum(len(it.triangles) for it in found)
+    steel, brass, acrylic, plain = [(it.material, it.color) for it in found]
+    assert steel[0] == "steel"
+    assert brass == ("Red brass", "#d04a3cff")  # which is its color for Shaded
+    assert acrylic[0] == "acrylic" and acrylic[1][-2:] < "ff"
+    assert plain == ("No material", "#a9bccdff")
+    for part, one in zip(parts, found, strict=True):
+        assert one.is_model and one.is_closed
+        in_stl = read_stl(made.export(tmp_path / "part.stl", [part]))
+        assert one.triangles == pytest.approx(in_stl)
+
+    again = made.export(tmp_path / "again.3mf")
+    assert again.read_bytes() == path.read_bytes()
+    [fine] = read_3mf(
+        made.export(tmp_path / "fine.3mf", [named(made, "Wave")], fineness="fine")
+    )
+    assert len(fine.triangles) > len(found[-1].triangles)
+
+
+def test_a_moved_part_is_in_its_place_in_3mf(tmp_path: Path):
+    model = ecad.new("Moved")
+    part = model.add_part("Block", material="steel")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(10, 20)
+    part.extrude(sketch, 5)
+    model.insert_part(part).move((-30, 0, 7))
+    first, second = read_3mf(model.export(tmp_path / "a.3mf"))
+    assert first.triangles.min(axis=(0, 1)).tolist() == [0, 0, 0]
+    assert second.triangles.min(axis=(0, 1)).tolist() == [-30, 0, 7]
+    assert second.material == "steel"
+
+
+def test_a_part_that_touches_itself_is_still_a_solid_in_3mf(tmp_path: Path):
+    """An edge may only have two triangles there, so its points have to be doubled."""
+    model = ecad.new("Touching")
+
+    def with_cuts(name: str, size: float, *places: tuple[float, float]) -> Part:
+        part = model.add_part(name)
+        outline = part.add_sketch("Outline")
+        outline.rectangle(size, size)
+        slab = part.extrude(outline, 5)
+        for at in places:
+            hole = part.add_sketch("Hole", on=slab.top)
+            hole.rectangle(10, 10, at=at)
+            part.cut(hole)
+        return part
+
+    one = with_cuts("Holes that meet", 60, (20, 20), (30, 30))
+    two = with_cuts("Blocks that meet", 20, (0, 0), (10, 10))
+    assert [len(it.solid.solids()) for it in (one, two)] == [1, 2]
+    found = read_3mf(model.export(tmp_path / "a.3mf"))
+    for part, it in zip((one, two), found, strict=True):
+        assert it.is_model and it.is_closed
+        assert volume_of(it.triangles) == pytest.approx(part.volume)
+
+
+def test_3mf_keeps_any_name(tmp_path: Path):
+    names = ["<a href='x'> & \"b\"", " 日本\u3000😀\n\ttwo  spaces ", "bell \a\0"]
+    model = ecad.new("</metadata> & \x01")
+    for name in [*names, names[0]]:
+        part = model.add_part(name)
+        sketch = part.add_sketch("Outline")
+        sketch.rectangle(10, 10)
+        part.extrude(sketch, 5)
+    with zipfile.ZipFile(model.export(tmp_path / "a.3mf")) as file:
+        root = ElementTree.fromstring(file.read("3D/3dmodel.model"))
+    core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+    said = [it.get("name") for it in root.iter(f"{core}object")]
+    # XML can't have those last two at all.
+    assert said == [*names[:2], "bell ", names[0]]
+    assert root.findtext(f"{core}metadata") == "</metadata> & "
+
+
 def with_two_broken() -> tuple[ecad.Model, list[Part]]:
     model = ecad.new("Broken")
     parts = []
@@ -291,7 +410,7 @@ def with_two_broken() -> tuple[ecad.Model, list[Part]]:
     return model, parts
 
 
-@pytest.mark.parametrize("ending", ["step", "stl", "glb"])
+@pytest.mark.parametrize("ending", ["step", "stl", "3mf", "glb"])
 def test_every_part_with_a_problem_is_named(tmp_path: Path, ending: str):
     model, [good, bad, _] = with_two_broken()
     path = tmp_path / f"out.{ending}"

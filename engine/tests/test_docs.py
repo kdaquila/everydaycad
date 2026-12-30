@@ -199,7 +199,7 @@ def test_what_the_guide_says_about_hinges_materials_and_exports(
     for ending in re.findall(r"^- `(\.\w+)`:", guide, re.MULTILINE):
         model.export(tmp_path / f"hinge{ending}")
     model.export(tmp_path / "arm.stl", [arm])
-    names = ["arm.stl", "hinge.glb", "hinge.step", "hinge.stl"]
+    names = ["arm.stl", "hinge.3mf", "hinge.glb", "hinge.step", "hinge.stl"]
     assert sorted(path.name for path in tmp_path.iterdir()) == names
 
 

@@ -72,7 +72,7 @@
     {
       "id": "export",
       "commands": ["export"],
-      "formats": ["stl", "glb"],
+      "formats": ["stl", "3mf", "glb"],
       "python": ["Model.export", "Model.exported_triangles", "Model.exported_size"],
       "exact": true,
       "mesh": true
@@ -93,13 +93,13 @@
       "id": "exportStep",
       "formats": ["step"],
       "exact": true,
-      "mesh": "STEP only holds exact shapes. Export it as STL or glTF."
+      "mesh": "STEP only holds exact shapes. Export it as STL, 3MF or glTF."
     },
     {
       "id": "exportOutline",
       "formats": ["svg", "dxf"],
       "exact": true,
-      "mesh": "It has no flat faces to take an outline of, only triangles. Export it as STL or glTF."
+      "mesh": "It has no flat faces to take an outline of, only triangles. Export it as STL, 3MF or glTF."
     },
     {
       "id": "sketchOn",
