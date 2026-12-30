@@ -28,7 +28,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## File format
 
 - Plain JSON controlled by a JSON Schema. Python and TypeScript types are generated from it.
-- The file is the only source of truth. It holds decisions, never calculated shapes or the camera.
+- The file is the only source of truth. It holds decisions, never calculated shapes. Where you happen to look from isn't in it either. Cameras that you save on purpose, with a name, are.
 - Easy to diff: permanent ids, and always the same order and layout.
 - Two checks on opening: the schema, then the meaning (a step that points at a missing sketch, a fillet too big for its edge).
 - A version number, with older files upgraded automatically.
@@ -63,7 +63,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Window
 
 - A "Model" layout plus layouts you save yourself. No separate rendering panel.
-- Tools on the left, Outline above Material on the right, and tabs for Variables and History at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
+- Tools on the left, Outline above Material on the right, and tabs for Variables, History and Cameras at the bottom. The name of a side panel is a menu, as in Blender, that turns it into any other panel. Each panel is in one place, so choosing one that is somewhere else swaps the two. Layouts remember what is where.
 - The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. While every tool in one is grey, its row is grey too, but it still opens, so that each can say why. New tools start in one, and all of them stay in the menus at the top.
 - **Customize**, the last line of every flap-out, chooses which tools of that section are in sight, and in which order. That is why the row of a flap-out always stays, even with nothing in it. A tool never leaves its section, so everyone finds it under the same heading. The browser keeps the choice, as it does layouts, and it is the same for every document. A tool that is new in a later version shows up in its default place.
 - Outline is the parts and steps list, grouped by part. Rename and group steps.

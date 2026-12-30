@@ -7,6 +7,7 @@ may want only the format. The types in `format_types.py` are generated from
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from itertools import count, pairwise
 from pathlib import Path
-from typing import Any, Literal, override
+from typing import Any, Literal, get_args, override
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -34,6 +35,7 @@ from everydaycad.format_types import (
     Array,
     AxisStep,
     BasedOn,
+    Camera,
     Chamfer,
     Circle,
     CircleArray,
@@ -102,7 +104,8 @@ from everydaycad.format_types import (
 from everydaycad.freeing import is_all_free, named
 
 type Json = dict[str, Any]
-type Kind = Literal["document", "part", "step", "joint", "group", "material"]
+type Kind = Literal["document", "part", "step", "joint", "group", "camera", "material"]
+KINDS: tuple[Kind, ...] = get_args(Kind.__value__)
 
 HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
@@ -565,6 +568,9 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
         for group in _list(document, "rigid_groups"):
             where = ("documents", home, "rigid_groups", str(_get(group, "id")))
             places[where] = f"{before}rigid group {_called(group)}"
+        for camera in _list(document, "cameras"):
+            where = ("documents", home, "cameras", str(_get(camera, "id")))
+            places[where] = f"{before}camera {_called(camera)}"
 
     def place(where: str) -> str:
         path = tuple(where.split("/"))
@@ -602,6 +608,10 @@ def _called(thing: object) -> object:
 # that uses the same names is covered.
 
 LEANS = {"toward_x", "toward_y"}
+CLOSEST = 0.01
+"""How far a camera is from what it looks at, at least, in mm."""
+WIDEST = 10
+"""How many times as wide as high the picture of a camera can be, or the other way."""
 TURNS = {"revolute", "cylindrical", "pin-slot", "planar"}
 """The kinds of joint with one angle, which can have `limits`."""
 SLIDES = {"slider", "cylindrical", "pin-slot"}
@@ -699,7 +709,7 @@ def check(file: EcadFile) -> list[Problem]:
     variables = [variable.name for variable in file.variables]
     problems = [
         Problem(id, f"More than one {kind} has this id. Give each its own.")
-        for kind in ("document", "part", "step", "joint", "group", "material")
+        for kind in KINDS
         for id in _repeated(thing.id for thing in _things(file, kind))
     ]
     problems += [
@@ -759,7 +769,7 @@ def no_variable(name: str, there: Collection[str]) -> str:
 
 def _things(
     file: EcadFile, kind: Kind
-) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | OwnMaterial]:
+) -> Iterator[EcadDocument | Part | Step | Joint | RigidGroup | Camera | OwnMaterial]:
     if kind == "material":
         yield from file.materials or []
         return
@@ -775,6 +785,8 @@ def _things(
                 yield from document.joints
             case "group":
                 yield from document.rigid_groups or []
+            case "camera":
+                yield from document.cameras or []
 
 
 STEPS = {"sketch", "repeats", "array"}
@@ -1544,6 +1556,19 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         yield from _check_joint(document, checker, joint, inside, there)
     for group in document.rigid_groups or []:
         yield from _check_group(document, group, f"{path}/rigid_groups/{group.id}")
+    for camera in document.cameras or []:
+        for name, message in camera_problems(camera):
+            yield Problem(f"{path}/cameras/{camera.id}/{name}", message)
+
+
+def camera_problems(camera: Camera) -> Iterator[tuple[str, str]]:
+    """The fields of a camera that can't be right, with what is wrong."""
+    if math.dist(camera.at, camera.look_at) < CLOSEST:
+        message = "A camera has to look at another place than where it is"
+        yield "look_at", f"{message}, at least {CLOSEST} mm away."
+    if max(camera.shape) > WIDEST * min(camera.shape):
+        message = f"A camera's picture can't be more than {WIDEST} times as wide as "
+        yield "shape", f"{message}high, or as high as wide."
 
 
 # Copies of parts

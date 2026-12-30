@@ -8,8 +8,10 @@ export interface Pose {
   /** Above the ground. A quarter turn looks straight down. */
   pitch: number;
   distance: number;
-  /** Turned around the way it looks, counter-clockwise. Only to face a plane that leans. */
+  /** Turned around the way it looks, counter-clockwise. For a plane that leans, or a saved camera. */
   roll?: number;
+  /** How many times more it shows than `FIELD_OF_VIEW`, for room around the picture of a camera. */
+  wide?: number;
 }
 
 export const FIELD_OF_VIEW = MathUtils.degToRad(32);
@@ -22,8 +24,11 @@ export const HOME: Pose = { target: new Vector3(8, 8, 10), yaw: -1.05, pitch: 0.
 const clampPitch = (pitch: number) => MathUtils.clamp(pitch, -QUARTER, QUARTER);
 const clampDistance = (distance: number) => MathUtils.clamp(distance, NEAREST, FARTHEST);
 
+/** Half of what the view shows from top to bottom, 1 mm away. */
+export const slope = ({ wide = 1 }: Pick<Pose, "wide">) => Math.tan(FIELD_OF_VIEW / 2) * wide;
+
 /** Half of what the view shows from top to bottom, measured at the target. */
-export const halfHeight = (pose: Pose) => pose.distance * Math.tan(FIELD_OF_VIEW / 2);
+export const halfHeight = (pose: Pose) => pose.distance * slope(pose);
 
 /** The camera's own directions: right, up, and back towards the viewer. */
 export function axes({ yaw, pitch, roll }: Pose) {
@@ -79,7 +84,9 @@ export function pan(pose: Pose, right: number, up: number): Pose {
 
 /** Zooms while keeping what is under the pointer still. The pointer is measured as in `pan`. */
 export function zoom(pose: Pose, factor: number, pointer = { right: 0, up: 0 }): Pose {
-  const distance = clampDistance(pose.distance * factor);
+  // A saved camera can be nearer or farther than that. Zooming out from there must not go in.
+  const [nearest, farthest] = [Math.min(NEAREST, pose.distance), Math.max(FARTHEST, pose.distance)];
+  const distance = MathUtils.clamp(pose.distance * factor, nearest, farthest);
   const kept = 1 - distance / pose.distance;
   return { ...pan(pose, pointer.right * kept, pointer.up * kept), distance };
 }
@@ -106,6 +113,13 @@ export function isSquare({ yaw, pitch, roll }: Pose) {
   return isZero(Math.abs(pitch) - QUARTER) || (isZero(pitch) && isZero(Math.sin(2 * yaw)));
 }
 
+/** This pose, showing so many times more. */
+export function widened(pose: Pose, wide: number): Pose {
+  if ((pose.wide ?? 1) === wide) return pose;
+  const { wide: _, ...rest } = pose;
+  return wide === 1 ? rest : { ...rest, wide };
+}
+
 /** Shows all of a box, and at least this far around its middle, in millimeters. */
 export function fit(pose: Pose, box: Box3, aspect: number, least = 0): Pose {
   const { center, radius } = box.getBoundingSphere(new Sphere());
@@ -128,6 +142,7 @@ export function between(from: Pose, to: Pose, part: number): Pose {
     pitch: MathUtils.lerp(from.pitch, to.pitch, part),
     distance: MathUtils.lerp(from.distance, to.distance, part),
     ...(roll && { roll }),
+    ...((from.wide ?? to.wide) && { wide: MathUtils.lerp(from.wide ?? 1, to.wide ?? 1, part) }),
   };
 }
 

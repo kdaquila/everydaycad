@@ -96,11 +96,15 @@ if TYPE_CHECKING:
     from everydaycad.motion import Motion, Sway
     from everydaycad.outside import Outside
     from everydaycad.overlaps import Overlap
+    from everydaycad.picture import Camera as ExactCamera
     from everydaycad.picture import View
     from everydaycad.rebuild import Rebuild, SketchResult
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
     from everydaycad.whereabouts import JointWhere, RelationshipWhere
+
+type Lens = Literal["perspective", "orthographic"]
+"""How a camera sees: with what is far away smaller, or everything at one scale."""
 
 type Dependents = Literal["refuse", "remove", "keep"]
 """What to do with the steps that need one that is taken out."""
@@ -730,6 +734,13 @@ class Model(_Repeats["Part | Array"]):
             it.id: RigidGroup(self, it, d) for d in homes for it in d.rigid_groups or []
         }
         return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def cameras(self) -> Lookup["Camera"]:
+        """The views that someone saved with a name."""
+        homes = self.file.documents
+        found = {it.id: Camera(self, it, d) for d in homes for it in d.cameras or []}
+        return Lookup("camera", found, {id: it.name for id, it in found.items()})
 
     @property
     def materials(self) -> Lookup["Material"]:
@@ -1978,6 +1989,39 @@ class Model(_Repeats["Part | Array"]):
         home.rigid_groups = [*(home.rigid_groups or []), group]
         return RigidGroup(self, group, home)
 
+    def add_camera(
+        self,
+        name: str,
+        at: "Place3",
+        look_at: "Place3",
+        *,
+        turn: float = 0,
+        lens: "Lens" = "perspective",
+        shape: tuple[float, float] = (4, 3),
+        document: "Document | str | None" = None,
+    ) -> "Camera":
+        """Save a view with a name, to go back to in the app and for `picture`.
+
+        The camera is at `at`, and `look_at` is in the middle of its picture. Both are
+        x, y and z in mm. The picture shows 32 degrees from top to bottom, so at
+        `look_at` it is 0.57 times as high as the camera is far away. Up in it is +Z,
+        and `turn` turns the camera around the way it looks, in degrees,
+        counter-clockwise as seen from behind it. With `lens="orthographic"` there is no
+        perspective. `shape` is how wide the picture is to how high.
+        """
+        home = self._document(document)
+        camera = _camera(
+            id=format.new_id(self.file, "camera", name),
+            name=name,
+            at=at,
+            look_at=look_at,
+            turn=turn,
+            lens=lens,
+            shape=shape,
+        )
+        home.cameras = [*(home.cameras or []), camera]
+        return Camera(self, camera, home)
+
     def _grouped(
         self, parts: "Sequence[Part]", home: ft.EcadDocument | None = None
     ) -> list[str]:
@@ -2133,6 +2177,7 @@ class Model(_Repeats["Part | Array"]):
                 grouped
                 or self.file.materials
                 or self.rigid_groups
+                or self.cameras
                 or any(
                     part.material not in {None, looks.PLAIN}
                     or part.place
@@ -2353,8 +2398,9 @@ class Model(_Repeats["Part | Array"]):
         self,
         path: str | Path,
         view: "View | tuple[float, float, float]" = "corner",
-        size: tuple[int, int] = (1200, 900),
+        size: tuple[int, int] | None = None,
         *,
+        camera: "Camera | str | None" = None,
         close_up: "Measurable | tuple[Size, Size, Size] | None" = None,
         across: Size | None = None,
         cut: "Mapping[CutAxis, Size] | CutWords | None" = None,
@@ -2374,6 +2420,10 @@ class Model(_Repeats["Part | Array"]):
         Parts have the Shaded color of their material. `realistic=True` shows them as
         Realistic does in the app, with `light` from the "studio", the "workshop" or
         "outdoors". Giving a `light` is enough for that.
+
+        `camera` is a saved one, or its id or name, instead of `view`, `close_up` and
+        `across`. The picture has its shape, and all parts of its document. `size` is
+        1200 x 900 when left out, and for a camera 1200 along the longer side.
         """
         from everydaycad.picture import draw
 
@@ -2383,7 +2433,17 @@ class Model(_Repeats["Part | Array"]):
         _check_folder(path)
         if isinstance(close_up, Part):
             self._these([close_up])  # refuses one from another model
+        saved = self.cameras[camera] if isinstance(camera, str) else camera
+        if saved:
+            saved._check_here(self)
+            if view != "corner" or close_up is not None or across is not None:
+                message = "A camera already says where to look from and how close. "
+                raise ValueError(f"{message}Leave out view, close_up and across.")
+            size = saved._size(size)
         shown = self._these(parts)
+        if saved and parts is None:
+            here = {part.id for part in saved._home.parts}
+            shown = [part for part in shown if part.id in here]
         if not shown:
             raise ValueError("There is nothing to draw yet.")
         length = Formulas(self.file.variables).length
@@ -2394,12 +2454,13 @@ class Model(_Repeats["Part | Array"]):
                 for part in shown
             ],
             view,
-            size,
+            size or (1200, 900),
             close_up=self._subject(close_up, length),
             across=None if across is None else length(across),
             cut=self._cut(cut, length) if cut else None,
             looks=[as_seen[part.id].look for part in shown],
             light=light or ("studio" if realistic else None),
+            camera=saved._exact() if saved else None,
         )
         path.write_bytes(picture)
         return path
@@ -2901,9 +2962,12 @@ def _yes(value: bool) -> bool:
     return value
 
 
-def _shown(
-    thing: "Document | Material | Part | _Between[Any] | RigidGroup | Step[Any]",
-) -> str:
+type _Named = (
+    Document | Material | Part | _Between[Any] | RigidGroup | Camera | Step[Any]
+)
+
+
+def _shown(thing: _Named) -> str:
     """What `print` shows."""
     return f"{type(thing).__name__} {thing.id} ({thing.name})"
 
@@ -2969,6 +3033,14 @@ class Document:
         groups = self.data.rigid_groups or []
         found = {it.id: RigidGroup(self._model, it, self.data) for it in groups}
         return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
+
+    @property
+    def cameras(self) -> Lookup["Camera"]:
+        """Its saved cameras."""
+        found = {
+            it.id: Camera(self._model, it, self.data) for it in self.data.cameras or []
+        }
+        return Lookup("camera", found, {id: it.name for id, it in found.items()})
 
     def loose(self) -> "Loose":
         """What the joints leave free: in how many ways it can still move (`count`), the
@@ -4887,6 +4959,125 @@ class RigidGroup:
             raise ValueError(message)
 
 
+class Camera:
+    """A view that was saved with a name."""
+
+    def __init__(self, model: Model, data: ft.Camera, home: ft.EcadDocument) -> None:
+        self._model = model
+        self._home = home
+        self.data = data
+        """The camera as it is in the file."""
+
+    @override
+    def __repr__(self) -> str:
+        return _shown(self)
+
+    @property
+    def id(self) -> str:
+        return self.data.id
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays."""
+        self._check_here()
+        _make(ft.Part, id=self.id, name=name)
+        self.data.name = name
+
+    @property
+    def at(self) -> "Place3":
+        """Where it is."""
+        return self.data.at
+
+    @property
+    def look_at(self) -> "Place3":
+        """The place in the middle of its picture."""
+        return self.data.look_at
+
+    @property
+    def turn(self) -> float:
+        """How far it is turned around the way it looks, in degrees."""
+        return self.data.turn
+
+    @property
+    def lens(self) -> "Lens":
+        """ "perspective" or "orthographic"."""
+        return self.data.lens
+
+    @property
+    def shape(self) -> tuple[float, float]:
+        """How wide its picture is to how high."""
+        return self.data.shape
+
+    def change(
+        self,
+        *,
+        at: "Place3 | None" = None,
+        look_at: "Place3 | None" = None,
+        turn: float | None = None,
+        lens: "Lens | None" = None,
+        shape: tuple[float, float] | None = None,
+    ) -> None:
+        """Change what you give it, as in `Model.add_camera`. The rest stays."""
+        self._check_here()
+        given = {"at": at, "look_at": look_at, "turn": turn, "lens": lens}
+        given |= {"shape": shape}
+        new = {field: value for field, value in given.items() if value is not None}
+        made = _camera(**{**self.data.model_dump(), **new})
+        for field in new:
+            setattr(self.data, field, getattr(made, field))
+
+    def duplicate(self, name: str | None = None) -> "Camera":
+        """Add another one like it, right after it."""
+        self._check_here()
+        name = f"{self.name} copy" if name is None else name
+        id = format.new_id(self._model.file, "camera", name)
+        copy = _camera(**{**self.data.model_dump(), "id": id, "name": name})
+        cameras = self._home.cameras or []
+        place = next(n for n, it in enumerate(cameras, 1) if it is self.data)
+        self._home.cameras = [*cameras[:place], copy, *cameras[place:]]
+        return Camera(self._model, copy, self._home)
+
+    def remove(self) -> None:
+        """Take it out."""
+        self._check_here()
+        cameras = self._home.cameras or []
+        self._home.cameras = [it for it in cameras if it is not self.data] or None
+
+    def _check_here(self, model: Model | None = None) -> None:
+        here = self._home in self._model.file.documents
+        here &= any(it is self.data for it in self._home.cameras or [])
+        if not here or (model and model is not self._model):
+            raise ValueError(f'Camera "{self.id}" isn\'t in this model.')
+
+    def _size(self, size: tuple[int, int] | None) -> tuple[int, int]:
+        """The size of its picture in pixels. Another shape would show other things."""
+        wide, high = self.shape
+        most = max(size) if size else 1200
+        fits = [round(most * it / max(wide, high)) for it in (wide, high)]
+        if size and max(abs(a - b) for a, b in zip(size, fits, strict=True)) > 1:
+            message = f'The picture of camera "{self.id}" is {wide:g} to {high:g}, so '
+            raise ValueError(f"{message}its size can be ({fits[0]}, {fits[1]}).")
+        return size or (fits[0], fits[1])
+
+    def _exact(self) -> "ExactCamera":
+        from everydaycad.picture import Camera
+
+        is_flat = self.lens == "orthographic"
+        return Camera(self.at, self.look_at, self.turn, is_flat)
+
+
+def _camera(**fields: object) -> ft.Camera:
+    made = _make(ft.Camera, **fields)
+    if not all(map(math.isfinite, (*made.at, *made.look_at, made.turn, *made.shape))):
+        raise ValueError("A camera's numbers can't be endless, or not a number.")
+    if wrong := next(format.camera_problems(made), None):
+        raise ValueError(wrong[1])
+    return made
+
+
 type _Holding = Joint | Relationship | RigidGroup
 
 
@@ -5032,7 +5223,7 @@ def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
         return [plain(it, it.place if keeps else None) for it in home.parts]
 
     documents = [
-        it.model_copy(update={"parts": bare(it), "rigid_groups": None})
+        it.model_copy(update={"parts": bare(it), "rigid_groups": None, "cameras": None})
         for it in file.documents
     ]
     for home in documents:
@@ -5126,7 +5317,7 @@ def _blocks(problem: Problem, document: str, steps: set[str]) -> bool:
             return id == document and step in steps
         case ["variables", *_]:
             return False  # a step that uses a bad variable has a problem of its own
-        case ["documents", _, "joints" | "rigid_groups", *_]:
+        case ["documents", _, "joints" | "rigid_groups" | "cameras", *_]:
             return False
         case _:
             return True

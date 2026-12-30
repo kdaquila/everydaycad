@@ -83,11 +83,12 @@ def duplicate(
     copy = original.model_copy(deep=True)
     copy.name = f"{original.name} copy" if name is None else name
     copy.id = format.new_id(file, "document", copy.name)
-    groups = copy.rigid_groups or []
+    groups, cameras = copy.rigid_groups or [], copy.cameras or []
     parts = _new_ids(file, "part", ((it.id, it.name) for it in copy.parts))
     steps = _new_ids(file, "step", ((it.id, it.name) for it in copy.steps))
     joints = _new_ids(file, "joint", ((it.id, it.name) for it in copy.joints))
     grouped = _new_ids(file, "group", ((it.id, it.name) for it in groups))
+    seen_by = _new_ids(file, "camera", ((it.id, it.name) for it in cameras))
 
     def steps_in(match: re.Match[str]) -> str:
         """After the step of a copy come those of its original, which can be from
@@ -112,7 +113,7 @@ def duplicate(
         change_texts(thing, change)
     for things, ids in (
         *((copy.parts, parts), (copy.steps, steps)),
-        *((copy.joints, joints), (groups, grouped)),
+        *((copy.joints, joints), (groups, grouped), (cameras, seen_by)),
     ):
         for thing in things:
             thing.id = ids[thing.id]
