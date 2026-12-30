@@ -8,13 +8,13 @@ import { isOrthographic, useView } from "./view";
 export type ViewCamera = PerspectiveCamera | OrthographicCamera;
 
 export function place(camera: ViewCamera, pose: Pose, aspect: number) {
-  const { distance, target } = pose;
+  const { distance, target, depth = distance } = pose;
   const isFlat = camera instanceof OrthographicCamera;
   // Without perspective the distance changes nothing on screen, so stay far enough to clip nothing.
   const away = isFlat ? Math.max(20_000, distance * 20) : distance;
   camera.position.copy(target).addScaledVector(axes(pose).back, away);
   turnTo(pose, camera.quaternion);
-  camera.near = isFlat ? 0 : distance / 100;
+  camera.near = isFlat ? 0 : Math.min(distance, depth) / 100;
   camera.far = isFlat ? away * 2 : distance * 100;
   if (isFlat) {
     const half = halfHeight(pose);

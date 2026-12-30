@@ -71,6 +71,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
+- Dragging turns the view around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.

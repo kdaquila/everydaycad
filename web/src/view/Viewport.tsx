@@ -39,6 +39,7 @@ import { Camera } from "./Camera";
 import { Grid } from "./Grid";
 import { Axes } from "./Axes";
 import { Parts } from "./Parts";
+import { PivotDot } from "./PivotDot";
 import { useMouse } from "./useMouse";
 import { usePicking } from "./usePicking";
 
@@ -122,6 +123,7 @@ export function Viewport() {
           <QuickView />
           <JointView />
           <SectionView />
+          <PivotDot />
         </Canvas>
       ) : (
         <p className="flex h-full items-center justify-center p-8 text-center text-muted">

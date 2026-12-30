@@ -1,29 +1,32 @@
 import { type RefObject, useEffect } from "react";
 
-import { pan, turn } from "./orbit";
+import { pan } from "./orbit";
+import { letGo, placeAt, turnView } from "./pivot";
 import { moveTo, useView, zoomAt } from "./view";
 
 const RADIANS_PER_PIXEL = 0.008;
 /** How far the mouse may slip during a click before it counts as a drag. */
 export const SLIP = 3;
 
-/** Turns by dragging. */
-export const orbitBy = (dx: number, dy: number) =>
-  moveTo(turn(useView.getState().pose, -dx * RADIANS_PER_PIXEL, dy * RADIANS_PER_PIXEL));
+/** Turns by dragging. `find` says what to turn around, if that isn't the middle of the view. */
+export const orbitBy = (dx: number, dy: number, find?: Parameters<typeof turnView>[2]) =>
+  turnView(-dx * RADIANS_PER_PIXEL, dy * RADIANS_PER_PIXEL, find);
 
 /**
  * Calls `onDrag` with each movement of a drag, in pixels. A press that doesn't move is left alone,
- * so it still arrives as a click.
+ * so it still arrives as a click. `onEnd` comes after each press, moved or not.
  */
 export function onDrag(
   element: HTMLElement,
   move: (dx: number, dy: number, event: PointerEvent) => void,
+  onEnd: () => void = () => {},
 ) {
   let last: { x: number; y: number; dragging: boolean } | undefined;
 
   const listeners = new AbortController();
   const { signal } = listeners;
   const end = () => {
+    if (last) onEnd();
     last = undefined;
   };
   element.addEventListener(
@@ -49,7 +52,10 @@ export function onDrag(
   );
   element.addEventListener("pointerup", end, { signal });
   element.addEventListener("pointercancel", end, { signal });
-  return () => listeners.abort();
+  return () => {
+    end();
+    listeners.abort();
+  };
 }
 
 /**
@@ -61,13 +67,19 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
     const element = ref.current;
     if (!element) return undefined;
 
-    const stopDragging = onDrag(element, (dx, dy, event) => {
+    const onMove = (dx: number, dy: number, event: PointerEvent) => {
       if (isTaken()) return undefined;
       const isRight = (event.buttons & 2) !== 0;
-      if (!isRight && !event.shiftKey) return orbitBy(dx, dy);
+      if (!isRight && !event.shiftKey) {
+        // Where the mouse was before it moved.
+        const from = { x: event.clientX - dx, y: event.clientY - dy };
+        return orbitBy(dx, dy, () => placeAt(element, from));
+      }
+      letGo();
       const half = element.clientHeight / 2;
       return moveTo(pan(useView.getState().pose, -dx / half, dy / half));
-    });
+    };
+    const stopDragging = onDrag(element, onMove, letGo);
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();

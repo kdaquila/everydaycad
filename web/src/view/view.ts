@@ -12,6 +12,7 @@ import {
   lookFrom,
   opposite,
   type Pose,
+  settled,
   turn,
   widened,
   zoom,
@@ -85,7 +86,7 @@ function stop() {
 }
 
 /** Where the view is heading, so that quick key presses add up. */
-export const heading = () => flight ?? get();
+export const heading = () => flight ?? { ...get(), pose: settled(get().pose) };
 const isTurned = (from: Pose, to: Pose) =>
   from.yaw !== to.yaw || from.pitch !== to.pitch || from.roll !== to.roll;
 
@@ -110,7 +111,7 @@ export function moveTo(moved: Pose) {
  * `lens` is for a view that comes with one.
  */
 export function flyTo(to: Pose, isFlat?: boolean, lens?: Pick<View, "orthographic">) {
-  const from = get().pose;
+  const from = settled(get().pose);
   const pose = widened(to, wideOf(get()));
   // Only turning decides this, so zooming keeps the perspective that was chosen.
   const isFacing = isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing;
@@ -176,5 +177,5 @@ export const zoomToFit = () => flyTo(fitted(heading().pose));
 export function switchProjection() {
   const wasOrthographic = isOrthographic({ ...get(), ...flight });
   if (flight) Object.assign(flight, { orthographic: !wasOrthographic, facing: false });
-  set({ orthographic: !wasOrthographic, facing: false });
+  set({ pose: settled(get().pose), orthographic: !wasOrthographic, facing: false });
 }

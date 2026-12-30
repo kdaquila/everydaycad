@@ -6,6 +6,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { ToolButton } from "@/pieces/ToolButton";
 
 import { axes, type Pose } from "./orbit";
+import { letGo } from "./pivot";
 import { onDrag, orbitBy } from "./useMouse";
 import { face, useView } from "./view";
 
@@ -129,7 +130,11 @@ function AxisLine({ axis, pose }: { axis: (typeof AXES)[number]; pose: Pose }) {
 export function ViewCube() {
   const pose = useView((view) => view.pose);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => (ref.current ? onDrag(ref.current, orbitBy) : undefined), []);
+  useEffect(() => {
+    if (!ref.current) return undefined;
+    // There is nothing under the mouse here, so it turns around the middle.
+    return onDrag(ref.current, (dx, dy) => orbitBy(dx, dy), letGo);
+  }, []);
 
   const { right, up, back } = axes(pose);
   const columns = (["x", "y", "z"] as const).map((axis) => [right[axis], -up[axis], back[axis], 0]);
