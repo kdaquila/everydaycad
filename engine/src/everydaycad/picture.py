@@ -10,9 +10,10 @@ import math
 import struct
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
+from dataclasses import dataclass
 from itertools import pairwise
-from typing import Literal
+from typing import Literal, cast, override
 
 import numpy as np
 from build123d import Compound, Edge, Face, GeomType, Plane, Solid
@@ -62,6 +63,146 @@ STRIPE = 14  # pixels from one stripe on a cut face to the next
 CLASH = "#e0463a"  # where a cut goes through two parts that overlap
 FINEST = 1e-5  # mm that a flat piece may be off. Open CASCADE refuses much less.
 SMALLEST_SIZE, LARGEST_SIZE = 10, 10_000  # pixels wide or high
+HALF_HIGH = math.tan(math.radians(16))  # of what a camera shows, at 1 mm. As the app.
+NEAR = 1 / 100  # of the way to what a camera looks at. Nothing nearer shows.
+
+
+@dataclass(frozen=True)
+class Camera:
+    """A place to take a picture from. The file format says what each field is."""
+
+    at: Place
+    look_at: Place
+    turn: float = 0
+    is_flat: bool = False
+    """Without perspective."""
+
+    @property
+    def distance(self) -> float:
+        return math.dist(self.at, self.look_at)
+
+
+@dataclass(frozen=True)
+class _Flat:
+    """Puts things in the picture without perspective, so all are at the same scale."""
+
+    axes: Array
+    """Right and up in the picture, and towards the viewer."""
+    middle: Array
+    """What is in the middle, along those."""
+    scale: float
+    width: int
+    height: int
+
+    def to_pixels(self, points: Array) -> Array:
+        """Across, down, and how near. All in pixels."""
+        moved = (points @ self.axes.T - self.middle) * self.scale
+        return moved * (1, -1, 1) + (self.width / 2, self.height / 2, 0)
+
+    def closer[T: (Array, float)](self, near: T, by: float) -> T:
+        """How near something is that is this many pixels closer to the viewer."""
+        return near + by
+
+    def is_behind(self, points: Array) -> bool:
+        """Whether all of what is among these corners is behind the viewer."""
+        return False
+
+    def lines(self, points: Array) -> list[Array]:
+        """A row of points as lines in the picture."""
+        return [self.to_pixels(points)]
+
+    def triangles(
+        self, corners: Array, normals: Array, striped: NDArray[np.bool_]
+    ) -> tuple[Array, Array, NDArray[np.bool_]]:
+        """The same triangles in the picture, by three corners each."""
+        return self.to_pixels(corners).reshape(-1, 3, 3), normals, striped
+
+
+@dataclass(frozen=True)
+class _Perspective(_Flat):
+    """Puts things in the picture as a camera sees them. `middle` is where that is, and
+    `scale` how many pixels 1 mm is when it is 1 mm away."""
+
+    distance: float
+    """How far away what it looks at is."""
+
+    @property
+    def at(self) -> Array:
+        """Where the camera is."""
+        return self.middle @ self.axes
+
+    @property
+    def nearest(self) -> float:
+        return self.distance * NEAR
+
+    def _seen(self, points: Array) -> Array:
+        """Right, up, and how far away."""
+        return (points @ self.axes.T - self.middle) * (1, 1, -1)
+
+    def _project(self, seen: Array) -> Array:
+        away = np.maximum(seen[:, 2:], self.nearest)
+        flat = seen[:, :2] * (1, -1) * self.scale / away
+        # 1 / away is what stays in proportion between two points of the picture.
+        near = self.scale * self.distance / away
+        return np.hstack((flat + np.array((self.width, self.height)) / 2, near))
+
+    @override
+    def to_pixels(self, points: Array) -> Array:
+        return self._project(self._seen(points))
+
+    @override
+    def closer[T: (Array, float)](self, near: T, by: float) -> T:
+        return near * (1 + by / self.scale)
+
+    @override
+    def is_behind(self, points: Array) -> bool:
+        return bool((self._seen(points)[:, 2] < self.nearest).all())
+
+    @override
+    def lines(self, points: Array) -> list[Array]:
+        seen = self._seen(points)
+        ahead = seen[:, 2] >= self.nearest
+        if ahead.all():
+            return [self._project(seen)]
+        found: list[list[Array]] = [[]]
+        for index, point in enumerate(seen):
+            if index and ahead[index] != ahead[index - 1]:
+                found[-1].append(self._crossing(seen[index - 1], point))
+                if not ahead[index]:
+                    found.append([])
+            if ahead[index]:
+                found[-1].append(point)
+        return [self._project(np.array(line)) for line in found if len(line) > 1]
+
+    @override
+    def triangles(
+        self, corners: Array, normals: Array, striped: NDArray[np.bool_]
+    ) -> tuple[Array, Array, NDArray[np.bool_]]:
+        every = np.hstack((self._seen(corners), normals)).reshape(-1, 3, 6)
+        ahead = (every[:, :, 2] >= self.nearest).sum(axis=1)
+        whole = ahead == 3
+        kept, marks = [every[whole]], [striped[whole]]
+        # What is partly behind the camera is cut off there. That leaves 3 or 4 corners.
+        [cut] = np.nonzero((ahead > 0) & ~whole)
+        for index in cut:
+            left: list[Array] = []
+            for start, end in pairwise((*every[index], every[index][0])):
+                is_in, goes_in = start[2] >= self.nearest, end[2] >= self.nearest
+                if is_in:
+                    left.append(start)
+                if is_in != goes_in:
+                    left.append(self._crossing(start, end))
+            fan = [(left[0], *pair) for pair in pairwise(left[1:])]
+            kept.append(np.array(fan))
+            marks.append(np.full(len(fan), striped[index]))
+        points = np.concatenate(kept).reshape(-1, 6)
+        pixels = self._project(points[:, :3]).reshape(-1, 3, 3)
+        return pixels, points[:, 3:], np.concatenate(marks)
+
+    def _crossing(self, start: Array, end: Array) -> Array:
+        """Where a line gets too near."""
+        part = (self.nearest - start[2]) / (end[2] - start[2])
+        return start + part * (end - start)
 
 
 def draw(
@@ -74,6 +215,7 @@ def draw(
     cut: Cut | None = None,
     looks: Sequence[Look] | None = None,
     light: Light | None = None,
+    camera: Camera | None = None,
 ) -> bytes:
     """A PNG of the parts, each in its own color, filling the picture.
 
@@ -81,7 +223,8 @@ def draw(
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
     what is in front of a place on an axis, or of a plane. `looks` says how each part
     looks, instead of taking `PART_COLORS` in order. Without a `light`, only their
-    colors count.
+    colors count. With a `camera`, that says where to look from, how close and with or
+    without perspective, so `view`, `close_up` and `across` are left out.
     """
     if light is not None and light not in LIGHTS:
         raise ValueError(
@@ -92,13 +235,25 @@ def draw(
             Look(PART_COLORS[i % len(PART_COLORS)], 0.45, 0, 1)
             for i in range(len(parts))
         ]
+    if camera:
+        view = cast("Place", tuple(np.subtract(camera.at, camera.look_at)))
+        if camera.is_flat:
+            close_up = camera.look_at
+            across = 2 * HALF_HIGH * camera.distance * size[0] / size[1]
     toward = _toward(view)
     _check_size(size)
     if across is not None and not across > 0:
         raise ValueError("across has to be more than 0.")
     right = np.cross((0, 0, 1), toward)
     right = _unit(right) if right.any() else np.array((1.0, 0, 0))
-    camera = np.array((right, np.cross(toward, right), toward))
+    up = np.cross(toward, right)
+    if camera and camera.turn:
+        turn = math.radians(camera.turn)
+        right, up = (
+            right * math.cos(turn) + up * math.sin(turn),
+            up * math.cos(turn) - right * math.sin(turn),
+        )
+    axes = np.array((right, up, toward))
 
     low, high = _box(parts)
     whole = float(np.linalg.norm(high - low))
@@ -108,41 +263,61 @@ def draw(
     width, height = size[0] * FINER, size[1] * FINER
     detail = whole / 2000
     meshes: list[tuple[Array, Array, NDArray[np.bool_]]] = []
-    if close_up is None and across is None:
-        # Fit everything in.
-        meshes = [_mesh(part.shape, part.made, detail) for part in shown]
-        seen = np.concatenate([corners for corners, _, _ in meshes]) @ camera.T
-        start, end = seen.min(axis=0), seen.max(axis=0)
-        room = (1 - 2 * MARGIN) * np.array((width, height))
-        scale = float(np.min(room / np.maximum(end - start, 1e-9)[:2]))
+    if camera and not camera.is_flat:
+        lens = _Perspective(
+            *(axes, axes @ np.array(camera.at), height / 2 / HALF_HIGH, width, height),
+            distance=camera.distance,
+        )
     else:
-        subject = _subject(close_up, low, high) @ camera.T
-        start, end = subject.min(axis=0), subject.max(axis=0)
-        if across is None:
-            wide, tall = np.maximum((end - start)[:2] * AROUND, whole * SMALLEST)
-            across = max(float(wide), float(tall) * width / height)
-        scale = width / across
-    middle = (start + end) / 2
-    middle[2] = ((low + high) / 2 @ camera.T)[2]  # how deep doesn't show
-
-    def to_pixels(points: Array) -> Array:
-        moved = (points @ camera.T - middle) * scale
-        return moved * (1, -1, 1) + (width / 2, height / 2, 0)
+        if close_up is None and across is None:
+            # Fit everything in.
+            meshes = [_mesh(part.shape, part.made, detail) for part in shown]
+            seen = np.concatenate([corners for corners, _, _ in meshes]) @ axes.T
+            start, end = seen.min(axis=0), seen.max(axis=0)
+            room = (1 - 2 * MARGIN) * np.array((width, height))
+            scale = float(np.min(room / np.maximum(end - start, 1e-9)[:2]))
+        else:
+            subject = _subject(close_up, low, high) @ axes.T
+            start, end = subject.min(axis=0), subject.max(axis=0)
+            if across is None:
+                wide, tall = np.maximum((end - start)[:2] * AROUND, whole * SMALLEST)
+                across = max(float(wide), float(tall) * width / height)
+            scale = width / across
+        middle = (start + end) / 2
+        middle[2] = ((low + high) / 2 @ axes.T)[2]  # how deep doesn't show
+        lens = _Flat(axes, middle, scale, width, height)
+    to_pixels = lens.to_pixels
 
     def is_near(thing: Face | Edge) -> bool:
         """Whether any of it can be in the picture."""
-        box = to_pixels(_subject(thing, low, high))[:, :2]
+        corners = _subject(thing, low, high)
+        if lens.is_behind(corners):
+            return False
+        box = to_pixels(corners)[:, :2]
         return bool((box.max(axis=0) > -1).all() and (box.min(axis=0) < edge).all())
 
     trim = _all_of
     edge = np.array((width, height)) + 1
-    if not meshes:
-        detail = max(min(detail, 0.7 / scale), FINEST)
+    if isinstance(lens, _Perspective):
+
+        def in_sight(face: Face) -> list[Face]:
+            return [face] if is_near(face) else []
+
+        trim = in_sight
+        for part in shown:
+            # Fine enough for what is nearest, unless that is right at the camera.
+            start, end = _box([part.shape]) if part.shape.faces() else (low, high)
+            away = math.dist(np.clip(lens.at, start, end), lens.at)
+            scale = lens.scale / max(away, lens.distance / 20)
+            fine = max(min(whole / 2000, 0.7 / scale), FINEST)
+            meshes.append(_mesh(part.shape, part.made, fine, trim))
+    elif not meshes:
+        detail = max(min(detail, 0.7 / lens.scale), FINEST)
         # A little more than the picture shows, and as deep as everything.
-        wide, tall = (max(pixels / scale * 1.1, 0.1) for pixels in (width, height))
+        wide, tall = (max(pixels / lens.scale * 1.1, 0.1) for pixels in (width, height))
         deep = whole * 4
-        corner = (middle - (wide / 2, tall / 2, deep / 2)) @ camera
-        place = Plane(tuple(corner), tuple(camera[0]), tuple(toward))
+        corner = (lens.middle - (wide / 2, tall / 2, deep / 2)) @ axes
+        place = Plane(tuple(corner), tuple(axes[0]), tuple(toward))
         room = Solid.make_box(wide, tall, deep, place)
 
         def in_picture(face: Face) -> list[Face]:
@@ -168,13 +343,12 @@ def draw(
 
     def paint(index: int) -> None:
         nonlocal image, depth
-        corners, normals, striped = meshes[index]
+        triangles, normals, striped = lens.triangles(*meshes[index])
         look = looks[index]
         opacity = look.opacity if light else 1
         onto, near = image, solid
         if opacity < 1:
             onto, near = image.copy(), solid.copy()
-        triangles = to_pixels(corners).reshape(-1, 3, 3)
         ab, ac = triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
         # Below 0 faces the viewer. As y goes down, the usual rule is turned round.
         facing = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0] < -1e-9
@@ -201,23 +375,25 @@ def draw(
     if len(shown) > 1:
         # Just in front of both parts, which are equally far away there.
         for clash in find_clashes(shown):
-            corners, _, _ = _mesh(Compound([clash]), frozenset(), detail, trim)
+            mesh = _mesh(Compound([clash]), frozenset(), detail, trim)
             red = np.tile(screen_color(CLASH), (3, 1))
-            triangles = to_pixels(corners).reshape(-1, 3, 3)
-            triangles[:, :, 2] += 0.25
+            triangles, _, _ = lens.triangles(*mesh)
+            triangles[:, :, 2] = lens.closer(triangles[:, :, 2], 0.25)
             for triangle in triangles:
                 _fill(image, solid, triangle, red, 0)
     for index in clear:
         paint(index)
     depth = np.maximum(depth, solid)
     if np.isneginf(depth).all():
+        if camera:
+            raise ValueError("The camera sees nothing. Move it, or let it look back.")
         message = "There is nothing to see there. Look at another place"
         raise ValueError(f"{message}, or change how many mm go across.")
     behind = _farthest_near(solid)
     for part, look in zip(shown, looks, strict=True):
         ink = screen_color(EDGE_ON_DARK if is_dark(look) else EDGE)
-        for line in _edge_lines(part, to_pixels, width, height):
-            _stroke(image, behind, line, ink)
+        for line in _edge_lines(part, lens):
+            _stroke(image, behind, line, ink, lens)
 
     small = image.reshape(size[1], FINER, size[0], FINER, 3).mean(axis=(1, 3))
     return _png((small * 255).round().astype(np.uint8))
@@ -315,9 +491,7 @@ def _mesh(
     return np.concatenate(corners), np.concatenate(normals), np.concatenate(striped)
 
 
-def _edge_lines(
-    part: Opened, to_pixels: Callable[[Array], Array], width: int, height: int
-) -> Iterable[Array]:
+def _edge_lines(part: Opened, lens: _Flat) -> Iterator[Array]:
     """Each edge that can be in the picture, as a row of points in pixels."""
     beside = Counter(edge for face in part.shape.faces() for edge in set(face.edges()))
     for edge in part.shape.edges():
@@ -327,28 +501,31 @@ def _edge_lines(
 
         def places(along: Array, edge: Edge = edge) -> Array:
             points = [tuple(edge.position_at(float(at))) for at in along]
-            return to_pixels(np.array(points).reshape(-1, 3))
+            return np.array(points).reshape(-1, 3)
 
         straight = edge.geom_type == GeomType.LINE
         along = np.linspace(0, 1, 2 if straight else 65)
-        line = places(along)
+        points = places(along)
+        line = lens.to_pixels(points)
         # Halve each piece that is in the picture until it is close to the real curve.
         for _ in range(0 if straight else 40):
             low, high = np.minimum(line[:-1], line[1:]), np.maximum(line[:-1], line[1:])
             # How far a curve can be from a piece of it is less than the piece is long.
             wide = np.linalg.norm(line[1:] - line[:-1], axis=1)
             near = (high[:, :2] > -wide[:, None]).all(axis=1)
-            near &= (low[:, :2] < (width, height) + wide[:, None]).all(axis=1)
+            near &= (low[:, :2] < (lens.width, lens.height) + wide[:, None]).all(axis=1)
             [pieces] = np.nonzero(near & (wide > 1))
             halfway = (along[pieces] + along[pieces + 1]) / 2
-            middles = places(halfway)
+            between = places(halfway)
+            middles = lens.to_pixels(between)
             flat = (line[pieces] + line[pieces + 1]) / 2
             off = np.linalg.norm(middles - flat, axis=1) > 0.25
             if not off.any():
                 break
+            points = np.insert(points, pieces[off] + 1, between[off], axis=0)
             line = np.insert(line, pieces[off] + 1, middles[off], axis=0)
             along = np.insert(along, pieces[off] + 1, halfway[off])
-        yield line
+        yield from lens.lines(points)
 
 
 def _light(normals: Array) -> Array:
@@ -405,7 +582,9 @@ def _farthest_near(depth: Array) -> Array:
     return np.minimum(np.minimum(across[:-2], across[1:-1]), across[2:])
 
 
-def _stroke(image: Array, behind: Array, points: Array, ink: Array) -> None:
+def _stroke(
+    image: Array, behind: Array, points: Array, ink: Array, lens: _Flat
+) -> None:
     """Draw a line along the points, where nothing is in front of it.
 
     A line lies right where faces meet, so it is compared with the farthest thing beside
@@ -425,7 +604,7 @@ def _stroke(image: Array, behind: Array, points: Array, ink: Array) -> None:
         # Each dot is drawn a little wider, so it has to stay clear of the border.
         clear = (x >= 1) & (y >= 1) & (x <= width - FINER) & (y <= height - FINER)
         x, y, z = x[clear], y[clear], dots[clear, 2]
-        front = z + 0.5 > behind[y, x]
+        front = lens.closer(z, 0.5) > behind[y, x]
         for dx in range(-1, FINER):
             for dy in range(-1, FINER):
                 image[y[front] + dy, x[front] + dx] = ink
