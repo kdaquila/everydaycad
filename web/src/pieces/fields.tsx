@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type ComponentProps, type ReactNode, useId } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -9,16 +10,24 @@ export function LabelledRow({
   label,
   problem,
   problemId,
+  stacks,
   children,
 }: {
   label: string;
   problem?: string;
   problemId?: string;
+  /** The label goes above the control in a narrow panel. For a control that has text in it. */
+  stacks?: boolean;
   children: ReactNode;
 }) {
   return (
     <div>
-      <label className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
+      <label
+        className={cn(
+          "grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2",
+          stacks && "@max-[13rem]:grid-cols-1 @max-[13rem]:gap-0.5",
+        )}
+      >
         <span className="text-muted">{label}</span>
         {children}
       </label>

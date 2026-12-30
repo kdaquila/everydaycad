@@ -11,7 +11,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | The panel of the current tool | `ToolPanel` |
 | A size, which may be a formula | `NumberField`, or `NumberInput` where its label doesn't fit |
 | Other text | `TextField` |
-| Any other control with a label | `LabelledRow` |
+| Any other control with a label | `LabelledRow`, with `stacks` if it has text in it and is in a side panel, which can be narrow |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
 | A button for something else on a toolbar | `ToolButton` |
 | A row among tool buttons that opens a menu beside the panel | `FlapOut` |
@@ -171,6 +171,9 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
   - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it, on every part that has the material. The file gets it once, at the end. Its sections have the names of the ways to show parts, Shaded and Realistic.
+  - `MaterialField.tsx` is the field that shows the material, and the grid of balls that it opens. The grid is a popover, and closes once one is picked. It opens on the material that the parts have. The arrow keys go through it, Enter picks, and Esc closes it without a change.
+  - If the parts differ, the field says so, and no ball is marked. A copy that follows its original has "(as original)" behind the name, and the last ball in the grid goes back to that. It is there whenever all selected parts are copies, as a dashed ring if their originals differ.
+  - The balls are only drawn when the grid is open, as each takes a moment. The field only needs its own.
 - The Cameras panel is in `web/src/cameras/`. The cameras are in the file, and `state.ts` has only which one someone went to last, and whether the edge of its picture shows.
   - `pose.ts` turns a camera into a `Pose` and back. `picture.py` does the same for a picture, and `pose.test.ts` has numbers from there.
   - `PictureEdge.tsx` is an element over the view, not a part of it, so it stays whatever the view draws, also over a render. Whatever changes the view from the panel is refused during a render. A render, and its PNG, is of the whole 3D view, with what is outside the edge. `model.picture(camera=…)` draws only the picture. It puts the shape of the picture in `useView` as `frame`. The view then shows more than usual on all sides (`Pose.wide`), and the picture keeps its 32 degrees. `moveTo` and `flyTo` see to that, so never work out `wide` yourself. Zoom to fit goes by the picture then.

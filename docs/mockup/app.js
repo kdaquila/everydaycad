@@ -972,19 +972,25 @@ const changing = () => { const p = matPart(), m = matOf(p.id); return file().mat
 function drawMat() {
   const p = matPart(), m = matOf(p.id), own = file().mats.includes(m), used = usedBy(m).length, color = (k, v) => `<label class="f"><span>Color</span><input type="color" data-m="${k}" value="${v}"></label>`, rng = (k, n) => `<label class="f"><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k]}"></label>`;
   if (P.material.el.contains(document.activeElement) && document.activeElement.type === 'range') return;
-  P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div><div class="sw">${mats().map(x => `<button data-i="${x.id}" class="${x === m ? 'on' : ''}" aria-pressed="${x === m}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>
-  <label class="f"><span>Material</span>${own ? `<input type="text" data-m="name" value="${esc(m.name)}">` : `<span>${esc(m.name)}</span>`}</label>
+  P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div><div class="f"><span>Material</span><button id="matbtn" aria-haspopup="dialog" aria-label="Material: ${esc(m.name)}"><img src="${swatch(m)}" alt=""><span>${esc(m.name)}</span></button></div>
+  ${own ? `<label class="f"><span>Name</span><input type="text" data-m="name" value="${esc(m.name)}"></label>` : ''}
   <h4>Shaded</h4>${color('shaded', m.shaded || m.color)}${m.shaded ? '<button data-do="same">Same as Realistic</button>' : ''}
   <h4>Realistic</h4>${color('color', m.color)}${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}
-  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Another color makes a material of your own for this part.</p>'}
-  ${S.shade === 'preview' ? '' : '<button data-do="show">Show it in Realistic</button>'}`;
+  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Another color makes a material of your own for this part.</p>'}`;
+}
+// All the materials, in a popup that closes once one is picked.
+function matGrid() {
+  const p = $('#pop'), r = $('#matbtn').getBoundingClientRect(), m = matOf(matPart().id);
+  popup(r.left, r.bottom + 4, [], { w: 320 }); p.innerHTML = `<div class="sw">${mats().map(x => `<button data-i="${x.id}" class="${x === m ? 'on' : ''}" aria-pressed="${x === m}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>`;
+  const q = p.getBoundingClientRect(), bs = [...p.querySelectorAll('button')]; p.style.top = (r.bottom + q.height + 10 > innerHeight ? Math.max(6, r.top - q.height - 4) : r.bottom + 4) + 'px'; p.querySelector('.on')?.focus();
+  p.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; closePop(); if (b.dataset.i === m.id) return; touch(snapFile()); matPart().mat = b.dataset.i; step('mat'); all(); };
+  p.onkeydown = e => { const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); bs[bs.indexOf(document.activeElement) + by]?.focus(); };
 }
 let matB = null;
 P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); changing()[k] = e.target.type === 'color' ? e.target.value : +e.target.value; paint(); };
 P.material.el.onchange = e => { const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); changing().name = n; } touch(b); e.target.blur(); all(); };
 P.material.el.onclick = e => {
-  const t = e.target, b = t.closest('[data-i]'), what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id); if (b) { touch(snapFile()); p.mat = b.dataset.i; step('mat'); all(); }
-  if (what === 'show') { S.shade = 'preview'; drawView(); paint(); drawMat(); }
+  const t = e.target, what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id); if (t.closest('#matbtn')) $('#pop').hidden ? matGrid() : closePop();
   if (what === 'same') { touch(snapFile()); delete m.shaded; all(); }
   if (what === 'split') { touch(snapFile()); ownCopy(p, m); all(); }
   if (what === 'del') { const u = usedBy(m), r = t.getBoundingClientRect(); popup(r.left - 40, r.top - 90, [{ n: `Delete ${m.name}`, i: 'del', f: () => { touch(snapFile()); u.forEach(x => { x.mat = 'plain'; }); file().mats = file().mats.filter(x => x !== m); all(); } }, { n: 'Keep it', f: () => {} }], { cap: `${u.map(x => x.name).join(', ')} ${u.length === 1 ? 'gets' : 'get'} Plain instead.` }); }
@@ -1030,13 +1036,13 @@ $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { s
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {
-  const p = $('#pop'); let fs = []; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : i.slide ? `<div class="sl"><label><span>${esc(i.slide)}</span><input type="range" min="10" max="100" step="5" value="${S.edgeOp * 100}"></label></div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
+  const p = $('#pop'); let fs = []; p.onkeydown = null; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : i.slide ? `<div class="sl"><label><span>${esc(i.slide)}</span><input type="range" min="10" max="100" step="5" value="${S.edgeOp * 100}"></label></div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
   p.hidden = false; const q = p.getBoundingClientRect(); p.style.left = clamp(x, 6, innerWidth - q.width - 6) + 'px'; p.style.top = clamp(y, 6, innerHeight - q.height - 6) + 'px';
   p.onclick = e => { const mo = e.target.closest('[data-more]'); if (mo) { const q = mo.getBoundingClientRect(); return fs[mo.dataset.more].more(q.left, q.bottom); } const b = e.target.closest('[data-n]'); if (b) { closePop(); fs[b.dataset.n].f(); if (o.keep) { o.keep(); p.querySelector(`[data-n="${b.dataset.n}"]`)?.focus(); } } };
   const s = p.querySelector('#pq'); if (s) { s.oninput = () => p.querySelectorAll('.m').forEach(b => { b.parentNode.hidden = !b.textContent.toLowerCase().includes(s.value.toLowerCase()) && !b.textContent.includes('New document'); }); s.onkeydown = e => { if (e.key === 'Enter') [...p.querySelectorAll('.m')].find(b => !b.parentNode.hidden)?.click(); }; s.focus(); }
 }
 function closePop() { $('#pop').hidden = true; $$('#menus .on').forEach(b => b.classList.remove('on')); }
-addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
+addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,#matbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
 const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(a) - ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(b));
 $('#menus').innerHTML = MENUS.map(m => `<button data-menu="${m}" aria-haspopup="true">${m}</button>`).join('');
 function menu(b) {
