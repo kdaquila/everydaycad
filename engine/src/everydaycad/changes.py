@@ -113,7 +113,7 @@ class Snapshot:
                         {k: v for k, v in width.items() if v is not None}
                         for width in widths
                     ]
-                for field in ("extent", "place", "path"):  # what is left out stays out
+                for field in ("extent", "place", "path", "realistic"):  # here too
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 for field in ("sections", "matches"):  # those of a loft

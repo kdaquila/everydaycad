@@ -81,7 +81,9 @@ def test_a_coat_and_a_sheen_are_in_the_file_only_if_there_are_any(tmp_path: Path
     sheen = {"amount": 1, "roughness": 0.7, "color": "#ff8800"}
     assert saved["realistic"]["sheen"] == sheen
     own = again.materials["Velvet"]
-    assert own._look == velvet._look == own.copy()._look
+    copy = own.copy()
+    assert own._look == velvet._look == copy._look
+    copy.remove()
 
     own.coat = 0
     assert own.coat_roughness == 0.2  # for when it gets one again
