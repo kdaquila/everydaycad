@@ -1,19 +1,17 @@
-import { useAreas } from "@/area/state";
 import { TOO_LATE, TWINS } from "@/extrude/mode";
-import { holdPreview } from "@/extrude/look";
 import type { EcadFile } from "@/format";
-import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
 import { stepsIn } from "@/model/names";
 import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isAfter } from "@/plane/bases";
-import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
 import { isMarker, type NewId, newIdOf, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import {
   closure,
@@ -26,22 +24,21 @@ import {
 import { say, useWindow } from "@/state/window";
 
 import { draftOf, isEmpty, whyNotReady } from "./choices";
-import { problemNow, want } from "./look";
+import { saving } from "./look";
 import { flatOf } from "./pick";
 import { type Draft, isMirroring, type Picking, useMirroring } from "./state";
 
 /*
- * Mirroring a part, or steps of one, across something flat. Nothing is in the file until OK. The other
+ * Mirroring a part, or steps of one, across something flat. What is chosen is saved right away. The other
  * half joins the part, or becomes a part of its own.
  */
 
 const { getState: get, setState: set } = useMirroring;
 
-const stepIn = (id: string | undefined) =>
-  files.currentDocument()?.steps.find((step) => step.id === id);
+const stepIn = (id: string | undefined) => baseDocument()?.steps.find((step) => step.id === id);
 
 /** The step, if it is a mirror or makes a mirror image. */
-function mirrorIn(id: string | undefined, document = files.currentDocument()) {
+function mirrorIn(id: string | undefined, document = baseDocument()) {
   const step = document?.steps.find((each) => each.id === id);
   return isMirror(step) || isMirrorImage(step) ? step : undefined;
 }
@@ -49,7 +46,7 @@ function mirrorIn(id: string | undefined, document = files.currentDocument()) {
 // Starting
 
 export const whyNotMirror = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's nothing to mirror yet.");
+  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's nothing to mirror yet.");
 
 function begin(draft: Draft) {
   cancelPickAgain();
@@ -66,6 +63,7 @@ const missing = (draft: Draft): Picking | undefined =>
 
 /** Starts with what is selected: a part, steps of one, or the flat face or plane to go across. */
 export function startMirror() {
+  if (mustWait(() => startMirror())) return;
   const problem = whyNotMirror();
   if (problem) {
     say(problem);
@@ -83,7 +81,7 @@ export function startMirror() {
   const only = shown.length === 1 ? shown[0] : undefined;
   const picked = selected.find(({ kind }) => kind === "part")?.part;
   const draft: Draft = {
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     of: isOfSteps ? "steps" : "parts",
     part: isOfSteps ? undefined : (picked ?? flat[0]?.part ?? only),
     isNew: false,
@@ -96,10 +94,11 @@ export function startMirror() {
 }
 
 export const whyNotEditMirror = (id: string | undefined) =>
-  whyNotNow() ?? (mirrorIn(id) ? undefined : "Select a mirror in the list first.");
+  files.whyNoDocument() ?? (mirrorIn(id) ? undefined : "Select a mirror in the list first.");
 
 export function editMirror(id: string | undefined) {
-  const document = files.currentDocument();
+  if (mustWait(() => editMirror(id))) return;
+  const document = baseDocument();
   const problem = whyNotEditMirror(id);
   const step = mirrorIn(id);
   if (problem || !step || !document) say(problem ?? "");
@@ -139,7 +138,7 @@ const LATE_PART = "That is made after this, so it can't be mirrored by it.";
 /** A step that is clicked, in the view or in the list. A click on one that is in it takes it out. */
 export function toggleStep(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = stepIn(id);
   if (!draft || !document || !step) return;
   const { repeats, part } = draft;
@@ -170,7 +169,7 @@ export function toggleStep(id: string | undefined) {
 /** The part to mirror. A mirror that joins stays on its part. */
 export function choosePart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document?.parts.some((it) => it.id === id)) return;
   if (draft.id && !draft.isNew) {
     say("This mirror belongs to its part. For another part, make a new one.");
@@ -213,42 +212,27 @@ export function chooseAcross(across: string) {
 
 // Leaving
 
-export function cancelMirror() {
+function clear() {
   if (!isMirroring()) return;
+  set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
-  set({ draft: undefined });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useMirroring,
+  ...saving,
+  whyNotReady: (draft) => whyNotReady(draft),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = mirrorIn(id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-export function finishMirror() {
-  const { draft } = get();
-  if (!draft) return;
-  const isIdle = draft.before !== undefined && !draft.isTouched;
-  const problem = isIdle ? undefined : whyNotDone(draft);
-  const done = isIdle || problem ? undefined : want();
-  if (problem || (!isIdle && !done?.step)) {
-    say(problem ?? "");
-    return;
-  }
-  const next = done && holdPreview(done.file);
-  cancelMirror(); // First, or it would follow its own change.
-  if (next) files.saveExtrude(() => next);
-  const step = mirrorIn(done?.step ?? draft.id);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeMirror() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && !whyNotReady(draft)) finishMirror();
-  else cancelMirror();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeMirror = () => close();
 
 // Keeping up with the file
 
@@ -275,10 +259,10 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = mirrorIn(draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
-    cancelMirror();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -320,7 +304,7 @@ const isOther = (now: { name: string | null; file: EcadFile | null }, was: typeo
 
 useServer.subscribe((now, was) => {
   // Another file can have a step with the same id.
-  if (isOther(now, was)) cancelMirror();
+  if (isOther(now, was)) clear();
   else {
     if (now.newIds && now.newIds !== was.newIds) followIds(was.file, now.newIds);
     followed = now.newIds;
@@ -330,13 +314,3 @@ useServer.subscribe((now, was) => {
 files.useFile.subscribe((now, was) => {
   if (now.currentId !== was.currentId) follow();
 });
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelMirror();
-};
-useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
-usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));
