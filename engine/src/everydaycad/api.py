@@ -1120,6 +1120,8 @@ class Model(_Repeats["Part | Array"]):
         mesh = old.data if isinstance(old, Mesh) else None
         mesh = mesh or next((it for it in meshes if it.part == old.id), None)
         if mesh is not None:
+            if solids:
+                raise ValueError("A mesh has no solids, so leave those out.")
             return self._update_mesh(home, mesh, path)
         steps = [step for step in home.steps if isinstance(step, ft.Import)]
         source = old.data if isinstance(old, Import) else None

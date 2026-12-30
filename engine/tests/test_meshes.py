@@ -656,3 +656,36 @@ def test_the_page_gets_the_size_and_then_the_mesh(tmp_path: Path):
         assert news["distance"] == 100
 
     run(tmp_path, test, strange_engine)
+
+
+def test_every_point_faces_somewhere_also_on_a_triangle_without_area():
+    data = b"v 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nf 1 3 4\nf 1 2 3\n"
+    _, normals, _ = read_mesh("a.obj", data).mesh.smooth
+    assert np.linalg.norm(normals, axis=1) == pytest.approx(1)
+
+
+def star(count: int) -> bytes:
+    """One face with this many corners, every other one closer to the middle."""
+    angles = [2 * math.pi * i / count for i in range(count)]
+    far = [10 + 5 * (i % 2) for i in range(count)]
+    lines = [
+        f"v {r * math.cos(a)} {r * math.sin(a)} 0"
+        for r, a in zip(far, angles, strict=True)
+    ]
+    return "\n".join([*lines, f"f {' '.join(map(str, range(1, count + 1)))}"]).encode()
+
+
+def test_a_face_with_many_corners_that_bends_in():
+    mesh = read_mesh("a.obj", star(400)).mesh
+    assert len(mesh.triangles) == 398
+    assert mesh.area == pytest.approx(200 * 10 * 15 * math.sin(math.pi / 200))
+    with pytest.raises(NotImported, match="5,000 corners"):
+        read_mesh("a.obj", star(5002))
+
+
+def test_a_mark_at_the_start_of_the_text_is_left_out():
+    data = b"\xef\xbb\xbfv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+    assert len(read_mesh("a.obj", data)) == 1
+    corners = b"".join(b"vertex %d %d 0\n" % at for at in ((0, 0), (1, 0), (0, 1)))
+    data = b"\xef\xbb\xbfsolid a\nouter loop\n" + corners + b"endloop\nendsolid"
+    assert len(read_mesh("a.stl", data)) == 1

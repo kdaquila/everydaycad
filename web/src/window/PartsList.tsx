@@ -416,7 +416,6 @@ const HeadingRow = memo(function HeadingRow({
   detail?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
-  /** Whether it comes from a STEP file, or is a copy of a part that does. */
   /** The kind of file that it comes from, such as `STL`. */
   importedAs?: string;
   depth: 0 | 1;

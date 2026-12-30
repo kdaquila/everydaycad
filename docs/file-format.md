@@ -469,7 +469,7 @@ A step of the kind `mesh` makes a part from all that is in an STL or OBJ file:
 - **`unit`** is what 1 in the file stands for: `mm`, `cm`, `m`, `in` or `ft`. Neither kind of file says so. Another unit is all it takes to correct the size.
 - **It stays triangles.** It has no named faces, edges or corners, so no other step can be on that part or use it, except `insert`, for a copy. No joint can hold it, but a rigid group can. A step that tries is a problem that says why. All the reasons are in one table, `engine/src/everydaycad/works.json`.
 - "Up to next" doesn't notice a mesh, and goes through it.
-- Corners at exactly the same place are joined, and triangles without a size are left out. One that is inside out is turned right side out. If it has gaps it has no volume, and everything else works.
+- Corners at exactly the same place are joined, and triangles with two corners in one place are left out. One that is inside out is turned right side out. If it has gaps it has no volume, and everything else works.
 - Colors, textures and the names of pieces in an OBJ file aren't used. All pieces become one part.
 - At most 1,000,000 triangles and 50 MB.
 

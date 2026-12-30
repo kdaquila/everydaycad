@@ -9,8 +9,10 @@ as a mesh can have hundreds of thousands of triangles.
 
 import math
 import re
+from codecs import BOM_UTF8 as BOM
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -22,6 +24,8 @@ from everydaycad.placing import Placing
 
 type Points = NDArray[np.float64]
 """Three numbers for each."""
+type Flat = NDArray[Any]
+"""Places on a flat face as complex numbers, or something about each."""
 type Triangles = NDArray[np.int64]
 """The numbers of three points for each, counterclockwise from outside."""
 
@@ -34,6 +38,8 @@ MOST_BESIDE = 48
 """Triangles at one corner to compare with each other. More than that only happens where
 a flat face, a cone or the top of a ball comes together, and there the mean will do."""
 MOST_LINES = 100_000
+MOST_CORNERS = 5_000
+"""Of one face that bends in. Cutting up a larger one takes too long."""
 LONGEST = 60
 """Letters in one number."""
 
@@ -42,6 +48,10 @@ NOTHING = "There are no triangles in that {kind} file."
 ONLY_POINTS = (
     "There are only points in that {kind} file, and no triangles. Make a mesh of them "
     "where they come from, and export that."
+)
+TOO_LONG = (
+    f"That mesh has a face with more than {MOST_CORNERS:,} corners. Export it again "
+    "with only triangles."
 )
 TOO_MANY = (
     f"That mesh has more than {MOST_TRIANGLES:,} triangles. Make it coarser where it "
@@ -153,6 +163,8 @@ class Mesh:
             alike = (facing * means).sum(axis=1) > math.cos(SHARP)
             total = np.where((~mixes & alike)[:, None], means, total)
         normals = _ones(total)
+        # One without any area faces nowhere, but glTF wants a way for every point.
+        normals[~normals.any(axis=1)] = (0, 0, 1)
         # Corners in one place that face the same way are one point.
         which = np.column_stack((at, np.rint(normals * 1000).astype(np.int64)))
         first, number = _different(which)
@@ -248,6 +260,8 @@ def read_mesh(name: str, data: bytes) -> MeshContents:
     """All that is in an STL or OBJ file. Raises `NotImported` if it can't be used."""
     kind = name.rpartition(".")[2].upper()
     left_out = False
+    digest = sha256(data)
+    data = data.removeprefix(BOM)
     try:
         if kind == "STL":
             corners = _stl(data)
@@ -271,7 +285,7 @@ def read_mesh(name: str, data: bytes) -> MeshContents:
         raise NotImported(f"The triangles in that {kind} file have no size.")
     if mesh.is_closed and mesh.volume < 0:  # It is inside out.
         mesh = Mesh(mesh.points, mesh.triangles[:, ::-1])
-    return MeshContents(sha256(data), mesh, left_out)
+    return MeshContents(digest, mesh, left_out)
 
 
 def _tidied(points: Points, triangles: Triangles) -> Mesh:
@@ -413,6 +427,8 @@ def _cut_up(
         spokes = places - middle
         out = np.cross(spokes, np.roll(spokes, -1, axis=1)).sum(axis=1)
         bends_in = ((turns * out[:, None]).sum(axis=2) < 0).any(axis=1)
+        if bends_in.any() and count > MOST_CORNERS:
+            raise NotImported(TOO_LONG)
         fan = np.arange(1, count - 1)
         order = np.column_stack((np.zeros_like(fan), fan, fan + 1))
         pieces.append(faces[~bends_in][:, order].reshape(-1, 3))
@@ -431,28 +447,28 @@ def _ears(places: Points, out: Points) -> list[tuple[int, int, int]]:
     x, y = [axis for axis in range(3) if axis != drop]
     if (out[drop] < 0) != (drop == 1):  # So that it still runs the same way around.
         x, y = y, x
-    flat = [complex(at[x], at[y]) for at in places.tolist()]
+    flat = places[:, x] + 1j * places[:, y]
 
-    def turn(a: complex, b: complex, c: complex) -> float:
+    def turn(a: complex, b: complex, c: complex | Flat) -> float | Flat:
         return ((b - a).conjugate() * (c - a)).imag
 
     def is_ear(i: int) -> bool:
-        a, b, c = (left[(i + step) % len(left)] for step in (-1, 0, 1))
-        p, q, r = flat[a], flat[b], flat[c]
+        p, q, r = (complex(here[(i + step) % len(here)]) for step in (-1, 0, 1))
         if turn(p, q, r) <= 0:
             return False
-        others = (flat[it] for it in left if it not in (a, b, c))
-        return not any(
-            turn(p, q, at) >= 0 and turn(q, r, at) >= 0 and turn(r, p, at) >= 0
-            for at in others
-            if at not in (p, q, r)
-        )
+        inside = (turn(p, q, here) >= 0) & (turn(q, r, here) >= 0)
+        inside &= (turn(r, p, here) >= 0) & (here != p) & (here != q) & (here != r)
+        return not inside.any()
 
-    left = list(range(len(flat)))
+    left, here = list(range(len(flat))), flat
     found: list[tuple[int, int, int]] = []
+    i = 0
     while len(left) > 3:
-        # One that crosses itself has no ear at some point. Then any corner has to do.
-        i = next((i for i in range(len(left)) if is_ear(i)), 0)
+        # The next one is mostly near the last. An outline that crosses itself has no ear
+        # at some point. Then any corner has to do.
+        around = ((i + step) % len(left) for step in range(len(left)))
+        i = next((it for it in around if is_ear(it)), 0)
         found.append((left[i - 1], left[i], left[(i + 1) % len(left)]))
         del left[i]
+        here = np.delete(here, i)
     return [*found, (left[0], left[1], left[2])]

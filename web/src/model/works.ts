@@ -34,10 +34,11 @@ export function meshesNow() {
   return file ? meshesIn(file) : new Set<string>();
 }
 
-const said = (part: string, { mesh }: Row) =>
-  typeof mesh === "string"
-    ? `"${currentDocument()?.parts.find(({ id }) => id === part)?.name ?? part}" is a mesh. ${mesh}`
-    : undefined;
+function said(id: string, { mesh }: Row) {
+  if (typeof mesh !== "string") return undefined;
+  const parts = useServer.getState().file?.documents.flatMap((document) => document.parts);
+  return `"${parts?.find((part) => part.id === id)?.name ?? id}" is a mesh. ${mesh}`;
+}
 
 /** Why something can't be done with this part, if that is because it is a mesh. */
 export function whyNotWith(part: string | undefined, id: RowId): string | undefined {
