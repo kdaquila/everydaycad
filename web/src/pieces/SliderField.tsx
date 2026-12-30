@@ -14,6 +14,7 @@ const shownAs = (value: number) => String(Math.round(value * 1000) / 1000);
 export function SliderField({
   label,
   name = label,
+  subject,
   value,
   whyNot,
   onTry,
@@ -22,6 +23,8 @@ export function SliderField({
   label: string;
   /** What screen readers call it, if the label alone doesn't say. */
   name?: string;
+  /** What the number belongs to. A wrong number that was typed for another one goes. */
+  subject?: string;
   value: number;
   /** Why it does nothing right now. */
   whyNot?: string;
@@ -29,6 +32,11 @@ export function SliderField({
   onDone: () => void;
 }) {
   const [typed, setTyped] = useState<string>();
+  const [before, setBefore] = useState({ subject, value });
+  if (before.subject !== subject || before.value !== value) {
+    setBefore({ subject, value });
+    setTyped(undefined);
+  }
   const isHeld = useRef(false); // By the mouse, a finger or a pen.
   const problemId = useId();
   const isEmpty = !typed?.trim();
@@ -43,6 +51,8 @@ export function SliderField({
     onDone();
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    // Now, as the number can turn on the next field, which Tab is about to look for.
+    if (event.key === "Tab") flushSync(finish);
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.stopPropagation();
     if (event.key === "Escape") flushSync(() => setTyped(undefined));

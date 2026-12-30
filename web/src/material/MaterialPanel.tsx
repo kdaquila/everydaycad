@@ -177,18 +177,21 @@ function Settings({ file, parts, material }: Omit<Chosen, "document"> & { materi
           onTry={(color) => adjust({ color })}
         />
         <SliderField
+          subject={material}
           label="Roughness"
           value={look.roughness}
           onTry={(roughness) => slide(roughness, saved.roughness, { roughness })}
           onDone={keepTried}
         />
         <SliderField
+          subject={material}
           label="Metallic"
           value={look.metalness}
           onTry={(metallic) => slide(metallic, saved.metalness, { metallic })}
           onDone={keepTried}
         />
         <SliderField
+          subject={material}
           label="Opacity"
           value={look.opacity}
           onTry={(opacity) => slide(opacity, saved.opacity, { opacity })}
@@ -196,6 +199,7 @@ function Settings({ file, parts, material }: Omit<Chosen, "document"> & { materi
         />
         <Fold title="Coat" isUsed={saved.coat.amount > 0}>
           <SliderField
+            subject={material}
             label="Amount"
             name="Coat amount"
             value={coat.amount}
@@ -203,6 +207,7 @@ function Settings({ file, parts, material }: Omit<Chosen, "document"> & { materi
             onDone={keepTried}
           />
           <SliderField
+            subject={material}
             label="Roughness"
             name="Coat roughness"
             value={coat.roughness}
@@ -213,6 +218,7 @@ function Settings({ file, parts, material }: Omit<Chosen, "document"> & { materi
         </Fold>
         <Fold title="Sheen" isUsed={saved.sheen.amount > 0}>
           <SliderField
+            subject={material}
             label="Amount"
             name="Sheen amount"
             value={sheen.amount}
@@ -220,6 +226,7 @@ function Settings({ file, parts, material }: Omit<Chosen, "document"> & { materi
             onDone={keepTried}
           />
           <SliderField
+            subject={material}
             label="Roughness"
             name="Sheen roughness"
             value={sheen.roughness}

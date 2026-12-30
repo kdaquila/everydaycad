@@ -93,10 +93,14 @@ def test_a_coat_and_a_sheen_are_in_the_file_only_if_there_are_any(tmp_path: Path
     assert '"coat"' not in text and '"sheen"' not in text
 
     for wrong in (-0.1, 1.1):
-        with pytest.raises(ValueError, match=r"at (most 1|least 0)"):
+        with pytest.raises(ValueError, match=r"^coat has to be at (most 1|least 0)"):
             own.coat = wrong
-    with pytest.raises(ValueError, match="six digits or small letters"):
+    with pytest.raises(
+        ValueError, match=r"^sheen_color .* six digits or small letters"
+    ):
         own.sheen_color = "red"
+    with pytest.raises(ValueError, match=r"^sheen_roughness has to be at most 1"):
+        model.add_material("Wrong", sheen_roughness=1.5)
     with pytest.raises(ValueError, match="built in, so it can't be changed"):
         model.materials["felt"].sheen = 1
 

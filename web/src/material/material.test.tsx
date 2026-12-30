@@ -2,11 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
+import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
 import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { addInsert, newFile } from "@/state/edits";
-import { openFile, undo } from "@/state/file";
+import { openFile, setMaterial, undo } from "@/state/file";
 import { BUILT_IN, lookOf, materialOn } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { showPanel } from "@/state/window";
@@ -264,6 +265,48 @@ test("a number can be typed, but only from 0 to 1", () => {
   fireEvent.change(number("Metallic"), { target: { value: "0.5" } });
   fireEvent.keyDown(number("Metallic"), { key: "Escape" });
   expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+});
+
+test("a wrong number goes when the parts get another material", () => {
+  renderPanel();
+  pick("arm");
+  typeIn("Roughness", "5");
+  expect(number("Roughness").ariaInvalid).toBe("true");
+  act(() => setMaterial(["arm"], "brass"));
+  expect(number("Roughness").value).toBe("0.22");
+  expect(number("Roughness").ariaInvalid).toBe("false");
+});
+
+test("Tab reaches the settings that an amount turns on", () => {
+  renderPanel();
+  pick("arm");
+  fireEvent.click(button("Coat"));
+  number("Coat amount").focus();
+  fireEvent.change(number("Coat amount"), { target: { value: "0.7" } });
+  fireEvent.keyDown(number("Coat amount"), { key: "Tab" });
+  expect(slider("Coat roughness").disabled).toBe(false); // Before the browser looks for it.
+  fireEvent.blur(number("Coat amount"));
+  expect(own()?.[0]?.realistic.coat).toEqual({ amount: 0.7, roughness: 0.1 });
+});
+
+test("Ctrl+Z on a slider undoes, and its arrows stay its own", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  const it = slider("Roughness");
+  it.focus();
+  slide("Roughness", 0.5);
+  fireEvent.keyUp(it, { key: "ArrowRight" });
+  const isTaken = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "target", { value: it });
+    act(() => onKeyDown(event));
+    return event.defaultPrevented;
+  };
+  expect(isTaken({ key: "ArrowRight" })).toBe(false);
+  expect(isTaken({ key: "Home" })).toBe(false);
+  expect(isTaken({ key: "z", ctrlKey: true })).toBe(true);
+  expect(openFile()).toEqual(before);
 });
 
 test("coat and sheen are folded until a material has them", () => {

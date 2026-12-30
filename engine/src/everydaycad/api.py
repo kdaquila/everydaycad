@@ -3456,13 +3456,21 @@ def _realistic(
     """This look with some settings changed, by their names here."""
     new = dict(values)
 
-    def layer(name: str, now: looks.Coat | looks.Sheen) -> dict[str, object]:
+    def layer[T: BaseModel](
+        model: type[T], name: str, now: looks.Coat | looks.Sheen
+    ) -> T:
         names = {"amount": name, "roughness": f"{name}_roughness"}
         names |= {"color": f"{name}_color"}
-        return {key: new.pop(names[key], was) for key, was in asdict(now).items()}
+        fields = {key: new.pop(names[key], was) for key, was in asdict(now).items()}
+        try:
+            return _make(model, **fields)
+        except ValueError as error:
+            # It has the name in the file, which here is that of another setting.
+            field, rest = str(error).split(" ", 1)
+            raise ValueError(f"{names.get(field, field)} {rest}") from None
 
-    coat = _make(ft.Coat, **layer("coat", look.coat))
-    sheen = _make(ft.Sheen, **layer("sheen", look.sheen))
+    coat = layer(ft.Coat, "coat", look.coat)
+    sheen = layer(ft.Sheen, "sheen", look.sheen)
     changed = replace(
         look,
         coat=looks.Coat(**coat.model_dump()),
