@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile, Part } from "@/format";
+import type { EcadDocument, EcadFile, Material, Part } from "@/format";
 import { homesOf, insertOf } from "@/state/copies";
 import { materialOn } from "@/state/materials";
 
@@ -18,9 +18,9 @@ export function shared<Value>(values: Value[]) {
 export const areFollowing = (parts: Part[]) =>
   parts.every(({ material }) => material === undefined);
 
-/** The material that the originals of these copies have, if it is the same one and all of them are copies. */
-export function originalOf({ file, document, parts }: Chosen) {
+/** The material that the originals of these copies have, or null if they differ. Undefined if not all are copies. */
+export function originalOf({ file, document, parts }: Chosen): Material | null | undefined {
   const originals = parts.map(({ id }) => insertOf(document, id)?.original);
   const isThere = originals.every((id) => id !== undefined && homesOf(file).has(id));
-  return isThere ? (shared(originals.map((id) => materialOn(file, id!))) ?? undefined) : undefined;
+  return isThere ? shared(originals.map((id) => materialOn(file, id!))) : undefined;
 }

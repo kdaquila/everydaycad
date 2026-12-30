@@ -296,6 +296,35 @@ test("a copy has the material of its original until it gets another one", () => 
   expect(parts()?.[1]).toEqual({ id: "arm-2", name: "Arm 2" });
 });
 
+test("copies of parts with different materials go back to their originals together", async () => {
+  const file = withParts([red], base, arm);
+  const { id } = file.documents[0]!;
+  const inserted = ["base", "arm"].reduce(
+    (before, original) => addInsert(before, id, { original, name: `${original} copy` }),
+    file,
+  );
+  openForTest(inserted);
+  renderPanel();
+  pick("base-copy");
+  pick("arm-copy", true);
+  expect(field().textContent).toBe("Different materials");
+  expect(ball("As original").ariaPressed).toBe("false");
+  await waitFor(() => expect(document.activeElement?.role).toBe("dialog"));
+  press("ArrowDown");
+  expect(document.activeElement).toBe(ball("Plain"));
+  fireEvent.click(ball("Brass"));
+  expect(ball("Brass").ariaPressed).toBe("true");
+  fireEvent.click(ball("As original"));
+  expect(materialOn(openFile(), "base-copy")).toBe("plain");
+  expect(materialOn(openFile(), "arm-copy")).toBe("red");
+  expect(openFile()?.documents).toEqual(inserted.documents);
+
+  pick("base"); // One that isn't a copy has nothing to go back to.
+  pick("arm-copy", true);
+  expect(ball("Plain")).toBeDefined();
+  expect(within(grid()!).queryByRole("button", { name: "As original" })).toBeNull();
+});
+
 test("copies that follow the selected part count as part of it", () => {
   const file = withParts([red], base, arm);
   const { id } = file.documents[0]!;

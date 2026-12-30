@@ -28,13 +28,16 @@ function goThroughGrid(event: KeyboardEvent<HTMLElement>) {
   if (!step || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
   const balls = [...event.currentTarget.querySelectorAll("button")];
   const at = balls.findIndex((ball) => ball === document.activeElement);
-  if (at < 0) return; // Such as in the menu of a ball.
+  const isInMenu = at < 0 && document.activeElement !== event.currentTarget;
+  if (isInMenu) return;
   event.preventDefault(); // It would scroll.
-  balls[at + step]?.focus();
+  balls[at < 0 ? 0 : at + step]?.focus();
 }
 
-/** A picture of the material, or its plain color where the browser can't draw one. */
-function Ball({ ball, color, isSmall }: { ball?: string; color: string; isSmall?: boolean }) {
+/** A picture of the material, or its plain color where the browser can't draw one. Without a color, a dashed ring. */
+function Ball({ ball, color, isSmall }: { ball?: string; color?: string; isSmall?: boolean }) {
+  if (!color)
+    return <span className="m-1 size-10 rounded-full border border-dashed border-muted" />;
   if (ball) return <img src={ball} alt="" className={isSmall ? "size-6" : "size-12"} />;
   return (
     <span
@@ -53,7 +56,8 @@ function Swatch({
   onMenu,
 }: {
   ball: string | undefined;
-  color: string;
+  /** Undefined if it stands for several materials. */
+  color: string | undefined;
   isOn: boolean;
   children: string;
   onPick: (event: MouseEvent) => void;
@@ -92,9 +96,9 @@ function Swatches({
   const { file, parts } = chosen;
   const [menu, setMenu] = useState<{ material: Material; x: number; y: number }>();
   const original = originalOf(chosen);
-  const isFollowing = original !== undefined && areFollowing(parts);
+  const isFollowing = Boolean(original) && areFollowing(parts);
   const choices = [...BUILT_IN, ...(file.materials ?? []).map(({ id }) => id)];
-  const all = original === undefined ? choices : [...choices, original];
+  const all = original ? [...choices, original] : choices;
   const balls = ballsOf(all.map((material) => lookOf(file, material)));
   const anchor = menu && { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) };
   const pick = (material: Material | undefined, event: MouseEvent) => {
@@ -120,8 +124,8 @@ function Swatches({
       ))}
       {original !== undefined && (
         <Swatch
-          ball={balls.at(-1)}
-          color={lookOf(file, original).color}
+          ball={original === null ? undefined : balls.at(-1)}
+          color={original === null ? undefined : lookOf(file, original).color}
           isOn={isFollowing}
           onPick={(event) => pick(undefined, event)}
         >
@@ -199,9 +203,8 @@ export function MaterialField({
           className="w-80 max-w-(--available-width) min-w-0 outline-none"
           finalFocus={(closedBy) => closedBy === "keyboard" || isPickedByKey.current}
           initialFocus={() =>
-            grid.current?.querySelector<HTMLElement>("[aria-pressed=true]") ??
-            grid.current?.querySelector("button") ??
-            null
+            // Without a marked one, none should look like it. The first arrow key goes to the first ball.
+            grid.current?.querySelector<HTMLElement>("[aria-pressed=true]") ?? grid.current
           }
         >
           <Swatches
