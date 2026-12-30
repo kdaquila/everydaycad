@@ -63,7 +63,7 @@ export function setLens(camera: Camera, lens: Camera["lens"]) {
   const isFlat = lens === "orthographic";
   const { lens: _, ...others } = camera;
   changeCamera(camera.id, { ...others, ...(isFlat && { lens }) });
-  if (isOrthographic(useView.getState()) !== isFlat) switchProjection();
+  if (isOrthographic({ ...useView.getState(), ...heading() }) !== isFlat) switchProjection();
 }
 
 export const whyNotEdge = () => (activeCamera() ? undefined : "Save a camera or go to one first.");

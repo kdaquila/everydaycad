@@ -42,7 +42,8 @@ function follow() {
   if (next.active !== active || next.renaming !== renaming) useCameras.setState(next);
 }
 useServer.subscribe((now, before) => {
-  if (now.name !== before.name) useCameras.setState({ active: undefined, renaming: undefined });
-  else if (now.file !== before.file) follow();
+  if (now.file === before.file) return; // Such as a file that got another name.
+  if (now.name === before.name) follow();
+  else useCameras.setState({ active: undefined, renaming: undefined });
 });
 useFile.subscribe((now, before) => now.currentId !== before.currentId && follow());

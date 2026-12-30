@@ -91,8 +91,9 @@ useView.subscribe((now, before) => {
 export function moveTo(moved: Pose) {
   const pose = widened(moved, wideOf(get()));
   const turned = isTurned(get().pose, pose);
+  const { orthographic } = heading();
   stop();
-  set(turned ? { pose, facing: false } : { pose });
+  set(turned ? { pose, orthographic, facing: false } : { pose, orthographic });
 }
 
 /**
@@ -164,7 +165,7 @@ export const fitted = (from: Pose) => fit(from, boxOfAll(), shapeToFit());
 export const zoomToFit = () => flyTo(fitted(heading().pose));
 
 export function switchProjection() {
-  const wasOrthographic = isOrthographic(get());
+  const wasOrthographic = isOrthographic({ ...get(), ...flight });
   if (flight) Object.assign(flight, { orthographic: !wasOrthographic, facing: false });
   set({ orthographic: !wasOrthographic, facing: false });
 }
