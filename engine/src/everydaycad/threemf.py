@@ -43,6 +43,9 @@ Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 
 NOT_CHOSEN = "No material"
 """A color can only be in the file as that of a material, and that needs a name."""
+MOST_SHARED = 5_000
+"""Edges with more than two triangles, to tell apart. More than that only happens in a
+mesh that has everything twice, and there it would take minutes, for nothing."""
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,7 @@ def _apart(points: Array, order: Array) -> tuple[Array, Array]:
     sides = order.ravel() * len(points) + ends.ravel()
     known, counts = np.unique(sides, return_counts=True)
     shared = known[counts > 1]
-    if not len(shared):
+    if not 0 < len(shared) <= MOST_SHARED:
         return points, order
     split = np.union1d(shared // len(points), shared % len(points))
     near = np.flatnonzero(np.isin(order, split).any(axis=1)).tolist()

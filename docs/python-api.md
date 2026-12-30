@@ -1588,7 +1588,7 @@ print(model.exported_size)  # (90.0, 40.0)
 - **Colors come from the [materials](#materials)**, and it is the one for Shaded, as in STEP. Programs that read 3MF show a color as it is. The one for Realistic is made for light and reflections, which a 3MF file knows nothing about. How see-through the material is goes along too.
 - **The material is only its name**, such as `steel`. For a part in Plain that name is `No material`, as nobody chose one, and 3MF can't have a color without a name.
 - **Some programs leave out the colors and material names**, although they are in the file.
-- A mesh that isn't closed is marked as a surface and not as a solid, as 3MF asks for. Some programs skip those.
+- A mesh that has gaps, is inside out or has the same triangles twice is marked as a surface and not as a solid, as 3MF asks for. Some programs skip those.
 
 ### Outlines for cutters
 
