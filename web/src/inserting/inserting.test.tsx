@@ -338,8 +338,8 @@ test("a copy looks like its original until it has a look of its own", () => {
   expect(shownParts().map(({ look }) => look)).toEqual([steel, wood]);
   act(() => select({ kind: "part", part: "bar-2", name: "" }));
   act(() => runCommand(commandOf("material")));
+  fireEvent.click(screen.getByRole("button", { name: "Material: Steel (as original)" }));
   expect(screen.getByRole("button", { name: "As original" }).ariaPressed).toBe("true");
-  expect(screen.getByText("Steel, as its original.")).not.toBeNull();
 });
 
 test("faces and edges of a copy have the words of the original", () => {
