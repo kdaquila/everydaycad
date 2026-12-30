@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type Id = Annotated[str, Field(pattern="^[a-z0-9]+(-[a-z0-9]+)*$")]
 """
-A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or materials in the file share one, but a part and a step can.
+A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups, cameras or materials in the file share one, but a part and a step can.
 """
 
 
@@ -1232,6 +1232,41 @@ class RigidGroup(BaseModel):
     """
 
 
+type ShapeItem = Annotated[float, Field(gt=0.0)]
+
+
+class Camera(BaseModel):
+    """
+    A view that someone saved with a name. All of it is plain numbers, never formulas. It changes no shape. The view that the app shows at the moment isn't in the file.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    at: tuple[float, float, float]
+    """
+    Where the camera is: x, y and z of the document, in mm.
+    """
+    look_at: tuple[float, float, float]
+    """
+    The place in the middle of its picture. The picture shows 32 degrees from top to bottom, so at this place it is 0.5735 times as high as the camera is far away.
+    """
+    turn: float = 0
+    """
+    How far the camera is turned around the way it looks, in degrees, counterclockwise as seen from behind it. At 0, z points up in the picture. If it looks straight down or up, x points to the right.
+    """
+    lens: Literal["perspective", "orthographic"] = "perspective"
+    """
+    With perspective, what is far away looks smaller. Orthographic shows everything as big as it is at look_at, so parallel lines stay parallel.
+    """
+    shape: tuple[ShapeItem, ShapeItem]
+    """
+    How wide its picture is to how high, such as 16 and 9. Neither can be more than 10 times the other.
+    """
+
+
 class Limits(BaseModel):
     """
     Where a joint stops. It counts from where the two places meet with x and z lined up. For a hinge in plain numbers, that is how the parts were drawn. A slide can have only one of the two. A turn needs both, as it would come round to the other side. From one to the other a full turn or more, it never stops.
@@ -2037,6 +2072,10 @@ class EcadDocument(BaseModel):
     rigid_groups: list[RigidGroup] | None = None
     """
     Parts that are held together as one. Left out when there are none.
+    """
+    cameras: list[Camera] | None = None
+    """
+    Views that someone saved, to go back to. Left out when there are none.
     """
 
 

@@ -61,6 +61,9 @@
   --color-snapped: #58d68d;
   --color-snapped-tag: #24583a;
 
+  /* What isn't in the picture of a camera. */
+  --color-outside: #14151666;
+
   /* The icons of constraints. */
   --color-rule: #24583a;
   --color-rule-hovered: #3a8a5c;

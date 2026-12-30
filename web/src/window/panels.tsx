@@ -1,6 +1,7 @@
 import { type ComponentType, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { CamerasPanel } from "@/cameras/CamerasPanel";
 import { MaterialPanel } from "@/material/MaterialPanel";
 import type { IconName } from "@/pieces/Icon";
 import { PANELS, type PanelName } from "@/state/window";
@@ -18,6 +19,7 @@ export const panels: Record<PanelName, { title: string; icon: IconName; Content:
     material: { title: "Material", icon: "materials", Content: MaterialPanel },
     variables: { title: "Variables", icon: "dimension", Content: VariablesPanel },
     history: { title: "History", icon: "history", Content: HistoryPanel },
+    cameras: { title: "Cameras", icon: "camera", Content: CamerasPanel },
   };
 
 /**

@@ -53,6 +53,7 @@ TOGETHER = {
     "dimensions": {"items", "value", "reverse"},
     "steps": {"sketch", "areas", "open", "walls", "sections", "matches"},
     "rigid_groups": {"parts"},
+    "cameras": {"at", "look_at", "turn"},
     "joints": {
         *("kind", "parts", "sides", "reverse", "offset", "angle"),
         *("slides", "turns_around", "z_is", "x_is"),
@@ -669,7 +670,7 @@ class _Merge:
             for name in LISTS.get(kind, []):
                 here = (*path, name)
                 order = self._order(here, inside.get(here, set()), cells)
-                if order or name not in {"rigid_groups", "materials"}:
+                if order or name not in {"rigid_groups", "cameras", "materials"}:
                     fields[name] = [things[*here, id] for id in order]
         return things[()]
 

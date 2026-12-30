@@ -15,7 +15,8 @@ from everydaycad import format
 from everydaycad.changes import compare
 from everydaycad.format_types import BuiltInMaterial, PartPlace, Texture
 from everydaycad.materials import KNOWN, NUMBERS
-from everydaycad.picture import draw
+from everydaycad.meshes import Mesh
+from everydaycad.picture import Camera, draw
 from everydaycad.placing import Placing
 from everydaycad.texturing import texture
 
@@ -79,6 +80,32 @@ def test_a_picture_shows_the_texture_at_its_real_size():
     wide = texture("wood").size
     assert abs(here - seen((400, 40, 20), 20, wide)).max() <= 1
     assert abs(here - seen((400, 40, 20), 20, wide / 2)).max() > 10
+
+
+def test_it_is_not_bent_in_a_picture_with_perspective():
+    """The top of a plank is two large triangles. With many small ones on it, wherever
+    they are in the picture, the texture is in the same places."""
+    count = 40
+    x, y = np.meshgrid(np.linspace(0, 400, count + 1), np.linspace(0, 80, count + 1))
+    points = np.column_stack((x.ravel(), y.ravel(), np.full(x.size, 20.0)))
+    corner = (np.arange(count)[:, None] * (count + 1) + np.arange(count)).ravel()
+    along, up = corner + 1, corner + count + 1
+    triangles = np.vstack(
+        (
+            np.column_stack((corner, along, up + 1)),
+            np.column_stack((corner, up + 1, up)),
+        )
+    )
+    camera = Camera((-30, 40, 60), (120, 40, 20))
+    looks = [KNOWN["wood"].look]
+    plank, fine = (
+        pixels(draw([it], size=(240, 180), looks=looks, light="studio", camera=camera))
+        for it in (Solid.make_box(400, 80, 20), Mesh(points, triangles))
+    )
+    # Where both show the top, away from its edges.
+    middle = plank[80:160, 90:150].astype(int)
+    assert middle.std(axis=(0, 1)).max() > 3
+    assert abs(middle - fine[80:160, 90:150]).max() <= 3
 
 
 def test_only_a_light_shows_it():

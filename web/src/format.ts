@@ -10,7 +10,7 @@
  */
 export type Size = number | string;
 /**
- * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or materials in the file share one, but a part and a step can.
+ * A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups, cameras or materials in the file share one, but a part and a step can.
  */
 export type Id = string;
 /**
@@ -230,6 +230,10 @@ export interface EcadDocument {
    * Parts that are held together as one. Left out when there are none.
    */
   rigid_groups?: RigidGroup[];
+  /**
+   * Views that someone saved, to go back to. Left out when there are none.
+   */
+  cameras?: Camera[];
 }
 /**
  * One solid thing. Steps build it.
@@ -1655,4 +1659,40 @@ export interface RigidGroup {
    * Two or more, in any order.
    */
   parts: Id[];
+}
+/**
+ * A view that someone saved with a name. All of it is plain numbers, never formulas. It changes no shape. The view that the app shows at the moment isn't in the file.
+ */
+export interface Camera {
+  id: Id;
+  name: string;
+  /**
+   * Where the camera is: x, y and z of the document, in mm.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  at: [number, number, number];
+  /**
+   * The place in the middle of its picture. The picture shows 32 degrees from top to bottom, so at this place it is 0.5735 times as high as the camera is far away.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  look_at: [number, number, number];
+  /**
+   * How far the camera is turned around the way it looks, in degrees, counterclockwise as seen from behind it. At 0, z points up in the picture. If it looks straight down or up, x points to the right.
+   */
+  turn?: number;
+  /**
+   * With perspective, what is far away looks smaller. Orthographic shows everything as big as it is at look_at, so parallel lines stay parallel.
+   */
+  lens?: "perspective" | "orthographic";
+  /**
+   * How wide its picture is to how high, such as 16 and 9. Neither can be more than 10 times the other.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  shape: [number, number];
 }

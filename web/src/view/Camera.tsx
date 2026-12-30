@@ -2,7 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { MathUtils, OrthographicCamera, PerspectiveCamera } from "three";
 
-import { axes, FIELD_OF_VIEW, halfHeight, type Pose, turnTo } from "./orbit";
+import { axes, halfHeight, type Pose, slope, turnTo } from "./orbit";
 import { isOrthographic, useView } from "./view";
 
 export type ViewCamera = PerspectiveCamera | OrthographicCamera;
@@ -20,7 +20,7 @@ export function place(camera: ViewCamera, pose: Pose, aspect: number) {
     const half = halfHeight(pose);
     Object.assign(camera, { top: half, bottom: -half, left: -half * aspect, right: half * aspect });
   } else {
-    Object.assign(camera, { aspect, fov: MathUtils.radToDeg(FIELD_OF_VIEW) });
+    Object.assign(camera, { aspect, fov: MathUtils.radToDeg(2 * Math.atan(slope(pose))) });
   }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();

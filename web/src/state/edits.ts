@@ -3,6 +3,7 @@ import type {
   Area,
   Array1,
   AxisStep,
+  Camera,
   Chamfer,
   Combine,
   EcadDocument,
@@ -159,7 +160,7 @@ export function mapText<Data>(
 
 // Ids
 
-type Kind = "document" | "part" | "step" | "joint" | "rigid_group" | "material";
+type Kind = "document" | "part" | "step" | "joint" | "rigid_group" | "camera" | "material";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
 export function takenIds(file: EcadFile, kind: Kind) {
@@ -338,8 +339,9 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
   const part = newIds("part", original.parts);
   const step = newIds("step", original.steps);
   const joint = newIds("joint", original.joints);
-  const { rigid_groups: groups } = original;
+  const { rigid_groups: groups, cameras } = original;
   const group = newIds("rigid_group", groups ?? []);
+  const camera = newIds("camera", cameras ?? []);
 
   const own = new Set(original.parts.map((each) => each.id));
   const copied = new Map(insertsOf(original).map((each) => [each.id, each.original]));
@@ -370,6 +372,7 @@ export function duplicateDocument(file: EcadFile, id: string): EcadFile {
     ...(groups && {
       rigid_groups: groups.map((each) => ({ ...follow(each), id: group(each.id) })),
     }),
+    ...(cameras && { cameras: cameras.map((each) => ({ ...each, id: camera(each.id) })) }),
   };
   return { ...file, documents: file.documents.toSpliced(index + 1, 0, copy) };
 }
@@ -569,7 +572,7 @@ export const newIdOf = (ids: NewId[], ...where: string[]) =>
 export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   const things = ids.filter(({ where }) => where.length < 6);
   const wanted = new Set(things.map(({ id }) => id));
-  const kinds = ["document", "part", "step", "joint", "rigid_group", "material"] as const;
+  const kinds = ["document", "part", "step", "joint", "rigid_group", "camera", "material"] as const;
   const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
   const room: NewId[] = [];
   const move = (...where: string[]) => {
@@ -581,9 +584,9 @@ export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   };
   for (const { id } of file.materials ?? []) move("materials", id);
   for (const document of file.documents) {
-    const { id, parts, steps, joints, rigid_groups = [] } = document;
+    const { id, parts, steps, joints, rigid_groups = [], cameras = [] } = document;
     move("documents", id);
-    const all = { parts, steps, joints, rigid_groups };
+    const all = { parts, steps, joints, rigid_groups, cameras };
     for (const [kind, items] of Object.entries(all))
       for (const item of items) move("documents", id, kind, item.id);
     for (const step of steps) if (step.kind === "sketch") room.push(...roomIn(file, id, step, ids));
@@ -690,6 +693,7 @@ function putIds(before: EcadFile, all: NewId[]): EcadFile {
           ...document.steps,
           ...document.joints,
           ...(document.rigid_groups ?? []),
+          ...(document.cameras ?? []),
         ].some((it) => it.id === id);
       return document.steps.some(
         (step) =>
@@ -731,6 +735,7 @@ function putIds(before: EcadFile, all: NewId[]): EcadFile {
       ...(document.rigid_groups && {
         rigid_groups: follow("rigid_groups", document.rigid_groups),
       }),
+      ...(document.cameras && { cameras: follow("cameras", document.cameras) }),
     };
     return isOwn || !isSame(next, document) ? next : document;
   });
@@ -1805,6 +1810,49 @@ export const setGrounded = (file: EcadFile, documentId: string, ids: string[], i
     });
     return { ...document, parts };
   });
+
+// Cameras
+
+/** Everything about a camera but its name. */
+export type CameraView = Omit<Camera, "id" | "name">;
+
+const camerasOf = (document: EcadDocument) => document.cameras ?? [];
+
+/** Adds a camera at the end. */
+export const addCamera = (file: EcadFile, documentId: string, name: string, view: CameraView) =>
+  changeDocument(file, documentId, (document) => {
+    const camera = { id: newId(file, "camera", name), name, ...view };
+    return { ...document, cameras: [...camerasOf(document), camera] };
+  });
+
+const changeCameraIn = (
+  file: EcadFile,
+  documentId: string,
+  id: string,
+  change: (camera: Camera) => Camera[],
+) =>
+  changeDocument(file, documentId, ({ cameras = [], ...document }) => {
+    const next = cameras.flatMap((each) => (each.id === id ? change(each) : each));
+    return next.length ? { ...document, cameras: next } : document;
+  });
+
+/** Gives a camera another view. Its name stays. */
+export const changeCamera = (file: EcadFile, documentId: string, id: string, view: CameraView) =>
+  changeCameraIn(file, documentId, id, ({ name }) => [{ id, name, ...view }]);
+
+/** An empty name leaves it as it was. */
+export const renameCamera = (file: EcadFile, documentId: string, id: string, name: string) =>
+  changeCameraIn(file, documentId, id, (camera) => [{ ...camera, name: name || camera.name }]);
+
+/** Puts a copy right after it. */
+export const duplicateCamera = (file: EcadFile, documentId: string, id: string) =>
+  changeCameraIn(file, documentId, id, (camera) => {
+    const name = `${camera.name} copy`;
+    return [camera, { ...camera, id: newId(file, "camera", name), name }];
+  });
+
+export const removeCamera = (file: EcadFile, documentId: string, id: string) =>
+  changeCameraIn(file, documentId, id, () => []);
 
 // Planes
 

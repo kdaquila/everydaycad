@@ -114,6 +114,7 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 
 - `npm start` without anything behind it uses a folder called EverydayCAD in your Documents, and makes it the first time. You can also name one file to open: `npm start "../my-parts/Key tag.ecad.json"`.
 - The app starts with an empty draft. **It isn't on the disk until you click Save.**
+- To keep a view and come back to it, open the **Cameras** tab at the bottom and click Save this view.
 - To go back to an older version of a file, open the **History** tab at the bottom. The versions are in a hidden folder called `.everydaycad` beside your file.
 - **To update,** stop the app, then run `git pull` and `npm ci` in the repo.
 - If the first start was cut off and the app doesn't start after that, delete the folder `engine/.venv` and start it again.

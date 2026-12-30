@@ -6,6 +6,7 @@ at once. `picture.py` draws those of a solid one by one.
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,6 +19,15 @@ type Slice = tuple[Array, Array]
 
 AT_ONCE = 3_000_000
 """How many pixels to look at in one go. Each takes about 100 bytes."""
+
+
+class Lens(Protocol):
+    """Puts things in the picture. `picture.py` has them, and says what each does."""
+
+    def closer(self, near: Array, by: float) -> Array: ...
+    def pieces(self, lines: Array) -> Array: ...
+    def outline(self, lines: Array, way: Array) -> Array: ...
+    def on_plane(self, pixels: Array, at: Array, way: Array) -> tuple[Array, Array]: ...
 
 
 @dataclass(frozen=True)
@@ -179,15 +189,15 @@ def fill_cap(
     image: Array,
     depth: Array,
     cap: Cap,
-    to_pixels: Callable[[Array], Array],
-    from_pixels: Callable[[Array], Array],
+    lens: Lens,
     color: Array,
     is_striped: Callable[[NDArray[np.int64], NDArray[np.int64]], NDArray[np.bool_]],
 ) -> None:
     """Fill where a cut goes through a mesh. A pixel is in it if the outline is crossed
     an odd number of times on the way there, so holes stay open."""
     height, width = depth.shape
-    lines = to_pixels(cap.outline.reshape(-1, 3)).reshape(-1, 2, 3)
+    at, way = cap.on
+    lines = lens.outline(cap.outline, way)
     # Down each line, and the rows of pixels whose middle it crosses.
     down = lines[:, 0, 1] > lines[:, 1, 1]
     lines[down] = lines[down][:, ::-1]
@@ -210,14 +220,7 @@ def fill_cap(
     y, x = np.nonzero(np.cumsum(flips, axis=1)[:, :-1] % 2)
     if not len(y):
         return
-    # All of it is on one plane, so how deep it is changes evenly.
-    at, way = cap.on
-    here = np.column_stack((x + 0.5, y + 0.5, np.zeros(len(x))))
-    toward = from_pixels(np.array([[0.0, 0, 1], [0, 0, 0]]))
-    toward = toward[0] - toward[1]
-    places = from_pixels(here)
-    z = ((at - places) @ way) / (toward @ way)
-    places += z[:, None] * toward
+    z, places = lens.on_plane(np.column_stack((x + 0.5, y + 0.5)), at, way)
     shown = z > depth[y, x]
     for other, its_way in cap.others:
         shown &= (places - other) @ its_way > 0
@@ -229,10 +232,11 @@ def fill_cap(
 
 
 def stroke_many(
-    image: Array, behind: Array, lines: Array, ink: Array, pen: int
+    image: Array, behind: Array, lines: Array, ink: Array, pen: int, lens: Lens
 ) -> None:
-    """Draw lines, in pixels, where nothing is in front of them, as `_stroke` does."""
+    """Draw lines where nothing is in front of them, as `_stroke` does."""
     height, width = behind.shape
+    lines = lens.pieces(lines)
     # Only those that can be in the picture, and of long ones only that piece.
     a, b = lines[:, 0], lines[:, 1]
     first, last = np.zeros(len(lines)), np.ones(len(lines))
@@ -256,7 +260,7 @@ def stroke_many(
     x, y = np.floor(dots[:, :2]).astype(np.int64).T
     clear = (x >= 1) & (y >= 1) & (x <= width - pen) & (y <= height - pen)
     x, y, z = x[clear], y[clear], dots[clear, 2]
-    front = z + 0.5 > behind[y, x]
+    front = lens.closer(z, 0.5) > behind[y, x]
     for dx in range(-1, pen):
         for dy in range(-1, pen):
             image[y[front] + dy, x[front] + dx] = ink

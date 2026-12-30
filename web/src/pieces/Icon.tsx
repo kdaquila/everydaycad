@@ -301,6 +301,12 @@ const drawings = {
       <path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M15.5 4.5l-1.3 1.3M5.8 14.2l-1.3 1.3" />
     </>
   ),
+  camera: (
+    <>
+      <path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z" />
+      <circle {...f} cx="10" cy="11" r="3" />
+    </>
+  ),
   orthographic: <path d="M4 7h9v9H4zM4 7l4-3h9v9l-4 3M13 7l4-3" />,
   perspective: <path d="M3 5h10v11H3zM3 5l8-1h6v7l-4 5M13 5l4-1" />,
   line: (

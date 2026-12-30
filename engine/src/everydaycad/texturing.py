@@ -29,12 +29,19 @@ class Texture:
     """How much light it leaves, from 0 to 1. Each next one has half as many pixels, for
     parts that are far away."""
 
-    def light(self, places: Array, step: float) -> Array:
+    def light(self, places: Array, step: Array) -> Array:
         """How much light it leaves at each of these places, which are u and v in mm.
-        `step` is how many mm a pixel of the picture that is drawn covers."""
+        `step` is how many mm a pixel of the picture that is drawn covers there."""
         finest = self.size / len(self.levels[0])
-        level = int(np.clip(np.log2(max(step / finest, 1)), 0, len(self.levels) - 1))
-        image = self.levels[level]
+        level = np.log2(np.maximum(step / finest, 1)).astype(np.int64)
+        level = np.minimum(level, len(self.levels) - 1)
+        found = np.zeros(len(places))
+        for each in np.unique(level):
+            there = level == each
+            found[there] = self._smoothed(self.levels[each], places[there])
+        return found
+
+    def _smoothed(self, image: Array, places: Array) -> Array:
         count = len(image)
         # A pixel's light is in its middle.
         x, y = (places / self.size * count - 0.5).T
