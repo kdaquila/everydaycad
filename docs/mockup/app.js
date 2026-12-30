@@ -42,19 +42,20 @@ const seed = () => ({
   vars: [{ id: 'v1', name: 'thickness', expr: '16 mm', note: 'Base plates' }, { id: 'v2', name: 'edge', expr: '3 mm', note: 'Rounding on top edges' }, { id: 'v3', name: 'shank', expr: '6 mm', note: 'Hammer shank, square' }, { id: 'v4', name: 'head', expr: '2 * shank', note: 'Hammer head width' }],
   docs: [
     { name: 'Bracket', open: 'p1', parts: [{ id: 'p1', name: 'Bracket' }], feats: [sk('a', 1, 'p1', null, [-60, 60], [-40, 40], { cons: [Kx('k1', 's:m,m', 'o')] }), { ...ex('A', 1, 'p1', 'a', 16), e: { depth: 'thickness' } }] },
-    { name: 'Finished example', open: 'p1', parts: [{ id: 'p1', name: 'Bracket', mat: clone(LIB[1]) }], feats: [
+    { name: 'Finished example', open: 'p1', parts: [{ id: 'p1', name: 'Bracket', mat: 'cast-iron' }], feats: [
       sk('a', 1, 'p1', null, [-60, 60], [-40, 40], { cons: [Kx('k1', 's:m,m', 'o')] }), { ...ex('A', 1, 'p1', 'a', 16), e: { depth: 'thickness' } },
       sk('b', 2, 'p1', { ext: 'A', face: 'top' }, [-45, 5], [-25, 25], { cons: [Dx('k1', 'x', 'f:0,0', 's:0,0', 15, 1, -8), Dx('k2', 'y', 'f:0,0', 's:0,0', 15, 1, -8)] }), ex('B', 2, 'p1', 'b', 30),
       { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p1', r: 10, edges: [0, 1, 2, 3].flatMap(i => [{ ext: 'A', kind: 'v', i }, { ext: 'B', kind: 'v', i }]) },
       sk('c', 3, 'p1', { ext: 'B', face: 'top' }, [0, 0], [0, 0], { shape: 'circle', cx: -20, cy: 0, r: 13, lock: { r: 'dim' }, cons: [Kx('k1', 's:c', 'f:m,m')] }), ex('C', 1, 'p1', 'c', 18, 'Remove'),
       { id: 'G', type: 'fillet', name: 'Fillet 2', part: 'p1', r: 3, e: { r: 'edge' }, edges: [{ ext: 'A', kind: 'top' }, { ext: 'B', kind: 'top' }] }] },
-    { name: 'Hammer', open: 'p2', parts: [{ id: 'p1', name: 'Shank', mat: clone(LIB[4]) }, { id: 'p2', name: 'Head', mat: clone(LIB[5]) }], feats: [
+    { name: 'Hammer', open: 'p2', parts: [{ id: 'p1', name: 'Shank', mat: 'maple' }, { id: 'p2', name: 'Head', mat: 'felt' }], feats: [
       sk('a', 1, 'p1', null, [-75, 55], [-3, 3], { e: { h: 'shank' }, cons: [Dx('k1', 'x', 's:0,m', 'o', 75, 1, 14), { ...Kx('k2', 's:0,m', 'o', 'align'), ax: 'y' }] }), { ...ex('A', 1, 'p1', 'a', 6), e: { depth: 'shank' } },
       sk('b', 2, 'p2', { ext: 'A', face: 'top' }, [30, 52], [-6, 6], { e: { h: 'head' }, cons: [Dx('k1', 'x', 's:1,m', 'f:1,m', 3, 1, 14), { ...Kx('k2', 's:m,m', 'f:m,m', 'align'), ax: 'y' }] }), ex('B', 2, 'p2', 'b', 40, 'New part'),
       { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p2', r: 5, edges: [{ ext: 'B', kind: 'top' }] },
       { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] }] });
-const mat = (name, color, rough, metal, dens, trans = 0) => ({ name, color, rough, metal, trans, dens });
-const LIB = [mat('Steel', '#a9adb2', .32, 1, 7.85), mat('Cast iron', '#54575b', .5, .75, 7.2), mat('Brass', '#d6a24a', .22, 1, 8.5), mat('Aluminum', '#d3d6d9', .4, 1, 2.7), mat('Maple', '#d9a566', .52, 0, .7), mat('Felt', '#e6e1d3', 1, 0, .35), mat('Black plastic', '#17181a', .38, 0, 1.24), mat('Clear acrylic', '#dfeef2', .06, 0, 1.18, .75)];
+// The material alone decides how a part looks. A part has the id of one, and plain without. `shaded` is its color outside Realistic, if that is another one.
+const mat = (name, color, rough, metal, dens, trans = 0) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, color, rough, metal, trans, dens });
+const LIB = [mat('Plain', '#a9bccd', .45, 0), mat('Steel', '#a9adb2', .32, 1, 7.85), mat('Cast iron', '#54575b', .5, .75, 7.2), mat('Brass', '#d6a24a', .22, 1, 8.5), mat('Aluminum', '#d3d6d9', .4, 1, 2.7), mat('Maple', '#d9a566', .52, 0, .7), mat('Felt', '#e6e1d3', 1, 0, .35), mat('Black plastic', '#17181a', .38, 0, 1.24), mat('Clear acrylic', '#dfeef2', .06, 0, 1.18, .75)];
 
 const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars'], on: 'vars', closed: true } } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
@@ -255,7 +256,6 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.Sha
 const grid = new THREE.GridHelper(400, 40, 0x6a737b, 0x4b5258); grid.rotation.x = Math.PI / 2; grid.position.z = -.15; scene.add(grid);
 const axes = new THREE.Group(); [['#f0616d', 65, 0, 0], ['#7cc04b', 0, 65, 0], ['#5a9cf8', 0, 0, 65]].forEach(([c, ...to]) => axes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(...to)]), new THREE.LineBasicMaterial({ color: c })))); scene.add(axes);
 const body = new THREE.Group(); scene.add(body);
-const TINT = ['#a9bccd', '#d3b184', '#a8c3a0', '#c5a6bd', '#c3c08f'];
 const lin = c => new THREE.Color(c).convertSRGBToLinear();
 // Lighting presets: a tiny room of glowing panels for reflections, plus one sun for shadows.
 const LIGHT = {
@@ -269,7 +269,7 @@ function envFor(r, k = 'Studio', rot = 0) {
   g.rotation.z = rot * Math.PI / 180; const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .03); p.dispose(); g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); return t;
 }
 const real = (m, o) => new THREE.MeshPhysicalMaterial({ side: 2, color: lin(m.color), roughness: m.rough, metalness: m.metal, ...o, ...(m.trans ? { transparent: true, opacity: Math.max(.08, 1 - m.trans), depthWrite: false } : {}) });
-const matOf = id => doc().parts.find(p => p.id === id)?.mat || LIB[0];
+const mats = () => [...LIB, ...file().mats], matOf = id => { const m = doc().parts.find(p => p.id === id)?.mat; return mats().find(x => x.id === m) || LIB[0]; };
 let env1, envKey = '';
 function relight() {
   const l = S.light, L = LIGHT[l.k], key = l.k + l.rot; if (key !== envKey) { env1?.dispose(); env1 = envFor(R, l.k, l.rot); envKey = key; }
@@ -301,7 +301,7 @@ function paint() {
     const f = m.userData, s = faceSel.has(f.id) || featSel.has(f.ext) || (!pv && partSel.has(f.part)), h = hover?.t === 'face' && hover.id === f.id;
     m.material?.dispose?.();
     const o = { side: 2, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: S.xray, opacity: S.xray ? .42 : 1, depthWrite: !S.xray };
-    m.material = pv ? real(matOf(f.part), o) : new THREE.MeshLambertMaterial({ ...o, color: f.ext === cur ? '#8fbdf2' : TINT[Math.max(0, d.parts.findIndex(p => p.id === f.part)) % TINT.length] });
+    m.material = pv ? real(matOf(f.part), o) : new THREE.MeshLambertMaterial({ ...o, color: f.ext === cur ? '#8fbdf2' : matOf(f.part).shaded || matOf(f.part).color });
     if (s) { m.material.color.copy(pv ? lin('#ff9d57') : new THREE.Color('#ff9d57')); if (!pv) m.material.emissive.set('#6b3208'); } else if (h) m.material.color.lerp(new THREE.Color('#ffffff'), .35);
     if (S.shade === 'wire') m.material.visible = s;
   }
@@ -805,7 +805,7 @@ function gap(a, b) {
 const aim = s => { const g = item(s); return s.t === 'edge' && g.pts.length === 2 ? { d: g.pts[1].clone().sub(g.pts[0]).normalize() } : s.t === 'face' && g.kind === 'flat' ? { d: new V3().fromBufferAttribute(g.geo.attributes.normal, 0).normalize(), n: 1 } : null; };
 function facts() {
   if (editing('sketch') || !sel.length) return []; const L = v => r3(v).toFixed(2).replace(/\.?0+$/, '') + ' mm', Q = v => (+v.toFixed(1)).toLocaleString('en-US') + ' mm²', s = sel[0], g = item(s), sum = (t, k) => sel.reduce((a, x) => a + item(x)[k], 0);
-  if (s.t === 'part') { const p = Model.replay(doc().feats), v = Model.volume(p, s.id) / 1000, w = v * matOf(s.id).dens; return v ? [['Volume', `${r3(v).toFixed(1)} cm³`], ['Weight', w >= 1000 ? (w / 1000).toFixed(2) + ' kg' : w.toFixed(1) + ' g']] : []; }
+  if (s.t === 'part') { const p = Model.replay(doc().feats), v = Model.volume(p, s.id) / 1000, w = v * matOf(s.id).dens; return v ? [['Volume', `${r3(v).toFixed(1)} cm³`], ...(w ? [['Weight', w >= 1000 ? (w / 1000).toFixed(2) + ' kg' : w.toFixed(1) + ' g']] : [])] : []; }
   if (s.t === 'feat') return [];
   if (sel.length === 1) return s.t === 'point' ? ['x', 'y', 'z'].map(k => [k.toUpperCase(), L(g.p[k])]) : s.t === 'edge' ? [...(g.r ? [g.full ? ['Diameter', L(g.r * 2)] : ['Radius', L(g.r)]] : []), ['Length', L(g.len)]] : [...(g.r ? [['Radius', L(g.r)]] : []), ['Area', Q(g.area)]];
   const o = [], one = new Set(sel.map(x => x.t)).size === 1;
@@ -965,19 +965,29 @@ const where = u => [...u].sort((a, b) => (b.d === doc()) - (a.d === doc())).map(
 
 /* ---------- material panel ---------- */
 const matPart = () => { const s = sel[0], d = doc(); const id = !s ? null : s.t === 'part' ? s.id : s.t === 'feat' ? feat(s.id)?.part : item(s)?.part; return d.parts.find(p => p.id === id) || d.parts.find(p => p.id === d.open) || d.parts[0]; };
+const usedBy = m => file().docs.flatMap(d => d.parts.filter(p => (p.mat || 'plain') === m.id));
+// One that is built in stays as it is. Changing it makes one of your own, for this part only.
+function ownCopy(p, m) { const base = m.name.replace(/ \d+$/, ''); let n = 2; while (mats().some(x => x.name === `${base} ${n}`)) n++; const c = { ...clone(m), id: `${m.id}-${Date.now()}`, name: `${base} ${n}` }; file().mats.push(c); p.mat = c.id; return c; }
+const changing = () => { const p = matPart(), m = matOf(p.id); return file().mats.includes(m) ? m : ownCopy(p, m); };
 function drawMat() {
-  const p = matPart(), m = p.mat || LIB[0], lib = [...LIB, ...file().mats], same = x => ['name', 'color', 'rough', 'metal', 'trans', 'dens'].every(k => x[k] === m[k]), hit = lib.find(same), rng = (k, n) => `<label class="f"><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k]}"></label>`;
+  const p = matPart(), m = matOf(p.id), own = file().mats.includes(m), used = usedBy(m).length, color = (k, v) => `<label class="f"><span>Color</span><input type="color" data-m="${k}" value="${v}"></label>`, rng = (k, n) => `<label class="f"><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k]}"></label>`;
   if (P.material.el.contains(document.activeElement) && document.activeElement.type === 'range') return;
-  P.material.el.innerHTML = `<div class="who"><span>${doc().parts.length > 1 ? 'Part' : ''} <b>${esc(p.name)}</b></span><span class="dimmed">${esc(m.name)}${hit ? '' : ', edited'}</span></div><div class="sw">${lib.map((x, i) => `<button data-i="${i}" class="${x === hit ? 'on' : ''}" aria-pressed="${x === hit}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>
-  ${S.shade === 'preview' ? '' : '<button id="showm">Show it in Realistic</button>'}<label class="f"><span>Color</span><input type="color" data-m="color" value="${m.color}"></label>${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}<label class="f"><span>Density</span><span class="num"><input type="text" inputmode="decimal" data-m="dens" value="${m.dens}"> g/cm³</span></label>${hit ? '' : '<button id="savem">Save as a new material</button>'}`;
+  P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div><div class="sw">${mats().map(x => `<button data-i="${x.id}" class="${x === m ? 'on' : ''}" aria-pressed="${x === m}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>
+  <label class="f"><span>Material</span>${own ? `<input type="text" data-m="name" value="${esc(m.name)}">` : `<span>${esc(m.name)}</span>`}</label>
+  <h4>Shaded</h4>${color('shaded', m.shaded || m.color)}${m.shaded ? '<button data-do="same">Same as Realistic</button>' : ''}
+  <h4>Realistic</h4>${color('color', m.color)}${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}
+  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Another color makes a material of your own for this part.</p>'}
+  ${S.shade === 'preview' ? '' : '<button data-do="show">Show it in Realistic</button>'}`;
 }
 let matB = null;
-P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'dens') return; matB ??= snapFile(); const p = matPart(); p.mat = { ...(p.mat || LIB[0]), [k]: k === 'color' ? e.target.value : +e.target.value }; paint(); };
-P.material.el.onchange = e => { const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'dens') { const v = parseFloat(e.target.value); if (!(v > 0)) { drawMat(); return say('Density has to be more than 0.'); } const p = matPart(); p.mat = { ...(p.mat || LIB[0]), dens: v }; } touch(b); e.target.blur(); all(); };
+P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); changing()[k] = e.target.type === 'color' ? e.target.value : +e.target.value; paint(); };
+P.material.el.onchange = e => { const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); changing().name = n; } touch(b); e.target.blur(); all(); };
 P.material.el.onclick = e => {
-  const t = e.target, b = t.closest('[data-i]'); if (b) { touch(snapFile()); matPart().mat = clone([...LIB, ...file().mats][b.dataset.i]); step('mat'); all(); }
-  if (t.closest('#showm')) { S.shade = 'preview'; drawView(); paint(); drawMat(); }
-  if (t.closest('#savem')) { const r = t.getBoundingClientRect(); ask(r.left, r.top - 50, 'Name this material', '', n => { touch(snapFile()); const p = matPart(); p.mat = { ...p.mat, name: n }; file().mats.push(clone(p.mat)); all(); }); }
+  const t = e.target, b = t.closest('[data-i]'), what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id); if (b) { touch(snapFile()); p.mat = b.dataset.i; step('mat'); all(); }
+  if (what === 'show') { S.shade = 'preview'; drawView(); paint(); drawMat(); }
+  if (what === 'same') { touch(snapFile()); delete m.shaded; all(); }
+  if (what === 'split') { touch(snapFile()); ownCopy(p, m); all(); }
+  if (what === 'del') { const u = usedBy(m), r = t.getBoundingClientRect(); popup(r.left - 40, r.top - 90, [{ n: `Delete ${m.name}`, i: 'del', f: () => { touch(snapFile()); u.forEach(x => { x.mat = 'plain'; }); file().mats = file().mats.filter(x => x !== m); all(); } }, { n: 'Keep it', f: () => {} }], { cap: `${u.map(x => x.name).join(', ')} ${u.length === 1 ? 'gets' : 'get'} Plain instead.` }); }
 };
 
 /* ---------- editing panel ---------- */
