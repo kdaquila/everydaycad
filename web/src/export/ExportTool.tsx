@@ -118,14 +118,16 @@ export function ExportTool() {
       keepsFocus
     >
       <ToolGroup label="Format">
-        {FORMATS.map(([each, name]) => (
-          <Choice
-            key={each}
-            name={name}
-            isOn={each === format}
-            onClick={() => choose({ format: each })}
-          />
-        ))}
+        <div className="grid flex-1 grid-cols-3">
+          {FORMATS.map(([each, name]) => (
+            <Choice
+              key={each}
+              name={name}
+              isOn={each === format}
+              onClick={() => choose({ format: each })}
+            />
+          ))}
+        </div>
       </ToolGroup>
       <p className="text-small text-muted">{about}</p>
       {isOutline ? (

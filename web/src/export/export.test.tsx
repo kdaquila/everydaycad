@@ -153,7 +153,7 @@ test("3MF starts on Normal, and is saved with its own ending", async () => {
     parts: ["plate", "arm"],
     fineness: "normal",
   });
-  expect(said()).toContain("as Hinge.3mf");
+  expect(said()).toContain("as Hinge 2 3.3mf");
 });
 
 test("glTF starts on Fine, and has a choice of its own", async () => {
