@@ -1,7 +1,8 @@
 """Gets the solids out of STEP files, with names for their faces and edges.
 
 `reading.py` does the reading, in a process of its own. This says in plain words what
-went wrong there, and makes parts of what came back.
+went wrong there, and makes parts of what came back. `meshes.py` reads STL and OBJ
+files, and the readers at the end here remember what was in each file.
 """
 
 from collections import OrderedDict
@@ -11,6 +12,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import cached_property
 from io import BytesIO
+from pathlib import Path
 from threading import Lock, Thread
 from typing import Any
 
@@ -28,6 +30,7 @@ from everydaycad.helper import Helper, TookTooLong
 from everydaycad.imports import ImportFiles, NotImported, Stamp, missing
 from everydaycad.kept import sha256
 from everydaycad.looks import MATERIALS, look_of
+from everydaycad.meshes import MeshContents, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import find_shapes
 
@@ -268,13 +271,19 @@ def _numbered(
 
 MOST_FACES = 200_000
 """How many faces all that was read can have together, before the oldest goes."""
+MOST_TRIANGLES = 3_000_000
+"""The same for the triangles of meshes."""
 
 
-class Reader:
+class Reader[T: Contents | MeshContents]:
     """Reads each file only once, and never makes anyone wait who has lost interest."""
 
-    def __init__(self) -> None:
-        self._read = OrderedDict[str, Future[Contents]]()  # by the SHA-256 of the file
+    def __init__(self, read: Callable[[str, bytes], T], most: int) -> None:
+        """`read` is given the name and what is in the file. `most` is how long all that
+        is remembered can be together."""
+        self._read_one = read
+        self._most = most
+        self._read = OrderedDict[str, Future[T]]()  # by the SHA-256 and ending
         self._known: dict[tuple[str, Stamp], str] = {}
         self._lock = Lock()
 
@@ -283,7 +292,7 @@ class Reader:
         name: str,
         files: ImportFiles,
         keep_going: Callable[[], None] = lambda: None,
-    ) -> Contents:
+    ) -> T:
         """`keep_going` can raise something to stop waiting. The reading itself goes on
         then, for whoever asks next. Raises `NotImported` if it can't be used."""
         stamp = files.stamp(name)
@@ -293,19 +302,22 @@ class Reader:
             future = self._read.get(self._known.get((name, stamp), ""))
         if future is None:
             data = files.load(name)
-            digest = sha256(data)
+            # The same text can be broken as one kind of file and fine as another.
+            digest = f"{sha256(data)}{Path(name).suffix}"
             with self._lock:
                 self._known[name, stamp] = digest
                 future = self._read.get(digest)
                 if future is None:
-                    future = self._read[digest] = Future[Contents]()
-                    work = (digest, future, data)
+                    future = self._read[digest] = Future[T]()
+                    work = (name, digest, future, data)
                     Thread(target=self._carry_out, args=work, daemon=True).start()
         return _wait(future, keep_going)
 
-    def _carry_out(self, digest: str, future: Future[Contents], data: bytes) -> None:
+    def _carry_out(
+        self, name: str, digest: str, future: Future[T], data: bytes
+    ) -> None:
         try:
-            contents = read_step(data)
+            contents = self._read_one(name, data)
         except BaseException as error:
             # The same file would only fail again, unless the computer was too busy.
             if not isinstance(error, NotImported) or isinstance(error, _Unlucky):
@@ -324,11 +336,12 @@ class Reader:
             if future.done() and not future.exception()
         }
         for digest, size in list(sizes.items()):
-            if sum(sizes.values()) <= MOST_FACES:
+            if sum(sizes.values()) <= self._most:
                 return
             if digest != newest and size:
                 del self._read[digest], sizes[digest]
 
 
-READER = Reader()
+READER = Reader(lambda _, data: read_step(data), MOST_FACES)
 """What this process has read. A file is the same whichever model uses it."""
+MESH_READER = Reader(read_mesh, MOST_TRIANGLES)

@@ -265,6 +265,9 @@
           "$ref": "#/$defs/Import"
         },
         {
+          "$ref": "#/$defs/Mesh"
+        },
+        {
           "$ref": "#/$defs/Insert"
         },
         {
@@ -2155,6 +2158,45 @@
           "type": "string",
           "minLength": 1,
           "description": "What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5."
+        }
+      }
+    },
+    "Mesh": {
+      "type": "object",
+      "description": "Makes a part of all that is in an STL or OBJ file. It is a mesh of flat triangles, to look at and design around. It has no named faces, edges or corners, so nothing can be built on it.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "file", "unit"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "mesh"
+        },
+        "description": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[^/\\\\:*?\"<>|\\x00-\\x1f.][^/\\\\:*?\"<>|\\x00-\\x1f]*-[0-9a-f]{8}\\.(stl|obj)$",
+          "description": "Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works."
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["mm", "cm", "m", "in", "ft"],
+          "description": "What one unit in the file stands for, as neither kind of file says so."
         }
       }
     },

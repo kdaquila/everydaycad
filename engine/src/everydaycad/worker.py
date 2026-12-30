@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
 from everydaycad.format import FormatError, Problem, in_words, parse
-from everydaycad.imports import ImportFiles, NotImported, named_in
+from everydaycad.imports import ImportFiles, NotImported, is_mesh, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.joints import Tie
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
@@ -34,9 +34,10 @@ from everydaycad.repeating import is_of_parts
 from everydaycad.syncing import sync
 
 if TYPE_CHECKING:
-    from everydaycad.drawing import Drawing
+    from everydaycad.drawing import Drawing, MeshDrawing
     from everydaycad.format_types import EcadFile, Part, PartPlace
     from everydaycad.memory import Memory
+    from everydaycad.meshes import PartMesh
     from everydaycad.naming import NamedSolid
     from everydaycad.placing import Placing
     from everydaycad.rebuild import ArrayResult, Rebuild
@@ -128,10 +129,21 @@ class Solid:
 
 
 @dataclass(frozen=True)
+class MeshSize:
+    """What is in an STL or OBJ file."""
+
+    size: tuple[float, float, float]
+    """In whatever unit the file is in, which it doesn't say."""
+    triangles: int
+
+
+@dataclass(frozen=True)
 class Imported:
     """What is in it, or why it can't be used."""
 
     solids: tuple[Solid, ...] = ()
+    mesh: MeshSize | None = None
+    """For a file that only has triangles. Then there are no solids."""
     warnings: tuple[str, ...] = ()
     problem: str | None = None
 
@@ -473,7 +485,7 @@ def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
 
 def pack(
     build: Build,
-    drawings: Sequence["Drawing"],
+    drawings: Sequence["Drawing | MeshDrawing"],
     problems: Iterable[Problem],
     sketches: Sequence[mt.SketchShape] = (),
     planes: Sequence[mt.PlaneShape] = (),
@@ -616,7 +628,7 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
 class _Ready:
     """What is kept of a build, for measuring."""
 
-    drawings: "dict[str, Drawing]"
+    drawings: "dict[str, Drawing | MeshDrawing]"
     placings: "dict[str, Placing]"
     """Where each part is, seen from where it was drawn."""
 
@@ -684,7 +696,7 @@ class _Desk:
         return file, built
 
     def _import(self, job: Import) -> Answer:
-        from everydaycad.importing import READER
+        from everydaycad.importing import MESH_READER, READER
         from everydaycad.rebuild import Outdated
 
         def keep_going() -> None:
@@ -693,6 +705,11 @@ class _Desk:
 
         try:
             held = ImportFiles(held={job.name: job.data})
+            if is_mesh(job.name):
+                found = MESH_READER.contents(job.name, held, keep_going)
+                size = MeshSize(found.mesh.size, len(found))
+                warnings = tuple(found.warnings())
+                return Answer(job.asker, Imported(mesh=size, warnings=warnings))
             contents = READER.contents(job.name, held, keep_going)
         except NotImported as error:
             return Answer(job.asker, Imported(problem=str(error)))
@@ -704,7 +721,7 @@ class _Desk:
         solids = tuple(
             Solid(it.name, it.solid, it.color, it.material) for it in contents.solids
         )
-        return Answer(job.asker, Imported(solids, tuple(contents.warnings())))
+        return Answer(job.asker, Imported(solids, warnings=tuple(contents.warnings())))
 
     def _compare(self, job: Compare) -> Answer:
         from everydaycad.elsewhere import elsewhere
@@ -732,7 +749,9 @@ class _Desk:
             return Answer(job.asker, Compared({}, problem))
         return Answer(job.asker, Compared(found))
 
-    def _drawn(self, id: str, solid: "NamedSolid") -> "Drawing | None":
+    def _drawn(
+        self, id: str, solid: "NamedSolid | PartMesh"
+    ) -> "Drawing | MeshDrawing | None":
         """The drawing that was made of this very solid, if it is still there."""
         for ready in self._ready.values():
             drawing = ready.drawings.get(id)
@@ -746,14 +765,16 @@ class _Desk:
             draw,
             draw_axis,
             draw_loft,
+            draw_mesh,
             draw_plane,
             draw_point,
             draw_sketch,
         )
+        from everydaycad.meshes import PartMesh
         from everydaycad.placing import Placing
         from everydaycad.rebuild import Outdated
 
-        drawings: dict[str, Drawing] = {}
+        drawings: dict[str, Drawing | MeshDrawing] = {}
         placings: dict[str, Placing] = {}
         sketches: list[mt.SketchShape] = []
         planes: list[mt.PlaneShape] = []
@@ -803,11 +824,15 @@ class _Desk:
             lofts += [draw_loft(id, it.lines()) for id, it in built.lofts.items()]
             for id, place in built.places.items():
                 sketches.append(draw_sketch(id, place, built.sketches.get(id)))
-            for id, solid in built.parts.items():
+            for id, solid in (*built.parts.items(), *built.meshes.items()):
                 if self._is_dropped:
                     raise Outdated
                 try:
-                    drawings[id] = self._drawn(id, solid) or draw(id, solid)
+                    drawings[id] = self._drawn(id, solid) or (
+                        draw_mesh(id, solid)
+                        if isinstance(solid, PartMesh)
+                        else draw(id, solid)
+                    )
                 except Exception as error:  # The other parts can still be shown.
                     log.exception("Something went wrong while drawing a part.")
                     message = f"This part can't be drawn: {error}"
@@ -903,16 +928,19 @@ class _Desk:
                 ).values()
                 more = [problem for it in assembled for problem in it.problems]
                 side.problems = to_messages([*built.problems, *in_words(file, more)])
-                if built.parts:
+                if built.parts or built.meshes:
                     parts = dressed(file)
                     placings = {
                         id: at for it in assembled for id, at in it.placings.items()
                     }
+                    order = [*built.parts, *built.meshes]
                     solids = [
-                        in_place(solid.shape, placings[id])
-                        for id, solid in built.parts.items()
+                        built.meshes[id].mesh.moved(placings[id])
+                        if id in built.meshes
+                        else in_place(built.parts[id].shape, placings[id])
+                        for id in order
                     ]
-                    looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]
+                    looks = [look_of(parts[id], i) for i, id in enumerate(order)]
                     picture = draw(solids, size=PICTURE_SIZE, looks=looks)
                     text = b64encode(picture).decode()
                     side.picture = f"data:image/png;base64,{text}"

@@ -55,6 +55,7 @@ from everydaycad import (
     saving,
     syncing,
     working,
+    works,
 )
 from everydaycad import format_types as ft
 from everydaycad.apart import change_texts
@@ -88,6 +89,8 @@ if TYPE_CHECKING:
     from everydaycad.measure import Corner, Edge, Exact, Face, Measured
     from everydaycad.measure import Place as Spot
     from everydaycad.memory import Memory
+    from everydaycad.meshes import Mesh as TriangleMesh
+    from everydaycad.meshes import MeshContents
     from everydaycad.meshing import Fineness
     from everydaycad.motion import Motion, Sway
     from everydaycad.outside import Outside
@@ -678,6 +681,11 @@ class Model(_Repeats["Part | Array"]):
         return self._find("import", Import)
 
     @property
+    def meshes(self) -> Lookup["Mesh"]:
+        """Everything that comes from an STL or OBJ file."""
+        return self._find("mesh", Mesh)
+
+    @property
     def inserts(self) -> Lookup["Insert"]:
         """Every copy that follows a part, by the step that makes it."""
         return self._find("inserted part", Insert)
@@ -882,6 +890,7 @@ class Model(_Repeats["Part | Array"]):
                 raise TypeError(f"{message}steps, use the array methods of their part.")
             if isinstance(it, Part):
                 self._check_original(it)
+                works.check(it, "array")
             it._check_here()
             found.append(it)
         return found
@@ -927,25 +936,107 @@ class Model(_Repeats["Part | Array"]):
         part._check_here()
 
     def import_file(
-        self, path: str | Path, *, document: "Document | str | None" = None
+        self,
+        path: str | Path,
+        *,
+        document: "Document | str | None" = None,
+        unit: "MeshUnit | None" = None,
     ) -> list["Part"]:
-        """Bring in what another CAD program made: a STEP file, up to 50 MB.
+        """Bring in what another program made: a STEP, STL or OBJ file, up to 50 MB.
 
-        Every solid becomes a part, where the file has it and at the right size, with
-        its name, color and material if there are any. Those are yours to change after
-        that. A solid without a name is called after the file. A file that can't be used
-        raises `ValueError` and changes nothing, and what is left out or broken in it
-        gives a warning.
+        Every solid of a STEP file becomes a part, where the file has it and at the
+        right size, with its name, color and material if there are any. Those are yours
+        to change after that. A solid without a name is called after the file. A file
+        that can't be used raises `ValueError` and changes nothing, and what is left out
+        or broken in it gives a warning.
 
         Everything works on such a part as on any other, but how it was made isn't in
         the file. Its faces are named after what they are and where, such as
         `motor/flat z 4` and `motor/hole z 20 10 d 8`. See `update_import` for a newer
         version of the file. `save` copies it into a folder called `imports` beside the
         file.
+
+        An STL or OBJ file only has triangles. All of it becomes one part, a mesh to
+        look at, move, measure points on and export as STL or glTF. Nothing can be
+        built on it: `Part.is_mesh` says so, and what doesn't work says why. Such a file
+        doesn't say its unit, so give it as `unit`: "mm", "cm", "m", "in" or "ft".
         """
         home = self._document(document)
+        if imports.MESH_NAME.search(str(path)):
+            return [self._import_mesh(home, path, unit)]
+        if unit is not None:
+            raise ValueError("Only STL and OBJ files need a unit. A STEP file has one.")
         name, contents = self._read_import(path)
         return [self._add_import(home, name, path, it) for it in contents.solids]
+
+    def _import_mesh(
+        self, home: ft.EcadDocument, path: str | Path, unit: "MeshUnit | None"
+    ) -> "Part":
+        if unit is not None:
+            _check_unit(unit)
+        file, data, contents = self._read_mesh(path)
+        if unit is None:
+            x, y, z = (f"{it:.4g}" for it in contents.mesh.size)
+            message = f"{Path(path).name} doesn't say what unit it is in. It is {x} x "
+            message += f'{y} x {z}, so if those are mm, pass unit="mm". It can be '
+            raise ValueError(f"{message}{_units()}.")
+        self._keep_mesh(path, file, data, contents)
+        name = " ".join(Path(path).stem.split()) or "Mesh"
+        id = format.new_id(self.file, "part", name)
+        part = _make(ft.Part, id=id, name=name)
+        step = _make(
+            ft.Mesh,
+            id=format.new_id(self.file, "step", name),
+            name=name,
+            kind="mesh",
+            part=part.id,
+            file=file,
+            unit=unit,
+        )
+        home.parts.append(part)
+        home.steps.append(step)
+        return Part(self, part, home)
+
+    def _update_mesh(
+        self, home: ft.EcadDocument, source: ft.Mesh, path: str | Path
+    ) -> "Updated":
+        if not imports.MESH_NAME.search(str(path)):
+            message = f'"{source.name}" is a mesh, so it needs another STL or OBJ file.'
+            raise ValueError(message)
+        file, data, contents = self._read_mesh(path)
+        built = self._with_problems()
+        self._keep_mesh(path, file, data, contents)
+        steps = [step for step in home.steps if isinstance(step, ft.Mesh)]
+        ours = [step for step in steps if step.file == source.file]
+        for step in ours:
+            step.file = file
+        parts = [step.part for step in ours]
+        effects = self._effects(built, home, set(parts))
+        return Updated(
+            parts=parts,
+            added=[],
+            lost=[],
+            moved=effects.moved,
+            reshaped=effects.reshaped,
+            broken=effects.broken,
+        )
+
+    @staticmethod
+    def _read_mesh(path: str | Path) -> tuple[str, bytes, "MeshContents"]:
+        from everydaycad.importing import MESH_READER
+
+        data = imports.KEPT.load(Path(path))
+        name = imports.name_for(Path(path).name, data)
+        held = ImportFiles(held={name: data})
+        return name, data, MESH_READER.contents(name, held)
+
+    def _keep_mesh(
+        self, path: str | Path, name: str, data: bytes, contents: "MeshContents"
+    ) -> None:
+        self._imports[name] = data
+        for text in contents.warnings():
+            text = f"{Path(path).name}: {text}"
+            warnings.warn(text, skip_file_prefixes=(HERE,))
 
     def _read_import(self, path: str | Path) -> tuple[str, "Contents"]:
         from everydaycad.importing import READER
@@ -953,6 +1044,11 @@ class Model(_Repeats["Part | Array"]):
         path = Path(path)
         data = imports.KEPT.load(path)
         name = imports.name_for(path.name, data)
+        if imports.is_mesh(name):
+            message = (
+                "That part came from a STEP file, and a mesh can't take its place."
+            )
+            raise ValueError(f"{message} Import the mesh as a part of its own.")
         contents = READER.contents(name, ImportFiles(held={name: data}))
         self._imports[name] = data
         for text in contents.warnings():
@@ -989,7 +1085,7 @@ class Model(_Repeats["Part | Array"]):
 
     def update_import(
         self,
-        old: "Part | Import",
+        old: "Part | Import | Mesh",
         path: str | Path,
         solids: Mapping[str, str] | None = None,
     ) -> "Updated":
@@ -1010,6 +1106,9 @@ class Model(_Repeats["Part | Array"]):
         solid is a new part as well, and only faces that are exactly the same keep what
         was built on them. If the old file is missing, there is nothing to compare with,
         so look closely at what was built on the part.
+
+        A mesh gets all that is in a newer STL or OBJ file, in the unit it has already.
+        Set `Mesh.unit` if that is another one now.
         """
         from everydaycad.importing import READER
 
@@ -1017,6 +1116,11 @@ class Model(_Repeats["Part | Array"]):
             raise ValueError(f'"{old.id}" isn\'t in this model.')
         old._check_here()
         home = old._home
+        meshes = [step for step in home.steps if isinstance(step, ft.Mesh)]
+        mesh = old.data if isinstance(old, Mesh) else None
+        mesh = mesh or next((it for it in meshes if it.part == old.id), None)
+        if mesh is not None:
+            return self._update_mesh(home, mesh, path)
         steps = [step for step in home.steps if isinstance(step, ft.Import)]
         source = old.data if isinstance(old, Import) else None
         source = source or next((it for it in steps if it.part == old.id), None)
@@ -1696,6 +1800,7 @@ class Model(_Repeats["Part | Array"]):
             if part._model is not self or not part._is_here():
                 raise ValueError(f'Part "{part.id}" isn\'t in this model.')
             part._check_own()
+            works.check(part, "joint")
         if first._home is not second._home:
             raise ValueError("Both parts have to be in the same document.")
         if first.id == second.id:
@@ -1973,6 +2078,7 @@ class Model(_Repeats["Part | Array"]):
             copies = replace(
                 built,
                 parts=_Copies(built.parts, lambda solid: solid.copy()),
+                meshes=dict(built.meshes),
                 sketches=_Copies(built.sketches, deepcopy),
                 places=_Copies(built.places, deepcopy),
                 planes=_Copies(built.planes, deepcopy),
@@ -2204,10 +2310,13 @@ class Model(_Repeats["Part | Array"]):
         order = [id for id, part in self.parts.items() if part._has_steps()]
         as_seen = dressed(self.file)
         picture = draw(
-            [part.solid for part in shown],
+            [
+                part._drawn_mesh.moved(part._placing) if part.is_mesh else part.solid
+                for part in shown
+            ],
             view,
             size,
-            close_up=None if close_up is None else _exact(close_up, length),
+            close_up=self._subject(close_up, length),
             across=None if across is None else length(across),
             cut=self._cut(cut, length) if cut else None,
             looks=[look_of(as_seen[part.id], order.index(part.id)) for part in shown],
@@ -2215,6 +2324,17 @@ class Model(_Repeats["Part | Array"]):
         )
         path.write_bytes(picture)
         return path
+
+    @staticmethod
+    def _subject(
+        thing: "Measurable | tuple[Size, Size, Size] | None",
+        length: Callable[[Size], float],
+    ) -> "Exact | TriangleMesh | Place3 | None":
+        if thing is None:
+            return None
+        if isinstance(thing, Part) and thing.is_mesh:
+            return thing._drawn_mesh.moved(thing._placing)
+        return _exact(thing, length)
 
     def _cut(
         self,
@@ -2300,12 +2420,20 @@ class Model(_Repeats["Part | Array"]):
         """Every place where two parts take up the same space, biggest first.
 
         Parts that only touch don't overlap. This can take a while with many parts, so
-        it is only worked out when you ask. `parts` compares only those.
+        it is only worked out when you ask. `parts` compares only those. A mesh can't be
+        compared, so without `parts` it is left out, with a warning.
         """
         from everydaycad.overlaps import find_overlaps
 
         solids: dict[str, dict[str, Solid | Compound]] = {}
-        for part in self._these(parts):
+        asked = self._these(parts)
+        if parts is None and (meshes := [it for it in asked if it.is_mesh]):
+            names = ", ".join(f'"{it.name}"' for it in meshes)
+            text = f"{works.why_not('overlaps')} Left out: {names}."
+            warnings.warn(text, skip_file_prefixes=(HERE,))
+            asked = [it for it in asked if not it.is_mesh]
+        for part in asked:
+            works.check(part, "overlaps")
             solids.setdefault(part._home.id, {})[part.id] = part.solid
         return [each for one in solids.values() for each in find_overlaps(one)]
 
@@ -2926,8 +3054,9 @@ class Document:
             raise ValueError(f'Document "{self.id}" isn\'t in this model any more.')
 
 
+@works.only_where_it_works
 class Part(_Repeats["AnyStep"]):
-    """One part of a model."""
+    """One part of a model. If it is a mesh, not everything here works on it."""
 
     def __init__(self, model: Model, part: ft.Part, home: ft.EcadDocument) -> None:
         self._model = model
@@ -3130,6 +3259,8 @@ class Part(_Repeats["AnyStep"]):
         is always the same spot on the part."""
         from everydaycad.measure import middle
 
+        if self.is_mesh:
+            return self._placing.point(self._drawn_mesh.middle)
         return self._placing.point(middle(self._drawn_solid))
 
     @property
@@ -3966,7 +4097,7 @@ class Part(_Repeats["AnyStep"]):
 
     def _has_steps(self) -> bool:
         return any(
-            isinstance(step, (*format.MAKES_SOLID, ft.Import, ft.Insert))
+            isinstance(step, (*format.MAKES_SOLID, ft.Import, ft.Insert, ft.Mesh))
             and step.part == self.id
             for step in self._home.steps
         )
@@ -3981,6 +4112,30 @@ class Part(_Repeats["AnyStep"]):
         from everydaycad.measure import in_place
 
         return in_place(self._drawn_solid, self._placing)
+
+    @property
+    def is_mesh(self) -> bool:
+        """Whether it came from an STL or OBJ file, or is a copy of such a part. Then it
+        only has triangles, and what needs an exact shape raises `ValueError` with the
+        reason."""
+        return self.id in format.mesh_parts(self._model.file)
+
+    @property
+    def mesh(self) -> "TriangleMesh":
+        """The triangles of a part that is a mesh, where it is now. `points` has x, y
+        and z in mm for each point, `triangles` the numbers of three points for each,
+        and `is_closed` says whether it has no gaps. `nearest((x, y, z))` is the point
+        of it that is nearest to a place, to measure from."""
+        return self._drawn_mesh.moved(self._placing)
+
+    @property
+    def _drawn_mesh(self) -> "TriangleMesh":
+        built = self._model.rebuild()
+        if blocking := self._model._blocking(self._home, self._depends_on()):
+            raise BuildError(blocking)
+        if self.id not in built.meshes:  # A copy of one that couldn't be read.
+            raise BuildError(self._model.problems)
+        return built.meshes[self.id].mesh
 
     @property
     def _drawn_solid(self) -> "Solid | Compound":
@@ -4028,9 +4183,13 @@ class Part(_Repeats["AnyStep"]):
 
     @property
     def volume(self) -> float:
-        """In cubic mm."""
+        """In cubic mm. A mesh with gaps has none, and raises `ValueError`."""
         from everydaycad.measure import volume
 
+        if self.is_mesh:
+            if not (mesh := self._drawn_mesh).is_closed:
+                raise ValueError(f'"{self.name}" is a mesh with gaps, so it has none.')
+            return _tidy(mesh.volume)
         return _tidy(volume(self._drawn_solid))
 
     @property
@@ -4039,6 +4198,9 @@ class Part(_Repeats["AnyStep"]):
         change it."""
         from everydaycad.measure import triple
 
+        if self.is_mesh:
+            x, y, z = self._drawn_mesh.size
+            return _tidy(x), _tidy(y), _tidy(z)
         return triple(self._drawn_solid.bounding_box().size)
 
     @property
@@ -4827,6 +4989,7 @@ type AnyStep = (
     | Shell
     | Combine
     | Import
+    | Mesh
     | Insert
     | Array
     | Mirror
@@ -4835,6 +4998,8 @@ type ArrayShape = (
     ft.LineArray | ft.CircleArray | ft.CurveArray | ft.TransformArray | ft.PointsArray
 )
 type Operation = Literal["new", "add", "cut"]
+type MeshUnit = Literal["mm", "cm", "m", "in", "ft"]
+MESH_UNITS: tuple[MeshUnit, ...] = ("mm", "cm", "m", "in", "ft")
 type Combining = Literal["join", "cut", "intersect"]
 
 
@@ -4855,6 +5020,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "shell": Shell,
         "combine": Combine,
         "import": Import,
+        "mesh": Mesh,
         "insert": Insert,
         "array": Array,
         "mirror": Mirror,
@@ -6494,6 +6660,7 @@ def _others(part: Part, others: "Part | Iterable[Part]") -> list[Part]:
         if it._model is not part._model or it._home is not part._home:
             raise ValueError(f'Part "{it.id}" isn\'t in the same document.')
         it._check_here()
+        works.check(it, "combine")
         if it.id == part.id:
             raise ValueError("A part can't be combined with itself. Pass another one.")
     return list({it.id: it for it in found}.values())
@@ -6641,6 +6808,42 @@ class Import(Step[ft.Import]):
         """Whether the file isn't in the folder `imports`. Put it back there, or use
         `Model.update_import`."""
         return self._model._import_files.stamp(self.file) is None
+
+
+class Mesh(Step[ft.Mesh]):
+    """All that is in an STL or OBJ file. See `Model.import_file`."""
+
+    @property
+    def file(self) -> str:
+        """What the file is called in the folder `imports`."""
+        return self.data.file
+
+    @property
+    def unit(self) -> "MeshUnit":
+        """What one unit in the file stands for."""
+        return self.data.unit
+
+    @unit.setter
+    def unit(self, unit: "MeshUnit") -> None:
+        self._check_here()
+        _check_unit(unit)
+        self.data.unit = unit
+
+    @property
+    def is_missing(self) -> bool:
+        """Whether the file isn't in the folder `imports`. Put it back there, or use
+        `Model.update_import`."""
+        return self._model._import_files.stamp(self.file) is None
+
+
+def _check_unit(unit: str) -> None:
+    if unit not in MESH_UNITS:
+        raise ValueError(f'The unit is {_units()}, not "{unit}".')
+
+
+def _units() -> str:
+    *most, last = (f'"{it}"' for it in MESH_UNITS)
+    return f"{', '.join(most)} or {last}"
 
 
 def _lost_original(step: ft.Insert) -> str:

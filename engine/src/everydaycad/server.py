@@ -887,8 +887,9 @@ def _draft_saved(draft: str, to: WentTo, reply_to: int | None = None) -> DraftSa
 
 def _found(name: str, found: worker.Imported) -> web.Response:
     solids = [asdict(solid) for solid in found.solids]
+    found_mesh = {"mesh": asdict(found.mesh)} if found.mesh else {}
     return web.json_response(
-        {"name": name, "solids": solids, "warnings": found.warnings}
+        {"name": name, "solids": solids, "warnings": found.warnings, **found_mesh}
     )
 
 

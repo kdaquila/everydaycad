@@ -475,7 +475,11 @@ def test_one_that_takes_too_long_is_stopped(
 def test_nobody_has_to_wait_for_it(monkeypatch: pytest.MonkeyPatch, make: Make):
     model, _ = imported(make("block", block()))
     [(name, data)] = model._imports.items()
-    monkeypatch.setattr(importing, "READER", reader := importing.Reader())
+    monkeypatch.setattr(
+        importing,
+        "READER",
+        reader := importing.Reader(lambda _, data: importing.read_step(data), 200_000),
+    )
     monkeypatch.setattr("everydaycad.rebuild.READER", reader)
     asked = iter([False, False, True])
     files = ImportFiles(held={name: data})
@@ -736,7 +740,10 @@ def test_one_that_was_too_slow_can_be_tried_again(
 ):
     data = make("slow", block()).read_bytes()
     name = imports.name_for("slow.step", data)
-    files, reader = ImportFiles(held={name: data}), importing.Reader()
+    files, reader = (
+        ImportFiles(held={name: data}),
+        importing.Reader(lambda _, data: importing.read_step(data), 200_000),
+    )
     with monkeypatch.context() as patch:
         patch.setattr(importing._helper, "ask", _too_slow)
         with pytest.raises(NotImported, match="seconds to read"):

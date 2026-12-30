@@ -13,16 +13,24 @@ from pathlib import Path
 from typing import Literal
 
 from everydaycad.beside import Beside, name_with_hash
-from everydaycad.format_types import EcadFile, Import
+from everydaycad.format_types import EcadFile, Import, Mesh
 from everydaycad.kept import sha256
 
 FOLDER = "imports"
 BIGGEST = 50 * 1024 * 1024  # bytes
 
-type Kind = Literal["step"]
-KINDS: Mapping[str, Kind] = {".step": "step", ".stp": "step"}
+MESH_NAME = re.compile(r"\.(stl|obj)$", re.IGNORECASE)
+type Kind = Literal["step", "stl", "obj"]
+KINDS: Mapping[str, Kind] = {
+    ".step": "step",
+    ".stp": "step",
+    ".stl": "stl",
+    ".obj": "obj",
+}
 """By how the name ends. What else can be imported goes in here."""
-TAKES = "STEP files (.step or .stp)"
+MESHES: tuple[Kind, ...] = ("stl", "obj")
+"""Those that only have triangles, and don't say what unit they are in."""
+TAKES = "STEP files (.step or .stp), STL and OBJ files"
 
 
 class NotImported(ValueError):
@@ -32,11 +40,19 @@ class NotImported(ValueError):
 def too_big() -> NotImported:
     most = BIGGEST // 1024 // 1024
     return NotImported(
-        f"That is bigger than {most} MB. Export only the parts you need, as STEP."
+        f"That is bigger than {most} MB. Export only the parts you need, or a coarser "
+        "mesh."
     )
 
 
-KEPT = Beside(FOLDER, "Imported files", (".step",), BIGGEST, NotImported, too_big)
+KEPT = Beside(
+    FOLDER,
+    "Imported files",
+    (".step", ".stl", ".obj"),
+    BIGGEST,
+    NotImported,
+    too_big,
+)
 
 
 def kind_of(called: str, data: bytes) -> Kind:
@@ -52,7 +68,7 @@ def kind_of(called: str, data: bytes) -> Kind:
         raise too_big()
     if not data.strip():
         raise NotImported("That file is empty.")
-    if b"ISO-10303-21" not in data[:1000]:
+    if kind == "step" and b"ISO-10303-21" not in data[:1000]:
         raise NotImported("That isn't a STEP file, whatever its name says.")
     return kind
 
@@ -64,9 +80,20 @@ def name_for(called: str, data: bytes) -> str:
 
 
 def _plain(data: bytes) -> bytes:
-    """STEP is text, and programs such as git change how its lines end. That is still
-    the same file."""
-    return data.replace(b"\r\n", b"\n")
+    """All but some STL files are text, and programs such as git change how the lines of
+    those end. That is still the same file."""
+    return data if is_binary(data) else data.replace(b"\r\n", b"\n")
+
+
+def is_binary(data: bytes) -> bool:
+    """Whether this isn't text. An STL file says in the first 84 bytes how many
+    triangles it has, and that always has a zero in it."""
+    return b"\0" in data[:84]
+
+
+def is_mesh(name: str) -> bool:
+    """Whether the file with this name only has triangles."""
+    return name.endswith(MESHES)
 
 
 def keep(beside: Path, name: str, data: bytes) -> None:
@@ -80,16 +107,16 @@ def keep(beside: Path, name: str, data: bytes) -> None:
 def used_in(file: EcadFile) -> Iterator[str]:
     """The name of every file that something is imported from, once."""
     steps = (step for document in file.documents for step in document.steps)
-    return iter(dict.fromkeys(it.file for it in steps if isinstance(it, Import)))
+    return iter(dict.fromkeys(it.file for it in steps if isinstance(it, Import | Mesh)))
 
 
-IN_TEXT = re.compile(rb'"file": ?"([^"/\\\\]+-[0-9a-f]{8}\.step)"')
+IN_TEXT = re.compile(rb'"file": ?"([^"/\\\\]+-[0-9a-f]{8}\.(?:step|stl|obj))"')
 
 
 def named_in(data: bytes) -> tuple[str, ...]:
     """The same as `used_in`, for the text of a file, in no time at all. It may miss a
     name that is written in an unusual way."""
-    if b'"import"' not in data:
+    if b'"import"' not in data and b'"mesh"' not in data:
         return ()
     return tuple(dict.fromkeys(name.decode() for name in IN_TEXT.findall(data)))
 
@@ -137,7 +164,7 @@ class ImportFiles:
                 raise NotImported(f'"{name}" can\'t be read: {why}.') from error
         if data is None:
             raise missing(name)
-        if sha256(_plain(data))[:8] != name[-13:-5]:
+        if sha256(_plain(data))[:8] != name.rpartition(".")[0][-8:]:
             message = f'"{name}" in the folder {FOLDER} isn\'t the file that was '
             raise NotImported(f"{message}imported. Put that back, or import this one.")
         return data

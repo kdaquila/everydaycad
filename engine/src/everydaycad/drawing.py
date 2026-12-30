@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from build123d import Axis, Compound, Face, Plane, Solid, Vector
+from build123d import Axis, Compound, Face, Plane, Solid, Vector, Vertex
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
@@ -20,6 +20,7 @@ from numpy.typing import NDArray
 from everydaycad import message_types as mt
 from everydaycad.loft import MeetingLine
 from everydaycad.measure import Exact, Measured, measure, middle, tidy, triple, volume
+from everydaycad.meshes import PartMesh
 from everydaycad.naming import NamedSolid
 from everydaycad.places import (
     SketchPlace,
@@ -62,10 +63,61 @@ class Drawing:
                 things = self.measured.edges
             case "corner":
                 things = self.measured.corners
+            case "spot":  # Only a mesh has those.
+                things = ()
         for each in things:
             if each.name == thing.name:
                 return each.exact
         raise NameLost(f'There is no {thing.kind} "{thing.name}".')
+
+
+@dataclass(frozen=True)
+class MeshDrawing:
+    """A part that is a mesh, ready to send."""
+
+    part: mt.PartShape
+    numbers: bytes
+    source: PartMesh
+
+    def find(self, thing: mt.Thing) -> Exact:
+        """A spot on it. That is the corner of a triangle, and its name says where."""
+        if thing.kind != "spot":
+            raise NameLost(f"A mesh has no {thing.kind} to measure.")
+        x, y, z = map(float, thing.name.split())
+        return Vertex(x, y, z)
+
+
+def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
+    """All of it is one face to the page, that has no plane, axis or center."""
+    mesh = made.mesh
+    points, normals, triangles = mesh.smooth
+    face = mt.FaceShape(
+        name=made.name,
+        names=[made.name],
+        triangles=len(triangles),
+        area=mesh.area,
+        beside=[],
+    )
+    part = mt.PartShape(
+        id=id,
+        key="",
+        volume=mesh.volume if mesh.is_closed else 0,
+        middle=mesh.middle,
+        points=len(points),
+        faces=[face],
+        edges=[],
+        corners=[],
+        mesh=mt.MeshShape(closed=mesh.is_closed, lines=len(mesh.lines)),
+    )
+    numbers = [
+        points.astype(np.float32),
+        normals.astype(np.float32),
+        triangles.astype(np.uint32),
+        mesh.lines.astype(np.float32),
+    ]
+    data = b"".join(array.tobytes() for array in numbers)
+    part.key = sha256(part.model_dump_json().encode() + data).hexdigest()
+    return MeshDrawing(part, data, made)
 
 
 def draw(id: str, solid: NamedSolid) -> Drawing:

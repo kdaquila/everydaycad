@@ -21,6 +21,7 @@ from everydaycad.format_types import (
     Insert,
     Joint,
     JointPlace,
+    Mesh,
     OtherJoint,
     Part,
     PartPlace,
@@ -345,7 +346,7 @@ def duplicate(
         copy.id = copies.steps[step.id]
         if isinstance(copy, Insert):  # It has a place of its own from here on.
             copy.array = copy.number = None
-        if isinstance(step, (Insert, Import)):
+        if isinstance(step, (Insert, Import, Mesh)):
             was = next((it.name for it in originals if it.id == step.part), None)
             if step.name == was:  # It goes by the name of its part.
                 copy.name = names["part"][step.part]

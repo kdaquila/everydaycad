@@ -10,13 +10,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from everydaycad import works
 from everydaycad.api import BuildError, Model, Part
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile
 from everydaycad.looks import dressed, look_of
 
 if TYPE_CHECKING:
+    from everydaycad.meshes import PartMesh
     from everydaycad.meshing import Fineness
+    from everydaycad.naming import NamedSolid
 
 type Kind = Literal["step", "stl", "glb"]
 KINDS: Mapping[str, Kind] = {
@@ -25,6 +28,10 @@ KINDS: Mapping[str, Kind] = {
     ".stl": "stl",
     ".glb": "glb",
 }
+
+
+MESH_KINDS = {kind for kind in KINDS.values() if not works.why_not_format(kind)}
+"""Those that a mesh can go in."""
 
 
 @dataclass(frozen=True)
@@ -49,12 +56,19 @@ def export(
     fineness = _checked(fineness, kind)
     if not parts:
         raise ValueError("There is nothing to export yet.")
+    if meshes := [part for part in parts if part.is_mesh and kind not in MESH_KINDS]:
+        row = works.row_of("formats", kind)
+        raise BuildError([it for part in meshes for it in _about(part, _no(part, row))])
     _check_parts(parts)
     if kind == "stl":
         return _stl(parts, fineness)
     if kind == "glb":
         return _glb(model, parts, fineness, is_all=is_all)
     return _step(parts, name)
+
+
+def _no(part: Part, row: str) -> str:
+    return works.refusal(part.name, row)
 
 
 def _checked(fineness: "Fineness | float | None", kind: Kind) -> "Fineness | float":
@@ -77,7 +91,9 @@ def _check_parts(parts: Sequence[Part]) -> None:
     found: list[tuple[Part, Sequence[Problem]]] = []
     for part in parts:
         try:
-            if not part.solid.is_valid:
+            if part.is_mesh:
+                _ = part.mesh  # raises if there is a problem
+            elif not part.solid.is_valid:
                 message = "Its solid is broken. Change one of its last steps a little."
                 raise BuildError(_about(part, message))
         except BuildError as error:
@@ -129,11 +145,15 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
 
 
 def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
-    from everydaycad.stl import NotClosed, Triangles, to_stl, to_triangles
+    from everydaycad.stl import NotClosed, Triangles, in_threes, to_stl, to_triangles
 
     meshes: list[Triangles] = []
     open_ones: list[tuple[Part, Sequence[Problem]]] = []
     for part in parts:
+        if part.is_mesh:
+            # Whoever made it knows whether it has gaps, and may want it as it is.
+            meshes.append(in_threes(part.mesh))
+            continue
         try:
             meshes.append(to_triangles(part._drawn_solid, fineness, part._placing))
         except NotClosed:
@@ -168,8 +188,11 @@ def _glb(
     ]
     if problems:
         raise BuildError(problems)
-    solids = {id: solid for id, solid in built.parts.items() if id in ids}
+    solids: dict[str, NamedSolid | PartMesh] = {
+        id: solid for id, solid in built.parts.items() if id in ids
+    }
     assemblies = {home.id: model._assembly(home) for home in model.file.documents}
+    solids |= {id: mesh for id, mesh in built.meshes.items() if id in ids}
     data, triangles = to_glb(file, solids, built.joints, assemblies, fineness)
     return Exported(data, len(parts), triangles)
 

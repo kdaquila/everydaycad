@@ -231,20 +231,20 @@ class Removed(BaseModel):
 
 class Thing(BaseModel):
     """
-    A part, or a face, edge or corner of one.
+    A part, or a face, edge or corner of one. A spot is a point on a mesh.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["part", "face", "edge", "corner"]
+    kind: Literal["part", "face", "edge", "corner", "spot"]
     part: str
     """
     The part's id.
     """
     name: str
     """
-    Empty for the part itself.
+    Empty for the part itself. For a spot, its x, y and z where the part was drawn, in mm, with a space in between.
     """
 
 
@@ -403,6 +403,20 @@ class JointValues(BaseModel):
     )
     angle: float | None = None
     distance: float | None = None
+
+
+class MeshShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    closed: bool
+    """
+    If it has gaps, it has no volume.
+    """
+    lines: int
+    """
+    How many lines there are to draw where it is sharp or ends.
+    """
 
 
 type Place = tuple[float, float, float]
@@ -1969,6 +1983,10 @@ class PartShape(BaseModel):
     faces: list[FaceShape]
     edges: list[EdgeShape]
     corners: list[CornerShape]
+    mesh: MeshShape | None = None
+    """
+    Only there if it is a mesh from an STL or OBJ file. All of it is one face then, and it has no edges or corners.
+    """
 
 
 class LoftShape(BaseModel):
@@ -2234,7 +2252,7 @@ class SyncedCopies(BaseModel):
 
 class Shapes(BaseModel):
     """
-    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), and the points along its edges (3 floats each). Every number takes 4 bytes, the lowest byte first.
+    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), and for a mesh its lines (2 points of 3 floats each). Every number takes 4 bytes, the lowest byte first.
     """
 
     model_config = ConfigDict(

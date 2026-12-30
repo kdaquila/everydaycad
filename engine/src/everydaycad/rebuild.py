@@ -118,6 +118,7 @@ from everydaycad.format_types import (
     MeasuredPoint,
     MeetingAxis,
     MeetingPoint,
+    Mesh,
     MiddlePlace,
     Mirror,
     OpenExtent,
@@ -147,7 +148,7 @@ from everydaycad.format_types import (
     UcsStep,
 )
 from everydaycad.formulas import TOKEN, FormulaError, Formulas
-from everydaycad.importing import READER
+from everydaycad.importing import MESH_READER, READER
 from everydaycad.imports import ImportFiles, NotImported
 from everydaycad.joints import Ranges, Tie, Value
 from everydaycad.laying import Copy, Given, NotLaid, lay
@@ -173,6 +174,8 @@ from everydaycad.memory import (
     key_of,
     plane_key,
 )
+from everydaycad.meshes import Mesh as TriangleMesh
+from everydaycad.meshes import PartMesh
 from everydaycad.mirroring import keep_mirrored
 from everydaycad.naming import (
     NamedSolid,
@@ -361,6 +364,8 @@ class ArrayResult:
 class Rebuild:
     parts: MutableMapping[str, NamedSolid] = field(default_factory=dict)
     """The solid of each part, by part id. A part that no step made yet isn't here."""
+    meshes: MutableMapping[str, PartMesh] = field(default_factory=dict)
+    """The parts that are a mesh, from an STL or OBJ file. Those have no solid."""
     sketches: MutableMapping[str, SketchResult] = field(default_factory=dict)
     """Where each sketch lies and how it was solved, by step id."""
     places: MutableMapping[str, SketchPlace] = field(default_factory=dict)
@@ -547,6 +552,8 @@ class _Bench:
         self.versions: dict[tuple[int, str], list[_Version]] = {}
         """By the number of the document and the id of the part, from old to new."""
         self.sketch_keys: dict[str, Key] = {}
+        self.meshes: dict[str, PartMesh] = {}
+        """The parts that are a mesh, by their id."""
         self._held: dict[Key, NamedSolid] = {}
 
     def put(
@@ -1148,6 +1155,8 @@ class _Builder:
                 self._combine(step)
             case Import():
                 self._import(step)
+            case Mesh():
+                self._mesh(step)
             case Insert():
                 self._insert(step)
             case Array():
@@ -1786,7 +1795,23 @@ class _Builder:
         key = key_of(self._text(step), contents.sha256)
         self._change(step, key, None, lambda _: solid.named(step.id, self._keep_going))
 
+    def _mesh(self, step: Mesh) -> None:
+        files = self._bench.imports
+        try:
+            contents = MESH_READER.contents(step.file, files, self._keep_going)
+        except NotImported as error:
+            raise WrongFields([Wrong("file", str(error))]) from error
+        self._put_mesh(step, contents.in_unit(step.unit))
+
+    def _put_mesh(self, step: Mesh | Insert, mesh: TriangleMesh) -> None:
+        """No other step can change it, so there is nothing to remember here."""
+        made = PartMesh(step.id, mesh)
+        self._bench.meshes[step.part] = self._result.meshes[step.part] = made
+
     def _insert(self, step: Insert) -> None:
+        if mesh := self._bench.meshes.get(step.original):
+            self._put_mesh(step, mesh.mesh)
+            return
         home = self._homes[step.original]  # `check` made sure
         flip, plane = self._flip(step, step.across) if step.across else (None, None)
         original = self._bench.original(step.original)

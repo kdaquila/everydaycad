@@ -31,6 +31,7 @@ export type Step =
   | Chamfer
   | Shell
   | Import
+  | Mesh
   | Insert
   | Combine
   | Array1
@@ -1140,6 +1141,25 @@ export interface Import {
    * What the solid is called in the STEP file. If several there have the same name, its middle comes after that, as in Screw at 10 20 5.
    */
   solid: string;
+}
+/**
+ * Makes a part of all that is in an STL or OBJ file. It is a mesh of flat triangles, to look at and design around. It has no named faces, edges or corners, so nothing can be built on it.
+ */
+export interface Mesh {
+  id: Id;
+  name: string;
+  kind: "mesh";
+  description?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * Its name in the folder called imports, beside this file. It can't be anywhere else. It ends in the first 8 digits of its SHA-256. If it isn't there, this step is a problem, and the rest still works.
+   */
+  file: string;
+  /**
+   * What one unit in the file stands for, as neither kind of file says so.
+   */
+  unit: "mm" | "cm" | "m" | "in" | "ft";
 }
 /**
  * Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, or where its array puts it, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.

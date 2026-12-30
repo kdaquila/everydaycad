@@ -24,7 +24,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from everydaycad import explaining, format_types, repeating, since
+from everydaycad import explaining, format_types, repeating, since, works
 from everydaycad.closest import closest, instead, quoted
 from everydaycad.disk import patiently
 from everydaycad.format_types import (
@@ -63,6 +63,7 @@ from everydaycad.format_types import (
     MeasuredPoint,
     MeetingAxis,
     MeetingPoint,
+    Mesh,
     MiddlePlace,
     Mirror,
     OtherJoint,
@@ -716,6 +717,7 @@ def check(file: EcadFile) -> list[Problem]:
     for document, its_data in zip(file.documents, data["documents"], strict=True):
         problems += _check_document(document, its_data)
     problems += _check_copies(file)
+    problems += _check_meshes(file)
     return in_words(file, problems)
 
 
@@ -1036,7 +1038,7 @@ def within(document: EcadDocument) -> dict[str, set[str]]:
 
 def makes_part(step: Step) -> bool:
     """Whether this is what a part starts with."""
-    return isinstance(step, (Import, Insert)) or (
+    return isinstance(step, (Import, Insert, Mesh)) or (
         isinstance(step, MAKES_SOLID) and step.operation == "new"
     )
 
@@ -1437,7 +1439,7 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
                 message = f'Part "{step.part}" is already made. Use "add" instead.'
                 yield Problem(f"{here}/operation", message)
             made.add(step.part)
-        elif isinstance(step, Import):
+        elif isinstance(step, (Import, Mesh)):
             if step.part in made:
                 message = f'Part "{step.part}" is already made, and an import makes a '
                 yield Problem(f"{here}/part", f"{message}part of its own.")
@@ -1529,6 +1531,72 @@ def inserts_in(file: EcadFile) -> list[tuple[EcadDocument, Insert]]:
         for step in document.steps
         if isinstance(step, Insert)
     ]
+
+
+def mesh_parts(file: EcadFile) -> set[str]:
+    """The parts that are a mesh, from an STL or OBJ file, and the copies of those."""
+    found = {
+        step.part
+        for document in file.documents
+        for step in document.steps
+        if isinstance(step, Mesh)
+    }
+    waiting = [step for _, step in inserts_in(file)] if found else []
+    while new := {step.part for step in waiting if step.original in found} - found:
+        found |= new
+    return found
+
+
+def _check_meshes(file: EcadFile) -> Iterator[Problem]:
+    """Whatever is done with a mesh that only works on an exact part. `works.json` says
+    what that is, and why."""
+    meshes = mesh_parts(file)
+    if not meshes:
+        return
+    called = {part.id: part.name for home in file.documents for part in home.parts}
+
+    def refused(part: str, row: str) -> str:
+        return works.refusal(called.get(part, part), row)
+
+    for document in file.documents:
+        path = f"documents/{document.id}"
+        # The part of each step that makes a mesh, as names on it start with that step.
+        makers = {
+            step.id: step.part
+            for step in document.steps
+            if isinstance(step, (Mesh, Insert)) and step.part in meshes
+        }
+        for step in document.steps:
+            here = f"{path}/steps/{step.id}"
+            if step.part in meshes and builds(step) and step.id not in makers:
+                row = works.row_of("steps", step.kind)
+                yield Problem(f"{here}/part", refused(step.part, row))
+            if isinstance(step, Insert):
+                if step.across is not None and step.original in meshes:
+                    row = works.row_of("steps", "insert/across")
+                    yield Problem(f"{here}/across", refused(step.original, row))
+            elif isinstance(step, Combine):
+                for number, id in enumerate(combined(step), 1):
+                    if id in meshes:
+                        where = f"{here}/others/item {number}/part"
+                        yield Problem(where, refused(id, "combine"))
+            elif isinstance(step, Array):
+                for number, id in enumerate(step.parts or (), 1):
+                    if id in meshes:
+                        where = f"{here}/parts/item {number}"
+                        yield Problem(where, refused(id, "array"))
+            for where, key, text in strings(step.model_dump(warnings=False), here):
+                for id in steps_used(key, text):
+                    if id in makers and id != step.id:
+                        field = where.removeprefix(f"{here}/").partition("/")[0]
+                        row = works.row_of_field(step.kind, field)
+                        yield Problem(where, refused(makers[id], row))
+        for joint in document.joints:
+            for id in joint.parts:
+                if id in meshes:
+                    row = works.row_of("joints", joint.kind)
+                    where = f"{path}/joints/{joint.id}/parts"
+                    yield Problem(where, refused(id, row))
 
 
 def all_steps(document: EcadDocument, homes: Mapping[str, EcadDocument]) -> list[str]:
@@ -1875,7 +1943,7 @@ def _not_made(step: Step, document: EcadDocument) -> str:
     later = [
         it.id
         for it in document.steps
-        if (isinstance(it, (Import, Insert)) and it.part == step.part)
+        if (isinstance(it, (Import, Insert, Mesh)) and it.part == step.part)
         or (
             isinstance(it, MAKES_SOLID)
             and (it.operation, it.part) == ("new", step.part)

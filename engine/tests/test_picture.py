@@ -12,7 +12,7 @@ from build123d import Plane, Solid
 from test_pipeline import build
 
 import everydaycad as ecad
-from everydaycad.cutaway import Along, Axis, cut_away
+from everydaycad.cutaway import Along, Axis, Opened, cut_away
 from everydaycad.picture import BACKGROUND, CLASH, EDGE, PART_COLORS, View, draw
 
 pytestmark = pytest.mark.usefixtures("nobody_else_saves")
@@ -513,6 +513,7 @@ def test_a_slanted_cut_has_a_solid_rim():
     [opened] = cut_away([box], Along(slant), (1, -1, 1))
     # A hexagon through the middle of a cube, with a smaller one taken out of it.
     share = 3 * math.sqrt(3) / 4
+    assert isinstance(opened, Opened)
     assert sum(face.area for face in opened.made) == pytest.approx(
         share * (20**2 - 16**2)
     )
