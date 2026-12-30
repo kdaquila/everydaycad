@@ -1,35 +1,23 @@
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { useAreas } from "@/area/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { holdPreview } from "@/extrude/look";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Shell } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
 import { awake } from "@/state/combining";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
+import { say, useWindow } from "@/state/window";
 
-import { askForFace, choicesOf, facesIn, fileWith, hasFaces, whyNotReady } from "./choices";
-import { faceCalled, problemNow } from "./look";
-import { type Draft, isShelling, type List, useShell, type Wall, whyNotBesideShell } from "./state";
+import { askForFace, choicesOf, facesIn, hasFaces, whyNotReady } from "./choices";
+import { faceCalled, saving } from "./look";
+import { type Draft, isShelling, type List, useShell, type Wall } from "./state";
 
-/* Hollowing out a part, and changing that. Nothing is in the file until OK. */
+/* Hollowing out a part, and changing that. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useShell;
 
@@ -37,35 +25,14 @@ const THICKNESS = "2";
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  return (
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideLoft() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection()
-  );
-}
-
 export const whyNotShell = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's no part to hollow out yet.");
+  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part to hollow out yet.");
 
 /** Starts with the faces that are selected, or else with the part of whatever is. */
 export function startShell() {
+  if (mustWait(() => startShell())) return;
   const { selected } = useSelection.getState();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const parts = shownParts().map(({ solid }) => solid.id);
   const [one, ...others] = new Set(selected.map(({ part }) => part).filter(Boolean));
   const picked = others.length ? undefined : one;
@@ -94,13 +61,14 @@ function begin(draft: Draft) {
 }
 
 export const whyNotEditShell = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.shellIn(files.currentDocument(), id) ? undefined : "Select a shell in the list first.");
+  files.whyNoDocument() ??
+  (files.shellIn(baseDocument(), id) ? undefined : "Select a shell in the list first.");
 
 /** Opens a shell. If a face of it is lost, it asks for another one. */
 export function editShell(id: string | undefined) {
+  if (mustWait(() => editShell(id))) return;
   const problem = whyNotEditShell(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.shellIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -215,7 +183,7 @@ export function chooseFace(thing: Picked | null) {
   if (kind !== "face") say(askForFace(draft));
   else if (isOnlyCounted(name)) say(TWINS);
   else if (part !== draft.part && (draft.id || hasFaces(draft))) {
-    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is a face of another part. This shell is for ${own ?? "one part"}.`);
   } else takeFace({ ...draft, part }, name);
 }
@@ -248,42 +216,28 @@ function takeFace(draft: Draft, name: string) {
 
 // Leaving
 
-export function cancelShell() {
+function clear() {
   if (!isShelling()) return;
   set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useShell,
+  ...saving,
+  waitsForChoice: true, // The only part would be hollow right away.
+  whyNotReady: (draft) => whyNotReady(draft),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.shellIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-export function finishShell() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelShell(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.shellIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeShell() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && draft.part) finishShell();
-  else cancelShell();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeShell = () => close();
 
 // Keeping up with the file
 
@@ -301,10 +255,10 @@ const chosen = (draft: Draft) => ({
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.shellIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
-    cancelShell();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -355,7 +309,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelShell();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -366,35 +320,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelShell();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelShell();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelShell();
-});
-useAreas.subscribe(({ picking }) => {
-  if (picking) cancelShell();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelShell();
-});
-useThread.subscribe(() => {
-  if (isThreading()) cancelShell();
-});
-useLoft.subscribe(() => {
-  if (isLofting()) cancelShell();
-});
-useArray.subscribe(() => {
-  if (isArraying()) cancelShell();
-});
-useMirroring.subscribe(() => {
-  if (isMirroring()) cancelShell();
-});
-useBlend.subscribe(() => {
-  if (isBlending()) cancelShell();
-});

@@ -20,7 +20,7 @@ export interface Trouble {
 const placeOf = (item: string | undefined) =>
   item ? Number(item.replace("item ", "")) - 1 : undefined;
 
-export const { useLook, problemNow, solidsBefore, solidOf, faceCalled } = makePickLook({
+export const { useLook, saving, problemNow, solidsBefore, solidOf, faceCalled } = makePickLook({
   useDraft: useShell,
   fileWith,
   troubleOf: ({ at: [field, item, own, face], ...said }, draft): Trouble | undefined => {
