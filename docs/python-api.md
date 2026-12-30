@@ -1539,8 +1539,8 @@ print(model.exported_size)  # (90.0, 40.0)
 `model.export("lid.svg", sketch)` or `model.export("lid.dxf", lid.face("lid/top"))` saves one sketch or one flat face:
 
 - **Look at `model.exported_size`** after it: how wide and high the outline is, in mm. If a cutter shows another size, its program didn't read the unit. Both files have it: an SVG says its width and height in mm, and a DXF that its unit is mm.
-- **Construction lines are left out**, and so are points. All other lines of a sketch are in it, also those that don't close. A line that is there twice comes out once, so it isn't cut twice.
-- **A face comes with its holes**, as seen from outside the part. So the bottom is the mirror image of the top. Moving or turning the part changes nothing.
+- **Construction lines are left out**, and so are points. All other lines of a sketch are in it, also those that don't close. A line that is there twice comes out once, so it isn't cut twice. But lines that only partly lie on top of each other both come out.
+- **A face comes with its holes**, as seen from outside the part. So the bottom is the mirror image of the top. Moving or turning the part changes nothing. It comes out as it is by then, also if you took it before a later step.
 - **In an SVG everything is one path**, so that a program that moves things around keeps the holes in place. It is a line 0.05 mm wide without a fill, which most laser cutters take as one to cut. The top left corner is 0, 0.
 - **In a DXF every line is by itself**, where it is in the sketch, or in a sketch on that face.
 

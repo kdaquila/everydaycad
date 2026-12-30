@@ -263,3 +263,22 @@ def test_a_curve_across_a_line_is_not_the_same_line(tmp_path: Path):
     drawn = ezdxf.readfile(model.export(tmp_path / "out.dxf", sketch))
     kinds = sorted(entity.dxftype() for entity in drawn.modelspace())
     assert kinds == ["LINE", "SPLINE"]
+
+
+def test_a_face_taken_before_a_later_step_is_as_it_is_now(tmp_path: Path):
+    """The order of the faces changes with the cut, and so does this one."""
+    model = ecad.new("Test")
+    lid = model.add_part("Lid")
+    sketch = lid.add_sketch("Outline")
+    sketch.rectangle(60, 40)
+    lid.extrude(sketch, 3)
+    top = next(face for face in lid.faces if face.name.endswith("/top"))
+    hole = lid.add_sketch("Hole")
+    hole.circle(10, at=(20, 20))
+    lid.cut(hole, 3)
+    for _ in range(2):
+        path = model.export(tmp_path / "out.svg", top)
+        assert model.exported_size == (60, 40)
+        assert len(areas_in(path)) == 2
+    with pytest.raises(ValueError, match="isn't in this model"):
+        ecad.new("Other").export(tmp_path / "other.svg", top)

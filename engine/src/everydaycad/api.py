@@ -2386,13 +2386,21 @@ class Model(_Repeats["Part | Array"]):
         return path
 
     def _as_drawn(self, face: "Face") -> "Face":
-        """The same face where its part was drawn, so that moving or turning the part
-        doesn't turn its outline."""
-        for id, (_, measured) in self._in_place.items():
-            for index, each in enumerate(measured.faces):
-                if each.exact is face.exact:
-                    return self.parts[id]._drawn().faces[index]
-        return face
+        """The same face as it is by now, where its part was drawn. So moving or turning
+        the part doesn't turn its outline."""
+        if not face.part or face.part._model is not self:
+            raise ValueError(f'Face "{face.name}" isn\'t in this model.')
+        part = self.parts[face.part.id]
+        drawn = part._drawn()
+        if face.lasting:
+            return drawn.face(face.name)
+        for index, each in enumerate(part._measured().faces):
+            if each.exact is face.exact:
+                return drawn.faces[index]
+        message = (
+            f'"{part.name}" has changed since face "{face.name}" was taken from it'
+        )
+        raise ValueError(f"{message}. Take it again.")
 
     @property
     def exported_size(self) -> tuple[float, float] | None:
@@ -4081,7 +4089,7 @@ class Part(_Repeats["AnyStep"]):
 
     @property
     def faces(self) -> list["Face"]:
-        return list(self._measured().faces)
+        return [replace(face, part=self) for face in self._measured().faces]
 
     @property
     def edges(self) -> list["Edge"]:
@@ -4098,7 +4106,7 @@ class Part(_Repeats["AnyStep"]):
     def face(self, name: str) -> "Face":
         """The one face with this name, such as `plate/top`. Raises an error that says
         what there is, if the name doesn't fit exactly one."""
-        return self._measured().face(name)
+        return replace(self._measured().face(name), part=self)
 
     def edge(self, name: str) -> "Edge":
         """The one edge with this name, such as `plate/l1 & plate/top`."""
