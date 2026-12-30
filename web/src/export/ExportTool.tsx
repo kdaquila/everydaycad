@@ -31,6 +31,11 @@ const FORMATS: [Format, string, string][] = [
     "STL",
     "Only triangles, in mm. It has no names, colors or materials, and the file can't say its units, so pick mm where you open it.",
   ],
+  [
+    "3mf",
+    "3MF",
+    "Triangles in mm, with names, colors and materials. Each part stays a thing of its own.",
+  ],
   ["glb", "glTF", "Triangles with colors, materials, names and joints. For Blender and Godot."],
   [
     "svg",
@@ -113,14 +118,16 @@ export function ExportTool() {
       keepsFocus
     >
       <ToolGroup label="Format">
-        {FORMATS.map(([each, name]) => (
-          <Choice
-            key={each}
-            name={name}
-            isOn={each === format}
-            onClick={() => choose({ format: each })}
-          />
-        ))}
+        <div className="grid flex-1 grid-cols-3">
+          {FORMATS.map(([each, name]) => (
+            <Choice
+              key={each}
+              name={name}
+              isOn={each === format}
+              onClick={() => choose({ format: each })}
+            />
+          ))}
+        </div>
       </ToolGroup>
       <p className="text-small text-muted">{about}</p>
       {isOutline ? (

@@ -55,14 +55,14 @@ def to_triangles(
             order = order[:, ::-1]
         found.append(corners.astype(np.float32)[order])
     triangles = np.concatenate(found)
-    triangles = _without_slivers(triangles)
+    triangles = without_slivers(triangles)
     if not is_closed(triangles):
         raise NotClosed
     if placing.is_drawn:
         return triangles
     # Corners in the same place get the same numbers here, so they still meet.
     exact = triangles.astype(np.float64) @ np.array(placing.matrix).T
-    return _without_slivers((exact + placing.moved).astype(np.float32))
+    return without_slivers((exact + placing.moved).astype(np.float32))
 
 
 def in_threes(mesh: Mesh) -> Triangles:
@@ -70,7 +70,7 @@ def in_threes(mesh: Mesh) -> Triangles:
     return mesh.points.astype(np.float32)[mesh.triangles]
 
 
-def _without_slivers(triangles: Triangles) -> Triangles:
+def without_slivers(triangles: Triangles) -> Triangles:
     """A sliver can end up with two corners in the same place. Without it, the two
     triangles beside it meet there."""
     a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]

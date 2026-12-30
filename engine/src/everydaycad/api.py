@@ -1031,7 +1031,7 @@ class Model(_Repeats["Part | Array"]):
         file.
 
         An STL or OBJ file only has triangles. All of it becomes one part, a mesh to
-        look at, move, measure points on and export as STL or glTF. Nothing can be
+        look at, move, measure points on and export as STL, 3MF or glTF. Nothing can be
         built on it: `Part.is_mesh` says so, and what doesn't work says why. Such a file
         doesn't say its unit, so give it as `unit`: "mm", "cm", "m", "in" or "ft".
         """
@@ -2606,13 +2606,14 @@ class Model(_Repeats["Part | Array"]):
         """Save every part for other programs, replacing any older file of that name.
 
         How the name ends says what it is. `.step` has exact solids, with names, colors
-        and materials. `.stl` has only triangles, in mm. `.glb` is for Blender and Godot
-        and has the joints too: see `docs/blender-and-gltf.md`.
+        and materials. `.3mf` has those as well, with triangles, and `.stl` has only the
+        triangles, in mm. `.glb` is for Blender and Godot and has the joints too: see
+        `docs/blender-and-gltf.md`.
 
-        `parts` exports only those. `fineness` is for STL and glTF: "coarse", "normal",
-        "fine", or how many mm the triangles may stray. Left out, STL is normal and glTF
-        is fine. `exported_triangles` says how many there are. If a part has a problem,
-        this raises `BuildError` and writes nothing.
+        `parts` exports only those. `fineness` is for files with triangles: "coarse",
+        "normal", "fine", or how many mm the triangles may stray. Left out, glTF is
+        fine, and STL and 3MF are normal. `exported_triangles` says how many there are.
+        If a part has a problem, this raises `BuildError` and writes nothing.
 
         `.svg` and `.dxf` are for cutters, and take one sketch or one flat face instead
         of parts, such as `part.face("plate/top")`. It comes out in its real size, seen
@@ -2624,8 +2625,8 @@ class Model(_Repeats["Part | Array"]):
         path = Path(path)
         ending = path.suffix.lower()
         if ending not in KINDS and ending not in FLAT_KINDS:
-            message = "The name of an export has to end in .step, .stl, .glb, .svg or"
-            raise ValueError(f"{message} .dxf.")
+            message = "The name of an export has to end in .step, .stl, .3mf, .glb,"
+            raise ValueError(f"{message} .svg or .dxf.")
         _check_folder(path)
         if ending in FLAT_KINDS:
             if not isinstance(parts, Sketch | Face):

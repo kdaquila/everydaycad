@@ -384,7 +384,7 @@ class Worker:
             what = "Exporting" if isinstance(job, Export) else "Building"
             about = f"{what} this takes too long."
             ask = job.ask if isinstance(job, Export) else None
-            if ask and ask.format in {"stl", "glb"} and ask.fineness != "coarse":
+            if ask and ask.format in {"stl", "3mf", "glb"} and ask.fineness != "coarse":
                 about += " Try a coarser fineness."
             self._hear(_no_answer(job, about))
         elif self._stopped.count(job) == MOST_TRIES - 1:

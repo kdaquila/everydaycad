@@ -1,5 +1,5 @@
-"""Turns parts of a model into a file for other programs: STEP, STL or glTF. A sketch or
-a flat face becomes an SVG or DXF file.
+"""Turns parts of a model into a file for other programs: STEP, STL, 3MF or glTF.
+A sketch or a flat face becomes an SVG or DXF file.
 
 Nothing is left out quietly. If any of the parts has a problem, there is no file, and
 the error names every one of them.
@@ -22,12 +22,14 @@ if TYPE_CHECKING:
     from everydaycad.meshes import PartMesh
     from everydaycad.meshing import Fineness
     from everydaycad.naming import NamedSolid
+    from everydaycad.stl import Triangles
 
-type Kind = Literal["step", "stl", "glb"]
+type Kind = Literal["step", "stl", "3mf", "glb"]
 KINDS: Mapping[str, Kind] = {
     ".step": "step",
     ".stp": "step",
     ".stl": "stl",
+    ".3mf": "3mf",
     ".glb": "glb",
 }
 type FlatKind = Literal["svg", "dxf"]
@@ -69,6 +71,8 @@ def export(
     _check_parts(parts)
     if kind == "stl":
         return _stl(parts, fineness)
+    if kind == "3mf":
+        return _3mf(parts, fineness, name)
     if kind == "glb":
         return _glb(model, parts, fineness, is_all=is_all)
     return _step(parts, name)
@@ -159,16 +163,18 @@ def _refusal(found: Sequence[tuple[Part, Sequence[Problem]]]) -> BuildError:
     return BuildError(list(problems.values()), about)
 
 
+def _together(parts: Sequence[Part], name: str) -> str:
+    """The document they are from, or `name` if they are from several."""
+    homes = {part._home.id: part._home.name for part in parts}
+    return name if len(homes) > 1 else next(iter(homes.values()))
+
+
 def _step(parts: Sequence[Part], name: str) -> Exported:
     from everydaycad.step import StepPart, to_step
 
-    homes = {part._home.id: part._home for part in parts}
-    looks = dressed(parts[0]._model.file) if parts else {}
-    if len(homes) == 1:
-        [home] = homes.values()
-        name = home.name
+    looks = dressed(parts[0]._model.file)
     data = to_step(
-        name,
+        _together(parts, name),
         [
             StepPart(
                 id=part.id,
@@ -184,7 +190,28 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
 
 
 def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
-    from everydaycad.stl import NotClosed, Triangles, in_threes, to_stl, to_triangles
+    from everydaycad.stl import to_stl
+
+    meshes = _in_triangles(parts, fineness)
+    return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))
+
+
+def _3mf(parts: Sequence[Part], fineness: "Fineness | float", name: str) -> Exported:
+    from everydaycad.threemf import Shown, to_3mf
+
+    looks = dressed(parts[0]._model.file)
+    shown = [
+        Shown(part.name, looks[part.id], triangles)
+        for part, triangles in zip(parts, _in_triangles(parts, fineness), strict=True)
+    ]
+    data, triangles = to_3mf(_together(parts, name), shown)
+    return Exported(data, len(parts), triangles)
+
+
+def _in_triangles(
+    parts: Sequence[Part], fineness: "Fineness | float"
+) -> "list[Triangles]":
+    from everydaycad.stl import NotClosed, in_threes, to_triangles
 
     meshes: list[Triangles] = []
     open_ones: list[tuple[Part, Sequence[Problem]]] = []
@@ -200,7 +227,7 @@ def _stl(parts: Sequence[Part], fineness: "Fineness | float") -> Exported:
             open_ones.append((part, _about(part, message)))
     if open_ones:
         raise _refusal(open_ones)
-    return Exported(to_stl(meshes), len(parts), sum(map(len, meshes)))
+    return meshes
 
 
 def _glb(

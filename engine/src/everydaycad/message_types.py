@@ -1580,10 +1580,10 @@ class Export(BaseModel):
     kind: Literal["export"]
     id: int
     file: Content
-    format: Literal["step", "stl", "glb", "svg", "dxf"]
+    format: Literal["step", "stl", "3mf", "glb", "svg", "dxf"]
     parts: Annotated[list[str] | None, Field(min_length=1)] = None
     """
-    Their ids. For step, stl and glb.
+    Their ids. For step, stl, 3mf and glb.
     """
     outline: Outlined | None = None
     """
@@ -1591,7 +1591,7 @@ class Export(BaseModel):
     """
     fineness: Literal["coarse", "normal", "fine"] | None = None
     """
-    Only for stl and glb. If left out, stl is normal and glb is fine.
+    Only for stl, 3mf and glb. If left out, glb is fine and the others are normal.
     """
 
 

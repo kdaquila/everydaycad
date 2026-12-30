@@ -258,9 +258,9 @@ export interface Export {
   kind: "export";
   id: number;
   file: Content;
-  format: "step" | "stl" | "glb" | "svg" | "dxf";
+  format: "step" | "stl" | "3mf" | "glb" | "svg" | "dxf";
   /**
-   * Their ids. For step, stl and glb.
+   * Their ids. For step, stl, 3mf and glb.
    *
    * @minItems 1
    */
@@ -270,7 +270,7 @@ export interface Export {
    */
   outline?: Outlined;
   /**
-   * Only for stl and glb. If left out, stl is normal and glb is fine.
+   * Only for stl, 3mf and glb. If left out, glb is fine and the others are normal.
    */
   fineness?: "coarse" | "normal" | "fine";
 }

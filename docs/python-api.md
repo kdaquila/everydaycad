@@ -1533,7 +1533,7 @@ model.export("stand and bust.glb")
 
 - **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
 - All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
-- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL and glTF. A texture is laid on it from its six sides, so it can be stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL, 3MF and glTF. A texture is laid on it from its six sides, so it can be stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
 - **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
 - `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the corner of a triangle that is nearest to a place. Measure from that: `ecad.distance(part.mesh.nearest((0, 0, 60)), stand)`. The whole mesh can't be measured from.
 - `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
@@ -1578,10 +1578,11 @@ print(model.exported_size)  # (90.0, 40.0)
 |---|---|---|
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
+| `.3mf` | Triangles in mm, with the names, shaded colors and materials of the parts | [Programs that take 3MF](#3mf) |
 | `.glb` | Triangles with names, colors, materials, textures and hinges | [Blender and glTF](blender-and-gltf.md) |
 | `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
-- A [mesh](#meshes-from-stl-and-obj) can go in STL and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.
+- A [mesh](#meshes-from-stl-and-obj) can go in STL, 3MF and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it. A DXF file names ezdxf instead, the library that writes it.
@@ -1592,6 +1593,17 @@ print(model.exported_size)  # (90.0, 40.0)
 
 - An STL file can't say what its units are. If another program asks, it is mm.
 - Every part is checked before it is written, and has no gaps, except an imported mesh that has some itself. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+
+### 3MF
+
+`model.export("plates.3mf")` has the same triangles as STL, but keeps more of the model. Where a part touches itself along an edge, there can be a few more:
+
+- **It says that it is in mm**, so nobody has to pick a unit.
+- **Each part is an object of its own**, with its name, where it is in the model. Two parts with the same name stay two objects.
+- **Colors come from the [materials](#materials)**, and it is the one for Shaded, as in STEP. Programs that read 3MF show a color as it is. The one for Realistic is made for light and reflections, which a 3MF file knows nothing about. How see-through the material is goes along too.
+- **The material is only its name**, such as `steel`. For a part in Plain that name is `No material`, as nobody chose one, and 3MF can't have a color without a name.
+- **Some programs leave out the colors and material names**, although they are in the file.
+- A mesh that has gaps, is inside out or has the same triangles twice is marked as a surface and not as a solid, as 3MF asks for. Some programs skip those.
 
 ### Outlines for cutters
 
@@ -1618,12 +1630,12 @@ Not every program reads all of a DXF. Some leave out its curves (`SPLINE`) and e
 
 ### How fine the triangles are
 
-STL and glTF are as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
+STL, 3MF and glTF are as fine as you ask for. A hole of 6 mm gets 24 sides with coarse, 48 with normal and 144 with fine:
 
 | `fineness` | At most this far off | At most this much turn between triangles |
 |---|---|---|
 | `"coarse"` | 0.5 mm | 30° |
-| `"normal"`, for STL if you don't say | 0.1 mm | 15° |
+| `"normal"`, for STL and 3MF if you don't say | 0.1 mm | 15° |
 | `"fine"`, for glTF if you don't say | 0.01 mm | 5° |
 | A number, such as `0.05` | That many mm | 15° |
 
