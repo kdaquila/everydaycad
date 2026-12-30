@@ -1581,7 +1581,7 @@ print(model.exported_size)  # (90.0, 40.0)
 
 ### 3MF
 
-`model.export("plates.3mf")` has the same triangles as STL, but keeps more of the model:
+`model.export("plates.3mf")` has the same triangles as STL, but keeps more of the model. Where a part touches itself along an edge, there can be a few more:
 
 - **It says that it is in mm**, so nobody has to pick a unit.
 - **Each part is an object of its own**, with its name, where it is in the model. Two parts with the same name stay two objects.

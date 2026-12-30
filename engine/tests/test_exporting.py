@@ -373,8 +373,22 @@ def test_a_part_that_touches_itself_is_still_a_solid_in_3mf(tmp_path: Path):
     one = with_cuts("Holes that meet", 60, (20, 20), (30, 30))
     two = with_cuts("Blocks that meet", 20, (0, 0), (10, 10))
     assert [len(it.solid.solids()) for it in (one, two)] == [1, 2]
+
+    # Here the posts are one with the same slab at both ends of the edge.
+    shut = model.add_part("Posts that meet")
+    outline = shut.add_sketch("Outline")
+    outline.rectangle(20, 20)
+    slab = shut.extrude(outline, 5)
+    for at in ((0, 0), (10, 10)):
+        post = shut.add_sketch("Post", on=slab.top)
+        post.rectangle(10, 10, at=at)
+        shut.extrude(post, 5)
+    lid = shut.add_sketch("Lid", on=model.add_plane("Up", "XY", offset=10))
+    lid.rectangle(20, 20)
+    shut.extrude(lid, 5)
+
     found = read_3mf(model.export(tmp_path / "a.3mf"))
-    for part, it in zip((one, two), found, strict=True):
+    for part, it in zip((one, two, shut), found, strict=True):
         assert it.is_model and it.is_closed
         assert volume_of(it.triangles) == pytest.approx(part.volume)
 

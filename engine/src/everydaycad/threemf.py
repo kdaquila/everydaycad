@@ -10,7 +10,7 @@ import math
 import re
 import zipfile
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -43,9 +43,9 @@ Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
 
 NOT_CHOSEN = "No material"
 """A color can only be in the file as that of a material, and that needs a name."""
-MOST_SHARED = 5_000
-"""Edges with more than two triangles, to tell apart. More than that only happens in a
-mesh that has everything twice, and there it would take minutes, for nothing."""
+MOST_SHARED = 100_000
+"""Sides of triangles that are there more than once. Telling more of them apart would
+take minutes, and only a huge mesh has that many."""
 
 
 @dataclass(frozen=True)
@@ -121,12 +121,13 @@ def _joined(triangles: Triangles) -> tuple[Array, Array]:
 def _apart(points: Array, order: Array) -> tuple[Array, Array]:
     """A solid can touch itself along an edge, as where two cuts meet at a corner. More
     than two triangles have that edge then, which isn't allowed. So its points are there
-    once for each side of the solid that comes together there."""
+    once for each side of the solid that comes together there. If both sides are one at
+    both ends of the edge, all but one of them get a point halfway instead."""
     ends = np.roll(order, -1, axis=1)
     sides = order.ravel() * len(points) + ends.ravel()
     known, counts = np.unique(sides, return_counts=True)
     shared = known[counts > 1]
-    if not 0 < len(shared) <= MOST_SHARED:
+    if not 0 < len(shared) <= MOST_SHARED or _has_twins(order):
         return points, order
     split = np.union1d(shared // len(points), shared % len(points))
     near = np.flatnonzero(np.isin(order, split).any(axis=1)).tolist()
@@ -146,12 +147,15 @@ def _apart(points: Array, order: Array) -> tuple[Array, Array]:
             corner = groups[corner]
         return corner
 
+    pairs: list[tuple[int, int, int, int]] = []
     for (a, b), ones in beside.items():
         others = beside.get((b, a), [])
         for one in ones if others else ():
             other = _across(points, order, (a, b), one, others)
             for p in (a, b):
                 groups[first((one, p))] = first((other, p))
+            if len(ones) > 1 and a < b:
+                pairs.append((a, b, one, other))
 
     order = order.copy()
     more: list[Array] = []
@@ -169,7 +173,40 @@ def _apart(points: Array, order: Array) -> tuple[Array, Array]:
                     more.append(points[p])
                 seen.add(p)
             order[triangle, place] = numbers[group]
+
+    taken: set[tuple[int, int]] = set()
+    halfway: defaultdict[int, dict[tuple[int, int], int]] = defaultdict(dict)
+    for a, b, one, other in pairs:
+        side = numbers[first((one, a))], numbers[first((one, b))]
+        if side in taken:
+            start, end = side
+            middle = len(points) + len(more)
+            halfway[one][start, end] = halfway[other][end, start] = middle
+            more.append((points[a] + points[b]) / 2)
+        taken.add(side)
+    if halfway:
+        cut: list[tuple[int, int, int]] = []
+        for one, at in halfway.items():
+            a, b, c = order[one].tolist()
+            cut += _cut(a, b, c, at)
+        order = np.concatenate([np.delete(order, list(halfway), axis=0), cut])
     return np.concatenate([points, np.array(more, points.dtype).reshape(-1, 3)]), order
+
+
+def _has_twins(order: Array) -> bool:
+    """Whether any triangle is there twice. Then nothing says which belong together."""
+    return len(np.unique(np.sort(order, axis=1), axis=0)) < len(order)
+
+
+def _cut(
+    a: int, b: int, c: int, halfway: Mapping[tuple[int, int], int]
+) -> list[tuple[int, int, int]]:
+    """A triangle, cut from the points on its sides to the corners across."""
+    for p, q, far in ((a, b, c), (b, c, a), (c, a, b)):
+        if (p, q) in halfway:
+            middle = halfway[p, q]
+            return [*_cut(p, middle, far, halfway), *_cut(middle, q, far, halfway)]
+    return [(a, b, c)]
 
 
 def _across(

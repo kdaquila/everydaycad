@@ -411,6 +411,18 @@ def test_a_mesh_with_a_gap_is_only_a_surface_in_3mf(make: Make, tmp_path: Path):
     assert len(found.triangles) == 10
 
 
+def test_a_mesh_that_is_there_twice_is_only_a_surface_in_3mf(
+    make: Make, tmp_path: Path
+):
+    points, order = ball(60)
+    twice = np.concatenate([points[order], points[order]])
+    model = ecad.new("Twice")
+    [part] = model.import_file(make("a.stl", binary(twice)), unit="mm")
+    [found] = read_3mf(model.export(tmp_path / "a.3mf", [part]))
+    assert not found.is_model
+    assert len(found.triangles) == len(part.mesh.triangles)
+
+
 def test_a_newer_file_takes_its_place(make: Make):
     model = ecad.new("Block")
     [part] = model.import_file(make(), unit="cm")
