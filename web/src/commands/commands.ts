@@ -1210,7 +1210,7 @@ const list = [
     id: "hideOthers",
     name: "Hide all others",
     menu: "View",
-    icon: "shown",
+    icon: "hidden",
     keys: ["Shift+V"],
     help: "Leaves only the selected parts in the 3D view.",
     also: "isolate alone only visible",
