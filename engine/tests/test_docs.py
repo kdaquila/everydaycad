@@ -32,7 +32,7 @@ def test_the_python_api_examples(
     holding, sizes, *others = others
     moving, mirroring, projecting, checking, *others = others
     combining, *others = others
-    rounding, hollowing, planes, markers, importing, *others = others
+    rounding, hollowing, threading, planes, markers, importing, *others = others
     updating, meshing, drawing, exporting = others
     monkeypatch.chdir(tmp_path)
 
@@ -63,6 +63,7 @@ def test_the_python_api_examples(
     run(combining)
     run(rounding)
     run(hollowing)
+    run(threading)
     run(areas)
     run(turned)
     run(swept)

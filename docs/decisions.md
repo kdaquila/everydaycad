@@ -136,7 +136,8 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Box, Cylinder, Sphere, Pipe and Coil are shortcuts that leave ordinary sketches and steps.
 - A step is named after its tool, whatever it does: Extrude 1, Extrude 2, Revolve 1. So a cut made with Extrude is an Extrude too, and its name stays right when it changes from Add to Cut. The icon in the outline shows whether it cuts.
 - "Quick" is the prefix of every tool that only runs other tools for you, such as Quick hole. They stand among the other tools, under no heading of their own.
-- Extrude can do all that Quick hole does: under More it can get narrower or wider, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude. Thread does the outside of rods. Threads can be marked or really modeled. Whether they also become an option of Extrude is still open.
+- Extrude can do all that Quick hole does: under More it can get narrower or wider, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude.
+- Thread marks a round face as threaded, on a rod or in a hole. The shape stays a plain cylinder, and a thread pattern shows on it. It is a step of its own, and not an option of Extrude. For a real thread, use Sweep along a helix.
 - Extrude gets narrower or wider in one of two ways, and never both:
   - **Taper** leans every wall by the same angle. The shape of the cross section changes a bit, so an ellipse doesn't stay an exact one. Holes in the outline do the opposite of its outside.
   - **End size** ends the outline at a percentage of the sketch, such as 90%. Every cross section has the same proportions, so an ellipse stays an ellipse, and the walls lean by different angles. Holes scale along. It works for outlines that can't taper too, and is exact.

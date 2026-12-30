@@ -127,6 +127,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Faces that run on smoothly into each other need the same thickness, and are open together or not at all.
   - If a wall doesn't fit, the whole step is a problem at that thickness, and isn't built.
   - A version from before shells can't open a file that has one.
+- **A thread marks a round face as threaded**: `{ "id": "thread-1", "name": "Thread 1", "kind": "thread", "part": "bolt", "face": "shaft/o1", "size": "M6" }`. The shape stays the plain cylinder that it was, also in STEP, STL and 3MF files. Only the way it is drawn changes.
+  - It has a `size` or a `pitch`, and never both. The sizes are the common metric ones from `M1.6` to `M30`, each with its usual pitch. The size has to fit the face: a rod is about as wide as the thread, and a hole is anything from the drill for it to its full width. The numbers are in `engine/src/everydaycad/threads.json`. `pitch` is how far one turn goes, and can be a formula.
+  - `reach` is there if only part of the face is threaded: `{ "face": "shaft/bottom", "distance": 18 }`. The face is the one where the thread starts, and it touches an end of the round face.
+  - `"left_handed": true` turns it the other way.
+  - Arrays, mirrors and combines take threads along, whether the thread comes before or after them in the list. So do copies of the whole part. On the other side of a mirror, a right-handed thread is left-handed.
+  - A face can have one thread. If the face is gone, or something split it before this step, that is a problem at `face`. What a later step leaves of the face keeps the thread.
+  - A version from before threads can't open a file that has one.
 - **A combine uses whole parts on another one**: `{ "id": "combine-1", "name": "Combine 1", "kind": "combine", "part": "base", "operation": "join", "others": [{ "part": "peg", "place": { "moved": [10, 0, 5] } }] }`. A `join` makes them one, a `cut` takes the others out of `part`, and an `intersect` keeps only what is in all of them.
   - `place` is where the other part is, seen from `part` as it was drawn. It is written down when they are combined, and doesn't follow when a part or a joint moves later. Left out, both are where they were drawn.
   - **The others are used up.** They stay in the file with their steps, but have no solid, and are wherever `part` has them. Joints that need them are off, and rigid groups go on without them. If one of them was grounded, `part` is instead, unless it has `"grounded": false`. All of it is back when the step is gone. What takes the step out has to write down where the parts are then, as the app and Python do.
@@ -367,7 +374,7 @@ A step of the kind `array` repeats something, and stays live. With a `part`, it 
   "shape": { "kind": "line", "count": 5, "axis": "X", "distance": 20 }, "skip": [3] }
 ```
 
-- **`repeats`** has the ids of extrudes, revolves, sweeps and lofts that add or cut, and of other arrays, which makes a grid. They come before it in the list and are all on the same part. The step that makes the part can't be repeated, and a fillet, chamfer, shell or combine can't either.
+- **`repeats`** has the ids of extrudes, revolves, sweeps and lofts that add or cut, and of other arrays, which makes a grid. They come before it in the list and are all on the same part. The step that makes the part can't be repeated, and a fillet, chamfer, shell, thread or combine can't either. A thread on something that is repeated goes along by itself.
 - **`shape`** says where the copies go. `count` is with the original. Where the original is matters for a `distance` on a circle, and for where a `curve` starts. That goes by the center of gravity of the first thing that it repeats: of the areas that are drawn for an extrude, and of the solid for anything else and for whole parts.
 
   | `kind` | Where the copies go |

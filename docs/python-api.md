@@ -323,7 +323,7 @@ print(spike.volume)  # 13500.0
 
 ## Finding and changing things
 
-- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.lofts`, `model.fillets`, `model.chamfers`, `model.shells`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
+- `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.lofts`, `model.fillets`, `model.chamfers`, `model.shells`, `model.threads`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
@@ -1238,6 +1238,42 @@ hollow.resize("wall")
 - A wall that doesn't fit is a problem in `model.problems`, with the faces that are in the way. The part stays without that step.
 - It can't hollow out a part in several pieces, or one that is hollow and closed already.
 
+## Threads
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Bolt")
+bolt = model.add_part("Bolt")
+disk = bolt.add_sketch("Head outline")
+disk.circle(10)
+bolt.extrude(disk, 4, name="Head")
+ring = bolt.add_sketch("Shaft outline")
+ring.circle(6)
+shaft = bolt.extrude(ring, 25, reverse=True, name="Shaft")
+
+side = bolt.face("shaft/o1")
+print(ecad.thread_sizes(side))  # ['M6']
+thread = bolt.thread(side, "M6", length=18, start=shaft.bottom, name="Thread")
+
+[found] = bolt.face("shaft/o1").threads
+print(found.size, found.pitch, found.length, found.left_handed)  # M6 1.0 18.0 False
+print([face.name for face in bolt.faces if face.threads])  # ['shaft/o1']
+
+thread.resize(pitch=0.75)
+thread.set_length(None)
+print(model.problems)  # []
+```
+
+- `part.thread(face, size)` marks a round face, on a rod or in a hole. **The shape stays a plain cylinder**, also in STEP, STL and 3MF files. The pattern of a thread shows on it in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files.
+- For a real thread, sweep a sketch along a `Helix`. That is slower, and hardly ever needed.
+- The sizes are the common metric ones, from "M1.6" to "M30", with their usual pitch. `ecad.thread_sizes(face)` lists those that fit a face, the most likely one first. In a hole, that is the one it is the drill size for. For any other thread, give a `pitch` in place of the size.
+- All of the face is threaded. With `length`, only that much is, from the face `start` on. That has to touch an end of the round one.
+- `left_handed=True` makes it go the other way.
+- `resize("M6")` or `resize(pitch=1)`, `set_length(length, start)`, `move_to(face)` and `thread.left_handed` change it. `set_length(None)` threads all of the face again.
+- `face.threads` says what is on a face: for each thread its `size` (`None` with a pitch of its own), `pitch`, `length`, whether it is `left_handed`, and the `step` that made it. It is empty for a face without one.
+- Copies have the thread too: in an array, on the other side of a mirror, and of a whole part. In a mirror, a right-handed thread becomes a left-handed one, as in a real mirror.
+
 ## Which way a sketch points
 
 A sketch on a plane measures from the document's origin. A sketch on a face measures from the origin moved straight onto that face, not from the face's corner.
@@ -1413,7 +1449,7 @@ New steps always go at the end.
 | `cut={"on": plate.top, "distance": -2}` | Cuts along anything flat, here 2 mm below the top of the plate. |
 | `camera="Front"` | From a [camera](#cameras) that was saved, by its name, its id or the camera itself. It takes the place of `view`, `close_up` and `across`. |
 | `parts=[arm]` | Draws only these. |
-| `realistic=True` | Shows the parts as Realistic does in the app. |
+| `realistic=True` | Shows the parts as Realistic does in the app, with [threads](#threads). |
 | `light="workshop"` | The light for that: "studio" (the default), "workshop" or "outdoors". Giving one is enough to make the picture realistic. |
 | `size=(1200, 900)` | The picture's size in pixels. |
 

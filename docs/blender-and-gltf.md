@@ -58,9 +58,16 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   - The plain material, which every new part has, is called `plain` and has no `extras`, as nobody said what the part is made of.
   - The part's node has `extras.material` too, so a program can look up what a part is made of without its look. It is missing if nobody said.
   - Two of your own materials can have the same name. Blender then calls the second one `Red plastic.001`, and leaves `extras` as they were.
-- **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`.
+- **`extras.faces` on a mesh** lists the part's faces: their `names`, as in the app, and which triangles are theirs, by `start` and `count`. If a mesh has two primitives, `start` counts on through the second one. A face with a [thread](#threads) has `thread` as well: its `size` if it is a common one, its `pitch` in millimeters, and `left_handed`.
 
 Blender shows `extras` as custom properties. Its importer turns the model Z up again, so an axis of x, y, z is x, -z, y there. Godot keeps `extras` as the metadata `extras`.
+
+## Threads
+
+A [thread](python-api.md#threads) is only marked, so in the file it is a plain cylinder with a picture on it. It shows in Blender as it does in the app.
+
+- The triangles with a thread are a second primitive of the mesh. Its material has the name of the part's own, with "thread" behind it, such as `steel thread`. In Blender that is a second material of the object, so if you change the color of a part, change both.
+- The pictures of the thread are a normal map and an occlusion map. They go by a second UV map, where 1 is one turn of the thread. The first one is that of the part, as for all other faces.
 
 ## Textures
 
