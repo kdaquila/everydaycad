@@ -4,9 +4,21 @@ import { create } from "zustand";
 import { shownParts } from "@/model/open";
 
 import type { Light } from "./looks";
-import { between, fit, HOME, isSquare, lookFrom, opposite, type Pose, turn, zoom } from "./orbit";
+import {
+  between,
+  fit,
+  HOME,
+  isSquare,
+  lookFrom,
+  opposite,
+  type Pose,
+  turn,
+  widened,
+  zoom,
+} from "./orbit";
 
-/** The camera is part of the window, not the file, so moving it can't be undone or saved. */
+/** Where someone looks from is part of the window, not the file, so moving can't be undone. Cameras that
+ * someone saves are in the file, and `cameras/` goes between the two. */
 export interface View {
   pose: Pose;
   /** Parallel lines stay parallel, because someone asked for it. */
@@ -14,6 +26,9 @@ export interface View {
   /** The same, but only until the view turns away from the side it faces. */
   facing: boolean;
   aspect: number;
+  /** How wide the picture of a camera is to how high, while its edge shows. It is as high as
+   * `FIELD_OF_VIEW`, whatever the shape of the view is. */
+  frame?: number;
   /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
   shading: "wireframe" | "shaded" | "edges" | "realistic";
   light: Light;
@@ -41,9 +56,18 @@ export const isOrthographic = (view: View) => view.orthographic || view.facing;
 export const AXIS_SIZE = 65;
 const originBox = new Box3(new Vector3(), new Vector3(AXIS_SIZE, AXIS_SIZE, AXIS_SIZE));
 
+/** A little is left around the picture, or you wouldn't see its edge. */
+const AROUND = 1.1;
+/** How many times more than a picture's height the view shows, so that all of the picture is in it. */
+export const wideOf = ({ frame, aspect }: Pick<View, "frame" | "aspect">) =>
+  frame === undefined ? 1 : Math.max(1, frame / aspect) * AROUND;
+
+/** The shape of what has to be in the view, as `fit` wants it. */
+export const shapeToFit = () => get().frame ?? get().aspect;
+
 const FLIGHT_MS = 300;
 /** The move that is under way, and where it ends. */
-let flight: Pick<View, "pose" | "facing"> | undefined;
+let flight: Pick<View, "pose" | "facing" | "orthographic"> | undefined;
 let frame = 0;
 
 function stop() {
@@ -56,25 +80,40 @@ export const heading = () => flight ?? get();
 const isTurned = (from: Pose, to: Pose) =>
   from.yaw !== to.yaw || from.pitch !== to.pitch || from.roll !== to.roll;
 
+useView.subscribe((now, before) => {
+  if (now.frame === before.frame && now.aspect === before.aspect) return;
+  const wide = wideOf(now);
+  if (flight) flight.pose = widened(flight.pose, wide);
+  else if ((now.pose.wide ?? 1) !== wide) set({ pose: widened(now.pose, wide) });
+});
+
 /** Moves with the mouse, at once. */
-export function moveTo(pose: Pose) {
+export function moveTo(moved: Pose) {
+  const pose = widened(moved, wideOf(get()));
   const turned = isTurned(get().pose, pose);
   stop();
   set(turned ? { pose, facing: false } : { pose });
 }
 
-/** `isFlat` says that it faces something squarely, which it otherwise only knows of the six sides. */
-export function flyTo(pose: Pose, isFlat?: boolean) {
+/**
+ * `isFlat` says that it faces something squarely, which it otherwise only knows of the six sides.
+ * `lens` is for a view that comes with one.
+ */
+export function flyTo(to: Pose, isFlat?: boolean, lens?: Pick<View, "orthographic">) {
   const from = get().pose;
+  const pose = widened(to, wideOf(get()));
   // Only turning decides this, so zooming keeps the perspective that was chosen.
-  const facing = isFlat ?? (isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing);
+  const isFacing = isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing;
+  const facing = lens ? false : (isFlat ?? isFacing);
+  const { orthographic } = lens ?? heading();
   stop();
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    set({ pose, facing });
+    set({ pose, facing, orthographic });
     return;
   }
-  flight = { pose, facing };
-  if (!facing) set({ facing });
+  flight = { pose, facing, orthographic };
+  // Lines only become parallel at the end, and stop being that at the start.
+  if (!facing) set(orthographic ? { facing } : { facing, orthographic });
   const start = performance.now();
   const step = (now: number) => {
     const time = Math.min(Math.max((now - start) / FLIGHT_MS, 0), 1);
@@ -83,7 +122,7 @@ export function flyTo(pose: Pose, isFlat?: boolean) {
       stop();
       return;
     }
-    set({ pose: between(from, pose, 1 - (1 - time) ** 3) });
+    if (flight) set({ pose: between(from, flight.pose, 1 - (1 - time) ** 3) });
     frame = requestAnimationFrame(step);
   };
   frame = requestAnimationFrame(step);
@@ -120,12 +159,12 @@ export function boxOfAll() {
 }
 
 /** This view, moved so that all of every part is in it, or the origin while there are none. */
-export const fitted = (from: Pose) => fit(from, boxOfAll(), get().aspect);
+export const fitted = (from: Pose) => fit(from, boxOfAll(), shapeToFit());
 
 export const zoomToFit = () => flyTo(fitted(heading().pose));
 
 export function switchProjection() {
   const wasOrthographic = isOrthographic(get());
-  if (flight) flight.facing = false;
+  if (flight) Object.assign(flight, { orthographic: !wasOrthographic, facing: false });
   set({ orthographic: !wasOrthographic, facing: false });
 }

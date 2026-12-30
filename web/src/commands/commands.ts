@@ -1,3 +1,5 @@
+import { saveCamera, switchEdge, whyNotEdge } from "@/cameras/mode";
+import { useCameras } from "@/cameras/state";
 import { whyNotWhileCustomizing } from "@/customizing/state";
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
@@ -1228,6 +1230,35 @@ const list = [
     name: "Outdoor light",
     help: "For the Realistic mode. Low sun and a blue sky.",
   }),
+  {
+    id: "saveCamera",
+    name: "Save view as camera",
+    menu: "View",
+    icon: "camera",
+    help: "Keeps where you look from in the file, with a name, to go back to later.",
+    startsGroup: true,
+    whyNot: whyNoDocument,
+    run: saveCamera,
+  },
+  {
+    id: "cameras",
+    name: "Cameras",
+    menu: "View",
+    icon: "camera",
+    help: "Lists the views that were saved. Click one to go there.",
+    isOn: () => isShown("cameras"),
+    run: () => (isShown("cameras") ? hidePanel("cameras") : showPanel("cameras")),
+  },
+  {
+    id: "pictureEdge",
+    name: "Edge of the picture",
+    menu: "View",
+    icon: "camera",
+    help: "Shows what will be in the picture of the camera that you went to.",
+    isOn: () => useCameras.getState().showsEdge,
+    whyNot: whyNotEdge,
+    run: switchEdge,
+  },
   {
     id: "history",
     name: "History",

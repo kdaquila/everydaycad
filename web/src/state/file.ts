@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type {
+  Camera,
   Chamfer,
   EcadDocument,
   EcadFile,
@@ -576,6 +577,33 @@ export const renameRigidGroup = (id: string, typed: string, description?: string
 
 export const setGrounded = (parts: string[], isOn: boolean) =>
   changeSettled((file, id) => edits.setGrounded(file, id, parts, isOn));
+
+// Cameras
+
+export const cameraIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.cameras?.find((camera) => camera.id === id);
+
+/** Gives back the new camera. */
+function newCamera(edit: (file: EcadFile, documentId: string) => EcadFile): Camera | undefined {
+  const before = new Set(currentDocument()?.cameras?.map(({ id }) => id));
+  change((file) => edit(file, get().currentId));
+  return currentDocument()?.cameras?.find(({ id }) => !before.has(id));
+}
+
+export const addCamera = (name: string, view: edits.CameraView) =>
+  newCamera((file, home) => edits.addCamera(file, home, name, view));
+
+export const duplicateCamera = (id: string) =>
+  newCamera((file, home) => edits.duplicateCamera(file, home, id));
+
+export const changeCamera = (id: string, view: edits.CameraView) =>
+  change((file) => edits.changeCamera(file, get().currentId, id, view));
+
+export const renameCamera = (id: string, typed: string) =>
+  change((file) => edits.renameCamera(file, get().currentId, id, typed.trim()));
+
+export const removeCamera = (id: string) =>
+  change((file) => edits.removeCamera(file, get().currentId, id));
 
 // Materials
 

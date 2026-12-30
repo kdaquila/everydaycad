@@ -253,13 +253,13 @@ test("a layout remembers which panel is where, and which tab is in front", () =>
   showLayout("Model");
   expect(now()).toMatchObject({
     shows: { left: "tools", right: "outline", under: "material" },
-    tabs: ["variables", "history"],
+    tabs: ["variables", "history", "cameras"],
     front: "variables",
   });
   restoreLayouts();
   showLayout("Mine");
   expect(now().shows.under).toBe("history");
-  expect(now().tabs).toEqual(["variables", "material"]);
+  expect(now().tabs).toEqual(["variables", "material", "cameras"]);
   expect(now().front).toBe("material");
 });
 
@@ -313,7 +313,7 @@ test("every panel is in one place, whatever was kept", () => {
     localStorage.setItem(LAST, JSON.stringify(kept));
     restoreLayouts();
     expect(everywhere().toSorted()).toEqual(all);
-    expect(now().tabs).toHaveLength(2);
+    expect(now().tabs).toHaveLength(3);
     expect(now().tabs).toContain(now().front);
   }
 });
@@ -338,10 +338,15 @@ test("a layout from when there was a panel for notes opens well without it", () 
   localStorage.setItem(SAVED, JSON.stringify([{ name: "Side", ...atSide }]));
   restoreLayouts();
   render(<App />);
-  expect(now()).toMatchObject({ ...inFront, tabs: ["variables", "history"], front: "variables" });
+  expect(now()).toMatchObject({
+    ...inFront,
+    tabs: ["variables", "history", "cameras"],
+    front: "variables",
+  });
   expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
     "Variables",
     "History",
+    "Cameras",
   ]);
 
   // The side that had it shows what is usually there, and all else is as it was.
@@ -349,7 +354,7 @@ test("a layout from when there was a panel for notes opens well without it", () 
   expect(now()).toMatchObject({
     ...atSide,
     shows: { ...atSide.shows, right: "outline" },
-    tabs: ["variables", "material"],
+    tabs: ["variables", "material", "cameras"],
   });
   expect(everywhere().toSorted()).toEqual(PANELS.toSorted());
 

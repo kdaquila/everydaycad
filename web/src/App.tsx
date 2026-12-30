@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { PictureEdge } from "@/cameras/PictureEdge";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { CombineTool } from "@/combining/CombineTool";
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
@@ -93,6 +94,7 @@ export function App() {
               <ResizablePanel minSize={LEAST_HEIGHT}>
                 <main className="relative h-full overflow-hidden">
                   <Viewport />
+                  <PictureEdge />
                   <ScriptBorder />
                   <SketchOverlay />
                   <MoveControls />
