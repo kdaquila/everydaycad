@@ -251,3 +251,16 @@ def test_what_cannot_be_exported(tmp_path: Path):
         model.export(path, sketch)
     assert caught.value.problems
     assert not path.exists()
+
+
+@pytest.mark.parametrize("ending", BOTH)
+def test_a_curve_across_a_line_is_not_the_same_line(tmp_path: Path, ending: str):
+    """An S and a straight line can have the same ends, and the same middle."""
+    model = ecad.new("Test")
+    sketch = model.add_part("Sign").add_sketch("S")
+    sketch.path([(0, 0), (40, 0)])
+    start = ecad.PathPoint(0, 0, "free", ahead=(10, 20))
+    sketch.path([start, ecad.PathPoint(40, 0, "free", behind=(-10, -20))])
+    path = model.export(tmp_path / f"out.{ending}", sketch)
+    assert model.exported_size[1] > 5  # pyrefly: ignore
+    assert len(areas_in(path)) == 2

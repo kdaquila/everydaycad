@@ -83,11 +83,10 @@ def _ready(pieces: "Iterable[Piece]") -> "list[Piece]":
     for piece in pieces:
         if isinstance(piece, Bow):
             piece = _oval_of(piece) or piece
-        start, middle, end = (
-            (round(at.real, 5) + 0.0, round(at.imag, 5) + 0.0)
-            for at in map(piece.at, (0, 0.5, 1))
-        )
-        found.setdefault((frozenset((start, end)), middle), piece)
+        # Not only the middle: a curve like an S can cross a straight line there.
+        places = [piece.at(number / 8) for number in range(9)]
+        along = [(round(at.real, 5) + 0.0, round(at.imag, 5) + 0.0) for at in places]
+        found.setdefault(tuple(min(along, along[::-1])), piece)
     return [*found.values()]
 
 
@@ -439,6 +438,11 @@ def _bent_along(bow: Bow, halvings: int = 0) -> Iterator[Bent]:
 # DXF
 
 
+def _within_a_turn(piece: Round | Oval) -> tuple[float, float]:
+    """Where it starts and ends, for programs that take nothing outside of one turn."""
+    return piece.angle % math.tau, (piece.angle + piece.turn) % math.tau
+
+
 def to_dxf(pieces: "Sequence[Piece]") -> bytes:
     """Each piece by itself, where it is in the sketch or on the face."""
     import ezdxf
@@ -457,12 +461,11 @@ def to_dxf(pieces: "Sequence[Piece]") -> bytes:
                 if piece.is_whole:
                     space.add_circle(spot(piece.center), piece.radius)
                     continue
-                start = math.degrees(piece.angle)
-                end = start + math.degrees(piece.turn)
-                space.add_arc(spot(piece.center), piece.radius, start, end)
+                start, end = _within_a_turn(piece)
+                ends = math.degrees(start), math.degrees(end)
+                space.add_arc(spot(piece.center), piece.radius, *ends)
             case Oval():
-                start = 0 if piece.is_whole else piece.angle
-                end = start + piece.turn
+                start, end = (0, math.tau) if piece.is_whole else _within_a_turn(piece)
                 long = spot(piece.long)
                 space.add_ellipse(spot(piece.center), long, piece.ratio, start, end)
             case Bent():
