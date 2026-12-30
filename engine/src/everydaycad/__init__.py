@@ -22,6 +22,7 @@ from everydaycad.api import (
     distance,
     new,
     open,
+    thread_sizes,
 )
 from everydaycad.format import FormatError, NotFound, Stuck
 from everydaycad.formulas import FormulaError
@@ -71,4 +72,5 @@ __all__ = [
     "new",
     "open",
     "screw",
+    "thread_sizes",
 ]

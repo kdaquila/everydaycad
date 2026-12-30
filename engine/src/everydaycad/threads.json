@@ -1,0 +1,17 @@
+{
+  "M1.6": { "width": 1.6, "pitch": 0.35 },
+  "M2": { "width": 2, "pitch": 0.4 },
+  "M2.5": { "width": 2.5, "pitch": 0.45 },
+  "M3": { "width": 3, "pitch": 0.5 },
+  "M4": { "width": 4, "pitch": 0.7 },
+  "M5": { "width": 5, "pitch": 0.8 },
+  "M6": { "width": 6, "pitch": 1 },
+  "M8": { "width": 8, "pitch": 1.25 },
+  "M10": { "width": 10, "pitch": 1.5 },
+  "M12": { "width": 12, "pitch": 1.75 },
+  "M14": { "width": 14, "pitch": 2 },
+  "M16": { "width": 16, "pitch": 2 },
+  "M20": { "width": 20, "pitch": 2.5 },
+  "M24": { "width": 24, "pitch": 3 },
+  "M30": { "width": 30, "pitch": 3.5 }
+}

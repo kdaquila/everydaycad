@@ -1222,9 +1222,9 @@ def test_a_change_that_builds_nothing_draws_nothing(
     drawn: list[str] = []
     real = drawing.draw
 
-    def counted(id: str, solid: Any) -> object:
+    def counted(id: str, *made: Any) -> object:
         drawn.append(id)
-        return real(id, solid)
+        return real(id, *made)
 
     monkeypatch.setattr(drawing, "draw", counted)
     model, desk = two_parts(), _Desk(NoPipe())

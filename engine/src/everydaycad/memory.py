@@ -23,6 +23,7 @@ from everydaycad.places import SketchPlace
 if TYPE_CHECKING:
     from everydaycad.assembling import Solved
     from everydaycad.loft import MeetingLine
+    from everydaycad.threads import Round
 
 FACES = 60_000
 """How many faces all the solids can have together, counting those of each step."""
@@ -158,6 +159,10 @@ class Memory:
     )
     """What a face or edge is to the steps that measure from it: a plane if it is flat,
     or else a line, with the radius around it."""
+    rounds: "Shelf[Round | Refused]" = field(default_factory=lambda: Shelf(50_000))
+    """Where round faces are that threads go on."""
+    starts: Shelf[bool] = field(default_factory=lambda: Shelf(50_000))
+    """At which end of those the threads start."""
     spots: Shelf[Vector] = field(default_factory=lambda: Shelf(100_000))
     """Where corners, middles and centers are."""
     outside: Shelf[Fixed] = field(default_factory=lambda: Shelf(200_000))

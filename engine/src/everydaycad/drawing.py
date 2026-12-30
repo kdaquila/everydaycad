@@ -28,14 +28,17 @@ from everydaycad.places import (
     cylinder_axis,
     face_center,
     face_plane,
+    is_hollow,
 )
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import NameLost
 from everydaycad.solver import SketchError
+from everydaycad.thread_pattern import lay_threads
+from everydaycad.threads import Mark, threads_on
 from everydaycad.unrolling import Unroller
 
 type Floats = NDArray[np.float32]
-type Mesh = tuple[Floats, Floats, Floats, NDArray[np.uint32]]
+type Mesh = tuple[Floats, Floats, Floats, NDArray[np.uint32], Floats | None]
 
 FLATNESS = 1 / 2000  # how far a flat piece may be off a curve, for the part's size
 SMOOTHNESS = 0.25  # radians of a curve that one flat piece may cover
@@ -51,6 +54,8 @@ class Drawing:
     measured: Measured
     source: NamedSolid
     """What it was drawn from."""
+    marks: tuple[Mark, ...] = ()
+    """The threads that it was drawn with."""
 
     def find(self, thing: mt.Thing) -> Exact:
         """What the page means by a name that it was sent."""
@@ -78,6 +83,8 @@ class MeshDrawing:
     part: mt.PartShape
     numbers: bytes
     source: PartMesh
+    marks: tuple[Mark, ...] = ()
+    """A mesh has no threads."""
 
     def find(self, thing: mt.Thing) -> Exact:
         """A spot on it. That is the corner of a triangle, and its name says where."""
@@ -121,7 +128,7 @@ def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     return MeshDrawing(part, data, made)
 
 
-def draw(id: str, solid: NamedSolid) -> Drawing:
+def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     measured = measure(solid)
     shapes = measured.shapes
     size = solid.shape.bounding_box().diagonal
@@ -129,7 +136,7 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     BRepMesh_IncrementalMesh(
         solid.shape.wrapped, size * FLATNESS, False, SMOOTHNESS, True
     )
-    meshes = {face.exact: _mesh(face.exact, unroller) for face in measured.faces}
+    meshes = {face.exact: _mesh(face.exact, unroller, marks) for face in measured.faces}
     # An edge takes its points from a face beside it, so that the two always line up.
     lines: dict[object, Floats] = {}
     for face, (points, *_) in meshes.items():
@@ -149,7 +156,9 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
     before = np.cumsum([0, *(len(points) for points, *_ in meshes.values())])
     triangles = [
         triangles + np.uint32(start)
-        for (*_, triangles), start in zip(meshes.values(), before[:-1], strict=True)
+        for (_, _, _, triangles, _), start in zip(
+            meshes.values(), before[:-1], strict=True
+        )
     ]
     part = mt.PartShape(
         id=id,
@@ -169,6 +178,8 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
                 if (axis := cylinder_axis(face.exact))
                 else None,
                 center=triple(center) if (center := face_center(face.exact)) else None,
+                hollow=(axis is not None and is_hollow(face.exact)) or None,
+                threads=[it.mark.step for it in threads_on(face.exact, marks)] or None,
                 beside=found.beside,
             )
             for face, mesh, found in zip(
@@ -213,13 +224,19 @@ def draw(id: str, solid: NamedSolid) -> Drawing:
             for corner, found in zip(measured.corners, shapes.corners, strict=True)
         ],
     )
-    points, normals, places, _ = zip(*meshes.values(), strict=True)
+    points, normals, places, _, patterns = zip(*meshes.values(), strict=True)
     numbers = [*points, *normals, *places, *triangles, *along_edges]
+    if any(it is not None for it in patterns):
+        part.threaded = True
+        numbers += [
+            np.zeros((len(at), 2), np.float32) if it is None else it
+            for at, it in zip(points, patterns, strict=True)
+        ]
     data = b"".join(array.tobytes() for array in numbers)
     part.key = sha256(part.model_dump_json().encode() + data).hexdigest()
     # Whoever uses this solid next, such as for a picture, makes a mesh that suits it.
     BRepTools.Clean_s(solid.shape.wrapped)
-    return Drawing(part, data, solid.shape, measured, solid)
+    return Drawing(part, data, solid.shape, measured, solid, marks)
 
 
 def draw_sketch(
@@ -325,16 +342,24 @@ def _one_line(pieces: list[Floats]) -> Floats:
     return line
 
 
-def _mesh(face: Face, unroller: Unroller) -> Mesh:
-    """Its points, which way the surface faces at each, where each is on a texture, and
-    its triangles."""
+def _mesh(face: Face, unroller: Unroller, marks: tuple[Mark, ...]) -> Mesh:
+    """Its points, which way the surface faces at each, where each is on a texture, its
+    triangles, and where each point is on the pattern of a thread, if it has one."""
     mesh = read_mesh(face)
     if not mesh:  # Open CASCADE couldn't. The rest of the part can still be drawn.
         nothing = np.zeros((0, 3), np.float32)
-        return nothing, nothing, nothing[:, :2], np.zeros((0, 3), np.uint32)
+        return nothing, nothing, nothing[:, :2], np.zeros((0, 3), np.uint32), None
+    laid_out = unroller.lay_out(face, mesh)
+    values = np.hstack((mesh.points, mesh.normals, laid_out))
+    pattern = lay_threads(face, mesh, values, marks) if marks else None
+    if pattern:
+        values = pattern.values
+        values[:, 3:6] /= np.linalg.norm(values[:, 3:6], axis=1, keepdims=True)
+    points, normals, uvs = np.split(values.astype(np.float32), (3, 6), axis=1)
     return (
-        mesh.points.astype(np.float32),
-        mesh.normals.astype(np.float32),
-        unroller.lay_out(face, mesh).astype(np.float32),
-        mesh.triangles.astype(np.uint32),
+        points,
+        normals,
+        uvs,
+        (pattern.triangles if pattern else mesh.triangles).astype(np.uint32),
+        pattern.places.astype(np.float32) if pattern else None,
     )

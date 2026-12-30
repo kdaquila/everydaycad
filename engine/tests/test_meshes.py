@@ -576,6 +576,7 @@ def test_everything_the_table_says_no_to_is_refused_with_its_reason(make: Make):
         "Part.fillet": lambda: part.fillet(["x"], 2),
         "Part.chamfer": lambda: part.chamfer(["x"], 2),
         "Part.shell": lambda: part.shell(2),
+        "Part.thread": lambda: part.thread("x", "M6"),
         "Part.combine": lambda: part.combine(plate),
         "Part.array_line": lambda: part.array_line("x", "X", 5, count=2),
         "Part.array_circle": lambda: part.array_circle("x", "Z", count=2),

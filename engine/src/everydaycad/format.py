@@ -94,6 +94,7 @@ from everydaycad.format_types import (
     Step,
     Sweep,
     SymmetryConstraint,
+    Thread,
     ThroughAxis,
     ThroughPlace,
     TouchingPlace,
@@ -1532,6 +1533,8 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
             yield from _check_blend(document, step, here)
         elif isinstance(step, Shell):
             yield from _check_shell(document, step, here)
+        elif isinstance(step, Thread):
+            yield from _check_thread(document, step, here)
         elif isinstance(step, Array):
             yield from _check_array(document, step, steps, checker, here)
         elif isinstance(step, Mirror):
@@ -2277,6 +2280,23 @@ def _check_shell(document: EcadDocument, step: Shell, here: str) -> Iterator[Pro
             seen.add(name)
 
 
+def _check_thread(document: EcadDocument, step: Thread, here: str) -> Iterator[Problem]:
+    if step.size is not None and step.pitch is not None:
+        message = "A common size has its own pitch. Take out the size or the pitch."
+        yield Problem(f"{here}/pitch", message)
+    elif step.size is None and step.pitch is None:
+        yield Problem(here, "Give this thread a size, such as M6, or a pitch.")
+    if step.pitch is not None:
+        yield from _above_zero(step.pitch, f"{here}/pitch")
+    picked = [(f"{here}/face", step.face)]
+    if step.reach:
+        yield from _above_zero(step.reach.distance, f"{here}/reach/distance")
+        picked.append((f"{here}/reach/face", step.reach.face))
+    for where, name in picked:
+        if is_plane(name) or kind_of(document, name) == "edge":
+            yield Problem(where, f'"{name}" isn\'t a face. Pick a face.')
+
+
 def _check_array(
     document: EcadDocument,
     step: Array,
@@ -2346,6 +2366,14 @@ def why_not_repeated(array: repeating.Repeating, other: Step) -> str | None:
             f"{called} is a {other.kind}, and those can't be repeated. Take it out. "
             "One on the original goes on every copy by itself, also if it is added "
             "after the array."
+        )
+    if isinstance(other, Thread):
+        its = "the other side" if is_mirror else "every copy"
+        return (
+            f"{called} is a thread, and those can't be "
+            f"{'mirrored' if is_mirror else 'repeated'}. Take it out. One on the "
+            f"original goes on {its} by itself, also if it is added after the "
+            f"{'mirror' if is_mirror else 'array'}."
         )
     if array.part is None:
         if repeating.is_of_parts(other):

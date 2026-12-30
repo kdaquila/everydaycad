@@ -366,6 +366,9 @@
           "$ref": "#/$defs/Shell"
         },
         {
+          "$ref": "#/$defs/Thread"
+        },
+        {
           "$ref": "#/$defs/Import"
         },
         {
@@ -2225,6 +2228,75 @@
           "description": "True to put the walls around the part, so that the part as it was is the hollow. The other side of a wall is then hollow/outside(plate/l1)."
         }
       }
+    },
+    "ThreadReach": {
+      "type": "object",
+      "description": "How far a thread goes, if not along all of its face.",
+      "additionalProperties": false,
+      "required": ["face", "distance"],
+      "properties": {
+        "face": {
+          "$ref": "#/$defs/GeometryName",
+          "description": "The face at the end where the thread starts, such as bolt/top. It has to touch the round face there."
+        },
+        "distance": {
+          "$ref": "#/$defs/Size",
+          "description": "How far it goes from there, along the axis."
+        }
+      }
+    },
+    "Thread": {
+      "type": "object",
+      "description": "Marks a round face as threaded, on a rod or in a hole. The shape stays a plain cylinder, and a thread pattern shows on it in Realistic. It has a size or a pitch, and never both. For a real thread, sweep a sketch along a helix.",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "part", "face"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "const": "thread"
+        },
+        "description": {
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/Id"
+        },
+        "group": {
+          "$ref": "#/$defs/StepGroup"
+        },
+        "face": {
+          "$ref": "#/$defs/GeometryName",
+          "description": "The round face. An array or a mirror that repeats it takes the thread along."
+        },
+        "size": {
+          "$ref": "#/$defs/ThreadSize"
+        },
+        "pitch": {
+          "$ref": "#/$defs/Size",
+          "description": "How far one turn goes along the axis, for a thread without a common size."
+        },
+        "reach": {
+          "$ref": "#/$defs/ThreadReach",
+          "description": "Left out, the whole face is threaded."
+        },
+        "left_handed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Most threads are right-handed: turned clockwise, a screw goes away from you."
+        }
+      }
+    },
+    "ThreadSize": {
+      "type": "string",
+      "enum": ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "M14", "M16", "M20", "M24", "M30"],
+      "description": "A common metric size, with its usual pitch. M6 is 6 mm wide, and has a pitch of 1 mm. It has to fit the face."
     },
     "Import": {
       "type": "object",

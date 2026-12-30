@@ -43,6 +43,7 @@ export type Step =
   | Fillet
   | Chamfer
   | Shell
+  | Thread
   | Import
   | Mesh
   | Insert
@@ -122,6 +123,11 @@ export type SweepPath = AlongPath | HelixPath;
  * One thing that a loft goes through.
  */
 export type LoftSection = OutlineSection | PointSection;
+/**
+ * A common metric size, with its usual pitch. M6 is 6 mm wide, and has a pitch of 1 mm. It has to fit the face.
+ */
+export type ThreadSize =
+  "M1.6" | "M2" | "M2.5" | "M3" | "M4" | "M5" | "M6" | "M8" | "M10" | "M12" | "M14" | "M16" | "M20" | "M24" | "M30";
 /**
  * Which copy of an array: a number from 2 on, or with points the id of its point.
  */
@@ -1176,6 +1182,47 @@ export interface ShellWall {
    */
   faces: [GeometryName, ...GeometryName[]];
   thickness: Size;
+}
+/**
+ * Marks a round face as threaded, on a rod or in a hole. The shape stays a plain cylinder, and a thread pattern shows on it in Realistic. It has a size or a pitch, and never both. For a real thread, sweep a sketch along a helix.
+ */
+export interface Thread {
+  id: Id;
+  name: string;
+  kind: "thread";
+  description?: string;
+  part: Id;
+  group?: StepGroup;
+  /**
+   * The round face. An array or a mirror that repeats it takes the thread along.
+   */
+  face: GeometryName;
+  size?: ThreadSize;
+  /**
+   * How far one turn goes along the axis, for a thread without a common size.
+   */
+  pitch?: Size;
+  /**
+   * Left out, the whole face is threaded.
+   */
+  reach?: ThreadReach;
+  /**
+   * Most threads are right-handed: turned clockwise, a screw goes away from you.
+   */
+  left_handed?: boolean;
+}
+/**
+ * How far a thread goes, if not along all of its face.
+ */
+export interface ThreadReach {
+  /**
+   * The face at the end where the thread starts, such as bolt/top. It has to touch the round face there.
+   */
+  face: GeometryName;
+  /**
+   * How far it goes from there, along the axis.
+   */
+  distance: Size;
 }
 /**
  * Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.

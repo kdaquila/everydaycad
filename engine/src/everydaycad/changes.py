@@ -110,7 +110,7 @@ class Snapshot:
                         for width in widths
                     ]
                 # What is left out stays out.
-                for field in ("extent", "place", "path", "realistic"):
+                for field in ("extent", "place", "path", "realistic", "reach"):
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 for field in ("sections", "matches"):  # those of a loft
@@ -327,6 +327,11 @@ class _Words:
                 )
             case "open", _:
                 return _and(value) if value else "nothing"
+            case "reach", None:
+                return "all of the face"
+            case "reach", _:
+                far = self._show("distance", value["distance"], " mm")
+                return f"for {far} from {value['face']}"
             case "walls", _:
                 return " and ".join(
                     f"{self._show('thickness', wall['thickness'], ' mm')} at "
@@ -674,6 +679,15 @@ class _Words:
                 if fields.get("open"):
                     text += f", open at {self._show('open', fields['open'])}"
                 return text + (", outward" if fields.get("outward") else "")
+            case "steps" if fields["kind"] == "thread":
+                what = fields.get("size") or "a thread"
+                if fields.get("pitch") is not None:
+                    what += " with a pitch of "
+                    what += self._show("pitch", fields["pitch"], " mm")
+                hand = ", left-handed" if fields.get("left_handed") else ""
+                reach = fields.get("reach")
+                far = f", {self._show('reach', reach)}" if reach else ""
+                return f", which puts {what} on {fields['face']}{far}{hand}"
             case "steps" if fields["kind"] == "combine":
                 others, part = self._show("others", fields["others"]), fields["part"]
                 kept = " and keeps those too" if fields.get("keep") else ""
@@ -830,6 +844,13 @@ class _Words:
                 return f"{said} from {a} to {b}."
             now = f"is now mirrored across {b}" if b else "is no longer mirrored"
             return f"{_capital(thing)} {now}."
+        if field == "left_handed":
+            now = "left-handed" if b else "right-handed"
+            return f"{_capital(thing)} is now {now}."
+        if field == "reach":
+            if not b:
+                return f"{_capital(thing)} now covers all of the face."
+            return f"{_capital(thing)} now goes {self._show('reach', b)}."
         if field == "keep":
             now = "now keeps" if b else "no longer keeps"
             return f"{_capital(thing)} {now} the parts that it uses."

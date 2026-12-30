@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from everydaycad.naming import NamedSolid
     from everydaycad.placing import Placing
     from everydaycad.rebuild import ArrayResult, Rebuild
+    from everydaycad.threads import Mark
 
 KEPT = 4  # builds whose solids stay ready for measuring
 PICTURE_SIZE = (640, 480)
@@ -776,12 +777,13 @@ class _Desk:
         return Answer(job.asker, Compared(found))
 
     def _drawn(
-        self, id: str, solid: "NamedSolid | PartMesh"
+        self, id: str, solid: "NamedSolid | PartMesh", marks: "tuple[Mark, ...]"
     ) -> "Drawing | MeshDrawing | None":
-        """The drawing that was made of this very solid, if it is still there."""
+        """The drawing that was made of this very solid with the same threads, if it is
+        still there."""
         for ready in self._ready.values():
             drawing = ready.drawings.get(id)
-            if drawing and drawing.source is solid:
+            if drawing and drawing.source is solid and drawing.marks == marks:
                 return drawing
         return None
 
@@ -854,10 +856,11 @@ class _Desk:
                 if self._is_dropped:
                     raise Outdated
                 try:
-                    drawings[id] = self._drawn(id, solid) or (
+                    marks = built.threads.get(id, ())
+                    drawings[id] = self._drawn(id, solid, marks) or (
                         draw_mesh(id, solid)
                         if isinstance(solid, PartMesh)
-                        else draw(id, solid)
+                        else draw(id, solid, marks)
                     )
                 except Exception as error:  # The other parts can still be shown.
                     log.exception("Something went wrong while drawing a part.")

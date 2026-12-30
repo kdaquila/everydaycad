@@ -6,6 +6,9 @@ All of them are calculated here, so they have no license to look after. Each is 
 square that goes on without a seam, and looks the same in every direction. It is gray,
 and only darkens the color of the material: white leaves it as it is. How many mm wide
 each is on a part is in `looks.json`.
+
+It also draws one turn of a thread, into `engine/src/everydaycad/patterns`. See
+`thread_pattern.py`.
 """
 
 from collections.abc import Callable
@@ -14,11 +17,13 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 
-from everydaycad.picture import gray_png
+from everydaycad.picture import color_png, gray_png
+from everydaycad.thread_pattern import lean_at, light_at
 
 type Array = NDArray[np.float64]
 
 FOLDER = Path(__file__).parents[1] / "engine" / "src" / "everydaycad" / "textures"
+PATTERNS = FOLDER.with_name("patterns")
 LEVELS = 64
 """Fewer shades of gray make smaller files."""
 
@@ -127,7 +132,23 @@ def draw(name: str) -> NDArray[np.uint8]:
     return ((image * levels).round() * (255 / levels)).round().astype(np.uint8)
 
 
+def thread() -> tuple[NDArray[np.uint8], NDArray[np.uint8]]:
+    """Which way the surface of a thread leans, as a normal map, and how much light gets
+    there. Both only change from left to right, so a few rows are enough."""
+    wide, high = 128, 4
+    across = (np.arange(wide) + 0.5) / wide
+    leans = lean_at(across)
+    ways = np.stack((np.sin(leans), np.zeros(wide), np.cos(leans)), axis=1)
+    normal = np.tile(((ways + 1) * 127.5).round().astype(np.uint8), (high, 1, 1))
+    shade = np.tile((light_at(across) * 255).round().astype(np.uint8), (high, 1))
+    return normal, shade
+
+
 def main() -> None:
+    PATTERNS.mkdir(exist_ok=True)
+    normal, shade = thread()
+    (PATTERNS / "thread-normal.png").write_bytes(color_png(normal))
+    (PATTERNS / "thread-shade.png").write_bytes(gray_png(shade))
     FOLDER.mkdir(exist_ok=True)
     for name in TEXTURES:
         path = FOLDER / f"{name.replace(' ', '-')}.png"

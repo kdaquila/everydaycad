@@ -665,6 +665,12 @@ class Model(_Repeats["Part | Array"]):
         return self._find("shell", Shell)
 
     @property
+    def threads(self) -> Lookup["Thread"]:
+        """Every step that marks a round face as threaded. For the faces that have one,
+        copies too, look at `Face.threads` of each in `Part.faces`."""
+        return self._find("thread", Thread)
+
+    @property
     def combines(self) -> Lookup["Combine"]:
         """Every step that joins parts, cuts one with another, or keeps what they
         share."""
@@ -2464,6 +2470,7 @@ class Model(_Repeats["Part | Array"]):
             light=light or ("studio" if realistic else None),
             placings=[part._placing for part in shown],
             camera=saved._exact() if saved else None,
+            threads=[self.rebuild().threads.get(part.id, ()) for part in shown],
         )
         path.write_bytes(picture)
         return path
@@ -4351,6 +4358,44 @@ class Part(_Repeats["AnyStep"]):
         self._home.steps.append(step)
         return Shell(self._model, step, self._home)
 
+    def thread(
+        self,
+        face: "Faced",
+        size: "ThreadSize | None" = None,
+        *,
+        pitch: Size | None = None,
+        length: Size | None = None,
+        start: "Faced | None" = None,
+        left_handed: bool = False,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> "Thread":
+        """Mark a round face as threaded, on a rod or in a hole. The shape stays a plain
+        cylinder, also in STEP and STL files. A thread pattern shows on it in Realistic,
+        in renders, in pictures with `realistic=True` and in `.glb` files.
+
+        `size` is a common metric one, such as "M6", with its usual pitch. It has to fit
+        the face: `ecad.thread_sizes` says which ones do. For any other, give a `pitch`
+        instead.
+
+        All of the face is threaded. With `length`, only that much is, from the face
+        `start` on, such as `shaft.top`. That has to touch an end of the round one.
+
+        A copy in an array, a mirror or an inserted part has the thread too. For a real
+        thread, sweep a sketch along a `Helix`.
+        """
+        self._check_here()
+        step = _make(
+            ft.Thread,
+            **self._step_words("thread", name, description),
+            face=_one_face(self._home, face),
+            **_thread_size(self._model, size, pitch),
+            reach=_thread_reach(self._model, self._home, length, start),
+            left_handed=_yes(left_handed),
+        )
+        self._home.steps.append(step)
+        return Thread(self._model, step, self._home)
+
     def mirror(
         self,
         across: "Flat",
@@ -4594,13 +4639,17 @@ class Part(_Repeats["AnyStep"]):
 
     def _measured(self) -> "Measured":
         """Everything on it, where it is now."""
-        from everydaycad.measure import all_in_place
+        from everydaycad.measure import all_in_place, face_threads
 
         drawn, placing = self._drawn(), self._placing
         known = self._model._in_place
         if self.id not in known or known[self.id][0] != placing:
             placed = all_in_place(drawn, placing)
-            faces = [replace(face, part=self) for face in placed.faces]
+            marks = self._model.rebuild().threads.get(self.id, ())
+            faces = [
+                replace(face, part=self, threads=face_threads(at_first.exact, marks))
+                for at_first, face in zip(drawn.faces, placed.faces, strict=True)
+            ]
             known[self.id] = (placing, replace(placed, faces=faces))
         return known[self.id][1]
 
@@ -5463,6 +5512,7 @@ def _follow_split(
                 place.along = round((along - part) / (1 - part), 6)
 
 
+type ThreadSize = ft.ThreadSize
 type AnyStep = (
     Sketch
     | Plane
@@ -5476,6 +5526,7 @@ type AnyStep = (
     | Fillet
     | Chamfer
     | Shell
+    | Thread
     | Combine
     | Import
     | Mesh
@@ -5507,6 +5558,7 @@ def _step(model: Model, data: ft.Step, home: ft.EcadDocument) -> AnyStep:
         "fillet": Fillet,
         "chamfer": Chamfer,
         "shell": Shell,
+        "thread": Thread,
         "combine": Combine,
         "import": Import,
         "mesh": Mesh,
@@ -7143,6 +7195,120 @@ class Shell(Step[ft.Shell]):
             if (left := [it for it in wall.faces if it not in names])
         ]
         self.data.walls = walls or None
+
+
+def _one_face(home: ft.EcadDocument, face: "Faced") -> str:
+    names = _faces(home, face)
+    if len(names) != 1:
+        raise ValueError("Pass one face.")
+    return names[0]
+
+
+def _thread_size(
+    model: Model, size: str | None, pitch: Size | None
+) -> dict[str, object]:
+    if (size is None) == (pitch is None):
+        message = 'Give a common size, such as "M6", or a pitch, and not both.'
+        raise ValueError(message)
+    if pitch is not None:
+        _above_zero(model, "The pitch", pitch)
+    return {"size": size, "pitch": pitch}
+
+
+def _thread_reach(
+    model: Model, home: ft.EcadDocument, length: Size | None, start: "Faced | None"
+) -> ft.ThreadReach | None:
+    if (length is None) != (start is None):
+        message = "Give a length together with start, the face at the end that the "
+        raise ValueError(f"{message}thread starts from, such as shaft.top.")
+    if length is None or start is None:
+        return None
+    _above_zero(model, "The length", length)
+    return _make(ft.ThreadReach, face=_one_face(home, start), distance=length)
+
+
+class Thread(Step[ft.Thread]):
+    """Marks a round face as threaded. The shape stays a plain cylinder."""
+
+    @property
+    def face(self) -> str:
+        """The name of the face that it is on."""
+        return self.data.face
+
+    @property
+    def size(self) -> str | None:
+        """A common size, such as "M6". None if it only has a pitch."""
+        return self.data.size
+
+    @property
+    def pitch(self) -> Size:
+        """How far one turn goes along the axis. A common size has its usual one."""
+        if self.data.pitch is not None:
+            return self.data.pitch
+        from everydaycad.threads import COMMON
+
+        assert self.data.size is not None
+        return COMMON[self.data.size].pitch
+
+    @property
+    def length(self) -> Size | None:
+        """How far it goes from `start`, or None if all of the face is threaded."""
+        return self.data.reach.distance if self.data.reach else None
+
+    @property
+    def start(self) -> str | None:
+        """The name of the face that it starts at, if it isn't on all of its face."""
+        return self.data.reach.face if self.data.reach else None
+
+    @property
+    def left_handed(self) -> bool:
+        """Whether it goes the opposite way of most threads."""
+        return self.data.left_handed
+
+    @left_handed.setter
+    def left_handed(self, left_handed: bool) -> None:
+        self._check_here()
+        self.data.left_handed = _yes(left_handed)
+
+    def resize(
+        self, size: "ThreadSize | None" = None, *, pitch: Size | None = None
+    ) -> None:
+        """Give it another common size, such as "M8", or a pitch instead."""
+        self._check_here()
+        _thread_size(self._model, size, pitch)
+        self.data.size, self.data.pitch = size, pitch
+
+    def move_to(self, face: "Faced") -> None:
+        """Put it on another round face. If it has a length, set that again after this,
+        as the other face has other ends."""
+        self._check_here()
+        self.data.face = _one_face(self._home, face)
+
+    def set_length(self, length: Size | None, start: "Faced | None" = None) -> None:
+        """Thread only this much, from the face `start` on. That can be left out to keep
+        the one there is. `None` threads all of the face again."""
+        self._check_here()
+        if start is None and length is not None:
+            start = self.start
+        self.data.reach = _thread_reach(self._model, self._home, length, start)
+
+
+def thread_sizes(face: "Face") -> list[str]:
+    """The common sizes that fit a round face, such as `part.face("shaft/c1")`, the most
+    likely one first. Empty if none does.
+
+    A rod is as wide as its thread. A hole can be that wide too, or narrower, as it is
+    before the thread is cut: 5 mm for M6."""
+    from everydaycad.measure import Face
+    from everydaycad.threads import Round, sizes_for
+
+    if not isinstance(face, Face):
+        message = 'Pass a face of a part, such as part.face("shaft/c1"), not '
+        raise TypeError(f"{message}{type(face).__name__}.")
+    there = Round.of(face.exact)
+    if there is None:
+        raise ValueError(f"\"{face.name}\" isn't round, so it can't have a thread.")
+    return sizes_for(2 * there.radius, there.is_hole)
 
 
 def _others(part: Part, others: "Part | Iterable[Part]") -> list[Part]:

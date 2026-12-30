@@ -1736,6 +1736,14 @@ class FaceShape(BaseModel):
     """
     The middle of a flat face. For a cylinder, halfway along its axis.
     """
+    hollow: bool | None = None
+    """
+    Only for a cylinder: whether it is the wall of a hole. Left out if not.
+    """
+    threads: list[str] | None = None
+    """
+    The steps that made the threads on it. On a copy, that is the step on the original. Left out if there are none.
+    """
     beside: FacePlaces
     """
     The faces next to it.
@@ -2014,6 +2022,10 @@ class PartShape(BaseModel):
     """
     Only there if it is a mesh from an STL or OBJ file. All of it is one face then, and it has no edges or corners.
     """
+    threaded: bool | None = None
+    """
+    Whether any of its faces has a thread. Left out if not.
+    """
 
 
 class LoftShape(BaseModel):
@@ -2279,7 +2291,7 @@ class SyncedCopies(BaseModel):
 
 class Shapes(BaseModel):
     """
-    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), and for a mesh its lines (2 points of 3 floats each). Every number takes 4 bytes, the lowest byte first.
+    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
     """
 
     model_config = ConfigDict(

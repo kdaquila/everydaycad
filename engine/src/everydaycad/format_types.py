@@ -922,6 +922,46 @@ class Shell(BaseModel):
     """
 
 
+class ThreadReach(BaseModel):
+    """
+    How far a thread goes, if not along all of its face.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    face: GeometryName
+    """
+    The face at the end where the thread starts, such as bolt/top. It has to touch the round face there.
+    """
+    distance: Size
+    """
+    How far it goes from there, along the axis.
+    """
+
+
+type ThreadSize = Literal[
+    "M1.6",
+    "M2",
+    "M2.5",
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M8",
+    "M10",
+    "M12",
+    "M14",
+    "M16",
+    "M20",
+    "M24",
+    "M30",
+]
+"""
+A common metric size, with its usual pitch. M6 is 6 mm wide, and has a pitch of 1 mm. It has to fit the face.
+"""
+
+
 class Import(BaseModel):
     """
     Makes a part of one solid from a STEP file. The part is where the file has it, and has no history. Its faces are named after what they are and where they lie, such as motor/flat z 4 and motor/hole z 20 10 d 8.
@@ -1503,6 +1543,39 @@ How far an extrude goes.
 """
 
 
+class Thread(BaseModel):
+    """
+    Marks a round face as threaded, on a rod or in a hole. The shape stays a plain cylinder, and a thread pattern shows on it in Realistic. It has a size or a pitch, and never both. For a real thread, sweep a sketch along a helix.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    kind: Literal["thread"]
+    description: str | None = None
+    part: Id
+    group: StepGroup | None = None
+    face: GeometryName
+    """
+    The round face. An array or a mirror that repeats it takes the thread along.
+    """
+    size: ThreadSize | None = None
+    pitch: Size | None = None
+    """
+    How far one turn goes along the axis, for a thread without a common size.
+    """
+    reach: ThreadReach | None = None
+    """
+    Left out, the whole face is threaded.
+    """
+    left_handed: bool = False
+    """
+    Most threads are right-handed: turned clockwise, a screw goes away from you.
+    """
+
+
 class Insert(BaseModel):
     """
     Makes a part that is a copy of another one in this file, in the same document or another one. It has the shape that the original has after all its steps, and follows it when that changes. It starts where the original was drawn, or where its array puts it, and has a place of its own. Its faces and edges have the names of the original, with this step in front: crank-2/crank-bar/top, and crank-2/crank-bar/l1 & crank-2/crank-bar/top.
@@ -2043,6 +2116,7 @@ type Step = Annotated[
     | Fillet
     | Chamfer
     | Shell
+    | Thread
     | Import
     | Mesh
     | Insert

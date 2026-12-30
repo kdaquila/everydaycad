@@ -1,7 +1,7 @@
 """Measures parts, and their faces, edges and corners, from the exact shapes."""
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, cast
@@ -34,6 +34,7 @@ from nanocct.TopLoc import TopLoc_Location
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import Placing
 from everydaycad.shapes import Found, Shapes, find, find_shapes
+from everydaycad.threads import Mark, threads_on
 
 if TYPE_CHECKING:
     from everydaycad.api import Part
@@ -70,6 +71,22 @@ class NotMeasured(RuntimeError):
 
 
 @dataclass(frozen=True)
+class FaceThread:
+    """A thread that is marked on a round face. The face itself is a plain cylinder."""
+
+    size: str | None
+    """A common size, such as "M6". None if it only has a pitch."""
+    pitch: float
+    """How far one turn goes, in mm."""
+    left_handed: bool
+    """As it is here. On the other side of a mirror, it is the other way round."""
+    length: float
+    """How much of the face it covers, along the axis."""
+    step: str
+    """The id of the step that made it, also on a copy."""
+
+
+@dataclass(frozen=True)
 class Face:
     """One face of a part, as measured."""
 
@@ -92,6 +109,9 @@ class Face:
     """The build123d face, for anything this doesn't cover."""
     part: "Part | None" = field(default=None, repr=False, compare=False)
     """What it was taken from, to find it again after a change."""
+    threads: list[FaceThread] = field(default_factory=list)
+    """The threads that are marked on it. Mostly none or one, but a rod can have one at
+    each end."""
 
 
 @dataclass(frozen=True)
@@ -153,6 +173,15 @@ def measure(solid: NamedSolid) -> Measured:
         [_corner(found) for found in shapes.corners],
         shapes,
     )
+
+
+def face_threads(face: cad.Face, marks: Iterable[Mark]) -> list[FaceThread]:
+    """The threads on a face, where it was drawn."""
+    return [
+        FaceThread(it.size, it.pitch, it.is_left, tidy(on.length), it.step)
+        for on in threads_on(face, marks)
+        for it in [on.mark]
+    ]
 
 
 def in_place[T: Exact](shape: T, placing: Placing) -> T:

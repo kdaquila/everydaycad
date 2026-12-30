@@ -19,7 +19,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
 from math import floor, inf, isfinite, log10
 from typing import Any, Literal, NamedTuple, override
@@ -78,6 +78,7 @@ from everydaycad.format import (
     kind_of,
     lean_problem,
     limits_of,
+    on_copy,
     outlines_of,
     outside_fields,
     sketches_of,
@@ -141,6 +142,7 @@ from everydaycad.format_types import (
     SquarePlace,
     Step,
     Sweep,
+    Thread,
     ThroughAxis,
     ThroughPlace,
     TouchingPlace,
@@ -292,12 +294,25 @@ from everydaycad.tapering import (
     read_shape,
     settle,
 )
+from everydaycad.threads import (
+    COMMON,
+    Mark,
+    Round,
+    add_marks,
+    end_at,
+    sizes_for,
+    turned_round,
+)
 
 TARGET = "extent/face"
 """Where a step says which face it goes up to."""
 AXIS = "axis"
 """Where a step says what it turns around."""
 HELIX_AXIS = "path/axis"
+REACH = "reach/face"
+"""Where a thread says at which end it starts."""
+ON_PART = (Fillet, Chamfer, Shell, Thread)
+"""Steps that only go on faces and edges of their own part."""
 
 
 class Outdated(Exception):
@@ -366,6 +381,8 @@ class Rebuild:
     """The solid of each part, by part id. A part that no step made yet isn't here."""
     meshes: MutableMapping[str, PartMesh] = field(default_factory=dict)
     """The parts that are a mesh, from an STL or OBJ file. Those have no solid."""
+    threads: MutableMapping[str, tuple[Mark, ...]] = field(default_factory=dict)
+    """The threads that are marked on each part, by part id. Only parts with any."""
     sketches: MutableMapping[str, SketchResult] = field(default_factory=dict)
     """Where each sketch lies and how it was solved, by step id."""
     places: MutableMapping[str, SketchPlace] = field(default_factory=dict)
@@ -471,6 +488,8 @@ def _rebuild(
         if is_outdated():
             raise Outdated
         result.parts[id] = bench.solid(each)
+        if each.marks:
+            result.threads[id] = each.marks
     memory.last = {each.key: result.parts[id] for id, each in made.items()}
     _sort(file, result.problems, len(found))
     result.problems[:] = in_words(file, result.problems)
@@ -531,6 +550,9 @@ class _Made:
     """Those that made it. Every name on it starts with one of these."""
     build: Callable[[NamedSolid | None], NamedSolid]
     """Carries out the last step, given the solid before it."""
+    marks: tuple[Mark, ...] = ()
+    """The threads on it. The solid is the same without them, so the key doesn't have
+    them."""
 
 
 type _Version = tuple[int, _Made | None]
@@ -701,6 +723,10 @@ class _Builder:
             elif isinstance(step, Shell):
                 for where, text in _faces_in(step):
                     self._add_choices(here, where, text)
+            elif isinstance(step, Thread):
+                self._add_choices(here, "face", step.face)
+                if step.reach:
+                    self._add_choices(here, REACH, step.reach.face)
             elif isinstance(step, Array):
                 shape = step.shape.model_dump(warnings=False)
                 for where, key, text in strings(shape, "shape"):
@@ -973,7 +999,7 @@ class _Builder:
     def _choices(self, step: Step, field: str, lost: str) -> tuple[Choice, ...]:
         """What fits in this field instead of a lost name, as things are at this step.
         What is most like it comes first: pieces of it, then others of the same step."""
-        only = step.part if isinstance(step, (Fillet, Chamfer, Shell)) else None
+        only = step.part if isinstance(step, ON_PART) else None
         return self._fitting(self._wanted(step, field, lost), lost, only)
 
     def _fitting(
@@ -1017,10 +1043,12 @@ class _Builder:
     def _wanted(self, step: Step, field: str, lost: str) -> tuple[Wanted, ...]:
         """What kinds of things fit in a field, and are most like what was in it."""
         # An extrude can go up to any face, and a wall can be at any.
-        if field == TARGET or isinstance(step, Shell):
+        if field in {TARGET, REACH} or isinstance(step, Shell):
             return ("flat", "round", "other")
         if isinstance(step, (Fillet, Chamfer)):
             return ("straight", "circle", "curved")
+        if isinstance(step, Thread):
+            return ("round",)
         if field in {AXIS, HELIX_AXIS}:
             return ("straight", "round")
         if isinstance(step, Array):
@@ -1151,6 +1179,8 @@ class _Builder:
                 self._blend(step)
             case Shell():
                 self._shell(step)
+            case Thread():
+                self._thread(step)
             case Combine():
                 self._combine(step)
             case Import():
@@ -1727,6 +1757,137 @@ class _Builder:
         if refused:
             raise WrongFields(refused.wrong)
 
+    def _thread(self, step: Thread) -> None:
+        """Mark a round face. The solid stays the same, so there is nothing to build,
+        only to look up where that face is."""
+        before = self._part(step.part)
+        if before is None:
+            message = f'Part "{step.part}" wasn\'t made. Fix the step that makes it.'
+            raise StepError(message)
+        face = self._round(before, step.face)
+        if isinstance(face, Refused):
+            message = (
+                f"{face.why} Pick a round one, such as the side of a rod or a hole."
+            )
+            raise PickAgain("face", step.face, message)
+        wrong: list[Wrong] = []
+        if step.size is not None:
+            pitch, width = COMMON[step.size].pitch, 2 * face.radius
+            if not COMMON[step.size].fits(width, face.is_hole):
+                what = "hole" if face.is_hole else "face"
+                message = f"{step.size} doesn't fit this {what}, which is "
+                message += f"{round(width, 3):g} mm wide. "
+                fitting = sizes_for(width, face.is_hole)
+                message += (
+                    f"{' and '.join(fitting)} {'does' if len(fitting) == 1 else 'do'}."
+                    if fitting
+                    else "No common size does, so give the pitch instead."
+                )
+                wrong.append(Wrong("size", message))
+        else:
+            assert step.pitch is not None  # `check` made sure
+            pitch = self._formulas.length(step.pitch)
+            if pitch <= 0:
+                wrong.append(Wrong("pitch", "The pitch has to be more than 0."))
+        mark = Mark(
+            **{it.name: getattr(face, it.name) for it in fields(Round)},
+            step=step.id,
+            face=step.face,
+            pitch=pitch,
+            size=step.size,
+            is_left=step.left_handed,
+        )
+        if step.reach:
+            if not self._starts(step, before, step.reach.face):
+                mark = turned_round(mark)
+            length = self._formulas.length(step.reach.distance)
+            if length <= 0:
+                message = "The length has to be more than 0."
+                wrong.append(Wrong("reach/distance", message))
+            elif length > face.length + 1e-6:
+                message = f"This face is only {round(face.length, 3):g} mm long."
+                wrong.append(Wrong("reach/distance", f"{message} Make this shorter."))
+            mark = replace(mark, length=min(length, face.length), is_whole=False)
+        if not wrong and (
+            other := next((it for it in before.marks if mark.shared(it)), None)
+        ):
+            named = self._steps.get(other.step)
+            by = f' from "{named.name}"' if named else ""
+            message = f"There is a thread on this face already{by}. Pick another face, "
+            wrong.append(Wrong("face", f"{message}or delete one of the two."))
+        if wrong:
+            raise WrongFields(wrong)
+        marks = [mark]
+        for array in self._arrays_before(self._index, before):
+            marks += self._on_copies(marks, array, before)
+        made = replace(before, marks=add_marks(before.marks, marks))
+        self._bench.versions[self._number, step.part].append((self._index, made))
+
+    def _round(self, part: _Made, name: str) -> Round | Refused:
+        """Where a round face of a part is, or why there is none. Raises `StepError` if
+        the face isn't there."""
+        key = key_of("round", part.key, name)
+        found = self._memory.rounds.get(key)
+        if found is None:
+            face = self._face(name, "face", [self._bench.solid(part)])
+            found = Round.of(face) or Refused(f'"{name}" isn\'t a round face.')
+            self._memory.rounds.put(key, found)
+        return found
+
+    def _starts(self, step: Thread, part: _Made, name: str) -> bool:
+        """Whether a face touches the start of the one that has the thread, or else its
+        end."""
+        key = key_of("starts", part.key, step.face, name)
+        if (found := self._memory.starts.get(key)) is None:
+            solid = self._bench.solid(part)
+            own = self._face(step.face, "face", [solid])
+            other = self._face(name, REACH, [solid])
+            there = Round.of(own)
+            assert there
+            shapes = find_shapes(solid)
+            mine = {at for at, it in enumerate(shapes.faces) if it.shape == own}
+            ends: dict[int, bool] = {}
+            for at, _it in enumerate(shapes.faces):
+                if at in mine:
+                    continue
+                shared = [
+                    edge.shape
+                    for edge in shapes.edges
+                    if at in edge.faces and not mine.isdisjoint(edge.faces)
+                ]
+                if (is_start := end_at(there, shared)) is not None:
+                    ends[at] = is_start
+            picked = next(
+                (at for at, it in enumerate(shapes.faces) if it.shape == other), None
+            )
+            if picked not in ends:
+                message = f'"{name}" isn\'t at an end of the round face. Pick the face '
+                message += "that the thread starts at."
+                among = [shapes.faces[at].name for at in ends]
+                raise PickAgain(REACH, name, message, among)
+            found = ends[picked]
+            self._memory.starts.put(key, found)
+        return found
+
+    def _on_copies(self, marks: Iterable[Mark], array: Laid, part: _Made) -> list[Mark]:
+        """The threads on what an array or a mirror repeats, as they are on its copies.
+        `part` has those copies."""
+        found: list[Mark] = []
+        for mark in marks:
+            for copy, placing in zip(array.copies, array.placings, strict=True):
+                name = renamed(mark.face, array.inside, array.id, copy)
+                if name is None:
+                    continue
+                there = replace(mark.moved(placing), face=name)
+                if mark.is_whole:
+                    # The face can be longer there, as a hole through a thicker part is.
+                    with suppress(StepError):
+                        face = self._round(part, name)
+                        if isinstance(face, Round) and there.shared(face):
+                            there = there.along(face)
+                found.append(there)
+        return found
+
     def _combine(self, step: Combine) -> None:
         named = {part.id: part.name for part in self._document.parts}
         before = self._part(step.part)
@@ -1774,7 +1935,12 @@ class _Builder:
                 raise WrongFields([Wrong(where, str(error))]) from error
 
         brought = frozenset[str]().union(*(it.steps for it in others if not step.keep))
-        refused = self._change(step, key, before, build, brought)
+        marks = [
+            mark.moved(Placing.of(other.place))
+            for other, made in zip(step.others, others, strict=True)
+            for mark in made.marks
+        ]
+        refused = self._change(step, key, before, build, brought, marks)
         if refused:
             raise WrongFields(refused.wrong)
         if not step.keep:
@@ -1843,7 +2009,12 @@ class _Builder:
                 return solid.as_copy(step.id, given)
             return solid.as_copy(step.id, given, location_of(place))
 
-        self._change(step, key, None, build)
+        there = flip or place or DRAWN
+        marks = [
+            replace(it.moved(there), face=on_copy(step.id, it.face))
+            for it in original.marks
+        ]
+        self._change(step, key, None, build, marks=marks)
 
     def _place_of_copy(self, step: Insert) -> Placing | None:
         """Where the solid of this copy is seen from its original, if it is in an array.
@@ -1894,7 +2065,8 @@ class _Builder:
         left = skipped(step)
         copies = [it for it in array.all_copies() if it.id not in left]
         flip = copies[0].placing if isinstance(step, Mirror) else None
-        laid = Laid(step.id, inside, tuple(it.id for it in copies), flip)
+        placings = tuple(it.placing for it in copies)
+        laid = Laid(step.id, inside, tuple(it.id for it in copies), placings, flip)
         originals = [it for id in step.repeats or () for it in self._items(id)]
         if len(originals) * len(copies) > MOST_IN_ALL:
             message = f"That makes {len(originals) * len(copies):,} copies, and an "
@@ -1938,6 +2110,7 @@ class _Builder:
         if refused:
             raise StepError(refused.why)
         self._arrays[step.id] = array
+        self._mark_copies(step, laid)
 
     def _mirror(self, step: Mirror) -> None:
         """An array with one copy, on the other side. Of a whole part that is all that
@@ -1964,8 +2137,18 @@ class _Builder:
         if refused := self._change(step, key, before, build):
             raise StepError(refused.why)
         inside = frozenset(closure(self._steps, step))
-        array.laid = Laid(step.id, inside, (MIRRORED,), flip)
+        array.laid = Laid(step.id, inside, (MIRRORED,), (flip,), flip)
         self._arrays[step.id] = array
+        self._mark_copies(step, array.laid)
+
+    def _mark_copies(self, step: Repeating, array: Laid) -> None:
+        """Take the threads along to the copies that were just made."""
+        assert step.part is not None
+        versions = self._bench.versions[self._number, step.part]
+        at, made = versions[-1]
+        if made and made.marks:
+            marks = add_marks(made.marks, self._on_copies(made.marks, array, made))
+            versions[-1] = at, replace(made, marks=marks)
 
     def _flip(self, step: Mirror | Insert, across: str) -> tuple[Placing, Plain]:
         """To the other side of a flat face or a plane, and what stands for that."""
@@ -2149,11 +2332,14 @@ class _Builder:
         before: _Made | None,
         build: Callable[[NamedSolid | None], NamedSolid],
         brought: frozenset[str] = frozenset(),
+        marks: Iterable[Mark] = (),
     ) -> Refused | None:
         """Carry out a step that changes a part, or say why it can't be. `brought` are
-        the steps of other parts whose names are on it from now on."""
+        the steps of other parts whose names are on it from now on, and `marks` the
+        threads that come with them."""
         steps = (before.steps if before else frozenset()) | brought | {step.id}
-        made = _Made(key, before, steps, build)
+        had = before.marks if before else ()
+        made = _Made(key, before, steps, build, add_marks(had, marks))
         solid = None
         has_run_out = False
         if key in self._memory.made:

@@ -111,6 +111,8 @@ class Laid:
     """Every step that it repeats."""
     copies: tuple[str, ...]
     """Those that aren't skipped."""
+    placings: tuple[Placing, ...] = ()
+    """Where each of those is, seen from the original."""
     flip: Placing | None = None
     """For a mirror, what puts things on the other side."""
 
