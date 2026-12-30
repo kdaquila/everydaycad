@@ -464,8 +464,8 @@ def _ears(places: Points, out: Points) -> list[tuple[int, int, int]]:
     found: list[tuple[int, int, int]] = []
     i = 0
     while len(left) > 3:
-        # The next one is mostly near the last. An outline that crosses itself has no ear
-        # at some point. Then any corner has to do.
+        # The next one is mostly near the last. An outline that crosses itself can run
+        # out of ears. Then any corner has to do.
         around = ((i + step) % len(left) for step in range(len(left)))
         i = next((it for it in around if is_ear(it)), 0)
         found.append((left[i - 1], left[i], left[(i + 1) % len(left)]))
