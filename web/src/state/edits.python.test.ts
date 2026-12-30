@@ -1419,10 +1419,10 @@ model.parts["arm"].material = "plain"`,
     changed(
       plates,
       (file) => materials.putMaterial(file, ["base", "arm"], "cast iron"),
-      (file) => materials.colorMaterial(file, ["base", "arm"], "realistic", "#c0392b"),
-      (file) => materials.colorMaterial(file, ["base"], "shaded", "#ff0000"),
+      (file) => materials.adjustMaterial(file, ["base", "arm"], { color: "#c0392b" }),
+      (file) => materials.shadeMaterial(file, ["base"], "#ff0000"),
       (file) => materials.separateMaterial(file, ["arm"], "cast-iron-2")[0],
-      (file) => materials.colorMaterial(file, ["arm"], "shaded", undefined),
+      (file) => materials.shadeMaterial(file, ["arm"], undefined),
       (file) => materials.renameMaterial(file, "cast-iron-2", "Ärmel ß"),
       (file) => materials.separateMaterial(file, [], "cast-iron-2")[0],
     ),
@@ -1438,11 +1438,35 @@ other.shaded_color = None
 own.rename("Ärmel ß")
 own.copy()`,
   ],
+  "roughness, metallic, opacity, a coat and a sheen": [
+    changed(
+      plates,
+      (file) => materials.adjustMaterial(file, ["base"], { roughness: 0.6, metallic: 0.25 }),
+      (file) => materials.adjustMaterial(file, ["base"], { opacity: 0.5, coat: { amount: 0.8 } }),
+      (file) => materials.adjustMaterial(file, ["base"], { coat: { roughness: 0.3 } }),
+      (file) => materials.separateMaterial(file, ["arm"], "plain-2")[0],
+      // One without a coat remembers how rough it was, and one that is as good as none is left out.
+      (file) => materials.adjustMaterial(file, ["base"], { coat: { amount: 0 } }),
+      (file) => materials.adjustMaterial(file, ["arm"], { coat: { amount: 0, roughness: 0.1 } }),
+      (file) =>
+        materials.adjustMaterial(file, ["arm"], { sheen: { amount: 0.4, color: "#ffeedd" } }),
+    ),
+    `
+own = model.materials["plain"].copy()
+model.parts["base"].material = own
+own.roughness, own.metallic, own.opacity = 0.6, 0.25, 0.5
+own.coat, own.coat_roughness = 0.8, 0.3
+other = own.copy()
+model.parts["arm"].material = other
+own.coat = 0
+other.coat, other.coat_roughness = 0, 0.1
+other.sheen, other.sheen_color = 0.4, "#ffeedd"`,
+  ],
   "materials that are deleted": [
     changed(
       plates,
-      (file) => materials.colorMaterial(file, ["base"], "realistic", "#c0392b"),
-      (file) => materials.colorMaterial(file, ["arm"], "realistic", "#2980b9"),
+      (file) => materials.adjustMaterial(file, ["base"], { color: "#c0392b" }),
+      (file) => materials.adjustMaterial(file, ["arm"], { color: "#2980b9" }),
       (file) => materials.removeMaterial(file, "plain-2"),
     ),
     `

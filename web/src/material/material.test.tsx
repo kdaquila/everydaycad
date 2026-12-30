@@ -2,11 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
+import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
 import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { addInsert, newFile } from "@/state/edits";
-import { openFile, undo } from "@/state/file";
+import { openFile, setMaterial, undo } from "@/state/file";
 import { BUILT_IN, lookOf, materialOn } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { showPanel } from "@/state/window";
@@ -184,9 +185,177 @@ test("a color shows on every part that has it while it is picked, and is saved o
 
   act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
   expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, color: "#bb0000" });
-  expect(useTrying.getState().color).toBeUndefined();
+  expect(useTrying.getState().edit).toBeUndefined();
   act(() => void undo());
   expect(own()).toEqual([red]);
+});
+
+const slider = (name: string) => screen.getByRole<HTMLInputElement>("slider", { name });
+const number = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
+const slide = (name: string, value: number) =>
+  fireEvent.input(slider(name), { target: { value: String(value) } });
+const typeIn = (name: string, value: string) => {
+  fireEvent.change(number(name), { target: { value } });
+  fireEvent.blur(number(name));
+};
+
+test("dragging a slider shows at once, and is saved once", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  expect(slider("Roughness").value).toBe("0.38");
+  slide("Roughness", 0.5);
+  slide("Roughness", 0.7);
+  expect(number("Roughness").value).toBe("0.7");
+  expect(useTrying.getState()).toMatchObject({ shown: ["arm", "leg"], look: { roughness: 0.7 } });
+  expect(openFile()).toBe(before);
+  fireEvent.pointerUp(slider("Roughness"));
+  expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, roughness: 0.7 });
+  expect(useTrying.getState().edit).toBeUndefined();
+  act(() => void undo());
+  expect(openFile()).toEqual(before);
+
+  slide("Metallic", 0.5);
+  slide("Metallic", 0); // Back where it was, there is nothing to undo.
+  fireEvent.pointerUp(slider("Metallic"));
+  expect(openFile()).toEqual(before);
+});
+
+test("a key that is let go doesn't end a drag", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  fireEvent.pointerDown(slider("Roughness"));
+  slide("Roughness", 0.5);
+  fireEvent.keyUp(slider("Roughness"), { key: "Shift" });
+  expect(openFile()).toBe(before);
+  slide("Roughness", 0.7);
+  fireEvent.pointerUp(slider("Roughness"));
+  expect(own()?.[0]?.realistic.roughness).toBe(0.7);
+  act(() => void undo());
+  expect(openFile()).toEqual(before);
+});
+
+test("the slider keeps the keyboard when it makes a material of your own", () => {
+  renderPanel();
+  pick("base");
+  const it = slider("Opacity");
+  it.focus();
+  slide("Opacity", 0.99);
+  slide("Opacity", 0.98);
+  fireEvent.keyUp(it, { key: "ArrowLeft" });
+  expect(own()?.[1]).toMatchObject({ id: "plain-2", realistic: { opacity: 0.98 } });
+  expect(document.activeElement).toBe(it);
+  expect(slider("Opacity")).toBe(it);
+});
+
+test("a number can be typed, but only from 0 to 1", () => {
+  renderPanel();
+  pick("arm");
+  typeIn("Metallic", "0.255");
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+  typeIn("Metallic", "2");
+  expect(screen.getByText("Type a number from 0 to 1.")).toBeDefined();
+  expect(number("Metallic").ariaInvalid).toBe("true");
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+  number("Metallic").focus();
+  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
+  expect(number("Metallic").value).toBe("0.255");
+  number("Metallic").focus();
+  fireEvent.change(number("Metallic"), { target: { value: "0.5" } });
+  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+});
+
+test("a wrong number goes when the parts get another material", () => {
+  renderPanel();
+  pick("arm");
+  typeIn("Roughness", "5");
+  expect(number("Roughness").ariaInvalid).toBe("true");
+  act(() => setMaterial(["arm"], "brass"));
+  expect(number("Roughness").value).toBe("0.22");
+  expect(number("Roughness").ariaInvalid).toBe("false");
+});
+
+test("Tab reaches the settings that an amount turns on", () => {
+  renderPanel();
+  pick("arm");
+  fireEvent.click(button("Coat"));
+  number("Coat amount").focus();
+  fireEvent.change(number("Coat amount"), { target: { value: "0.7" } });
+  fireEvent.keyDown(number("Coat amount"), { key: "Tab" });
+  expect(slider("Coat roughness").disabled).toBe(false); // Before the browser looks for it.
+  fireEvent.blur(number("Coat amount"));
+  expect(own()?.[0]?.realistic.coat).toEqual({ amount: 0.7, roughness: 0.1 });
+});
+
+test("Ctrl+Z on a slider undoes, and its arrows stay its own", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  const it = slider("Roughness");
+  it.focus();
+  slide("Roughness", 0.5);
+  fireEvent.keyUp(it, { key: "ArrowRight" });
+  const isTaken = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "target", { value: it });
+    act(() => onKeyDown(event));
+    return event.defaultPrevented;
+  };
+  expect(isTaken({ key: "ArrowRight" })).toBe(false);
+  expect(isTaken({ key: "Home" })).toBe(false);
+  expect(isTaken({ key: "z", ctrlKey: true })).toBe(true);
+  expect(openFile()).toEqual(before);
+});
+
+test("a built-in material keeps its texture when it gets a coat", () => {
+  renderPanel();
+  act(() => setMaterial(["base"], "wood"));
+  pick("base");
+  fireEvent.click(button("Coat"));
+  slide("Coat amount", 0.8);
+  expect(useTrying.getState().look?.texture).toBe("wood");
+  fireEvent.pointerUp(slider("Coat amount"));
+  const made = { texture: "wood", coat: { amount: 0.8, roughness: 0.1 } };
+  expect(own()?.[1]?.realistic).toMatchObject(made);
+  typeIn("Roughness", "0.4");
+  expect(own()?.[1]?.realistic).toMatchObject({ ...made, roughness: 0.4 });
+});
+
+test("coat and sheen are folded until a material has them", () => {
+  renderPanel();
+  pick("arm");
+  for (const title of ["Coat", "Sheen"]) expect(button(title).ariaExpanded).toBe("false");
+  expect(screen.queryByRole("slider", { name: "Coat amount" })).toBeNull();
+
+  fireEvent.click(button("Coat"));
+  expect(slider("Coat roughness").disabled).toBe(true);
+  slide("Coat amount", 0.8);
+  expect(slider("Coat roughness").disabled).toBe(false);
+  fireEvent.pointerUp(slider("Coat amount"));
+  typeIn("Coat roughness", "0.3");
+  expect(own()?.[0]?.realistic).toEqual({
+    ...red.realistic,
+    coat: { amount: 0.8, roughness: 0.3 },
+  });
+  // Without a coat it is still open, and knows how rough it was.
+  slide("Coat amount", 0);
+  fireEvent.pointerUp(slider("Coat amount"));
+  expect(slider("Coat roughness").value).toBe("0.3");
+  expect(slider("Coat roughness").disabled).toBe(true);
+  typeIn("Coat amount", "0.5");
+
+  fireEvent.click(button("Sheen"));
+  expect(screen.getByLabelText<HTMLInputElement>("Sheen color").disabled).toBe(true);
+  typeIn("Sheen amount", "1");
+  give("Sheen", "#ff8800");
+  expect(own()?.[0]?.realistic.sheen).toEqual({ amount: 1, roughness: 0.5, color: "#ff8800" });
+
+  pick("base");
+  expect(button("Coat").ariaExpanded).toBe("false");
+  pick("leg");
+  expect(button("Coat").ariaExpanded).toBe("true");
 });
 
 test("a click beside the color window keeps the color", () => {
@@ -209,7 +378,7 @@ test("Esc in the color window changes nothing", () => {
   const input = colorOf("Realistic");
   fireEvent.input(input, { target: { value: "#aa0000" } });
   fireEvent.input(input, { target: { value: "#c0392b" } });
-  expect(useTrying.getState().color).toBeUndefined();
+  expect(useTrying.getState().edit).toBeUndefined();
   fireEvent.blur(input);
   expect(openFile()).toBe(before);
 });

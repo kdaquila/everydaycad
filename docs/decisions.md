@@ -75,6 +75,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Variables sit in a grid, are shared across the file, and work in every number field.
 - Every part has a material, which alone decides how it looks. New ones have Plain, a real material with a name, and there is no None. It says nothing about what a part is made of. Parts have no color of their own, and don't get different ones by themselves.
   - A material has two sections, named after the ways to show parts: Shaded and Realistic. Each has a color, and the shaded one is the same as in Realistic until it is set.
+  - Realistic also has roughness, metallic and opacity, and folded away a coat and a sheen. That is all, so that the panel stays simple: no transmission, subsurface, dispersion, iridescence, anisotropy or glow of its own.
   - Those that are built in stay as they are. Changing one makes a material of your own, which is in the file. Any part can have it, and changing it changes all of them.
   - A copy has the material of its original until it gets another one.
   - Each one but Plain has a simple built-in texture, at real size, so that steel, wood or felt are easy to tell apart. It looks the same in Realistic, in realistic pictures from Python and in glTF. It is lined up with the part's longest side and measured from its origin, so it stays where it is when the part gets longer. There are no pictures of your own, no texture library, no textures for single faces, and no moving them by hand. glTF files have a UV map for that, to be used in Blender.

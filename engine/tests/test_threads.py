@@ -623,6 +623,21 @@ def test_it_shows_in_realistic_pictures_only(tmp_path: Path):
     assert (left != right).any()
 
 
+def test_a_coat_follows_the_thread(tmp_path: Path):
+    model, part = rod()
+    part.thread(ROD, "M6")
+    part.material = model.add_material("Lacquer", like="plastic", coat=1)
+    file = model.export(tmp_path / "rod.glb").read_bytes()
+    size = int.from_bytes(file[12:16], "little")
+    about = json.loads(file[20 : 20 + size])
+    coats = {
+        it["name"]: it["extensions"]["KHR_materials_clearcoat"]
+        for it in about["materials"]
+    }
+    assert "clearcoatNormalTexture" not in coats["Lacquer"]
+    assert coats["Lacquer thread"]["clearcoatNormalTexture"]["texCoord"] == 1
+
+
 def test_a_mesh_has_no_round_faces(tmp_path: Path):
     model, _part = rod()
     file = model.export(tmp_path / "rod.stl")

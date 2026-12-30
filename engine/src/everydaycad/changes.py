@@ -15,6 +15,7 @@ from typing import Any, Literal, override
 
 from everydaycad import format
 from everydaycad.format_types import EcadFile
+from everydaycad.materials import NUMBERS
 
 # A path of ids and field names, such as ("variables", "length", "value").
 type Key = tuple[str, ...]
@@ -28,6 +29,9 @@ LISTS = {
 
 # Fields whose own name doesn't read well in a sentence.
 CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
+
+# What a look has for a coat and a sheen that it doesn't say.
+WITHOUT: dict[str, Fields] = NUMBERS["without"]
 
 
 @dataclass(frozen=True)
@@ -774,11 +778,12 @@ class _Words:
             was, now = (it["color"] if it else "that of Realistic" for it in (a, b))
             return f"Shaded color of {thing} changed from {was} to {now}."
         if field == "realistic":
+            was, now = _settings(a), _settings(b)
             said = [
-                f"{it} from {self._show(it, a.get(it, 'none'))} "
-                f"to {self._show(it, b.get(it, 'none'))}"
-                for it in {**a, **b}
-                if a.get(it) != b.get(it)
+                f"{it} from {self._show(it, was.get(it, 'none'))} "
+                f"to {self._show(it, now.get(it, 'none'))}"
+                for it in {**was, **now}
+                if was.get(it) != now.get(it)
             ]
             return f"Realistic look of {thing} changed: {_and(said)}."
         if field == "place" and path[-2] == "parts":
@@ -1071,3 +1076,12 @@ def overlaps(change: Change, places: Iterable[Key]) -> bool:
     """Whether a change is in, or around, one of these places."""
     keys = [tuple(where.split("/")) for where in change.where]
     return any(a[: len(b)] == b[: len(a)] for a in keys for b in places)
+
+
+def _settings(realistic: Fields) -> Fields:
+    """Each setting of a look by itself, also of a coat or sheen it doesn't have."""
+    flat = {key: it for key, it in realistic.items() if key not in WITHOUT}
+    for layer, none in WITHOUT.items():
+        for key, value in (realistic.get(layer) or none).items():
+            flat[f"{layer} {key}"] = value
+    return flat

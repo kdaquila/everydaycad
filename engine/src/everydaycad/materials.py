@@ -11,7 +11,7 @@ import colorsys
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,27 @@ don't name it."""
 
 
 @dataclass(frozen=True)
+class Coat:
+    """A clear, shiny layer on top, such as varnish."""
+
+    amount: float
+    roughness: float
+
+
+@dataclass(frozen=True)
+class Sheen:
+    """A soft glow where the surface turns away, as on velvet."""
+
+    amount: float
+    roughness: float
+    color: str
+
+
+NO_COAT = Coat(**NUMBERS["without"]["coat"])
+NO_SHEEN = Sheen(**NUMBERS["without"]["sheen"])
+
+
+@dataclass(frozen=True)
 class Look:
     """Colors are as written for a screen. The rest is as in glTF, from 0 to 1."""
 
@@ -39,6 +60,8 @@ class Look:
     """The color for Shaded."""
     texture: str | None = None
     """For Realistic, by its name in `looks.json`. It is in `texturing.py`."""
+    coat: Coat = NO_COAT
+    sheen: Sheen = NO_SHEEN
 
 
 @dataclass(frozen=True)
@@ -64,7 +87,27 @@ KNOWN = {name: _built_in(name) for name in BUILT_IN}
 def look_of(own: OwnMaterial) -> Look:
     it = own.realistic
     shaded = own.shaded.color if own.shaded else it.color
-    return Look(it.color, it.roughness, it.metallic, it.opacity, shaded, it.texture)
+    return Look(
+        *(it.color, it.roughness, it.metallic, it.opacity, shaded, it.texture),
+        coat=Coat(**it.coat.model_dump()) if it.coat else NO_COAT,
+        sheen=Sheen(**it.sheen.model_dump()) if it.sheen else NO_SHEEN,
+    )
+
+
+def realistic_of(look: Look) -> RealisticLook:
+    """What the file says for it. A coat or sheen that is as good as none is left out,
+    but one that has another roughness or color keeps that for later."""
+    coat, sheen = look.coat, look.sheen
+    said: Json = {
+        "color": look.color,
+        "roughness": look.roughness,
+        "metallic": look.metalness,
+        "opacity": look.opacity,
+        "texture": look.texture,
+        "coat": None if coat == NO_COAT else asdict(coat),
+        "sheen": None if sheen == NO_SHEEN else asdict(sheen),
+    }
+    return RealisticLook.model_validate(said)
 
 
 def materials_in(file: EcadFile) -> dict[str, Dress]:
