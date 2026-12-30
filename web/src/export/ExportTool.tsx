@@ -6,15 +6,18 @@ import type { EcadDocument, Part } from "@/format";
 import { useCurrentDocument } from "@/state/file";
 import { Said } from "@/pieces/Said";
 
+import { describe } from "@/model/names";
 import {
   cancelExport,
   choose,
   chooseOnlySelected,
   finishExport,
+  inMm,
   partsFor,
+  whyNotOutline,
   whyNotReady,
 } from "./mode";
-import { type Fineness, type Format, useExport } from "./state";
+import { type Draft, type Fineness, type Format, isFlat, isMesh, useExport } from "./state";
 
 const FORMATS: [Format, string, string][] = [
   [
@@ -28,6 +31,16 @@ const FORMATS: [Format, string, string][] = [
     "Only triangles, in mm. It has no names, colors or materials, and the file can't say its units, so pick mm where you open it.",
   ],
   ["glb", "glTF", "Triangles with colors, materials, names and joints. For Blender and Godot."],
+  [
+    "svg",
+    "SVG",
+    "The outline of one sketch or flat face with its holes, in its real size. For laser cutters and craft cutters.",
+  ],
+  [
+    "dxf",
+    "DXF",
+    "The outline of one sketch or flat face with its holes, in mm. For laser cutters, CNC routers and other CAD programs.",
+  ],
 ];
 /** The numbers are those in `meshing.py`. */
 const FINENESS: [Fineness, string, number, number][] = [
@@ -57,6 +70,26 @@ function Choice({ name, isOn, onClick }: { name: string; isOn: boolean; onClick:
   );
 }
 
+/** What the outline is of, and how big it comes out. */
+function Outline({ draft, document }: { draft: Draft; document: EcadDocument }) {
+  const selected = useSelection((state) => state.selected);
+  const { flat } = draft;
+  const [thing] = selected;
+  if (!flat || !thing)
+    return <p className="text-small text-muted">{whyNotOutline(draft, document, selected)}</p>;
+  return (
+    <div className="rounded-control bg-chosen px-2 py-1 wrap-anywhere">
+      {describe(thing, document)}
+      <span className="block text-small text-muted">
+        {flat.made?.size &&
+          inMm(flat.made.size) + (flat.of.kind === "sketch" ? ", without construction lines" : "")}
+        {!flat.made && !flat.refusal && "Working out the size…"}
+        {flat.refusal && "No size, as it can't be exported"}
+      </span>
+    </div>
+  );
+}
+
 /** The panel that makes a file for other programs. */
 export function ExportTool() {
   const { draft, format, fineness } = useExport();
@@ -65,13 +98,15 @@ export function ExportTool() {
   if (!draft || !document) return null;
   const { parts, empty } = partsFor(document, selected, draft);
   const about = FORMATS.find(([each]) => each === format)?.[2];
-  const chosen = format === "step" ? undefined : fineness[format];
+  const chosen = isMesh(format) ? fineness[format] : undefined;
   const [, , within, turn] = FINENESS.find(([each]) => each === chosen) ?? [];
-  const { refusal, isBusy } = draft;
+  const { isBusy } = draft;
+  const isOutline = isFlat(format);
+  const refusal = isOutline ? draft.flat?.refusal : draft.refusal;
   return (
     <ToolPanel
       title="Export"
-      whyNotOk={whyNotReady(draft, parts)}
+      whyNotOk={isOutline ? whyNotOutline(draft, document, selected) : whyNotReady(draft, parts)}
       onOk={() => void finishExport()}
       onCancel={cancelExport}
       keepsFocus
@@ -87,31 +122,37 @@ export function ExportTool() {
         ))}
       </ToolGroup>
       <p className="text-small text-muted">{about}</p>
-      <ToolGroup label="Which parts">
-        <Choice
-          name="All parts"
-          isOn={!draft.isOnlySelected}
-          onClick={() => chooseOnlySelected(false)}
-        />
-        <Choice
-          name="Selected"
-          isOn={draft.isOnlySelected}
-          onClick={() => chooseOnlySelected(true)}
-        />
-      </ToolGroup>
-      <div className="max-h-40 overflow-y-auto text-small wrap-anywhere text-muted">
-        <p>
-          {parts.length
-            ? `${parts.length === 1 ? "1 part" : `${parts.length} parts`}: ${listed(parts)}`
-            : whyNotReady({ ...draft, isBusy: false }, parts)}
-        </p>
-        {empty.length > 0 && (
-          <p className="mt-1">
-            Not {listed(empty)}, as nothing makes {empty.length > 1 ? "them" : "it"} yet.
-          </p>
-        )}
-      </div>
-      {format !== "step" && chosen && (
+      {isOutline ? (
+        <Outline draft={draft} document={document} />
+      ) : (
+        <>
+          <ToolGroup label="Which parts">
+            <Choice
+              name="All parts"
+              isOn={!draft.isOnlySelected}
+              onClick={() => chooseOnlySelected(false)}
+            />
+            <Choice
+              name="Selected"
+              isOn={draft.isOnlySelected}
+              onClick={() => chooseOnlySelected(true)}
+            />
+          </ToolGroup>
+          <div className="max-h-40 overflow-y-auto text-small wrap-anywhere text-muted">
+            <p>
+              {parts.length
+                ? `${parts.length === 1 ? "1 part" : `${parts.length} parts`}: ${listed(parts)}`
+                : whyNotReady({ ...draft, isBusy: false }, parts)}
+            </p>
+            {empty.length > 0 && (
+              <p className="mt-1">
+                Not {listed(empty)}, as nothing makes {empty.length > 1 ? "them" : "it"} yet.
+              </p>
+            )}
+          </div>
+        </>
+      )}
+      {isMesh(format) && chosen && (
         <div>
           <SelectField
             label="Fineness"

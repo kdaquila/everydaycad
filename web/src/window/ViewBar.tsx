@@ -17,7 +17,7 @@ const groups: CommandId[][] = [
   ["snapping"],
   ["section"],
   ["orthographic", "zoomToFit"],
-  ["xray", "wireframe", "shaded", "edges", "materials"],
+  ["xray", "wireframe", "shaded", "edges", "realistic"],
 ];
 
 const sectioning: CommandId[] = ["editSection", "flipSection"];
@@ -40,7 +40,7 @@ function MoreMenu({ label, ids }: { label: string; ids: CommandId[] }) {
 
 export function ViewBar() {
   const canRender = useRender((state) => state.canRender);
-  const isReal = useView((view) => view.shading === "materials");
+  const isReal = useView((view) => view.shading === "realistic");
   return (
     // In a narrow view it wraps. What is beside a short row can still be clicked.
     <div
@@ -60,7 +60,7 @@ export function ViewBar() {
             <CommandButton key={id} id={id} compact />
           ))}
           {ids.includes("section") && <MoreMenu label="Section" ids={sectioning} />}
-          {ids.includes("materials") && <ViewOptions />}
+          {ids.includes("realistic") && <ViewOptions />}
         </ToolGroup>
       ))}
     </div>

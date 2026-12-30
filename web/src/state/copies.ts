@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile, Insert, Part, Step } from "@/format";
+import type { EcadDocument, EcadFile, Insert, Step } from "@/format";
 
 import { combinedIn, within } from "./combining";
 import { builds } from "./repeating";
@@ -90,26 +90,6 @@ export function calledOnCopies(file: EcadFile, part: string, step: string) {
 /** The first step in front of each name. */
 const FIRST = /(?<![a-z0-9/-])[a-z0-9-]+(?=\/)/g;
 const OF_COPY = /(?<![a-z0-9/-])[a-z0-9-]+\//g;
-
-/** The material and color to show a part in. A copy looks like its original, as far as it has
- * nothing of its own. `dressed` in Python is the same. */
-export function dressed(
-  file: EcadFile | null | undefined,
-  document: EcadDocument,
-  part: Part,
-  seen: string[] = [],
-): Pick<Part, "material" | "color"> {
-  const { material, color } = part;
-  const original = insertOf(document, part.id)?.original;
-  // With a material of its own, the color of the original would be a wrong one.
-  if (!file || material || original === undefined || seen.includes(original))
-    return { material, color };
-  const home = homesOf(file).get(original);
-  const like = home?.parts.find(({ id }) => id === original);
-  if (!home || !like) return { material, color };
-  const look = dressed(file, home, like, [...seen, part.id]);
-  return { material: look.material, color: color ?? look.color };
-}
 
 /**
  * The original that a name on a copy goes back to: its document, and what it is called there. A name

@@ -54,7 +54,8 @@ model.set_variable(
 )
 
 # The flange, with a slot for the shank. The first part is the one that stays.
-flange = model.add_part("Flange", material="wood", color="#c89a62")
+flange_wood = model.add_material("Flange wood", like="wood", color="#c89a62")
+flange = model.add_part("Flange", material=flange_wood)
 side = flange.add_sketch("Flange side", on="XZ")
 box = side.rectangle("screw_at + 10.5", 10, at=("-(screw_at + 6)", -5))
 half = "flange_width / 2"
@@ -72,7 +73,8 @@ pin = model.add_part("Center pin", material="steel")
 pin.extrude(hole, half, back=half, name="Pin")
 
 # The shank, with a flat end that sits in the slot.
-shank = model.add_part("Shank", material="wood", color="#e0bd85")
+shank_wood = model.add_material("Shank wood", like="wood", color="#e0bd85")
+shank = model.add_part("Shank", material=shank_wood)
 flat = shank.add_sketch("Flat end outline", on="XZ")
 flat.slot((0, 0), (6, 0), 9)
 half = "shank_across / 2"
@@ -86,7 +88,8 @@ pivot = shank.add_sketch("Pivot outline", on="XZ")
 pivot.circle("pin + 0.1", at=(0, 0))
 shank.cut(pivot, name="Pivot")
 
-knuckle = model.add_part("Knuckle", color="#9c6b43")
+leather = model.add_material("Leather", color="#9c6b43")
+knuckle = model.add_part("Knuckle", material=leather)
 roll = knuckle.add_sketch("Knuckle side", on="XZ")
 roll.circle("knuckle", at=("knuckle_at", "-(shank_across + knuckle) / 2 + 1.5"))
 knuckle.extrude(roll, 5, back=5, name="Roll")
@@ -100,7 +103,8 @@ def add_axis(sketch: Sketch) -> str:
     return line
 
 
-moulding = model.add_part("Moulding", material="wood", color="#a9713f")
+moulding_wood = model.add_material("Moulding wood", like="wood", color="#a9713f")
+moulding = model.add_part("Moulding", material=moulding_wood)
 wood = moulding.add_sketch("Moulding side", on="XZ")
 axis = add_axis(wood)
 path = wood.path(
@@ -136,12 +140,14 @@ def draw_felt(sketch: Sketch, out: str, wide: str, top: str, drop: float) -> lis
     return [flank.conic_id, sketch.mirror([line, *curves], axis)[1]]
 
 
-under = model.add_part("Underfelt", material="felt", color="#8f3b34")
+red_felt = model.add_material("Red felt", like="felt", color="#8f3b34")
+under = model.add_part("Underfelt", material=red_felt)
 inner = under.add_sketch("Underfelt side", on="XZ")
 draw_felt(
     inner, "wood_there + 0.5", "(wood_there + 3.2)", "(wood_height + underfelt)", 0.5
 )
-felt = model.add_part("Felt", material="felt", color="#f1ecdf")
+white_felt = model.add_material("White felt", like="felt", color="#f1ecdf")
+felt = model.add_part("Felt", material=white_felt)
 outer = felt.add_sketch("Felt side", on="XZ")
 flanks = draw_felt(outer, "wood_there + 1.6", "head_depth / 2", "bore", 4.5)
 

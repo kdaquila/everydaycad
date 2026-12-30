@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import everydaycad as ecad
-from everydaycad.api import Part
+from everydaycad.api import Material, Part
 
 folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 
@@ -19,10 +19,10 @@ model.set_variable("pin", 5, description="Diameter of the holes")
 model.set_variable("thickness", 3)
 
 
-def add_bar(name: str, length: float, color: str) -> Part:
+def add_bar(name: str, length: float, material: Material) -> Part:
     """A flat bar with a hole at each end, drawn along x. Its length is a variable."""
     model.set_variable(name.lower(), length, description="From hole to hole")
-    part = model.add_part(name, color=color)
+    part = model.add_part(name, material=material)
     sketch = part.add_sketch(f"{name} outline")
     sketch.slot((0, 0), (name.lower(), 0), "pin * 2.5")
     for at, hole in ((0, "near"), (name.lower(), "far")):
@@ -32,11 +32,16 @@ def add_bar(name: str, length: float, color: str) -> Part:
     return part
 
 
+gray = model.add_material("Gray", color="#8a8f98")
+red = model.add_material("Red", color="#c0392b")
+yellow = model.add_material("Yellow", color="#d9a441")
+blue = model.add_material("Blue", color="#3a78b5")
+
 # All are drawn in the same place. The joints bring them to where they belong.
-base = add_bar("Base", 100, "#8a8f98")  # The first part stays where it is.
-crank = add_bar("Crank", 30, "#c0392b")
-rod = add_bar("Rod", 90, "#d9a441")
-rocker = add_bar("Rocker", 60, "#3a78b5")
+base = add_bar("Base", 100, gray)  # The first part stays where it is.
+crank = add_bar("Crank", 30, red)
+rod = add_bar("Rod", 90, yellow)
+rocker = add_bar("Rocker", 60, blue)
 
 
 def rim(part: Part, hole: str, side: str) -> str:

@@ -1,29 +1,37 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "pin", "value": 4, "description": "Diameter of the pins" },
     { "name": "bar", "value": 9, "description": "Width of the bars" },
     { "name": "thickness", "value": 3 }
+  ],
+  "materials": [
+    { "id": "gray", "name": "Gray", "realistic": { "color": "#8a8f98", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "red", "name": "Red", "realistic": { "color": "#c0392b", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "yellow", "name": "Yellow", "realistic": { "color": "#d9a441", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "brown", "name": "Brown", "realistic": { "color": "#9a6b45", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "cream", "name": "Cream", "realistic": { "color": "#d5cbb4", "roughness": 0.45, "metallic": 0, "opacity": 1 } }
   ],
   "documents": [
     {
       "id": "walker",
       "name": "Walker",
       "parts": [
-        { "id": "frame", "name": "Frame", "color": "#8a8f98" },
-        { "id": "crank", "name": "Crank", "color": "#c0392b" },
-        { "id": "left-upper-rod", "name": "Left upper rod", "color": "#d9a441" },
-        { "id": "left-lower-rod", "name": "Left lower rod", "color": "#d9a441" },
-        { "id": "left-inner-link", "name": "Left inner link", "color": "#9a6b45" },
-        { "id": "left-outer-link", "name": "Left outer link", "color": "#9a6b45" },
-        { "id": "left-thigh", "name": "Left thigh", "color": "#d5cbb4" },
-        { "id": "left-foot", "name": "Left foot", "color": "#d5cbb4" },
-        { "id": "right-upper-rod", "name": "Right upper rod", "color": "#d9a441" },
-        { "id": "right-lower-rod", "name": "Right lower rod", "color": "#d9a441" },
-        { "id": "right-inner-link", "name": "Right inner link", "color": "#9a6b45" },
-        { "id": "right-outer-link", "name": "Right outer link", "color": "#9a6b45" },
-        { "id": "right-thigh", "name": "Right thigh", "color": "#d5cbb4" },
-        { "id": "right-foot", "name": "Right foot", "color": "#d5cbb4" }
+        { "id": "frame", "name": "Frame", "material": "gray" },
+        { "id": "crank", "name": "Crank", "material": "red" },
+        { "id": "left-upper-rod", "name": "Left upper rod", "material": "yellow" },
+        { "id": "left-lower-rod", "name": "Left lower rod", "material": "yellow" },
+        { "id": "left-inner-link", "name": "Left inner link", "material": "brown" },
+        { "id": "left-outer-link", "name": "Left outer link", "material": "brown" },
+        { "id": "left-thigh", "name": "Left thigh", "material": "cream" },
+        { "id": "left-foot", "name": "Left foot", "material": "cream" },
+        { "id": "right-upper-rod", "name": "Right upper rod", "material": "yellow" },
+        { "id": "right-lower-rod", "name": "Right lower rod", "material": "yellow" },
+        { "id": "right-inner-link", "name": "Right inner link", "material": "brown" },
+        { "id": "right-outer-link", "name": "Right outer link", "material": "brown" },
+        { "id": "right-thigh", "name": "Right thigh", "material": "cream" },
+        { "id": "right-foot", "name": "Right foot", "material": "cream" }
       ],
       "steps": [
         {

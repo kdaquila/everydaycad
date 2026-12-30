@@ -42,7 +42,7 @@ const box = (id: string, name: string, place?: PartPlace) => ({
   ...(place && { place }),
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "gap", value: 4 }],
   documents: [
     {

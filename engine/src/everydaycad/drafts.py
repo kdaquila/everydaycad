@@ -203,7 +203,7 @@ class Drafts:
 
 def _empty_file(name: str) -> EcadFile:
     """The same as `newFile` makes in the page."""
-    file = EcadFile(version=1, variables=[], documents=[])
+    file = EcadFile(version=2, variables=[], documents=[])
     id = new_id(file, "document", name)
     document = EcadDocument(id=id, name=name, parts=[], steps=[], joints=[])
     file.documents.append(document)

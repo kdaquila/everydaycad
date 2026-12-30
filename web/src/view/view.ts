@@ -14,8 +14,8 @@ export interface View {
   /** The same, but only until the view turns away from the side it faces. */
   facing: boolean;
   aspect: number;
-  /** With "materials" you see what the parts are made of, in the light that was picked. */
-  shading: "wireframe" | "shaded" | "edges" | "materials";
+  /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
+  shading: "wireframe" | "shaded" | "edges" | "realistic";
   light: Light;
   /** How strong the lines of "edges" are, up to 1. */
   edgeOpacity: number;

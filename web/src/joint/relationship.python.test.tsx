@@ -35,7 +35,7 @@ import { useJoint } from "./state";
 /* The special kinds in the panel, and an align or a center from a file, with the real engine. */
 
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "gap", value: 4 }],
   documents: [
     {

@@ -70,7 +70,7 @@ const plate: Step = {
   extent: { kind: "distance", distance: 3 },
 };
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "rise", value: 5 }],
   documents: [
     {

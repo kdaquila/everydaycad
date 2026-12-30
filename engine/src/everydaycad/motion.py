@@ -109,7 +109,7 @@ def checked(
     # Where the sketch lies makes no difference here.
     alone = sketch.model_copy(update={"on": "XY", "part": None})
     home = EcadDocument(id="home", name="Home", parts=[], steps=[alone], joints=[])
-    file = EcadFile(version=1, variables=list(variables), documents=[home])
+    file = EcadFile(version=2, variables=list(variables), documents=[home])
     here = f"documents/home/steps/{sketch.id}"
     # The steps that make what is outside aren't here either.
     fine = outside_fields(alone, here)

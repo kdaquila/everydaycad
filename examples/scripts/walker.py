@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import everydaycad as ecad
-from everydaycad.api import Part
+from everydaycad.api import Material, Part
 
 type Spot = tuple[float, float]
 """x and z, as the legs are drawn standing up."""
@@ -27,12 +27,12 @@ model.set_variable("thickness", 3)
 def bars(
     name: str,
     layer: int,
-    color: str,
+    material: Material,
     *lines: tuple[Spot, Spot],
     holes: tuple[Spot, ...] = (),
 ) -> Part:
     """A part made of bars, so many layers in front of the frame."""
-    part = model.add_part(name, color=color)
+    part = model.add_part(name, material=material)
     plane = part.add_plane(f"{name} layer", "XZ", offset=f"{layer} * thickness")
     for number, (start, end) in enumerate(lines, 1):
         sketch = part.add_sketch(f"{name} bar {number}", plane)
@@ -74,10 +74,14 @@ angle = math.radians(100)
 crank_pin: Spot = (15 * math.cos(angle), 96 + 15 * math.sin(angle))
 hips: list[Spot] = [(-38, 88.2), (38, 88.2)]
 
-frame = bars(
-    "Frame", 0, "#8a8f98", (hips[0], hips[1]), (hips[0], middle), (middle, hips[1])
-)
-crank = bars("Crank", 1, "#c0392b", (middle, crank_pin), holes=(middle,))
+gray = model.add_material("Gray", color="#8a8f98")
+red = model.add_material("Red", color="#c0392b")
+yellow = model.add_material("Yellow", color="#d9a441")
+brown = model.add_material("Brown", color="#9a6b45")
+cream = model.add_material("Cream", color="#d5cbb4")
+
+frame = bars("Frame", 0, gray, (hips[0], hips[1]), (hips[0], middle), (middle, hips[1]))
+crank = bars("Crank", 1, red, (middle, crank_pin), holes=(middle,))
 pins(frame, 1, 2, middle)
 pins(crank, 2, 8, crank_pin)
 hinge("Main pin", middle, frame, crank)
@@ -91,12 +95,10 @@ for number, (name, hip) in enumerate(zip(("Left", "Right"), hips, strict=True)):
     ankle = meet(outside, 39.4, heel, 36.7, side)
     foot = meet(ankle, 65.7, heel, 49, side)
 
-    gold, cream, brown = "#d9a441", "#d5cbb4", "#9a6b45"
-
     rod = (crank_pin, knee)
-    upper = bars(f"{name} upper rod", layer, gold, rod, holes=rod)
+    upper = bars(f"{name} upper rod", layer, yellow, rod, holes=rod)
     rod = (crank_pin, heel)
-    lower = bars(f"{name} lower rod", layer + 2, gold, rod, holes=rod)
+    lower = bars(f"{name} lower rod", layer + 2, yellow, rod, holes=rod)
     link = (hip, heel)
     inner = bars(f"{name} inner link", layer, brown, link, holes=link)
     link = (outside, ankle)

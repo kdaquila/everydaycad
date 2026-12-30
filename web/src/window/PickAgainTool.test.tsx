@@ -29,7 +29,7 @@ const sketch: Sketch = {
   dimensions: [],
 };
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     { id: "d", name: "D", parts: [{ id: "plate", name: "Plate" }], steps: [sketch], joints: [] },

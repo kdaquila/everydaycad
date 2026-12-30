@@ -4,7 +4,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import build123d as cad
 import numpy as np
@@ -34,6 +34,9 @@ from nanocct.TopLoc import TopLoc_Location
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import Placing
 from everydaycad.shapes import Found, Shapes, find, find_shapes
+
+if TYPE_CHECKING:
+    from everydaycad.api import Part
 
 PRECISE = 1e-7  # how far off an answer may be, for its size
 # Open CASCADE needs this for areas and volumes. Asked for 1e-7, some with curved
@@ -87,6 +90,8 @@ class Face:
     """Which way it faces, out of the solid. For a round face, at its middle."""
     exact: cad.Face = field(repr=False, compare=False)
     """The build123d face, for anything this doesn't cover."""
+    part: "Part | None" = field(default=None, repr=False, compare=False)
+    """What it was taken from, to find it again after a change."""
 
 
 @dataclass(frozen=True)

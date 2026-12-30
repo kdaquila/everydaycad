@@ -302,7 +302,7 @@ def test_there_is_one_way_to_write_each(
     parts = [{"id": it, "name": it} for it in "ab"]
     file = format.EcadFile.model_validate(
         {
-            "version": 1,
+            "version": 2,
             "variables": [],
             "documents": [
                 {"id": "d", "name": "D", "parts": parts, "steps": [], "joints": [joint]}

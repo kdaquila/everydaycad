@@ -19,6 +19,7 @@ import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { addInsert, changeInsert } from "@/state/edits";
 import { changeSketch, currentDocument, openFile, undo } from "@/state/file";
+import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { solidForTest } from "@/model/solidForTest";
@@ -37,7 +38,7 @@ const made = (id: string): Extrude => ({
   extent: { kind: "distance", distance: 5 },
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     { id: "machine", name: "Machine", parts: [], steps: [], joints: [] },
@@ -123,7 +124,10 @@ test("copies come in beside each other, selected, and in one step to undo", asyn
   await vi.waitFor(() =>
     expect(shownParts().map(({ solid }) => solid.id)).toEqual(["bar-2", "bar-3", "bar-4"]),
   );
-  expect(shownParts()[1]).toMatchObject({ material: "steel", place: { moved: [20, 0, 0] } });
+  expect(shownParts()[1]).toMatchObject({
+    look: lookOf(null, "steel"),
+    place: { moved: [20, 0, 0] },
+  });
   expect(parts()).toEqual([]);
   await press("OK");
   expect(panel()).toBeNull();
@@ -322,18 +326,20 @@ test("deleting a document says that others have copies of its parts", async () =
 
 test("a copy looks like its original until it has a look of its own", () => {
   open(twice);
-  expect(shownParts().map(({ material }) => material)).toEqual(["steel", "steel"]);
+  const [steel, wood] = [lookOf(null, "steel"), lookOf(null, "wood")];
+  expect(shownParts().map(({ look }) => look)).toEqual([steel, steel]);
   open({
     ...twice,
     documents: twice.documents.map((it) => ({
       ...it,
-      parts: it.parts.map((part) => (part.id === "bar-3" ? { ...part, color: "#112233" } : part)),
+      parts: it.parts.map((part) => (part.id === "bar-3" ? { ...part, material: "wood" } : part)),
     })),
   });
-  expect(shownParts().map(({ color }) => color)).toEqual([undefined, "#112233"]);
+  expect(shownParts().map(({ look }) => look)).toEqual([steel, wood]);
   act(() => select({ kind: "part", part: "bar-2", name: "" }));
   act(() => runCommand(commandOf("material")));
   expect(screen.getByRole("button", { name: "As original" }).ariaPressed).toBe("true");
+  expect(screen.getByText("Steel, as its original.")).not.toBeNull();
 });
 
 test("faces and edges of a copy have the words of the original", () => {

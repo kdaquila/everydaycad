@@ -97,7 +97,7 @@ export function ViewOptions() {
         <Section title="Shaded with edges">
           <EdgeOpacity />
         </Section>
-        <Section title="Material preview">
+        <Section title="Realistic">
           <div className="grid grid-cols-[78px_minmax(0,1fr)]">
             <span aria-hidden className="flex h-control items-center pl-2 text-muted">
               Light

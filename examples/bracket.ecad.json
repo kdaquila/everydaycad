@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "width", "value": 60 },
     { "name": "hole", "value": "width / 10", "description": "Loose fit for an M5 screw" }
@@ -9,7 +10,7 @@
       "id": "bracket",
       "name": "Bracket",
       "parts": [
-        { "id": "plate", "name": "Plate" }
+        { "id": "plate", "name": "Plate", "material": "plain" }
       ],
       "steps": [
         {

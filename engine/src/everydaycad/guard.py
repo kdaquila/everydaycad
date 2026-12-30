@@ -66,6 +66,7 @@ WORDS = {
     "Side": '"ours" or "theirs"',
     "Sketch": "the sketch itself, as add_sketch gave it back",
     "Part": "the part itself, as add_part gave it back",
+    "Material": 'a material, such as "steel" or one from add_material',
     "CutWords": '{"on": "plate/top"}',
     "Document": 'a document, such as model.documents["id"]',
     "Face": 'a face, such as part.face("plate/top")',
@@ -145,7 +146,12 @@ FADE = "Use fade, which goes the other way: 1 - opacity."
 RHO = "Use rho, which is weight / (1 + weight)."
 BOTH = "To go the other way as well, say how far: back=5."
 NO_WORDS = "A dimension has no description. Give its size a variable that has one."
+IN_MATERIAL = (
+    "A part has the color of its material. Make one: "
+    'material=model.add_material("Red", color="#c0392b").'
+)
 HINTS = {
+    ("add_part", "color"): IN_MATERIAL,
     ("dimension", "note"): NO_WORDS,
     ("dimension", "description"): NO_WORDS,
     ("set_dimension", "note"): NO_WORDS,
@@ -196,6 +202,8 @@ IN_DATA = {
     ("Sketch", "shapes"): "sketch.data.shapes has them, each with id and kind.",
 }
 """What people look for and only the data has."""
+GONE = {("Part", "color"): IN_MATERIAL}
+"""What there was before, to look at and to set."""
 CHANGES = {
     "name": ["rename"],
     "on": ["put_on"],
@@ -676,8 +684,13 @@ class _Rules:
             which = (f"{face} or {edge}", edge, corner)[min(value.count(" & "), 2)]
             return f"That is only its name. Get it from its part: {which}."
         if isinstance(value, str) and "str" not in kind.names:
+            if "/" in value and "Face" in kind.names:
+                way = f'part.face("{value}")'
+                return f"That is only its name. Get it from its part: {way}."
+            # In a list there may be fewer kinds of things than by themselves.
+            names = kind.item.names if several and kind.item else kind.names
             for one, many in (("Sketch", "sketches"), ("Part", "parts")):
-                if one in kind.names:
+                if one in names:
                     return f'By its id or name, that is model.{many}["{value}"].'
         if kind.item and "tuple" not in kind.names and kind.item.fits(value):
             return f"Give a list, even for one: {name}=[...]."
@@ -811,7 +824,8 @@ def _no_attribute(self: object, name: str, can_set: bool = False) -> str:
     one = _a(cls.__name__)
     message = f'{one[0].upper()}{one[1:]} has no "{name}"'
     message += " to set." if can_set else "."
-    if hint := None if can_set else IN_DATA.get((cls.__name__, name)):
+    what = cls.__name__, name
+    if hint := GONE.get(what) or (None if can_set else IN_DATA.get(what)):
         return f"{message} {hint}"
     also = ALSO.get(name)
     # Such as `move`, which is far from `remove`.

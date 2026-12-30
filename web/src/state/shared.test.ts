@@ -69,7 +69,7 @@ const doc = (id: string, name: string, steps: EcadDocument["steps"] = []): EcadD
   joints: [],
 });
 const make = (sizes: Record<string, number>, documents = [doc("d", "D")]): EcadFile => ({
-  version: 1,
+  version: 2,
   variables: Object.entries(sizes).map(([name, value]) => ({ name, value })),
   documents,
 });

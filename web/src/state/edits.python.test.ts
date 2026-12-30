@@ -19,6 +19,7 @@ import { aroundSplit } from "../sketch/tools/editing/aroundSplit";
 import * as reshape from "../sketch/tools/editing/reshape";
 import { endsAt, handleAt, plus } from "../sketch/handles";
 import * as edits from "./edits";
+import * as materials from "./materials";
 import { drawingsIn, letGo, type Linework, withLines } from "./linework";
 import { carryOut, carryOutCopies, planCopies, planRemoval, settled } from "./removing";
 
@@ -617,16 +618,24 @@ except ecad.SketchError:
   return found;
 }
 
+/** One change after the other. */
+const changed = (start: EcadFile, ...changes: ((file: EcadFile) => EcadFile)[]) =>
+  changes.reduce((file, change) => change(file), start);
+
 /** What is in a file from another program, and in a newer version of it. */
+const redSteel = {
+  name: "Red steel",
+  realistic: { color: "#ff0000", roughness: 0.32, metallic: 1, opacity: 1 },
+};
 const kit: edits.FoundSolid[] = [
-  { name: "Motor", solid: "Motor", color: "#ff0000", material: "steel" },
-  { name: "Motor", solid: "Motor at 0 0 9", color: null, material: null },
-  { name: "", solid: "solid", color: null, material: null },
+  { name: "Motor", solid: "Motor", material: null, made: redSteel },
+  { name: "Motor", solid: "Motor at 0 0 9", material: "plain", made: null },
+  { name: "", solid: "solid", material: null, made: redSteel },
 ];
 const newerKit: edits.FoundSolid[] = [
-  { name: "Motor", solid: "Motor", color: null, material: null },
-  { name: "Rotor", solid: "Rotor", color: null, material: "brass" },
-  { name: "Arm", solid: "Arm", color: null, material: null },
+  { name: "Motor", solid: "Motor", material: "plain", made: null },
+  { name: "Rotor", solid: "Rotor", material: "brass", made: null },
+  { name: "Arm", solid: "Arm", material: "plain", made: null },
 ];
 const [only] = kit;
 if (!only) throw new Error("There is no solid.");
@@ -645,9 +654,14 @@ const update = (solids: edits.FoundSolid[], newer: edits.FoundSolid[], picks = {
 /** Without files, as reading those is the server's work in the app. */
 const importing = (files: Record<string, edits.FoundSolid[]>) => `
 from types import SimpleNamespace
+from everydaycad.format_types import RealisticLook
+from everydaycad.materials import Found
+def read(material, made, **solid):
+    found = made and Found(None, made["name"], RealisticLook(**made["realistic"]))
+    return SimpleNamespace(**solid, material=found or Found(material))
 files = {
     file: SimpleNamespace(
-        solids=[SimpleNamespace(**solid) for solid in solids],
+        solids=[read(**solid) for solid in solids],
         warnings=lambda: [],
         solid=lambda called: None,
     )
@@ -1326,24 +1340,51 @@ model.add_plane("Tilt", on="base/top", toward_x="length / 12")
 model.add_sketch("Pin", on="tilt/plane")
 model.documents["two-plates"].duplicate()`,
   ],
-  "a material and a color": [
-    edits.changeLook(
-      edits.changeLook(plates, ["base", "arm"], { material: "cast iron", color: undefined }),
+  "materials that are built in, and gone back to the plain one": [
+    materials.putMaterial(
+      materials.putMaterial(plates, ["base", "arm"], "cast iron"),
       ["arm"],
-      { color: "#c0392b" },
+      undefined,
     ),
     `
-for part in model.parts.values():
-    part.material = "cast iron"
-model.parts["arm"].color = "#c0392b"`,
+model.parts["base"].material = "cast iron"
+model.parts["arm"].material = "plain"`,
   ],
-  "a material and a color that are taken off": [
-    edits.changeLook(
-      edits.changeLook(plates, ["base"], { material: "wood", color: "#c0392b" }),
-      ["base"],
-      { material: undefined, color: undefined },
+  "materials of your own, made by changing a color": [
+    changed(
+      plates,
+      (file) => materials.putMaterial(file, ["base", "arm"], "cast iron"),
+      (file) => materials.colorMaterial(file, ["base", "arm"], "realistic", "#c0392b"),
+      (file) => materials.colorMaterial(file, ["base"], "shaded", "#ff0000"),
+      (file) => materials.separateMaterial(file, ["arm"], "cast-iron-2")[0],
+      (file) => materials.colorMaterial(file, ["arm"], "shaded", undefined),
+      (file) => materials.renameMaterial(file, "cast-iron-2", "Ärmel ß"),
+      (file) => materials.separateMaterial(file, [], "cast-iron-2")[0],
     ),
-    "",
+    `
+own = model.materials["cast iron"].copy()
+for part in model.parts.values():
+    part.material = own
+own.color = "#c0392b"
+own.shaded_color = "#ff0000"
+other = own.copy()
+model.parts["arm"].material = other
+other.shaded_color = None
+own.rename("Ärmel ß")
+own.copy()`,
+  ],
+  "materials that are deleted": [
+    changed(
+      plates,
+      (file) => materials.colorMaterial(file, ["base"], "realistic", "#c0392b"),
+      (file) => materials.colorMaterial(file, ["arm"], "realistic", "#2980b9"),
+      (file) => materials.removeMaterial(file, "plain-2"),
+    ),
+    `
+red, blue = (model.materials["plain"].copy() for _ in range(2))
+red.color, blue.color = "#c0392b", "#2980b9"
+model.parts["base"].material, model.parts["arm"].material = red, blue
+red.remove()`,
   ],
   "parts that are moved, turned and put back": [
     edits.placeParts(

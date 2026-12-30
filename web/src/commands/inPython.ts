@@ -1,6 +1,7 @@
 import type * as reshape from "@/sketch/tools/editing/reshape";
 import type { EcadFile, Sketch } from "@/format";
 import type * as edits from "@/state/edits";
+import type * as materials from "@/state/materials";
 import type * as removing from "@/state/removing";
 
 import type { CommandId } from "./commands";
@@ -202,7 +203,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   symmetric: ["Sketch.symmetric"],
   regular: ["Sketch.regular"],
   rattle: ["Sketch.freedoms", "Sketch.sway", "Sketch.loose"],
-  material: ["Part.material", "Part.color"],
+  material: ["Part.material", "Model.add_material"],
   newVariable: ["Model.set_variable"],
   movePart: ["Part.move", "Part.turn", "Part.place", "Part.drag"],
   putBack: ["Part.put_back"],
@@ -260,7 +261,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   wireframe: LOOKING,
   shaded: LOOKING,
   edges: LOOKING,
-  materials: LOOKING,
+  realistic: ["Model.picture(realistic)"],
   render: why("Needs the graphics chip of a browser. `Model.picture(light)` is the quick kind."),
   studio: ["Model.picture(light)"],
   workshop: ["Model.picture(light)"],
@@ -283,7 +284,9 @@ const IDS = why("Keeps ids apart when two people add something at once. `Model.s
 
 /** Every change to a file, in `state/`. */
 export const FILE_EDITS: Record<
-  Making<typeof edits, EcadFile> | Making<typeof removing, EcadFile>,
+  | Making<typeof edits, EcadFile>
+  | Making<typeof materials, EcadFile>
+  | Making<typeof removing, EcadFile>,
   InPython
 > = {
   newFile: ["new"],
@@ -361,7 +364,10 @@ export const FILE_EDITS: Record<
   putRigidGroup: ["Model.add_rigid_group", "RigidGroup.parts"],
   renameRigidGroup: ["RigidGroup.rename", "RigidGroup.description"],
   setGrounded: ["Part.grounded"],
-  changeLook: ["Part.material", "Part.color"],
+  putMaterial: ["Part.material"],
+  colorMaterial: ["Material.color", "Material.shaded_color", "Material.copy"],
+  renameMaterial: ["Material.rename"],
+  removeMaterial: ["Material.remove"],
   placeParts: ["Part.place", "Part.put_back"],
   addVariable: ["Model.set_variable"],
   changeVariable: ["Model.set_variable", "Model.rename_variable"],

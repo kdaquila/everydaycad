@@ -34,7 +34,10 @@ from everydaycad.repeating import is_of_parts
 from everydaycad.syncing import sync
 
 if TYPE_CHECKING:
+    from everydaycad.api import Model
     from everydaycad.drawing import Drawing
+    from everydaycad.exporting import Exported as ExportedFile
+    from everydaycad.exporting import FlatKind
     from everydaycad.format_types import EcadFile, Part, PartPlace
     from everydaycad.memory import Memory
     from everydaycad.naming import NamedSolid
@@ -123,8 +126,10 @@ class Solid:
     name: str
     """Empty if nobody gave it a name."""
     solid: str
-    color: str | None
     material: str | None
+    """One that is built in, or None if there is a new one."""
+    made: dict[str, Any] | None
+    """The name and the look of the new one."""
 
 
 @dataclass(frozen=True)
@@ -367,7 +372,7 @@ class Worker:
             what = "Exporting" if isinstance(job, Export) else "Building"
             about = f"{what} this takes too long."
             ask = job.ask if isinstance(job, Export) else None
-            if ask and ask.format != "step" and ask.fineness != "coarse":
+            if ask and ask.format in {"stl", "glb"} and ask.fineness != "coarse":
                 about += " Try a coarser fineness."
             self._hear(_no_answer(job, about))
         elif self._stopped.count(job) == MOST_TRIES - 1:
@@ -586,6 +591,26 @@ def with_name(built: Built, name: str) -> Built:
     return replace(built, name=name, message=message)
 
 
+def _export_flat(
+    model: "Model", kind: "FlatKind", of: mt.Outlined | None
+) -> "ExportedFile":
+    from everydaycad.api import BuildError
+    from everydaycad.exporting import drawn_face, export_flat
+
+    try:
+        if of and of.kind == "sketch":
+            sketch = model.sketches[of.name]
+            return export_flat(kind, sketch, sketch.name)
+        if of and of.part:
+            part = model.parts[of.part]
+            return export_flat(kind, drawn_face(part, of.name), part.name)
+    except (BuildError, FormatError):
+        raise
+    except ValueError as error:  # It is no such thing, and this says why.
+        raise BuildError([], f"Nothing was exported. {error}") from None
+    raise BuildError([], "Nothing was exported. Pick a sketch or a flat face.")
+
+
 def _binary(message: Shapes | mt.Exported, *data: bytes) -> bytes:
     text = message.model_dump_json(exclude_none=True).encode()
     text += b" " * (-len(text) % 4)
@@ -702,7 +727,8 @@ class _Desk:
             log.exception("Something went wrong while reading a file to import.")
             return Answer(job.asker, Imported(problem=f"That can't be read: {error}"))
         solids = tuple(
-            Solid(it.name, it.solid, it.color, it.material) for it in contents.solids
+            Solid(it.name, it.solid, it.material.material, it.material.made)
+            for it in contents.solids
         )
         return Answer(job.asker, Imported(solids, tuple(contents.warnings())))
 
@@ -867,9 +893,12 @@ class _Desk:
         try:
             file = parse(job.data)[0]
             model = Model(file, memory=self._memory, folder=self._imports.beside)
-            known = model.parts
-            parts = [known[id] for id in ask.parts]
-            made = export(model, ask.format, parts, fineness=ask.fineness)
+            if ask.format == "svg" or ask.format == "dxf":
+                made = _export_flat(model, ask.format, ask.outline)
+            else:
+                known = model.parts
+                parts = [known[id] for id in ask.parts or []]
+                made = export(model, ask.format, parts, fineness=ask.fineness)
         except BuildError as error:
             about = error.about or "Nothing was exported."
             return Answer(job.asker, not_exported(ask.id, about, error.problems))
@@ -880,12 +909,17 @@ class _Desk:
             log.exception("Something went wrong while exporting.")
             about = f"Nothing was exported, because something went wrong: {error}"
             return Answer(job.asker, not_exported(ask.id, about))
-        reply = mt.Exported(kind="exported", reply_to=ask.id, triangles=made.triangles)
+        reply = mt.Exported(
+            kind="exported",
+            reply_to=ask.id,
+            triangles=made.triangles,
+            size=made.size,
+        )
         return Answer(job.asker, _binary(reply, made.data))
 
     def _draw(self, job: Draw) -> Answer:
         from everydaycad.assembling import assemblies
-        from everydaycad.looks import dressed, look_of
+        from everydaycad.materials import dressed
         from everydaycad.measure import in_place
         from everydaycad.picture import draw
         from everydaycad.rebuild import Outdated
@@ -912,7 +946,7 @@ class _Desk:
                         in_place(solid.shape, placings[id])
                         for id, solid in built.parts.items()
                     ]
-                    looks = [look_of(parts[id], i) for i, id in enumerate(built.parts)]
+                    looks = [parts[id].look for id in built.parts]
                     picture = draw(solids, size=PICTURE_SIZE, looks=looks)
                     text = b64encode(picture).decode()
                     side.picture = f"data:image/png;base64,{text}"

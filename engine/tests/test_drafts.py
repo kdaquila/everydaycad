@@ -11,6 +11,7 @@ from test_server import (
     Browser,
     Message,
     Showing,
+    as_opened,
     ask,
     hear,
     hear_nothing,
@@ -24,7 +25,7 @@ import everydaycad as ecad
 from everydaycad.format import to_text
 
 ANY = "draft:"
-WORK = json.loads(BRACKET)
+WORK = as_opened(BRACKET)
 
 
 def on_disk(home: Path) -> set[str]:
@@ -132,7 +133,9 @@ def test_saving_makes_a_file_and_every_page_follows(tmp_path: Path):
         reply = await ask(here, **saving, to=to)
         assert (reply["kind"], reply["to"]) == ("draft_saved", to)
         assert reply["path"] == str(computer.other)
-        assert json.loads((computer.other / to).read_text("utf-8")) == WORK
+        assert json.loads((computer.other / to).read_text("utf-8")) == json.loads(
+            BRACKET
+        )
         news = await hear(there)
         assert (news["kind"], news["to"]) == ("draft_saved", to)
 

@@ -216,7 +216,7 @@ export interface ServerState {
    * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
    */
   showPreview: (file: EcadFile) => Promise<Solids | string | null>;
-  /** Make a file for other programs from the open one, as the page has it. */
+  /** Make a file for other programs from the open one, as the page has it: of parts, or of one outline. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /** Say that nobody waits for that file any more. */
   stopExport: () => void;
@@ -234,6 +234,8 @@ export interface ExportedFile {
   data: Uint8Array<ArrayBuffer>;
   /** How many there are, for STL and glTF. */
   triangles?: number;
+  /** How wide and high an SVG or DXF comes out, in mm. */
+  size?: [number, number];
 }
 /** Why there is no such file. */
 export interface Refusal {

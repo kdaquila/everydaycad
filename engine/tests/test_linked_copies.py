@@ -513,8 +513,6 @@ def test_building_what_changed_gives_the_same_as_from_scratch(
 def test_joints_groups_and_looks_are_those_of_any_part(
     model: ecad.Model, tmp_path: Path
 ):
-    from everydaycad.looks import dressed
-
     arm = model.parts["arm"]
     arm.material = "brass"
     copy = model.insert_part(arm)
@@ -529,7 +527,7 @@ def test_joints_groups_and_looks_are_those_of_any_part(
     put_on(arm, "arm-body/top", "Knob")
     assert model.problems == []
     assert joint.angle == pytest.approx(90)
-    assert dressed(model.file)[copy.id].material == "brass"
+    assert copy.material == "brass"
 
     model.export(tmp_path / "bench.step")
     text = (tmp_path / "bench.step").read_text()
@@ -543,14 +541,12 @@ def test_joints_groups_and_looks_are_those_of_any_part(
 def test_saving_keeps_it_and_undoing_brings_back_the_old_shape(
     model: ecad.Model, tmp_path: Path
 ):
-    before = format.to_text(model.file)
-    assert "needs" not in json.loads(before)
     model.insert_part("arm")
     model.save(tmp_path / "bench.ecad.json")
     again = ecad.open(tmp_path / "bench.ecad.json")
     assert again.problems == []
     assert again.parts["arm-2"].volume == pytest.approx(BLOCK)
-    assert "needs" not in json.loads(format.to_text(again.file))
+    assert json.loads(format.to_text(again.file))["needs"] == "0.2"
 
 
 def test_many_copies_are_put_in_order_quickly(model: ecad.Model):

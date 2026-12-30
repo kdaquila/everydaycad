@@ -2,7 +2,8 @@ import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Vector2, Vector3 } from "
 import { expect, test } from "vite-plus/test";
 
 import { boxForTest } from "@/section/solidsForTest";
-import { type Light, lookOf } from "@/view/looks";
+import { lookOf } from "@/state/materials";
+import type { Light } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
 import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
@@ -11,7 +12,7 @@ import { nextPicture } from "./steps";
 
 const box = boxForTest("box", [0, 0, 0], [10, 10, 10]);
 const subject = (change: Partial<Subject> = {}): Subject => ({
-  parts: [{ solid: box, look: lookOf({ material: "steel" }, 0) }],
+  parts: [{ solid: box, look: lookOf(null, "steel") }],
   light: "studio",
   pose: { target: new Vector3(5, 5, 5), distance: 60, yaw: 0.5, pitch: 0.5 },
   isOrthographic: false,
@@ -100,7 +101,7 @@ test("the ground isn't in the way of a look from below", () => {
 });
 
 test("clear parts are see-through, and light goes straight on in them", () => {
-  const look = { ...lookOf({ material: "acrylic" }, 0), opacity: 0.3 };
+  const look = { ...lookOf(null, "acrylic"), opacity: 0.3 };
   const clear = surface(meshes(makeScene(subject({ parts: [{ solid: box, look }] })))[0]);
   expect(clear).toMatchObject({ transparent: true, transmission: 0 });
   // In light, a bright surface covers much more than on the screen.

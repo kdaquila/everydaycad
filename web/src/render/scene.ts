@@ -19,7 +19,8 @@ import {
 
 import type { Solid } from "@/server/shapes";
 import { place } from "@/view/Camera";
-import type { Light, Look } from "@/view/looks";
+import type { Look } from "@/state/materials";
+import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";

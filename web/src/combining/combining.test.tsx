@@ -44,7 +44,7 @@ const made = (id: string): Step => ({
   extent: { kind: "distance", distance: 5 },
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
@@ -170,7 +170,7 @@ test("it says what becomes of what is about the parts that are used up", async (
   expect(says.getByText(/Peg is no part of its own after this/)).not.toBeNull();
   for (const name of ["Hinge", "Pair"]) expect(says.getByText(name)).not.toBeNull();
   expect(says.getByText("All goes on with the other parts.")).not.toBeNull();
-  expect(says.getByText("Peg gets the material and color of Base.")).not.toBeNull();
+  expect(says.getByText("Peg gets the material of Base.")).not.toBeNull();
   await tick("Keep the used parts too");
   expect(screen.queryByRole("region", { name: "What happens to them" })).toBeNull();
   await ready();

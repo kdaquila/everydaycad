@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "bolts", "value": 6, "description": "Around the edge" },
     { "name": "ring", "value": 80, "description": "Across the middles of the bolts" }

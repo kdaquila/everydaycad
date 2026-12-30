@@ -44,7 +44,7 @@ beforeEach(() => {
   useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } }));
   useRender.setState(useRender.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
-  useView.setState({ ...useView.getInitialState(), shading: "materials" });
+  useView.setState({ ...useView.getInitialState(), shading: "realistic" });
 });
 afterEach(() => {
   cleanup();
@@ -67,7 +67,7 @@ async function inMenu() {
   act(() => screen.getByRole("menuitem", { name: "View" }).focus());
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "View" })));
   const menu = within(await screen.findByRole("menu"));
-  expect(menu.getByRole("menuitem", { name: /^Material preview/ })).toBeTruthy();
+  expect(menu.getByRole("menuitem", { name: /^Realistic/ })).toBeTruthy();
   return menu.queryByRole("menuitem", { name: /^Render/ });
 }
 const canvas = document.createElement("canvas");
@@ -87,19 +87,19 @@ test.each([
   set();
   await open();
   expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
-  expect(viewBar().getByRole("button", { name: "Material preview" })).toBeTruthy();
+  expect(viewBar().getByRole("button", { name: "Realistic" })).toBeTruthy();
   expect(searchCommands("render").map(({ id }) => id)).not.toContain("render");
   expect(await inMenu()).toBeNull();
 });
 
-test("the button is only there in Material preview", async () => {
+test("the button is only there in Realistic", async () => {
   await open();
   expect(viewBar().getByRole("button", { name: "Render" })).toBeTruthy();
   expect(searchCommands("render").map(({ id }) => id)).toContain("render");
   expect(await inMenu()).toBeTruthy();
   act(() => useView.setState({ shading: "edges" }));
   expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
-  expect(whyNotRun(commandOf("render"))).toBe("Turn on Material preview first.");
+  expect(whyNotRun(commandOf("render"))).toBe("Turn on Realistic first.");
 });
 
 test("the 3D view shows until the first picture is there", async () => {

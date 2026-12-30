@@ -80,7 +80,7 @@ const axis: Step = {
   place: { kind: "along", on: "Z" },
 };
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "swing", value: 45 }],
   documents: [
     {

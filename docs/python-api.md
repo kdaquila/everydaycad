@@ -332,7 +332,7 @@ print(spike.volume)  # 13500.0
 - Parts, steps and joints take a `description` when you add them, and so does `set_variable`, where `description=""` takes it away and leaving it out keeps the one that is there. The person sees it when they hover over the thing in the outline. `description` on a part, a step or a joint reads or changes it, such as `part.description = "Goes under the shelf"`, and `model.variable_descriptions` has those of the variables. Dimensions have none. The `note` of `save` is something else: it says what you did.
 - `model.rename_variable("length", "width")` changes every formula that uses it too. `model.remove_variable("length")` is refused while something uses it, and says what.
 - `part.steps` has what a part is made of, in order, and `step.part` is the part a step is in.
-- `part.material = "brass"` says what a part is made of, and `part.color = "#c0392b"` gives it a color of its own. `None` takes either away, and `add_part` takes both too. See [Materials](#materials).
+- `part.material = "brass"` gives a part another material, which alone decides how it looks. `add_part` takes one too. For another color, make a material of your own. See [Materials](#materials).
 - `sketch.rename_shape(id, "felt seat")` names a line, arc, circle or curve, and `None` takes the name away. `sketch.shape("felt seat")` finds it again, by name or id.
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
@@ -735,7 +735,7 @@ spare = model.insert_part(back, name="Spare wheel", document=cart)
 print(spare.volume == wheel.volume)  # True
 ```
 
-- Each copy has a name, a place and joints of its own. Its color and material are the original's until you give it others.
+- Each copy has a name, a place and joints of its own. Its material is the original's until you give it another one, and again after `copy.material = None`.
 - **`copy.called(name)`** says what the copy calls a face, edge or corner of the original: `front.called(disc.top)` is `front-wheel/disc/top`. Joints and steps on a copy need those names. `front.faces` has them too.
 - `copy.original` is the part it is a copy of, and `part.copies` has the copies of a part. For a part that isn't a copy, `original` is `None`. To make it a copy of another part, set `original` of its step: `copy.steps["Front wheel"].original = other`.
 - **An original can't need its own copy,** as neither could be built first. That happens if you build on the copy and make that part of the original, such as `wheel.combine(front)`. `model.problems` says which step it is. The other way around is fine: `front.combine(wheel)`. For a copy that doesn't follow, use [`duplicate_parts`](#more-of-the-same-mechanism).
@@ -1411,12 +1411,13 @@ New steps always go at the end.
 | `across=20` | How many mm the picture shows from left to right. |
 | `cut={"y": 20}` | Cuts everything open at y = 20, and takes away the side you look from. |
 | `cut={"on": plate.top, "distance": -2}` | Cuts along anything flat, here 2 mm below the top of the plate. |
-| `parts=[arm]` | Draws only these. Each keeps its color. |
-| `light="studio"` | Shows what the parts are made of, in a light: "studio", "workshop" or "outdoors". |
+| `parts=[arm]` | Draws only these. |
+| `realistic=True` | Shows the parts as Realistic does in the app. |
+| `light="workshop"` | The light for that: "studio" (the default), "workshop" or "outdoors". Giving one is enough to make the picture realistic. |
 | `size=(1200, 900)` | The picture's size in pixels. |
 
-- A part has its own `color`, or else the one of its material. The colors of the others go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
-- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It can take a second or two longer.
+- A picture is as in Shaded: every part has the shaded color of its [material](#materials), and nothing is see-through, which is best for checking shapes. New parts all have the same color, so give those that lie on each other different materials.
+- With `realistic=True`, metal reflects and acrylic is clear, as in the app's Realistic mode, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.
@@ -1427,8 +1428,11 @@ New steps always go at the end.
 
 ## Materials
 
+Every part has a material, and that alone decides how it looks. These are built in:
+
 | `part.material` | What it looks like |
 | --- | --- |
+| `"plain"` | Light blue, with a satin shine. Every new part has it. |
 | `"steel"` | Gray metal, a bit brushed |
 | `"cast iron"` | Dark and dull |
 | `"brass"` | Shiny yellow metal |
@@ -1437,11 +1441,25 @@ New steps always go at the end.
 | `"felt"` | Off-white, with no shine |
 | `"plastic"` | Black |
 | `"acrylic"` | Clear |
-| `None` | Painted |
 
-- `part.color` only replaces the color, so red plastic is `"plastic"` with `"#c0392b"`. In the app, picking another material takes the color away. In Python it stays until you set it to `None`.
-- Neither changes a shape, so nothing is built again.
-- An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too.
+They can't be changed. For anything else, such as another color, make one of your own:
+
+```text
+red = model.add_material("Red plastic", like="plastic", color="#c0392b")
+lid.material = red
+knob.material = red
+red.roughness = 0.6  # changes the lid and the knob
+```
+
+- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic` and `opacity` replace what that has. You can set each of them later too.
+- `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
+- `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
+- `part.material` gives back the id. To set it, use an id, a name, or the material itself.
+- `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
+- `red.remove()` takes it out of the file, puts its parts on `"plain"`, and gives back which those were. Copies that only follow one of them aren't in that list.
+- A copy of a part has the material of its original until you give it another one. `copy.follows_material` says whether it does.
+- None of this changes a shape, so nothing is built again.
+- An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too. `"plain"` only means that nobody said what the part is made of, so exports have its color, and no name.
 - It is only a name and a look. For calculations, look up stiffness, density and the like by the name.
 
 ## Importing from other programs
@@ -1460,7 +1478,7 @@ bracket.extrude(sketch, 5)
 model.save("gearbox.ecad.json")
 ```
 
-- Every solid becomes a part, where the file has it and at the right size, also if the file is in inches. Its name, color and material come along if there are any, and are yours to change after that. A solid without a name is called after the file.
+- Every solid becomes a part, where the file has it and at the right size, also if the file is in inches. Its name comes along, and its color becomes a [material](#materials) of your own, such as "Red plastic", unless one that is built in looks the same. Both are yours to change after that. A solid without a name is called after the file.
 - Sketches, holes, fillets, "up to face", measuring and exporting work as on any other part. How it was made isn't in a STEP file, so there are no sizes to change.
 - Its faces are named after what they are and where, such as `motor/flat z 4` and `motor/hole z 20 10 d 8`. [All of them](file-format.md#imports) are in the file format. Take names from `part.faces`, and don't work them out yourself.
 - `save` copies the STEP file into a folder called `imports` beside the file. Take that along when you move or send the file.
@@ -1512,17 +1530,20 @@ import everydaycad as ecad
 model = ecad.open("two-plates.ecad.json")
 model.export("plates.step")  # every part
 model.export("arm.stl", [model.parts["arm"]], fineness="fine")
+model.export("base.svg", model.parts["base"].face("base/top"))
+print(model.exported_size)  # (90.0, 40.0)
 ```
 
 | | What is in it | For |
 |---|---|---|
-| `.step` | Exact solids in mm, with the names, colors and materials of the parts | FEA, other CAD programs |
+| `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.glb` | Triangles with names, colors, materials and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
-- The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
+- The file only says EverydayCAD made it, and when. Your name and folders aren't in it. A DXF file names ezdxf instead, the library that writes it.
 
 **STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
@@ -1530,6 +1551,29 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 
 - An STL file can't say what its units are. If another program asks, it is mm.
 - Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+
+### Outlines for cutters
+
+`model.export("lid.svg", sketch)` or `model.export("lid.dxf", lid.face("lid/top"))` saves one sketch or one flat face:
+
+- **Look at `model.exported_size`** after it: how wide and high the outline is, in mm. If a cutter shows another size, its program didn't read the unit. Both files have it: an SVG says its width and height in mm, and a DXF that its unit is mm.
+- **Construction lines are left out**, and so are points. All other lines of a sketch are in it, also those that don't close. A line that is there twice comes out once, so it isn't cut twice. But lines that only partly lie on top of each other both come out.
+- **A face comes with its holes**, as seen from outside the part. So the bottom is the mirror image of the top. Moving or turning the part changes nothing. It comes out as it is by then, also if you took it before a later step.
+- **In an SVG everything is one path**, so that a program that moves things around keeps the holes in place. It is a line 0.05 mm wide without a fill, which most laser cutters take as one to cut. The top left corner is 0, 0.
+- **In a DXF every line is by itself**, where it is in the sketch, or in a sketch on that face.
+
+Curves aren't broken into short lines:
+
+| | SVG | DXF |
+|---|---|---|
+| Lines, circles and arcs | Exact, with arcs of a quarter circle at most | Exact |
+| Curves, ellipses and parabolas | Exact | Exact |
+| Conics with a `rho` above 0.5 | Curves, within 0.001 mm | Exact |
+| Other curves of a face, such as where a round cut leans | Curves, within 0.001 mm | Curves, within 0.001 mm |
+
+Exact is as near as the numbers in the file: an SVG has 6 decimals.
+
+Not every program reads all of a DXF. Some leave out its curves (`SPLINE`) and ellipses. If something is missing, use the SVG.
 
 ### How fine the triangles are
 

@@ -1,0 +1,708 @@
+{
+  "version": 1,
+  "variables": [
+    { "name": "shank", "value": 130, "description": "From the pin to the middle of the head" },
+    { "name": "bore", "value": 57, "description": "From the middle of the shank up to the tip of the crown" },
+    { "name": "head_length", "value": 79.5, "description": "From the crown to the bottom of the tail" },
+    { "name": "head_width", "value": 10.9, "description": "Across the strings" },
+    { "name": "head_depth", "value": 23, "description": "Where the felt is widest, seen from the side" },
+    { "name": "felt_crown", "value": 14, "description": "All the felt at the crown, from the wood up" },
+    { "name": "underfelt", "value": 2, "description": "The inner layer of that" },
+    { "name": "felt_end", "value": 7, "description": "From the middle of the shank up to where the felt ends" },
+    { "name": "wood_top", "value": 5, "description": "Width of the moulding near its top" },
+    { "name": "wood_tail", "value": 12, "description": "Width of the moulding at its tail" },
+    { "name": "shank_across", "value": 6 },
+    { "name": "pin", "value": 1.3 },
+    { "name": "flange_width", "value": 12 },
+    { "name": "screw_at", "value": 24, "description": "From the pin to the screw" },
+    { "name": "knuckle_at", "value": 17, "description": "From the pin to the knuckle" },
+    { "name": "knuckle", "value": 9, "description": "Across the roll" },
+    { "name": "wire", "value": 1.2, "description": "Keeps the felt from coming off" },
+    { "name": "wire_at", "value": "felt_end + 5", "description": "From the middle of the shank up to the wire" },
+    { "name": "wood_height", "value": "bore - felt_crown", "description": "Up to the top of the wood" },
+    { "name": "wood_low", "value": "bore - head_length", "description": "Down to the end of the tail" },
+    { "name": "wood_there", "value": "wood_top / 2 + (wood_height - felt_end) * (wood_tail - wood_top) / 2 / (wood_height - wood_low)", "description": "Half the width of the wood where the felt ends" }
+  ],
+  "documents": [
+    {
+      "id": "grand-piano-hammer",
+      "name": "Grand piano hammer",
+      "parts": [
+        { "id": "flange", "name": "Flange", "material": "wood", "color": "#c89a62" },
+        { "id": "center-pin", "name": "Center pin", "material": "steel" },
+        { "id": "shank", "name": "Shank", "material": "wood", "color": "#e0bd85" },
+        { "id": "knuckle", "name": "Knuckle", "color": "#9c6b43" },
+        { "id": "moulding", "name": "Moulding", "material": "wood", "color": "#a9713f" },
+        { "id": "underfelt", "name": "Underfelt", "material": "felt", "color": "#8f3b34" },
+        { "id": "felt", "name": "Felt", "material": "felt", "color": "#f1ecdf" },
+        { "id": "wire", "name": "Wire", "material": "steel" }
+      ],
+      "steps": [
+        {
+          "id": "flange-side",
+          "name": "Flange side",
+          "kind": "sketch",
+          "part": "flange",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [-30, -5] },
+            { "id": "p2", "at": [4.5, -5] },
+            { "id": "p3", "at": [4.5, 5] },
+            { "id": "p4", "at": [-30, 5] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c2", "kind": "vertical", "items": ["l2"] },
+            { "id": "c3", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c4", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": "screw_at + 10.5" },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": 10 },
+            { "id": "d3", "kind": "horizontal", "items": ["origin", "p1"], "value": "-(-(screw_at + 6))" },
+            { "id": "d4", "kind": "vertical", "items": ["origin", "p1"], "value": 5 }
+          ]
+        },
+        {
+          "id": "block",
+          "name": "Block",
+          "kind": "extrude",
+          "part": "flange",
+          "operation": "new",
+          "sketch": "flange-side",
+          "extent": { "kind": "distance", "distance": "flange_width / 2", "back": "flange_width / 2" }
+        },
+        {
+          "id": "slot-outline",
+          "name": "Slot outline",
+          "kind": "sketch",
+          "part": "flange",
+          "on": "XY",
+          "points": [
+            { "id": "p1", "at": [-8, -3.15] },
+            { "id": "p2", "at": [6, -3.15] },
+            { "id": "p3", "at": [6, 3.15] },
+            { "id": "p4", "at": [-8, 3.15] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p1", "end": "p2" },
+            { "id": "l2", "kind": "line", "start": "p2", "end": "p3" },
+            { "id": "l3", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p1" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["l1"] },
+            { "id": "c2", "kind": "vertical", "items": ["l2"] },
+            { "id": "c3", "kind": "horizontal", "items": ["l3"] },
+            { "id": "c4", "kind": "vertical", "items": ["l4"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "distance", "items": ["l1"], "value": 14 },
+            { "id": "d2", "kind": "distance", "items": ["l2"], "value": "shank_across + 0.3" },
+            { "id": "d3", "kind": "horizontal", "items": ["origin", "p1"], "value": 8 },
+            { "id": "d4", "kind": "vertical", "items": ["origin", "p1"], "value": "-(-(shank_across + 0.3) / 2)" }
+          ]
+        },
+        {
+          "id": "slot",
+          "name": "Slot",
+          "kind": "extrude",
+          "part": "flange",
+          "operation": "cut",
+          "sketch": "slot-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "pin-hole-outline",
+          "name": "Pin hole outline",
+          "kind": "sketch",
+          "part": "flange",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 0.65 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin" }
+          ]
+        },
+        {
+          "id": "pin-hole",
+          "name": "Pin hole",
+          "kind": "extrude",
+          "part": "flange",
+          "operation": "cut",
+          "sketch": "pin-hole-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "screw-hole-outline",
+          "name": "Screw hole outline",
+          "kind": "sketch",
+          "part": "flange",
+          "on": "block/l3",
+          "points": [
+            { "id": "p1", "at": [-24, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 2 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": 4 },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "screw_at" }
+          ]
+        },
+        {
+          "id": "screw-hole",
+          "name": "Screw hole",
+          "kind": "extrude",
+          "part": "flange",
+          "operation": "cut",
+          "sketch": "screw-hole-outline",
+          "extent": { "kind": "all" },
+          "widths": [
+            { "id": "w1", "depth": 3, "diameter": 7.5 }
+          ],
+          "reverse": true
+        },
+        {
+          "id": "pin",
+          "name": "Pin",
+          "kind": "extrude",
+          "part": "center-pin",
+          "operation": "new",
+          "sketch": "pin-hole-outline",
+          "extent": { "kind": "distance", "distance": "flange_width / 2", "back": "flange_width / 2" }
+        },
+        {
+          "id": "flat-end-outline",
+          "name": "Flat end outline",
+          "kind": "sketch",
+          "part": "shank",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [0, 0] },
+            { "id": "p2", "at": [6, 0] },
+            { "id": "p3", "at": [0, -4.5] },
+            { "id": "p4", "at": [6, -4.5] },
+            { "id": "p5", "at": [6, 4.5] },
+            { "id": "p6", "at": [0, 4.5] }
+          ],
+          "shapes": [
+            { "id": "l1", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l2", "kind": "line", "start": "p5", "end": "p6" },
+            { "id": "a1", "kind": "arc", "center": "p2", "start": "p4", "end": "p5" },
+            { "id": "a2", "kind": "arc", "center": "p1", "start": "p6", "end": "p3" }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "tangent", "items": ["l1", "a1"] },
+            { "id": "c2", "kind": "tangent", "items": ["l1", "a2"] },
+            { "id": "c3", "kind": "tangent", "items": ["l2", "a1"] },
+            { "id": "c4", "kind": "tangent", "items": ["l2", "a2"] },
+            { "id": "c5", "kind": "equal", "items": ["a1", "a2"] },
+            { "id": "c6", "kind": "coincident", "items": ["p1", "origin"] },
+            { "id": "c7", "kind": "horizontal", "items": ["origin", "p2"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["a1"], "value": 9 },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": 6 }
+          ]
+        },
+        {
+          "id": "flat-end",
+          "name": "Flat end",
+          "kind": "extrude",
+          "part": "shank",
+          "operation": "new",
+          "sketch": "flat-end-outline",
+          "extent": { "kind": "distance", "distance": "shank_across / 2", "back": "shank_across / 2" }
+        },
+        {
+          "id": "where-it-gets-round",
+          "name": "Where it gets round",
+          "kind": "plane",
+          "part": "shank",
+          "place": { "kind": "lean", "on": "YZ", "offset": 8 }
+        },
+        {
+          "id": "stick-outline",
+          "name": "Stick outline",
+          "kind": "sketch",
+          "part": "shank",
+          "on": "where-it-gets-round/plane",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 3 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "shank_across" }
+          ]
+        },
+        {
+          "id": "stick",
+          "name": "Stick",
+          "kind": "extrude",
+          "part": "shank",
+          "operation": "add",
+          "sketch": "stick-outline",
+          "extent": { "kind": "distance", "distance": "shank - 8 + wood_top / 2 + wood_height * (wood_tail - wood_top) / 2 / (wood_height - wood_low)" }
+        },
+        {
+          "id": "pivot-outline",
+          "name": "Pivot outline",
+          "kind": "sketch",
+          "part": "shank",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [0, 0] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 0.7000000000000001 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "coincident", "items": ["p1", "origin"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "pin + 0.1" }
+          ]
+        },
+        {
+          "id": "pivot",
+          "name": "Pivot",
+          "kind": "extrude",
+          "part": "shank",
+          "operation": "cut",
+          "sketch": "pivot-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "knuckle-side",
+          "name": "Knuckle side",
+          "kind": "sketch",
+          "part": "knuckle",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [17, -6] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 4.5 }
+          ],
+          "constraints": [],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "knuckle" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p1"], "value": "knuckle_at" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p1"], "value": "-(-(shank_across + knuckle) / 2 + 1.5)" }
+          ]
+        },
+        {
+          "id": "roll",
+          "name": "Roll",
+          "kind": "extrude",
+          "part": "knuckle",
+          "operation": "new",
+          "sketch": "knuckle-side",
+          "extent": { "kind": "distance", "distance": 5, "back": 5 }
+        },
+        {
+          "id": "seat",
+          "name": "Seat",
+          "kind": "extrude",
+          "part": "knuckle",
+          "operation": "cut",
+          "sketch": "stick-outline",
+          "extent": { "kind": "all" },
+          "reverse": true
+        },
+        {
+          "id": "moulding-side",
+          "name": "Moulding side",
+          "kind": "sketch",
+          "part": "moulding",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [130, 0] },
+            { "id": "p2", "at": [130, 57] },
+            { "id": "p3", "at": [130, -22.5] },
+            { "id": "p4", "at": [136, -22.5] },
+            { "id": "p5", "at": [132.5, 40] },
+            { "id": "p6", "at": [132.5, 40] },
+            { "id": "p7", "at": [130, 43] },
+            { "id": "p8", "at": [132.3, 43] },
+            { "id": "p9", "at": [124, -22.5] },
+            { "id": "p10", "at": [127.5, 40] },
+            { "id": "p11", "at": [127.5, 40] },
+            { "id": "p12", "at": [127.7, 43] }
+          ],
+          "shapes": [
+            { "id": "l1", "name": "Middle", "kind": "line", "start": "p1", "end": "p2", "construction": true },
+            { "id": "l2", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "l4", "kind": "line", "start": "p4", "end": "p5" },
+            { "id": "k1", "kind": "conic", "start": "p6", "end": "p7", "corner": "p8", "rho": 0.5 },
+            { "id": "l5", "kind": "line", "start": "p3", "end": "p9" },
+            { "id": "l6", "kind": "line", "start": "p9", "end": "p10" },
+            { "id": "k2", "kind": "conic", "start": "p11", "end": "p7", "corner": "p12", "rho": 0.5 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] },
+            { "id": "c2", "kind": "symmetric", "items": ["k1", "k2"], "about": "l1" },
+            { "id": "c3", "kind": "coincident", "items": ["p3", "l1"] },
+            { "id": "c4", "kind": "symmetric", "items": ["p4", "p9"], "about": "l1" },
+            { "id": "c5", "kind": "symmetric", "items": ["p5", "p10"], "about": "l1" }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "shank" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "shank" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p2"], "value": "bore" },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p3"], "value": "shank" },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p3"], "value": "-(wood_low)" },
+            { "id": "d6", "kind": "horizontal", "items": ["origin", "p4"], "value": "shank + wood_tail / 2" },
+            { "id": "d7", "kind": "vertical", "items": ["origin", "p4"], "value": "-(wood_low)" },
+            { "id": "d8", "kind": "horizontal", "items": ["origin", "p5"], "value": "shank + wood_top / 2" },
+            { "id": "d9", "kind": "vertical", "items": ["origin", "p5"], "value": "wood_height - 3" },
+            { "id": "d10", "kind": "horizontal", "items": ["origin", "p6"], "value": "shank + wood_top / 2" },
+            { "id": "d11", "kind": "vertical", "items": ["origin", "p6"], "value": "wood_height - 3" },
+            { "id": "d12", "kind": "horizontal", "items": ["origin", "p7"], "value": "shank" },
+            { "id": "d13", "kind": "vertical", "items": ["origin", "p7"], "value": "wood_height" },
+            { "id": "d14", "kind": "horizontal", "items": ["origin", "p8"], "value": "shank + wood_top / 2 - 0.2" },
+            { "id": "d15", "kind": "vertical", "items": ["origin", "p8"], "value": "wood_height" }
+          ]
+        },
+        {
+          "id": "underfelt-side",
+          "name": "Underfelt side",
+          "kind": "sketch",
+          "part": "underfelt",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [130, 0] },
+            { "id": "p2", "at": [130, 57] },
+            { "id": "p3", "at": [130, 7] },
+            { "id": "p4", "at": [134.9236641221374, 7] },
+            { "id": "p5", "at": [134.923664, 7] },
+            { "id": "p6", "at": [137.623664, 27.9] },
+            { "id": "p7", "at": [137.623664, 14.6] },
+            { "id": "p8", "at": [137.623664, 27.9] },
+            { "id": "p9", "at": [130, 45] },
+            { "id": "p10", "at": [137.623664, 44.5] },
+            { "id": "p11", "at": [125.076336, 7] },
+            { "id": "p12", "at": [125.076336, 7] },
+            { "id": "p13", "at": [122.376336, 27.9] },
+            { "id": "p14", "at": [122.376336, 14.6] },
+            { "id": "p15", "at": [122.376336, 27.9] },
+            { "id": "p16", "at": [122.376336, 44.5] }
+          ],
+          "shapes": [
+            { "id": "l1", "name": "Middle", "kind": "line", "start": "p1", "end": "p2", "construction": true },
+            { "id": "l2", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "k1", "name": "Flank", "kind": "conic", "start": "p5", "end": "p6", "corner": "p7", "rho": 0.47 },
+            { "id": "k2", "name": "Shoulder", "kind": "conic", "start": "p8", "end": "p9", "corner": "p10", "rho": 0.57 },
+            { "id": "l4", "kind": "line", "start": "p3", "end": "p11" },
+            { "id": "k3", "kind": "conic", "start": "p12", "end": "p13", "corner": "p14", "rho": 0.47 },
+            { "id": "k4", "kind": "conic", "start": "p15", "end": "p9", "corner": "p16", "rho": 0.57 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] },
+            { "id": "c2", "kind": "symmetric", "items": ["k1", "k3"], "about": "l1" },
+            { "id": "c3", "kind": "symmetric", "items": ["k2", "k4"], "about": "l1" },
+            { "id": "c4", "kind": "coincident", "items": ["p3", "l1"] },
+            { "id": "c5", "kind": "symmetric", "items": ["p4", "p11"], "about": "l1" }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "shank" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "shank" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p2"], "value": "bore" },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p3"], "value": "shank" },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p3"], "value": "felt_end" },
+            { "id": "d6", "kind": "horizontal", "items": ["origin", "p4"], "value": "shank + wood_there + 0.5" },
+            { "id": "d7", "kind": "vertical", "items": ["origin", "p4"], "value": "felt_end" },
+            { "id": "d8", "kind": "horizontal", "items": ["origin", "p5"], "value": "shank + wood_there + 0.5" },
+            { "id": "d9", "kind": "vertical", "items": ["origin", "p5"], "value": "felt_end" },
+            { "id": "d10", "kind": "horizontal", "items": ["origin", "p6"], "value": "shank + (wood_there + 3.2)" },
+            { "id": "d11", "kind": "vertical", "items": ["origin", "p6"], "value": "felt_end + ((wood_height + underfelt) - felt_end) * 0.55" },
+            { "id": "d12", "kind": "horizontal", "items": ["origin", "p7"], "value": "shank + (wood_there + 3.2)" },
+            { "id": "d13", "kind": "vertical", "items": ["origin", "p7"], "value": "felt_end + ((wood_height + underfelt) - felt_end) * 0.2" },
+            { "id": "d14", "kind": "horizontal", "items": ["origin", "p8"], "value": "shank + (wood_there + 3.2)" },
+            { "id": "d15", "kind": "vertical", "items": ["origin", "p8"], "value": "felt_end + ((wood_height + underfelt) - felt_end) * 0.55" },
+            { "id": "d16", "kind": "horizontal", "items": ["origin", "p9"], "value": "shank" },
+            { "id": "d17", "kind": "vertical", "items": ["origin", "p9"], "value": "(wood_height + underfelt)" },
+            { "id": "d18", "kind": "horizontal", "items": ["origin", "p10"], "value": "shank + (wood_there + 3.2)" },
+            { "id": "d19", "kind": "vertical", "items": ["origin", "p10"], "value": "(wood_height + underfelt) - 0.5" }
+          ]
+        },
+        {
+          "id": "felt-side",
+          "name": "Felt side",
+          "kind": "sketch",
+          "part": "felt",
+          "on": "XZ",
+          "points": [
+            { "id": "p1", "at": [130, 0] },
+            { "id": "p2", "at": [130, 57] },
+            { "id": "p3", "at": [130, 7] },
+            { "id": "p4", "at": [136.0236641221374, 7] },
+            { "id": "p5", "at": [136.023664, 7] },
+            { "id": "p6", "at": [141.5, 34.5] },
+            { "id": "p7", "at": [141.5, 17] },
+            { "id": "p8", "at": [141.5, 34.5] },
+            { "id": "p9", "at": [130, 57] },
+            { "id": "p10", "at": [141.5, 52.5] },
+            { "id": "p11", "at": [123.976336, 7] },
+            { "id": "p12", "at": [123.976336, 7] },
+            { "id": "p13", "at": [118.5, 34.5] },
+            { "id": "p14", "at": [118.5, 17] },
+            { "id": "p15", "at": [118.5, 34.5] },
+            { "id": "p16", "at": [118.5, 52.5] }
+          ],
+          "shapes": [
+            { "id": "l1", "name": "Middle", "kind": "line", "start": "p1", "end": "p2", "construction": true },
+            { "id": "l2", "kind": "line", "start": "p3", "end": "p4" },
+            { "id": "k1", "name": "Flank", "kind": "conic", "start": "p5", "end": "p6", "corner": "p7", "rho": 0.47 },
+            { "id": "k2", "name": "Shoulder", "kind": "conic", "start": "p8", "end": "p9", "corner": "p10", "rho": 0.57 },
+            { "id": "l4", "kind": "line", "start": "p3", "end": "p11" },
+            { "id": "k3", "kind": "conic", "start": "p12", "end": "p13", "corner": "p14", "rho": 0.47 },
+            { "id": "k4", "kind": "conic", "start": "p15", "end": "p9", "corner": "p16", "rho": 0.57 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "horizontal", "items": ["origin", "p1"] },
+            { "id": "c2", "kind": "symmetric", "items": ["k1", "k3"], "about": "l1" },
+            { "id": "c3", "kind": "symmetric", "items": ["k2", "k4"], "about": "l1" },
+            { "id": "c4", "kind": "coincident", "items": ["p3", "l1"] },
+            { "id": "c5", "kind": "symmetric", "items": ["p4", "p11"], "about": "l1" }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "horizontal", "items": ["origin", "p1"], "value": "shank" },
+            { "id": "d2", "kind": "horizontal", "items": ["origin", "p2"], "value": "shank" },
+            { "id": "d3", "kind": "vertical", "items": ["origin", "p2"], "value": "bore" },
+            { "id": "d4", "kind": "horizontal", "items": ["origin", "p3"], "value": "shank" },
+            { "id": "d5", "kind": "vertical", "items": ["origin", "p3"], "value": "felt_end" },
+            { "id": "d6", "kind": "horizontal", "items": ["origin", "p4"], "value": "shank + wood_there + 1.6" },
+            { "id": "d7", "kind": "vertical", "items": ["origin", "p4"], "value": "felt_end" },
+            { "id": "d8", "kind": "horizontal", "items": ["origin", "p5"], "value": "shank + wood_there + 1.6" },
+            { "id": "d9", "kind": "vertical", "items": ["origin", "p5"], "value": "felt_end" },
+            { "id": "d10", "kind": "horizontal", "items": ["origin", "p6"], "value": "shank + head_depth / 2" },
+            { "id": "d11", "kind": "vertical", "items": ["origin", "p6"], "value": "felt_end + (bore - felt_end) * 0.55" },
+            { "id": "d12", "kind": "horizontal", "items": ["origin", "p7"], "value": "shank + head_depth / 2" },
+            { "id": "d13", "kind": "vertical", "items": ["origin", "p7"], "value": "felt_end + (bore - felt_end) * 0.2" },
+            { "id": "d14", "kind": "horizontal", "items": ["origin", "p8"], "value": "shank + head_depth / 2" },
+            { "id": "d15", "kind": "vertical", "items": ["origin", "p8"], "value": "felt_end + (bore - felt_end) * 0.55" },
+            { "id": "d16", "kind": "horizontal", "items": ["origin", "p9"], "value": "shank" },
+            { "id": "d17", "kind": "vertical", "items": ["origin", "p9"], "value": "bore" },
+            { "id": "d18", "kind": "horizontal", "items": ["origin", "p10"], "value": "shank + head_depth / 2" },
+            { "id": "d19", "kind": "vertical", "items": ["origin", "p10"], "value": "bore - 4.5" }
+          ]
+        },
+        {
+          "id": "wood-core",
+          "name": "Wood core",
+          "kind": "extrude",
+          "part": "moulding",
+          "operation": "new",
+          "sketch": "moulding-side",
+          "extent": { "kind": "distance", "distance": "head_width / 2", "back": "head_width / 2" }
+        },
+        {
+          "id": "inner-layer",
+          "name": "Inner layer",
+          "kind": "extrude",
+          "part": "underfelt",
+          "operation": "new",
+          "sketch": "underfelt-side",
+          "extent": { "kind": "distance", "distance": "head_width / 2", "back": "head_width / 2" }
+        },
+        {
+          "id": "room-for-the-wood",
+          "name": "Room for the wood",
+          "kind": "extrude",
+          "part": "underfelt",
+          "operation": "cut",
+          "sketch": "moulding-side",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "outer-layer",
+          "name": "Outer layer",
+          "kind": "extrude",
+          "part": "felt",
+          "operation": "new",
+          "sketch": "felt-side",
+          "extent": { "kind": "distance", "distance": "head_width / 2", "back": "head_width / 2" }
+        },
+        {
+          "id": "room-for-the-underfelt",
+          "name": "Room for the underfelt",
+          "kind": "extrude",
+          "part": "felt",
+          "operation": "cut",
+          "sketch": "underfelt-side",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "shank-hole",
+          "name": "Shank hole",
+          "kind": "extrude",
+          "part": "moulding",
+          "operation": "cut",
+          "sketch": "stick-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "middle-of-the-head",
+          "name": "Middle of the head",
+          "kind": "plane",
+          "part": "wire",
+          "place": { "kind": "lean", "on": "YZ", "offset": "shank" }
+        },
+        {
+          "id": "wire-outline",
+          "name": "Wire outline",
+          "kind": "sketch",
+          "part": "wire",
+          "on": "middle-of-the-head/plane",
+          "points": [
+            { "id": "p1", "at": [0, 12] }
+          ],
+          "shapes": [
+            { "id": "o1", "kind": "circle", "center": "p1", "radius": 0.6 }
+          ],
+          "constraints": [
+            { "id": "c1", "kind": "vertical", "items": ["origin", "p1"] }
+          ],
+          "dimensions": [
+            { "id": "d1", "kind": "diameter", "items": ["o1"], "value": "wire" },
+            { "id": "d2", "kind": "vertical", "items": ["origin", "p1"], "value": "wire_at" }
+          ]
+        },
+        {
+          "id": "wire",
+          "name": "Wire",
+          "kind": "extrude",
+          "part": "wire",
+          "operation": "new",
+          "sketch": "wire-outline",
+          "extent": { "kind": "face", "face": "outer-layer/k1" }
+        },
+        {
+          "id": "wire-back",
+          "name": "Wire back",
+          "kind": "extrude",
+          "part": "wire",
+          "operation": "add",
+          "sketch": "wire-outline",
+          "extent": { "kind": "face", "face": "outer-layer/k3" },
+          "reverse": true
+        },
+        {
+          "id": "wire-hole",
+          "name": "Wire hole",
+          "kind": "extrude",
+          "part": "moulding",
+          "operation": "cut",
+          "sketch": "wire-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "wire-hole-2",
+          "name": "Wire hole",
+          "kind": "extrude",
+          "part": "underfelt",
+          "operation": "cut",
+          "sketch": "wire-outline",
+          "extent": { "kind": "all" }
+        },
+        {
+          "id": "wire-hole-3",
+          "name": "Wire hole",
+          "kind": "extrude",
+          "part": "felt",
+          "operation": "cut",
+          "sketch": "wire-outline",
+          "extent": { "kind": "all" }
+        }
+      ],
+      "joints": [
+        {
+          "id": "pin-in-the-flange",
+          "name": "Pin in the flange",
+          "kind": "rigid",
+          "parts": ["flange", "center-pin"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        },
+        {
+          "id": "swing",
+          "name": "Swing",
+          "kind": "revolute",
+          "parts": ["flange", "shank"],
+          "at": [0, 0, 0],
+          "direction": [0, -1, 0],
+          "limits": { "min": 0, "max": 50 }
+        },
+        {
+          "id": "knuckle-on-the-shank",
+          "name": "Knuckle on the shank",
+          "kind": "rigid",
+          "parts": ["shank", "knuckle"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        },
+        {
+          "id": "moulding-on-the-shank",
+          "name": "Moulding on the shank",
+          "kind": "rigid",
+          "parts": ["shank", "moulding"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        },
+        {
+          "id": "underfelt-on-the-head",
+          "name": "Underfelt on the head",
+          "kind": "rigid",
+          "parts": ["moulding", "underfelt"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        },
+        {
+          "id": "felt-on-the-head",
+          "name": "Felt on the head",
+          "kind": "rigid",
+          "parts": ["moulding", "felt"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        },
+        {
+          "id": "wire-on-the-head",
+          "name": "Wire on the head",
+          "kind": "rigid",
+          "parts": ["moulding", "wire"],
+          "places": [
+            { "at": { "kind": "point", "on": "origin" } }
+          ]
+        }
+      ]
+    }
+  ]
+}

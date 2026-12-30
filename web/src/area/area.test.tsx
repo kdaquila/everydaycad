@@ -55,7 +55,7 @@ const extrude: Extrude = {
   extent: { kind: "distance", distance: 3 },
 };
 const fileWith = (areas?: Extrude["areas"]): EcadFile => ({
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

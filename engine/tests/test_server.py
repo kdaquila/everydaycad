@@ -44,6 +44,15 @@ from everydaycad.worker import Build, Built, Loaded, Worker, _Desk, work
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
+
+
+def as_opened(text: str) -> dict[str, Any]:
+    """What the page gets of a file. `needs` is only for opening it."""
+    file = json.loads(text)
+    del file["needs"]
+    return file
+
+
 NAME = "bracket.ecad.json"
 TWO_PLATES = ROOT / "examples" / "two-plates.ecad.json"
 
@@ -139,7 +148,7 @@ def run(
 def test_opens_and_saves(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
-        assert opened["file"] == json.loads(BRACKET)
+        assert opened["file"] == as_opened(BRACKET)
         assert opened["problems"] == []
 
         # Saving what was opened changes nothing in the file.
@@ -206,7 +215,7 @@ def test_tells_when_something_else_changes_the_file(
         while news["kind"] == "files":
             news = await hear(ws)
         assert news["kind"] == "changed"
-        assert news["file"] == json.loads(text)
+        assert news["file"] == as_opened(text)
         assert news["revision"] != opened["revision"]
         await hear_nothing(ws)
 
@@ -786,7 +795,7 @@ def test_a_change_by_another_program_does_not_lose_the_first_version(tmp_path: P
         first = listed["versions"][-1]
         assert first["by"] == []
         old = await ask(ws, kind="get_version", name=NAME, version=first["id"])
-        assert old["file"] == json.loads(BRACKET)
+        assert old["file"] == as_opened(BRACKET)
 
     run(tmp_path, test)
 
@@ -806,7 +815,7 @@ def test_says_who_changed_a_file_that_has_no_history_yet(tmp_path: Path):
         first = listed["versions"][-1]
         assert first["by"] == []
         old = await ask(ws, kind="get_version", name=NAME, version=first["id"])
-        assert old["file"] == json.loads(BRACKET)
+        assert old["file"] == as_opened(BRACKET)
 
     run(tmp_path, test)
 
@@ -1533,6 +1542,18 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         head, data = await shapes(page.ws)
         assert (head["reply_to"], data[:4]) == (204, b"glTF")
         assert head["triangles"] > 0
+
+        # One outline, with its size.
+        top = {"kind": "face", "part": "base", "name": "base/top"}
+        await send(207, page.file, format="svg", outline=top)
+        head, data = await shapes(page.ws)
+        assert (head["reply_to"], len(head["size"])) == (207, 2)
+        assert data.startswith(b"<?xml")
+        top["name"] = "base/gone"
+        await send(208, page.file, format="dxf", outline=top)
+        about = (await answer(208))["about"]
+        assert about.startswith("Nothing was exported. ")
+        assert "base/gone" in about
 
         await send(205, page.file, format="step", parts=["gone"])
         assert (await answer(205))["kind"] == "not_exported"

@@ -3,13 +3,13 @@ import { isDuplicating } from "@/duplicating/state";
 import { isGrouping } from "@/grouping/state";
 import { isImporting } from "@/importing/state";
 import { isInserting } from "@/inserting/state";
+import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { useMove } from "@/move/state";
 import { type VisiblePart, visibleParts } from "@/section/shown";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
 import { say } from "@/state/window";
-import { lookOf } from "@/view/looks";
 import { measure } from "@/view/RealLights";
 import { themeColor } from "@/view/themeColor";
 import { isOrthographic, useView, XRAY_OPACITY } from "@/view/view";
@@ -90,10 +90,10 @@ export const switchRender = () => (get().render ? closeRender() : openRender());
 /** Whether these look the same as when the render was started. */
 export const isSameAs = (before: VisiblePart[], now: VisiblePart[]) =>
   before.length === now.length &&
-  before.every(({ solid, material, color }, at) => {
+  before.every(({ solid, look }, at) => {
     const other = now[at]!;
     const isSameShape = solid === other.solid || solid.positions === other.solid.positions;
-    return isSameShape && material === other.material && color === other.color;
+    return isSameShape && isSame({ ...look, shaded: "" }, { ...other.look, shaded: "" });
   });
 
 function subjectOf(parts: VisiblePart[], size: { width: number; height: number }) {
@@ -102,8 +102,7 @@ function subjectOf(parts: VisiblePart[], size: { width: number; height: number }
   const around = measure(shownParts());
   if (!around) return undefined;
   const subject: Subject = {
-    parts: parts.map(({ solid, index, material, color }) => {
-      const look = lookOf({ material, color }, index);
+    parts: parts.map(({ solid, look }) => {
       const isSolid = look.opacity === 1;
       return { solid, look: view.xray && isSolid ? { ...look, opacity: XRAY_OPACITY } : look };
     }),
