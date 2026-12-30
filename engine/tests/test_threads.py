@@ -401,6 +401,26 @@ def test_the_mirror_of_a_whole_part(first: str):
     }
 
 
+def test_a_kept_part_brings_its_thread_through_a_combine_and_a_mirror():
+    model = ecad.new("Test")
+    peg = model.add_part("Peg")
+    circle = peg.add_sketch("Circle")
+    ring = circle.circle(6, at=(20, 0))
+    peg.thread(
+        peg.extrude(circle, 30, name="Rod").side(ring.circle_id), "M6", name="Screw"
+    )
+    base = model.add_part("Base")
+    outline = base.add_sketch("Base outline")
+    outline.rectangle(40, 20, at=(0, -10))
+    base.extrude(outline, 5)
+    base.combine(peg, keep=True)
+    base.mirror("YZ")
+    assert model.problems == []
+    found = [it for face in base.faces for it in face.threads]
+    assert [(it.size, it.step) for it in found] == [("M6", "screw")] * len(found)
+    assert {it.left_handed for it in found} == {True, False}
+
+
 def test_a_rod_that_is_mirrored_onto_itself_keeps_its_hand():
     model, part = rod()
     part.thread(ROD, "M6")

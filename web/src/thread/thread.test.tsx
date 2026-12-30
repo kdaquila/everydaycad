@@ -296,6 +296,12 @@ test.each([false, true])("the crests rise the way the thread winds (left-handed:
   expect(crestsOf(rodForTest("rod", "screw"), "other")).toHaveLength(0);
 });
 
+test("turns too fine to tell apart have no crests, as they could be millions", () => {
+  const rod = rodForTest("rod", "screw");
+  const turns = rod.turns!.map((turn) => (turn >= 1 ? turn * 1e5 : turn));
+  expect(crestsOf({ ...rod, turns }, "screw")).toHaveLength(0);
+});
+
 test("a section view takes the thread along, and what it cuts through has none", () => {
   const rod = rodForTest("rod", "screw");
   const { solid } = cutSolid(rod, { at: new Vector3(), out: new Vector3(0, 1, 0) })!;

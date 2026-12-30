@@ -71,6 +71,7 @@ from everydaycad.format import (
     Problem,
     check,
     combined,
+    from_other,
     goes_outside,
     homes_of,
     in_words,
@@ -1936,7 +1937,10 @@ class _Builder:
 
         brought = frozenset[str]().union(*(it.steps for it in others if not step.keep))
         marks = [
-            mark.moved(Placing.of(other.place))
+            replace(
+                mark.moved(Placing.of(other.place)),
+                face=from_other(step.id, mark.face) if step.keep else mark.face,
+            )
             for other, made in zip(step.others, others, strict=True)
             for mark in made.marks
         ]
