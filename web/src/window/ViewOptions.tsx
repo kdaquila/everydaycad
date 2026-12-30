@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -64,7 +64,7 @@ function Option({
         <Icon name={command.icon} />
       </span>
       <span className="flex-1">{name}</span>
-      <span aria-hidden className="text-small text-muted">
+      <span aria-hidden className={cn("text-small", !whyNot && "text-muted")}>
         {shortcut}
       </span>
       <span aria-hidden className="w-3 text-right">
@@ -81,29 +81,53 @@ function Option({
   );
 }
 
+/** A setting that isn't a command, with a card that says why it can't be changed, if it can't. */
+function Setting({
+  name,
+  whyNot,
+  children,
+}: {
+  name: string;
+  whyNot?: string;
+  children: ReactElement;
+}) {
+  return whyNot ? (
+    <Tip name={name} whyNot={whyNot} side="left">
+      {children}
+    </Tip>
+  ) : (
+    children
+  );
+}
+
 /** How strong the lines are. For none at all there is Shaded. */
 function EdgeOpacity() {
   const percent = useView((view) => Math.round(view.edgeOpacity * 100));
+  // A render locks this, like the mode that it is for.
+  const { whyNot } = useCommandState(commandOf("edges"));
   return (
-    <div className="grid h-control grid-cols-[78px_minmax(0,1fr)_2.5rem] items-center gap-x-2 px-2">
-      <span aria-hidden className="text-muted">
-        Opacity
-      </span>
-      <input
-        type="range"
-        aria-label="Edge opacity"
-        aria-valuetext={`${percent}%`}
-        className="w-full accent-accent"
-        min={10}
-        max={100}
-        step={5}
-        value={percent}
-        onChange={({ target }) => useView.setState({ edgeOpacity: Number(target.value) / 100 })}
-      />
-      <span aria-hidden className="text-right tabular-nums">
-        {percent}%
-      </span>
-    </div>
+    <Setting name="Opacity" whyNot={whyNot}>
+      <div className="group grid h-control grid-cols-[78px_minmax(0,1fr)_2.5rem] items-center gap-x-2 px-2 aria-disabled:text-unavailable">
+        <span aria-hidden className="text-muted group-aria-disabled:text-unavailable">
+          Opacity
+        </span>
+        <input
+          type="range"
+          aria-label="Edge opacity"
+          aria-valuetext={`${percent}%`}
+          className="w-full accent-accent disabled:pointer-events-none"
+          min={10}
+          max={100}
+          step={5}
+          disabled={Boolean(whyNot)}
+          value={percent}
+          onChange={({ target }) => useView.setState({ edgeOpacity: Number(target.value) / 100 })}
+        />
+        <span aria-hidden className="text-right tabular-nums">
+          {percent}%
+        </span>
+      </div>
+    </Setting>
   );
 }
 
@@ -111,26 +135,21 @@ function EdgeOpacity() {
 function LightField() {
   const light = useView((view) => view.light);
   const { whyNot } = useCommandState(commandOf(light));
-  const field = (
-    <div className="px-2">
-      <SelectField
-        label="Light"
-        value={light}
-        options={LIGHTS}
-        isDisabled={Boolean(whyNot)}
-        onChange={(value) => {
-          const chosen = LIGHTS.find(([each]) => each === value);
-          if (chosen) runCommand(commandOf(chosen[0]));
-        }}
-      />
-    </div>
-  );
-  return whyNot ? (
-    <Tip name="Light" whyNot={whyNot} side="left">
-      {field}
-    </Tip>
-  ) : (
-    field
+  return (
+    <Setting name="Light" whyNot={whyNot}>
+      <div className="px-2 aria-disabled:[&_span]:text-unavailable">
+        <SelectField
+          label="Light"
+          value={light}
+          options={LIGHTS}
+          isDisabled={Boolean(whyNot)}
+          onChange={(value) => {
+            const chosen = LIGHTS.find(([each]) => each === value);
+            if (chosen) runCommand(commandOf(chosen[0]));
+          }}
+        />
+      </div>
+    </Setting>
   );
 }
 

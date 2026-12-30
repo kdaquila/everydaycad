@@ -107,13 +107,15 @@ test("what can't be used says why, and does nothing", async () => {
   expect(flip.isConnected).toBe(true);
 });
 
-test("a render locks the view, and the light with it", async () => {
+test("a render locks the view, and the settings with it", async () => {
   const picture = document.createElement("canvas");
   useRender.setState({
     render: { stage: "done", samples: 16, shown: 16, picture, parts: [] },
   });
   const options = within(await openOptions());
   expect(options.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
+  expect(options.getByRole("slider", { name: "Edge opacity" })).toHaveProperty("disabled", true);
+  expect(options.getAllByText("Close the render first.")).toHaveLength(10);
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });
 
