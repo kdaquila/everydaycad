@@ -28,7 +28,7 @@ import {
 import { planCopies } from "./removing";
 
 /** What a panel can show. Each of these is in exactly one place. */
-export const PANELS = ["tools", "outline", "material", "variables", "history"] as const;
+export const PANELS = ["tools", "outline", "material", "variables", "history", "cameras"] as const;
 export type PanelName = (typeof PANELS)[number];
 
 /** Places that show one panel. "under" is in the same column as "right", below it. */
@@ -95,7 +95,7 @@ interface WindowState extends Arrangement {
 
 const start: WindowState = {
   shows: { left: "tools", right: "outline", under: "material" },
-  tabs: ["variables", "history"],
+  tabs: ["variables", "history", "cameras"],
   front: "variables",
   open: { left: true, right: true, under: false, bottom: false },
   sizes: {},

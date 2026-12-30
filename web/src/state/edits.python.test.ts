@@ -759,6 +759,17 @@ const ofThree = edits.putRigidGroup(grouped, "two-plates", {
   name: "Handle",
   parts: ["base", "arm", "knob"],
 });
+/** The example with two cameras. */
+const withCameras = edits.addCamera(
+  edits.addCamera(plates, "two-plates", "Front", {
+    at: [0, -200, 10],
+    look_at: [0, 0, 10],
+    shape: [16, 9],
+  }),
+  "two-plates",
+  "Side",
+  { at: [200, 0, 10], look_at: [0, 0, 10], lens: "orthographic", shape: [4, 3] },
+);
 const groupedInPython = `
 arm, knob = model.parts["arm"], model.add_part("Knob")
 handle = model.add_rigid_group("Handle", [arm, knob])`;
@@ -1495,6 +1506,38 @@ model.add_slider("Drawer", base, arm, ("base/top", "arm/top")).rename("Rail")`,
     `${groupedInPython}
 handle.rename("Grip")
 handle.description = "Glued"
+model.documents["two-plates"].duplicate()`,
+  ],
+  "cameras, and a copy of their document": [
+    edits.duplicateDocument(
+      edits.removeCamera(
+        edits.duplicateCamera(
+          edits.renameCamera(
+            edits.changeCamera(withCameras, "two-plates", "side", {
+              at: [0, 0, 300],
+              look_at: [0, 0, 0],
+              turn: 30,
+              shape: [1, 1],
+            }),
+            "two-plates",
+            "side",
+            "Above",
+          ),
+          "two-plates",
+          "side",
+        ),
+        "two-plates",
+        "front",
+      ),
+      "two-plates",
+    ),
+    `
+front = model.add_camera("Front", (0, -200, 10), (0, 0, 10), shape=(16, 9))
+side = model.add_camera("Side", (200, 0, 10), (0, 0, 10), lens="orthographic")
+side.change(at=(0, 0, 300), look_at=(0, 0, 0), turn=30, lens="perspective", shape=(1, 1))
+side.rename("Above")
+side.duplicate()
+front.remove()
 model.documents["two-plates"].duplicate()`,
   ],
   "a rigid group with other parts": [

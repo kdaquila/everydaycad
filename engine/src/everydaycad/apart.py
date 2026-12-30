@@ -18,7 +18,7 @@ type Path = tuple[str, ...]
 type Renames = dict[Path, str]
 """New ids, by paths such as ("documents", "lid", "steps", "hole"). Those of points and
 lines go on with the likes of "points", "p1"."""
-type Item = ft.Part | ft.Step | ft.Joint | ft.RigidGroup
+type Item = ft.Part | ft.Step | ft.Joint | ft.RigidGroup | ft.Camera
 type InSketch = ft.Point | ft.Shape | ft.Constraint | ft.Dimension
 
 NUMBER = re.compile(r"-[0-9]+$")
@@ -457,6 +457,7 @@ def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
     yield from (("steps", step) for step in document.steps)
     yield from (("joints", joint) for joint in document.joints)
     yield from (("rigid_groups", group) for group in document.rigid_groups or [])
+    yield from (("cameras", camera) for camera in document.cameras or [])
 
 
 def _ids(file: ft.EcadFile) -> Iterator[str]:
@@ -511,7 +512,7 @@ def _different(
             is_same = mine[path] == others[path] and _steps(ours, id) == _steps(
                 theirs, id
             )
-        elif isinstance(mine[path], (ft.Sketch, *format.MARKERS)):
+        elif isinstance(mine[path], (ft.Sketch, ft.Camera, *format.MARKERS)):
             is_same = mine[path] == others[path]
         else:
             is_same = _job(mine[path]) == _job(others[path])

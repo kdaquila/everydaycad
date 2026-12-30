@@ -367,6 +367,45 @@ def test_a_cut_shows_the_inside_of_a_mesh_as_of_a_solid(make: Make, tmp_path: Pa
     assert (np.abs(one - other).max(axis=2) > 40).mean() < 0.02
 
 
+@pytest.mark.parametrize(
+    ("at", "look_at", "cut"),
+    [
+        ((90, -80, 60), (20, 10, 5), None),
+        ((90, -80, 60), (20, 10, 5), {"y": 10}),
+        ((60, -50, 40), (20, 10, 5), {"x": 20, "z": 5}),
+        ((10, 5, 9), (30, 14, 3), {"z": 5}),  # the cut goes on behind the camera
+        ((38, 16, 8), (5, 2, 1), {"z": 5}),
+        ((10, -5, 30), (30, 25, 0), {"x": 20}),
+    ],
+)
+def test_a_camera_sees_a_mesh_as_a_solid(
+    make: Make,
+    tmp_path: Path,
+    at: api.Place3,
+    look_at: api.Place3,
+    cut: Mapping[Axis, float] | None,
+):
+    found: list[np.ndarray] = []
+    for is_mesh in (True, False):
+        model = ecad.new("Block")
+        if is_mesh:
+            model.import_file(make(), unit="mm")
+        else:
+            part = model.add_part("Block")
+            sketch = part.add_sketch("Outline")
+            sketch.rectangle(40, 20)
+            part.extrude(sketch, 10)
+        camera = model.add_camera("Here", at, look_at)
+        path = model.picture(
+            tmp_path / "a.png", size=(200, 150), camera=camera, cut=cut
+        )
+        found.append(pixels(path.read_bytes()))
+
+    one, other = found
+    assert len(np.unique(other.reshape(-1, 3), axis=0)) > 5  # there is something
+    assert (np.abs(one - other).max(axis=2) > 40).mean() < 0.02
+
+
 def test_it_is_exported_as_stl_and_gltf_but_not_as_step(make: Make, tmp_path: Path):
     model = machine()
     before = model.export(tmp_path / "before.stl")

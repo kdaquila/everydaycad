@@ -42,7 +42,7 @@
     "Id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or materials in the file share one, but a part and a step can."
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups, cameras or materials in the file share one, but a part and a step can."
     },
     "ItemId": {
       "type": "string",
@@ -144,6 +144,13 @@
           "description": "Parts that are held together as one. Left out when there are none.",
           "items": {
             "$ref": "#/$defs/RigidGroup"
+          }
+        },
+        "cameras": {
+          "type": "array",
+          "description": "Views that someone saved, to go back to. Left out when there are none.",
+          "items": {
+            "$ref": "#/$defs/Camera"
           }
         }
       }
@@ -3080,6 +3087,59 @@
           "items": {
             "$ref": "#/$defs/Id"
           }
+        }
+      }
+    },
+    "Camera": {
+      "type": "object",
+      "description": "A view that someone saved with a name. All of it is plain numbers, never formulas. It changes no shape. The view that the app shows at the moment isn't in the file.",
+      "additionalProperties": false,
+      "required": ["id", "name", "at", "look_at", "shape"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Where the camera is: x, y and z of the document, in mm."
+        },
+        "look_at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "The place in the middle of its picture. The picture shows 32 degrees from top to bottom, so at this place it is 0.5735 times as high as the camera is far away."
+        },
+        "turn": {
+          "type": "number",
+          "default": 0,
+          "description": "How far the camera is turned around the way it looks, in degrees, counterclockwise as seen from behind it. At 0, z points up in the picture. If it looks straight down or up, x points to the right."
+        },
+        "lens": {
+          "enum": ["perspective", "orthographic"],
+          "default": "perspective",
+          "description": "With perspective, what is far away looks smaller. Orthographic shows everything as big as it is at look_at, so parallel lines stay parallel."
+        },
+        "shape": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "How wide its picture is to how high, such as 16 and 9. Neither can be more than 10 times the other."
         }
       }
     },

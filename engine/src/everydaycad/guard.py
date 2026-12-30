@@ -82,6 +82,7 @@ WORDS = {
     "Face": 'a face, such as part.face("plate/top")',
     "Edge": 'an edge, such as part.edge("plate/l1 & plate/top")',
     "Corner": "a corner, from part.corners",
+    "Camera": 'a camera, such as model.cameras["id"]',
     "Width": "Width(depth, diameter=...)",
     "Helix": "Helix(around, pitch, turns=...)",
     "LoftSection": 'a sketch, Outline(sketch, areas=...) or a point such as "top/p1"',

@@ -23,7 +23,7 @@ type Fields = dict[str, Any]
 
 LISTS = {
     "": ["variables", "materials", "documents"],
-    "documents": ["parts", "steps", "joints", "rigid_groups"],
+    "documents": ["parts", "steps", "joints", "rigid_groups", "cameras"],
     "steps": ["points", "shapes", "constraints", "dimensions"],
 }
 
@@ -352,8 +352,11 @@ class _Words:
                 return _and(value)
             case "skip", _:
                 return _and([f"copy {it}" for it in value]) if value else "none"
-            case "shape", _:
+            case "shape", dict():
                 return self._array_shape(value)
+            case "shape", _:  # of the picture of a camera
+                wide, high = value
+                return f"{wide:g}:{high:g}"
             case "others", _:
                 said = [
                     f"{it['part']} ({self._part_place(it['place'])})"
@@ -607,6 +610,9 @@ class _Words:
                 return text
             case "rigid_groups":
                 return f", which holds {self._show('parts', fields['parts'])} together"
+            case "cameras":
+                at, there = (self._show(it, fields[it]) for it in ("at", "look_at"))
+                return f" at {at} mm, looking at {there}"
             case "steps" if fields["kind"] == "sketch":
                 return f" on {fields['on']}"
             case "steps" if "place" in fields:
@@ -712,6 +718,20 @@ class _Words:
             where = ("/".join((*path, "kind")),)
             yield Change("changed", where, text, before["kind"], after["kind"])
         thing = self.thing(path) + inside
+        if path[-2] == "cameras":
+            before, after = {**before}, {**after}
+            seen = [
+                {it: fields.pop(it) for it in ("at", "look_at", "turn")}
+                for fields in (before, after)
+            ]
+            if seen[0] != seen[1]:  # one thing to do in the app, so one sentence
+                where = tuple("/".join((*path, it)) for it in seen[1])
+                at, there = (self._show(it, seen[1][it]) for it in ("at", "look_at"))
+                text = f"{_capital(thing)} is now at {at} mm, looking at {there}"
+                if turn := seen[1]["turn"]:
+                    text += f", turned by {turn:g} degrees"
+                text += "."
+                yield Change("changed", where, text, *seen)
         for field in {**before, **after}:
             # Another kind of thing can have other fields.
             a, b = before.get(field), after.get(field)

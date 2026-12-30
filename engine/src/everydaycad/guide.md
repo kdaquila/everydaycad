@@ -140,6 +140,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 - Look at `model.problems` before you measure. A part with a problem can't be measured, and a picture needs every part in it to be right. Both raise `BuildError`.
 - Measure what was asked for: `part.size`, `part.volume`, `part.face(name).radius`, `part.edge(name).center`, `ecad.distance(a, b)`. Compare each with the number in the request. `size` is that of the part as drawn, also once a joint has turned it. Centers and distances go by where it is now.
 - `model.picture("p.png", "front")` looks from "corner", "front", "back", "left", "right", "top" or "bottom". `cut={"y": 20}` cuts it open there, for what is inside. `close_up=part.face(name), across=20` shows 20 mm around it.
+- The person can save cameras: views with a name, in `model.cameras`. `model.picture("p.png", camera="Front")` shows what one sees, with perspective. `model.add_camera("Hinge", at=(90, -120, 70), look_at=(20, 15, 5))` adds one that they can click in the Cameras panel.
 - If a size you were asked for can't be made, such as a fillet that is too big, the problem says what works. Use that only if it makes no real difference, and say so.
 - If sizes are variables, try each a bit smaller and bigger. `model.problems` and `model.overlaps()` have to stay empty. Set them back before you save.
 
