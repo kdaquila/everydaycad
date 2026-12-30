@@ -590,9 +590,8 @@ export const setGrounded = (parts: string[], isOn: boolean) =>
 export const setMaterial = (parts: string[], material: Material | undefined) =>
   change((file) => materials.putMaterial(file, parts, material));
 
-/** Changes the color of the material that these parts have, for every part that has it. */
-export const setColor = (parts: string[], section: materials.Section, color: string | undefined) =>
-  change((file) => materials.colorMaterial(file, parts, section, color));
+/** Changes the material that some parts have, for every part that has it. */
+export const changeMaterial = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 /** Gives these parts one that looks the same, but isn't shared with others. */
 export const separateMaterial = (parts: string[], material: Material) =>

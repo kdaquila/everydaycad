@@ -10,7 +10,7 @@ from test_gltf import plates
 import everydaycad as ecad
 from everydaycad import format
 from everydaycad.changes import compare
-from everydaycad.format_types import EcadFile, OwnMaterial, RealisticLook
+from everydaycad.format_types import Coat, EcadFile, OwnMaterial, RealisticLook
 from everydaycad.materials import (
     BUILT_IN,
     PLAIN,
@@ -65,6 +65,51 @@ def test_making_one_and_changing_every_part_that_has_it(tmp_path: Path):
     assert (own.color, own.shaded_color, own.roughness) == ("#ff0000", "#00ff00", 0.9)
     own.shaded_color = None
     assert '"shaded"' not in format.to_text(again.file)
+
+
+def test_a_coat_and_a_sheen_are_in_the_file_only_if_there_are_any(tmp_path: Path):
+    model, [a] = plates("A")
+    velvet = model.add_material("Velvet", coat=0.5, sheen=1, sheen_color="#ff8800")
+    a.material = velvet
+    assert (velvet.coat, velvet.coat_roughness) == (0.5, 0.1)
+    assert (velvet.sheen, velvet.sheen_roughness) == (1, 0.5)
+    velvet.coat_roughness, velvet.sheen_roughness = 0.2, 0.7
+
+    again = ecad.open(model.save(tmp_path / "a.ecad.json"))
+    [saved] = json.loads(format.to_text(again.file))["materials"]
+    assert saved["realistic"]["coat"] == {"amount": 0.5, "roughness": 0.2}
+    sheen = {"amount": 1, "roughness": 0.7, "color": "#ff8800"}
+    assert saved["realistic"]["sheen"] == sheen
+    own = again.materials["Velvet"]
+    assert own._look == velvet._look == own.copy()._look
+
+    own.coat = 0
+    assert own.coat_roughness == 0.2  # for when it gets one again
+    own.coat_roughness = 0.1
+    own.sheen, own.sheen_roughness, own.sheen_color = 0, 0.5, "#ffffff"
+    text = format.to_text(again.file)
+    assert '"coat"' not in text and '"sheen"' not in text
+
+    for wrong in (-0.1, 1.1):
+        with pytest.raises(ValueError, match=r"at (most 1|least 0)"):
+            own.coat = wrong
+    with pytest.raises(ValueError, match="six digits or small letters"):
+        own.sheen_color = "red"
+    with pytest.raises(ValueError, match="built in, so it can't be changed"):
+        model.materials["felt"].sheen = 1
+
+
+def test_a_picture_leaves_out_coat_and_sheen(tmp_path: Path):
+    model, [a] = plates("A")
+    a.material = own = model.materials["plastic"].copy()
+
+    def picture() -> bytes:
+        path = tmp_path / "a.png"
+        return model.picture(path, size=(80, 60), realistic=True).read_bytes()
+
+    before = picture()
+    own.coat, own.sheen = 1, 1
+    assert picture() == before
 
 
 def test_what_cannot_be():
@@ -301,6 +346,9 @@ def test_what_a_color_from_another_program_becomes():
     red = from_color("#c0392b", "plastic")
     assert (red.material, red.name) == (None, "Red plastic")
     assert red.realistic and red.realistic.roughness == 0.38
+    assert red.made and set(red.made["realistic"]) == {
+        *("color", "roughness", "metallic", "opacity"),
+    }
     assert from_color("#c0392b", " My  red ").name == "My red"
 
 
@@ -334,6 +382,18 @@ def test_changes_to_materials_in_words():
         'Realistic look of material "Red" changed: color from #c0392b to #ff0000 and '
         "roughness from 0.5 to 0.9."
     ) in said
+
+
+def test_a_new_coat_in_words():
+    before, after, _ = start()
+    [red] = after.materials or []
+    red.realistic.coat = Coat(amount=0.5, roughness=0.1)
+    [said] = [str(it) for it in compare(before, after)]
+    assert said == (
+        'Realistic look of material "Red" changed: coat amount from 0 to 0.5.'
+    )
+    [said] = [str(it) for it in compare(after, before)]
+    assert "coat amount from 0.5 to 0" in said
 
 
 def test_different_new_ones_with_one_id_are_both_kept():

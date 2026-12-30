@@ -299,6 +299,55 @@
           "minimum": 0,
           "maximum": 1,
           "description": "From 0 for nothing to see to 1 for nothing that shows through."
+        },
+        "coat": {
+          "$ref": "#/$defs/Coat"
+        },
+        "sheen": {
+          "$ref": "#/$defs/Sheen"
+        }
+      }
+    },
+    "Coat": {
+      "type": "object",
+      "description": "A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.",
+      "additionalProperties": false,
+      "required": ["amount", "roughness"],
+      "properties": {
+        "amount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "From 0 for none to 1 for all of it."
+        },
+        "roughness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "That of the layer alone. From 0 for a mirror to 1 for felt."
+        }
+      }
+    },
+    "Sheen": {
+      "type": "object",
+      "description": "A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.",
+      "additionalProperties": false,
+      "required": ["amount", "roughness", "color"],
+      "properties": {
+        "amount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "From 0 for none to 1 for all of it."
+        },
+        "roughness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "From 0 for a glow only at the very edge to 1 for one all over."
+        },
+        "color": {
+          "$ref": "#/$defs/Color"
         }
       }
     },

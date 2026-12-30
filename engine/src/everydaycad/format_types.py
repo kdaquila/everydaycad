@@ -109,6 +109,24 @@ A material that is always there, and that nobody can change.
 """
 
 
+class Coat(BaseModel):
+    """
+    A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    amount: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for none to 1 for all of it.
+    """
+    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    That of the layer alone. From 0 for a mirror to 1 for felt.
+    """
+
+
 type Color = Annotated[str, Field(pattern="^#[0-9a-f]{6}$")]
 """
 Red, green and blue, as written for a screen, such as #c0392b.
@@ -1268,27 +1286,23 @@ class ShadedLook(BaseModel):
     color: Color
 
 
-class RealisticLook(BaseModel):
+class Sheen(BaseModel):
     """
-    For the realistic view, renders and glTF files.
+    A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    color: Color
+    amount: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for none to 1 for all of it.
+    """
     roughness: Annotated[float, Field(ge=0.0, le=1.0)]
     """
-    From 0 for a mirror to 1 for felt.
+    From 0 for a glow only at the very edge to 1 for one all over.
     """
-    metallic: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    1 for metal and 0 for everything else.
-    """
-    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    From 0 for nothing to see to 1 for nothing that shows through.
-    """
+    color: Color
 
 
 class Picture(BaseModel):
@@ -1658,18 +1672,29 @@ class Part(BaseModel):
     description: str | None = None
 
 
-class OwnMaterial(BaseModel):
+class RealisticLook(BaseModel):
     """
-    A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
+    For the realistic view, renders and glTF files.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    shaded: ShadedLook | None = None
-    realistic: RealisticLook
+    color: Color
+    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for a mirror to 1 for felt.
+    """
+    metallic: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    1 for metal and 0 for everything else.
+    """
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for nothing to see to 1 for nothing that shows through.
+    """
+    coat: Coat | None = None
+    sheen: Sheen | None = None
 
 
 class Sketch(BaseModel):
@@ -1915,6 +1940,20 @@ class Combine(BaseModel):
 type Joint = Annotated[
     Revolute | OtherJoint | CustomJoint | Relationship, Field(discriminator="kind")
 ]
+
+
+class OwnMaterial(BaseModel):
+    """
+    A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    shaded: ShadedLook | None = None
+    realistic: RealisticLook
 
 
 class Sweep(BaseModel):

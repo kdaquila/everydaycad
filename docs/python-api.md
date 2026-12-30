@@ -1451,7 +1451,9 @@ knob.material = red
 red.roughness = 0.6  # changes the lid and the knob
 ```
 
-- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic` and `opacity` replace what that has. You can set each of them later too.
+- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity` and those below replace what that has. You can set each of them later too.
+- `coat` is a clear, shiny layer on top, such as varnish, and `sheen` a soft glow at the edges, as on velvet. Both go from 0 for none to 1. `coat_roughness`, `sheen_roughness` and `sheen_color` say more about them: `model.add_material("Velvet", like="felt", color="#7a1f2b", sheen=1, sheen_color="#ff9090")`.
+  - They show in the app and in `.glb` files. **Pictures from `model.picture` leave them out**, also with `realistic=True`.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.

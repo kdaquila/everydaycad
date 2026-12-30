@@ -184,9 +184,106 @@ test("a color shows on every part that has it while it is picked, and is saved o
 
   act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
   expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, color: "#bb0000" });
-  expect(useTrying.getState().color).toBeUndefined();
+  expect(useTrying.getState().edit).toBeUndefined();
   act(() => void undo());
   expect(own()).toEqual([red]);
+});
+
+const slider = (name: string) => screen.getByRole<HTMLInputElement>("slider", { name });
+const number = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
+const slide = (name: string, value: number) =>
+  fireEvent.input(slider(name), { target: { value: String(value) } });
+const typeIn = (name: string, value: string) => {
+  fireEvent.change(number(name), { target: { value } });
+  fireEvent.blur(number(name));
+};
+
+test("dragging a slider shows at once, and is saved once", () => {
+  renderPanel();
+  pick("arm");
+  const before = openFile();
+  expect(slider("Roughness").value).toBe("0.38");
+  slide("Roughness", 0.5);
+  slide("Roughness", 0.7);
+  expect(number("Roughness").value).toBe("0.7");
+  expect(useTrying.getState()).toMatchObject({ shown: ["arm", "leg"], look: { roughness: 0.7 } });
+  expect(openFile()).toBe(before);
+  fireEvent.pointerUp(slider("Roughness"));
+  expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, roughness: 0.7 });
+  expect(useTrying.getState().edit).toBeUndefined();
+  act(() => void undo());
+  expect(openFile()).toEqual(before);
+
+  slide("Metallic", 0.5);
+  slide("Metallic", 0); // Back where it was, there is nothing to undo.
+  fireEvent.pointerUp(slider("Metallic"));
+  expect(openFile()).toEqual(before);
+});
+
+test("the slider keeps the keyboard when it makes a material of your own", () => {
+  renderPanel();
+  pick("base");
+  const it = slider("Opacity");
+  it.focus();
+  slide("Opacity", 0.99);
+  slide("Opacity", 0.98);
+  fireEvent.keyUp(it, { key: "ArrowLeft" });
+  expect(own()?.[1]).toMatchObject({ id: "plain-2", realistic: { opacity: 0.98 } });
+  expect(document.activeElement).toBe(it);
+  expect(slider("Opacity")).toBe(it);
+});
+
+test("a number can be typed, but only from 0 to 1", () => {
+  renderPanel();
+  pick("arm");
+  typeIn("Metallic", "0.255");
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+  typeIn("Metallic", "2");
+  expect(screen.getByText("Type a number from 0 to 1.")).toBeDefined();
+  expect(number("Metallic").ariaInvalid).toBe("true");
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+  number("Metallic").focus();
+  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
+  expect(number("Metallic").value).toBe("0.255");
+  number("Metallic").focus();
+  fireEvent.change(number("Metallic"), { target: { value: "0.5" } });
+  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
+  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
+});
+
+test("coat and sheen are folded until a material has them", () => {
+  renderPanel();
+  pick("arm");
+  for (const title of ["Coat", "Sheen"]) expect(button(title).ariaExpanded).toBe("false");
+  expect(screen.queryByRole("slider", { name: "Coat amount" })).toBeNull();
+
+  fireEvent.click(button("Coat"));
+  expect(slider("Coat roughness").disabled).toBe(true);
+  slide("Coat amount", 0.8);
+  expect(slider("Coat roughness").disabled).toBe(false);
+  fireEvent.pointerUp(slider("Coat amount"));
+  typeIn("Coat roughness", "0.3");
+  expect(own()?.[0]?.realistic).toEqual({
+    ...red.realistic,
+    coat: { amount: 0.8, roughness: 0.3 },
+  });
+  // Without a coat it is still open, and knows how rough it was.
+  slide("Coat amount", 0);
+  fireEvent.pointerUp(slider("Coat amount"));
+  expect(slider("Coat roughness").value).toBe("0.3");
+  expect(slider("Coat roughness").disabled).toBe(true);
+  typeIn("Coat amount", "0.5");
+
+  fireEvent.click(button("Sheen"));
+  expect(screen.getByLabelText<HTMLInputElement>("Sheen color").disabled).toBe(true);
+  typeIn("Sheen amount", "1");
+  give("Sheen", "#ff8800");
+  expect(own()?.[0]?.realistic.sheen).toEqual({ amount: 1, roughness: 0.5, color: "#ff8800" });
+
+  pick("base");
+  expect(button("Coat").ariaExpanded).toBe("false");
+  pick("leg");
+  expect(button("Coat").ariaExpanded).toBe("true");
 });
 
 test("a click beside the color window keeps the color", () => {
@@ -209,7 +306,7 @@ test("Esc in the color window changes nothing", () => {
   const input = colorOf("Realistic");
   fireEvent.input(input, { target: { value: "#aa0000" } });
   fireEvent.input(input, { target: { value: "#c0392b" } });
-  expect(useTrying.getState().color).toBeUndefined();
+  expect(useTrying.getState().edit).toBeUndefined();
   fireEvent.blur(input);
   expect(openFile()).toBe(before);
 });

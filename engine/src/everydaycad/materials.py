@@ -11,10 +11,11 @@ import colorsys
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from everydaycad import format_types as ft
 from everydaycad.format_types import EcadFile, Insert, OwnMaterial, RealisticLook
 
 type Json = dict[str, Any]
@@ -24,6 +25,27 @@ BUILT_IN: tuple[str, ...] = tuple(NUMBERS["materials"])
 PLAIN = "plain"
 """What every new part has. It says nothing about what the part is made of, so exports
 don't name it."""
+
+
+@dataclass(frozen=True)
+class Coat:
+    """A clear, shiny layer on top, such as varnish."""
+
+    amount: float
+    roughness: float
+
+
+@dataclass(frozen=True)
+class Sheen:
+    """A soft glow where the surface turns away, as on velvet."""
+
+    amount: float
+    roughness: float
+    color: str
+
+
+NO_COAT = Coat(**NUMBERS["without"]["coat"])
+NO_SHEEN = Sheen(**NUMBERS["without"]["sheen"])
 
 
 @dataclass(frozen=True)
@@ -37,6 +59,8 @@ class Look:
     opacity: float
     shaded: str
     """The color for Shaded."""
+    coat: Coat = NO_COAT
+    sheen: Sheen = NO_SHEEN
 
 
 @dataclass(frozen=True)
@@ -62,7 +86,25 @@ KNOWN = {name: _built_in(name) for name in BUILT_IN}
 def look_of(own: OwnMaterial) -> Look:
     it = own.realistic
     shaded = own.shaded.color if own.shaded else it.color
-    return Look(it.color, it.roughness, it.metallic, it.opacity, shaded)
+    return Look(
+        *(it.color, it.roughness, it.metallic, it.opacity, shaded),
+        coat=Coat(**it.coat.model_dump()) if it.coat else NO_COAT,
+        sheen=Sheen(**it.sheen.model_dump()) if it.sheen else NO_SHEEN,
+    )
+
+
+def realistic_of(look: Look) -> RealisticLook:
+    """What the file says for it. A coat or sheen that is as good as none is left out,
+    but one that has another roughness or color keeps that for later."""
+    coat, sheen = look.coat, look.sheen
+    return RealisticLook(
+        color=look.color,
+        roughness=look.roughness,
+        metallic=look.metalness,
+        opacity=look.opacity,
+        coat=None if coat == NO_COAT else ft.Coat(**asdict(coat)),
+        sheen=None if sheen == NO_SHEEN else ft.Sheen(**asdict(sheen)),
+    )
 
 
 def materials_in(file: EcadFile) -> dict[str, Dress]:
@@ -138,7 +180,8 @@ class Found:
         """The new one, as the page gets it."""
         if self.realistic is None:
             return None
-        return {"name": self.name, "realistic": self.realistic.model_dump()}
+        realistic = self.realistic.model_dump(exclude_none=True)
+        return {"name": self.name, "realistic": realistic}
 
 
 def from_color(color: str | None, material: str | None) -> Found:

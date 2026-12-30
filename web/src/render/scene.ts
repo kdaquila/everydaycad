@@ -22,7 +22,7 @@ import { place } from "@/view/Camera";
 import type { Look } from "@/state/materials";
 import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
-import { linear } from "@/view/realMaterial";
+import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 
 import { lightFor, opacityFor, pictureOfRoom } from "./room";
@@ -43,14 +43,15 @@ export interface Subject {
 
 /**
  * The only place that says what a surface is like in a render. What a look gets later goes in here
- * too: coat and sheen as `clearcoat` and `sheen`, and textures as `map` and the like, with a `uv`
- * in `shapeOf`.
+ * too: textures as `map` and the like, with a `uv` in `shapeOf`.
  */
-function surfaceOf({ color, roughness, metalness, opacity }: Look) {
+function surfaceOf(look: Look) {
+  const { color, roughness, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
     color: linear(color),
     roughness,
     metalness,
+    ...layersOf(look),
     side: DoubleSide,
     // Only see-through: rays go on straight, where `transmission` would bend them.
     ...(opacity < 1 && { transparent: true, opacity }),

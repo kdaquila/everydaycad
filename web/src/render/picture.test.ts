@@ -161,3 +161,15 @@ test("with Denoise there is a picture early, then after four times as many sampl
   expect(allPictures(1024)).toEqual([8, 32, 128, 1024]);
   expect(nextPicture(0, 1024, false)).toBe(1024);
 });
+
+test("a coat and a sheen are in a render, and only where a look has them", () => {
+  const plain = lookOf(null, "plain");
+  const coat = { amount: 0.8, roughness: 0.2 };
+  const sheen = { amount: 0.6, roughness: 0.4, color: "#ff8800" };
+  const parts = [plain, { ...plain, coat, sheen }].map((look) => ({ solid: box, look }));
+  const [without, layered] = meshes(makeScene(subject({ parts }))).map(surface);
+  expect(without).toMatchObject({ clearcoat: 0, sheen: 0 });
+  expect(layered).toMatchObject({ clearcoat: 0.8, clearcoatRoughness: 0.2 });
+  expect(layered).toMatchObject({ sheen: 0.6, sheenRoughness: 0.4 });
+  expect(layered?.sheenColor).toEqual(linear("#ff8800"));
+});

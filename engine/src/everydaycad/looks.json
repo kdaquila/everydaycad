@@ -10,6 +10,10 @@
     "plastic": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1 },
     "acrylic": { "color": "#dfeef2", "roughness": 0.06, "metalness": 0, "opacity": 0.25 }
   },
+  "without": {
+    "coat": { "amount": 0, "roughness": 0.1 },
+    "sheen": { "amount": 0, "roughness": 0.5, "color": "#ffffff" }
+  },
   "exposure": 0.85,
   "lights": {
     "studio": {
