@@ -1,41 +1,22 @@
-import { useAreas } from "@/area/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { holdPreview } from "@/extrude/look";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { Chamfer, EcadFile, Fillet } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
-import { fileWith, groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
-import { edgeCalled, problemNow } from "./look";
-import {
-  type Draft,
-  type Group,
-  isBlending,
-  type Kind,
-  useBlend,
-  whyNotBesideBlend,
-} from "./state";
+import { groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
+import { edgeCalled, saving } from "./look";
+import { type Draft, type Group, isBlending, type Kind, useBlend } from "./state";
 
-/* Making a fillet or a chamfer, and changing one. Nothing is in the file until OK. */
+/* Making a fillet or a chamfer, and changing one. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useBlend;
 
@@ -43,37 +24,16 @@ const SIZE = "2";
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  return (
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideLoft() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection()
-  );
-}
-
 export const whyNotBlend = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's no part with edges yet.");
+  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part with edges yet.");
 
 /** Starts with the edges that are selected, and rounds them unless that is switched. */
 export function startBlend() {
+  if (mustWait(() => startBlend())) return;
   const { selected } = useSelection.getState();
   begin({
     kind: "fillet",
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     groups: [{ edges: [], size: SIZE }],
     active: 0,
     isTouched: false,
@@ -92,15 +52,16 @@ function begin(draft: Draft) {
 }
 
 export const whyNotEditBlend = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.roundsIn(files.currentDocument(), id)
+  files.whyNoDocument() ??
+  (files.roundsIn(baseDocument(), id)
     ? undefined
     : "Select a fillet or a chamfer in the list first.");
 
 /** Opens a fillet or a chamfer. If an edge of it is lost, it asks for another one. */
 export function editBlend(id: string | undefined) {
+  if (mustWait(() => editBlend(id))) return;
   const problem = whyNotEditBlend(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.roundsIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -215,7 +176,7 @@ export function chooseEdge(thing: Picked | null) {
   if (kind !== "edge") say(PICK_EDGES[draft.kind]);
   else if (isOnlyCounted(name)) say(TWINS);
   else if (part !== draft.part && (draft.id || !isEmpty)) {
-    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is an edge of another part. This ${draft.kind} is for ${own ?? "one part"}.`);
   } else takeEdge({ ...draft, part }, name);
 }
@@ -251,42 +212,27 @@ function takeEdge(draft: Draft, name: string) {
 
 // Leaving
 
-export function cancelBlend() {
+function clear() {
   if (!isBlending()) return;
   set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useBlend,
+  ...saving,
+  whyNotReady: (draft) => whyNotReady(draft),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.roundsIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-export function finishBlend() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelBlend(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.roundsIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeBlend() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && (draft.id || usedGroups(draft).length)) finishBlend();
-  else cancelBlend();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeBlend = () => close();
 
 // Keeping up with the file
 
@@ -296,11 +242,11 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.roundsIn(document, draft.id);
   const isGone = draft.id && step?.kind !== draft.kind;
   if (document?.id !== draft.documentId || isGone) {
-    cancelBlend();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -354,7 +300,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelBlend();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -365,35 +311,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelBlend();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelBlend();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelBlend();
-});
-useAreas.subscribe(({ picking }) => {
-  if (picking) cancelBlend();
-});
-useLoft.subscribe(() => {
-  if (isLofting()) cancelBlend();
-});
-useShell.subscribe(() => {
-  if (isShelling()) cancelBlend();
-});
-useThread.subscribe(() => {
-  if (isThreading()) cancelBlend();
-});
-useArray.subscribe(() => {
-  if (isArraying()) cancelBlend();
-});
-useMirroring.subscribe(() => {
-  if (isMirroring()) cancelBlend();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelBlend();
-});
