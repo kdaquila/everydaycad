@@ -12,6 +12,7 @@ Results of [issue 7, "Prove the engine"](https://github.com/kdaquila/everydaycad
 | Our own small solver for dragging | **Built**, for every constraint between points, lines, arcs and circles |
 | Dragging one freedom at a time, plus Rattle | **Confirmed by hand**: the user tried the test page and loved both |
 | Our own small solver for joints | **Built**, for all seven kinds: see [Joints between parts](#joints-between-parts) |
+| Path tracing in the browser for renders | **Confirmed** on the graphics chip of a processor: see [Rendering in the 3D view](#rendering-in-the-3d-view) |
 | Local server while dragging | **Confirmed by measurement**, about 1 ms of overhead, and by hand: the lag on the 212-constraint sketch was gone once it was simplified first |
 | One npm command to start | **Confirmed on Windows**, if uv is already installed |
 
@@ -765,6 +766,63 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 
 - **Holding it is what keeps it quick.** With 306 shapes, the solver takes 0.08 s to pull it the first time and next to nothing after that. The same shapes loose take 1.6 s when all of them move, and 810 loose shapes 30 s.
 - **What reads the files** is [ezdxf](https://ezdxf.mozman.at) (MIT) for DXF, which build123d already brings along, and Python's own XML parser for SVG.
+
+## Rendering in the 3D view
+
+Tried on 2026-12-30 for [issue 153](https://github.com/kdaquila/everydaycad/issues/153), in a page of its own, with the triangles that the 3D view gets. Chrome 159 on Windows 11, with only the graphics chip of the processor (Intel UHD 730), at 1200 × 800 pixels.
+
+**It works, and looks good.** It needs no better graphics card, only a little patience.
+
+### How long it takes
+
+Until a whole picture without grain is there, counted from opening the page:
+
+| Model | Triangles | 8 samples | 32 samples | 128 samples |
+|---|---|---|---|---|
+| Hammer, 8 parts | 9,058 | 13 s | 26 s | 65 s |
+| 50 walkers, 700 parts | 493,000 | 15 s | 31 s | not tried |
+
+- **The size of the model hardly matters.** The number of pixels and samples does.
+- 2 to 5 s of it is the browser preparing the programs for the graphics chip, and about 4 s each time is removing the grain.
+- 8 samples without grain are already a good picture. More of them mostly make soft shadows and reflections cleaner.
+- The page stays usable. The longest it stood still was 0.26 s.
+
+### The sun and the ground
+
+- **The sun is a small bright disk in the picture of the room**, 3° across, and not a lamp of three.js. It has the same strength, and its shadow gets softer farther from the part, as a real one does. A lamp works too, but its shadow is sharp everywhere.
+- **The ground is as bright as the background of the view.** The tracer can't draw only a shadow, so there is a real ground. Its color is worked out from the light that falls on it, so that it comes out as the color of the view. That was exact to 1 in 255 at the edges of four pictures. So there is no horizon, only the shadow.
+
+### Curves
+
+They look smooth with the triangles of the 3D view, also close up, as each corner has the direction of the real surface. Only the outline of something round is made of short straight lines, as it is in the 3D view.
+
+### Clear parts
+
+With `opacity`, some of the rays go straight through. So clear parts are only see-through, and nothing bends. They cast a light shadow.
+
+### Browsers
+
+| | WebGPU |
+|---|---|
+| Chrome and Edge on Windows | yes. Tried in Chrome only |
+| Firefox on Windows | yes, since 141. Not tried |
+| Chrome on Linux | with Intel graphics from the 12th generation, and with NVIDIA on Wayland. Others need a setting. Not tried |
+| Firefox on Linux | only in Nightly. Not tried |
+
+From the [list of the WebGPU group](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status), read on the same day. `navigator.gpu` can be there without a graphics chip that works, so the app has to ask for one (`requestAdapter`) before it offers a render.
+
+### The libraries
+
+| Library | License | What for |
+|---|---|---|
+| [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) 0.0.31 | MIT | The renders. It only runs on WebGPU now |
+| [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) 0.10.1 | MIT | Finds what a ray hits. The tracer says to keep it at one version |
+| [oidn-webgpu](https://github.com/pissang/oidn-webgpu) 0.7.1 | MIT | Removes the grain |
+| Its weights, `rt_hdr_alb_nrm.tza` | Apache 2.0 | What it learned. They aren't in the npm package |
+
+Together they add under 4 MB: 1.6 MB of code, 0.2 MB for a worker, and 1.8 MB of weights. Nothing is fetched from the internet, and it all loads on the first render.
+
+**Not tested:** other graphics cards, Firefox, Linux, and windows much bigger than 1200 × 800.
 
 ## Starting with npm
 
