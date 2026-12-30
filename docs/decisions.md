@@ -73,7 +73,11 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.
-- Materials per part, and lighting presets.
+- Every part has a material, which alone decides how it looks. New ones have Plain, a real material with a name, and there is no None. It says nothing about what a part is made of. Parts have no color of their own, and don't get different ones by themselves.
+  - A material has two sections, named after the ways to show parts: Shaded and Realistic. Each has a color, and the shaded one is the same as in Realistic until it is set.
+  - Those that are built in stay as they are. Changing one makes a material of your own, which is in the file. Any part can have it, and changing it changes all of them.
+  - A copy has the material of its original until it gets another one.
+- Lighting presets.
 - The panel for the current tool can be dragged by its title bar.
 
 ## Sketching
@@ -187,7 +191,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Import and export
 
-- One Export: STEP, STL, 3MF, DXF, and glTF with parts named and pivoting at their joints.
+- One Export: STEP, STL, 3MF, and glTF with parts named and pivoting at their joints. SVG and DXF are of one sketch or one flat face, for cutters, and the size is shown before OK.
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a copy of a part, from the same document or another one in the same file. It follows the original. A copy that its original needs, straight away or by way of others, is refused with the reason.
 - Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own, so it doesn't follow the one it was copied from.

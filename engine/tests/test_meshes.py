@@ -318,7 +318,7 @@ def test_what_works_on_a_mesh(make: Make, tmp_path: Path):
     sketch.rectangle(40, 20)
     plate.extrude(sketch, 2)
 
-    part.color, part.material = "#aabbcc", "steel"
+    part.material = "steel"
     part.move((0, 0, 5))
     assert part.is_mesh
     assert not plate.is_mesh
@@ -453,7 +453,9 @@ def test_everything_there_is_has_one_place_in_the_table():
 
     assert sorted(it for it in listed("steps") if "/" not in it) == kinds("Step")
     assert sorted(listed("joints")) == kinds("Joint")
-    assert sorted(listed("formats")) == sorted(set(exporting.KINDS.values()))
+    assert sorted(listed("formats")) == sorted(
+        {*exporting.KINDS.values(), *exporting.FLAT_KINDS.values()}
+    )
 
 
 def test_every_no_has_a_reason():
@@ -538,6 +540,7 @@ def test_everything_the_table_says_no_to_is_refused_with_its_reason(make: Make):
     for call, reason in (
         (lambda: plate.extrude(sketch, up_to="block/mesh"), "no faces to go up to"),
         (lambda: plate.extrude(sketch, up_to=anything), "no faces to go up to"),
+        (lambda: model.export("a.stl", anything), "Give a list, even for one"),
         (lambda: plate.revolve(sketch, anything), "no edges to turn around"),
         (lambda: model.add_sketch("Other", on=anything), "no flat faces to sketch on"),
         (lambda: sketch.project(anything), "no edges to bring into a sketch"),

@@ -6,7 +6,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "width", "value": 60 }
   ],
@@ -15,7 +16,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
       "id": "coaster",
       "name": "Coaster",
       "parts": [
-        { "id": "disc", "name": "Disc" }
+        { "id": "disc", "name": "Disc", "material": "plain" }
       ],
       "steps": [
         {
@@ -53,7 +54,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 }
 ```
 
-- **`needs`** is the oldest release that can open the file, such as `"needs": "0.2"`. EverydayCAD works it out from what is in the file each time it saves one, and leaves it out if every release can open it. An older release then says to update. If you write a file by hand with something that is newer than release 0.1, add it, or save the file once in the app or with Python.
+- **`version`** is 2 since release 0.2. Files of version 1 open as always, and the next save makes them version 2. What changed is that a part had a `color` before, see [materials](#materials).
+- **`needs`** is the oldest release that can open the file. As release 0.1 only knows version 1, that is `"needs": "0.2"` or newer. EverydayCAD works it out from what is in the file each time it saves one. An older release then says to update. If you write a file by hand, you can leave it out.
 - **Sizes** are in millimetres and angles in degrees. Each is a number, or a formula in text.
 - **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
@@ -89,11 +91,8 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - Take `drawing` off a shape to let go of it. The rest stays one piece. A version from before this doesn't open a file that has it.
 - **A curve can be the mirror image of another one**, with a `symmetric` constraint that has both. It holds the ends. The engine also gives the second curve the handles of the first, and its ends the same types. Both are in the file, but what the second one has there doesn't count. A version from before this opens the file, but calls the constraint a problem.
 - **A `description`** can go on variables, parts, steps and joints, also on relationships and rigid groups. It is text for people, and can have several lines. It changes nothing that is built. Names in it are only words, so renaming a variable or a part leaves it as it is.
-- **A part can say what it is made of**, in `material`: `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` or `acrylic`. `color` gives it a color of its own, such as `"#c0392b"`, always `#` and six digits or small letters. Either can be left out.
-  - They change how the part looks, and no shape. Without a `color` it has the one of its material, and without either, one that goes by its place in the list.
-  - Only the name is in the file. What each material looks like is in `engine/src/everydaycad/looks.json`. There are no physical properties, such as density, yet.
+- **Every part has a `material`**, which alone decides how it looks. It changes no shape. See [materials](#materials).
   - The light in the view isn't in the file.
-  - A version from before materials can't open a file that has either. Files without them stay as they were.
 - **A part can be somewhere else than where it was drawn.** `place` says where: `"place": { "moved": [40, 0, 0], "turned": { "angle": 90, "around": [0, 0, 1] } }`. It is only there for such parts, and either half can be left out.
   - First the part is turned around a line through 0, 0, 0 of the document, and then moved. `angle` is in degrees. `around` is the direction of that line. When it points at you, the part turns counter-clockwise.
   - These are always plain numbers, never formulas.
@@ -304,6 +303,30 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 
 Which way each sketch plane faces, and where its 0, 0 is, is written under `on` in the schema.
 
+## Materials
+
+The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file: `plain`, `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`.
+
+```json
+"materials": [
+  {
+    "id": "red-plastic",
+    "name": "Red plastic",
+    "shaded": { "color": "#d04a3c" },
+    "realistic": { "color": "#c0392b", "roughness": 0.38, "metallic": 0, "opacity": 1 }
+  }
+]
+```
+
+- **`plain` is what every new part gets.** It says nothing about what the part is made of, so exports don't name it.
+- **Only a copy of another part can have no `material`.** It then has that of its original, and follows it. If you leave it out anywhere else, the part is plain.
+- **The two sections are named after the ways to show parts.** `shaded` is for Shaded, with and without edges, for plain pictures and for STEP. `realistic` is for Realistic, pictures that ask for it, and glTF. If `shaded` is left out, its color is the same as in `realistic`.
+- **Colors** are always `#` and six digits or small letters. `roughness`, `metallic` and `opacity` go from 0 to 1, and all of them have to be there.
+- **Those that are built in** aren't in the file, and can't be changed. What they look like is in `engine/src/everydaycad/looks.json`. None of your own can have such a name as its id.
+- A part with a material that isn't there is a problem at `material`, and looks plain until you pick another one. The file still opens.
+- There are no physical properties, such as density, yet.
+- **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it.
+
 ## Copies of a part
 
 A step of the kind `insert` makes a part that is a copy of another one in the same file, in this document or another one:
@@ -313,7 +336,7 @@ A step of the kind `insert` makes a part that is a copy of another one in the sa
 ```
 
 - **`original`** is the id of a part. The copy has the finished shape of that part, where that was drawn, and follows it when it changes. It is the first step of its part.
-- **What is its own:** the name, `place`, joints, `grounded`, and any steps after this one, such as a hole that only this copy has. `color` and `material` are the original's until the copy has its own.
+- **What is its own:** the name, `place`, joints, `grounded`, and any steps after this one, such as a hole that only this copy has. A copy without a `material` has that of its original, and follows it.
 - **Faces, edges and corners** have the names of the original, with the id of this step in front of each: `crank/top` is `crank-2/crank/top` on the copy, and the edge `crank/l1 & crank/top` is `crank-2/crank/l1 & crank-2/crank/top`. A copy can be the original of another one. Then there is one more in front.
 - **It looks ahead.** Every other step sees the parts as they are at its own place in the list. A copy has what its original is after all its steps, also if those come later in the list or in another document. If a combine uses the original up, the copy has what it was right before that.
 - **An original can't need its own copy,** straight away or by way of others, as neither could be built first. That goes by single steps: a pin on the copy that is part of the original is such a circle, and a copy of one part with a pin on another copy of it is none. A circle is a problem at `original`, and so is a part that is gone. The rest of the file is still built.
@@ -402,7 +425,7 @@ A step of the kind `import` makes a part from one solid of a STEP file:
   - The end of its name comes from what is in it, so another version never has the same name. If what is in it doesn't fit its name, it isn't used. Line ends don't count, as Git may change those.
   - One that is missing is a problem at `file`. The file still opens, and everything that doesn't need it is built. Nothing deletes these, as older versions of the file may need them.
 - **`solid`** is what the solid is called in there. If several have the same name, or none, where the middle is comes after it, such as `Screw at 10 20 5`. If that is the same too, its size and something short that stands for its shape come after that. One that isn't in the file is a problem at `solid`.
-- **The part is where the STEP file has it**, in mm, whatever unit the file uses. Its name, color and material were copied to the part once, and are like those of any other part after that.
+- **The part is where the STEP file has it**, in mm, whatever unit the file uses. Its name was copied to the part once, and its color and material became a [material](#materials). Both are like those of any other part after that.
 - **Only solids come in.** How they were made isn't in a STEP file, so there are no sketches or sizes to change.
 
 Its faces have no sketch to be named after, so they are named after their surface, in thousandths of a mm:

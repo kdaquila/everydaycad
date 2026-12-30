@@ -2,7 +2,7 @@
   "tools": [
     {
       "id": "look",
-      "commands": ["zoomToSelection", "xray", "wireframe", "shaded", "edges", "materials"],
+      "commands": ["zoomToSelection", "xray", "wireframe", "shaded", "edges", "realistic"],
       "python": ["Model.picture"],
       "exact": true,
       "mesh": true
@@ -16,7 +16,7 @@
     {
       "id": "material",
       "commands": ["material"],
-      "python": ["Part.material", "Part.color"],
+      "python": ["Part.material", "Part.follows_material"],
       "exact": true,
       "mesh": true
     },
@@ -73,7 +73,7 @@
       "id": "export",
       "commands": ["export"],
       "formats": ["stl", "glb"],
-      "python": ["Model.export", "Model.exported_triangles"],
+      "python": ["Model.export", "Model.exported_triangles", "Model.exported_size"],
       "exact": true,
       "mesh": true
     },
@@ -94,6 +94,12 @@
       "formats": ["step"],
       "exact": true,
       "mesh": "STEP only holds exact shapes. Export it as STL or glTF."
+    },
+    {
+      "id": "exportOutline",
+      "formats": ["svg", "dxf"],
+      "exact": true,
+      "mesh": "It has no flat faces to take an outline of, only triangles. Export it as STL or glTF."
     },
     {
       "id": "sketchOn",
@@ -199,6 +205,6 @@
   ],
   "not_about_parts": {
     "commands": ["newDocument", "renameDocument", "duplicateDocument", "deleteDocument", "newFile", "open", "openElsewhere", "renameFile", "save", "undo", "redo", "copy", "paste", "dissolve", "nextProblem", "search", "editSketch", "editPlane", "pen", "rectangle", "circle", "arc", "conic", "polygon", "slot", "point", "trace", "editExtrude", "editRevolve", "editSweep", "editLoft", "editBlend", "editShell", "editArray", "editMirror", "dimension", "coincident", "level", "tangent", "equal", "parallel", "perpendicular", "symmetric", "regular", "rattle", "newVariable", "front", "right", "top", "back", "left", "bottom", "opposite", "turnLeft", "turnRight", "turnUp", "turnDown", "zoomIn", "zoomOut", "zoomToFit", "backToSketch", "home", "orthographic", "snapping", "showGrid", "showAxes", "studio", "workshop", "outdoors", "history", "modelLayout", "saveLayout"],
-    "python": ["Model.add_document", "Model.add_sketch", "Model.add_plane", "Model.add_axis", "Model.add_point", "Model.add_ucs", "Model.arrays", "Model.axes", "Model.chamfers", "Model.combines", "Model.documents", "Model.extrudes", "Model.fillets", "Model.joints", "Model.lofts", "Model.mirrors", "Model.planes", "Model.points", "Model.problems", "Model.rebuild", "Model.relationships", "Model.remove_variable", "Model.rename_file", "Model.rename_variable", "Model.revolves", "Model.save", "Model.set_variable", "Model.shells", "Model.sketches", "Model.steps", "Model.sweeps", "Model.ucs", "Model.variable_descriptions", "Model.variables", "Model.work_out", "Document.id", "Document.name", "Document.rename", "Document.steps", "Document.joints", "Document.relationships", "Document.loose", "Document.settle", "Document.remove"]
+    "python": ["Model.add_document", "Model.add_material", "Model.materials", "Model.add_sketch", "Model.add_plane", "Model.add_axis", "Model.add_point", "Model.add_ucs", "Model.arrays", "Model.axes", "Model.chamfers", "Model.combines", "Model.documents", "Model.extrudes", "Model.fillets", "Model.joints", "Model.lofts", "Model.mirrors", "Model.planes", "Model.points", "Model.problems", "Model.rebuild", "Model.relationships", "Model.remove_variable", "Model.rename_file", "Model.rename_variable", "Model.revolves", "Model.save", "Model.set_variable", "Model.shells", "Model.sketches", "Model.steps", "Model.sweeps", "Model.ucs", "Model.variable_descriptions", "Model.variables", "Model.work_out", "Document.id", "Document.name", "Document.rename", "Document.steps", "Document.joints", "Document.relationships", "Document.loose", "Document.settle", "Document.remove"]
   }
 }

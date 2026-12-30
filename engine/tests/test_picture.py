@@ -13,6 +13,7 @@ from test_pipeline import build
 
 import everydaycad as ecad
 from everydaycad.cutaway import Along, Axis, Opened, cut_away
+from everydaycad.materials import KNOWN
 from everydaycad.picture import BACKGROUND, CLASH, EDGE, PART_COLORS, View, draw
 
 pytestmark = pytest.mark.usefixtures("nobody_else_saves")
@@ -186,9 +187,9 @@ def test_a_far_off_line_does_not_wrap_round_the_picture():
     assert (image == image[60, 80]).all()
 
 
-def striped(image: np.ndarray, color: int) -> np.ndarray:
+def striped(image: np.ndarray, color: str) -> np.ndarray:
     """Where one part's color is darkened to 0.55, as the stripes on a cut are."""
-    light = image / np.array(rgb(PART_COLORS[color]))
+    light = image / np.array(rgb(color))
     same = np.ptp(light, axis=2) < 0.12
     return same & (light.mean(axis=2) < 0.45) & (light.mean(axis=2) > 0.2)
 
@@ -205,9 +206,9 @@ def test_a_cut_shows_what_is_inside():
     assert len(darkness(look(None)[60])) == 2
     # Cut at 2 there are stripes, and no hollow yet. Cut at 10 there is one.
     before, through = look({"y": 2}), look({"y": 10})
-    assert striped(before, 0)[45:75, 65:95].any()
-    assert not striped(through, 0)[42:78, 62:98].any()
-    assert striped(through, 0)[22:38, 45:115].any()
+    assert striped(before, PART_COLORS[0])[45:75, 65:95].any()
+    assert not striped(through, PART_COLORS[0])[42:78, 62:98].any()
+    assert striped(through, PART_COLORS[0])[22:38, 45:115].any()
     # Along the middle, the box's outline is 80 pixels apart and the hollow's is 40.
     row = through[60]
     walls = [
@@ -234,7 +235,10 @@ def test_two_cuts_take_out_the_corner_between_them():
     half = pixels(draw([box], view, SIZE, across=60, cut={"y": 10}))
     quarter = pixels(draw([box], view, SIZE, across=60, cut={"x": 10, "y": 10}))
     assert is_shown(quarter).sum() > is_shown(half).sum()
-    assert striped(quarter, 0)[:, :80].any() and striped(quarter, 0)[:, 80:].any()
+    assert (
+        striped(quarter, PART_COLORS[0])[:, :80].any()
+        and striped(quarter, PART_COLORS[0])[:, 80:].any()
+    )
 
 
 def test_a_cut_that_shows_nothing_new():
@@ -255,6 +259,7 @@ def test_a_cut_shows_the_gap_around_the_pin(tmp_path: Path):
     """The hinge, cut along y = 20: a 6 mm pin at x = 50 in a 6.4 mm hole."""
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")
+    model.parts["arm"].material = "wood"
     path = model.picture(
         tmp_path / "gap.png",
         "front",
@@ -271,13 +276,16 @@ def test_a_cut_shows_the_gap_around_the_pin(tmp_path: Path):
         assert np.abs(lines - place).min() <= 1
     assert len(lines) <= 12
     middle = image[200:250]
-    assert striped(middle, 0)[:, 100:500].any() and striped(middle, 1)[:, :40].any()
+    colors = [KNOWN[it.material].look.shaded for it in model.parts.values()]
+    assert striped(middle, colors[0])[:, 100:500].any()
+    assert striped(middle, colors[1])[:, :40].any()
 
 
 def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")
     base, arm = model.parts["base"], model.parts["arm"]
+    arm.material = "wood"
     path = tmp_path / "some.png"
     both = pixels(model.picture(path, "top", SIZE).read_bytes())
     only = pixels(model.picture(path, "top", SIZE, parts=[arm]).read_bytes())
@@ -519,7 +527,7 @@ def test_a_slanted_cut_has_a_solid_rim():
     )
     assert opened.shape.volume == pytest.approx((20**3 - 16**3) / 2)
     image = pixels(draw([box], (1, -1, 1), SIZE, across=40, cut=Along(slant)))
-    assert striped(image, 0).any()
+    assert striped(image, PART_COLORS[0]).any()
 
 
 def test_a_cut_along_a_face_a_plane_or_a_name(tmp_path: Path):

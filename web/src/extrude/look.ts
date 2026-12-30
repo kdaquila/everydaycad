@@ -113,7 +113,7 @@ let held: { file: EcadFile | null; solids: Solids | null } | undefined;
 /**
  * Leaves the preview in the view until this is built, as the old version would flash by otherwise.
  * Gives back what to save, which is the very file that the preview was made of if that is the same.
- * A material or color can have changed since the engine was asked.
+ * A material can have changed since the engine was asked.
  */
 export function holdPreview(file: EcadFile) {
   const { preview } = usePreview.getState();

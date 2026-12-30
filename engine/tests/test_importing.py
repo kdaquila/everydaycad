@@ -112,7 +112,8 @@ def test_names_colors_and_places(make: Make):
     model = ecad.new("Test")
     base, turned = model.import_file(path)
     assert (base.name, turned.name) == ("Base plate", "Arm")
-    assert (base.color, turned.color) == (None, "#ff0000")
+    assert (base.material, turned.material) == ("plain", "red")
+    assert model.materials["red"].color == "#ff0000"
     box = turned.solid.bounding_box()
     assert pytest.approx((80, 100)) == (box.min.X, box.max.X)
 
@@ -155,8 +156,9 @@ def test_what_everydaycad_exports_comes_back_the_same(tmp_path: Path):
     old = [part for part in before.parts.values() if part.id in before.rebuild().parts]
     assert [part.name for part in after.parts.values()] == [part.name for part in old]
     for was, now in zip(old, after.parts.values(), strict=True):
-        assert now.material == was.material
-        assert now.color == was.color or not was.color
+        [a, b] = before.materials[was.material], after.materials[now.material]
+        assert a.name == b.name
+        assert b.color == (a.shaded_color or a.color)
         assert now.volume == pytest.approx(was.volume)
         a, b = was.solid.bounding_box(), now.solid.bounding_box()
         assert tuple(b.min) == pytest.approx(tuple(a.min), abs=1e-5)
@@ -550,7 +552,7 @@ def test_the_server_reads_and_keeps_it(tmp_path: Path, make: Make):
         found = await reply.json()
         assert reply.status == 200, found
         [solid] = found["solids"]
-        assert solid.keys() == {"name", "solid", "color", "material"}
+        assert solid.keys() == {"name", "solid", "material", "made"}
         kept = tmp_path / "imports" / found["name"]
         assert kept.read_bytes() == data
         again = await browser.session.get(f"{url}/{found['name']}")
@@ -601,7 +603,7 @@ def test_the_server_reads_and_keeps_it(tmp_path: Path, make: Make):
         await ws.send_json({"id": 1, "kind": "open", "name": path.name})
         while (opened := await text(ws)).get("reply_to") != 1:
             pass
-        assert opened["file"] == file
+        assert opened["file"] == {key: it for key, it in file.items() if key != "needs"}
         built = await _shapes(ws, path.name)
         assert "isn't in the folder" in built["problems"][0]["message"]
         await asyncio.to_thread(shutil.copyfile, source, kept)

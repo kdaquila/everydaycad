@@ -156,8 +156,7 @@ function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }
       )}
       {repainted.length > 0 && draft.operation !== "cut" && stays && (
         <p className="text-muted">
-          {listed(repainted)} {repainted.length === 1 ? "gets" : "get"} the material and color of{" "}
-          {stays}.
+          {listed(repainted)} {repainted.length === 1 ? "gets" : "get"} the material of {stays}.
         </p>
       )}
     </section>

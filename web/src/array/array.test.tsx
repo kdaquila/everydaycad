@@ -42,7 +42,7 @@ const push = (id: string, part: string, operation: Extrude["operation"]): Extrud
   extent: { kind: "distance", distance: 10 },
 });
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "gap", value: 12 }],
   documents: [
     {

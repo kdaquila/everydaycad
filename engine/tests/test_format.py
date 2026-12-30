@@ -79,7 +79,7 @@ def test_layout_does_not_depend_on_how_the_file_was_written():
             return [shuffle(item) for item in value]
         return float(value) if type(value) is int else value
 
-    data = shuffle(json.loads(BRACKET)) | {"version": 1}
+    data = shuffle(json.loads(BRACKET)) | {"version": 2}
     data["documents"][0]["steps"][0]["points"][0] |= {"type": "corner", "at": [-0.0, 0]}
 
     assert to_text(parse(json.dumps(data))[0]) == BRACKET
@@ -135,20 +135,20 @@ def test_text_in_any_language_stays_readable():
         ('"radius": 5', '"radius": 1e999', "radius): is too big"),
         ('"radius": 5', '"radius": 1' + "0" * 400, "radius): is too big"),
         (
-            '"version": 1,',
-            '"version": 1, "based_on": {"file": "a/b", "sha256": "' + "0" * 64 + '"},',
+            '"version": 2,',
+            '"version": 2, "based_on": {"file": "a/b", "sha256": "' + "0" * 64 + '"},',
             "based_on/file: has to be a file name with no folder",
         ),
         ('"kind": "fillet"', '"kind": "round"', 'corners): "round" should be one of'),
         (
-            '"name": "Plate" }',
-            '"name": "Plate", "material": "unobtainium" }',
-            'Part Plate (documents/bracket/parts/plate/material): has to be "steel"',
+            '"material": "plain"',
+            '"material": "Very hard"',
+            'plate/material): has to be one built in, such as "steel", or the id',
         ),
         (
-            '"name": "Plate" }',
-            '"name": "Plate", "color": "red" }',
-            'plate/color): has to be a # and six digits or small letters, such as "#',
+            '"material": "plain"',
+            '"material": "plain", "color": "red"',
+            "plate/color): isn't a field here. The material of a part has its color.",
         ),
         ("plate/p1", "top edge", '"plate/l1 & plate/top", not "top edge".'),
     ],
@@ -168,7 +168,7 @@ def test_refuses_what_does_not_fit_the_schema(old: str, new: str, message: str):
         ("1" * 5000, "This isn't valid JSON"),
         ("[" * 100_000, "nested too deeply"),
         (
-            '{"version": 1, "variables": ' + "[" * 400 + "]" * 400 + "}",
+            '{"version": 2, "variables": ' + "[" * 400 + "]" * 400 + "}",
             "nested too deeply",
         ),
         ("[]", "should be a JSON object"),

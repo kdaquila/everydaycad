@@ -366,6 +366,7 @@ def test_limits_past_half_a_turn(tmp_path: Path):
 
 def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
     model, [a, b, c] = plates("A", "B", "C")
+    b.material = "brass"
     hinge(model, a, b, (0, 0, 0))
     hinge(model, b, c, (20, 0, 0))
     everything = Glb(model.export(tmp_path / "all.glb"))
@@ -374,7 +375,7 @@ def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
     assert "hinge" not in some.parts["b"]["extras"]
     assert some.parts["c"]["extras"]["hinge"]["fixed"] == "b"
 
-    # Each part keeps its color, and stays where it is.
+    # Each part keeps its material, and stays where it is.
     def color(glb: Glb, part: str) -> object:
         mesh = glb.json["meshes"][glb.parts[part]["mesh"]]
         material = glb.json["materials"][mesh["primitives"][0]["material"]]
@@ -390,7 +391,7 @@ def test_a_broken_model_is_not_exported(tmp_path: Path):
     with pytest.raises(ValueError, match="nothing to export"):
         ecad.new("Empty").export(path)
     model = ecad.open(EXAMPLE)
-    with pytest.raises(ValueError, match=r"end in \.step, \.stl or \.glb"):
+    with pytest.raises(ValueError, match=r"end in \.step, \.stl, \.glb, \.svg or"):
         model.export(tmp_path / "plates.obj")
 
     joint = model.file.documents[0].joints[0]

@@ -44,6 +44,7 @@ import {
   MAKER,
   splitName,
 } from "./copies";
+import { BUILT_IN, type FoundMaterial, PLAIN, withFound } from "./materials";
 import { isArrayCopy, placedIn } from "./repeating";
 
 /*
@@ -158,10 +159,19 @@ export function mapText<Data>(
 
 // Ids
 
-type Kind = "document" | "part" | "step" | "joint" | "rigid_group";
+type Kind = "document" | "part" | "step" | "joint" | "rigid_group" | "material";
 
 /** Every id of this kind that is in use, or is still mentioned after its owner was deleted. */
 export function takenIds(file: EcadFile, kind: Kind) {
+  if (kind === "material") {
+    const mentioned = file.documents.flatMap(({ parts }) => parts.map((part) => part.material));
+    const own = (file.materials ?? []).map(({ id }) => id);
+    return new Set([
+      ...BUILT_IN.map(slugOf),
+      ...own,
+      ...mentioned.filter((it) => it !== undefined),
+    ]);
+  }
   const things =
     kind === "document"
       ? file.documents
@@ -284,7 +294,7 @@ const emptyDocument = (id: string, name: string): EcadDocument => ({
 
 /** A new file, with one document of this name. */
 export function newFile(name: string): EcadFile {
-  return addDocument({ version: 1, variables: [], documents: [] }, name);
+  return addDocument({ version: 2, variables: [], documents: [] }, name);
 }
 
 export function addDocument(file: EcadFile, name: string): EcadFile {
@@ -549,7 +559,8 @@ export function inOrder(text: string, steps: string[]): string {
 
 /** The id that a document had before, if it is one of these now. */
 export const oldDocumentId = (ids: NewId[], now: string) =>
-  ids.find(({ where, id }) => where.length === 2 && id === now)?.where[1] ?? now;
+  ids.find(({ where, id }) => where.length === 2 && where[0] === "documents" && id === now)
+    ?.where[1] ?? now;
 
 export const newIdOf = (ids: NewId[], ...where: string[]) =>
   ids.find((each) => isSame(each.where, where))?.id ?? where.at(-1) ?? "";
@@ -558,7 +569,7 @@ export const newIdOf = (ids: NewId[], ...where: string[]) =>
 export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
   const things = ids.filter(({ where }) => where.length < 6);
   const wanted = new Set(things.map(({ id }) => id));
-  const kinds = ["document", "part", "step", "joint", "rigid_group"] as const;
+  const kinds = ["document", "part", "step", "joint", "rigid_group", "material"] as const;
   const taken = new Set([...wanted, ...kinds.flatMap((kind) => [...takenIds(file, kind)])]);
   const room: NewId[] = [];
   const move = (...where: string[]) => {
@@ -568,6 +579,7 @@ export function makeRoom(file: EcadFile, ids: NewId[]): NewId[] {
     taken.add(id);
     room.push({ where, id });
   };
+  for (const { id } of file.materials ?? []) move("materials", id);
   for (const document of file.documents) {
     const { id, parts, steps, joints, rigid_groups = [] } = document;
     move("documents", id);
@@ -635,6 +647,26 @@ export function withNewDrawn<Own extends { sections: LoftSection[]; matches?: Ma
 /** What each file became, so that the same version stays the same object everywhere. */
 const withIds = new WeakMap<EcadFile, { ids: NewId[]; to: EcadFile }>();
 
+function putMaterialIds(file: EcadFile, ids: NewId[]): EcadFile {
+  const { materials } = file;
+  const free = ids.filter((each) => !materials?.some(({ id }) => id === each.id));
+  const change = <Has extends { id: string }>(has: Has, field: keyof Has, id: string) => {
+    const next = newIdOf(free, "materials", id);
+    return next === id ? has : { ...has, [field]: next };
+  };
+  if (!materials?.some(({ id }) => newIdOf(free, "materials", id) !== id)) return file;
+  return {
+    ...file,
+    materials: materials.map((own) => change(own, "id", own.id)),
+    documents: file.documents.map((document) => ({
+      ...document,
+      parts: document.parts.map((part) =>
+        part.material === undefined ? part : change(part, "material", part.material),
+      ),
+    })),
+  };
+}
+
 /** Gives things in a file other ids, everywhere they are used, like `apart.rename`. */
 export function changeIds(file: EcadFile, ids: NewId[]): EcadFile {
   const before = withIds.get(file);
@@ -644,7 +676,10 @@ export function changeIds(file: EcadFile, ids: NewId[]): EcadFile {
   return to;
 }
 
-function putIds(file: EcadFile, ids: NewId[]): EcadFile {
+function putIds(before: EcadFile, all: NewId[]): EcadFile {
+  const isOfMaterial = ({ where }: NewId) => where[0] === "materials";
+  const file = putMaterialIds(before, all.filter(isOfMaterial));
+  const ids = all.filter((each) => !isOfMaterial(each));
   // An old version can have something else by that id. Then it is left as it was.
   const isTaken = ({ where, id }: NewId) =>
     file.documents.some((document) => {
@@ -895,8 +930,10 @@ export interface FoundSolid {
   name: string;
   /** What a step calls it. No other in the file has the same. */
   solid: string;
-  color: string | null;
+  /** The one here that fits, or nothing if it needs a new one. */
   material: Material | null;
+  /** That new one. */
+  made: FoundMaterial | null;
 }
 
 export interface ImportedFile {
@@ -913,14 +950,10 @@ export const addImports = (
   documentId: string,
   { file: from, called, solids }: ImportedFile,
 ): EcadFile =>
-  solids.reduce((before, { name: given, solid, color, material }) => {
+  solids.reduce((start, { name: given, solid, material: fits, made }) => {
     const name = given || called;
-    const part: Part = {
-      id: newId(before, "part", name),
-      name,
-      ...(material && { material }),
-      ...(color && { color }),
-    };
+    const [before, material] = made ? withFound(start, made) : [start, fits ?? PLAIN];
+    const part: Part = { id: newId(before, "part", name), name, material };
     const id = newId(before, "step", name);
     const step: Import = { id, name, kind: "import", part: part.id, file: from, solid };
     const added = {
@@ -945,7 +978,7 @@ export function addMesh(
   documentId: string,
   { file, called: name, unit }: ImportedMesh,
 ): EcadFile {
-  const part: Part = { id: newId(before, "part", name), name };
+  const part: Part = { id: newId(before, "part", name), name, material: PLAIN };
   const id = newId(before, "step", name);
   const added = {
     ...before,
@@ -1220,7 +1253,7 @@ export function extrudePart(
     ...file,
     documents: file.documents.map((document) =>
       document.id === documentId
-        ? { ...document, parts: [...document.parts, { id: part, name: partName }] }
+        ? { ...document, parts: [...document.parts, { id: part, name: partName, material: PLAIN }] }
         : document,
     ),
   };
@@ -1326,7 +1359,7 @@ export function loftPart(
     ...file,
     documents: file.documents.map((document) =>
       document.id === documentId
-        ? { ...document, parts: [...document.parts, { id: part, name: partName }] }
+        ? { ...document, parts: [...document.parts, { id: part, name: partName, material: PLAIN }] }
         : document,
     ),
   };
@@ -1851,24 +1884,6 @@ export const namesIn = (data: object) =>
 
 /** The ids of the steps in the name of a face, edge or line. */
 export const stepsNamedIn = (name: string) => [...name.matchAll(STEP_IN_NAME)].map(([id]) => id);
-
-/** Changes what parts are made of, or their color. Something left undefined is taken off. */
-export const changeLook = (
-  file: EcadFile,
-  parts: string[],
-  next: Partial<Pick<Part, "material" | "color">>,
-): EcadFile => ({
-  ...file,
-  documents: file.documents.map((document) => {
-    if (!document.parts.some(({ id }) => parts.includes(id))) return document;
-    const changed = document.parts.map((part) => {
-      if (!parts.includes(part.id)) return part;
-      const { material, color, ...rest } = { ...part, ...next };
-      return { ...rest, ...(material && { material }), ...(color && { color }) };
-    });
-    return { ...document, parts: changed };
-  }),
-});
 
 /** Puts parts in other places, all in one go. One without a place goes where it was drawn. */
 export const placeParts = (file: EcadFile, places: Places): EcadFile => ({

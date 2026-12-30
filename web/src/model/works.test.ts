@@ -8,16 +8,16 @@ import { select } from "./selection";
 import { listedCommands, whyNotAs, whyNotWith } from "./works";
 
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
       id: "d",
       name: "D",
       parts: [
-        { id: "scan", name: "Scan" },
+        { id: "scan", name: "Scan", material: "plain" },
         { id: "scan-2", name: "Scan 2" },
-        { id: "plate", name: "Plate" },
+        { id: "plate", name: "Plate", material: "plain" },
       ],
       steps: [
         {

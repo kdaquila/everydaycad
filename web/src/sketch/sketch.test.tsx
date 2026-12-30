@@ -119,6 +119,7 @@ const steps = () => currentDocument()?.steps ?? [];
 const sketch = () => steps().find((step): step is Sketch => step.kind === "sketch");
 const isOpen = () => useSketch.getState().open !== undefined;
 const view = () => screen.getByRole("region", { name: "3D view" });
+const notice = () => useWindow.getState().notice;
 const footer = (text: string) => screen.queryByText(text, { selector: "output *, output" });
 
 /** The mouse, over a place in the open sketch. */
@@ -690,15 +691,14 @@ test("clicking a mesh says why it has nothing for a sketch", async () => {
   const solids = { name: "test.ecad.json", revision: "", sketches: [], problems: [] };
   useServer.setState({ solids: { ...solids, parts: [meshForTest()] } });
   act(() => editSketch("s"));
-  const heard = () => useWindow.getState().notice;
 
   for (const tool of ["project", "dimension", "parallel"]) {
     act(() => useWindow.setState({ notice: "" }));
     act(() => startTool(tool));
     await click([5, 7]);
-    expect(heard()).toMatch(/^"Scan" is a mesh\. It has no edges to bring into a sketch/);
+    expect(notice()).toMatch(/^"Scan" is a mesh\. It has no edges to bring into a sketch/);
   }
   act(() => useWindow.setState({ notice: "" }));
   await click([40, 40]);
-  expect(heard()).not.toContain("is a mesh");
+  expect(notice()).not.toContain("is a mesh");
 });

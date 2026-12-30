@@ -21,6 +21,7 @@ import type { Solids } from "@/server/shapes";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
 import * as edits from "./edits";
+import * as materials from "./materials";
 import { newCircle } from "./order";
 import * as removing from "./removing";
 import type { Removal } from "./removing";
@@ -585,12 +586,23 @@ export const setGrounded = (parts: string[], isOn: boolean) =>
 
 // Materials
 
-/** A material brings its own color, so one that was picked before goes away. */
+/** Without one, a copy goes by its original again. */
 export const setMaterial = (parts: string[], material: Material | undefined) =>
-  change((file) => edits.changeLook(file, parts, { material, color: undefined }));
+  change((file) => materials.putMaterial(file, parts, material));
 
-export const setColor = (parts: string[], color: string | undefined) =>
-  change((file) => edits.changeLook(file, parts, { color }));
+/** Changes the color of the material that these parts have, for every part that has it. */
+export const setColor = (parts: string[], section: materials.Section, color: string | undefined) =>
+  change((file) => materials.colorMaterial(file, parts, section, color));
+
+/** Gives these parts one that looks the same, but isn't shared with others. */
+export const separateMaterial = (parts: string[], material: Material) =>
+  change((file) => materials.separateMaterial(file, parts, material)[0]);
+
+export const renameMaterial = (material: Material, typed: string) =>
+  change((file) => materials.renameMaterial(file, material, typed.trim()));
+
+export const removeMaterial = (material: Material) =>
+  change((file) => materials.removeMaterial(file, material));
 
 /** Moves parts, as one step to undo. */
 export const placeParts = (places: Places) => change((file) => edits.placeParts(file, places));

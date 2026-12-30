@@ -36,7 +36,7 @@ const push = (part: string): Extrude => ({
   extent: { kind: "distance", distance: 10 },
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
@@ -216,7 +216,7 @@ test("Enter exports, Esc closes it, and so do another tool and another document"
   act(() => openDocument("other"));
   expect(isExporting()).toBe(false);
   start();
-  expect(said()).toBe("There's no part to export yet.");
+  expect(said()).toBe("There's nothing to export yet.");
 });
 
 test("a file name fits every computer", () => {
@@ -261,8 +261,73 @@ test("a mesh can't be in a STEP file, and the panel says why", async () => {
   expect(button("OK").ariaDisabled).toBe("true");
   press("STL");
   expect(form.textContent).not.toContain("is a mesh");
+  press("SVG");
+  act(() => select({ kind: "spot", part: "scan", name: "1 2 3" }));
+  expect(form.textContent).toContain(
+    '"Scan" is a mesh. It has no flat faces to take an outline of',
+  );
+  act(() => select(null));
+  press("STL");
   await ok();
   expect(exportParts).toHaveBeenCalledWith(
     expect.objectContaining({ format: "stl", parts: ["plate", "arm", "scan"] }),
   );
+});
+
+const drawn = { kind: "step", part: "", name: "drawn" } as const;
+const outlined = (size: [number, number]) => ({ data: new Uint8Array(3), size });
+
+test("a selected sketch goes in an SVG, and its size shows before OK", async () => {
+  exportParts.mockResolvedValue(outlined([80, 50.5]));
+  select(drawn);
+  await act(async () => start());
+  expect(button("SVG").ariaPressed).toBe("true");
+  expect(exportParts).toHaveBeenCalledWith({
+    format: "svg",
+    outline: { kind: "sketch", name: "drawn" },
+  });
+  expect(panel()?.textContent).toContain("80 × 50.5 mm");
+  expect(saved).toEqual([]);
+  await ok();
+  expect(exportParts).toHaveBeenCalledTimes(1);
+  expect(saved).toEqual(["Drawn.svg"]);
+  expect(said()).toContain("Exported Drawn, 80 × 50.5 mm.");
+});
+
+test("a face can be picked while the panel is open, but only one", async () => {
+  exportParts.mockResolvedValue(outlined([10, 10]));
+  start();
+  await act(async () => press("DXF"));
+  expect(panel()?.textContent).toContain("Click a flat face in the view, or a sketch in the list.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  expect(exportParts).not.toHaveBeenCalled();
+  const top = { kind: "face", part: "arm", name: "arm-push/top" } as const;
+  await act(async () => select(top));
+  expect(exportParts).toHaveBeenCalledWith({ format: "dxf", outline: top });
+  await act(async () => select(drawn, true));
+  expect(panel()?.textContent).toContain("Select only one sketch or flat face.");
+  await act(async () => select({ kind: "part", part: "arm", name: "" }));
+  expect(button("OK").ariaDisabled).toBe("true");
+  await act(async () => select(top));
+  await ok();
+  expect(saved).toEqual(["Top of Push arm.dxf"]);
+});
+
+test("only the outline of what is selected now counts, and it follows the file", async () => {
+  const answers: ((made: Awaited<ReturnType<ServerState["exportParts"]>>) => void)[] = [];
+  exportParts.mockImplementation(() => new Promise((done) => answers.push(done)));
+  select(drawn);
+  start();
+  expect(panel()?.textContent).toContain("Working out the size…");
+  expect(button("OK").ariaDisabled).toBe("true");
+  act(() => renameDocument("hinge", "Door"));
+  expect(answers).toHaveLength(2);
+  await act(async () => answers[0]?.(outlined([1, 1])));
+  expect(panel()?.textContent).not.toContain("1 × 1 mm");
+  const problems = [{ where: "documents/hinge/steps/drawn", message: "A line has no length." }];
+  await act(async () => answers[1]?.({ about: "Nothing was exported.", problems }));
+  expect(panel()?.textContent).toContain("DrawnA line has no length.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  press("STEP");
+  expect(panel()?.textContent).not.toContain("Nothing was exported.");
 });

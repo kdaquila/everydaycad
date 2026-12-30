@@ -294,25 +294,22 @@ class Previewed(BaseModel):
     """
 
 
-class Export(BaseModel):
+class Outlined(BaseModel):
     """
-    Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+    What an outline is of: a sketch, or a flat face of a part.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["export"]
-    id: int
-    file: Content
-    format: Literal["step", "stl", "glb"]
-    parts: Annotated[list[str], Field(min_length=1)]
+    kind: Literal["sketch", "face"]
+    part: str | None = None
     """
-    Their ids.
+    The id of the part that a face is on.
     """
-    fineness: Literal["coarse", "normal", "fine"] | None = None
+    name: str
     """
-    Only for stl and glb. If left out, stl is normal and glb is fine.
+    The id of the sketch, or the name of the face.
     """
 
 
@@ -341,6 +338,10 @@ class Exported(BaseModel):
     triangles: int | None = None
     """
     Only for stl and glb.
+    """
+    size: tuple[float, float] | None = None
+    """
+    How wide and high the outline is, in mm. Only for svg and dxf.
     """
 
 
@@ -1566,6 +1567,32 @@ class Measure(BaseModel):
     The one that came with the shapes.
     """
     items: tuple[Thing, Thing]
+
+
+class Export(BaseModel):
+    """
+    Make a file for other programs of some parts, or of one outline. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["export"]
+    id: int
+    file: Content
+    format: Literal["step", "stl", "glb", "svg", "dxf"]
+    parts: Annotated[list[str] | None, Field(min_length=1)] = None
+    """
+    Their ids. For step, stl and glb.
+    """
+    outline: Outlined | None = None
+    """
+    For svg and dxf.
+    """
+    fineness: Literal["coarse", "normal", "fine"] | None = None
+    """
+    Only for stl and glb. If left out, stl is normal and glb is fine.
+    """
 
 
 class NotExported(BaseModel):

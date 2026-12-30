@@ -34,7 +34,8 @@ from everydaycad.assembling import Assembly, Seats, turning_axis
 from everydaycad.format import Problem, bodies, in_words
 from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relationship
 from everydaycad.freeing import free_in
-from everydaycad.looks import Look, dressed, linear_color, look_of
+from everydaycad.looks import linear_color
+from everydaycad.materials import Dress, dressed
 from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles
 from everydaycad.naming import NamedSolid
@@ -97,8 +98,8 @@ class _Writer:
         self._nodes: list[Json] = []
         self._meshes: list[Json] = []
         self._materials: list[Json] = []
-        self._shared: dict[tuple[str, Look], int] = {}
-        self._dressed: dict[str, Part] = {}
+        self._shared: dict[str, int] = {}
+        self._dressed: dict[str, Dress] = {}
 
     def write(self, file: EcadFile) -> bytes:
         self._dressed = dressed(file)
@@ -144,18 +145,18 @@ class _Writer:
         }
         loops = self._loops(home, hangs, pivots, assembly)
         nodes: dict[str, int] = {}
-        for place, plain in enumerate(home.parts):
-            if plain.id not in self._solids:
+        for part in home.parts:
+            if part.id not in self._solids:
                 continue
-            part = self._dressed[plain.id]
+            dress = self._dressed[part.id]
             pivot = np.array(pivots.get(part.id, ORIGIN))
             hang = hangs.get(part.id)
             placing = placings[part.id]
             if hang:
                 placing = placing.then(placings[hang.holder].undone)
             extras: Json = {"part": part.id}
-            if part.material:
-                extras["material"] = part.material
+            if dress.name:
+                extras["material"] = dress.name
             if hang and hang.swings and hang.joint:
                 seat = seats[part.id]
                 extras["hinge"] = self._hinge(
@@ -166,7 +167,7 @@ class _Writer:
             nodes[part.id] = len(self._nodes)
             node: Json = {
                 "name": part.name,
-                "mesh": self._mesh(part, place, pivot),
+                "mesh": self._mesh(part, dress, pivot),
                 "translation": _meters(np.array(_steady(placing))).tolist(),
                 "extras": extras,
             }
@@ -246,9 +247,8 @@ class _Writer:
             swing["min"], swing["max"] = least - now, most - now
         return swing
 
-    def _mesh(self, part: Part, place: int, pivot: Array) -> int:
-        """One mesh for the part, and which of its triangles belong to which face.
-        `place` is the part's in its document, for a color as in the app."""
+    def _mesh(self, part: Part, dress: Dress, pivot: Array) -> int:
+        """One mesh for the part, and which of its triangles belong to which face."""
         solid = self._solids[part.id]
         if isinstance(solid, PartMesh):
             points, normals, triangles = solid.mesh.smooth
@@ -274,7 +274,7 @@ class _Writer:
                 "NORMAL": self._add(facing, "VEC3", FLOATS, CORNERS),
             },
             "indices": self._add(order, "SCALAR", WHOLE_NUMBERS, TRIANGLES),
-            "material": self._material(part, place),
+            "material": self._material(dress),
         }
         self._meshes.append(
             {"name": part.name, "primitives": [piece], "extras": {"faces": faces}}
@@ -307,15 +307,14 @@ class _Writer:
             faces,
         )
 
-    def _material(self, part: Part, place: int) -> int:
-        """Parts of the same material and color share one. Without a material, the part
-        has its own, by its own name."""
-        look = look_of(part, place)
-        key = (part.material, look) if part.material else (f"parts/{part.id}", look)
+    def _material(self, dress: Dress) -> int:
+        """Parts of the same material share one. Only one that somebody chose is said in
+        `extras`, so the plain one isn't."""
+        look, key = dress.look, dress.material
         if key not in self._shared:
             self._shared[key] = len(self._materials)
             material: Json = {
-                "name": part.material or part.name,
+                "name": dress.name or dress.material,
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [
                         *linear_color(look.color).round(4).tolist(),
@@ -327,8 +326,8 @@ class _Writer:
             }
             if look.opacity < 1:
                 material["alphaMode"] = "BLEND"
-            if part.material:
-                material["extras"] = {"material": part.material}
+            if dress.name:
+                material["extras"] = {"material": dress.name}
             self._materials.append(material)
         return self._shared[key]
 

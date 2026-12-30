@@ -252,23 +252,41 @@ export interface Preview {
   file: Content;
 }
 /**
- * Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
+ * Make a file for other programs of some parts, or of one outline. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
  */
 export interface Export {
   kind: "export";
   id: number;
   file: Content;
-  format: "step" | "stl" | "glb";
+  format: "step" | "stl" | "glb" | "svg" | "dxf";
   /**
-   * Their ids.
+   * Their ids. For step, stl and glb.
    *
    * @minItems 1
    */
-  parts: [string, ...string[]];
+  parts?: [string, ...string[]];
+  /**
+   * For svg and dxf.
+   */
+  outline?: Outlined;
   /**
    * Only for stl and glb. If left out, stl is normal and glb is fine.
    */
   fineness?: "coarse" | "normal" | "fine";
+}
+/**
+ * What an outline is of: a sketch, or a flat face of a part.
+ */
+export interface Outlined {
+  kind: "sketch" | "face";
+  /**
+   * The id of the part that a face is on.
+   */
+  part?: string;
+  /**
+   * The id of the sketch, or the name of the face.
+   */
+  name: string;
 }
 /**
  * Nobody waits for the last export any more, so other work doesn't have to either. That export still gets its reply.
@@ -1388,6 +1406,13 @@ export interface Exported {
    * Only for stl and glb.
    */
   triangles?: number;
+  /**
+   * How wide and high the outline is, in mm. Only for svg and dxf.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  size?: [number, number];
 }
 /**
  * There is no file, not even of the parts that are fine.

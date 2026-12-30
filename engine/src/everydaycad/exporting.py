@@ -1,4 +1,5 @@
-"""Turns parts of a model into a file for other programs: STEP, STL or glTF.
+"""Turns parts of a model into a file for other programs: STEP, STL or glTF. A sketch or
+a flat face becomes an SVG or DXF file.
 
 Nothing is left out quietly. If any of the parts has a problem, there is no file, and
 the error names every one of them.
@@ -11,12 +12,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from everydaycad import works
-from everydaycad.api import BuildError, Model, Part
+from everydaycad.api import BuildError, Model, Part, Sketch
 from everydaycad.format import Problem, in_words
 from everydaycad.format_types import EcadDocument, EcadFile
-from everydaycad.looks import dressed, look_of
+from everydaycad.materials import dressed
 
 if TYPE_CHECKING:
+    from everydaycad.measure import Face
     from everydaycad.meshes import PartMesh
     from everydaycad.meshing import Fineness
     from everydaycad.naming import NamedSolid
@@ -28,6 +30,9 @@ KINDS: Mapping[str, Kind] = {
     ".stl": "stl",
     ".glb": "glb",
 }
+type FlatKind = Literal["svg", "dxf"]
+FLAT_KINDS: Mapping[str, FlatKind] = {".svg": "svg", ".dxf": "dxf"}
+"""For one sketch or one flat face."""
 
 
 MESH_KINDS = {kind for kind in KINDS.values() if not works.why_not_format(kind)}
@@ -40,6 +45,8 @@ class Exported:
     parts: int
     triangles: int | None = None
     """None for STEP, which has exact curves."""
+    size: tuple[float, float] | None = None
+    """How wide and high an outline is, in mm. None for parts."""
 
 
 def export(
@@ -69,6 +76,38 @@ def export(
 
 def _no(part: Part, row: str) -> str:
     return works.refusal(part.name, row)
+
+
+def drawn_face(part: Part, name: str) -> "Face":
+    """A face of a part where that was drawn, if nothing is wrong with the part."""
+    _check_parts([part])
+    return part._drawn().face(name)
+
+
+def export_flat(kind: FlatKind, what: "Sketch | Face", name: str) -> Exported:
+    """The outline of a sketch, or of a flat face."""
+    from everydaycad.measure import tidy
+    from everydaycad.outlines import box_around, of_face, of_sketch, to_dxf, to_svg
+    from everydaycad.relations import SketchError
+
+    if isinstance(what, Sketch):
+        about = f'Nothing was exported, because "{what.name}" has a problem.'
+        try:
+            pieces = of_sketch(what._solved_whole().flat)
+        except BuildError as error:
+            raise BuildError(error.problems, about) from None
+        except SketchError as error:
+            where = f"documents/{what._home.id}/steps/{what.id}"
+            problems = in_words(what._model.file, [Problem(where, str(error))])
+            raise BuildError(problems, about) from None
+        if not pieces:
+            message = f'"{what.name}" has nothing to export.'
+            raise ValueError(f"{message} Construction lines are left out.")
+    else:
+        pieces = of_face(what.exact)
+    data = to_svg(pieces, name) if kind == "svg" else to_dxf(pieces)
+    wide, high = box_around(pieces).size
+    return Exported(data, 0, size=(tidy(wide), tidy(high)))
 
 
 def _checked(fineness: "Fineness | float | None", kind: Kind) -> "Fineness | float":
@@ -134,8 +173,8 @@ def _step(parts: Sequence[Part], name: str) -> Exported:
             StepPart(
                 id=part.id,
                 name=part.name,
-                material=looks[part.id].material,
-                look=look_of(looks[part.id], part._home.parts.index(part._part)),
+                material=looks[part.id].name,
+                look=looks[part.id].look,
                 shape=part.solid,
             )
             for part in parts

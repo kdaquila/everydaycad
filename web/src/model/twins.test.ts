@@ -12,7 +12,7 @@ const copy = (id: string, original: string): Insert => ({
   original,
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

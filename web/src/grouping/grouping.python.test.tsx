@@ -37,7 +37,7 @@ const pin: Joint = {
   ],
 };
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

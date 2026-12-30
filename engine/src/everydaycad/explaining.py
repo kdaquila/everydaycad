@@ -38,6 +38,7 @@ CALLED = {
 FIELDS = {
     "color": 'a # and six digits or small letters, such as "#c0392b"',
     "file": "a file name with no folder",
+    "material": 'one built in, such as "steel", or the id of one in "materials"',
     "needs": 'the number of a release in text, such as "0.2"',
     "sha256": "a SHA-256 in small letters",
 }
@@ -226,6 +227,10 @@ PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or f
 EXAMPLES = {
     "Area": '{"around": ["o1"]}',
     "PathItem": '{"id": "s1", "on": "route/l1"}',
+    "OwnMaterial": '{"id": "red", "name": "Red", "realistic": {"color": "#c0392b", '
+    '"roughness": 0.45, "metallic": 0, "opacity": 1}}',
+    "RealisticLook": '{"color": "#c0392b", "roughness": 0.45, "metallic": 0, '
+    '"opacity": 1}',
     "LoftSection": '{"id": "s1", "kind": "outline", "sketch": "foot"}',
     "OutlinePlace": '{"section": "s1", "item": "p1"}',
     "Variable": '{"name": "width", "value": 60}',
@@ -360,6 +365,13 @@ def _field(spot: Spot, around: Mapping[str, object]) -> str:
     ):
         once = ", and there can be only one" if "description" in around else ""
         return f'That is called "description" now{once}.'
+    if spot.field == "color" and any(
+        "material" in it.model_fields for it in spot.inside
+    ):
+        return (
+            'The material of a part has its color. Add one to the "materials" of the '
+            "file, and give the part its id."
+        )
     if near := meant_field(spot):
         return f'Did you mean "{near}"?'
     fields = {

@@ -239,19 +239,17 @@ def test_planes_do_not_come_along(model: ecad.Model):
 
 
 def test_it_looks_like_the_original_until_it_has_a_look_of_its_own(model: ecad.Model):
-    from everydaycad.looks import dressed
-
     bar = model.parts["bar"]
-    bar.material, bar.color = "steel", "#c0392b"
     copy = model.insert_part(bar, document="machine")
-    seen = dressed(model.file)["bar-2"]
-    assert (seen.material, seen.color) == ("steel", "#c0392b")
-    copy.color = "#112233"
-    seen = dressed(model.file)["bar-2"]
-    assert (seen.material, seen.color) == ("steel", "#112233")
-    copy.color, copy.material = None, "brass"
-    seen = dressed(model.file)["bar-2"]
-    assert (seen.material, seen.color) == ("brass", None)
+    copy_of_copy = model.insert_part(copy, document="machine")
+    assert copy.material == "plain" and copy.follows_material
+    bar.material = "steel"
+    assert copy.material == copy_of_copy.material == "steel"
+    copy.material = "brass"
+    assert (bar.material, copy_of_copy.material) == ("steel", "brass")
+    assert not copy.follows_material
+    copy.material = None
+    assert copy.material == "steel" and copy.follows_material
 
 
 def test_exports_have_each_copy_in_its_own_place(model: ecad.Model, tmp_path: Path):

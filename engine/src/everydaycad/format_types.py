@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 type Id = Annotated[str, Field(pattern="^[a-z0-9]+(-[a-z0-9]+)*$")]
 """
-A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or rigid groups in the file share one, but a part and a step can.
+A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or materials in the file share one, but a part and a step can.
 """
 
 
@@ -93,11 +93,25 @@ class Turn(BaseModel):
     """
 
 
-type Material = Literal[
-    "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"
+type BuiltInMaterial = Literal[
+    "plain",
+    "steel",
+    "cast iron",
+    "brass",
+    "aluminum",
+    "wood",
+    "felt",
+    "plastic",
+    "acrylic",
 ]
 """
-What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.
+A material that is always there, and that nobody can change.
+"""
+
+
+type Color = Annotated[str, Field(pattern="^#[0-9a-f]{6}$")]
+"""
+Red, green and blue, as written for a screen, such as #c0392b.
 """
 
 
@@ -1237,6 +1251,46 @@ class PartPlace(BaseModel):
     turned: Turn | None = None
 
 
+type Material = BuiltInMaterial | Id
+"""
+What a part has: one that is built in, or the id of one in materials. It alone says how the part looks, and it changes no shape. Every part has one, and plain is what a new part gets, which says nothing about what it is made of. It is only left out for a copy of another part, which then has the one of its original.
+"""
+
+
+class ShadedLook(BaseModel):
+    """
+    For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    color: Color
+
+
+class RealisticLook(BaseModel):
+    """
+    For the realistic view, renders and glTF files.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    color: Color
+    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for a mirror to 1 for felt.
+    """
+    metallic: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    1 for metal and 0 for everything else.
+    """
+    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
+    """
+    From 0 for nothing to see to 1 for nothing that shows through.
+    """
+
+
 class Picture(BaseModel):
     """
     A picture behind a sketch, to draw over. It is never part of a solid.
@@ -1596,16 +1650,26 @@ class Part(BaseModel):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     material: Material | None = None
-    color: Annotated[str | None, Field(pattern="^#[0-9a-f]{6}$")] = None
-    """
-    Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.
-    """
     place: PartPlace | None = None
     grounded: bool | None = None
     """
     Whether it stays where it is when joints move the others. If no part of the document says true, the first part is grounded, unless it says false.
     """
     description: str | None = None
+
+
+class OwnMaterial(BaseModel):
+    """
+    A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    shaded: ShadedLook | None = None
+    realistic: RealisticLook
 
 
 class Sketch(BaseModel):
@@ -1972,11 +2036,15 @@ class EcadFile(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    version: Literal[1]
+    version: Literal[2]
     needs: Annotated[str | None, Field(pattern="^[0-9]+(\\.[0-9]+)+$")] = None
     """
     The oldest release of EverydayCAD that can open this file, such as 0.2. It is worked out from what is in the file each time it is saved. Left out if every release can.
     """
     based_on: BasedOn | None = None
     variables: list[Variable]
+    materials: list[OwnMaterial] | None = None
+    """
+    The materials that someone made, which any part in the file can have. The built-in ones aren't in here. Left out when there are none.
+    """
     documents: list[EcadDocument]

@@ -500,23 +500,38 @@
     },
     "Export": {
       "type": "object",
-      "description": "Make a file for other programs of some parts. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.",
+      "description": "Make a file for other programs of some parts, or of one outline. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.",
       "additionalProperties": false,
-      "required": ["kind", "id", "file", "format", "parts"],
+      "required": ["kind", "id", "file", "format"],
       "properties": {
         "kind": { "const": "export" },
         "id": { "type": "integer" },
         "file": { "$ref": "#/$defs/Content" },
-        "format": { "enum": ["step", "stl", "glb"] },
+        "format": { "enum": ["step", "stl", "glb", "svg", "dxf"] },
         "parts": {
           "type": "array",
           "items": { "type": "string" },
           "minItems": 1,
-          "description": "Their ids."
+          "description": "Their ids. For step, stl and glb."
         },
+        "outline": { "$ref": "#/$defs/Outlined", "description": "For svg and dxf." },
         "fineness": {
           "enum": ["coarse", "normal", "fine"],
           "description": "Only for stl and glb. If left out, stl is normal and glb is fine."
+        }
+      }
+    },
+    "Outlined": {
+      "type": "object",
+      "description": "What an outline is of: a sketch, or a flat face of a part.",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["sketch", "face"] },
+        "part": { "type": "string", "description": "The id of the part that a face is on." },
+        "name": {
+          "type": "string",
+          "description": "The id of the sketch, or the name of the face."
         }
       }
     },
@@ -538,7 +553,14 @@
       "properties": {
         "kind": { "const": "exported" },
         "reply_to": { "type": "integer" },
-        "triangles": { "type": "integer", "description": "Only for stl and glb." }
+        "triangles": { "type": "integer", "description": "Only for stl and glb." },
+        "size": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "How wide and high the outline is, in mm. Only for svg and dxf."
+        }
       }
     },
     "NotExported": {

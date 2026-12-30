@@ -28,7 +28,7 @@ import { isDrilling, useHole } from "./state";
 const [WIDTH, HEIGHT] = [800, 600];
 
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "bolt", value: 3 }],
   documents: [
     {
