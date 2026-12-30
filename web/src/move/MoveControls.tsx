@@ -18,8 +18,8 @@ import { groundedIn, hangsOnJoints } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
 import { useSelection } from "@/model/selection";
 import { isSame } from "@/isSame";
+import { ApplyButton } from "@/pieces/ApplyButton";
 import { type Pixel, placeBeside } from "@/pieces/beside";
-import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { keepClear, usePanelIn } from "@/sketch/clear";
 import { meet, type Plane } from "@/sketch/plane";
@@ -55,7 +55,7 @@ const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
 const FOOTER = 40; // pixels for what is said along the bottom
-const [WIDTH, HEIGHT] = [252, 154]; // about as big as the box gets
+const [WIDTH, HEIGHT] = [320, 154]; // about as big as the box gets
 
 const STROKES: Record<Axis, string> = {
   X: "stroke-axis-x",
@@ -399,7 +399,9 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
   const drag = useMove((state) => state.drag);
   const around = useMove((state) => state.around);
   const [typed, setTyped] = useState(NOTHING);
+  const isTyped = Object.values(typed).some((each) => each.trim());
   const form = useRef<HTMLFormElement>(null);
+  const isBusy = useRef(false);
   /** How far it has been dragged, while that goes on. */
   const now: Typed | undefined = drag && {
     X: inShort(drag.shift.by[0]),
@@ -413,8 +415,12 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!Object.values(typed).some((each) => each.trim())) return;
-    if (!(await shiftBy(id, typed, around))) return;
+    if (!isTyped || isBusy.current) return; // A double click moves it once.
+    isBusy.current = true;
+    const isMoved = await shiftBy(id, typed, around).finally(() => {
+      isBusy.current = false;
+    });
+    if (!isMoved) return;
     setTyped(NOTHING);
     // So that Ctrl+Z takes back the move, and not what was typed.
     const field = document.activeElement;
@@ -444,17 +450,19 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
       onSubmit={(event) => void submit(event)}
     >
       <div className="flex items-center gap-1.5">
-        <Icon name="move" />
+        Move by
         {AXES.map((axis) => (
           <label key={axis} className="flex min-w-0 flex-1 items-center gap-1">
-            <span className={TEXTS[axis]}>{axis}</span>
+            <span className={TEXTS[axis]}>Δ{axis}</span>
             {field(`Move along ${axis}, in mm`, axis)}
           </label>
         ))}
       </div>
       <div className="flex items-center gap-1.5">
-        <Icon name="turn" />
-        {field("Turn, in degrees", "angle")}
+        Turn by
+        <label className="flex w-16 items-center gap-1">
+          {field("Turn, in degrees", "angle")}°
+        </label>
         around
         <fieldset
           aria-label="Turn around"
@@ -476,6 +484,11 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
             </button>
           ))}
         </fieldset>
+        {!now && (
+          <span className="ml-auto">
+            <ApplyButton whyNot={isTyped ? undefined : "Type how far first."} />
+          </span>
+        )}
       </div>
       <div className="flex min-h-7 items-center justify-between gap-2 text-small">
         {isPlaced || far ? (
@@ -497,8 +510,6 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
         )}
       </div>
       <JointLine part={id} />
-      {/* Enter needs a button to press. */}
-      <button type="submit" hidden aria-label="Move" />
     </form>
   );
 }

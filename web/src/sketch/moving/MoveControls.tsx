@@ -4,6 +4,7 @@ import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/pieces/NumberInput";
 import type { Position, Sketch } from "@/format";
+import { ApplyButton } from "@/pieces/ApplyButton";
 import { clamp, EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
@@ -49,8 +50,11 @@ import {
 // With room between them and the shape for the icons of its constraints, in pixels.
 const ASIDE = 34; // from the shape to the box
 const STEM = 44; // from the shape to the round handle
-/** About as big as the box gets. */
-const [WIDTH, HEIGHT] = [268, 40];
+const ROW = 40; // how high the box is, for each row in it
+/** How wide the box is, with only X and Y, and what the others add to that. */
+const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [292, 128, 104];
+/** In a view with no room for that, the box has X and Y in one row, and each of the others under it. */
+const NARROW = 232;
 const HANDLE = 24; // how big the round handle is
 const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
@@ -59,6 +63,22 @@ type Fields = Typed & { rho?: string };
 const NOTHING: Fields = { x: "", y: "", turn: "", rho: "" };
 const ABOUT_RHO =
   "How far the curve goes towards its corner. Less than 0.5 is part of an ellipse, 0.5 a parabola, and more a hyperbola. A variable or formula works too.";
+
+/** How big the box is, with what is in it. */
+function sizeOf(hasTurn: boolean, hasRho: boolean, view: Lens) {
+  const width = WIDTH + (hasTurn ? TURN_WIDTH : 0) + (hasRho ? RHO_WIDTH : 0);
+  if (width + 2 * EDGE <= view.width) return { width, height: ROW };
+  return { width: NARROW, height: ROW * (hasTurn && hasRho ? 3 : 2) };
+}
+
+/** The rho of a conic curve, if it is the only thing here. One that is projected goes by its edge. */
+function rhoOfOnly(sketch: Sketch, items: string[]) {
+  const [only] = items;
+  const conic = items.length === 1 && sketch.shapes.find(({ id }) => id === only);
+  const isOwn = conic && conic.kind === "conic" && !followingEdges(sketch).has(conic.id);
+  return isOwn ? conic.rho : undefined;
+}
+
 const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
 /** The box around these in the view, in pixels. */
@@ -132,11 +152,12 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
     ? { x: inShort(by[0]), y: inShort(by[1]), turn: "" }
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
   const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
-  const size = { width: WIDTH, height: HEIGHT };
+  const rho = rhoOfOnly(sketch, items);
+  const size = sizeOf(hasTurn, rho !== undefined, lens);
   const box = keepClear(placeBeside(bounds, size, lens, ASIDE), size, panel, lens, labels);
   return (
     <>
-      <MoveBox {...{ sketch, items, hasTurn, now }} key={key} place={box} />
+      <MoveBox {...{ sketch, items, hasTurn, rho, now, size }} key={key} place={box} />
       {hasTurn && held && !isDragged && (
         // It goes round from where it was before the turn.
         <TurnHandle {...{ held, element }} bounds={boundsOf(sketch, items, pixel)} />
@@ -149,22 +170,30 @@ function MoveBox(props: {
   sketch: Sketch;
   items: string[];
   hasTurn: boolean;
+  rho?: number | string;
   place: Pixel;
+  size: { width: number; height: number };
   /** How far it has been dragged, while that goes on. */
   now?: Typed;
 }) {
-  const { sketch, items, hasTurn, place, now } = props;
+  const { sketch, items, hasTurn, rho, place, size, now } = props;
   const [typed, setTyped] = useState(NOTHING);
   const shown: Fields = now ?? typed;
+  const isTyped = Object.values(typed).some((each) => each.trim());
   const [only] = items;
-  const conic = items.length === 1 && sketch.shapes.find(({ id }) => id === only);
-  // One that is projected goes by its edge.
-  const isOwn = conic && conic.kind === "conic" && !followingEdges(sketch).has(conic.id);
-  const rho = isOwn ? conic.rho : undefined;
   const form = useRef<HTMLFormElement>(null);
+  const isBusy = useRef(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (isBusy.current) return; // A double click moves it once.
+    isBusy.current = true;
+    await apply().finally(() => {
+      isBusy.current = false;
+    });
+  }
+
+  async function apply() {
     const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
     const bend = typed.rho?.trim();
     const withBend = bend && only ? await rhoChange(only, bend) : undefined;
@@ -189,7 +218,7 @@ function MoveBox(props: {
       aria-label={label}
       placeholder={placeholder}
       inputMode="text"
-      className="h-7 w-15 px-1.5"
+      className="h-7 w-14 px-1.5"
       data-turn={name === "turn" || undefined}
       value={shown[name] ?? ""}
       readOnly={now !== undefined}
@@ -201,23 +230,24 @@ function MoveBox(props: {
       ref={form}
       aria-label="Move by"
       className={cn(
-        "absolute z-10 flex h-10 items-center gap-1.5 rounded-control bg-float px-2 whitespace-nowrap text-muted shadow-float",
+        "absolute z-10 flex flex-wrap content-center items-center gap-x-2 gap-y-2 rounded-control bg-float px-2 whitespace-nowrap text-muted shadow-float",
         now && "pointer-events-none!",
       )}
-      style={{ left: place.x, top: place.y }}
+      style={{ left: place.x, top: place.y, ...size }}
       onSubmit={(event) => void submit(event)}
     >
-      <Icon name="move" />
-      <label className="flex items-center gap-1">X {field("x", "Move along X, in mm")}</label>
-      <label className="flex items-center gap-1">Y {field("y", "Move along Y, in mm")}</label>
+      Move by
+      <label className="flex items-center gap-1">ΔX {field("x", "Move along X, in mm")}</label>
+      <label className="flex items-center gap-1">ΔY {field("y", "Move along Y, in mm")}</label>
       {hasTurn && (
         <label className="flex items-center gap-1">
-          <Icon name="turn" /> {field("turn", "Turn, in degrees")}
+          Turn by {field("turn", "Turn, in degrees")}°
         </label>
       )}
       {rho !== undefined && (
         <Tip name="Rho" help={ABOUT_RHO} side="bottom">
-          <label className="flex items-center gap-1">
+          {/* That is no change, but what it is. */}
+          <label className="flex items-center gap-1 border-l border-border pl-2">
             Rho{" "}
             {field(
               "rho",
@@ -227,8 +257,11 @@ function MoveBox(props: {
           </label>
         </Tip>
       )}
-      {/* Enter needs a button to press. */}
-      <button type="submit" hidden aria-label="Move" />
+      {!now && (
+        <span className="ml-auto">
+          <ApplyButton whyNot={isTyped ? undefined : "Type how far first."} />
+        </span>
+      )}
     </form>
   );
 }
