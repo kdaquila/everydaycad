@@ -326,7 +326,7 @@ function DeleteQuestion({
 }: Omit<Chosen, "parts"> & { material: Material; onClose: () => void }) {
   const users = partsWith(file, material);
   const yes = useRef<HTMLButtonElement>(null);
-  useEffect(() => yes.current?.focus(), [material]);
+  useEffect(() => yes.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -392,6 +392,7 @@ function Choices(chosen: Chosen) {
       <Swatches {...chosen} onDelete={onDelete} />
       {asked !== undefined && ownMaterial(file, asked) && (
         <DeleteQuestion
+          key={`delete ${asked}`} // Not the same as that of the material below.
           {...{ file, document }}
           material={asked}
           onClose={() => setAsked(undefined)}
