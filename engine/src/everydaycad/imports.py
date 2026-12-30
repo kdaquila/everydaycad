@@ -30,7 +30,7 @@ KINDS: Mapping[str, Kind] = {
 """By how the name ends. What else can be imported goes in here."""
 MESHES: tuple[Kind, ...] = ("stl", "obj")
 """Those that only have triangles, and don't say what unit they are in."""
-TAKES = "STEP files (.step or .stp), STL and OBJ files"
+TAKES = "STEP (.step or .stp), STL and OBJ files"
 
 
 class NotImported(ValueError):

@@ -208,8 +208,11 @@ def test_taking_something_out_needs_an_upgrade():
 def newer(monkeypatch: pytest.MonkeyPatch) -> str:
     """A file from a later EverydayCAD, in which tapers are new."""
     file = parse(BRACKET)[0]
+    # What is new by now isn't in the older one, which only knows the first release.
+    first = {fact: it for fact, it in since.SINCE.items() if it == since.FIRST}
+    monkeypatch.setattr(since, "SINCE", first)
     with monkeypatch.context() as patch:
-        patch.setattr(since, "SINCE", {**since.SINCE, "Extrude.taper": "0.2"})
+        patch.setattr(since, "SINCE", {**first, "Extrude.taper": "0.2"})
         assert '"needs"' not in to_text(file)
 
         extrude = file.documents[0].steps[1]

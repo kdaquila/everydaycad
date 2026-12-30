@@ -77,6 +77,7 @@ export function describe(
     return document?.rigid_groups?.find(({ id }) => id === name)?.name ?? name;
   if (kind === "edge") return `Edge of ${partName}`;
   if (kind === "corner") return `Corner of ${partName}`;
+  if (kind === "spot") return `Point on ${partName}`;
   if (kind !== "step") {
     const original = onOriginal(useServer.getState().file, document, name);
     if (original.document && original.name !== name) {

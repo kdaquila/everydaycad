@@ -6,6 +6,7 @@ import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
+import { whyNotWith } from "@/model/works";
 import { partsWith } from "@/move/mode";
 import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
@@ -97,7 +98,9 @@ export function pickPart(id: string | undefined) {
   else {
     const name = document.parts.find((it) => it.id === id)?.name;
     const by = usedUp(document).get(id);
-    if (by) say(`${name} is used by ${by.name} already.`);
+    const whyNot = whyNotWith(id, "combine");
+    if (whyNot) say(whyNot);
+    else if (by) say(`${name} is used by ${by.name} already.`);
     else if (name) say(`Nothing makes ${name} before this, so it can't be used here.`);
   }
 }

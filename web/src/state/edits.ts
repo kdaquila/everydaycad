@@ -14,6 +14,7 @@ import type {
   Joint,
   Loft,
   Material,
+  Mesh,
   OutlineSection,
   Part,
   PlaneStep,
@@ -931,6 +932,61 @@ export const addImports = (
     return addStep(added, documentId, step);
   }, file);
 
+/** What an STL or OBJ file has, and the unit that someone said it is in. */
+export interface ImportedMesh {
+  file: string;
+  called: string;
+  unit: Mesh["unit"];
+}
+
+/** Adds one part with all of it, like `Model.import_file`. */
+export function addMesh(
+  before: EcadFile,
+  documentId: string,
+  { file, called: name, unit }: ImportedMesh,
+): EcadFile {
+  const part: Part = { id: newId(before, "part", name), name };
+  const id = newId(before, "step", name);
+  const added = {
+    ...before,
+    documents: before.documents.map((document) =>
+      document.id === documentId ? { ...document, parts: [...document.parts, part] } : document,
+    ),
+  };
+  return addStep(added, documentId, { id, name, kind: "mesh", part: part.id, file, unit });
+}
+
+/** Puts a newer version in the place of a mesh, like `Model.update_import`, and says what unit it is
+ * in. With `step`, the unit is only for that one. */
+export const updateMeshes = (
+  file: EcadFile,
+  documentId: string,
+  {
+    from,
+    file: now,
+    unit,
+    step: only,
+  }: Omit<ImportedMesh, "called"> & { from: string; step?: string },
+): EcadFile => {
+  const home = file.documents.find(({ id }) => id === documentId);
+  const ours = new Set(
+    home?.steps.flatMap((step) => (step.kind === "mesh" && step.file === from ? [step.id] : [])),
+  );
+  return changeSteps(file, (all) =>
+    all.some(({ id }) => ours.has(id))
+      ? all.map((step) =>
+          step.kind === "mesh" && ours.has(step.id)
+            ? {
+                ...step,
+                file: now,
+                unit: only === undefined || only === step.id ? unit : step.unit,
+              }
+            : step,
+        )
+      : all,
+  );
+};
+
 /** A newer version of a file: what is in it, what was in the old one if that is known, and what to
  * use for steps whose solid isn't there any more. */
 export interface Newer {
@@ -1029,8 +1085,9 @@ export const makesSolid = (step: Step | undefined): step is MakesSolid =>
   isFromSketch(step) || step?.kind === "loft";
 
 /** Whether a part starts with this step. */
-export const makesPart = (step: Step): step is MakesSolid | Import | Insert =>
+export const makesPart = (step: Step): step is MakesSolid | Import | Mesh | Insert =>
   step.kind === "import" ||
+  step.kind === "mesh" ||
   step.kind === "insert" ||
   (makesSolid(step) && step.operation === "new");
 

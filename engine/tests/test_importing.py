@@ -414,9 +414,9 @@ def test_what_isnt_a_step_file(tmp_path: Path, make: Make):
     assert "broken, or only half there" in refused(path)
     path.write_bytes(b"ISO-10303-21;\nHEADER;\nnonsense")
     assert "broken, or only half there" in refused(path)
-    other = tmp_path / "a.stl"
+    other = tmp_path / "a.igs"
     other.write_bytes(b"solid cube")
-    assert "Only STEP files" in refused(other)
+    assert "STL and OBJ files can be imported" in refused(other)
 
 
 def test_too_big(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

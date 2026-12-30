@@ -4,6 +4,7 @@ import { areasOf, isUpToDate, keyOf } from "@/area/areas";
 import { type Picking, useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch, Sweep } from "@/format";
 import { isSame } from "@/isSame";
+import { meshesNow } from "@/model/works";
 import { useBuilt } from "@/sketch/built";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import {
@@ -58,8 +59,16 @@ export function madeBefore(document: EcadDocument | undefined, id?: string) {
   );
   // One that a combine used up before is only a piece of another part there.
   const used = document && usedUp(document, new Set(end < 0 ? [] : steps.slice(end).map(idOf)));
-  return parts.filter((part) => made.has(part.id) && !used?.has(part.id));
+  // Nothing can be added to a mesh, cut from it, or joined to it.
+  const meshes = meshesNow();
+  return parts.filter((part) => made.has(part.id) && !used?.has(part.id) && !meshes.has(part.id));
 }
+
+/** Whether nothing makes this part yet, so that a new one can go in there. */
+export const isEmptyPart = (document: EcadDocument, id: string) =>
+  document.parts.some((part) => part.id === id) &&
+  !meshesNow().has(id) &&
+  !madeBefore(document).some((part) => part.id === id);
 
 /** What there is to know of a step to choose between those. */
 export interface OperationDraft extends Pick<Draft, "id" | "operation" | "part"> {
@@ -244,11 +253,13 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     const part = draft.part ?? before?.part ?? "";
     return { file: changeExtrude(file, draft.id, { ...push, part, operation }), step: draft.id };
   }
-  const made = new Set(madeBefore(document).map(({ id }) => id));
   const name = nextName(document, NAMES[draft.kind]);
-  const isEmpty = (id: string) => document.parts.some((part) => part.id === id) && !made.has(id);
   const part =
-    operation !== "new" ? draft.part : sketch.part && isEmpty(sketch.part) ? sketch.part : "";
+    operation !== "new"
+      ? draft.part
+      : sketch.part && isEmptyPart(document, sketch.part)
+        ? sketch.part
+        : "";
   if (part === undefined) return undefined;
   const more = { ...push, name, sketch: sketch.id };
   const next = part

@@ -2,6 +2,7 @@ import type { Position } from "@/format";
 import { type RefObject, useEffect } from "react";
 
 import { hover } from "@/model/selection";
+import { whyNotWith } from "@/model/works";
 import { madePlanes, nameOf } from "@/plane/bases";
 import { visibleSolids } from "@/section/shown";
 import { currentDocument } from "@/state/file";
@@ -62,7 +63,7 @@ function choose(element: HTMLElement, event: Mouse) {
   const { on, face } = aimAt(element, event);
   const start = face ? startOn(face) : PICK_ONE;
   if (on) startOnPlane(on);
-  else if (typeof start === "string") say(start);
+  else if (typeof start === "string") say(whyNotWith(face?.part, "sketchOn") ?? start);
   else sketchOn(start);
 }
 

@@ -401,6 +401,13 @@ export function addSketch(on: string, part?: string) {
 export const addImports = (from: edits.ImportedFile) =>
   change((file) => edits.addImports(file, get().currentId, from));
 
+/** Adds a part for a mesh that the server keeps already. */
+export const addMesh = (from: edits.ImportedMesh) =>
+  change((file) => edits.addMesh(file, get().currentId, from));
+
+export const updateMeshes = (newer: Parameters<typeof edits.updateMeshes>[2]) =>
+  change((file) => edits.updateMeshes(file, get().currentId, newer));
+
 /** Puts a newer version of such a file in the place of an older one. */
 export const updateImports = (newer: Parameters<typeof edits.updateImports>[2]) =>
   change((file) => edits.updateImports(file, get().currentId, newer));

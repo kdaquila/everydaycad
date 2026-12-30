@@ -17,6 +17,7 @@ import { useDuplicate } from "@/duplicating/state";
 import { useInsert } from "@/inserting/state";
 import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { type Picked, useSelection } from "@/model/selection";
+import { whyNotAs } from "@/model/works";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -119,7 +120,7 @@ const BUSY = "It is being made. This can take a moment.";
 
 export function whyNotReady(draft: Draft, parts: Part[]) {
   if (draft.isBusy) return BUSY;
-  if (parts.length) return undefined;
+  if (parts.length) return whyNotAs(parts, get().format);
   return draft.isOnlySelected
     ? "Select a part in the view or in the list. Hold Shift for more than one."
     : "There's no part to export yet.";

@@ -1,4 +1,5 @@
 import { useSelection } from "@/model/selection";
+import { whyNotAs } from "@/model/works";
 import { SelectField } from "@/pieces/fields";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
@@ -130,6 +131,7 @@ export function ExportTool() {
       {/* Always here, because screen readers only notice changes to something that already was. */}
       <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
         {isBusy && <p className="text-muted">Making the file…</p>}
+        {whyNotAs(parts, format) && <p className="text-error-text">{whyNotAs(parts, format)}</p>}
         {refusal && <p className="text-error-text">{refusal.about}</p>}
         {refusal?.problems.map(({ where, message }) => (
           <p key={`${where} ${message}`}>

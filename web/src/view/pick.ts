@@ -26,6 +26,8 @@ interface Hit {
   thing: Thing;
   /** How far along the ray. */
   distance: number;
+  /** The three points of the triangle that it met. */
+  corners: [number, number, number];
 }
 
 /** The ray that goes into the picture at a pixel. */
@@ -39,25 +41,42 @@ export function rayAt({ camera, width, height }: Lens, x: number, y: number): Ra
   return { from, way: new Vector3(right, up, 0.5).unproject(camera).sub(from).normalize() };
 }
 
-/** A box around each face: the lowest x, y and z, then the highest. */
-const boxes = new WeakMap<Solid, Float32Array>();
+/** So many triangles share a box. A mesh is one face with hundreds of thousands. The engine puts
+ * those that are close together one after the other. */
+const IN_A_BOX = 256;
+
+interface Boxes {
+  /** A box around each piece: the lowest x, y and z, then the highest. */
+  numbers: Float32Array;
+  /** Which face each piece is of, and its triangles. */
+  pieces: { face: number; start: number; end: number }[];
+}
+const boxes = new WeakMap<Solid, Boxes>();
 
 function boxesOf(solid: Solid) {
   const known = boxes.get(solid);
   if (known) return known;
   const { faces, triangles, positions } = solid;
-  const made = new Float32Array(faces.length * 6);
-  faces.forEach(({ start, triangles: count }, face) => {
-    made.fill(Infinity, face * 6, face * 6 + 3).fill(-Infinity, face * 6 + 3, face * 6 + 6);
-    for (let i = start * 3; i < (start + count) * 3; i++) {
+  const pieces = faces.flatMap(({ start, triangles: count }, face) =>
+    Array.from({ length: Math.ceil(count / IN_A_BOX) }, (_, piece) => ({
+      face,
+      start: start + piece * IN_A_BOX,
+      end: start + Math.min((piece + 1) * IN_A_BOX, count),
+    })),
+  );
+  const numbers = new Float32Array(pieces.length * 6);
+  pieces.forEach(({ start, end }, piece) => {
+    numbers.fill(Infinity, piece * 6, piece * 6 + 3).fill(-Infinity, piece * 6 + 3, piece * 6 + 6);
+    for (let i = start * 3; i < end * 3; i++) {
       for (let axis = 0; axis < 3; axis++) {
         const value = positions[triangles[i]! * 3 + axis]!;
-        const low = face * 6 + axis;
-        if (value < made[low]!) made[low] = value;
-        if (value > made[low + 3]!) made[low + 3] = value;
+        const low = piece * 6 + axis;
+        if (value < numbers[low]!) numbers[low] = value;
+        if (value > numbers[low + 3]!) numbers[low + 3] = value;
       }
     }
   });
+  const made = { numbers, pieces };
   boxes.set(solid, made);
   return made;
 }
@@ -81,9 +100,9 @@ function meetsBox(box: Float32Array, at: number, from: number[], way: number[], 
 }
 
 /**
- * The nearest face along a ray. Looking at the box of each face first leaves only a few faces whose
+ * The nearest face along a ray. Looking at the box of each piece first leaves only a few whose
  * triangles have to be tried. Plain numbers instead of vectors, as this runs for every mouse move.
- * Where a section view cut the part open, there is no face, so that gives the part.
+ * Where a section view cut the part open, there is no face, so that gives the part. So does a mesh.
  */
 export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
   const [origin, step] = [from.toArray(), way.toArray()];
@@ -92,10 +111,11 @@ export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
   let hit: Hit | null = null;
   for (const solid of solids) {
     const { faces, triangles, positions } = solid;
-    const box = boxesOf(solid);
-    for (const [index, face] of faces.entries()) {
-      if (!meetsBox(box, index * 6, origin, step, hit?.distance ?? Infinity)) continue;
-      for (let i = face.start * 3; i < (face.start + face.triangles) * 3; i += 3) {
+    const { numbers, pieces } = boxesOf(solid);
+    for (const [index, piece] of pieces.entries()) {
+      if (!meetsBox(numbers, index * 6, origin, step, hit?.distance ?? Infinity)) continue;
+      const face = faces[piece.face]!;
+      for (let i = piece.start * 3; i < piece.end * 3; i += 3) {
         // The Möller–Trumbore test.
         const [a, b, c] = [triangles[i]! * 3, triangles[i + 1]! * 3, triangles[i + 2]! * 3];
         const [ax, ay, az] = [positions[a]!, positions[a + 1]!, positions[a + 2]!];
@@ -120,8 +140,11 @@ export function castRay(solids: Solid[], { from, way }: Ray): Hit | null {
         if (v < -1e-6 || u + v > 1 + 1e-6) continue;
         const distance = (vx * qx + vy * qy + vz * qz) / size;
         if (distance > 0 && distance < (hit?.distance ?? Infinity)) {
-          const kind = isMadeByCut(face) ? "part" : "face";
-          hit = { thing: { kind, part: solid.id, name: face.name }, distance };
+          const thing: Thing =
+            isMadeByCut(face) || solid.mesh
+              ? { kind: "part", part: solid.id, name: "" }
+              : { kind: "face", part: solid.id, name: face.name };
+          hit = { thing, distance, corners: [a / 3, b / 3, c / 3] };
         }
       }
     }
@@ -194,6 +217,34 @@ function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y
   return [corners, edges];
 }
 
+/** The name of a spot on a mesh: where that was drawn. */
+const nameOfSpot = (at: number[]) => at.map((value) => Number(value.toFixed(4))).join(" ");
+
+/** Where a spot on a mesh is now. */
+export function spotPlace({ mesh }: Solid, name: string) {
+  const [x = 0, y = 0, z = 0] = name.split(" ").map(Number);
+  return mesh?.placed([x, y, z]);
+}
+
+/** The corner of the triangle that was hit on a mesh, if one is near enough to the mouse. */
+function spotNear(solids: Solid[], lens: Lens, x: number, y: number, { thing, corners }: Hit) {
+  const solid = solids.find(({ id }) => id === thing.part);
+  const { drawn } = solid?.mesh ?? {};
+  if (!solid || !drawn) return undefined;
+  const near = corners.flatMap((corner): Near[] => {
+    // What a section view made isn't a point of the mesh.
+    if (corner * 3 >= drawn.length) return [];
+    const place = new Vector3().fromArray(solid.positions, corner * 3);
+    const { x: right, y: up } = place.clone().project(lens.camera);
+    const off = Math.hypot(((right + 1) / 2) * lens.width - x, ((1 - up) / 2) * lens.height - y);
+    const name = nameOfSpot([...drawn.subarray(corner * 3, corner * 3 + 3)]);
+    return off <= CORNER_REACH
+      ? [{ thing: { kind: "spot", part: solid.id, name }, off, place }]
+      : [];
+  });
+  return near.toSorted((a, b) => a.off - b.off)[0];
+}
+
 /** Whether nothing is in front of a place on the parts. */
 export function canSee(solids: Solid[], lens: Lens, place: Vector3) {
   const { width, height } = lens;
@@ -239,6 +290,8 @@ export function spot(
   }
   const ray = rayAt(lens, x, y);
   const hit = castRay(solids, ray);
+  const corner = hit && hasCorners && spotNear(solids, lens, x, y, hit);
+  if (corner) return corner;
   return hit && { thing: hit.thing, place: ray.from.addScaledVector(ray.way, hit.distance) };
 }
 

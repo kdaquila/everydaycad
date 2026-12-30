@@ -31,6 +31,7 @@ import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
+import { whyNotWith } from "@/model/works";
 import { isMoving, useMove } from "@/move/state";
 import { rememberClick } from "@/model/lastClick";
 import { aimBase, clickBase } from "@/plane/pickBase";
@@ -42,6 +43,7 @@ import { aimAxis, clickAxis } from "@/revolve/pickAxis";
 import { aimPath, clickPath } from "@/sweep/pickPath";
 import { useServer } from "@/server/store";
 import { isSketching, useSketch } from "@/sketch/state";
+import { say } from "@/state/window";
 
 import { lensOf, pixelIn } from "./lens";
 import { castRay, pickFace, rayAt, spot } from "./pick";
@@ -91,6 +93,35 @@ const clickCopied = (element: HTMLElement, mouse: { x: number; y: number }) =>
 
 const clickCombined = (element: HTMLElement, mouse: { x: number; y: number }) =>
   pickCombined(partAt(element, mouse)?.part);
+
+/** What each tool would do with a part that is clicked, as `works.json` calls it. */
+const USES = [
+  [isBlending, useBlend, "blend"],
+  [isLofting, useLoft, "build"],
+  [isShelling, useShell, "shell"],
+  [isArraying, useArray, "array"],
+  [isMirroring, useMirroring, "mirror"],
+  [isCombining, useCombine, "combine"],
+  [isDrilling, useHole, "build"],
+  [isQuick, useQuick, "build"],
+  [isJointing, useJoint, "joint"],
+  [isPlacing, usePlane, "placeOn"],
+  [isSectioning, useSection, "placeOn"],
+  [() => Boolean(useExtrude.getState().draft?.isPickingTarget), useExtrude, "upTo"],
+  [() => Boolean(useExtrude.getState().draft?.isPickingAbout), useExtrude, "upTo"],
+  [() => Boolean(useExtrude.getState().draft?.isPickingPath), useExtrude, "upTo"],
+] as const;
+
+/** Lets a tool have a click. If it finds nothing to use there, and that is on a mesh, it says why. */
+function giveClick(click: () => void, element: HTMLElement, mouse: { x: number; y: number }) {
+  const [, store, use] = USES.find(([isOn]) => isOn()) ?? [];
+  const before = store?.getState();
+  const part = use && partAt(element, mouse)?.part;
+  click();
+  if (!use || store?.getState() !== before) return;
+  const whyNot = whyNotWith(part, use);
+  if (whyNot) say(whyNot);
+}
 
 /** For a tool that has the mouse, but no use for it. */
 const NOTHING = { aim: () => {}, click: () => {} };
@@ -176,11 +207,14 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (wasDragged || event.detail > 1 || isSketching()) return;
       const taker = takerOf();
       if (taker) {
-        taker.click(element, event);
+        giveClick(() => taker.click(element, event), element, event);
         return;
       }
       if (isPickingAgain()) {
-        chooseShown(pickAt(element, event));
+        const thing = pickAt(element, event);
+        const whyNot = thing ? undefined : whyNotWith(partAt(element, event)?.part, "placeOn");
+        if (whyNot) say(whyNot);
+        else chooseShown(thing);
         return;
       }
       const spotted = spotAt(element, event);

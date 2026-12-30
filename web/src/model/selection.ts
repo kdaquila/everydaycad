@@ -50,12 +50,29 @@ export const isMadeBy = (step: string, { names }: Face) =>
 /** Pieces that nothing tells apart are only counted, so the next rebuild may count differently. */
 export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
 
+/** Whether a mesh still has a point right there. It can be of another file or in another unit now. */
+function isStillThere({ mesh }: Solid, name: string) {
+  const drawn = mesh?.drawn ?? [];
+  const [x = 0, y = 0, z = 0] = name.split(" ").map(Number);
+  // It was rounded for its name, and has about seven digits itself.
+  const slack = 1e-3 + 1e-6 * Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+  for (let i = 0; i < drawn.length; i += 3)
+    if (
+      Math.abs(drawn[i]! - x) < slack &&
+      Math.abs(drawn[i + 1]! - y) < slack &&
+      Math.abs(drawn[i + 2]! - z) < slack
+    )
+      return true;
+  return false;
+}
+
 /**
  * The same thing in a rebuilt part, or nothing if its name no longer fits exactly one. It may go by
  * another name now, such as when faces were joined.
  */
 function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   if (!solid || isOnlyCounted(thing.name)) return [];
+  if (thing.kind === "spot") return isStillThere(solid, thing.name) ? [thing] : [];
   const { faces, edges, corners } = solid;
   const list = {
     face: faces,
