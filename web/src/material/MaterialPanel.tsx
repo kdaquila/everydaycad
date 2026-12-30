@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { commandOf, runCommand } from "@/commands/commands";
 import { Button } from "@/components/ui/button";
@@ -326,7 +326,12 @@ function DeleteQuestion({
 }: Omit<Chosen, "parts"> & { material: Material; onClose: () => void }) {
   const users = partsWith(file, material);
   const yes = useRef<HTMLButtonElement>(null);
-  useEffect(() => yes.current?.focus(), []);
+  useEffect(() => yes.current?.focus(), [material]);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    onClose();
+  };
   return (
     <section
       role="alertdialog"
@@ -352,6 +357,7 @@ function DeleteQuestion({
         <Button
           ref={yes}
           variant="main"
+          onKeyDown={onKeyDown}
           onClick={() => {
             removeMaterial(material);
             onClose();
@@ -359,7 +365,9 @@ function DeleteQuestion({
         >
           Delete
         </Button>
-        <Button onClick={onClose}>Keep it</Button>
+        <Button onClick={onClose} onKeyDown={onKeyDown}>
+          Keep it
+        </Button>
       </div>
     </section>
   );
@@ -384,7 +392,6 @@ function Choices(chosen: Chosen) {
       <Swatches {...chosen} onDelete={onDelete} />
       {asked !== undefined && ownMaterial(file, asked) && (
         <DeleteQuestion
-          key={asked}
           {...{ file, document }}
           material={asked}
           onClose={() => setAsked(undefined)}

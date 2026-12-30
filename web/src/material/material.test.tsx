@@ -201,6 +201,11 @@ test("deleting one names its parts, and puts them on the plain one", () => {
   expect(own()).toEqual([red]);
 
   fireEvent.click(button("Delete material"));
+  fireEvent.keyDown(button("Delete"), { key: "Escape" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(own()).toEqual([red]);
+
+  fireEvent.click(button("Delete material"));
   fireEvent.click(button("Delete"));
   expect(openFile()).not.toHaveProperty("materials");
   expect(parts()?.map(({ material }) => material)).toEqual(["plain", "plain", "plain"]);
