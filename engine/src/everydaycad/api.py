@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from everydaycad.outside import Outside
     from everydaycad.overlaps import Overlap
     from everydaycad.picture import View
-    from everydaycad.rebuild import Rebuild
+    from everydaycad.rebuild import Rebuild, SketchResult
     from everydaycad.relations import Place
     from everydaycad.sizes import Kind
     from everydaycad.whereabouts import JointWhere, RelationshipWhere
@@ -562,6 +562,7 @@ class Model(_Repeats["Part | Array"]):
         """What there was when it was last built, to see that nothing changed."""
         self._memory = memory
         self._triangles: int | None = None
+        self._flat_size: tuple[float, float] | None = None
         self._measured: dict[str, Measured] = {}
         self._pictures: dict[str, bytes] = {}
         """Pictures to trace that `save` still has to put beside the file."""
@@ -2328,7 +2329,7 @@ class Model(_Repeats["Part | Array"]):
     def export(
         self,
         path: str | Path,
-        parts: Iterable["Part"] | None = None,
+        parts: "Iterable[Part] | Sketch | Face | None" = None,
         *,
         fineness: "Fineness | float | None" = None,
     ) -> Path:
@@ -2342,25 +2343,62 @@ class Model(_Repeats["Part | Array"]):
         "fine", or how many mm the triangles may stray. Left out, STL is normal and glTF
         is fine. `exported_triangles` says how many there are. If a part has a problem,
         this raises `BuildError` and writes nothing.
+
+        `.svg` and `.dxf` are for cutters, and take one sketch or one flat face instead
+        of parts, such as `part.face("plate/top")`. It comes out in its real size, seen
+        from outside, without construction lines. `exported_size` says how big that is.
         """
-        from everydaycad.exporting import KINDS, export
+        from everydaycad.exporting import FLAT_KINDS, KINDS, export, export_flat
+        from everydaycad.measure import Face
 
         path = Path(path)
-        kind = KINDS.get(path.suffix.lower())
-        if kind is None:
-            raise ValueError("The name of an export has to end in .step, .stl or .glb.")
+        ending = path.suffix.lower()
+        if ending not in KINDS and ending not in FLAT_KINDS:
+            message = "The name of an export has to end in .step, .stl, .glb, .svg or"
+            raise ValueError(f"{message} .dxf.")
         _check_folder(path)
-        exported = export(
-            self,
-            kind,
-            self._these(parts),
-            fineness=fineness,
-            name=path.stem,
-            is_all=parts is None,
-        )
+        if ending in FLAT_KINDS:
+            if not isinstance(parts, Sketch | Face):
+                message = f"An {ending} file is of one sketch or one flat face. Pass it"
+                raise ValueError(f'{message}, such as part.face("plate/top").')
+            if fineness is not None:
+                raise ValueError("SVG and DXF have no fineness, as they keep curves.")
+            if isinstance(parts, Sketch):
+                if parts._model is not self:
+                    raise ValueError(f'Sketch "{parts.id}" isn\'t in this model.')
+            else:
+                parts = self._as_drawn(parts)
+            exported = export_flat(FLAT_KINDS[ending], parts, path.stem)
+        elif isinstance(parts, Sketch | Face):
+            message = "A sketch or a face goes in an .svg or .dxf file"
+            raise ValueError(f"{message}, and an {ending} file is of whole parts.")
+        else:
+            exported = export(
+                self,
+                KINDS[ending],
+                self._these(parts),
+                fineness=fineness,
+                name=path.stem,
+                is_all=parts is None,
+            )
         format.write_bytes(exported.data, path)
-        self._triangles = exported.triangles
+        self._triangles, self._flat_size = exported.triangles, exported.size
         return path
+
+    def _as_drawn(self, face: "Face") -> "Face":
+        """The same face where its part was drawn, so that moving or turning the part
+        doesn't turn its outline."""
+        for id, (_, measured) in self._in_place.items():
+            for index, each in enumerate(measured.faces):
+                if each.exact is face.exact:
+                    return self.parts[id]._drawn().faces[index]
+        return face
+
+    @property
+    def exported_size(self) -> tuple[float, float] | None:
+        """How wide and high the last export was, in mm. None if it was of parts, or if
+        nothing was exported yet."""
+        return self._flat_size
 
     @property
     def exported_triangles(self) -> int | None:
@@ -7715,6 +7753,17 @@ class Sketch(Step[ft.Sketch]):
             return result.areas
         problems = [p for p in built.problems if _blocks(p, self._home.id, {self.id})]
         raise BuildError(problems or built.problems)
+
+    def _solved_whole(self) -> "SketchResult":
+        """Its lines where solving put them, if nothing at all is wrong with it."""
+        self._check_here()
+        built = self._model.rebuild()
+        here = ["documents", self._home.id, "steps", self.id]
+        problems = [p for p in built.problems if p.where.split("/")[:4] == here]
+        result = built.sketches.get(self.id)
+        if problems or not result:
+            raise BuildError(problems or built.problems)
+        return result
 
     def _name_areas(self, areas: Iterable[AreaName]) -> list[ft.Area]:
         named: list[ft.Area] = []
