@@ -1,3 +1,6 @@
+rt_hdr_alb_nrm.tza is from Intel Open Image Denoise, unchanged:
+https://github.com/RenderKit/oidn-weights
+
 
                                  Apache License
                            Version 2.0, January 2004

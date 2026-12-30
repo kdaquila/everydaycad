@@ -818,7 +818,7 @@ From the [list of the WebGPU group](https://github.com/gpuweb/gpuweb/wiki/Implem
 | [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) 0.0.31 | MIT | The renders. It only runs on WebGPU now |
 | [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) 0.10.1 | MIT | Finds what a ray hits. The tracer says to keep it at one version |
 | [oidn-webgpu](https://github.com/pissang/oidn-webgpu) 0.7.1 | MIT | Removes the grain |
-| Its weights, `rt_hdr_alb_nrm.tza` | Apache 2.0 | What it learned. They aren't in the npm package |
+| Its weights, `rt_hdr_alb_nrm.tza`, from [Open Image Denoise](https://github.com/RenderKit/oidn-weights) | Apache 2.0 | What it learned. They aren't in the npm package |
 
 Together they add under 4 MB: 1.6 MB of code, 0.2 MB for a worker, and 1.8 MB of weights. Nothing is fetched from the internet, and it all loads on the first render.
 
