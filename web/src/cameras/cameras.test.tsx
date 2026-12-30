@@ -11,7 +11,7 @@ import { addDocument, newFile } from "@/state/edits";
 import { currentDocument, openDocument, redo, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { showPanel, startingWindow, useWindow } from "@/state/window";
-import { HOME } from "@/view/orbit";
+import { HOME, zoom } from "@/view/orbit";
 import { goHome, isOrthographic, moveTo, useView, wideOf } from "@/view/view";
 
 import { poseOf } from "./pose";
@@ -80,6 +80,17 @@ test("going to a camera takes its lens along, and leaves the file alone", async 
   await user.selectOptions(screen.getByLabelText("Lens"), "Perspective");
   expect(isOrthographic(view())).toBe(false);
   expect(cameras()[0]).not.toHaveProperty("lens");
+
+  act(() => void undo());
+  expect(isOrthographic(view())).toBe(true);
+  act(redo);
+  expect(isOrthographic(view())).toBe(false);
+});
+
+test("zooming out from a camera very far away doesn't go in", () => {
+  const far = { ...HOME, distance: 30_000 };
+  expect(zoom(far, 1.2).distance).toBe(30_000);
+  expect(zoom(far, 0.9).distance).toBe(27_000);
 });
 
 test("update, duplicate, rename and delete, and undo takes each of them back", async () => {

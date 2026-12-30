@@ -714,12 +714,16 @@ class _Words:
         if path[-2] == "cameras":
             before, after = {**before}, {**after}
             seen = [
-                {it: fields.pop(it) for it in ("at", "look_at", "turn", "lens")}
+                {it: fields.pop(it) for it in ("at", "look_at", "turn")}
                 for fields in (before, after)
             ]
             if seen[0] != seen[1]:  # one thing to do in the app, so one sentence
                 where = tuple("/".join((*path, it)) for it in seen[1])
-                text = f"{_capital(thing)} now has another view."
+                at, there = (self._show(it, seen[1][it]) for it in ("at", "look_at"))
+                text = f"{_capital(thing)} is now at {at} mm, looking at {there}"
+                if turn := seen[1]["turn"]:
+                    text += f", turned by {turn:g} degrees"
+                text += "."
                 yield Change("changed", where, text, *seen)
         for field in {**before, **after}:
             # Another kind of thing can have other fields.

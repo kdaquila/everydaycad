@@ -4904,6 +4904,8 @@ class Camera:
 
 def _camera(**fields: object) -> ft.Camera:
     made = _make(ft.Camera, **fields)
+    if not all(map(math.isfinite, (*made.at, *made.look_at, made.turn, *made.shape))):
+        raise ValueError("A camera's numbers can't be endless, or not a number.")
     if wrong := next(format.camera_problems(made), None):
         raise ValueError(wrong[1])
     return made

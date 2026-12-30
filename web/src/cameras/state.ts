@@ -1,8 +1,11 @@
 import { create } from "zustand";
 
+import type { EcadFile } from "@/format";
+import { closeRender } from "@/render/mode";
 import { useServer } from "@/server/store";
 import { type NewId, newIdOf, oldDocumentId } from "@/state/edits";
 import { cameraIn, currentDocument, useCurrentDocument, useFile } from "@/state/file";
+import { heading, isOrthographic, switchProjection, useView } from "@/view/view";
 
 /* The cameras themselves are in the file. This is only what the page remembers about them. */
 
@@ -40,9 +43,27 @@ function follow(ids: NewId[] = []) {
   const next = { active: followed(active, ids), renaming: followed(renaming, ids) };
   if (next.active !== active || next.renaming !== renaming) useCameras.setState(next);
 }
+/** Another lens for the camera that the view is at, also by an undo, is one for the view too. */
+function followLens(before: EcadFile | null) {
+  const { active } = useCameras.getState();
+  const old = before?.documents
+    .flatMap(({ cameras = [] }) => cameras)
+    .find(({ id }) => id === active);
+  const lens = activeCamera()?.lens;
+  if (!old || !activeCamera()) return;
+  const wasFlat = old.lens === "orthographic";
+  if (wasFlat === (lens === "orthographic")) return;
+  // It could have had another one already, such as before an update from the view.
+  if (isOrthographic({ ...useView.getState(), ...heading() }) !== wasFlat) return;
+  closeRender();
+  switchProjection();
+}
+
 useServer.subscribe((now, before) => {
   if (now.file === before.file) return; // Such as a file that got another name.
-  if (now.name === before.name) follow(now.newIds === before.newIds ? [] : (now.newIds ?? []));
-  else useCameras.setState({ active: undefined, renaming: undefined });
+  if (now.name === before.name) {
+    follow(now.newIds === before.newIds ? [] : (now.newIds ?? []));
+    followLens(before.file);
+  } else useCameras.setState({ active: undefined, renaming: undefined });
 });
 useFile.subscribe((now, before) => now.currentId !== before.currentId && follow());

@@ -84,7 +84,9 @@ export function pan(pose: Pose, right: number, up: number): Pose {
 
 /** Zooms while keeping what is under the pointer still. The pointer is measured as in `pan`. */
 export function zoom(pose: Pose, factor: number, pointer = { right: 0, up: 0 }): Pose {
-  const distance = clampDistance(pose.distance * factor);
+  // A saved camera can be nearer or farther than that. Zooming out from there must not go in.
+  const [nearest, farthest] = [Math.min(NEAREST, pose.distance), Math.max(FARTHEST, pose.distance)];
+  const distance = MathUtils.clamp(pose.distance * factor, nearest, farthest);
   const kept = 1 - distance / pose.distance;
   return { ...pan(pose, pointer.right * kept, pointer.up * kept), distance };
 }

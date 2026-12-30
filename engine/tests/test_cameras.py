@@ -94,6 +94,10 @@ def test_a_camera_that_can_not_be():
         model.add_camera("Flat", (1, 2, 3), (0, 0, 0), shape=(0, 1))
     with pytest.raises(ecad.ArgumentError):
         model.add_camera("Odd", (1, 2, 3), (0, 0, 0), lens=cast(Any, "fisheye"))
+    with pytest.raises(ValueError):
+        model.add_camera("Lost", (0, 0, math.nan), (0, 0, 0))
+    with pytest.raises(ValueError):
+        model.add_camera("Endless", (0, 0, 5), (0, 0, 0), shape=(math.inf, 1))
     assert not model.cameras
 
     camera = model.add_camera("Good", (1, 2, 3), (0, 0, 0))
@@ -142,7 +146,9 @@ def test_the_history_says_what_happened():
     camera.change(at=(0, -300, 0), look_at=(0, 0, 5), turn=5, lens="orthographic")
     moved = model.file.model_copy(deep=True)
     assert [*map(str, compare(added, moved))] == [
-        'Camera "Front" now has another view.'
+        'Camera "Front" is now at (0, -300, 0) mm, looking at (0, 0, 5), '
+        "turned by 5 degrees.",
+        'Lens of camera "Front" changed from perspective to orthographic.',
     ]
     camera.change(shape=(16, 9))
     [changed] = compare(moved, model.file)
