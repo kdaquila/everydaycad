@@ -1184,7 +1184,7 @@ step.keep_lines = True`,
       unit: "cm",
     }),
     `${scanning}
-model.update_import("my-scan", "Newer.obj")
+model.update_import(model.parts["my-scan"], "Newer.obj")
 model.meshes["my-scan"].unit = "cm"`,
   ],
   "parts from another program": [imported(kit), importing({ "kit-0a1b2c3d.step": kit })],

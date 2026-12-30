@@ -1480,6 +1480,31 @@ print(done.added, done.lost, done.broken)  # [] [] []
 - **A face keeps its name if it is still on the same surface, and at least partly where it was**, whatever its outline is now. What was built on a face that moved, or on a hole that has another size, is in `broken` and in `model.problems`, with the faces to pick from. Nothing is guessed. That needs the old file in `imports`, to compare with. [What survives](file-format.md#imports) has it all in a table.
 - `model.imports["motor"].is_missing` says whether the STEP file isn't in `imports`. Put it back there, or use `update_import`.
 
+### Meshes from STL and OBJ
+
+An STL or OBJ file, such as a scan, is there to look at and design around:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Stand for a bust")
+[bust] = model.import_file("bust.stl", unit="mm")
+print(bust.size)  # check it, as the file doesn't say its unit
+bust.move((0, 0, 5))
+stand = model.add_part("Stand")
+sketch = stand.add_sketch("Stand outline")
+sketch.rectangle(60, 60, at=(-30, -30))
+stand.extrude(sketch, 5)
+model.export("stand and bust.glb")
+```
+
+- **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
+- All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
+- **What works:** looking, pictures and cutting those open, color and material, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance`, and exporting to STL and glTF. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
+- `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the point of it nearest to a place, to measure from.
+- `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
+
 ### Lines from DXF and SVG
 
 A drawing goes into a sketch, to extrude or to draw around:
@@ -1520,6 +1545,7 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.glb` | Triangles with names, colors, materials and hinges | [Blender and glTF](blender-and-gltf.md) |
 
+- A [mesh](#meshes-from-stl-and-obj) can go in STL and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
 - The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
@@ -1529,7 +1555,7 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 **STL** has only triangles:
 
 - An STL file can't say what its units are. If another program asks, it is mm.
-- Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+- Every part is checked before it is written, and has no gaps, except an imported mesh that has some itself. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
 
 ### How fine the triangles are
 
