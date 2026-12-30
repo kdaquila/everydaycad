@@ -109,7 +109,7 @@ function NameField({ material, name }: { material: Material; name: string }) {
     else if (field.current) field.current.value = name;
   };
   return (
-    <LabelledRow label="Name">
+    <LabelledRow stacks label="Name">
       <Input
         key={`${material} ${name}`}
         ref={field}

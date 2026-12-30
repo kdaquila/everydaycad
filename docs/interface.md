@@ -11,7 +11,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | The panel of the current tool | `ToolPanel` |
 | A size, which may be a formula | `NumberField`, or `NumberInput` where its label doesn't fit |
 | Other text | `TextField` |
-| Any other control with a label | `LabelledRow` |
+| Any other control with a label | `LabelledRow`, with `stacks` if it has text in it and is in a side panel, which can be narrow |
 | A button for a command | `CommandButton` (in `window/`), joined up with `ToolGroup` |
 | A button for something else on a toolbar | `ToolButton` |
 | A row among tool buttons that opens a menu beside the panel | `FlapOut` |

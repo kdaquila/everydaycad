@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -56,7 +56,7 @@ function Swatch({
   color: string;
   isOn: boolean;
   children: string;
-  onPick: () => void;
+  onPick: (event: MouseEvent) => void;
   onMenu?: (x: number, y: number) => void;
 }) {
   return (
@@ -86,7 +86,7 @@ function Swatches({
   ...chosen
 }: Chosen & {
   material: Material | null;
-  onPicked: () => void;
+  onPicked: (event: MouseEvent) => void;
   onDelete: (material: Material) => void;
 }) {
   const { file, parts } = chosen;
@@ -97,12 +97,12 @@ function Swatches({
   const all = original === undefined ? choices : [...choices, original];
   const balls = ballsOf(all.map((material) => lookOf(file, material)));
   const anchor = menu && { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) };
-  const pick = (material: Material | undefined) => {
+  const pick = (material: Material | undefined, event: MouseEvent) => {
     setMaterial(
       parts.map(({ id }) => id),
       material,
     );
-    onPicked();
+    onPicked(event);
   };
   return (
     <fieldset aria-label="Materials" className="grid grid-cols-4 gap-1">
@@ -112,7 +112,7 @@ function Swatches({
           ball={balls[index]}
           color={lookOf(file, material).color}
           isOn={!isFollowing && current === material}
-          onPick={() => pick(material)}
+          onPick={(event) => pick(material, event)}
           onMenu={isBuiltIn(material) ? undefined : (x, y) => setMenu({ material, x, y })}
         >
           {materialName(file, material)}
@@ -123,7 +123,7 @@ function Swatches({
           ball={balls.at(-1)}
           color={lookOf(file, original).color}
           isOn={isFollowing}
-          onPick={() => pick(undefined)}
+          onPick={(event) => pick(undefined, event)}
         >
           As original
         </Swatch>
@@ -160,12 +160,21 @@ export function MaterialField({
   const { file, parts } = chosen;
   const [isOpen, setIsOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
+  /** Then the field gets the focus back. After a click, the view has the keys, as everywhere. */
+  const isPickedByKey = useRef(false);
   const look = material === null ? undefined : lookOf(file, material);
   const name = material === null ? "Different materials" : materialName(file, material);
-  const says = material !== null && areFollowing(parts) ? `${name} (as original)` : name;
+  const isFollowing = material !== null && areFollowing(parts);
+  const says = isFollowing ? `${name} (as original)` : name;
   return (
-    <LabelledRow label="Material">
-      <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <LabelledRow stacks label="Material">
+      <Popover
+        open={isOpen}
+        onOpenChange={(open) => {
+          isPickedByKey.current = false;
+          setIsOpen(open);
+        }}
+      >
         <PopoverTrigger
           aria-label={`Material: ${says}`}
           title={says}
@@ -176,7 +185,15 @@ export function MaterialField({
               <Ball isSmall ball={ballsOf([look])[0]} color={look.color} />
             </span>
           )}
-          <span className="line-clamp-2 min-w-0 flex-1 leading-tight wrap-anywhere">{says}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 leading-tight wrap-anywhere">
+            {name}
+            {isFollowing && (
+              <>
+                {" "}
+                <span className="text-small whitespace-nowrap text-muted">(as original)</span>
+              </>
+            )}
+          </span>
           <Icon name="down" />
         </PopoverTrigger>
         <PopoverContent
@@ -184,6 +201,7 @@ export function MaterialField({
           aria-label="Materials"
           onKeyDown={goThroughGrid}
           className="w-80 max-w-(--available-width) min-w-0 outline-none"
+          finalFocus={(closedBy) => closedBy === "keyboard" || isPickedByKey.current}
           initialFocus={() =>
             grid.current?.querySelector<HTMLElement>("[aria-pressed=true]") ??
             grid.current?.querySelector("button") ??
@@ -193,7 +211,10 @@ export function MaterialField({
           <Swatches
             {...chosen}
             material={material}
-            onPicked={() => setIsOpen(false)}
+            onPicked={({ detail }) => {
+              isPickedByKey.current = detail === 0;
+              setIsOpen(false);
+            }}
             onDelete={(each) => {
               setIsOpen(false);
               onDelete(each);

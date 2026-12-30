@@ -122,6 +122,16 @@ test("the grid opens on the material, goes by the arrow keys, and Esc changes no
   await waitFor(() => expect(document.activeElement).toBe(field()));
 });
 
+test("the field has the focus again after picking with the keyboard, but not with the mouse", async () => {
+  renderPanel();
+  pick("arm");
+  fireEvent.click(ball("Brass"), { detail: 1 });
+  await waitFor(() => expect(grid()).toBeNull());
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.click(ball("Steel"), { detail: 0 }); // As the browser does for Enter and Space.
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+});
+
 test("picking the one that a part has is nothing to undo", () => {
   renderPanel();
   pick("arm");
