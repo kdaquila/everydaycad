@@ -1,0 +1,243 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+
+import { App } from "@/App";
+import { commandOf, whyNotRun } from "@/commands/commands";
+import { searchCommands } from "@/commands/search";
+import { onKeyDown } from "@/commands/shortcuts";
+import { solidForTest } from "@/model/solidForTest";
+import { useServer } from "@/server/store";
+import { newFile } from "@/state/edits";
+import { openForTest } from "@/state/openForTest";
+import { startingWindow, useWindow } from "@/state/window";
+import { useView } from "@/view/view";
+
+import type { Subject } from "./scene";
+import { useRender } from "./state";
+import type { Listener, Tracing, Wanted } from "./tracer";
+
+/* All but the tracing itself, which needs a graphics chip. */
+
+const tracing = {
+  aim: vi.fn<Tracing["aim"]>(),
+  stop: vi.fn<Tracing["stop"]>(),
+  end: vi.fn<Tracing["end"]>(),
+};
+const startTracing =
+  vi.fn<(subject: Subject, first: Wanted, listener: Listener) => Promise<Tracing>>();
+vi.mock("./tracer", () => ({
+  startTracing: (...given: Parameters<typeof startTracing>) => startTracing(...given),
+}));
+
+const requestAdapter = vi.fn<() => Promise<unknown>>();
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  startTracing.mockResolvedValue(tracing);
+  requestAdapter.mockResolvedValue({ info: { isFallbackAdapter: false } });
+  vi.stubGlobal("navigator", Object.assign(navigator, { gpu: { requestAdapter } }));
+  const file = newFile("Hinge");
+  file.documents[0]!.parts.push({ id: "plate", name: "Plate" });
+  openForTest(file);
+  useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } }));
+  useRender.setState(useRender.getInitialState(), true);
+  useWindow.setState(startingWindow(1366));
+  useView.setState({ ...useView.getInitialState(), shading: "materials" });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const open = async () => act(async () => void render(<App />));
+const viewBar = () => within(screen.getByRole("toolbar", { name: "View" }));
+const bar = () => within(screen.getByRole("toolbar", { name: "Render" }));
+const press = (name: string) =>
+  act(async () => void fireEvent.click(bar().getByRole("button", { name })));
+const start = async () => {
+  await open();
+  await act(async () => void fireEvent.click(viewBar().getByRole("button", { name: "Render" })));
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
+  return startTracing.mock.calls[0]![2];
+};
+async function inMenu() {
+  act(() => screen.getByRole("menuitem", { name: "View" }).focus());
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "View" })));
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByRole("menuitem", { name: /^Material preview/ })).toBeTruthy();
+  return menu.queryByRole("menuitem", { name: /^Render/ });
+}
+const canvas = document.createElement("canvas");
+const status = () => bar().getByRole("status").textContent;
+const isSeen = () => !document.querySelector("[data-testid=render] > .invisible");
+const picture = () => screen.queryByRole("img", { name: "Rendered picture" });
+
+test.each([
+  ["has no WebGPU", () => vi.stubGlobal("navigator", Object.assign(navigator, { gpu: undefined }))],
+  ["has WebGPU without a chip for it", () => requestAdapter.mockResolvedValue(null)],
+  [
+    "only imitates a chip",
+    () => requestAdapter.mockResolvedValue({ info: { isFallbackAdapter: true } }),
+  ],
+  ["fails when it is asked", () => requestAdapter.mockRejectedValue(new Error("no"))],
+])("a browser that %s has no Render button, menu entry or search result", async (_, set) => {
+  set();
+  await open();
+  expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
+  expect(viewBar().getByRole("button", { name: "Material preview" })).toBeTruthy();
+  expect(searchCommands("render").map(({ id }) => id)).not.toContain("render");
+  expect(await inMenu()).toBeNull();
+});
+
+test("the button is only there in Material preview", async () => {
+  await open();
+  expect(viewBar().getByRole("button", { name: "Render" })).toBeTruthy();
+  expect(searchCommands("render").map(({ id }) => id)).toContain("render");
+  expect(await inMenu()).toBeTruthy();
+  act(() => useView.setState({ shading: "edges" }));
+  expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
+  expect(whyNotRun(commandOf("render"))).toBe("Turn on Material preview first.");
+});
+
+test("the 3D view shows until the first picture is there", async () => {
+  const tell = await start();
+  expect(startTracing.mock.calls[0]![1]).toEqual({ samples: 64, denoise: true });
+  expect(startTracing.mock.calls[0]![0]).toMatchObject({ light: "studio", isOrthographic: false });
+  expect(status()).toBe("Getting ready…");
+  act(() => tell.onProgress("rendering", 5));
+  expect(status()).toBe("5 of 64 samples");
+  expect(isSeen()).toBe(false);
+  expect(bar().getByRole("button", { name: "Save PNG" }).ariaDisabled).toBe("true");
+  act(() => tell.onPicture(canvas, 8));
+  expect(isSeen()).toBe(true);
+  act(() => {
+    tell.onPicture(canvas, 64);
+    tell.onDone();
+  });
+  expect(status()).toBe("Done, 64 samples");
+  expect(bar().queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+test("the view is locked meanwhile, and free again afterwards", async () => {
+  await start();
+  for (const id of [
+    "top",
+    "zoomToFit",
+    "xray",
+    "outdoors",
+    "section",
+    "sketch",
+    "extrude",
+  ] as const)
+    expect(whyNotRun(commandOf(id))).toBeTruthy();
+  expect(whyNotRun(commandOf("top"))).toBe("Close the render first.");
+  expect(whyNotRun(commandOf("history"))).toBeUndefined();
+  await press("Close render");
+  expect(tracing.end).toHaveBeenCalled();
+  expect(picture()).toBeNull();
+  expect(whyNotRun(commandOf("top"))).toBeUndefined();
+});
+
+test("Stop keeps the best picture so far, and Go on makes it better", async () => {
+  const tell = await start();
+  act(() => {
+    tell.onPicture(canvas, 8);
+    tell.onProgress("rendering", 20);
+  });
+  await press("Stop");
+  expect(tracing.stop).toHaveBeenCalled();
+  expect(status()).toBe("Stopped at 8 samples");
+  await press("Go on");
+  expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ samples: 64 }));
+});
+
+test("Esc before the first picture makes one of what there is", async () => {
+  const tell = await start();
+  act(() => tell.onProgress("rendering", 5));
+  await act(async () => onKeyDown(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 5, denoise: true });
+  act(() => {
+    tell.onPicture(canvas, 5);
+    tell.onDone();
+  });
+  expect(status()).toBe("Stopped at 5 samples");
+});
+
+test("Stop with nothing to show yet gives up", async () => {
+  await start();
+  await press("Stop");
+  expect(useRender.getState().render).toBeUndefined();
+  expect(tracing.end).toHaveBeenCalled();
+});
+
+test("samples and Denoise can change while it runs, and grain never shows with Denoise on", async () => {
+  const tell = await start();
+  fireEvent.change(bar().getByLabelText("Samples"), { target: { value: "256" } });
+  expect(tracing.aim).toHaveBeenLastCalledWith(
+    expect.objectContaining({ samples: 256, denoise: true }),
+  );
+  fireEvent.click(bar().getByLabelText("Denoise"));
+  expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ denoise: false }));
+  act(() => tell.onPicture(canvas, 3));
+  expect(useRender.getState().render?.shown).toBe(3);
+  act(() => tell.onNoPicture());
+  expect(isSeen()).toBe(false);
+});
+
+test("Save PNG saves it under the name of the document", async () => {
+  const saved: string[] = [];
+  URL.createObjectURL = () => "blob:test";
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click(
+    this: HTMLAnchorElement,
+  ) {
+    saved.push(this.download);
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((give) =>
+    give(new Blob(["picture"])),
+  );
+  const tell = await start();
+  act(() => tell.onPicture(canvas, 8));
+  await press("Save PNG");
+  expect(saved).toEqual(["Hinge.png"]);
+  expect(useWindow.getState().notice).toContain("Hinge.png");
+});
+
+test("when the parts change, it says so and can be made again", async () => {
+  const tell = await start();
+  act(() => {
+    tell.onPicture(canvas, 64);
+    tell.onDone();
+  });
+  // Another message from the engine about the same shapes changes nothing.
+  act(() =>
+    useServer.setState(({ solids }) => ({
+      solids: { ...solids!, parts: solids!.parts.map((part) => ({ ...part })) },
+    })),
+  );
+  expect(bar().queryByRole("button", { name: "Render again" })).toBeNull();
+  act(() =>
+    useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } })),
+  );
+  await press("Render again");
+  expect(tracing.end).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalledTimes(2));
+  expect(picture()).toBeTruthy();
+});
+
+test("a graphics chip that gives up says so, and the app goes on", async () => {
+  const told = vi.spyOn(console, "error").mockImplementation(() => {});
+  const tell = await start();
+  act(() => tell.onProblem("lost"));
+  expect(told).toHaveBeenCalledWith("lost");
+  expect(status()).toBe("The graphics chip gave up.");
+  expect(bar().getByRole("button", { name: "Render again" })).toBeTruthy();
+  await press("Close render");
+  expect(whyNotRun(commandOf("top"))).toBeUndefined();
+});
+
+test("another file closes it", async () => {
+  await start();
+  await act(async () => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
+  expect(useRender.getState().render).toBeUndefined();
+});

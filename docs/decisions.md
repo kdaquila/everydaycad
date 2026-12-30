@@ -74,6 +74,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.
 - Materials per part, and lighting presets.
+- **Render** makes a slow, good-looking picture by path tracing, right in the 3D view, with the same materials and lights as Material preview. It is a button there and not a mode: it locks the view, gets better step by step, and can be saved as a PNG. It shows the shapes as they are, so rounded edges come from fillets and chamfers. Clear parts are only see-through: light doesn't bend in them. It is only in the app, not for Python or agents, and needs a browser with WebGPU. Without that, its button is hidden.
 - The panel for the current tool can be dragged by its title bar.
 
 ## Sketching
@@ -198,7 +199,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Left out on purpose
 
-Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, a renderer, and editing parts that have no history.
+Bill of materials, 2D drawings, sheet metal, surfaces, sculpting, simulation, motion studies, and editing parts that have no history.
 
 **Notes pinned to a spot** on a part are left out too. They were built, and taken out again before 0.1 with issue 244, as a screenshot in the chat with an agent does this better. Files that have some still open, without them.
 
