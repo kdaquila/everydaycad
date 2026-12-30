@@ -144,6 +144,12 @@ export function putMaterial(
   };
 }
 
+/** These parts, and the copies that get whatever material is put on them. */
+export const partsAlong = (file: EcadFile, parts: string[]) => {
+  const nobodyHas = "?";
+  return partsWith(putMaterial(file, parts, nobodyHas), nobodyHas);
+};
+
 const add = (file: EcadFile, own: Omit<OwnMaterial, "id">): [file: EcadFile, id: string] => {
   const id = newId(file, "material", own.name);
   return [{ ...file, materials: [...(file.materials ?? []), { id, ...own }] }, id];

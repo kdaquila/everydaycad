@@ -6,6 +6,7 @@ import {
   type Look,
   materialOn,
   ownMaterial,
+  partsAlong,
   partsWith,
   type Section,
 } from "@/state/materials";
@@ -16,7 +17,7 @@ interface Trying {
   parts: string[];
   section: Section;
   color: string | undefined;
-  /** The parts that show it: all that have the material, if it is one that changes. */
+  /** The parts that show it: all that have the material if it is one that changes, or else the copies too. */
   shown: string[];
   /** What it changes about how they look. */
   look: Partial<Look> | undefined;
@@ -35,7 +36,9 @@ export const useTrying = create<Trying>(() => NONE);
 export function tryColor(file: EcadFile, parts: string[], section: Section, color: string) {
   const material = materialOn(file, parts[0] ?? "");
   const own = ownMaterial(file, material);
-  const shown = own ? partsWith(file, material).map(({ part }) => part.id) : parts;
+  const shown = (own ? partsWith(file, material) : partsAlong(file, parts)).map(
+    ({ part }) => part.id,
+  );
   // The shaded color is the same as in Realistic until it has one of its own.
   const shaded = own?.shaded ? lookOf(file, material).shaded : color;
   const look = section === "shaded" ? { shaded: color } : { color, shaded };

@@ -28,6 +28,7 @@ import {
   materialName,
   materialOn,
   ownMaterial,
+  partsAlong,
   partsWith,
   type Section,
 } from "@/state/materials";
@@ -260,7 +261,9 @@ function OneMaterial({
   const users = own ? partsWith(file, material) : [];
   const isLost = !own && !isBuiltIn(material);
   const isFollowing = parts.every((part) => part.material === undefined);
-  const isShared = users.some(({ part }) => !ids.includes(part.id));
+  const along = partsAlong(file, ids);
+  // Copies that go by these parts would only come along to a separate one.
+  const isShared = users.length > along.length;
   const fields = { file, parts };
   return (
     <>
@@ -310,7 +313,8 @@ function OneMaterial({
       ) : (
         <p className="text-small text-muted">
           Another color makes a material of your own for{" "}
-          {parts.length === 1 ? "this part" : "these parts"}.
+          {parts.length === 1 ? "this part" : "these parts"}
+          {along.length > parts.length && " and the copies that follow"}.
         </p>
       )}
     </>

@@ -240,6 +240,31 @@ test("a copy has the material of its original until it gets another one", () => 
   expect(parts()?.[1]).toEqual({ id: "arm-2", name: "Arm 2" });
 });
 
+test("copies that follow the selected part count as part of it", () => {
+  const file = withParts([red], base, arm);
+  const { id } = file.documents[0]!;
+  const inserted = ["base", "arm"].reduce(
+    (before, original) => addInsert(before, id, { original, name: `${original} copy` }),
+    file,
+  );
+  openForTest(inserted);
+  renderPanel();
+  pick("base");
+  expect(screen.getByText(/for this part and the copies that follow\./)).toBeDefined();
+  fireEvent.input(colorOf("Realistic"), { target: { value: "#00aa00" } });
+  expect(useTrying.getState().shown).toEqual(["base", "base-copy"]);
+
+  // A separate one would take the copy along, so nothing would be separate.
+  pick("arm");
+  expect(screen.getByText("Used by 2 parts")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Make a separate copy" })).toBeNull();
+
+  pick("arm-copy");
+  fireEvent.click(button("Make a separate copy"));
+  expect(materialOn(openFile(), "arm-copy")).toBe("red-plastic-2");
+  expect(materialOn(openFile(), "arm")).toBe("red");
+});
+
 test("a material that is gone is said, and another one can be picked", () => {
   openForTest(withParts([], arm));
   renderPanel();

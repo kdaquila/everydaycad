@@ -1456,7 +1456,7 @@ red.roughness = 0.6  # changes the lid and the knob
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
-- `red.remove()` takes it out of the file, puts its parts on `"plain"`, and gives back which those were.
+- `red.remove()` takes it out of the file, puts its parts on `"plain"`, and gives back which those were. Copies that only follow one of them aren't in that list.
 - A copy of a part has the material of its original until you give it another one. `copy.follows_material` says whether it does.
 - None of this changes a shape, so nothing is built again.
 - An export has the material's name and look, for Blender, Godot, or your own program: `{part.id: part.material for part in model.parts.values()}` lists them too. `"plain"` only means that nobody said what the part is made of, so exports have its color, and no name.
