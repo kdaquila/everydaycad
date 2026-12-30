@@ -62,6 +62,44 @@ export function solidForTest(id = "plate"): Solid {
   };
 }
 
+/** A 10 mm cube that is a mesh, with a line along each of its sides. */
+export function meshForTest(id = "scan"): Solid {
+  const positions = new Float32Array([...square(0), ...square(10)].flat());
+  const round = [0, 1, 2, 3].map((at) => [at, (at + 1) % 4] as const);
+  const sides = round.flatMap(([a, b]) => [a, b, b + 4, a, b + 4, a + 4]);
+  const at = (corner: number) => positions.subarray(corner * 3, corner * 3 + 3);
+  const lines = round.flatMap(([a, b]) =>
+    [a, b, a + 4, b + 4, a, a + 4].flatMap((corner) => [...at(corner)]),
+  );
+  return {
+    id,
+    key: `${id} 1`,
+    volume: 1000,
+    middle: [5, 5, 5],
+    positions,
+    normals: new Float32Array(24),
+    triangles: new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, ...sides]),
+    faces: [
+      {
+        name: `${id}/mesh`,
+        names: [`${id}/mesh`],
+        area: 600,
+        triangles: 12,
+        start: 0,
+        beside: [],
+      },
+    ],
+    edges: [],
+    corners: [],
+    mesh: {
+      closed: true,
+      lines: new Float32Array(lines),
+      drawn: positions,
+      placed: (place) => place,
+    },
+  };
+}
+
 /** The message the server sends for it. */
 export function messageForTest(
   solid: Solid,
@@ -69,7 +107,8 @@ export function messageForTest(
   planes?: PlaneShape[],
   replyTo?: number,
 ): ArrayBuffer {
-  const { id, key, volume, middle, positions, normals, triangles, faces, edges, corners } = solid;
+  const { id, key, volume, middle, positions, normals, triangles, faces, edges, corners, mesh } =
+    solid;
   const shapes: Shapes = {
     kind: "shapes",
     name: "a.ecad.json",
@@ -88,12 +127,19 @@ export function messageForTest(
         corners,
         faces: faces.map(({ start: _start, ...face }) => face),
         edges: edges.map(({ line: _line, ...edge }) => edge),
+        ...(mesh && { mesh: { closed: mesh.closed, lines: mesh.lines.length / 6 } }),
       },
     ],
   };
   const text = new TextEncoder().encode(JSON.stringify(shapes));
   const length = Math.ceil(text.length / 4) * 4;
-  const numbers = [positions, normals, triangles, ...edges.map(({ line }) => line)];
+  const numbers = [
+    positions,
+    normals,
+    triangles,
+    ...edges.map(({ line }) => line),
+    ...(mesh ? [mesh.lines] : []),
+  ];
   const total = numbers.reduce((sum, { byteLength }) => sum + byteLength, 0);
   const message = new Uint8Array(4 + length + total).fill(32);
   new DataView(message.buffer).setUint32(0, length, true);

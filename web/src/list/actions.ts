@@ -126,7 +126,7 @@ export function openerOf(step: Step) {
   if (kind === "loft") return () => editLoft(id);
   if (kind === "shell") return () => editShell(id);
   if (kind === "array") return () => editArray(id);
-  if (kind === "import") return () => editImport(id);
+  if (kind === "import" || kind === "mesh") return () => editImport(id);
   if (kind === "mirror" || isMirrorImage(step)) return () => editMirror(id);
   if (kind === "insert") return () => editInsert(id);
   if (kind === "combine") return () => editCombine(id);

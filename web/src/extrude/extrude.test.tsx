@@ -9,7 +9,7 @@ import type { EcadFile, Extrude, Position, Sketch, Step } from "@/format";
 import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
-import { solidForTest } from "@/model/solidForTest";
+import { meshForTest, solidForTest } from "@/model/solidForTest";
 import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -986,4 +986,39 @@ test("a new part has the look that it keeps after it is saved", async () => {
   fireEvent.click(button(/^OK/));
   act(() => useServer.setState({ solids }));
   expect(looks()).toEqual(before);
+});
+
+test("clicking a mesh says why it is no axis and nothing to go up to", async () => {
+  const kept = { kind: "mesh", file: "s-0a1b2c3d.stl", unit: "mm" } as const;
+  const [home] = base.documents;
+  open({
+    ...base,
+    documents: [
+      {
+        ...home!,
+        parts: [...home!.parts, { id: "scan", name: "Scan" }],
+        steps: [...home!.steps, { ...kept, id: "scan", name: "Scan", part: "scan" }],
+      },
+    ],
+  });
+  const solids = { ...solidsWith(), parts: [meshForTest()] };
+  answer = solids;
+  act(() => useServer.setState({ solids }));
+  const target = HOME.target.clone().set(5, 5, 5);
+  act(() => useView.setState({ pose: { ...HOME, target, distance: 60 } }));
+  const middle = { clientX: 400, clientY: 300, x: 400, y: 300 };
+
+  for (const [command, reason] of [
+    ["revolve", "no edges to turn around"],
+    ["extrude", "no faces to go up to"],
+  ] as const) {
+    pickStep("boss");
+    run(command);
+    act(() => useExtrude.setState({ draft: { ...draft(), isPickingTarget: true } }));
+    await settle();
+    fireEvent.click(view(), middle);
+    expect(notice()).toMatch(/^"Scan" is a mesh\. /);
+    expect(notice()).toContain(reason);
+    act(() => useExtrude.setState({ draft: undefined }));
+  }
 });

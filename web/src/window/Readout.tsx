@@ -1,6 +1,6 @@
 import { commandOf, runCommand } from "@/commands/commands";
 import { copyText, isCopyable } from "@/model/copyName";
-import { asLength, factsOf, show, useGap } from "@/model/readout";
+import { asLength, factsOf, isApproximate, show, useGap } from "@/model/readout";
 import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { useSketch } from "@/sketch/state";
@@ -58,6 +58,14 @@ export function Readout() {
           </span>
         </button>
       ))}
+      {facts.length > 0 && isApproximate(selected, solids) && (
+        <span
+          className="px-2.5 py-1.5"
+          title="A mesh only comes close to the shape it was made from"
+        >
+          Approximate
+        </span>
+      )}
       {!selected.length && !isSketching && <span className="px-2.5 py-1.5">Nothing selected</span>}
       {mark && (
         <span className="px-2.5 py-1.5">

@@ -48,14 +48,35 @@ export function withCopies(file: EcadFile, parts: Iterable<string>): Set<string>
   return found;
 }
 
-/** The parts that come from a STEP file, and all copies of them, in any document. */
-export const importedIn = (file: EcadFile): ReadonlySet<string> =>
-  withCopies(
-    file,
-    file.documents.flatMap(({ steps }) =>
-      steps.flatMap((step) => (step.kind === "import" ? [step.part] : [])),
+/** The parts that come from a file, and all copies of them, in any document. Each with the kind of
+ * file: `STEP`, `STL` or `OBJ`. */
+export function importedIn(file: EcadFile): ReadonlyMap<string, string> {
+  const found = new Map<string, string[]>();
+  for (const step of file.documents.flatMap(({ steps }) => steps)) {
+    if (step.kind !== "import" && step.kind !== "mesh") continue;
+    const kind = step.file.slice(step.file.lastIndexOf(".") + 1).toUpperCase();
+    found.set(kind, [...(found.get(kind) ?? []), step.part]);
+  }
+  return new Map(
+    [...found].flatMap(([kind, parts]) =>
+      [...withCopies(file, parts)].map((part) => [part, kind] as const),
     ),
   );
+}
+
+const knownMeshes = new WeakMap<EcadFile, ReadonlySet<string>>();
+
+/** The parts that are meshes, with only triangles, and all copies of them, in any document. */
+export function meshesIn(file: EcadFile): ReadonlySet<string> {
+  const known = knownMeshes.get(file);
+  if (known) return known;
+  const own = file.documents.flatMap(({ steps }) =>
+    steps.flatMap((step) => (step.kind === "mesh" ? [step.part] : [])),
+  );
+  const found = withCopies(file, own);
+  knownMeshes.set(file, found);
+  return found;
+}
 
 /**
  * What every copy of a part has in front of what this step of the original made, with the document

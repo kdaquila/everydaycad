@@ -673,6 +673,18 @@ names = {"My  kit.step": "kit-0a1b2c3d.step", "Newer kit.STP": "kit-4e5f6a7b.ste
 model._read_import = lambda path: (names[path], files[names[path]])
 model.import_file("My  kit.step")`;
 
+const scan = { file: "scan-0a1b2c3d.stl", called: "My scan", unit: "in" } as const;
+const withScan = edits.addMesh(plates, "two-plates", scan);
+/** Without files, for the same reason. */
+const scanning = `
+meshes = {"My  scan.stl": "scan-0a1b2c3d.stl", "Newer.obj": "newer-4e5f6a7b.obj"}
+from types import SimpleNamespace
+contents = SimpleNamespace(warnings=lambda: [], in_unit=lambda _: SimpleNamespace(size=(1, 1, 1)))
+model._read_mesh = lambda path: (meshes[path], b"", contents)
+model._effects = lambda *_: SimpleNamespace(moved=[], reshaped=[], broken=[])
+model._with_problems = lambda: None
+model.import_file("My  scan.stl", unit="in")`;
+
 /** One of each kind of shape, as the server finds them in a file. */
 const gasket: Linework = {
   name: "gasket",
@@ -1188,6 +1200,17 @@ step.match([("base-outline/p1", "arm-outline/p2")])
 step.smooth = True
 step.operation = "add"
 step.keep_lines = True`,
+  ],
+  "a mesh": [withScan, scanning],
+  "a newer version of a mesh, in another unit": [
+    edits.updateMeshes(withScan, "two-plates", {
+      from: scan.file,
+      file: "newer-4e5f6a7b.obj",
+      unit: "cm",
+    }),
+    `${scanning}
+model.update_import(model.parts["my-scan"], "Newer.obj")
+model.meshes["my-scan"].unit = "cm"`,
   ],
   "parts from another program": [imported(kit), importing({ "kit-0a1b2c3d.step": kit })],
   "a newer version of what was imported": [

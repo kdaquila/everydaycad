@@ -316,6 +316,8 @@ export const FILE_EDITS: Record<
     "Sweep.follow",
   ],
   addImports: ["Model.import_file"],
+  addMesh: ["Model.import_file"],
+  updateMeshes: ["Model.update_import", "Mesh.unit"],
   updateImports: ["Model.update_import", "Import.solid"],
   addInsert: ["Model.insert_part", "Part.mirrored_copy"],
   changeInsert: ["Insert.original"],

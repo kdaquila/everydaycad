@@ -14,6 +14,7 @@ from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from numpy.typing import NDArray
 
+from everydaycad.meshes import Mesh
 from everydaycad.meshing import Fineness, cut_into_triangles
 from everydaycad.placing import DRAWN, Placing
 
@@ -62,6 +63,11 @@ def to_triangles(
     # Corners in the same place get the same numbers here, so they still meet.
     exact = triangles.astype(np.float64) @ np.array(placing.matrix).T
     return _without_slivers((exact + placing.moved).astype(np.float32))
+
+
+def in_threes(mesh: Mesh) -> Triangles:
+    """A part that is a mesh already, as it is."""
+    return mesh.points.astype(np.float32)[mesh.triangles]
 
 
 def _without_slivers(triangles: Triangles) -> Triangles:

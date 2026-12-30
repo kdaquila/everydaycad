@@ -7,6 +7,7 @@ import {
   Color,
   DoubleSide,
   GreaterDepth,
+  MeshBasicMaterial,
   MeshLambertMaterial,
 } from "three";
 
@@ -31,6 +32,7 @@ import type { Look } from "@/state/materials";
 
 import { isDark } from "./looks";
 import { Outline } from "./Outline";
+import { spotPlace } from "./pick";
 import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
@@ -80,15 +82,16 @@ function makeCutMaterials(
   shading: View["shading"],
   leansBack: boolean,
 ) {
-  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading);
+  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading, 0);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
   });
 }
 
-/** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. */
-function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
+/** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. `wires` is
+ * how many triangles a mesh has, and 0 for other parts. */
+function makeMaterials(look: Look, isXray: boolean, shading: View["shading"], wires: number) {
   const isWireframe = shading === "wireframe";
   const options = {
     side: DoubleSide,
@@ -115,7 +118,16 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
     ];
   }
   return [
-    new MeshLambertMaterial({ ...options, visible: !isWireframe }),
+    // A mesh has few edges or none, so there its triangles are the wires. The more there are, the
+    // fainter each is, or together they would look solid.
+    isWireframe && wires
+      ? new MeshBasicMaterial({
+          wireframe: true,
+          transparent: true,
+          opacity: Math.min(Math.max(20 / Math.sqrt(wires), 0.04), 0.35),
+          depthWrite: false,
+        })
+      : new MeshLambertMaterial({ ...options, visible: !isWireframe }),
     // In a wireframe there is nothing to light up, so the face itself shines through.
     new MeshLambertMaterial({
       ...options,
@@ -137,8 +149,14 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
 }
 
 /** For every state a face can be in, by its number. */
-const makeAllMaterials = (look: Look, isXray: boolean, shading: View["shading"], index: number) => [
-  ...makeMaterials(look, isXray, shading),
+const makeAllMaterials = (
+  look: Look,
+  isXray: boolean,
+  shading: View["shading"],
+  index: number,
+  wires: number,
+) => [
+  ...makeMaterials(look, isXray, shading, wires),
   ...makeCutMaterials(look, isXray, shading, index % 2 === 1),
 ];
 
@@ -260,6 +278,7 @@ const Body = memo(function Body(part: BodyProps) {
       new BufferAttribute(edgePieces(solid, lines), 3),
     );
   }, [solid, outline]);
+  const wires = solid.mesh ? solid.triangles.length / 3 : 0;
   const isWireframe = shading === "wireframe";
   const isReal = shading === "realistic";
   // In the Realistic mode, a selected part only gets orange edges, or you couldn't see its material.
@@ -278,8 +297,8 @@ const Body = memo(function Body(part: BodyProps) {
     [roughness, metalness, opacity],
   );
   const materials = useMemo(
-    () => makeAllMaterials(surface, isXray, shading, index),
-    [surface, isXray, shading, index],
+    () => makeAllMaterials(surface, isXray, shading, index, wires),
+    [surface, isXray, shading, index, wires],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(
@@ -288,11 +307,11 @@ const Body = memo(function Body(part: BodyProps) {
   const behind = useMemo(
     () =>
       showsBehind
-        ? makeAllMaterials(surface, true, "edges", index).map((each) =>
+        ? makeAllMaterials(surface, true, "edges", index, wires).map((each) =>
             Object.assign(each, { depthFunc: GreaterDepth, ...ON_LINES }),
           )
         : [],
-    [surface, showsBehind, index],
+    [surface, showsBehind, index, wires],
   );
   useLayoutEffect(() => {
     paint(materials, look, shading);
@@ -405,6 +424,10 @@ function Mark({ thing, isSelected }: { thing: Picked; isSelected: boolean }) {
         onTop
       />
     ));
+  }
+  if (thing.kind === "spot") {
+    const at = solid && spotPlace(solid, thing.name);
+    return at && <Dot at={at} color={color} />;
   }
   if (thing.kind !== "corner") return null;
   const corner = solid?.corners.find(({ name }) => name === thing.name);

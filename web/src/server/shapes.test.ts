@@ -1,6 +1,8 @@
 import { expect, test } from "vite-plus/test";
 
-import { messageForTest, solidForTest } from "@/model/solidForTest";
+import { meshForTest, messageForTest, solidForTest } from "@/model/solidForTest";
+
+import { placedSolid } from "@/move/placedSolid";
 
 import type { SketchPlane } from "./messages";
 import { readHead, readShapes } from "./shapes";
@@ -16,6 +18,23 @@ test("the binary message gives every face its triangles and every edge its point
     problems,
     parts: [solid],
   });
+});
+
+test("a mesh has its lines after everything else, and knows its points as they were drawn", () => {
+  const mesh = meshForTest();
+  const [read] = readShapes(messageForTest(mesh)).parts;
+  expect(read).toEqual({ ...mesh, mesh: { ...mesh.mesh, placed: expect.any(Function) } });
+  expect(read?.mesh?.drawn).toBe(read?.positions);
+
+  const placed = placedSolid(read!, {
+    moved: [100, 0, 0],
+    turned: { angle: 90, around: [0, 0, 1] },
+  });
+  expect(placed.mesh?.drawn).toBe(read?.positions);
+  const { positions } = placed;
+  const second = placed.mesh?.placed([10, 0, 0]);
+  second?.forEach((value, axis) => expect(value).toBeCloseTo(positions[3 + axis]!, 4));
+  expect(placed.mesh?.lines[3]).toBeCloseTo(positions[3]!, 4);
 });
 
 test("the planes that steps made come along", () => {

@@ -16,8 +16,8 @@ import { canUndo, currentDocument, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { putImport } from "./mode";
-import { useImport } from "./state";
+import { editImport, putImport } from "./mode";
+import { type Found, useImport } from "./state";
 
 const redSteel = {
   name: "Red steel",
@@ -55,7 +55,10 @@ const file: EcadFile = {
 /** What the server is asked to compare, and what it finds. */
 let elsewhere: Record<string, string>;
 /** What the server says about each file, by its name there or the one it is sent with. */
-let answers: Record<string, { name: string; solids: FoundSolid[]; warnings?: string[] } | string>;
+let answers: Record<
+  string,
+  { name: string; solids: FoundSolid[]; mesh?: Found["mesh"]; warnings?: string[] } | string
+>;
 
 const COMPARE = "/imports/compare?folder=folder";
 
@@ -111,7 +114,7 @@ test("the command asks for a file, and nothing opens before there is one", async
     asked.push(`${this.type} ${this.accept}`);
   });
   act(() => runCommand(commandOf("import")));
-  expect(asked).toEqual(["file .step,.stp,.dxf,.svg"]);
+  expect(asked).toEqual(["file .step,.stp,.stl,.obj,.dxf,.svg"]);
   expect(panel()).toBeNull();
 });
 
@@ -371,4 +374,87 @@ test("faces are called what they are", () => {
   expect(say(alone, currentDocument())).toBe("Flat face of Drive");
   const edge = { kind: "edge", part: "motor", name: "motor/edge at 0 0 0 size 4" } as const;
   expect(say(edge, currentDocument())).toBe("Edge of Drive");
+});
+
+const mesh = (name: string, size: [number, number, number] = [4, 2, 1.5]) => ({
+  name,
+  solids: [],
+  mesh: { size, triangles: 1200 },
+});
+const meshes = () => steps().filter((each) => each.kind === "mesh");
+
+test("a mesh asks for its unit, and shows its size before OK", async () => {
+  answers["My scan.stl"] = { ...mesh("my-scan-0a1b2c3d.stl"), warnings: ["It has gaps."] };
+  await put("My scan.stl");
+  expect(panel()?.textContent).toContain("A mesh of 1,200 triangles");
+  expect(panel()?.textContent).toContain("The file doesn't say its unit.");
+  expect(panel()?.textContent).toContain("4 × 2 × 1.5");
+  expect(panel()?.textContent).toContain("It has gaps.");
+  expect(button("OK").ariaDisabled).toBe("true");
+  await press("OK");
+  expect(said()).toBe("Pick the unit first.");
+  await choose("Made in", "in");
+  expect(panel()?.textContent).toContain("101.6 × 50.8 × 38.1 mm");
+  await choose("Made in", "cm");
+  expect(panel()?.textContent).toContain("40 × 20 × 15 mm");
+  expect(canUndo()).toBe(false);
+  await press("OK");
+  expect(panel()).toBeNull();
+  expect(parts()).toEqual(["Drive", "Arm", "My scan"]);
+  expect(meshes()).toEqual([
+    {
+      id: "my-scan",
+      name: "My scan",
+      kind: "mesh",
+      part: "my-scan",
+      file: "my-scan-0a1b2c3d.stl",
+      unit: "cm",
+    },
+  ]);
+  act(() => void undo());
+  expect(openFile()).toEqual(file);
+});
+
+test("a unit that makes no sense is refused", async () => {
+  answers["a.obj"] = mesh("a-0a1b2c3d.obj", [2000, 10, 10]);
+  await put("a.obj");
+  await choose("Made in", "m");
+  await press("OK");
+  expect(said()).toBe("That is over 1 km. Pick another unit.");
+  await choose("Made in", "mm");
+  await press("OK");
+  expect(meshes()).toHaveLength(1);
+});
+
+test("the unit can be changed later, and a newer file takes the place of a mesh", async () => {
+  answers["scan.stl"] = mesh("scan-0a1b2c3d.stl");
+  answers["scan-0a1b2c3d.stl"] = answers["scan.stl"];
+  await put("scan.stl");
+  await choose("Made in", "mm");
+  await press("OK");
+  await act(async () => editImport("scan"));
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Made in" }).value).toBe("mm");
+  await choose("Made in", "in");
+  await press("OK");
+  expect(meshes()).toMatchObject([{ unit: "in" }]);
+
+  // The next one with that name is most likely a newer version, and in the same unit.
+  answers["scan.stl"] = mesh("scan-4e5f6a7b.stl");
+  await put("scan.stl");
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "This is" }).value).toBe(
+    "scan-0a1b2c3d.stl",
+  );
+  expect(panel()?.textContent).not.toContain("A newer kit");
+  await press("OK");
+  expect(meshes()).toMatchObject([{ id: "scan", file: "scan-4e5f6a7b.stl", unit: "in" }]);
+  expect(said()).toBe("Updated scan from scan.stl.");
+});
+
+test("a mesh and solids can't take each other's place", async () => {
+  answers["scan.stl"] = mesh("scan-0a1b2c3d.stl");
+  await act(async () => editImport("motor"));
+  await put("scan.stl");
+  expect(panel()?.textContent).toContain("a mesh can't take its place");
+  await press("OK");
+  expect(openFile()).toEqual(file);
 });

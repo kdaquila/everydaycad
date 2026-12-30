@@ -1,4 +1,4 @@
-import { madeBefore, NAMES, PICK_PATH } from "@/extrude/choices";
+import { isEmptyPart, NAMES, PICK_PATH } from "@/extrude/choices";
 import type { AlongPath, EcadDocument, EcadFile, PlanePlace, Position, Sketch } from "@/format";
 import { placeOn } from "@/hole/look";
 import { lengthProblem, valueOf } from "@/model/worth";
@@ -314,9 +314,8 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const { spot, operation } = draft;
   if (whyNotReady(draft)) return undefined;
   const home = homeIn(draft);
-  const made = new Set(madeBefore(document).map(({ id }) => id));
   // As with Extrude, a new part goes in the empty one that its plane is in.
-  const part = operation !== "new" ? draft.part : home && !made.has(home) ? home : "";
+  const part = operation !== "new" ? draft.part : home && isEmptyPart(document, home) ? home : "";
   if (part === undefined) return undefined;
   const partName = nextName(document, "Part");
   const { file: guided, place } = standsOn(draft, file, document);

@@ -100,7 +100,7 @@ function lostField({ where }: Problem, id: string) {
 
 /** Whether something else has to be picked. Planes, axes and points can lose more than a face. */
 const canPickAgain = ({ where, choices }: Problem, step: Step) =>
-  step.kind === "import"
+  step.kind === "import" || step.kind === "mesh"
     ? /\/(?:file|solid)$/.test(where)
     : step.kind === "insert"
       ? where.endsWith("/original") || where.endsWith("/across")
@@ -144,7 +144,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (kind === "loft") editLoft(id);
   else if (kind === "shell") editShell(id);
   else if (kind === "array") editArray(id);
-  else if (kind === "import") editImport(id);
+  else if (kind === "import" || kind === "mesh") editImport(id);
   else if (kind === "mirror" || isMirrorImage(step)) editMirror(id);
   else if (kind === "insert") editInsert(id);
   else if (kind === "combine") editCombine(id);
@@ -152,8 +152,13 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
 }
 
 const NONE: Problem[] = [];
-const STEP_TAG = { text: "STEP", meaning: "From a STEP file" };
-const NO_PARTS: ReadonlySet<string> = new Set();
+/** What stands behind the name of a part that comes from a file. */
+const TAGS: Record<string, { text: string; meaning: string }> = {
+  STEP: { text: "STEP", meaning: "From a STEP file" },
+  STL: { text: "STL", meaning: "A mesh from an STL file" },
+  OBJ: { text: "OBJ", meaning: "A mesh from an OBJ file" },
+};
+const NO_PARTS: ReadonlyMap<string, string> = new Map();
 
 /** Things by the step, joint or part that they are about, so that no row has to look through all of them. */
 function byOwner(problems: Problem[]) {
@@ -403,7 +408,7 @@ const HeadingRow = memo(function HeadingRow({
   isFolded,
   isRenaming,
   isStaying,
-  isImported,
+  importedAs,
   detail,
   ...state
 }: RowState & {
@@ -411,8 +416,8 @@ const HeadingRow = memo(function HeadingRow({
   detail?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
-  /** Whether it comes from a STEP file, or is a copy of a part that does. */
-  isImported?: boolean;
+  /** The kind of file that it comes from, such as `STL`. */
+  importedAs?: string;
   depth: 0 | 1;
   problems?: Problem[];
   /** How many steps in it have a problem. */
@@ -446,7 +451,7 @@ const HeadingRow = memo(function HeadingRow({
       description={description}
       detail={detail}
       isHeading={!group}
-      tag={isImported ? STEP_TAG : undefined}
+      tag={importedAs === undefined ? undefined : TAGS[importedAs]}
       marks={[
         ...(isStaying ? [{ icon: "ground" as const, name: "Stays still" }] : []),
         ...("place" in of && detail === undefined && isMoved(of)
@@ -619,7 +624,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
               isStaying={staying.has(part.id)}
-              isImported={imported.has(part.id)}
+              importedAs={imported.get(part.id)}
               detail={usedBy(part.id)}
               {...heading(steps, isFolded)}
               {...stateOf(key)}

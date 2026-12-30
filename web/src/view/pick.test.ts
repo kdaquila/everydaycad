@@ -1,9 +1,11 @@
-import { OrthographicCamera, PerspectiveCamera } from "three";
+import { OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, test } from "vite-plus/test";
 
-import { solidForTest } from "@/model/solidForTest";
+import { factsOf, isApproximate } from "@/model/readout";
+import { meshForTest, solidForTest } from "@/model/solidForTest";
+import { placedSolid } from "@/move/placedSolid";
 
-import { type Lens, pick } from "./pick";
+import { castRay, type Lens, pick, pickFace } from "./pick";
 
 const solid = solidForTest();
 
@@ -24,6 +26,15 @@ describe.each([
     const thing = pick([solid], lens, x, y, seeThrough);
     return thing && `${thing.kind} ${thing.name}`;
   };
+
+  test("on a mesh it is the point close by, or else all of it", () => {
+    const mesh = meshForTest();
+    const on = (x: number, y: number) => pick([mesh], lens, x, y);
+    expect(on(296, 297)).toEqual({ kind: "spot", part: "scan", name: "10 0 10" });
+    expect(on(200, 200)).toEqual({ kind: "part", part: "scan", name: "" });
+    expect(pickFace([mesh], lens, 200, 200)).toBeNull();
+    expect(on(50, 200)).toBeNull();
+  });
 
   test("the nearest face is picked", () => {
     expect(at(200, 200)).toBe("face plate/top");
@@ -82,4 +93,46 @@ test("where a seam splits an edge, the edge is picked and not a corner", () => {
     on_seam: true,
   }));
   expect(pick([{ ...solid, corners }], lens, 200, 300)?.name).toBe("plate/l1 & plate/top");
+});
+
+test("a point on a mesh goes along when that moves, and what it says is approximate", () => {
+  const moved = placedSolid(meshForTest(), { moved: [100, 0, 0] });
+  const spot = { kind: "spot", part: "scan", name: "10 0 10" } as const;
+  expect(factsOf([spot], [moved]).map(({ value }) => value)).toEqual([110, 0, 10]);
+  expect(isApproximate([spot], [moved, solid])).toBe(true);
+  expect(isApproximate([{ kind: "part", part: "plate", name: "" }], [moved, solid])).toBe(false);
+
+  const open = { ...moved, mesh: { ...moved.mesh!, closed: false } };
+  const part = { kind: "part", part: "scan", name: "" } as const;
+  expect(factsOf([part], [open])).toEqual([]);
+});
+
+test("a ray finds the right triangle among thousands", () => {
+  // A floor of 100 by 100 squares, a little higher towards one corner.
+  const side = 101;
+  const positions = new Float32Array(
+    Array.from({ length: side * side }, (_, index) => {
+      const [x, y] = [index % side, Math.floor(index / side)];
+      return [x, y, (x + y) / 100];
+    }).flat(),
+  );
+  const triangles = new Uint32Array(
+    Array.from({ length: 100 * 100 }, (_, index) => {
+      const a = Math.floor(index / 100) * side + (index % 100);
+      return [a, a + 1, a + side + 1, a, a + side + 1, a + side];
+    }).flat(),
+  );
+  const mesh = meshForTest();
+  const face = { ...mesh.faces[0]!, triangles: triangles.length / 3 };
+  const floor = { ...mesh, positions, triangles, faces: [face] };
+  for (const [x, y] of [
+    [0.7, 0.2],
+    [50.2, 73.4],
+    [99.9, 99.8],
+  ] as const) {
+    const hit = castRay([floor], { from: new Vector3(x, y, 50), way: new Vector3(0, 0, -1) });
+    expect(hit?.distance).toBeCloseTo(50 - (x + y) / 100, 4);
+    const [corner = 0] = hit?.corners ?? [];
+    expect(Math.hypot((corner % side) - x, Math.floor(corner / side) - y)).toBeLessThan(1.5);
+  }
 });

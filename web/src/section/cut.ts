@@ -116,9 +116,10 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   });
 
   const points = joined(positions, added.positions);
-  const loops = rim
-    .loops()
-    .map((loop) => loop.map((at) => new Vector3().fromArray(points, at * 3)));
+  // A mesh with gaps has no inside, so there is nothing to fill.
+  const loops = (solid.mesh?.closed === false ? [] : rim.loops()).map((loop) =>
+    loop.map((at) => new Vector3().fromArray(points, at * 3)),
+  );
   const made = fill(loops, cut.out);
   const first = points.length / 3;
   const madeFace: Face = {
@@ -136,6 +137,9 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   return {
     solid: {
       ...solid,
+      ...(solid.mesh && {
+        mesh: { ...solid.mesh, lines: cutLines(solid.mesh.lines, cut, far) },
+      }),
       positions: joined(
         points,
         made.points.flatMap((point) => point.toArray()),
@@ -163,6 +167,23 @@ function joined(first: Float32Array, more: number[]) {
   all.set(first);
   all.set(more, first.length);
   return all;
+}
+
+/** What stays of lines that are two points each. */
+function cutLines(lines: Float32Array, cut: Cut, far: number) {
+  const heights = heightsOf(lines, cut, far);
+  const left: number[] = [];
+  for (let i = 0; i < heights.length; i += 2) {
+    const [low, high] = heights[i]! <= heights[i + 1]! ? [i, i + 1] : [i + 1, i];
+    if (heights[low]! >= 0) continue;
+    const part = heights[high]! > 0 ? heights[low]! / (heights[low]! - heights[high]!) : 1;
+    for (let axis = 0; axis < 3; axis++) left.push(lines[low * 3 + axis]!);
+    for (let axis = 0; axis < 3; axis++) {
+      const from = lines[low * 3 + axis]!;
+      left.push(from + (lines[high * 3 + axis]! - from) * part);
+    }
+  }
+  return new Float32Array(left);
 }
 
 /** The pieces of an edge that stay. Each has the name of the whole edge. */

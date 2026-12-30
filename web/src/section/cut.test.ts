@@ -6,6 +6,8 @@ import type { Solid } from "@/server/shapes";
 import { castRay } from "@/view/pick";
 
 import { cutSolid, isMadeByCut } from "./cut";
+import { meshForTest } from "@/model/solidForTest";
+
 import { boxForTest } from "./solidsForTest";
 
 const vector = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -81,9 +83,30 @@ test("the mouse finds what the cut shows, and the part where it was cut through"
   const { solid } = cutSolid(hollow, cutAt(vector(0, 0, 10), vector(0, 0, 1)))!;
   const under = (x: number, y: number) =>
     castRay([solid], { from: vector(x, y, 50), way: vector(0, 0, -1) });
-  expect(under(10, 10)).toEqual({
+  expect(under(10, 10)).toMatchObject({
     thing: { kind: "face", part: "box", name: "box/h4" },
     distance: 48,
   });
-  expect(under(1, 10)).toEqual({ thing: { kind: "part", part: "box", name: "" }, distance: 40 });
+  expect(under(1, 10)).toMatchObject({
+    thing: { kind: "part", part: "box", name: "" },
+    distance: 40,
+  });
+});
+
+test("a mesh is cut open too, with its lines, and spots stay where it was drawn", () => {
+  const { solid } = cutSolid(meshForTest(), cutAt(vector(0, 0, 5), vector(0, 0, 1)))!;
+  expect(solid.faces.at(-1)).toMatchObject({ name: "", area: 0 });
+  const lines = Array.from(solid.mesh!.lines);
+  expect(Math.max(...lines.filter((_, index) => index % 3 === 2))).toBe(5);
+  expect(lines).toHaveLength(8 * 6); // The four around the top are gone, and four are shorter.
+  const under = castRay([solid], { from: vector(2, 5, 50), way: vector(0, 0, -1) });
+  expect(under).toMatchObject({ thing: { kind: "part", part: "scan", name: "" }, distance: 45 });
+});
+
+test("a mesh with gaps has no inside, so nothing is filled there", () => {
+  const mesh = meshForTest();
+  const open = { ...mesh, mesh: { ...mesh.mesh!, closed: false } };
+  const { solid, outline } = cutSolid(open, cutAt(vector(0, 0, 5), vector(0, 0, 1)))!;
+  expect(solid.faces.at(-1)).toMatchObject({ triangles: 0 });
+  expect(outline).toEqual([]);
 });

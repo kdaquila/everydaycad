@@ -493,6 +493,22 @@ The lines of a DXF or SVG file become shapes of a sketch like any other. The ske
 - **Comes in, but can look different, and said so:** what a clip path, a mask or a frame inside an SVG cuts off, and styles with rules that are more than plain ones such as `path.thin`.
 - **The limits** are 20 MB, 3000 shapes and 30 seconds. Files are read in a process of their own, and nothing outside the file is ever opened.
 
+### Meshes from STL and OBJ
+
+A step of the kind `mesh` makes a part from all that is in an STL or OBJ file:
+
+```json
+{ "id": "bust", "name": "Bust", "kind": "mesh", "part": "bust", "file": "bust-3f9a1c2b.stl", "unit": "mm" }
+```
+
+- **The file is in `imports` too**, under the same rules as a STEP file.
+- **`unit`** is what 1 in the file stands for: `mm`, `cm`, `m`, `in` or `ft`. Neither kind of file says so. Another unit is all it takes to correct the size.
+- **It stays triangles.** It has no named faces, edges or corners, so no other step can be on that part or use it, except `insert`, for a copy. No joint can hold it, but a rigid group can. A step that tries is a problem that says why. All the reasons are in one table, `engine/src/everydaycad/works.json`.
+- "Up to next" doesn't notice a mesh, and goes through it.
+- Corners at exactly the same place are joined, and triangles with two corners in one place are left out. One that is inside out is turned right side out. If it has gaps it has no volume, and everything else works.
+- Colors, textures and the names of pieces in an OBJ file aren't used. All pieces become one part.
+- At most 1,000,000 triangles and 50 MB.
+
 ## Reading and writing
 
 This is the plain way, for programs that only want the data. To build and measure parts, use the [Python API](python-api.md).

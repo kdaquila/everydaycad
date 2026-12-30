@@ -18,6 +18,7 @@ import { isOfParts, originalsOf } from "@/state/repeating";
 import { say } from "@/state/window";
 
 import { fit } from "./orbit";
+import { spotPlace } from "./pick";
 import { boxOfAll, flyTo, heading, shapeToFit, zoomToFit } from "./view";
 
 /* Takes the view to what is selected, from the side it is seen from already. */
@@ -123,6 +124,7 @@ function sightsOf({ kind, part, name }: Picked, solids: Solid[]): Sight[] {
     // A section view can leave more than one piece of it.
     edge: () => solid.edges.filter(isIt).flatMap(({ line }) => pointsIn(line)),
     corner: () => solid.corners.filter(isIt).map(({ at }) => new Vector3(...at)),
+    spot: () => [new Vector3(...(spotPlace(solid, name) ?? []))],
   }[kind]();
   return [{ points, around: aroundOn(pointsIn(solid.positions)) }];
 }

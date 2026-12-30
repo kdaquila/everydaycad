@@ -1,12 +1,17 @@
 import { create } from "zustand";
 
+import type { Mesh } from "@/format";
 import type { FoundSolid } from "@/state/edits";
+
+export type MeshUnit = Mesh["unit"];
 
 /** What the server found in a file, once it keeps that. */
 export interface Found {
   /** What it is called in the folder `imports`. */
   name: string;
   solids: FoundSolid[];
+  /** For an STL or OBJ file, which has no solids. The size is in the unit of the file, whatever that is. */
+  mesh?: { size: [number, number, number]; triangles: number };
   /** What was left out of it, or is broken in it. */
   warnings: string[];
 }
@@ -29,6 +34,8 @@ export interface Draft {
   compared?: { asked: string; names: Record<string, string>; problem?: string };
   /** For steps whose solid isn't in the file, which one to use. */
   picks: Record<string, string>;
+  /** What someone said that a mesh is in, as the file doesn't. */
+  unit?: MeshUnit;
   /** The step that it was opened for. */
   step?: string;
 }

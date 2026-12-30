@@ -44,6 +44,7 @@ import { startQuick, whyNotPipe, whyNotQuick } from "@/quick/mode";
 import { useQuick, whyNotBesideQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { copyNames, whyNotCopyName } from "@/model/copyName";
+import { whyNotSelected } from "@/model/works";
 import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
@@ -318,7 +319,7 @@ const list = [
     menu: "File",
     icon: "import",
     startsGroup: true,
-    help: "Brings in the parts of a STEP file, or the lines of a DXF or SVG file into a sketch.",
+    help: "Brings in the parts of a STEP file, a mesh from an STL or OBJ file, or the lines of a DXF or SVG file into a sketch.",
     isOn: () => isImporting() || isBringing(),
     whyNot: whyNotImport,
     run: pickImport,
@@ -1319,7 +1320,11 @@ export function commandOf(id: CommandId): Command {
 
 /** Why a command can't be used right now, if it can't. */
 export const whyNotRun = (command: Command) =>
-  whyNotWhileCustomizing(command.id) ?? whyNotWhileRendering(command) ?? command.whyNot?.();
+  whyNotWhileCustomizing(command.id) ??
+  whyNotWhileRendering(command) ??
+  // What is open already can be closed.
+  (command.isOn?.() ? undefined : whyNotSelected(command.id)) ??
+  command.whyNot?.();
 
 export function runCommand(command: Command) {
   const reason = whyNotRun(command);

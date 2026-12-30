@@ -7,7 +7,7 @@ import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state"
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { useExport } from "@/export/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
-import type { EcadDocument, Import } from "@/format";
+import type { EcadDocument, Import, Mesh } from "@/format";
 import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
 import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
 import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
@@ -28,25 +28,28 @@ import { calledOnCopies, makersIn } from "@/state/copies";
 import { matchSolids, namesIn } from "@/state/edits";
 import {
   addImports,
+  addMesh,
   currentDocument,
   openFile,
   updateImports,
+  updateMeshes,
   useFile,
   whyNoDocument,
 } from "@/state/file";
-import type { Linework } from "@/state/linework";
+import { LARGEST, type Linework, SMALLEST, UNITS } from "@/state/linework";
 import { hasDraft, say, useWindow } from "@/state/window";
 
-import { type Draft, type Found, isImporting, useImport } from "./state";
+import { type Draft, type Found, isImporting, type MeshUnit, useImport } from "./state";
 
 /*
- * Bringing in what another CAD program made. The server reads the file, keeps it in a folder called
- * `imports` beside ours, and says which solids are in it. Nothing changes here before OK.
+ * Bringing in what another program made: solids from a STEP file, or a mesh from an STL or OBJ file.
+ * The server reads the file, keeps it in a folder called `imports` beside ours, and says what is in it.
+ * Nothing changes here before OK.
  */
 
 /** Only lines can go into a sketch that is open. */
-const [SOLIDS, DRAWINGS] = [".step,.stp", ".dxf,.svg"];
-const takes = () => (useSketch.getState().open ? DRAWINGS : `${SOLIDS},${DRAWINGS}`);
+const [PARTS, DRAWINGS] = [".step,.stp,.stl,.obj", ".dxf,.svg"];
+const takes = () => (useSketch.getState().open ? DRAWINGS : `${PARTS},${DRAWINGS}`);
 const isDrawing = (called: string) => /\.(?:dxf|svg)$/i.test(called);
 
 const { getState: get, setState: set } = useImport;
@@ -78,6 +81,13 @@ export function whyNotImport() {
 export const importsIn = (document: EcadDocument | undefined): Import[] =>
   document?.steps.filter((step) => step.kind === "import") ?? [];
 
+export const meshStepsIn = (document: EcadDocument | undefined): Mesh[] =>
+  document?.steps.filter((step) => step.kind === "mesh") ?? [];
+
+/** The steps that this can be a newer version for. A mesh can't take the place of a solid. */
+export const replaceableIn = (document: EcadDocument | undefined, { mesh }: Found) =>
+  mesh ? meshStepsIn(document) : importsIn(document);
+
 /** `motor` for `motor-3f9a1c2b.step`. It stays when a newer version comes in. */
 export const cameAs = (file: string) => file.replace(/-[0-9a-f]{8}\.[a-z]+$/, "");
 
@@ -104,6 +114,10 @@ async function ask<Answer = Found>(address: string, sent?: File): Promise<Answer
 
 const askAbout = (name: string) => ask(`/imports/${encodeURIComponent(name)}`);
 
+const ONLY_MESH = "This part is a mesh, so it needs another STL or OBJ file.";
+const ONLY_SOLIDS =
+  "This part came from a STEP file, and a mesh can't take its place. Import the mesh as a part of its own.";
+
 /** Counts what was asked, so that only the last answer counts. */
 let reads = 0;
 
@@ -121,12 +135,20 @@ async function read(called: string, asking: Promise<Found | string>) {
   const found = await asking;
   if (mine !== reads || !get().draft) return;
   patch({ isReading: false, ...(typeof found === "string" ? { problem: found } : { found }) });
-  if (typeof found !== "string" && called && !get().draft?.step) guessReplaced(found);
+  const { step } = get().draft ?? {};
+  if (typeof found !== "string" && step !== undefined) {
+    const wasMesh = meshStepsIn(currentDocument()).some(({ id }) => id === step);
+    if (wasMesh !== Boolean(found.mesh))
+      patch({ found: undefined, problem: wasMesh ? ONLY_MESH : ONLY_SOLIDS });
+    return;
+  }
+  if (typeof found !== "string" && called) guessReplaced(found);
 }
 
 /** A file with the same name as one in use is most likely a newer version of that. */
 function guessReplaced(found: Found) {
-  const same = importsIn(currentDocument()).find(({ file }) => cameAs(file) === cameAs(found.name));
+  const steps = replaceableIn(currentDocument(), found);
+  const same = steps.find(({ file }) => cameAs(file) === cameAs(found.name));
   chooseReplaced(same?.file);
 }
 
@@ -154,7 +176,7 @@ export async function putImport(file: File) {
     say("Finish the sketch first. Only the lines of a DXF or SVG file can go into it.");
     return;
   }
-  const why = "A STEP file is kept in a folder beside yours, so save the draft first.";
+  const why = "The file is kept in a folder beside yours, so save the draft first.";
   if (!isLines && isDraft(useServer.getState().name) && !(await askToSave(why))) return;
   if (!get().draft) {
     const problem = whyNotImport();
@@ -196,7 +218,8 @@ function open(draft: Partial<Draft>) {
 export function editImport(id: string) {
   const isDrawn = useSketch.getState().open !== undefined;
   const problem = isDrawn ? "Finish the sketch first." : whyNotImport();
-  const step = importsIn(currentDocument()).find((each) => each.id === id);
+  const document = currentDocument();
+  const step = [...importsIn(document), ...meshStepsIn(document)].find((each) => each.id === id);
   if (problem || !step) {
     if (problem) say(problem);
     return;
@@ -210,6 +233,13 @@ export function editImport(id: string) {
 export function chooseReplaced(replaces: string | undefined) {
   patch({ replaces, known: undefined, isOldLost: false, picks: {} });
   if (!replaces) return;
+  const { step } = get().draft ?? {};
+  const meshes = meshStepsIn(currentDocument()).filter(({ file }) => file === replaces);
+  if (meshes.length) {
+    // Most likely still in the same unit. It has no faces to compare.
+    patch({ unit: (meshes.find(({ id }) => id === step) ?? meshes[0])?.unit });
+    return;
+  }
   void askAbout(replaces).then((before) => {
     if (get().draft?.replaces !== replaces) return;
     patch(
@@ -266,6 +296,8 @@ async function compare() {
   patch({ compared: { ...compared, asked } });
 }
 
+export const chooseUnit = (unit: MeshUnit) => patch({ unit });
+
 export const pickSolid = (step: string, solid: string) => {
   const { [step]: _, ...others } = get().draft?.picks ?? {};
   patch({ picks: solid ? { ...others, [step]: solid } : others });
@@ -280,9 +312,22 @@ export function planFor(document: EcadDocument | undefined, draft: Draft) {
   return { steps, ...matchSolids(steps, { solids: found.solids, known, picks }) };
 }
 
+/** How big a mesh is in mm. */
+export const sizeIn = (size: [number, number, number], unit: MeshUnit) =>
+  size.map((value) => value * UNITS[unit]);
+
+/** With the wrong unit, a part can be so big or small that nothing works on it. */
+function sizeProblem(size: [number, number, number], unit: MeshUnit) {
+  const most = Math.max(...sizeIn(size, unit));
+  if (most > LARGEST) return "That is over 1 km. Pick another unit.";
+  return most < SMALLEST ? "That is under 0.1 mm. Pick another unit." : undefined;
+}
+
 export function whyNotReady(draft: Draft) {
   if (draft.isReading) return "The file is being read. This can take a moment.";
   if (!draft.found) return "Pick another file.";
+  if (draft.found.mesh)
+    return draft.unit ? sizeProblem(draft.found.mesh.size, draft.unit) : "Pick the unit first.";
   if (draft.replaces && !draft.known && !draft.isOldLost)
     return "The older file is being read. This can take a moment.";
   const asked = toCompare(draft);
@@ -293,8 +338,9 @@ export function whyNotReady(draft: Draft) {
 }
 
 /** Whether OK would change something. */
-export const isTouched = ({ called, found, picks }: Draft) =>
-  Boolean((called && found) || Object.keys(picks).length);
+export const isTouched = ({ called, found, picks, unit, step }: Draft) =>
+  Boolean((called && found) || Object.keys(picks).length) ||
+  meshStepsIn(currentDocument()).some((each) => each.id === step && each.unit !== unit);
 
 export const cancelImport = () => {
   if (isImporting()) set({ draft: undefined });
@@ -310,6 +356,10 @@ export function finishImport() {
   const problem = whyNotReady(draft);
   if (problem || !found) {
     say(problem ?? "");
+    return;
+  }
+  if (found.mesh) {
+    finishMesh(draft, found.name);
     return;
   }
   const { steps, lost, added } = planFor(home, draft);
@@ -336,6 +386,21 @@ export function finishImport() {
     ...(kept < steps.length ? [`${steps.length - kept} not in it any more`] : []),
   ];
   say([`Updated ${count(kept, "part")}`, ...more].join(", ") + ".");
+}
+
+function finishMesh(draft: Draft, file: string) {
+  const { called, replaces, unit, step } = draft;
+  if (!unit) return;
+  const isChanged = isTouched(draft);
+  set({ draft: undefined });
+  if (!replaces) {
+    addMesh({ file, called: stem(called), unit });
+    say(`Imported ${called}.`);
+    return;
+  }
+  if (!isChanged) return;
+  updateMeshes({ from: replaces, file, unit, step });
+  say(called ? `Updated ${cameAs(replaces)} from ${called}.` : "Changed the size.");
 }
 
 // Keeping up

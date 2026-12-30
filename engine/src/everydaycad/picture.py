@@ -31,6 +31,14 @@ from everydaycad.looks import (
     screen_color,
 )
 from everydaycad.measure import Exact, Place
+from everydaycad.mesh_picture import (
+    OpenedMesh,
+    fill_cap,
+    fill_many,
+    stroke_many,
+    whole_mesh,
+)
+from everydaycad.meshes import Mesh
 from everydaycad.overlaps import run
 
 type Array = NDArray[np.float64]
@@ -111,6 +119,23 @@ class _Flat:
     def lines(self, points: Array) -> list[Array]:
         """A row of points as lines in the picture."""
         return [self.to_pixels(points)]
+
+    def pieces(self, lines: Array) -> Array:
+        """Many lines at once, with two points each, as lines in the picture."""
+        return self.to_pixels(lines.reshape(-1, 3)).reshape(-1, 2, 3)
+
+    def outline(self, lines: Array, way: Array) -> Array:
+        """The same for one that goes around something flat, and still does after this.
+        `way` is square to that."""
+        return self.pieces(lines)
+
+    def on_plane(self, pixels: Array, at: Array, way: Array) -> tuple[Array, Array]:
+        """How near a plane is at some pixels, and which places those are."""
+        across = (pixels - (self.width / 2, self.height / 2)) * (1, -1) / self.scale
+        places = (across + self.middle[:2]) @ self.axes[:2]
+        nearer = ((at - places) @ way) / (self.axes[2] @ way)
+        places += nearer[:, None] * self.axes[2]
+        return (places @ self.axes[2] - self.middle[2]) * self.scale, places
 
     def triangles(
         self, corners: Array, normals: Array, striped: NDArray[np.bool_]
@@ -200,6 +225,54 @@ class _Perspective(_Flat):
         pixels = self._project(points[:, :3]).reshape(-1, 3, 3)
         return pixels, points[:, 3:], np.concatenate(marks)
 
+    @override
+    def pieces(self, lines: Array) -> Array:
+        """Without what is too near."""
+        ends = self._seen(lines.reshape(-1, 3)).reshape(-1, 2, 3)
+        ends = ends[(ends[:, :, 2] >= self.nearest).any(axis=1)]
+        ahead = ends[:, :, 2] >= self.nearest
+        meets = self._meets(ends, ~ahead.all(axis=1))
+        ends = np.where(ahead[:, :, None], ends, meets[:, None])
+        return self._project(ends.reshape(-1, 3)).reshape(-1, 2, 3)
+
+    @override
+    def outline(self, lines: Array, way: Array) -> Array:
+        """What is too near slides along the flat thing to where that gets far enough.
+        So it takes no room there, and the rest stays closed."""
+        ends = self._seen(lines.reshape(-1, 3)).reshape(-1, 2, 3)
+        ahead = ends[:, :, 2] >= self.nearest
+        if ahead.all():
+            return self._project(ends.reshape(-1, 3)).reshape(-1, 2, 3)
+        square = (self.axes @ way) * (1, 1, -1)
+        slide = np.array((0.0, 0, 1)) - square[2] * square
+        if slide[2] < 1e-12:  # It is straight ahead, so all of it is as near.
+            return np.zeros((0, 2, 3))
+        crosses = ahead.any(axis=1) & ~ahead.all(axis=1)
+        meets = self._meets(ends, crosses)[crosses]
+        halves = [np.stack((ends[crosses, i], meets), axis=1) for i in range(2)]
+        ends = np.concatenate((ends[~crosses], *halves))
+        short = np.maximum(self.nearest - ends[:, :, 2:], 0)
+        ends = ends + short / slide[2] * slide
+        return self._project(ends.reshape(-1, 3)).reshape(-1, 2, 3)
+
+    def _meets(self, ends: Array, crosses: NDArray[np.bool_]) -> Array:
+        """Where the lines that cross it get too near. For others it says nothing."""
+        start, end = ends[:, 0], ends[:, 1]
+        rise = np.where(crosses, end[:, 2] - start[:, 2], 1)
+        return start + ((self.nearest - start[:, 2]) / rise)[:, None] * (end - start)
+
+    @override
+    def on_plane(self, pixels: Array, at: Array, way: Array) -> tuple[Array, Array]:
+        across = (pixels - (self.width / 2, self.height / 2)) * (1, -1) / self.scale
+        rays = np.column_stack((across, np.full(len(pixels), -1.0))) @ self.axes
+        slope = rays @ way
+        slope[slope == 0] = 1e-300
+        away = ((at - self.at) @ way) / slope
+        places = self.at + away[:, None] * rays
+        is_ahead = away >= self.nearest * (1 - 1e-9)
+        near = self.scale * self.distance / np.where(is_ahead, away, 1)
+        return np.where(is_ahead, near, -np.inf), places
+
     def _crossing(self, start: Array, end: Array) -> Array:
         """Where a line gets too near."""
         part = (self.nearest - start[2]) / (end[2] - start[2])
@@ -207,11 +280,11 @@ class _Perspective(_Flat):
 
 
 def draw(
-    parts: Sequence[Solid | Compound],
+    parts: Sequence[Solid | Compound | Mesh],
     view: View | Place = "corner",
     size: tuple[int, int] = (1200, 900),
     *,
-    close_up: Exact | Place | None = None,
+    close_up: Exact | Mesh | Place | None = None,
     across: float | None = None,
     cut: Cut | None = None,
     looks: Sequence[Look] | None = None,
@@ -260,7 +333,9 @@ def draw(
 
     low, high = _box(parts)
     whole = float(np.linalg.norm(high - low))
-    shown = [Opened(part) for part in parts]
+    shown: list[Opened | OpenedMesh] = [
+        whole_mesh(part) if isinstance(part, Mesh) else Opened(part) for part in parts
+    ]
     if cut:
         shown = cut_away(parts, cut, _to_viewer(cut, toward, camera))
     width, height = size[0] * FINER, size[1] * FINER
@@ -274,7 +349,7 @@ def draw(
     else:
         if close_up is None and across is None:
             # Fit everything in.
-            meshes = [_mesh(part.shape, part.made, detail) for part in shown]
+            meshes = [_triangles(part, detail) for part in shown]
             seen = np.concatenate([corners for corners, _, _ in meshes]) @ axes.T
             start, end = seen.min(axis=0), seen.max(axis=0)
             room = (1 - 2 * MARGIN) * np.array((width, height))
@@ -309,11 +384,12 @@ def draw(
         trim = in_sight
         for part in shown:
             # Fine enough for what is nearest, unless that is right at the camera.
-            start, end = _box([part.shape]) if part.shape.faces() else (low, high)
+            is_empty = isinstance(part, OpenedMesh) or not part.shape.faces()
+            start, end = (low, high) if is_empty else _box([part.shape])
             away = math.dist(np.clip(lens.at, start, end), lens.at)
             scale = lens.scale / max(away, lens.distance / 20)
             fine = max(min(whole / 2000, 0.7 / scale), FINEST)
-            meshes.append(_mesh(part.shape, part.made, fine, trim))
+            meshes.append(_triangles(part, fine, trim))
     elif not meshes:
         detail = max(min(detail, 0.7 / lens.scale), FINEST)
         # A little more than the picture shows, and as deep as everything.
@@ -334,7 +410,7 @@ def draw(
             return [face] if piece is None else list(piece.faces())
 
         trim = in_picture
-        meshes = [_mesh(part.shape, part.made, detail, trim) for part in shown]
+        meshes = [_triangles(part, detail, trim) for part in shown]
     image = np.full((height, width, 3), screen_color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
     # What you can see through comes last, over what is behind it.
@@ -364,6 +440,25 @@ def draw(
             shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
+        part = shown[index]
+        if isinstance(part, OpenedMesh):
+            fill_many(onto, near, triangles[facing], shades.reshape(-1, 3, 3))
+            for cap in part.caps:
+                way = cap.on[1][None]
+                shade = (
+                    lamps.on(way, look)
+                    if lamps
+                    else _light(way) * screen_color(look.color)
+                )
+
+                def is_striped(
+                    x: NDArray[np.int64], y: NDArray[np.int64]
+                ) -> NDArray[np.bool_]:
+                    return (x + leaning * y) % (STRIPE * FINER) < 2 * FINER
+
+                fill_cap(onto, near, cap, lens, shade[0], is_striped)
+            striped = striped[:0]
+            triangles, shades, facing = triangles[:0], shades[:0], facing[:0]
         for triangle, shade, stripes in zip(
             triangles[facing], shades.reshape(-1, 3, 3), striped[facing], strict=True
         ):
@@ -375,9 +470,10 @@ def draw(
     for index in range(len(meshes)):
         if index not in clear:
             paint(index)
-    if len(shown) > 1:
+    exact = [part for part in shown if isinstance(part, Opened)]
+    if len(exact) > 1:
         # Just in front of both parts, which are equally far away there.
-        for clash in find_clashes(shown):
+        for clash in find_clashes(exact):
             mesh = _mesh(Compound([clash]), frozenset(), detail, trim)
             red = np.tile(screen_color(CLASH), (3, 1))
             triangles, _, _ = lens.triangles(*mesh)
@@ -396,6 +492,10 @@ def draw(
     for part, look in zip(shown, looks, strict=True):
         color = look.color if light else look.shaded
         ink = screen_color(EDGE_ON_DARK if is_dark(color) else EDGE)
+        if isinstance(part, OpenedMesh):
+            ends = [part.lines, *(cap.outline for cap in part.caps if not cap.others)]
+            stroke_many(image, behind, np.concatenate(ends), ink, FINER, lens)
+            continue
         for line in _edge_lines(part, lens):
             _stroke(image, behind, line, ink, lens)
 
@@ -449,14 +549,18 @@ def _to_viewer(cut: Cut, toward: Array, camera: Camera | None) -> Place:
     return float(x), float(y), float(z)
 
 
-def _box(parts: Iterable[Exact]) -> tuple[Array, Array]:
-    boxes = [part.bounding_box() for part in parts]
-    low = np.min([tuple(box.min) for box in boxes], axis=0)
-    high = np.max([tuple(box.max) for box in boxes], axis=0)
-    return low, high
+def _box(parts: Iterable[Exact | Mesh]) -> tuple[Array, Array]:
+    ends: list[Array] = []
+    for part in parts:
+        if isinstance(part, Mesh):
+            ends += part.box
+        else:
+            box = part.bounding_box()
+            ends += [np.array(tuple(box.min)), np.array(tuple(box.max))]
+    return np.min(ends, axis=0), np.max(ends, axis=0)
 
 
-def _subject(thing: Exact | Place | None, low: Array, high: Array) -> Array:
+def _subject(thing: Exact | Mesh | Place | None, low: Array, high: Array) -> Array:
     """The corners of the box around what to look at, or the one point."""
     if isinstance(thing, tuple):
         return np.array([thing], dtype=float)
@@ -472,6 +576,17 @@ def _unit(vector: Array) -> Array:
 
 def _all_of(face: Face) -> list[Face]:
     return [face]
+
+
+def _triangles(
+    part: Opened | OpenedMesh,
+    detail: float,
+    trim: Callable[[Face], list[Face]] = _all_of,
+) -> tuple[Array, Array, NDArray[np.bool_]]:
+    if isinstance(part, Opened):
+        return _mesh(part.shape, part.made, detail, trim)
+    corners, normals = part.corners.reshape(-1, 3), part.normals.reshape(-1, 3)
+    return corners, normals, np.zeros(len(part.corners), bool)
 
 
 def _mesh(

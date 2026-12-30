@@ -20,6 +20,7 @@ import { describe } from "@/model/names";
 import { shownParts } from "@/model/open";
 import { asLength } from "@/model/readout";
 import { type Picked, useSelection } from "@/model/selection";
+import { whyNotAs, whyNotWith } from "@/model/works";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import type { Outlined } from "@/server/messages";
@@ -105,6 +106,8 @@ export function outlineOf(document: EcadDocument, selected: Picked[]): Outlined 
   if (others.length) return "Select only one sketch or flat face.";
   if (only.kind === "step" && document.steps.find(({ id }) => id === only.name)?.kind === "sketch")
     return { kind: "sketch", name: only.name };
+  const whyNot = whyNotWith(only.part, "exportOutline");
+  if (whyNot) return whyNot;
   if (only.kind !== "face") return "Select a flat face in the view, or a sketch in the list.";
   const solid = shownParts().find((each) => each.solid.id === only.part)?.solid;
   const face = solid?.faces.find(({ name }) => name === only.name);
@@ -205,7 +208,7 @@ const BUSY = "It is being made. This can take a moment.";
 
 export function whyNotReady(draft: Draft, parts: Part[]) {
   if (draft.isBusy) return BUSY;
-  if (parts.length) return undefined;
+  if (parts.length) return whyNotAs(parts, get().format);
   return draft.isOnlySelected
     ? "Select a part in the view or in the list. Hold Shift for more than one."
     : "There's no part to export yet.";
