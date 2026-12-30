@@ -12,8 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
-from everydaycad.picture import gray_png
 from numpy.typing import NDArray
+
+from everydaycad.picture import gray_png
 
 type Array = NDArray[np.float64]
 

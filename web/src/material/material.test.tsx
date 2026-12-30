@@ -149,7 +149,7 @@ test("another color for one that is built in makes a material of your own", () =
   const made = {
     id: "plastic-2",
     name: "Plastic 2",
-    realistic: { color: "#aa0000", roughness: 0.38, metallic: 0, opacity: 1 },
+    realistic: { color: "#aa0000", roughness: 0.38, metallic: 0, opacity: 1, texture: "plastic" },
   };
   expect(own()).toEqual([red, made]);
   expect(parts()?.[0]?.material).toBe("plastic-2");
