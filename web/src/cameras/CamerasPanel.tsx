@@ -72,7 +72,7 @@ function ActiveCamera({ camera }: { camera: Camera }) {
   const isUsual = SHAPES.some((each) => shapeName(each) === shapeName(shape));
   const shapes = isUsual ? SHAPES : [shape, ...SHAPES];
   return (
-    <section aria-label={camera.name} className="flex flex-col gap-1.5 px-2 pt-1.5">
+    <section aria-label={camera.name} className="flex max-w-80 flex-col gap-1.5 px-2 pt-1.5">
       <Button
         variant="link"
         className="justify-start px-0"

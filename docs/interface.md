@@ -163,6 +163,10 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - Making a group, and **Ground**, first write down where the joints have the parts, as both go by that. So they wait until the parts are built.
   - Ground changes the selected parts at once, and has no panel. The mark for what stays is in the list, once something in the document can move.
 - The Material panel is in `web/src/material/`. A color that is still being picked is in `trying.ts` and only the view shows it, on every part that has the material. The file gets it once, at the end. Its sections have the names of the ways to show parts, Shaded and Realistic.
+- The Cameras panel is in `web/src/cameras/`. The cameras are in the file, and `state.ts` has only which one someone went to last, and whether the edge of its picture shows.
+  - `pose.ts` turns a camera into a `Pose` and back. `picture.py` does the same for a picture, and `pose.test.ts` has numbers from there.
+  - `PictureEdge.tsx` is an element over the view, not a part of it, so it stays whatever the view draws. It puts the shape of the picture in `useView` as `frame`. The view then shows more than usual on all sides (`Pose.wide`), and the picture keeps its 32 degrees. `moveTo` and `flyTo` see to that, so never work out `wide` yourself. Zoom to fit goes by the picture then.
+  - The edge stays while the view moves, so you can find a better view and update the camera from it. It is hidden while a sketch is open.
 - Every measurement comes from the engine. Never measure the triangles, as those are only close.
 
 ## The list of parts and steps

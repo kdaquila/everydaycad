@@ -57,7 +57,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **`version`** is 2 since release 0.2. Files of version 1 open as always, and the next save makes them version 2. What changed is that a part had a `color` before, see [materials](#materials).
 - **`needs`** is the oldest release that can open the file. As release 0.1 only knows version 1, that is `"needs": "0.2"` or newer. EverydayCAD works it out from what is in the file each time it saves one. An older release then says to update. If you write a file by hand, you can leave it out.
 - **Sizes** are in millimetres and angles in degrees. Each is a number, or a formula in text.
-- **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps and joints. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
+- **Ids never change**, even when the name does. No two parts in the file share an id, and the same goes for documents, steps, joints and cameras. A part and the step that makes it can. Ids inside a sketch are unique in that sketch.
 - **Faces and edges** are named after the step that made them, such as `disc/top`.
   - An extrude's `top` is the end on the side its sketch faces, even when it goes the opposite way. The other end is `bottom`, and each side is named after the line, arc, circle or curve that made it, such as `plate/l1`. If that made several sides, each says what it touches, like a piece of a face that was split.
   - A revolve's `start` is the end where its sketch is, and `end` the other one. If it turns both ways, `start` is the one behind the sketch. After a full turn there is neither. Its sides are named as in an extrude. A line that lies on the axis makes no side.
@@ -279,6 +279,19 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - A joint, a relationship or limits between two parts that are held together can be in the file, and rest. That is a problem only if the parts are somewhere that the joint doesn't allow.
   - A group that names the same part twice, one that is gone, or fewer than two parts, is a problem.
   - A version from before these can't open a file with `rigid_groups`. Older files stay as they were.
+- **Cameras** are views that someone saved with a name. They are in a document's `cameras`, which is left out if there are none:
+
+  ```json
+  { "id": "front", "name": "Front", "at": [20, -200, 80], "look_at": [20, 15, 5], "shape": [16, 9] }
+  ```
+
+  - The camera is `at` one place, and `look_at` is in the middle of its picture. Both are x, y and z of the document. They have to be at least 0.01 mm apart.
+  - The picture always shows 32 degrees from top to bottom. So at `look_at` it is 0.5735 times as high as the camera is far away. To see more, move the camera back.
+  - `shape` is how wide the picture is to how high. Neither can be more than 10 times the other.
+  - `"lens": "orthographic"` has no perspective, and shows everything as big as it is at `look_at`. Without `lens` it is `"perspective"`.
+  - Up in the picture is +Z. `"turn": 15` turns the camera around the way it looks, counterclockwise as seen from behind it. If it looks straight down or up, x points to the right before that.
+  - All of these are plain numbers, never formulas. A camera changes no shape.
+  - Where the 3D view is right now isn't in the file.
 - **`links` is gone.** Before release 0.1, a document could have Motion Links there, which tied how one joint moves to how another one does. A file that has some still opens, without them.
   - The app and Python say which ones were left out. All parts stay where they are, and the joints still work. A variable that only a link used stays too.
   - Opening changes nothing on the disk. The first save that changes something writes the file without `links`, and the version before that is in the history with them. Going back to that version leaves them out again, and says so.
