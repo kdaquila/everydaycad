@@ -99,7 +99,10 @@ export function makeScene(subject: Subject) {
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the
   // background, and only its shadows can be seen. From below it would be in the way.
   const floor = around.floor - around.radius * 0.002;
-  if (camera.position.z > floor) {
+  const isFromAbove = subject.isOrthographic
+    ? axes(subject.pose).back.z > -1e-6
+    : camera.position.z > floor;
+  if (isFromAbove) {
     const { r, g, b } = behind.clone().multiplyScalar(Math.PI);
     const ground = new Mesh(
       new PlaneGeometry(),

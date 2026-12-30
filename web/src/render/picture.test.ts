@@ -92,6 +92,11 @@ test("the ground isn't in the way of a look from below", () => {
   expect(meshes(makeScene(subject()))).toHaveLength(2);
   const pose = { target: new Vector3(5, 5, 5), distance: 60, yaw: 0.5, pitch: -0.8 };
   expect(meshes(makeScene(subject({ pose })))).toHaveLength(1);
+  // Without perspective, a look from just a little below already sees under the parts.
+  const level = { ...pose, pitch: 0 };
+  const below = { ...pose, pitch: -0.05 };
+  expect(meshes(makeScene(subject({ pose: level, isOrthographic: true })))).toHaveLength(2);
+  expect(meshes(makeScene(subject({ pose: below, isOrthographic: true })))).toHaveLength(1);
 });
 
 test("clear parts are see-through, and light goes straight on in them", () => {

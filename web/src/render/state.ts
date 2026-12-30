@@ -36,14 +36,7 @@ export const useRender = create<RenderState>(() => ({
 export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
-const BESIDE = new Set([
-  "render",
-  "material",
-  "newVariable",
-  "history",
-  "modelLayout",
-  "saveLayout",
-]);
+const BESIDE = new Set(["render", "material", "history", "modelLayout", "saveLayout"]);
 const OFF = new Set(["Create", "Modify", "Assemble", "View"]);
 const OFF_TOO = new Set(["import", "paste", "delete", "dissolve", "group", "ungroup"]);
 

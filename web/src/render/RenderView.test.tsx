@@ -5,6 +5,8 @@ import { App } from "@/App";
 import { commandOf, whyNotRun } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
 import { onKeyDown } from "@/commands/shortcuts";
+import { startDuplicating } from "@/duplicating/mode";
+import { isDuplicating } from "@/duplicating/state";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
@@ -132,6 +134,8 @@ test("the view is locked meanwhile, and free again afterwards", async () => {
   ] as const)
     expect(whyNotRun(commandOf(id))).toBeTruthy();
   expect(whyNotRun(commandOf("top"))).toBe("Close the render first.");
+  // It has a panel of its own, which would close the render.
+  expect(whyNotRun(commandOf("newVariable"))).toBe("Close the render first.");
   expect(whyNotRun(commandOf("history"))).toBeUndefined();
   await press("Close render");
   expect(tracing.end).toHaveBeenCalled();
@@ -234,6 +238,21 @@ test("a graphics chip that gives up says so, and the app goes on", async () => {
   expect(bar().getByRole("button", { name: "Render again" })).toBeTruthy();
   await press("Close render");
   expect(whyNotRun(commandOf("top"))).toBeUndefined();
+});
+
+test("with no part left, it closes in place of making an empty picture", async () => {
+  await start();
+  act(() => useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [] } })));
+  await press("Render again");
+  expect(useRender.getState().render).toBeUndefined();
+  expect(useWindow.getState().notice).toBe("There's no part to render yet.");
+});
+
+test("a tool that is opened from the Outline closes it", async () => {
+  await start();
+  await act(async () => startDuplicating());
+  expect(isDuplicating()).toBe(true);
+  expect(useRender.getState().render).toBeUndefined();
 });
 
 test("another file closes it", async () => {

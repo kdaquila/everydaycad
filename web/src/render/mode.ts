@@ -1,5 +1,8 @@
 import { download, fileNameFor, whyNotBesideTool } from "@/export/mode";
+import { isDuplicating } from "@/duplicating/state";
 import { isGrouping } from "@/grouping/state";
+import { isImporting } from "@/importing/state";
+import { isInserting } from "@/inserting/state";
 import { shownParts } from "@/model/open";
 import { useMove } from "@/move/state";
 import { type VisiblePart, visibleParts } from "@/section/shown";
@@ -37,14 +40,19 @@ export function whyNotLock() {
   if (whyNotBesideTool()) return whyNotBesideTool();
   if (isGrouping()) return "Finish the rigid group first.";
   if (useMove.getState().isOn) return "Finish moving the part first.";
+  if (isImporting()) return "Finish the import first.";
+  if (isInserting()) return "Finish inserting the part first.";
+  if (isDuplicating()) return "Finish the copies first.";
   return undefined;
 }
+
+const NOTHING = "There's no part to render yet.";
 
 export function whyNotRender() {
   if (get().render) return undefined;
   if (whyNoDocument()) return whyNoDocument();
   if (whyNotLock()) return whyNotLock();
-  return visibleParts().length ? undefined : "There's no part to render yet.";
+  return visibleParts().length ? undefined : NOTHING;
 }
 
 function newPicture() {
@@ -56,13 +64,20 @@ function newPicture() {
 }
 
 export function openRender() {
+  const parts = visibleParts();
+  // Before the first render the button says so, but the last part can also go during one.
+  if (!parts.length) {
+    closeRender();
+    say(NOTHING);
+    return;
+  }
   set({
     render: {
       stage: "preparing",
       samples: 0,
       shown: undefined,
       picture: newPicture(),
-      parts: visibleParts(),
+      parts,
     },
   });
 }
