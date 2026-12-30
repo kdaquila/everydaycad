@@ -91,6 +91,10 @@ IN_SCRIPTS: list[tuple[Mistake, list[str]]] = [
         ["the part itself", 'model.parts["plate"]'],
     ),
     (
+        lambda model, part, sketch: model.export("a.svg", "plate/top"),
+        ["only its name", 'part.face("plate/top")'],
+    ),
+    (
         lambda model, part, sketch: part.extrude(sketch, True),
         ["distance has to be a number", "not True"],
     ),

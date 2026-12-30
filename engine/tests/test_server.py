@@ -1543,6 +1543,18 @@ def test_exports_what_the_page_has(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         assert (head["reply_to"], data[:4]) == (204, b"glTF")
         assert head["triangles"] > 0
 
+        # One outline, with its size.
+        top = {"kind": "face", "part": "base", "name": "base/top"}
+        await send(207, page.file, format="svg", outline=top)
+        head, data = await shapes(page.ws)
+        assert (head["reply_to"], len(head["size"])) == (207, 2)
+        assert data.startswith(b"<?xml")
+        top["name"] = "base/gone"
+        await send(208, page.file, format="dxf", outline=top)
+        about = (await answer(208))["about"]
+        assert about.startswith("Nothing was exported. ")
+        assert "base/gone" in about
+
         await send(205, page.file, format="step", parts=["gone"])
         assert (await answer(205))["kind"] == "not_exported"
 

@@ -322,7 +322,7 @@ const list = [
     name: "Export…",
     menu: "File",
     icon: "file",
-    help: "Makes a STEP, STL or glTF file of the parts, for other programs.",
+    help: "Makes a STEP, STL or glTF file of the parts, or an SVG or DXF file of a sketch or flat face.",
     isOn: isExporting,
     whyNot: whyNotExport,
     run: startExport,

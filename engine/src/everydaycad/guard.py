@@ -684,8 +684,13 @@ class _Rules:
             which = (f"{face} or {edge}", edge, corner)[min(value.count(" & "), 2)]
             return f"That is only its name. Get it from its part: {which}."
         if isinstance(value, str) and "str" not in kind.names:
+            if "/" in value and "Face" in kind.names:
+                way = f'part.face("{value}")'
+                return f"That is only its name. Get it from its part: {way}."
+            # In a list there may be fewer kinds of things than by themselves.
+            names = kind.item.names if several and kind.item else kind.names
             for one, many in (("Sketch", "sketches"), ("Part", "parts")):
-                if one in kind.names:
+                if one in names:
                     return f'By its id or name, that is model.{many}["{value}"].'
         if kind.item and "tuple" not in kind.names and kind.item.fits(value):
             return f"Give a list, even for one: {name}=[...]."

@@ -1530,6 +1530,8 @@ import everydaycad as ecad
 model = ecad.open("two-plates.ecad.json")
 model.export("plates.step")  # every part
 model.export("arm.stl", [model.parts["arm"]], fineness="fine")
+model.export("base.svg", model.parts["base"].face("base/top"))
+print(model.exported_size)  # (90.0, 40.0)
 ```
 
 | | What is in it | For |
@@ -1537,10 +1539,11 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.glb` | Triangles with names, colors, materials and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
 - It replaces that file if it is there, and returns its path. Without a list of parts it takes every part that has a solid, of every document in the file.
 - If a part has a problem, nothing is written, not even the parts that are fine. The `BuildError` names every such part. Give a list without them to export the rest.
-- The file only says EverydayCAD made it, and when. Your name and folders aren't in it.
+- The file only says EverydayCAD made it, and when. Your name and folders aren't in it. A DXF file names ezdxf instead, the library that writes it.
 
 **STEP** keeps round faces round, so it is the one for calculations. Several parts become one assembly, with each part where it is in the model, also if it was [moved](#moving-parts). The material is only its name, such as `steel`, without a density or stiffness, as those aren't in the model either. A part in several loose pieces stays one product with several solids. Programs that use Open CASCADE, such as FreeCAD, may not show the material of such a part, though it is in the file.
 
@@ -1548,6 +1551,29 @@ model.export("arm.stl", [model.parts["arm"]], fineness="fine")
 
 - An STL file can't say what its units are. If another program asks, it is mm.
 - Every mesh is checked before it is written, and has no gaps. Several parts are separate meshes in one file, and most programs show them as one thing. Export them one at a time to keep them apart.
+
+### Outlines for cutters
+
+`model.export("lid.svg", sketch)` or `model.export("lid.dxf", lid.face("lid/top"))` saves one sketch or one flat face:
+
+- **Look at `model.exported_size`** after it: how wide and high the outline is, in mm. If a cutter shows another size, its program didn't read the unit. Both files have it: an SVG says its width and height in mm, and a DXF that its unit is mm.
+- **Construction lines are left out**, and so are points. All other lines of a sketch are in it, also those that don't close. A line that is there twice comes out once, so it isn't cut twice. But lines that only partly lie on top of each other both come out.
+- **A face comes with its holes**, as seen from outside the part. So the bottom is the mirror image of the top. Moving or turning the part changes nothing. It comes out as it is by then, also if you took it before a later step.
+- **In an SVG everything is one path**, so that a program that moves things around keeps the holes in place. It is a line 0.05 mm wide without a fill, which most laser cutters take as one to cut. The top left corner is 0, 0.
+- **In a DXF every line is by itself**, where it is in the sketch, or in a sketch on that face.
+
+Curves aren't broken into short lines:
+
+| | SVG | DXF |
+|---|---|---|
+| Lines, circles and arcs | Exact, with arcs of a quarter circle at most | Exact |
+| Curves, ellipses and parabolas | Exact | Exact |
+| Conics with a `rho` above 0.5 | Curves, within 0.001 mm | Exact |
+| Other curves of a face, such as where a round cut leans | Curves, within 0.001 mm | Curves, within 0.001 mm |
+
+Exact is as near as the numbers in the file: an SVG has 6 decimals.
+
+Not every program reads all of a DXF. Some leave out its curves (`SPLINE`) and ellipses. If something is missing, use the SVG.
 
 ### How fine the triangles are
 

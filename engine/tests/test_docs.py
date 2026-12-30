@@ -91,6 +91,7 @@ def test_the_python_api_examples(
     assert (tmp_path / "Shoe box.ecad.json").exists()
     assert (tmp_path / "plates.step").exists()
     assert (tmp_path / "arm.stl").exists()
+    assert (tmp_path / "base.svg").exists()
 
     file, _ = read("two-plates.ecad.json")
     assert file.variables[0].value == 90

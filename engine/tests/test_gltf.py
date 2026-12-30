@@ -391,7 +391,7 @@ def test_a_broken_model_is_not_exported(tmp_path: Path):
     with pytest.raises(ValueError, match="nothing to export"):
         ecad.new("Empty").export(path)
     model = ecad.open(EXAMPLE)
-    with pytest.raises(ValueError, match=r"end in \.step, \.stl or \.glb"):
+    with pytest.raises(ValueError, match=r"end in \.step, \.stl, \.glb, \.svg or"):
         model.export(tmp_path / "plates.obj")
 
     joint = model.file.documents[0].joints[0]
