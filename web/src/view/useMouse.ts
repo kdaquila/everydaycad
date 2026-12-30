@@ -1,8 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
-import { pan } from "./orbit";
-import { letGo, placeAt, turnView } from "./pivot";
-import { moveTo, useView, zoomAt } from "./view";
+import { letGo, placeAt, slideView, turnView } from "./pivot";
+import { zoomAt } from "./view";
 
 const RADIANS_PER_PIXEL = 0.008;
 /** How far the mouse may slip during a click before it counts as a drag. */
@@ -77,7 +76,7 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
       }
       letGo();
       const half = element.clientHeight / 2;
-      return moveTo(pan(useView.getState().pose, -dx / half, dy / half));
+      return slideView(-dx / half, dy / half);
     };
     const stopDragging = onDrag(element, onMove, letGo);
 

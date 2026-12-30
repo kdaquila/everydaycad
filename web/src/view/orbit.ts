@@ -12,9 +12,9 @@ export interface Pose {
   roll?: number;
   /** How many times more it shows than `FIELD_OF_VIEW`, for room around the picture of a camera. */
   wide?: number;
-  /** How far in front of the camera the place is that it last turned around, unless that is
-   * `distance`. Only with perspective. `settled` puts the target there. */
-  depth?: number;
+  /** How much nearer than the target the place is that it last turned around. `settled` puts the
+   * target there. */
+  ahead?: number;
 }
 
 export const FIELD_OF_VIEW = MathUtils.degToRad(32);
@@ -84,34 +84,37 @@ export function turn(before: Pose, yaw: number, pitch: number, around?: Vector3)
     .addScaledVector(to.right, -off.dot(from.right))
     .addScaledVector(to.up, -off.dot(from.up))
     .addScaledVector(to.back, -off.dot(from.back));
-  const { depth: _, ...rest } = after;
-  const depth = before.distance - off.dot(from.back);
-  const isSame = Math.abs(depth - before.distance) < before.distance * 1e-9;
-  // Something else can have moved the view past that place during the drag.
-  return isSame || depth <= 0 ? { ...rest, target } : { ...rest, target, depth };
+  const { ahead: _, ...rest } = after;
+  const ahead = off.dot(from.back);
+  const isThere = Math.abs(ahead) < before.distance * 1e-9;
+  return isThere ? { ...rest, target } : { ...rest, target, ahead };
 }
 
 /**
  * The same view, with its target as far away as the place that it last turned around. Otherwise
  * the target ends up far from the parts after a few turns, and zooming in would go through them.
+ * Without perspective (`isFlat`) the distance only says how much shows, so that stays.
  */
-export function settled(pose: Pose): Pose {
-  const { depth, ...rest } = pose;
-  if (depth === undefined) return pose;
-  const target = pose.target.clone().addScaledVector(axes(pose).back, pose.distance - depth);
-  return { ...rest, target, distance: depth };
+export function settled(pose: Pose, isFlat: boolean): Pose {
+  const { ahead, ...rest } = pose;
+  if (ahead === undefined) return pose;
+  // Something else can have moved the view past that place.
+  if (!isFlat && ahead >= pose.distance) return rest;
+  const target = pose.target.clone().addScaledVector(axes(pose).back, ahead);
+  return { ...rest, target, distance: isFlat ? pose.distance : pose.distance - ahead };
 }
 
 /** Puts the target as far away as a place. Without perspective nobody sees a difference. */
 export function asFarAs(pose: Pose, place: Vector3): Pose {
   const { back } = axes(pose);
   const off = place.clone().sub(pose.target).dot(back);
-  return { ...pose, target: pose.target.clone().addScaledVector(back, off) };
+  const { ahead: _, ...rest } = pose;
+  return { ...rest, target: pose.target.clone().addScaledVector(back, off) };
 }
 
 /** Slides the view. `right` and `up` are parts of half the view's height. */
 export function pan(pose: Pose, right: number, up: number): Pose {
-  const half = halfHeight(settled(pose));
+  const half = halfHeight(pose);
   const directions = axes(pose);
   const target = pose.target
     .clone()

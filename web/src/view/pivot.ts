@@ -4,9 +4,9 @@ import { create } from "zustand";
 import { visibleSolids } from "@/section/shown";
 
 import { lensOf, pixelIn } from "./lens";
-import { asFarAs, settled, turn } from "./orbit";
+import { asFarAs, pan, turn } from "./orbit";
 import { castRay, rayAt, spot } from "./pick";
-import { isOrthographic, moveTo, useView } from "./view";
+import { heading, isOrthographic, moveTo, poseNow, useView } from "./view";
 
 /** What the view turns around, during a drag that turns it. */
 export const usePivot = create<{ at: Vector3 | undefined }>(() => ({ at: undefined }));
@@ -32,11 +32,19 @@ export function placeAt(element: HTMLElement, mouse: { x: number; y: number }) {
  */
 export function turnView(yaw: number, pitch: number, find?: () => Vector3 | undefined) {
   const view = useView.getState();
-  const { pose } = view;
-  const at = usePivot.getState().at ?? find?.() ?? settled(pose).target;
+  const at = usePivot.getState().at ?? find?.() ?? poseNow().target;
   usePivot.setState({ at });
   // The first turn away from a side brings perspective back, so its size must fit that place.
-  moveTo(turn(isOrthographic(view) ? asFarAs(pose, at) : pose, yaw, pitch, at));
+  const isLeaving = isOrthographic(view) && !heading().orthographic;
+  moveTo(turn(isLeaving ? asFarAs(view.pose, at) : view.pose, yaw, pitch, at));
+}
+
+/** Slides the view, as `pan` does, so that what it last turned around keeps up with the mouse. */
+export function slideView(right: number, up: number) {
+  const { pose } = useView.getState();
+  const now = poseNow();
+  const target = pan(now, right, up).target.sub(now.target).add(pose.target);
+  moveTo({ ...pose, target });
 }
 
 export const letGo = () => usePivot.setState({ at: undefined });
