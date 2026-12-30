@@ -15,7 +15,7 @@ const groups: CommandId[][] = [
   ["snapping"],
   ["section"],
   ["orthographic", "zoomToFit"],
-  ["xray", "wireframe", "shaded", "edges", "materials"],
+  ["xray", "wireframe", "shaded", "edges", "realistic"],
 ];
 
 const sectioning: CommandId[] = ["editSection", "flipSection"];
@@ -50,7 +50,7 @@ export function ViewBar() {
             <CommandButton key={id} id={id} compact />
           ))}
           {ids.includes("section") && <MoreMenu label="Section" ids={sectioning} />}
-          {ids.includes("materials") && <ViewOptions />}
+          {ids.includes("realistic") && <ViewOptions />}
         </ToolGroup>
       ))}
     </div>

@@ -26,7 +26,7 @@ test("the toolbar has what you switch often, in groups", () => {
     ["Snapping"],
     ["Section view", "Section"],
     ["Orthographic", "Zoom to fit"],
-    ["X-ray", "Wireframe", "Shaded", "Shaded with edges", "Material preview", "View options"],
+    ["X-ray", "Wireframe", "Shaded", "Shaded with edges", "Realistic", "View options"],
   ]);
 });
 

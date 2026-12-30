@@ -135,7 +135,7 @@ def _from_room(normals: Array, toward: Array, rough: float, light: Light) -> Arr
 
 
 def _lit(normals: Array, toward: Array, look: Look, light: Light, room: Array) -> Array:
-    """What the page's Material preview does, apart from shadows: a room of glowing
+    """What the page's Realistic mode does, apart from shadows: a room of glowing
     panels that reflect in the surface, and a sun."""
     preset = _NUMBERS["lights"][light]
     base = linear_color(look.color)

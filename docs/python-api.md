@@ -1416,7 +1416,7 @@ New steps always go at the end.
 | `size=(1200, 900)` | The picture's size in pixels. |
 
 - A part has its own `color`, or else the one of its material. The colors of the others go by the order of the parts: blue, tan, green, purple, olive, and then blue again.
-- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Material preview, but there are no shadows. It can take a second or two longer.
+- Without a `light`, every color is plain and nothing is see-through, which is best for checking shapes. With one, metal reflects and acrylic is clear, as in the app's Realistic mode, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.

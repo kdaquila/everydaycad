@@ -289,7 +289,7 @@ function rebuild() {
   paint();
 }
 const item = s => ({ face: geo.faces, edge: geo.edges, point: geo.points })[s.t]?.find(g => g.id === s.id);
-let ring3 = null; // outline around a selected part in Material preview, so the selection color doesn't hide the material
+let ring3 = null; // outline around a selected part in the Realistic mode, so the selection color doesn't hide the material
 function paint() {
   const d = doc(), featSel = new Set(sel.filter(s => s.t === 'feat').map(s => s.id)), faceSel = new Set(sel.filter(s => s.t === 'face').map(s => s.id)), partSel = new Set(sel.filter(s => s.t === 'part').map(s => s.id)), cur = edit?.id, pv = S.shade === 'preview';
   if (pv) relight();
@@ -969,7 +969,7 @@ function drawMat() {
   const p = matPart(), m = p.mat || LIB[0], lib = [...LIB, ...file().mats], same = x => ['name', 'color', 'rough', 'metal', 'trans', 'dens'].every(k => x[k] === m[k]), hit = lib.find(same), rng = (k, n) => `<label class="f"><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k]}"></label>`;
   if (P.material.el.contains(document.activeElement) && document.activeElement.type === 'range') return;
   P.material.el.innerHTML = `<div class="who"><span>${doc().parts.length > 1 ? 'Part' : ''} <b>${esc(p.name)}</b></span><span class="dimmed">${esc(m.name)}${hit ? '' : ', edited'}</span></div><div class="sw">${lib.map((x, i) => `<button data-i="${i}" class="${x === hit ? 'on' : ''}" aria-pressed="${x === hit}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>
-  ${S.shade === 'preview' ? '' : '<button id="showm">Show it in Material preview</button>'}<label class="f"><span>Color</span><input type="color" data-m="color" value="${m.color}"></label>${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}<label class="f"><span>Density</span><span class="num"><input type="text" inputmode="decimal" data-m="dens" value="${m.dens}"> g/cm³</span></label>${hit ? '' : '<button id="savem">Save as a new material</button>'}`;
+  ${S.shade === 'preview' ? '' : '<button id="showm">Show it in Realistic</button>'}<label class="f"><span>Color</span><input type="color" data-m="color" value="${m.color}"></label>${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('trans', 'Transparency')}<label class="f"><span>Density</span><span class="num"><input type="text" inputmode="decimal" data-m="dens" value="${m.dens}"> g/cm³</span></label>${hit ? '' : '<button id="savem">Save as a new material</button>'}`;
 }
 let matB = null;
 P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'dens') return; matB ??= snapFile(); const p = matPart(); p.mat = { ...(p.mat || LIB[0]), [k]: k === 'color' ? e.target.value : +e.target.value }; paint(); };
@@ -1048,7 +1048,7 @@ $('#q').oninput = () => { hi = 0; drawHits(); };
 $('#q').onkeydown = e => { e.stopPropagation(); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi += e.key === 'ArrowDown' ? 1 : -1; drawHits(); } if (e.key === 'Enter') { e.preventDefault(); fire(hi); } if (e.key === 'Escape') { $('#find').hidden = true; over.focus(); } };
 $('#hits').onclick = e => { const b = e.target.closest('[data-h]'); if (b) fire(+b.dataset.h); };
 let pie = null;
-const PIES = { z: { t: 'Shading', o: [['wire', 'Wireframe', 'wire'], ['edges', 'Shaded with edges', 'edges'], ['preview', 'Material preview', 'preview'], ['shaded', 'Shaded', 'shaded']], cur: k => S.shade === k, f: k => { S.shade = k; } } };
+const PIES = { z: { t: 'Shading', o: [['wire', 'Wireframe', 'wire'], ['edges', 'Shaded with edges', 'edges'], ['preview', 'Realistic', 'preview'], ['shaded', 'Shaded', 'shaded']], cur: k => S.shade === k, f: k => { S.shade = k; } } };
 const DIR = [[-1, 0, 4], [1, 0, 6], [0, 1, 2], [0, -1, 8]]; // left, right, bottom, top: positions never change
 function openPie(k) {
   closePop(); hideCard(); const x = clamp(lastX || innerWidth / 2, 200, Math.max(200, innerWidth - 200)), y = clamp(lastY || innerHeight / 2, 100, innerHeight - 100), d = PIES[k], rx = Math.min(140, innerWidth * .27);
@@ -1066,7 +1066,7 @@ function drawView() {
   $('#viewbar').innerHTML = `<div>${b('snapOn', 'snap', 'Snapping', 'Pulls new points to corners, midpoints, centers, edges and the grid. Hold Ctrl to flip it for a moment.', S.snapOn)}</div>
   <div>${b('section', 'section', 'Section view', 'Cuts the view open to look inside. Not built in this mockup.', false)}<button data-v="section" class="chev" aria-label="Section" data-tip="Moves or flips the section. Not built in this mockup."></button></div>
   <div>${b('ortho', flat ? 'ortho' : 'persp', flat ? 'Orthographic' : 'Perspective', flat ? 'Parallel lines stay parallel. Click for perspective.' : 'Things shrink with distance. Click for orthographic.', flat, '5')}${b('fit', 'part', 'Zoom to fit', 'Moves the view so that everything is in it.', false, 'Home')}</div>
-  <div>${b('xray', 'xray', 'X-ray', 'See and select edges through the part.', S.xray, 'Alt Z')}${[['wire', 'Wireframe', 'Only the edges.'], ['shaded', 'Shaded', 'Surfaces without edge lines.'], ['edges', 'Shaded with edges', 'Surfaces with crisp edge lines.'], ['preview', 'Material preview', 'Shows materials, reflections and shadows.']].map(o => b('sh-' + o[0], o[0], o[1], o[2], S.shade === o[0], 'Z')).join('')}<button data-v="options" class="chev" aria-label="View options" data-tip="The rest of how the view looks."></button></div>`;
+  <div>${b('xray', 'xray', 'X-ray', 'See and select edges through the part.', S.xray, 'Alt Z')}${[['wire', 'Wireframe', 'Only the edges.'], ['shaded', 'Shaded', 'Surfaces without edge lines.'], ['edges', 'Shaded with edges', 'Surfaces with crisp edge lines.'], ['preview', 'Realistic', 'Shows materials, reflections and shadows.']].map(o => b('sh-' + o[0], o[0], o[1], o[2], S.shade === o[0], 'Z')).join('')}<button data-v="options" class="chev" aria-label="View options" data-tip="The rest of how the view looks."></button></div>`;
 }
 $('#viewbar').onclick = e => {
   const v = e.target.closest('[data-v]')?.dataset.v; if (!v) return; hideCard(); if (v.startsWith('sh-')) { S.shade = v.slice(3); drawView(); drawMat(); return paint(); }
@@ -1074,7 +1074,7 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Material preview' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
+  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
   $('#pop .sl').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
 }
 function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }

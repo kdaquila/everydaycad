@@ -64,7 +64,7 @@ const CUT_DOOMED = 6;
 /** Changes only the color, as new materials would have to be compiled for each step of a drag. */
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
   const [plain, lighter, , , cut] = materials;
-  const read = shading === "materials" ? linear : (text: string) => new Color(text);
+  const read = shading === "realistic" ? linear : (text: string) => new Color(text);
   const color = read(look.color);
   plain?.color.copy(color);
   cut?.color.copy(color);
@@ -98,7 +98,7 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
     opacity: isXray ? 0.42 : 1,
     depthWrite: !isXray,
   };
-  if (shading === "materials") {
+  if (shading === "realistic") {
     // Something clear stays clear. X-ray makes everything else so.
     const seen = look.opacity < 1 ? { ...options, ...clear(look.opacity) } : options;
     return [
@@ -262,8 +262,8 @@ const Body = memo(function Body(part: BodyProps) {
     );
   }, [solid, outline]);
   const isWireframe = shading === "wireframe";
-  const isReal = shading === "materials";
-  // In Material preview, a selected part only gets orange edges, or you couldn't see its material.
+  const isReal = shading === "realistic";
+  // In the Realistic mode, a selected part only gets orange edges, or you couldn't see its material.
   // A step that made all of it, such as the one that was just added, counts as the part.
   const isWhole = selected.some((thing) => isAllOf(thing, drawn));
   const isOutlined = isReal && isWhole;
@@ -450,7 +450,7 @@ export function Parts() {
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);
   const isOpen = useServer((state) => state.solids !== null);
-  const isReal = useView((view) => view.shading === "materials");
+  const isReal = useView((view) => view.shading === "realistic");
   useEffect(() => {
     if (!isOpen) return;
     // A sketch opened before this keeps its view. What you go back to afterwards shows it all.

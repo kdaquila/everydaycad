@@ -182,7 +182,7 @@ const placing = <const Id extends string>(
   run: () => startPlacing(kind),
 });
 
-/** A light for Material preview. Picking one never changes the way the parts are shown. */
+/** A light for the Realistic mode. Picking one never changes the way the parts are shown. */
 const lighting = <const Id extends Light>(
   command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn"> & { id: Id },
 ): Command & { id: Id } => ({
@@ -1204,29 +1204,29 @@ const list = [
     run: () => useView.setState({ shading: "edges" }),
   },
   {
-    id: "materials",
-    name: "Material preview",
+    id: "realistic",
+    name: "Realistic",
     menu: "View",
     icon: "materials",
     help: "Shows what the parts are made of, with reflections and shadows.",
-    isOn: () => useView.getState().shading === "materials",
-    run: () => useView.setState({ shading: "materials" }),
+    isOn: () => useView.getState().shading === "realistic",
+    run: () => useView.setState({ shading: "realistic" }),
   },
   lighting({
     id: "studio",
     name: "Studio light",
-    help: "For Material preview. Soft and even, from big lamps.",
+    help: "For the Realistic mode. Soft and even, from big lamps.",
     startsGroup: true,
   }),
   lighting({
     id: "workshop",
     name: "Workshop light",
-    help: "For Material preview. Warm, under two long tubes.",
+    help: "For the Realistic mode. Warm, under two long tubes.",
   }),
   lighting({
     id: "outdoors",
     name: "Outdoor light",
-    help: "For Material preview. Low sun and a blue sky.",
+    help: "For the Realistic mode. Low sun and a blue sky.",
   }),
   {
     id: "history",

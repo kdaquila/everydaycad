@@ -143,9 +143,9 @@ function ColorField({ parts, place, usual }: Chosen) {
 }
 
 function Choices({ parts, document }: { parts: Part[]; document: EcadDocument }) {
-  const isPreview = useView((view) => view.shading === "materials");
+  const isPreview = useView((view) => view.shading === "realistic");
   const place = document.parts.findIndex(({ id }) => id === parts[0]?.id);
-  const preview = commandOf("materials");
+  const preview = commandOf("realistic");
   const file = useServer((state) => state.file);
   const usual = useMemo(() => {
     const { material: _m, color: _c, ...bare } = parts[0]!;
@@ -166,7 +166,7 @@ function Choices({ parts, document }: { parts: Part[]; document: EcadDocument })
         onClick={() => runCommand(preview)}
       >
         <Icon name={preview.icon} />
-        Show it in Material preview
+        Show it in Realistic
       </Button>
     </div>
   );
