@@ -8,6 +8,7 @@ import { isLofting, useLoft } from "@/loft/state";
 import { isMirroringAsDrawn, useMirroring } from "@/mirror/state";
 import { isShelling, useShell } from "@/shell/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
+import { hiddenNow, useHidden } from "@/hiding/look";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
 import { isQuick, useQuick } from "@/quick/state";
@@ -221,15 +222,17 @@ function showPreview(
   });
 }
 
-/** Without the parts that are right inside another one now. `work` is what the open tool is about. */
+/** Without the parts that are right inside another one now. `work` is what the open tool is about. One
+ * that someone hid doesn't count, or it would stand for the others and nothing would show. */
 function apart(
   parts: ShownPart[],
   file: EcadFile | null,
   document: EcadDocument | undefined,
   work: string,
+  gone: ReadonlySet<string>,
 ) {
   if (!file || !document) return parts;
-  const ids = parts.map(({ solid }) => solid.id);
+  const ids = parts.flatMap(({ solid }) => (gone.has(solid.id) ? [] : [solid.id]));
   const hidden = hiddenTwins(file, document, ids, work);
   return hidden.size ? parts.filter(({ solid }) => !hidden.has(solid.id)) : parts;
 }
@@ -240,14 +243,15 @@ export function useHidesTwins() {
   const file = useServer((state) => state.file);
   const solids = useServer((state) => state.solids);
   const work = useAtWork();
+  const gone = useHidden();
   const asDrawn = useAsDrawn();
   return useMemo(() => {
     const parts = asDrawn ? show(file, document, solids, AS_DRAWN) : [];
-    return apart(parts, file, document, work).length < parts.length;
-  }, [file, document, solids, work, asDrawn]);
+    return apart(parts, file, document, work, gone).length < parts.length;
+  }, [file, document, solids, work, gone, asDrawn]);
 }
 
-/** What the view shows: the parts as they are, or as they would be after what is being done. */
+/** What there is in the view, also what is hidden: the parts as they are, or as they would be after what is being done. */
 export function useShownParts() {
   const document = useCurrentDocument();
   const file = useServer((state) => state.file);
@@ -255,26 +259,28 @@ export function useShownParts() {
   const preview = usePreview((state) => state.preview);
   const placeOf = usePlaces();
   const work = useAtWork();
+  const gone = useHidden();
   return useMemo(() => {
     const parts = preview
       ? showPreview(preview, file, document, placeOf)
       : show(file, document, solids, placeOf);
-    return placeOf === AS_DRAWN ? apart(parts, file, document, work) : parts;
-  }, [file, document, solids, preview, placeOf, work]);
+    return placeOf === AS_DRAWN ? apart(parts, file, document, work, gone) : parts;
+  }, [file, document, solids, preview, placeOf, work, gone]);
 }
 
 export function shownParts() {
   const { preview } = usePreview.getState();
   const [file, document] = [useServer.getState().file, currentDocument()];
   const parts = preview ? showPreview(preview, file, document, places()) : shownNow();
-  return isAsDrawn() ? apart(parts, file, document, atWork()) : parts;
+  return isAsDrawn() ? apart(parts, file, document, atWork(), hiddenNow()) : parts;
 }
 
 /** Which of these solids can be clicked: not those of copies that are left out of the view now. */
 export function notInside(solids: Solid[]) {
   const [file, document] = [useServer.getState().file, currentDocument()];
   if (!file || !document || !isAsDrawn()) return solids;
-  const ids = solids.map(({ id }) => id);
+  const gone = hiddenNow();
+  const ids = solids.flatMap(({ id }) => (gone.has(id) ? [] : [id]));
   const hidden = hiddenTwins(file, document, ids, atWork());
   return hidden.size ? solids.filter(({ id }) => !hidden.has(id)) : solids;
 }

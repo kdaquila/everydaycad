@@ -4,6 +4,7 @@ import { type RefObject, useEffect } from "react";
 import { hover } from "@/model/selection";
 import { whyNotWith } from "@/model/works";
 import { madePlanes, nameOf } from "@/plane/bases";
+import { notHidden } from "@/hiding/look";
 import { visibleSolids } from "@/section/shown";
 import { currentDocument } from "@/state/file";
 import { say, useWindow } from "@/state/window";
@@ -58,7 +59,7 @@ type Mouse = PointerEvent | MouseEvent;
 function aimAt(element: HTMLElement, event: Mouse) {
   const { x, y } = pixelIn(element, event);
   const ray = rayAt(lensOf(element), x, y);
-  const on = squareAt(useView.getState().pose, ray, madePlanes());
+  const on = squareAt(useView.getState().pose, ray, notHidden(madePlanes()));
   const face = on ? null : castRay(visibleSolids(), ray);
   return { on, face: face?.thing ?? null };
 }

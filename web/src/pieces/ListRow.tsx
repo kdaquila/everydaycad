@@ -59,6 +59,7 @@ export function ListRow({
   isSelected,
   isRelated,
   isDoomed,
+  isFaint,
   isCurrent,
   isAt,
   problems = [],
@@ -90,6 +91,8 @@ export function ListRow({
   isRelated?: boolean;
   /** Is about to be deleted, or won't work without what is. */
   isDoomed?: boolean;
+  /** Isn't in the 3D view now, such as a part that is hidden. */
+  isFaint?: boolean;
   /**
    * For a list that the arrow keys move through. Only one of its rows has this, which is the one that
    * Tab goes to. Leave it out if every row can be reached with Tab.
@@ -152,7 +155,11 @@ export function ListRow({
             data-row={isCurrent === undefined ? undefined : ""}
             tabIndex={isCurrent === false ? -1 : undefined}
             aria-current={isSelected}
-            className={cn("w-full rounded-control px-2 text-left", isHeading && "font-semibold")}
+            className={cn(
+              "w-full rounded-control px-2 text-left",
+              isHeading && "font-semibold",
+              isFaint && "opacity-50",
+            )}
             onClick={onClick}
             onDoubleClick={onDoubleClick}
           >

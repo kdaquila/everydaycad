@@ -2,9 +2,11 @@ import { create } from "zustand";
 
 import { useArray } from "@/array/state";
 import { useBlend } from "@/blend/state";
+import { useCombine } from "@/combining/state";
 import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { useHole } from "@/hole/state";
+import { useJoint } from "@/joint/state";
 import { useLoft } from "@/loft/state";
 import { useMirroring } from "@/mirror/state";
 import { usePlane } from "@/plane/state";
@@ -48,6 +50,8 @@ const STORES = [
   useShell,
   useHole,
   useQuick,
+  useJoint,
+  useCombine,
 ] as const;
 
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
@@ -80,13 +84,15 @@ export function useAtWork() {
     useShell(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
     useQuick(({ draft }) => idsIn(draft)),
+    useJoint(({ draft }) => idsIn(draft)),
+    useCombine(({ draft }) => idsIn(draft)),
     useSelection(({ selected }) => picked(selected)),
     useLeftOn(({ selected }) => picked(selected)),
   ]);
 }
 
 /** The parts that those have to do with, also by way of a sketch that is on one. */
-function partsAt({ steps }: EcadDocument, work: string) {
+export function partsAt({ steps }: EcadDocument, work: string) {
   const ids = new Set(work.split("\n"));
   const parts = new Set(
     [...ids].flatMap((id) => (id.startsWith("part ") ? [id.slice("part ".length)] : [])),

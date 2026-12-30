@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { areaAt, areasOf } from "@/area/areas";
 import type { AreaShape, SketchPlane } from "@/server/messages";
+import { notHidden } from "@/hiding/look";
 import { useBuilt } from "@/sketch/built";
 import { meet, planeOf } from "@/sketch/plane";
 import { currentDocument, sketchIn } from "@/state/file";
@@ -33,7 +34,7 @@ function under(element: HTMLElement, mouse: { x: number; y: number }): Aimed | u
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lensOf(element), x, y);
   const { sketches } = useBuilt.getState();
-  const found = (currentDocument()?.steps ?? []).flatMap((step) => {
+  const found = notHidden(currentDocument()?.steps ?? []).flatMap((step) => {
     const shape = step.kind === "sketch" ? sketches.get(step.id) : undefined;
     const spot = shape && meet(planeOf(shape.plane), ray);
     const area = spot && areaAt(areasOf(step.id), spot.at);

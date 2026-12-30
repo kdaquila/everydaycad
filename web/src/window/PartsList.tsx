@@ -47,6 +47,8 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { switchHidden, whyNotSwitch } from "@/hiding/mode";
+import { useHiding } from "@/hiding/state";
 import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
@@ -80,7 +82,7 @@ import {
   useCurrentDocument,
 } from "@/state/file";
 import { isMirrorImage } from "@/state/repeating";
-import { isShown, useWindow } from "@/state/window";
+import { isShown, say, useWindow } from "@/state/window";
 import { Said } from "@/pieces/Said";
 
 /** Steps that a selected face, edge or corner is named after. */
@@ -193,6 +195,27 @@ function openMenu(event: MouseEvent, key: string, things: Picked[]) {
   useList.setState({ menu: { key, x, y } });
 }
 
+/** Takes a part out of the 3D view, and shows it again. For a hidden part it is always there. */
+function Eye({ part, name, isHidden }: { part: string; name: string; isHidden: boolean }) {
+  const label = `${isHidden ? "Show" : "Hide"} ${name}`;
+  return (
+    <Button
+      size="icon"
+      tabIndex={-1}
+      aria-label={label}
+      title={label}
+      className={isHidden ? undefined : "hidden group-hover/row:inline-flex"}
+      onClick={() => {
+        const problem = whyNotSwitch(part);
+        if (problem) say(problem);
+        else switchHidden([part]);
+      }}
+    >
+      <Icon name={isHidden ? "hidden" : "shown"} />
+    </Button>
+  );
+}
+
 /** They only show up under the mouse and on the selected row, as in the mockup. */
 function RowActions({
   name,
@@ -235,6 +258,8 @@ interface RowState {
   isSelected: boolean;
   isRelated: boolean;
   isDoomed: boolean;
+  /** Whether its part was taken out of the 3D view. */
+  isFaint: boolean;
   isCurrent: boolean;
   isAt: boolean;
   isRenaming: boolean;
@@ -467,7 +492,14 @@ const HeadingRow = memo(function HeadingRow({
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={() => useList.setState({ renaming: key })}
       onContextMenu={(event) => openMenu(event, key, things)}
-      actions={<RowActions name={name} things={things} rowKey={key} />}
+      actions={
+        <>
+          {"id" in of && detail === undefined && (
+            <Eye part={of.id} name={name} isHidden={state.isFaint} />
+          )}
+          <RowActions name={name} things={things} rowKey={key} />
+        </>
+      }
     />
   );
 });
@@ -504,6 +536,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const selected = useSelection((state) => state.selected);
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
+  const hidden = useHiding((state) => state.hidden);
   // What was selected out of sight is scrolled to once the list shows.
   const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
@@ -564,6 +597,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isSelected={chosen.has(step.id)}
         isRelated={related.has(step.id)}
         isDoomed={doomed.has(step.id)}
+        isFaint={hidden.has(step.part ?? "")}
         {...stateOf(stepKey(step.id))}
       />
     );
@@ -584,6 +618,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           isFolded={isFolded}
           isSelected={steps.every(({ id }) => chosen.has(id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
+          isFaint={hidden.has(group.part)}
           {...heading(steps, isFolded)}
           {...stateOf(key)}
         />
@@ -624,6 +659,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
               isStaying={staying.has(part.id)}
+              isFaint={hidden.has(part.id)}
               importedAs={imported.get(part.id)}
               detail={usedBy(part.id)}
               {...heading(steps, isFolded)}
@@ -651,6 +687,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               )}
               isRelated={joint.parts.some((id) => chosenParts.has(id))}
               isDoomed={doomedJoints?.includes(joint.id) ?? false}
+              isFaint={false}
               {...stateOf(jointKey(joint.id))}
             />
           ))}
@@ -675,6 +712,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               )}
               isRelated={group.parts.some((id) => chosenParts.has(id))}
               isDoomed={doomedGroups?.includes(group.id) ?? false}
+              isFaint={false}
               {...stateOf(rigidGroupKey(group.id))}
             />
           ))}

@@ -5,6 +5,7 @@ import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, Position } from "@/format";
 import { useAimedPlane, useMirroring } from "@/mirror/state";
 import { usePlaces } from "@/model/open";
+import { useHidden } from "@/hiding/look";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -241,13 +242,17 @@ function Made() {
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
+  const hidden = useHidden();
   if (isSketching) return null;
   /** How it is drawn, or nothing if it isn't. */
-  const lookOf = ({ id, on }: { id: string; on: string }) => {
+  const lookOf = ({ id, on, part = "" }: { id: string; on: string; part?: string }) => {
     if (id === draft?.id) return undefined;
     if (doomed.has(id)) return "doomed";
-    if (draft || isMirrorAsking) return aimed?.on === on ? "aimed" : "plain";
-    if (selected.some(({ kind, name }) => kind === "step" && name === id)) return "selected";
+    const isAsking = draft !== undefined || isMirrorAsking;
+    const isSelected = selected.some(({ kind, name }) => kind === "step" && name === id);
+    if (hidden.has(part) && (isAsking || !isSelected)) return undefined;
+    if (isAsking) return aimed?.on === on ? "aimed" : "plain";
+    if (isSelected) return "selected";
     const isUsed = [...(users.get(on) ?? [])].some((user) => user !== id);
     return isUsed ? undefined : "faint";
   };

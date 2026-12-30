@@ -4,6 +4,7 @@ import { Vector3 } from "three";
 import type { EcadDocument, PartPlace, Sketch } from "@/format";
 import { fits } from "@/model/fits";
 import { describe, stepsIn } from "@/model/names";
+import { notHidden, useHidden } from "@/hiding/look";
 import { places, shownParts, usePlaces } from "@/model/open";
 import { isOnlyCounted, type Picked } from "@/model/selection";
 import { placingOf, pointIn, wayIn } from "@/move/placing";
@@ -59,11 +60,16 @@ export function madePlanes(
 /** The same, where the steps drew them, which is where a sketch goes. */
 export const drawnPlanes = () => madePlanes(undefined, undefined, () => undefined);
 
+/** Those to pick from, so not those of a hidden part. */
 export function useMadePlanes() {
   const document = useCurrentDocument();
   const solids = useServer((state) => state.solids);
   const partAt = usePlaces();
-  return useMemo(() => madePlanes(document, solids, partAt), [document, solids, partAt]);
+  const hidden = useHidden();
+  return useMemo(
+    () => notHidden(madePlanes(document, solids, partAt), hidden),
+    [document, solids, partAt, hidden],
+  );
 }
 
 /** An axis that a step made. */

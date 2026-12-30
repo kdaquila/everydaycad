@@ -19,6 +19,7 @@ import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
 import { isGrouping, useGrouping } from "@/grouping/state";
 import { isSame } from "@/isSame";
 import { places, type ShownPart, shownParts } from "@/model/open";
+import { wholeParts } from "@/section/shown";
 import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
@@ -101,7 +102,7 @@ export const partsWith = (selected: Picked[]) => [
 ];
 
 /** The one part that is selected, or has something selected on it, if the view has it. */
-export function partToMove(selected = useSelection.getState().selected, parts = shownParts()) {
+export function partToMove(selected = useSelection.getState().selected, parts = wholeParts()) {
   const [id, ...others] = partsWith(selected);
   return others.length ? undefined : parts.find(({ solid }) => solid.id === id);
 }

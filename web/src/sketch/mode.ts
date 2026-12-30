@@ -12,6 +12,7 @@ import { whyNotBesideHole } from "@/hole/state";
 import { whyNotBesideQuick } from "@/quick/state";
 import { whyNotBesideJoint } from "@/joint/state";
 import { shownParts } from "@/model/open";
+import { wholeParts } from "@/section/shown";
 import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { drawnPlanes, madePlanes } from "@/plane/bases";
@@ -216,7 +217,7 @@ function boxOf(place: Place) {
   // Nothing of its own yet, so show the parts it will have to fit.
   add([0, 0]);
   const point = new Vector3();
-  for (const { solid } of shownParts()) {
+  for (const { solid } of wholeParts()) {
     for (let i = 0; i < solid.positions.length; i += 3)
       add(toSketch(place.plane, point.fromArray(solid.positions, i)));
   }

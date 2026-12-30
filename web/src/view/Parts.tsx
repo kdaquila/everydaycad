@@ -14,14 +14,15 @@ import {
 
 import { useDeleting } from "@/deleting/state";
 import type { PartPlace } from "@/format";
-import { useAsDrawn, useShownParts } from "@/model/open";
+import { useHidden } from "@/hiding/look";
+import { useAsDrawn } from "@/model/open";
 import { useHoldLook } from "@/move/joined";
 import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
 import { isIn, isMadeBy, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
 import { isMadeByCut } from "@/section/cut";
-import { useVisibleParts, type VisiblePart } from "@/section/shown";
+import { useVisibleParts, useWholeParts, type VisiblePart } from "@/section/shown";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
@@ -480,9 +481,10 @@ function Ghost({ solid, place }: { solid: Solid; place: PartPlace }) {
 function Ghosts() {
   const solids = useServer((state) => state.solids);
   const document = useCurrentDocument();
+  const hidden = useHidden();
   if (!useAsDrawn()) return null;
   return document?.parts.map(({ id, place }) => {
-    const solid = place && solids?.parts.find((each) => each.id === id);
+    const solid = place && !hidden.has(id) && solids?.parts.find((each) => each.id === id);
     return solid && <Ghost key={id} solid={solid} place={place} />;
   });
 }
@@ -490,7 +492,7 @@ function Ghosts() {
 /** The parts of the open document. */
 export function Parts() {
   // The light and the shadows on the ground stay as they are when the view is cut open.
-  const parts = useShownParts();
+  const parts = useWholeParts();
   const visible = useVisibleParts();
   const selected = useSelection((state) => state.selected);
   const hovered = useSelection((state) => state.hovered);

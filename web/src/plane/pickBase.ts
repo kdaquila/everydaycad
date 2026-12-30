@@ -7,6 +7,7 @@ import type { Position } from "@/format";
 import { isSame } from "@/isSame";
 import { keptByLoft, useLoft } from "@/loft/state";
 import { hover, type Picked, useSelection } from "@/model/selection";
+import { hiddenNow, notHidden } from "@/hiding/look";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
 import { solvedIn } from "@/sketch/built";
@@ -73,9 +74,10 @@ export function shownSketches() {
     keptByLoft(useLoft.getState()) ??
     keptByArray(useArray.getState()) ??
     keptForPipe(useQuick.getState());
+  const hidden = hiddenNow();
   return (document?.steps ?? []).flatMap((step) => {
     const plane =
-      step.kind === "sketch" && isShown(step, document!, selected, kept)
+      step.kind === "sketch" && isShown(step, document!, selected, kept, hidden)
         ? shownPlane(step)
         : undefined;
     return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];
@@ -94,7 +96,7 @@ function dotUnder(
     const pixel = pixelOf(place, lens);
     return Math.hypot(pixel.x - x, pixel.y - y);
   };
-  const made = madePoints()
+  const made = notHidden(madePoints())
     .filter(({ id }) => id !== own)
     .map(({ on, part, at }) => ({ thing: pickMade(kind, on, part), off: off(at) }));
   const drawn = shownSketches().flatMap(({ sketch, plane }) =>
@@ -137,7 +139,7 @@ export function lineUnder(
     }),
   );
   const { distance } = useView.getState().pose;
-  const made = madeAxes()
+  const made = notHidden(madeAxes())
     .filter(({ id, on }) => id !== own && fits(on))
     .map(({ on, part, line }) => {
       const [a, b] = ends(line, distance).map((place) => pixelOf(place, lens));
@@ -161,7 +163,7 @@ export function baseUnder(
   const solids = visibleSolids();
   const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
   if (thing && thing.kind !== "face") return thing;
-  const planes = madePlanes().filter(({ id }) => id !== draft.id);
+  const planes = notHidden(madePlanes()).filter(({ id }) => id !== draft.id);
   const on = squareAt(pose, rayAt(lens, x, y), planes, hasOrigin && !draft.picks.some(Boolean));
   if (!on) return thing;
   const made = planes.find((each) => each.on === on);

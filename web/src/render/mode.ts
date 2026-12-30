@@ -6,7 +6,7 @@ import { isInserting } from "@/inserting/state";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
 import { useMove } from "@/move/state";
-import { type VisiblePart, visibleParts } from "@/section/shown";
+import { type VisiblePart, visibleParts, wholeParts } from "@/section/shown";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
 import { say } from "@/state/window";
@@ -46,13 +46,14 @@ export function whyNotLock() {
   return undefined;
 }
 
-const NOTHING = "There's no part to render yet.";
+const nothing = () =>
+  shownParts().length ? "Every part is hidden or cut away." : "There's no part to render yet.";
 
 export function whyNotRender() {
   if (get().render) return undefined;
   if (whyNoDocument()) return whyNoDocument();
   if (whyNotLock()) return whyNotLock();
-  return visibleParts().length ? undefined : NOTHING;
+  return visibleParts().length ? undefined : nothing();
 }
 
 function newPicture() {
@@ -68,7 +69,7 @@ export function openRender() {
   // Before the first render the button says so, but the last part can also go during one.
   if (!parts.length) {
     closeRender();
-    say(NOTHING);
+    say(nothing());
     return;
   }
   set({
@@ -99,7 +100,7 @@ export const isSameAs = (before: VisiblePart[], now: VisiblePart[]) =>
 function subjectOf(parts: VisiblePart[], size: { width: number; height: number }) {
   const view = useView.getState();
   // The ground stays where it is when the view is cut open.
-  const around = measure(shownParts());
+  const around = measure(wholeParts());
   if (!around) return undefined;
   const subject: Subject = {
     parts: parts.map(({ solid, look }) => {

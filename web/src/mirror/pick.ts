@@ -2,6 +2,7 @@ import { isSame } from "@/isSame";
 import { hover, type Picked } from "@/model/selection";
 import { madePlanes, nameOf, pickMade, pickOf, pickOrigin } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
+import { notHidden } from "@/hiding/look";
 import { openedUp } from "@/section/shown";
 import { squareAt } from "@/sketch/originPlanes";
 import { currentDocument } from "@/state/file";
@@ -33,7 +34,7 @@ const faceUnder = (element: HTMLElement, mouse: Mouse) => {
 /** The square of a plane under the mouse. Those are drawn over the parts. */
 function squareUnder(element: HTMLElement, mouse: Mouse): Taken | undefined {
   const { x, y } = pixelIn(element, mouse);
-  const planes = madePlanes();
+  const planes = notHidden(madePlanes());
   const on = squareAt(useView.getState().pose, rayAt(lensOf(element), x, y), planes);
   if (on === undefined) return undefined;
   const made = planes.find((each) => each.on === on);

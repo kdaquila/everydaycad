@@ -4,6 +4,7 @@ import type { Mouse } from "@/hole/pickSpot";
 import { usePreview } from "@/model/preview";
 import { hover } from "@/model/selection";
 import { drawnPlanes, nameOf } from "@/plane/bases";
+import { notHidden } from "@/hiding/look";
 import { openedUp, visibleSolids } from "@/section/shown";
 import { startOn } from "@/sketch/mode";
 import { squareAt } from "@/sketch/originPlanes";
@@ -49,7 +50,7 @@ function spotAt(
   const plane = now && planeOn(now);
   if (!plane) {
     // The planes are drawn over the parts.
-    const planes = drawnPlanes();
+    const planes = notHidden(drawnPlanes());
     const on = squareAt(pose, ray, planes);
     const picked = on ? planeOn({ on }) : undefined;
     if (on && picked) return land(on, planes.find((each) => each.on === on)?.part, picked);
