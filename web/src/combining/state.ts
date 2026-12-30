@@ -35,6 +35,3 @@ export interface Draft {
 export const useCombine = create<{ draft?: Draft }>(() => ({}));
 
 export const isCombining = () => useCombine.getState().draft !== undefined;
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideCombine = () => (isCombining() ? "Finish the combine first." : undefined);

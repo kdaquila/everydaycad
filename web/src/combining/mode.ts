@@ -1,29 +1,26 @@
-import { useAreas } from "@/area/state";
-import { isWaiting } from "@/duplicating/look";
-import { holdPreview } from "@/extrude/look";
 import type { Combine, EcadFile } from "@/format";
-import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { meshesNow, whyNotWith } from "@/model/works";
 import { partsWith } from "@/move/mode";
-import { isPlacing, usePlane } from "@/plane/state";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
 import { usedUp } from "@/state/combining";
 import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
 import { draftOf, partsFor } from "./choices";
-import { lookNow, want } from "./look";
+import { saving } from "./look";
 import { type Draft, isCombining, type Operation, useCombine } from "./state";
 
 /*
  * Joining whole parts, cutting one with another, or keeping only what they share. The first part that
- * is picked stays, and the others are used on it. Nothing is in the file until OK.
+ * is picked stays, and the others are used on it. What is chosen is saved right away.
  */
 
 const { getState: get, setState: set } = useCombine;
@@ -36,9 +33,9 @@ const combineIn = (id: string | undefined): Combine | undefined => {
 };
 
 export function whyNotCombine() {
-  if (whyNotNow()) return whyNotNow();
   const document = files.currentDocument();
-  if (!document || partsFor(document).length > 1) return undefined;
+  if (!document) return files.whyNoDocument();
+  if (partsFor(document).length > 1) return undefined;
   const meshes = meshesNow();
   return document.parts.some(({ id }) => meshes.has(id))
     ? "This works on two exact parts or more, and a mesh isn't one. Make another part first."
@@ -56,6 +53,7 @@ function begin(draft: Draft) {
 
 /** Starts with the parts that are selected. The first of them stays. */
 export function startCombine() {
+  if (mustWait(startCombine)) return;
   const problem = whyNotCombine();
   if (problem) {
     say(problem);
@@ -74,8 +72,10 @@ export function startCombine() {
 }
 
 export function editCombine(id: string | undefined) {
+  if (mustWait(() => editCombine(id))) return;
   const step = combineIn(id);
-  const problem = whyNotNow() ?? (step ? undefined : "Select a combine in the list first.");
+  const problem =
+    files.whyNoDocument() ?? (step ? undefined : "Select a combine in the list first.");
   if (problem || !step) say(problem ?? "");
   else begin(draftOf(step, files.currentDocument()?.id ?? ""));
 }
@@ -90,7 +90,7 @@ function change(chosen: Partial<Draft>) {
 /** A part that is clicked, in the view or in the list. A click on one that is used leaves it out. */
 export function pickPart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document || id === undefined) return;
   const { part, others } = draft;
   if (others.some((it) => it.part === id)) leaveOut(id);
@@ -151,46 +151,31 @@ export function whyNotReady({ part, others }: Draft) {
   if (!others.length) return "Pick a part to use on it.";
   const { connection, engine } = useServer.getState();
   if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
-  if (engine === "failed") return "The engine isn't running, so nothing can be combined now.";
-  // What is shown can be about an earlier choice until then.
-  if (isWaiting()) return "The parts are still being built. Try again in a moment.";
-  const look = lookNow();
-  // It can go wrong in ways that only the engine finds, and it takes parts away.
-  return look ? look.problem : "This is still being tried. Try again in a moment.";
+  return engine === "failed"
+    ? "The engine isn't running, so nothing can be combined now."
+    : undefined;
 }
 
-export function cancelCombine() {
+function clear() {
   if (!isCombining()) return;
   hover(null);
   set({ draft: undefined });
 }
 
-export function finishCombine() {
-  const { draft } = get();
-  if (!draft) return;
-  const isIdle = draft.before !== undefined && !draft.isTouched;
-  const problem = isIdle ? undefined : whyNotReady(draft);
-  if (problem) {
-    say(problem);
-    return;
-  }
-  const done = isIdle ? undefined : want();
-  const next = done && holdPreview(done.file);
-  cancelCombine(); // First, or it would follow its own change.
-  if (next) files.saveExtrude(() => next);
-  const step = combineIn(done?.step ?? draft.id);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
+const { close } = makeSaver({
+  useDraft: useCombine,
+  ...saving,
+  whyNotReady,
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = combineIn(id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeCombine() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && draft.part !== undefined && draft.others.length) finishCombine();
-  else cancelCombine();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeCombine = () => close();
 
 // Keeping up with the file
 
@@ -210,10 +195,10 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = combineIn(draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
-    cancelCombine();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -259,19 +244,9 @@ useServer.subscribe((now, was) => {
   if (now.newIds && now.newIds !== followed) followIds(now.newIds);
   followed = now.newIds;
   // The ids can be the same in another file, such as a copy.
-  if (isOther(now, was)) cancelCombine();
+  if (isOther(now, was)) clear();
   else if (now.file !== was.file) follow();
 });
 files.useFile.subscribe((now, was) => {
   if (now.currentId !== was.currentId) follow();
 });
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelCombine();
-};
-useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
-usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));
