@@ -147,7 +147,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `hiddenNow()` and `useHidden()` in `look.ts` say what to leave out right now. A part that the open tool or sketch works on shows until that is finished. `model/twins.ts` finds it from the `draft` of the tool, so add a new tool to its `STORES` and to `useAtWork`.
   - `wholeParts()` in `section/shown.ts` are the parts that aren't hidden, not cut. Zoom to fit, the light and the frame of a section go by those.
   - What is in a hidden part goes with it: its planes, axes, points, and the sketches that nothing uses yet. Selected in the list, they still show. A tool that picks from them goes through `notHidden()`.
-  - Hiding lets go of the faces and edges that were selected on the part, and keeps the part itself selected. So the same key shows it again.
+  - Hiding lets go of the part and all that was selected on it, or the next tool would start with something that nobody sees.
 - **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in.
   - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
   - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.

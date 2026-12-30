@@ -1198,7 +1198,7 @@ const list = [
     menu: "View",
     icon: "hidden",
     keys: ["V"],
-    help: "Takes the selected parts out of the 3D view, to get at what is behind them. They stay in the file as they are. Doing it again shows them.",
+    help: "Takes the selected parts out of the 3D view, to get at what is behind them. They stay in the file as they are, and greyed out in the Outline. For a part that is hidden, this shows it again.",
     also: "show visible visibility invisible",
     startsGroup: true,
     isOn: () => areHidden(),

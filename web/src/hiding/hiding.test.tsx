@@ -6,6 +6,7 @@ import { useCombine } from "@/combining/state";
 import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadDocument, EcadFile, Step } from "@/format";
+import { useGrouping } from "@/grouping/state";
 import { select, useSelection } from "@/model/selection";
 import { partToMove } from "@/move/mode";
 import { shownSketches } from "@/plane/pickBase";
@@ -106,7 +107,8 @@ test("a hidden part is out of the view and out of the way, and the file stays as
   expect(under()?.thing.part).toBe("base");
   expect(openedUp(solids).map(({ id }) => id)).toEqual(["base", "pin"]);
   expect(openFile()).toBe(file);
-  // The same again brings it back, as it is still selected.
+  // Selected in the list, the same brings it back.
+  select(part("lid"));
   expect(commandOf("hidePart").isOn?.()).toBe(true);
   run("hidePart");
   expect(seen()).toEqual(["base", "lid", "pin"]);
@@ -121,8 +123,9 @@ test("what was selected on it is let go, so that no tool starts with it", () => 
     hovered: { kind: "face", part: "lid", name: "lid/top" },
   });
   run("hidePart");
-  expect(selected()).toEqual([part("lid")]);
+  expect(selected()).toEqual([]);
   expect(useSelection.getState().hovered).toBeNull();
+  select(part("lid"));
   expect(partToMove()).toBeUndefined();
 });
 
@@ -152,6 +155,7 @@ test("a part that a sketch works on shows until that is finished", () => {
   expect(seen()).toEqual(["base", "pin"]);
   run("showAll");
   draw("spare");
+  select(part("lid"));
   expect(whyNot("hidePart")).toBe("Finish what you are doing with Lid first.");
   // With nothing selected, that part is the one to keep.
   select(null);
@@ -243,6 +247,7 @@ test("V hides, Shift+V hides the others, and Alt+V shows all", () => {
   select(part("lid"));
   press({});
   expect(seen()).toEqual(["base", "pin"]);
+  select(part("lid"));
   press({ key: "V", shiftKey: true });
   expect(seen()).toEqual(["lid"]);
   press({ altKey: true });
@@ -264,6 +269,7 @@ test("what a combine used up is hidden with the part it is in now, and never by 
   render(<PartsList />);
   expect(piece().className).not.toContain("opacity-50");
   expect(whyNot("showAll")).toBe("No part is hidden.");
+  act(() => select(part("lid")));
   expect(whyNot("hidePart")).toBe("Lid is a piece of Base now. Hide or show that instead.");
   act(() => select(part("base")));
   run("hidePart");
@@ -293,4 +299,16 @@ test("a choice in a tool isn't taken for a step with that word as its id", () =>
   useCombine.setState({ draft: { ...draft, others: [{ part: "lid" }] } });
   expect(seen()).toEqual(["base", "lid", "pin"]);
   useCombine.setState({ draft: undefined });
+});
+
+test("a part in an open rigid group shows, and hiding can't take it out of that", () => {
+  select(part("lid"));
+  run("hidePart");
+  const draft = { documentId: "d", parts: ["base", "lid"], start: [] };
+  useGrouping.setState({ draft });
+  expect(seen()).toEqual(["base", "lid", "pin"]);
+  select(part("base"));
+  expect(whyNot("hidePart")).toBe("Finish what you are doing with Base first.");
+  useGrouping.setState({ draft: undefined });
+  expect(seen()).toEqual(["base", "pin"]);
 });

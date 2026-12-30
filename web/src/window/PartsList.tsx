@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type ComponentProps, memo, type MouseEvent, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
@@ -223,14 +224,24 @@ function RowActions({
   things,
   rowKey,
   onEdit,
+  hasRoom,
 }: {
   name: string;
   things: Picked[];
   rowKey: string;
   onEdit?: () => void;
+  /** Whether it takes its room all the time, so that what always shows beside it stays in place. */
+  hasRoom?: boolean;
 }) {
   return (
-    <span className="hidden shrink-0 group-hover/row:flex has-focus-visible:flex">
+    <span
+      className={cn(
+        "shrink-0",
+        hasRoom
+          ? "flex opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100"
+          : "hidden group-hover/row:flex has-focus-visible:flex",
+      )}
+    >
       {onEdit && (
         <Button
           variant="link"
@@ -498,7 +509,12 @@ const HeadingRow = memo(function HeadingRow({
           {"id" in of && detail === undefined && (
             <Eye part={of.id} name={name} isHidden={state.isFaint} />
           )}
-          <RowActions name={name} things={things} rowKey={key} />
+          <RowActions
+            name={name}
+            things={things}
+            rowKey={key}
+            hasRoom={"id" in of && detail === undefined && state.isFaint}
+          />
         </>
       }
     />

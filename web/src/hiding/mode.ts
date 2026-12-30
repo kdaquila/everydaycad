@@ -1,6 +1,6 @@
 import { listed, namesOf } from "@/deleting/words";
 import { rememberClick, useLastClick } from "@/model/lastClick";
-import { hover, isIn, type Picked, useSelection } from "@/model/selection";
+import { hover, useSelection } from "@/model/selection";
 import { partsWith } from "@/move/mode";
 import { whyNotWhileRendering } from "@/render/state";
 import { usedUp, wholeOf } from "@/state/combining";
@@ -17,20 +17,12 @@ const hiddenIds = () => useHiding.getState().hidden;
 const partsNow = () => files.currentDocument()?.parts ?? [];
 const names = (ids: string[]) => listed(namesOf(ids, partsNow()));
 
-/** What is selected on a part that can't be seen any more would only get in the way of the next tool.
- * The part itself stays selected, so that the same key shows it again. */
+/** What is selected on a part that can't be seen any more would only get in the way of the next tool,
+ * and so would the part itself. */
 function letGoOf(gone: ReadonlySet<string>) {
   const { selected, hovered } = useSelection.getState();
-  const isOn = ({ kind, part }: Picked) =>
-    gone.has(part) && ["face", "edge", "corner", "spot"].includes(kind);
-  if (selected.some(isOn)) {
-    const left: Picked[] = [];
-    for (const thing of selected) {
-      const kept: Picked = isOn(thing) ? { kind: "part", part: thing.part, name: "" } : thing;
-      if (!isIn(left, kept)) left.push(kept);
-    }
-    useSelection.setState({ selected: left });
-  }
+  const left = selected.filter(({ part }) => !gone.has(part));
+  if (left.length < selected.length) useSelection.setState({ selected: left });
   if (hovered && gone.has(hovered.part)) hover(null);
   const { clicked } = useLastClick.getState();
   if (clicked && gone.has(clicked.spotted.thing.part)) rememberClick(null);

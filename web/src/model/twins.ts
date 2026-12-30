@@ -3,8 +3,10 @@ import { create } from "zustand";
 import { useArray } from "@/array/state";
 import { useBlend } from "@/blend/state";
 import { useCombine } from "@/combining/state";
+import { useDuplicate } from "@/duplicating/state";
 import { useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
+import { useGrouping } from "@/grouping/state";
 import { useHole } from "@/hole/state";
 import { useJoint } from "@/joint/state";
 import { useLoft } from "@/loft/state";
@@ -61,6 +63,9 @@ const STORES = [
 /** A joint has an id of its own, which can be that of a step too. So only what it is on counts. */
 const joined = (draft: { sides: object } | undefined) => idsIn(draft && { sides: draft.sides });
 
+/** For a rigid group and for copies, those are the parts that are selected. */
+const taken = (draft: { parts: string[] } | undefined) => idsIn(draft && { parts: draft.parts });
+
 const together = (ids: string[]) => ids.filter(Boolean).join("\n");
 
 /** The parts that are selected, or that something is selected on. */
@@ -76,6 +81,8 @@ export const atWork = () =>
     idsIn({ sketch: useSketch.getState().open?.id }),
     ...STORES.map((store) => idsIn(store.getState().draft)),
     joined(useJoint.getState().draft),
+    taken(useGrouping.getState().draft),
+    taken(useDuplicate.getState().draft),
     picked(useSelection.getState().selected),
     picked(useLeftOn.getState().selected),
   ]);
@@ -94,6 +101,8 @@ export function useAtWork() {
     useQuick(({ draft }) => idsIn(draft)),
     useCombine(({ draft }) => idsIn(draft)),
     useJoint(({ draft }) => joined(draft)),
+    useGrouping(({ draft }) => taken(draft)),
+    useDuplicate(({ draft }) => taken(draft)),
     useSelection(({ selected }) => picked(selected)),
     useLeftOn(({ selected }) => picked(selected)),
   ]);
