@@ -6,6 +6,7 @@ import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
+import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
@@ -64,6 +65,7 @@ function whyNotOpen() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
     whyNotBesideLoft() ??
@@ -357,6 +359,7 @@ useExtrude.subscribe(closeFor(isExtruding));
 useBlend.subscribe(closeFor(isBlending));
 useLoft.subscribe(closeFor(isLofting));
 useShell.subscribe(closeFor(isShelling));
+useThread.subscribe(closeFor(isThreading));
 useArray.subscribe(closeFor(isArraying));
 useMirroring.subscribe(closeFor(isMirroring));
 useCombine.subscribe(closeFor(isCombining));

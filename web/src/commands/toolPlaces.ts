@@ -47,6 +47,7 @@ export const TOOL_SECTIONS: ToolSection[] = [
       "loft",
       "shell",
       "hole",
+      "thread",
       "combine",
       "array",
       "quickBox",

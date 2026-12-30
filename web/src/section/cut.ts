@@ -54,11 +54,12 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   if (heights.every((height) => height <= 0)) return { solid, outline: NO_OUTLINE };
   if (heights.every((height) => height >= 0)) return null;
 
-  const { positions, normals, uvs } = solid;
+  const { positions, normals, uvs, turns } = solid;
   const added = {
     positions: new Array<number>(),
     normals: new Array<number>(),
     uvs: new Array<number>(),
+    turns: new Array<number>(),
   };
   const triangles: number[] = [];
   const rim = new Rim();
@@ -76,8 +77,10 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
     for (const [a, b] of [
       [low * 2, high * 2],
       [low * 2 + 1, high * 2 + 1],
-    ] as const)
+    ] as const) {
       added.uvs.push(uvs[a]! + (uvs[b]! - uvs[a]!) * part);
+      if (turns) added.turns.push(turns[a]! + (turns[b]! - turns[a]!) * part);
+    }
     // The triangle on the other side of this line comes to the same words.
     return {
       index: positions.length / 3 + added.positions.length / 3 - 1,
@@ -162,6 +165,12 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
         joined(uvs, added.uvs),
         made.points.flatMap((point) => [point.dot(made.x), -point.dot(made.y)]),
       ),
+      ...(turns && {
+        turns: joined(
+          joined(turns, added.turns),
+          made.points.flatMap(() => [0, 0]),
+        ),
+      }),
       triangles: new Uint32Array(triangles),
       faces: [...faces, madeFace],
       edges: solid.edges.flatMap((edge) => cutEdge(edge, cut, far, isHeld(edge.faces))),

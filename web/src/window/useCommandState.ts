@@ -4,6 +4,7 @@ import { useBlend } from "@/blend/state";
 import { useLoft } from "@/loft/state";
 import { useArray } from "@/array/state";
 import { useShell } from "@/shell/state";
+import { useThread } from "@/thread/state";
 import { type Command, whyNotRun } from "@/commands/commands";
 import { useCustomizing } from "@/customizing/state";
 import { useDeleting } from "@/deleting/state";
@@ -47,6 +48,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useExtrude(answer);
   useBlend(answer);
   useShell(answer);
+  useThread(answer);
   useArray(answer);
   useMirroring(answer);
   useLoft(answer);

@@ -143,6 +143,9 @@ def lay_threads(
         whose.append((mark, points))
     if not whose:
         return None
+    # The triangles with a thread come last, so that both kinds can be drawn in one go.
+    is_on = places[triangles[:, 0], 0] > 0
+    triangles = np.concatenate((triangles[~is_on], triangles[is_on]))
     masks = [(mark, np.isin(np.arange(len(values)), on)) for mark, on in whose]
     return Pattern(values[:, :width], triangles, places, masks)
 

@@ -1,7 +1,7 @@
 import { Box3, Sphere, Vector3 } from "three";
 
 import type { Position, Sketch, Step } from "@/format";
-import { isMadeBy, type Picked, useSelection } from "@/model/selection";
+import { isMadeBy, isThreadedBy, type Picked, useSelection } from "@/model/selection";
 import { madeAxes, madePlanes, madePoints, shownPlane } from "@/plane/bases";
 import { visibleSolids } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
@@ -93,7 +93,7 @@ function ofStep(step: Step | undefined, solids: Solid[]): Sight[] {
   const faces = solids.flatMap((solid) => {
     const points = pointsOf(
       solid,
-      solid.faces.filter((face) => isMadeBy(step.id, face)),
+      solid.faces.filter((face) => isMadeBy(step.id, face) || isThreadedBy(step.id, face)),
     );
     return points.length ? [{ points, around: aroundOn(pointsIn(solid.positions)) }] : [];
   });

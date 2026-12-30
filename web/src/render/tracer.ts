@@ -8,7 +8,7 @@ import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 import { exposure } from "@/view/looks";
 
 import { Denoiser } from "./guides";
-import { makeScene, type Subject, texturesFor } from "./scene";
+import { makeScene, type Subject, texturesFor, threadFor } from "./scene";
 import { nextPicture } from "./steps";
 
 /* The libraries for renders are big, so only `mode.ts` loads this file, for the first render. */
@@ -74,14 +74,18 @@ export async function startTracing(
   first: Wanted,
   { onProgress, onPicture, onNoPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
-  const [renderer, textures] = await Promise.all([makeRenderer(subject), texturesFor(subject)]);
+  const [renderer, textures, thread] = await Promise.all([
+    makeRenderer(subject),
+    texturesFor(subject),
+    threadFor(subject),
+  ]);
   const tracer = new WebGPUPathTracer(renderer);
   const denoiser = new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
       loadDenoiser(url, { device, hdr: true }),
     auxWeightsUrl: WEIGHTS,
   });
-  const { scene, camera } = makeScene(subject, textures);
+  const { scene, camera } = makeScene(subject, textures, thread);
   let wanted = first;
   let isRunning = false;
   let isOver = false;

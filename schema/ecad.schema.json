@@ -2295,7 +2295,23 @@
     },
     "ThreadSize": {
       "type": "string",
-      "enum": ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "M14", "M16", "M20", "M24", "M30"],
+      "enum": [
+        "M1.6",
+        "M2",
+        "M2.5",
+        "M3",
+        "M4",
+        "M5",
+        "M6",
+        "M8",
+        "M10",
+        "M12",
+        "M14",
+        "M16",
+        "M20",
+        "M24",
+        "M30"
+      ],
       "description": "A common metric size, with its usual pitch. M6 is 6 mm wide, and has a pitch of 1 mm. It has to fit the face."
     },
     "Import": {

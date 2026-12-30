@@ -10,6 +10,7 @@ import { useMirroring } from "@/mirror/state";
 import { usePlane } from "@/plane/state";
 import { useQuick } from "@/quick/state";
 import { useShell } from "@/shell/state";
+import { useThread } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
 import { homesOf, insertOf } from "@/state/copies";
 import { PARTS, stepsNamedIn, textsIn } from "@/state/edits";
@@ -46,6 +47,7 @@ const STORES = [
   useMirroring,
   useLoft,
   useShell,
+  useThread,
   useHole,
   useQuick,
 ] as const;
@@ -78,6 +80,7 @@ export function useAtWork() {
     useMirroring(({ draft }) => idsIn(draft)),
     useLoft(({ draft }) => idsIn(draft)),
     useShell(({ draft }) => idsIn(draft)),
+    useThread(({ draft }) => idsIn(draft)),
     useHole(({ draft }) => idsIn(draft)),
     useQuick(({ draft }) => idsIn(draft)),
     useSelection(({ selected }) => picked(selected)),

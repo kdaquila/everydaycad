@@ -126,5 +126,6 @@ export const isBuiltOn = ({ steps }: EcadDocument, part: string | undefined) =>
       (makesSolid(step) ||
         step.kind === "fillet" ||
         step.kind === "chamfer" ||
-        step.kind === "shell"),
+        step.kind === "shell" ||
+        step.kind === "thread"),
   );

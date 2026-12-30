@@ -28,6 +28,7 @@ import { LoftTool } from "@/loft/LoftTool";
 import { ArrayTool } from "@/array/ArrayTool";
 import { MirrorTool } from "@/mirror/MirrorTool";
 import { ShellTool } from "@/shell/ShellTool";
+import { ThreadTool } from "@/thread/ThreadTool";
 import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
@@ -135,6 +136,7 @@ export function App() {
       <ExtrudeTool />
       <BlendTool />
       <ShellTool />
+      <ThreadTool />
       <ArrayTool />
       <MirrorTool />
       <LoftTool />

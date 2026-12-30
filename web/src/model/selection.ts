@@ -47,6 +47,9 @@ export function hover(thing: Picked | null) {
 export const isMadeBy = (step: string, { names }: Face) =>
   names.some((name) => name.startsWith(`${step}/`));
 
+/** Whether a step put a thread on a face. */
+export const isThreadedBy = (step: string, { threads }: Face) => threads?.includes(step) === true;
+
 /** Pieces that nothing tells apart are only counted, so the next rebuild may count differently. */
 export const isOnlyCounted = (name: string) => /\(\d+ of \d+\)$/.test(name);
 

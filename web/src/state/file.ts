@@ -11,6 +11,7 @@ import type {
   RigidGroup,
   Loft,
   Shell,
+  Thread,
   Sketch,
   Variable,
 } from "@/format";
@@ -518,10 +519,13 @@ export const loftIn = (document: EcadDocument | undefined, id: string | undefine
 export const shellIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is Shell => step.kind === "shell" && step.id === id);
 
+export const threadIn = (document: EcadDocument | undefined, id: string | undefined) =>
+  document?.steps.find((step): step is Thread => step.kind === "thread" && step.id === id);
+
 export const arrayIn = (document: EcadDocument | undefined, id: string | undefined) =>
   document?.steps.find((step): step is ArrayStep => isArray(step) && step.id === id);
 
-/** Saves an extrude, revolve, fillet, chamfer or shell that was worked out, and shown, before. */
+/** Saves an extrude, revolve, fillet, chamfer, shell or thread that was worked out, and shown, before. */
 export const saveExtrude = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 // Planes, axes, points and coordinate systems

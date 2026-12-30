@@ -28,10 +28,23 @@ export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle
   normals: Float32Array;
   /** Where each point is on a texture, in mm: how far right, and how far down. */
   uvs: Float32Array;
+  /**
+   * Where each point is on the picture of a thread, for a part that has one: how many turns along it,
+   * at least 1, and how far across. Both are 0 where there is no thread.
+   */
+  turns?: Float32Array;
   triangles: Uint32Array;
   faces: Face[];
   edges: Edge[];
   mesh?: Mesh;
+}
+
+/** Where the triangles of a face start that have a thread. They come after its others. */
+export function threadStart({ turns, triangles }: Solid, { start, triangles: count }: Face) {
+  let at = start + count;
+  if (!turns) return at;
+  while (at > start && turns[triangles[(at - 1) * 3]! * 2]! > 0) at--;
+  return at;
 }
 
 /** What the engine made of one version of a file. */
@@ -63,53 +76,57 @@ export function readShapes(
 
   return {
     ...rest,
-    parts: parts.map(({ id, key, volume, middle, points, corners, faces, edges, mesh }) => {
-      let count = 0;
-      const placed = faces.map((face) => {
-        const start = count;
-        count += face.triangles;
-        return { ...face, start };
-      });
-      const along = edges.reduce((sum, edge) => sum + edge.points, 0);
-      const start = next;
-      next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12 + points * 8;
-      const same = known.get(key);
-      if (same) return same;
+    parts: parts.map(
+      ({ id, key, volume, middle, points, corners, faces, edges, mesh, threaded }) => {
+        let count = 0;
+        const placed = faces.map((face) => {
+          const start = count;
+          count += face.triangles;
+          return { ...face, start };
+        });
+        const along = edges.reduce((sum, edge) => sum + edge.points, 0);
+        const start = next;
+        next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12;
+        next += points * (threaded ? 16 : 8);
+        const same = known.get(key);
+        if (same) return same;
 
-      // Its own copy, as a part that stays would otherwise hold on to this whole message.
-      const numbers = data.slice(start, next);
-      let at = 0;
-      const take = <Numbers>(
-        kind: new (buffer: ArrayBuffer, offset: number, count: number) => Numbers,
-        rows: number,
-        wide = 3,
-      ) => {
-        const from = at;
-        at += rows * wide * 4;
-        return new kind(numbers, from, rows * wide);
-      };
-      const positions = take(Float32Array, points);
-      return {
-        id,
-        key,
-        volume,
-        middle,
-        corners,
-        faces: placed,
-        positions,
-        normals: take(Float32Array, points),
-        uvs: take(Float32Array, points, 2),
-        triangles: take(Uint32Array, count),
-        edges: edges.map((edge) => ({ ...edge, line: take(Float32Array, edge.points) })),
-        ...(mesh && {
-          mesh: {
-            closed: mesh.closed,
-            lines: take(Float32Array, 2 * mesh.lines),
-            drawn: positions,
-            placed: (place: [number, number, number]) => place,
-          },
-        }),
-      };
-    }),
+        // Its own copy, as a part that stays would otherwise hold on to this whole message.
+        const numbers = data.slice(start, next);
+        let at = 0;
+        const take = <Numbers>(
+          kind: new (buffer: ArrayBuffer, offset: number, count: number) => Numbers,
+          rows: number,
+          wide = 3,
+        ) => {
+          const from = at;
+          at += rows * wide * 4;
+          return new kind(numbers, from, rows * wide);
+        };
+        const positions = take(Float32Array, points);
+        return {
+          id,
+          key,
+          volume,
+          middle,
+          corners,
+          faces: placed,
+          positions,
+          normals: take(Float32Array, points),
+          uvs: take(Float32Array, points, 2),
+          triangles: take(Uint32Array, count),
+          edges: edges.map((edge) => ({ ...edge, line: take(Float32Array, edge.points) })),
+          ...(mesh && {
+            mesh: {
+              closed: mesh.closed,
+              lines: take(Float32Array, 2 * mesh.lines),
+              drawn: positions,
+              placed: (place: [number, number, number]) => place,
+            },
+          }),
+          ...(threaded && { turns: take(Float32Array, points, 2) }),
+        };
+      },
+    ),
   };
 }

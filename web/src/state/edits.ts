@@ -23,6 +23,7 @@ import type {
   Position,
   Revolve,
   Sweep,
+  Thread,
   Size,
   Sketch,
   Step,
@@ -1528,6 +1529,30 @@ export const changeShell = (file: EcadFile, id: string, hollow: Hollow): EcadFil
       if (step.id !== id || step.kind !== "shell") return step;
       const { open: _open, walls: _walls, outward: _outward, ...rest } = step;
       return { ...rest, ...toShell(hollow) };
+    }),
+  );
+
+// Threads
+
+/** What there is to choose about a thread. What isn't chosen isn't in the file. */
+export type Threading = Pick<Thread, "face" | "size" | "pitch" | "reach" | "left_handed">;
+
+/** Adds a thread at the end of a document's steps. */
+export function addThread(
+  file: EcadFile,
+  documentId: string,
+  { name, part, ...threading }: { name: string; part: string } & Threading,
+): EcadFile {
+  const id = newId(file, "step", name);
+  return addStep(file, documentId, { id, name, kind: "thread", part, ...threading });
+}
+
+export const changeThread = (file: EcadFile, id: string, threading: Threading): EcadFile =>
+  changeSteps(file, (steps) =>
+    steps.map((step) => {
+      if (step.id !== id || step.kind !== "thread") return step;
+      const { size: _size, pitch: _pitch, reach: _reach, left_handed: _hand, ...rest } = step;
+      return { ...rest, ...threading };
     }),
   );
 

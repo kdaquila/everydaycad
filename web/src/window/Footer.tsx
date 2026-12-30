@@ -11,6 +11,8 @@ import { askForFace } from "@/shell/choices";
 import { askForMore } from "@/loft/choices";
 import { useLoft } from "@/loft/state";
 import { useShell } from "@/shell/state";
+import { askForRound } from "@/thread/choices";
+import { useThread } from "@/thread/state";
 import { PICK_EDGES } from "@/blend/choices";
 import { goesRound, useExtrude } from "@/extrude/state";
 import { PICK_SPOT } from "@/hole/choices";
@@ -69,6 +71,7 @@ function Message() {
   const blending = useBlend((state) => state.draft);
   const lofting = useLoft((state) => state.draft);
   const shelling = useShell((state) => state.draft);
+  const threading = useThread((state) => state.draft);
   const repeating = useArray((state) => state.draft);
   const mirroring = useMirroring((state) => state.draft);
   const combining = useCombine((state) => state.draft);
@@ -98,6 +101,7 @@ function Message() {
   if (blending) return PICK_EDGES[blending.kind];
   if (lofting) return askForMore(lofting);
   if (shelling) return askForFace(shelling);
+  if (threading) return askForRound(threading);
   if (repeating) return askForArray(repeating);
   if (mirroring) return askForMirror(mirroring);
   if (combining)

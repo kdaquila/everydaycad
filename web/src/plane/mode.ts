@@ -3,6 +3,7 @@ import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
+import { isThreading, whyNotBesideThread } from "@/thread/state";
 import { whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
@@ -82,6 +83,7 @@ export function whyNotPlace() {
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
+  if (isThreading()) return whyNotBesideThread();
   if (isArraying()) return whyNotBesideArray();
   if (isMirroring()) return whyNotBesideMirror();
   if (whyNotBesideCombine()) return whyNotBesideCombine();

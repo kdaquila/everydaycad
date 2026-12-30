@@ -7,6 +7,7 @@ import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
+import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
@@ -78,6 +79,7 @@ function whyNotNow() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
     whyNotBesideLoft() ??
@@ -477,6 +479,7 @@ useExtrude.subscribe(stopFor(isExtruding));
 useBlend.subscribe(stopFor(isBlending));
 useLoft.subscribe(stopFor(isLofting));
 useShell.subscribe(stopFor(isShelling));
+useThread.subscribe(stopFor(isThreading));
 useArray.subscribe(stopFor(isArraying));
 useMirroring.subscribe(stopFor(isMirroring));
 useCombine.subscribe(stopFor(isCombining));

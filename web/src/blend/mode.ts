@@ -18,6 +18,7 @@ import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
+import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
 import * as files from "@/state/file";
@@ -55,6 +56,7 @@ function whyNotNow() {
   return (
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
     whyNotBesideLoft() ??
@@ -382,6 +384,9 @@ useLoft.subscribe(() => {
 });
 useShell.subscribe(() => {
   if (isShelling()) cancelBlend();
+});
+useThread.subscribe(() => {
+  if (isThreading()) cancelBlend();
 });
 useArray.subscribe(() => {
   if (isArraying()) cancelBlend();

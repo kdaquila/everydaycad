@@ -2,6 +2,7 @@ import { editBlend } from "@/blend/mode";
 import { editLoft } from "@/loft/mode";
 import { editArray } from "@/array/mode";
 import { editShell } from "@/shell/mode";
+import { editThread } from "@/thread/mode";
 import { editCombine } from "@/combining/mode";
 import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
@@ -125,6 +126,7 @@ export function openerOf(step: Step) {
   if (isRounds(step)) return () => editBlend(id);
   if (kind === "loft") return () => editLoft(id);
   if (kind === "shell") return () => editShell(id);
+  if (kind === "thread") return () => editThread(id);
   if (kind === "array") return () => editArray(id);
   if (kind === "import" || kind === "mesh") return () => editImport(id);
   if (kind === "mirror" || isMirrorImage(step)) return () => editMirror(id);

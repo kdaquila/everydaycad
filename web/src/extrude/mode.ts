@@ -10,6 +10,7 @@ import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
+import { isThreading, whyNotBesideThread } from "@/thread/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -82,6 +83,7 @@ function whyNotNow() {
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
+  if (isThreading()) return whyNotBesideThread();
   if (isArraying()) return whyNotBesideArray();
   if (isMirroring()) return whyNotBesideMirror();
   if (whyNotBesideCombine()) return whyNotBesideCombine();

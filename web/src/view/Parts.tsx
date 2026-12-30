@@ -18,15 +18,16 @@ import { useAsDrawn, useShownParts } from "@/model/open";
 import { useHoldLook } from "@/move/joined";
 import { matrixOf, placingOf } from "@/move/placing";
 import { usePreview } from "@/model/preview";
-import { isIn, isMadeBy, type Picked, useSelection } from "@/model/selection";
+import { isIn, isMadeBy, isThreadedBy, type Picked, useSelection } from "@/model/selection";
 import { useTrying } from "@/material/trying";
 import { isMadeByCut } from "@/section/cut";
 import { useVisibleParts, type VisiblePart } from "@/section/shown";
-import type { Face, Solid } from "@/server/shapes";
+import { type Face, type Solid, threadStart } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { useCurrentDocument } from "@/state/file";
 
+import { Around } from "./Around";
 import { edgePieces } from "./edgePieces";
 import { BEHIND, Edges, ON_LINES } from "./Edges";
 import type { Look } from "@/state/materials";
@@ -38,7 +39,7 @@ import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
-import { useTexture } from "./textures";
+import { type ThreadPictures, useTexture, useThreadPictures } from "./textures";
 import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -66,15 +67,20 @@ const DOOMED = 3;
 const CUT = 4;
 const CUT_SELECTED = 5;
 const CUT_DOOMED = 6;
+/** What is threaded, in Realistic: as it is, and under the mouse. */
+const THREAD = 7;
+const THREAD_HOVERED = 8;
 
 /** Changes only the color, as new materials would have to be compiled for each step of a drag. */
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
-  const [plain, lighter, , , cut] = materials;
+  const [plain, lighter, , , cut, , , thread, lighterThread] = materials;
   const read = shading === "realistic" ? linear : (text: string) => new Color(text);
   const color = read(shading === "realistic" ? look.color : look.shaded);
   plain?.color.copy(color);
   cut?.color.copy(color);
-  lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
+  thread?.color.copy(color);
+  for (const each of [lighter, lighterThread])
+    each?.color.copy(color).lerp(read(themeColor("light")), 0.35);
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
@@ -100,6 +106,7 @@ function makeMaterials(
   shading: View["shading"],
   wires: number,
   map: Texture | undefined,
+  thread?: ThreadPictures,
 ) {
   const isWireframe = shading === "wireframe";
   const options = {
@@ -118,6 +125,7 @@ function makeMaterials(
       ...options,
       ...(look.opacity < 1 && clear(look.opacity)),
       ...(map && { map }),
+      ...(thread && { normalMap: thread.normal, aoMap: thread.shade }),
     };
     return [
       realMaterial(look, seen),
@@ -169,9 +177,11 @@ const makeAllMaterials = (
   index: number,
   wires: number,
   map?: Texture,
+  thread?: ThreadPictures,
 ) => [
   ...makeMaterials(look, isXray, shading, wires, map),
   ...makeCutMaterials(look, isXray, shading, index % 2 === 1, map),
+  ...(thread ? makeMaterials(look, isXray, shading, wires, map, thread).slice(0, 2) : []),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -199,6 +209,8 @@ function stateOf(
   selected: Picked[],
   hovered: Picked | null,
   doomed: ReadonlySet<string>,
+  /** Whether a thread that is selected lights up its face. */
+  lightsThreads: boolean,
   step?: string,
 ) {
   if (isMadeByCut(face)) return CUT;
@@ -206,7 +218,8 @@ function stateOf(
   if (step && isMadeBy(step, face)) return SELECTED;
   const isSelected = selected.some(
     (thing) =>
-      (thing.kind === "step" && isMadeBy(thing.name, face)) ||
+      (thing.kind === "step" &&
+        (isMadeBy(thing.name, face) || (lightsThreads && isThreadedBy(thing.name, face)))) ||
       (thing.kind === "part" && thing.part === part) ||
       (thing.kind === "face" && thing.part === part && thing.name === face.name),
   );
@@ -217,24 +230,41 @@ function stateOf(
   return isHovered ? HOVERED : PLAIN;
 }
 
-/** Draws neighbouring faces in the same state in one go. */
-function applyStates(geometry: BufferGeometry, faces: Face[], states: number[]) {
+/** Draws neighbouring faces in the same state in one go. Those with a thread can be two pieces. */
+function applyStates(
+  geometry: BufferGeometry,
+  solid: Solid,
+  states: number[],
+  showsThreads: boolean,
+) {
+  const pieces = solid.faces.flatMap((face, index) => {
+    const state = states[index]!;
+    const end = face.start + face.triangles;
+    if (!showsThreads || (state !== PLAIN && state !== HOVERED)) return [{ end, state }];
+    const thread = state === PLAIN ? THREAD : THREAD_HOVERED;
+    const from = threadStart(solid, face);
+    return [...(from > face.start ? [{ end: from, state }] : []), { end, state: thread }].slice(
+      0,
+      from === end ? 1 : 2,
+    );
+  });
   geometry.clearGroups();
   let start = 0;
-  faces.forEach((face, index) => {
-    const end = face.start + face.triangles;
-    if (states[index] === states[index + 1]) return;
-    geometry.addGroup(start * 3, (end - start) * 3, states[index]);
+  pieces.forEach(({ end, state }, index) => {
+    if (state === pieces[index + 1]?.state) return;
+    geometry.addGroup(start * 3, (end - start) * 3, state);
     start = end;
   });
 }
 
-function makeFaces({ positions, normals, uvs, triangles }: Solid) {
-  return new BufferGeometry()
+function makeFaces({ positions, normals, uvs, turns, triangles }: Solid) {
+  const faces = new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
     .setAttribute("uv", new BufferAttribute(uvs, 2))
     .setIndex(new BufferAttribute(triangles, 1));
+  if (turns) faces.setAttribute("uv1", new BufferAttribute(turns, 2));
+  return faces;
 }
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
@@ -303,6 +333,7 @@ const Body = memo(function Body(part: BodyProps) {
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
   const { color, shaded, roughness, metalness, opacity, texture } = { ...saved, ...tried };
   const map = useTexture(isReal ? texture : undefined);
+  const thread = useThreadPictures(isReal && solid.turns !== undefined);
   const look = useMemo(
     () => ({ color, shaded, roughness, metalness, opacity }),
     [color, shaded, roughness, metalness, opacity],
@@ -313,8 +344,8 @@ const Body = memo(function Body(part: BodyProps) {
     [roughness, metalness, opacity],
   );
   const materials = useMemo(
-    () => makeAllMaterials(surface, isXray, shading, index, wires, map),
-    [surface, isXray, shading, index, wires, map],
+    () => makeAllMaterials(surface, isXray, shading, index, wires, map, thread),
+    [surface, isXray, shading, index, wires, map, thread],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(
@@ -346,12 +377,25 @@ const Body = memo(function Body(part: BodyProps) {
     const isGoing = drawn.faces.every((face) => isDoomed(face, doomed));
     const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
     const states = solid.faces.map((face) => {
-      const state = stateOf(face, solid.id, things, hovered, doomed, step);
+      const state = stateOf(face, solid.id, things, hovered, doomed, !isReal, step);
       return state === CUT ? cut : state;
     });
-    applyStates(faces, solid.faces, states);
+    applyStates(faces, solid, states, thread !== undefined);
     invalidate();
-  }, [solid, drawn, faces, selected, hovered, isWhole, isOutlined, doomed, step, invalidate]);
+  }, [
+    solid,
+    drawn,
+    faces,
+    selected,
+    hovered,
+    isWhole,
+    isOutlined,
+    isReal,
+    doomed,
+    step,
+    thread,
+    invalidate,
+  ]);
 
   return (
     <>
@@ -445,6 +489,15 @@ function Mark({ thing, isSelected }: { thing: Picked; isSelected: boolean }) {
     const at = solid && spotPlace(solid, thing.name);
     return at && <Dot at={at} color={color} />;
   }
+  // Its face doesn't light up in Realistic, or you couldn't see the thread.
+  if (thing.kind === "step")
+    return parts.flatMap(({ solid: each }) =>
+      each.faces
+        .filter((face) => isThreadedBy(thing.name, face))
+        .map((face) => (
+          <Around key={`${each.id} ${face.name}`} solid={each} face={face} color="selected" />
+        )),
+    );
   if (thing.kind !== "corner") return null;
   const corner = solid?.corners.find(({ name }) => name === thing.name);
   return corner && <Dot at={corner.at} color={color} />;

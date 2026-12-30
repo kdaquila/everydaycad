@@ -90,10 +90,12 @@ import { editLoft, startLoft, whyNotEditLoft, whyNotLoft } from "@/loft/mode";
 import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { editArray, startArray, whyNotEditArray, whyNotArray } from "@/array/mode";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
+import { editThread, startThread, whyNotEditThread, whyNotThread } from "@/thread/mode";
 import { isArraying, whyNotBesideArray } from "@/array/state";
 import { editMirror, startMirror, whyNotEditMirror, whyNotMirror } from "@/mirror/mode";
 import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
+import { isThreading, whyNotBesideThread } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
 import { constrainSelected } from "@/sketch/tools/constraints";
 import { startMirror as startSketchMirror } from "@/sketch/tools/mirror";
@@ -754,6 +756,25 @@ const list = [
     run: () => editShell(selectedStep()),
   },
   {
+    id: "thread",
+    name: "Thread",
+    menu: "Modify",
+    icon: "thread",
+    help: "Marks a rod or a hole as threaded. The shape stays smooth, and the thread shows in Realistic.",
+    isOn: isThreading,
+    whyNot: whyNotThread,
+    run: startThread,
+  },
+  {
+    id: "editThread",
+    name: "Edit thread",
+    menu: "Modify",
+    icon: "thread",
+    help: "Opens the thread that is selected in the list. Double-clicking it does the same.",
+    whyNot: () => whyNotEditThread(selectedStep()),
+    run: () => editThread(selectedStep()),
+  },
+  {
     id: "combine",
     name: "Combine",
     menu: "Modify",
@@ -898,6 +919,7 @@ const list = [
       whyNotBesideExtrude() ??
       whyNotBesideBlend() ??
       whyNotBesideShell() ??
+      whyNotBesideThread() ??
       whyNotBesideArray() ??
       whyNotBesideMirror() ??
       whyNotBesideLoft() ??

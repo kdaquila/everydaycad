@@ -122,6 +122,7 @@ export function messageForTest(
     edges,
     corners,
     mesh,
+    turns,
   } = solid;
   const shapes: Shapes = {
     kind: "shapes",
@@ -142,6 +143,7 @@ export function messageForTest(
         faces: faces.map(({ start: _start, ...face }) => face),
         edges: edges.map(({ line: _line, ...edge }) => edge),
         ...(mesh && { mesh: { closed: mesh.closed, lines: mesh.lines.length / 6 } }),
+        ...(turns && { threaded: true }),
       },
     ],
   };
@@ -154,6 +156,7 @@ export function messageForTest(
     triangles,
     ...edges.map(({ line }) => line),
     ...(mesh ? [mesh.lines] : []),
+    ...(turns ? [turns] : []),
   ];
   const total = numbers.reduce((sum, { byteLength }) => sum + byteLength, 0);
   const message = new Uint8Array(4 + length + total).fill(32);

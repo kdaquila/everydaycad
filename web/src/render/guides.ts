@@ -7,7 +7,7 @@ import {
   RenderTarget,
   Scene,
 } from "three";
-import { normalWorld, vec4 } from "three/tsl";
+import { cameraViewMatrix, normalMap, normalWorld, texture, vec4 } from "three/tsl";
 import { MeshBasicMaterial, MeshBasicNodeMaterial, type WebGPURenderer } from "three/webgpu";
 import { OIDNDenoiser } from "three-gpu-pathtracer/webgpu";
 
@@ -21,9 +21,12 @@ import { OIDNDenoiser } from "three-gpu-pathtracer/webgpu";
 const plainOf = ({ color, map, transparent, opacity, side }: MeshPhysicalMaterial) =>
   new MeshBasicMaterial({ color, map, transparent, opacity, side, depthWrite: !transparent });
 
-function facingOf({ transparent, opacity, side }: MeshPhysicalMaterial) {
+function facingOf({ transparent, opacity, side, normalMap: thread }: MeshPhysicalMaterial) {
   const material = new MeshBasicNodeMaterial({ transparent, side, depthWrite: !transparent });
-  material.colorNode = vec4(normalWorld.mul(0.5).add(0.5), opacity);
+  const facing = thread
+    ? normalMap(texture(thread)).transformDirection(cameraViewMatrix)
+    : normalWorld;
+  material.colorNode = vec4(facing.mul(0.5).add(0.5), opacity);
   return material;
 }
 

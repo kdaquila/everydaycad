@@ -3,6 +3,7 @@ import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
 import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
+import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
 import { awake } from "@/state/combining";
 import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
@@ -74,6 +75,7 @@ export function whyNotBesideTool() {
   if (isBlending()) return whyNotBesideBlend();
   if (isLofting()) return whyNotBesideLoft();
   if (isShelling()) return whyNotBesideShell();
+  if (isThreading()) return whyNotBesideThread();
   if (isArraying()) return whyNotBesideArray();
   if (isMirroring()) return whyNotBesideMirror();
   if (whyNotBesideCombine()) return whyNotBesideCombine();
@@ -339,6 +341,9 @@ useLoft.subscribe(() => {
 });
 useShell.subscribe(() => {
   if (isShelling()) cancelExport();
+});
+useThread.subscribe(() => {
+  if (isThreading()) cancelExport();
 });
 useArray.subscribe(() => {
   if (isArraying()) cancelExport();

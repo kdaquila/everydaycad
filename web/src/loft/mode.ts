@@ -22,6 +22,7 @@ import { useServer } from "@/server/store";
 import { whyNotBesideArray } from "@/array/state";
 import { whyNotBesideMirror } from "@/mirror/state";
 import { whyNotBesideShell } from "@/shell/state";
+import { whyNotBesideThread } from "@/thread/state";
 import { isSketching, useSketch } from "@/sketch/state";
 import { wholeOf } from "@/state/combining";
 import {
@@ -63,6 +64,7 @@ function whyNotNow() {
     whyNotBesideCombine() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
     whyNotBesideLoft() ??

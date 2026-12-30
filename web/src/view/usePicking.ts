@@ -13,7 +13,9 @@ import { isBlending, useBlend } from "@/blend/state";
 import { aimLoft, clickLoft } from "@/loft/picking";
 import { isLofting, useLoft } from "@/loft/state";
 import { aimFace, clickFace } from "@/shell/pickFace";
+import { aimRound, clickRound } from "@/thread/pickRound";
 import { isShelling, useShell } from "@/shell/state";
+import { isThreading, useThread } from "@/thread/state";
 import { useArrow } from "@/extrude/arrow";
 import { chooseShown as chooseFace } from "@/extrude/mode";
 import { aimAbout, clickAbout } from "@/extrude/pickAbout";
@@ -105,6 +107,7 @@ const USES = [
   [isBlending, useBlend, "blend"],
   [isLofting, useLoft, "build"],
   [isShelling, useShell, "shell"],
+  [isThreading, useThread, "thread"],
   [isArraying, useArray, "array"],
   [isMirroring, useMirroring, "mirror"],
   [isCombining, useCombine, "combine"],
@@ -149,6 +152,7 @@ function takerOf() {
   if (isBlending()) return { aim: aimEdge, click: clickEdge };
   if (isLofting()) return { aim: aimLoft, click: clickLoft };
   if (isShelling()) return { aim: aimFace, click: clickFace };
+  if (isThreading()) return { aim: aimRound, click: clickRound };
   if (isArraying()) return { aim: aimArray, click: clickArray };
   if (isMirroring()) return { aim: aimMirror, click: clickMirror };
   if (isCombining()) return { aim: aimPart, click: clickCombined };
@@ -273,6 +277,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const stopShell = useShell.subscribe((now, before) => {
       if (!now.draft !== !before.draft) look();
     });
+    const stopThread = useThread.subscribe((now, before) => {
+      if (!now.draft !== !before.draft) look();
+    });
     const stopArray = useArray.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
     });
@@ -306,6 +313,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       listeners.abort();
       stopBlend();
       stopShell();
+      stopThread();
       stopArray();
       stopMirror();
       stopLoft();

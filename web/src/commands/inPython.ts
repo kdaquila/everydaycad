@@ -155,6 +155,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
     "Shell.set_walls",
     "Shell.outward",
   ],
+  thread: ["Part.thread", "thread_sizes"],
+  editThread: ["Thread.resize", "Thread.set_length", "Thread.move_to", "Thread.left_handed"],
   combine: [
     "Part.combine",
     "Part.used_by",
@@ -341,6 +343,8 @@ export const FILE_EDITS: Record<
   changeMirrorImage: ["Insert.across", "Insert.original"],
   addShell: ["Part.shell"],
   changeShell: ["Shell.resize"],
+  addThread: ["Part.thread"],
+  changeThread: ["Thread.resize", "Thread.set_length", "Thread.move_to"],
   putTrimmed: ["Sketch.trim"],
   followAreas: why("Every change to a sketch in Python does it."),
   followMatches: why("Every change to a sketch in Python does it."),

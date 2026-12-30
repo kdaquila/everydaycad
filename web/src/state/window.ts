@@ -6,6 +6,7 @@ import { whyNotBesideLoft } from "@/loft/state";
 import { whyNotBesideArray } from "@/array/state";
 import { whyNotBesideMirror } from "@/mirror/state";
 import { whyNotBesideShell } from "@/shell/state";
+import { whyNotBesideThread } from "@/thread/state";
 import { whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideExtrude } from "@/extrude/state";
 import { whyNotBesideHole } from "@/hole/state";
@@ -212,6 +213,7 @@ export function startVariable() {
     whyNotBesideExtrude() ??
     whyNotBesideBlend() ??
     whyNotBesideShell() ??
+    whyNotBesideThread() ??
     whyNotBesideArray() ??
     whyNotBesideMirror() ??
     whyNotBesideLoft() ??

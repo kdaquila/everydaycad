@@ -8,6 +8,7 @@ import { editBlend } from "@/blend/mode";
 import { editLoft } from "@/loft/mode";
 import { editArray } from "@/array/mode";
 import { editShell } from "@/shell/mode";
+import { editThread } from "@/thread/mode";
 import { Button } from "@/components/ui/button";
 import { useDeleting } from "@/deleting/state";
 import { pieceAt, targetField } from "@/extrude/choices";
@@ -143,6 +144,7 @@ function pickAgain(step: Step, problems: Problem[], where: string) {
   else if (isRounds(step)) editBlend(id);
   else if (kind === "loft") editLoft(id);
   else if (kind === "shell") editShell(id);
+  else if (kind === "thread") editThread(id);
   else if (kind === "array") editArray(id);
   else if (kind === "import" || kind === "mesh") editImport(id);
   else if (kind === "mirror" || isMirrorImage(step)) editMirror(id);

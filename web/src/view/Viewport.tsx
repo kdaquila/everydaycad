@@ -8,6 +8,7 @@ import { BlendView } from "@/blend/BlendView";
 import { LoftView } from "@/loft/LoftView";
 import { ArrayView } from "@/array/ArrayView";
 import { ShellView } from "@/shell/ShellView";
+import { ThreadView } from "@/thread/ThreadView";
 import { isArrowHeld, useArrow, useArrowMouse } from "@/extrude/arrow";
 import { ExtrudeView } from "@/extrude/ExtrudeView";
 import { useAimed } from "@/extrude/pickSketch";
@@ -113,6 +114,7 @@ export function Viewport() {
           <ExtrudeView />
           <BlendView />
           <ShellView />
+          <ThreadView />
           <ArrayView />
           <MirrorView />
           <LoftView />

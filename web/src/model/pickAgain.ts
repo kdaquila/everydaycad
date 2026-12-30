@@ -7,6 +7,7 @@ import { isLofting, whyNotBesideLoft } from "@/loft/state";
 import { isArraying, whyNotBesideArray } from "@/array/state";
 import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
 import { isShelling, whyNotBesideShell } from "@/shell/state";
+import { isThreading, whyNotBesideThread } from "@/thread/state";
 import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isQuick, whyNotBesideQuick } from "@/quick/state";
@@ -83,6 +84,10 @@ export function startPickAgain(where: string) {
   }
   if (isShelling()) {
     say(whyNotBesideShell() ?? "");
+    return;
+  }
+  if (isThreading()) {
+    say(whyNotBesideThread() ?? "");
     return;
   }
   if (isArraying()) {

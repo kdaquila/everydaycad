@@ -8,10 +8,12 @@ import { escapeLoft, finishLoft } from "@/loft/mode";
 import { isLofting } from "@/loft/state";
 import { escapeArray, finishArray } from "@/array/mode";
 import { escapeShell, finishShell } from "@/shell/mode";
+import { escapeThread, finishThread } from "@/thread/mode";
 import { isArraying } from "@/array/state";
 import { escapeMirror, finishMirror } from "@/mirror/mode";
 import { isMirroring } from "@/mirror/state";
 import { isShelling } from "@/shell/state";
+import { isThreading } from "@/thread/state";
 import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
 import { cancelExport, finishExport } from "@/export/mode";
@@ -138,6 +140,7 @@ export function onKeyDown(event: KeyboardEvent) {
         escapeExtrude() ||
         escapeBlend() ||
         escapeShell() ||
+        escapeThread() ||
         escapeArray() ||
         escapeMirror() ||
         escapeLoft() ||
@@ -161,6 +164,7 @@ export function onKeyDown(event: KeyboardEvent) {
     isExtruding() ||
     isBlending() ||
     isShelling() ||
+    isThreading() ||
     isArraying() ||
     isMirroring() ||
     isLofting() ||
@@ -187,6 +191,7 @@ export function onKeyDown(event: KeyboardEvent) {
     else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isShelling()) finishShell();
+    else if (isThreading()) finishThread();
     else if (isArraying()) finishArray();
     else if (isMirroring()) finishMirror();
     else if (isLofting()) finishLoft();

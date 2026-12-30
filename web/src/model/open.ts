@@ -7,6 +7,7 @@ import { isBlending, useBlend } from "@/blend/state";
 import { isLofting, useLoft } from "@/loft/state";
 import { isMirroringAsDrawn, useMirroring } from "@/mirror/state";
 import { isShelling, useShell } from "@/shell/state";
+import { isThreading, useThread } from "@/thread/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
@@ -58,6 +59,7 @@ export const isAsDrawn = () =>
   isRepeatingSteps() ||
   isMirroringAsDrawn() ||
   isShelling() ||
+  isThreading() ||
   isLofting() ||
   isDrilling() ||
   isQuick();
@@ -71,6 +73,7 @@ export function useAsDrawn() {
   const isMirroringNow = useMirroring(({ draft }) => draft !== undefined && !draft.isNew);
   const isLoftingNow = useLoft((state) => state.draft !== undefined);
   const isShellingNow = useShell((state) => state.draft !== undefined);
+  const isThreadingNow = useThread((state) => state.draft !== undefined);
   const isDrillingNow = useHole((state) => state.draft !== undefined);
   const isQuickNow = useQuick((state) => state.draft !== undefined);
   return (
@@ -81,6 +84,7 @@ export function useAsDrawn() {
     isRepeatingNow ||
     isMirroringNow ||
     isShellingNow ||
+    isThreadingNow ||
     isLoftingNow ||
     isDrillingNow ||
     isQuickNow
@@ -104,6 +108,7 @@ export function onAsDrawn(tell: () => void) {
     useArray,
     useMirroring,
     useShell,
+    useThread,
     useLoft,
     useHole,
     useQuick,

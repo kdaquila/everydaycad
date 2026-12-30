@@ -13,6 +13,8 @@ import { useArray } from "@/array/state";
 import { cancelMirror, finishMirror, whyNotDone as whyNotMirrored } from "@/mirror/mode";
 import { useMirroring } from "@/mirror/state";
 import { useShell } from "@/shell/state";
+import { cancelThread, finishThread, whyNotDone as whyNotThreaded } from "@/thread/mode";
+import { useThread } from "@/thread/state";
 import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
@@ -91,6 +93,14 @@ export function unfinished(): Unfinished | undefined {
       whyNot: whyNotHollowed(shell),
       finish: finishShell,
       drop: cancelShell,
+    };
+  const { draft: thread } = useThread.getState();
+  if (thread?.isTouched)
+    return {
+      what: "thread",
+      whyNot: whyNotThreaded(thread),
+      finish: finishThread,
+      drop: cancelThread,
     };
   const { draft: array } = useArray.getState();
   if (array?.isTouched)
