@@ -65,7 +65,7 @@ test("every button over the view has a drawing of its own, and the menu has the 
     .getAllByRole("button")
     .filter((button) => !button.ariaHasPopup)
     .map((button) => [button.ariaLabel, button.querySelector("svg")?.innerHTML] as const);
-  expect(drawings.length).toBeGreaterThan(8);
+  expect(drawings.length).toBeGreaterThan(5);
   expect(new Set(drawings.map(([, drawing]) => drawing)).size).toBe(drawings.length);
 
   act(() => screen.getByRole("menuitem", { name: "View" }).focus());

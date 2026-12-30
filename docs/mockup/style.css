@@ -99,9 +99,6 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 #read button{padding:7px 11px;font-variant-numeric:tabular-nums}#read button:hover{background:var(--raise)}#read span{color:var(--dim)}
 #nav{position:absolute;right:8px;top:48px;width:132px;height:132px}
 #view #cube{position:static;width:132px;height:132px;display:block}
-#homeb{position:absolute;left:0;top:0;width:32px;height:32px;display:grid;place-items:center;border-radius:6px;background:#1f2123;color:var(--dim);opacity:0;z-index:1}
-#nav:hover #homeb,#homeb:focus-visible{opacity:1}#homeb:hover{color:var(--ink)}
-@media(hover:none){#homeb{opacity:1}}
 #hint:empty{display:none}
 #wait{position:absolute;inset:0;margin:auto;height:24px;text-align:center;color:var(--dim)}
 #dimin{position:absolute;width:84px;height:32px;text-align:center;background:#fff;color:#111;border:2px solid var(--act);border-radius:5px;transform:translate(-50%,-50%)}

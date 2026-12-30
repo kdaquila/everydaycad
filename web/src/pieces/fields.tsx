@@ -90,6 +90,7 @@ export function SelectField({
   value,
   options,
   more,
+  isDisabled,
   onChange,
 }: {
   label: string;
@@ -97,12 +98,14 @@ export function SelectField({
   options: Options;
   /** Others, under a title of their own. */
   more?: { title: string; options: Options };
+  isDisabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <LabelledRow label={label}>
       <select
-        className="h-control w-full min-w-0 rounded-control border border-border bg-input px-1.5 text-text"
+        className="h-control w-full min-w-0 rounded-control border border-border bg-input px-1.5 text-text disabled:pointer-events-none disabled:text-unavailable"
+        disabled={isDisabled}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >

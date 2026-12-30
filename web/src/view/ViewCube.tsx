@@ -2,9 +2,6 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 
-import { commandOf, runCommand } from "@/commands/commands";
-import { ToolButton } from "@/pieces/ToolButton";
-
 import { axes, type Pose } from "./orbit";
 import { letGo } from "./pivot";
 import { onDrag, orbitBy } from "./useMouse";
@@ -138,24 +135,12 @@ export function ViewCube() {
 
   const { right, up, back } = axes(pose);
   const columns = (["x", "y", "z"] as const).map((axis) => [right[axis], -up[axis], back[axis], 0]);
-  const home = commandOf("home");
   return (
     <section
       ref={ref}
       aria-label="View cube"
-      className="isolate group relative size-33 cursor-grab touch-none"
+      className="isolate relative size-33 cursor-grab touch-none"
     >
-      <div className="absolute z-20 opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-        <div className="overflow-hidden rounded-control bg-well">
-          <ToolButton
-            compact
-            icon={home.icon}
-            name={home.name}
-            shortcut={home.keys?.[0]}
-            onClick={() => runCommand(home)}
-          />
-        </div>
-      </div>
       <div className="absolute top-1/2 left-1/2">
         {AXES.map((axis) => (
           <AxisLine key={axis.name} axis={axis} pose={pose} />

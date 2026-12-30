@@ -788,7 +788,7 @@ cc.onpointerdown = e => { cc.setPointerCapture(e.pointerId); cubeDown = { x: e.c
 cc.onpointermove = e => { const d = cubeDown; if (!d) { cubeHot = cubeAt(e); cc.style.cursor = cubeHot ? 'pointer' : 'grab'; dirty = true; return; } if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = 1; if (d.moved) { anim = null; cubeHot = null; orbit(e.clientX - d.px, e.clientY - d.py); } d.px = e.clientX; d.py = e.clientY; };
 cc.onpointerup = e => { const d = cubeDown; cubeDown = null; if (!d || d.moved) return; const c = cubeAt(e); if (c) face(c.x, c.y, c.z); };
 cc.onpointercancel = () => { cubeDown = null; }; cc.onpointerleave = () => { cubeHot = null; dirty = true; };
-$('#homeb').onclick = goHome; $('#backb').onclick = () => { run('vsketch'); over.focus({ preventScroll: true }); };
+$('#backb').onclick = () => { run('vsketch'); over.focus({ preventScroll: true }); };
 
 /* ---------- readout ---------- */
 function solidOf(s) { // points, segments and triangles, for measuring between any two things
@@ -1041,7 +1041,7 @@ $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { s
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {
-  const p = $('#pop'); let fs = []; p.onkeydown = null; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : i.slide ? `<div class="sl"><label><span>${esc(i.slide)}</span><input type="range" min="10" max="100" step="5" value="${S.edgeOp * 100}"></label></div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${i.on ? '✓' : esc(i.k || '')}</kbd></button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
+  const p = $('#pop'); let fs = []; p.onkeydown = null; p.style.width = o.w ? o.w + 'px' : ''; p.innerHTML = (o.cap ? `<div class="cap">${esc(o.cap)}</div>` : '') + (o.find ? `<input id="pq" type="text" placeholder="${o.find}" aria-label="${o.find}">` : '') + items.map(i => i === '-' ? '<hr>' : i.cap ? `<div class="cap">${esc(i.cap)}</div>` : i.slide ? `<div class="sl"><label><span>${esc(i.slide)}</span><input type="range" min="10" max="100" step="5" value="${S.edgeOp * 100}"></label></div>` : i.pick ? `<div class="sl"><label><span>${esc(i.pick)}</span><select>${i.from.map(k => `<option${k === i.now ? ' selected' : ''}>${esc(k)}</option>`).join('')}</select></label></div>` : (fs.push(i), `<div class="mr"><button class="m ${i.stub ? 'stub' : ''}" ${i.off ? 'disabled' : ''} ${i.tip ? `title="${esc(i.tip)}"` : ''} ${i.a ? `data-act="${i.a}"` : `data-n="${fs.length - 1}"`}>${i.i ? ic(i.i) : ''}<span>${esc(i.n)}</span><kbd>${esc(i.k || '')}</kbd>${o.keep ? `<kbd class="tick">${i.on ? '✓' : ''}</kbd>` : i.on ? '<kbd class="tick">✓</kbd>' : ''}</button>${i.more ? `<button class="more" data-more="${fs.length - 1}" aria-label="Options for ${esc(i.n)}">⋯</button>` : ''}</div>`)).join('');
   p.hidden = false; const q = p.getBoundingClientRect(); p.style.left = clamp(x, 6, innerWidth - q.width - 6) + 'px'; p.style.top = clamp(y, 6, innerHeight - q.height - 6) + 'px';
   p.onclick = e => { const mo = e.target.closest('[data-more]'); if (mo) { const q = mo.getBoundingClientRect(); return fs[mo.dataset.more].more(q.left, q.bottom); } const b = e.target.closest('[data-n]'); if (b) { closePop(); fs[b.dataset.n].f(); if (o.keep) { o.keep(); p.querySelector(`[data-n="${b.dataset.n}"]`)?.focus(); } } };
   const s = p.querySelector('#pq'); if (s) { s.oninput = () => p.querySelectorAll('.m').forEach(b => { b.parentNode.hidden = !b.textContent.toLowerCase().includes(s.value.toLowerCase()) && !b.textContent.includes('New document'); }); s.onkeydown = e => { if (e.key === 'Enter') [...p.querySelectorAll('.m')].find(b => !b.parentNode.hidden)?.click(); }; s.focus(); }
@@ -1083,20 +1083,18 @@ $('#pie').onpointerdown = e => { e.preventDefault(); const b = e.target.closest(
 const toggle = k => { S[k] = !S[k]; drawView(); paint(); };
 function drawView() {
   const b = (id, i, n, tip, on, key = '') => `<button data-v="${id}" aria-label="${n}" aria-pressed="${!!on}" data-tip="${tip}" data-key="${key}" class="${on ? 'on' : ''}">${ic(i)}</button>`;
-  const flat = S.ortho || autoO;
   $('#viewbar').innerHTML = `<div>${b('snapOn', 'snap', 'Snapping', 'Pulls new points to corners, midpoints, centers, edges and the grid. Hold Ctrl to flip it for a moment.', S.snapOn)}</div>
-  <div>${b('section', 'section', 'Section view', 'Cuts the view open to look inside. Not built in this mockup.', false)}<button data-v="section" class="chev" aria-label="Section" data-tip="Moves or flips the section. Not built in this mockup."></button></div>
-  <div>${b('ortho', flat ? 'ortho' : 'persp', flat ? 'Orthographic' : 'Perspective', flat ? 'Parallel lines stay parallel. Click for perspective.' : 'Things shrink with distance. Click for orthographic.', flat, '5')}${b('fit', 'part', 'Zoom to fit', 'Moves the view so that everything is in it.', false, 'Home')}</div>
   <div>${b('xray', 'xray', 'X-ray', 'See and select edges through the part.', S.xray, 'Alt Z')}${[['wire', 'Wireframe', 'Only the edges.'], ['shaded', 'Shaded', 'Surfaces without edge lines.'], ['edges', 'Shaded with edges', 'Surfaces with crisp edge lines.'], ['preview', 'Realistic', 'Shows materials, reflections and shadows.']].map(o => b('sh-' + o[0], o[0], o[1], o[2], S.shade === o[0], 'Z')).join('')}<button data-v="options" class="chev" aria-label="View options" data-tip="The rest of how the view looks."></button></div>`;
 }
 $('#viewbar').onclick = e => {
   const v = e.target.closest('[data-v]')?.dataset.v; if (!v) return; hideCard(); if (v.startsWith('sh-')) { S.shade = v.slice(3); drawView(); drawMat(); return paint(); }
-  if (v === 'options') return $('#pop').hidden ? viewOptions() : closePop(); if (v === 'ortho') return flipOrtho(); if (v === 'fit') return zoomTo(false); if (v !== 'section') toggle(v);
+  if (v === 'options') return $('#pop').hidden ? viewOptions() : closePop(); toggle(v);
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 224, r.bottom + 6, [{ cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { cap: 'Light' }, ...Object.keys(LIGHT).map(k => ({ n: k, i: 'light', on: S.light.k === k, f: () => { S.light.k = k; paint(); } }))], { w: 224, keep: viewOptions });
-  $('#pop .sl').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
+  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section view' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
+  $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
+  $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
 }
 function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {

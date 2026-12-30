@@ -1,15 +1,22 @@
-import type { ReactNode } from "react";
+import { cn } from "cn";
+import { type ReactNode, useState } from "react";
 
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
+import { Tip } from "@/pieces/Tip";
+import { isSectioning } from "@/section/state";
+import type { Light } from "@/view/looks";
 import { useView } from "@/view/view";
 
 import { useCommandState } from "./useCommandState";
 
-/** How the arrow beside a button of the view toolbar looks. */
-export const moreButton =
-  "flex h-control w-5 items-center justify-center text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised";
+const LIGHTS: [Light, string][] = [
+  ["studio", "Studio"],
+  ["workshop", "Workshop"],
+  ["outdoors", "Outdoors"],
+];
 
 /** Options that belong together, under a heading. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -26,33 +33,51 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One of the commands, as a line that is ticked while it is on. A card with help would cover the rest. */
+/** One of the commands, as a line. A card with help would cover the rest, so only a reason has one. */
 function Option({
   id,
-  type,
   name = commandOf(id).name,
+  onPanel,
 }: {
   id: CommandId;
-  /** "radio" is for picking one of a few. */
-  type: "checkbox" | "radio";
   name?: string;
+  /** After it opened a panel, which needs the room. */
+  onPanel?: () => void;
 }) {
   const command = commandOf(id);
   const { isOn = false, whyNot } = useCommandState(command);
-  return (
-    <label className="flex h-control items-center gap-2.5 rounded-control px-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-focus has-aria-disabled:text-unavailable">
-      <input
-        type={type}
-        name={type === "radio" ? "light" : undefined}
-        className="sr-only"
-        checked={isOn}
-        aria-disabled={whyNot ? true : undefined}
-        onChange={() => runCommand(command)}
-      />
-      {type === "checkbox" && <Icon name={command.icon} />}
+  const shortcut = command.keys?.[0];
+  const line = (
+    <button
+      type="button"
+      role={command.isOn && "checkbox"}
+      aria-checked={command.isOn && isOn}
+      aria-label={name}
+      className="flex h-control w-full items-center gap-2.5 rounded-control px-2 text-left hover:bg-raised focus-visible:-outline-offset-2 aria-disabled:text-unavailable"
+      onClick={() => {
+        const wasSectioning = isSectioning();
+        runCommand(command);
+        if (!wasSectioning && isSectioning()) onPanel?.();
+      }}
+    >
+      <span className={cn("contents", whyNot && "[&_svg]:opacity-45")}>
+        <Icon name={command.icon} />
+      </span>
       <span className="flex-1">{name}</span>
-      <span aria-hidden>{isOn && "✓"}</span>
-    </label>
+      <span aria-hidden className="text-small text-muted">
+        {shortcut}
+      </span>
+      <span aria-hidden className="w-3 text-right">
+        {isOn && "✓"}
+      </span>
+    </button>
+  );
+  return whyNot ? (
+    <Tip name={name} shortcut={shortcut} whyNot={whyNot} side="left">
+      {line}
+    </Tip>
+  ) : (
+    line
   );
 }
 
@@ -60,8 +85,8 @@ function Option({
 function EdgeOpacity() {
   const percent = useView((view) => Math.round(view.edgeOpacity * 100));
   return (
-    <div className="grid h-control grid-cols-[78px_minmax(0,1fr)_2.5rem] items-center pr-2">
-      <span aria-hidden className="pl-2 text-muted">
+    <div className="grid h-control grid-cols-[78px_minmax(0,1fr)_2.5rem] items-center gap-x-2 px-2">
+      <span aria-hidden className="text-muted">
         Opacity
       </span>
       <input
@@ -82,32 +107,65 @@ function EdgeOpacity() {
   );
 }
 
-/** The rest of how the view looks. It stays open while things change, and never changes the mode. */
+/** What lights the parts in Realistic. */
+function LightField() {
+  const light = useView((view) => view.light);
+  const { whyNot } = useCommandState(commandOf(light));
+  const field = (
+    <div className="px-2">
+      <SelectField
+        label="Light"
+        value={light}
+        options={LIGHTS}
+        isDisabled={Boolean(whyNot)}
+        onChange={(value) => {
+          const chosen = LIGHTS.find(([each]) => each === value);
+          if (chosen) runCommand(commandOf(chosen[0]));
+        }}
+      />
+    </div>
+  );
+  return whyNot ? (
+    <Tip name="Light" whyNot={whyNot} side="left">
+      {field}
+    </Tip>
+  ) : (
+    field
+  );
+}
+
+/** The rest of the view. It stays open while things change, and never changes the mode. */
 export function ViewOptions() {
+  const [isOpen, setIsOpen] = useState(false);
+  const close = () => setIsOpen(false);
   return (
-    <Popover>
-      <PopoverTrigger aria-label="View options" className={moreButton}>
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger
+        aria-label="View options"
+        className="flex h-control w-5 items-center justify-center text-muted hover:bg-raised hover:text-text aria-expanded:bg-raised"
+      >
         <Icon name="down" />
       </PopoverTrigger>
-      <PopoverContent aria-label="View options" className="w-60 outline-none">
+      <PopoverContent aria-label="View options" className="w-64 outline-none">
+        <Section title="Camera">
+          <Option id="home" />
+          <Option id="zoomToFit" />
+          <Option id="orthographic" />
+        </Section>
+        <Section title="Section view">
+          <Option id="section" onPanel={close} />
+          <Option id="editSection" name="Edit section" onPanel={close} />
+          <Option id="flipSection" name="Flip" />
+        </Section>
         <Section title="Show">
-          <Option type="checkbox" id="showGrid" />
-          <Option type="checkbox" id="showAxes" />
+          <Option id="showGrid" />
+          <Option id="showAxes" />
         </Section>
         <Section title="Shaded with edges">
           <EdgeOpacity />
         </Section>
         <Section title="Realistic">
-          <div className="grid grid-cols-[78px_minmax(0,1fr)]">
-            <span aria-hidden className="flex h-control items-center pl-2 text-muted">
-              Light
-            </span>
-            <div role="radiogroup" aria-label="Light">
-              <Option type="radio" id="studio" name="Studio" />
-              <Option type="radio" id="workshop" name="Workshop" />
-              <Option type="radio" id="outdoors" name="Outdoors" />
-            </div>
-          </div>
+          <LightField />
         </Section>
       </PopoverContent>
     </Popover>
