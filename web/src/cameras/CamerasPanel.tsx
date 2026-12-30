@@ -72,7 +72,10 @@ function ActiveCamera({ camera }: { camera: Camera }) {
   const isUsual = SHAPES.some((each) => shapeName(each) === shapeName(shape));
   const shapes = isUsual ? SHAPES : [shape, ...SHAPES];
   return (
-    <section aria-label={camera.name} className="flex max-w-80 flex-col gap-1.5 px-2 pt-1.5">
+    <section
+      aria-label={camera.name}
+      className="flex flex-col gap-1.5 px-2 @xl:w-80 @max-[13rem]:[&_label.grid]:grid-cols-1 @max-[13rem]:[&_label.grid]:gap-0.5"
+    >
       <Button
         variant="link"
         className="justify-start px-0"
@@ -113,20 +116,23 @@ export function CamerasPanel() {
   if (!document) return null;
   const { cameras = [] } = document;
   return (
-    <div className="flex flex-col gap-1 px-1.5 pb-3">
-      <Button variant="link" className="justify-start px-2" onClick={saveCamera}>
-        <Icon name="plus" />
-        <span className="truncate">Save this view</span>
-      </Button>
-      {!cameras.length && (
-        <EmptyState title="No cameras yet">
-          Save a view to come back to it later, or to make a picture from it.
-        </EmptyState>
-      )}
-      <div>
-        {cameras.map((camera) => (
-          <CameraRow key={camera.id} camera={camera} isActive={camera.id === active?.id} />
-        ))}
+    // The settings are beside the list if there is room, as the panel at the bottom is low.
+    <div className="flex flex-col gap-1 px-1.5 pb-3 @xl:flex-row @xl:gap-4">
+      <div className="flex min-w-0 flex-col gap-1 @xl:flex-1">
+        <Button variant="link" className="justify-start px-2" onClick={saveCamera}>
+          <Icon name="plus" />
+          <span className="truncate">Save this view</span>
+        </Button>
+        {!cameras.length && (
+          <EmptyState title="No cameras yet">
+            Save a view to come back to it later, or to make a picture from it.
+          </EmptyState>
+        )}
+        <div>
+          {cameras.map((camera) => (
+            <CameraRow key={camera.id} camera={camera} isActive={camera.id === active?.id} />
+          ))}
+        </div>
       </div>
       {active && <ActiveCamera camera={active} />}
     </div>
