@@ -24,7 +24,7 @@ import { axes, type Pose } from "@/view/orbit";
 import { linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 
-import { lightFor, pictureOfRoom } from "./room";
+import { lightFor, opacityFor, pictureOfRoom } from "./room";
 
 /** All that a render needs to know. Nothing in it changes while it is being made. */
 export interface Subject {
@@ -82,9 +82,6 @@ export function makeScene(subject: Subject) {
   const { parts, light, around, background } = subject;
   const scene = new Scene();
   const camera = cameraOf(subject);
-  for (const { solid, look } of parts)
-    if (solid.triangles.length) scene.add(new Mesh(shapeOf(solid), surfaceOf(look)));
-
   const { picture, width, height, onGround } = pictureOfRoom(light);
   const room = new DataTexture(picture, width, height, RGBAFormat, FloatType);
   room.mapping = EquirectangularReflectionMapping;
@@ -95,6 +92,15 @@ export function makeScene(subject: Subject) {
 
   const behind = lightFor(linear(background));
   scene.background = behind;
+
+  for (const { solid, look } of parts) {
+    if (!solid.triangles.length) continue;
+    const lit = linear(look.color)
+      .multiply(onGround)
+      .multiplyScalar(1 / Math.PI);
+    const opacity = look.opacity < 1 ? opacityFor(look.opacity, lit, behind) : 1;
+    scene.add(new Mesh(shapeOf(solid), surfaceOf({ ...look, opacity })));
+  }
 
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the
   // background, and only its shadows can be seen. From below it would be in the way.

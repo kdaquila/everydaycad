@@ -112,6 +112,20 @@ export function toneMapped(light: Color) {
   return new Color(curve(r), curve(g), curve(b)).applyMatrix3(OUT_OF);
 }
 
+const apart = (one: Color, two: Color) =>
+  Math.abs(one.r - two.r) + Math.abs(one.g - two.g) + Math.abs(one.b - two.b);
+
+/**
+ * How much of its light a clear surface needs to look as clear as in the 3D view. That mixes the
+ * colors on the screen, where a render mixes light, and a bright surface would then cover far more.
+ */
+export function opacityFor(opacity: number, surface: Color, behind: Color) {
+  const [here, there] = [surface, behind].map((light) => toneMapped(light).convertLinearToSRGB());
+  const mixed = lightFor(there!.clone().lerp(here!, opacity).convertSRGBToLinear());
+  const all = apart(surface, behind);
+  return all > 1e-4 ? Math.min(apart(mixed, behind) / all, 1) : opacity;
+}
+
 const nearer = (part: number, aim: number, now: number) =>
   max(part * (aim / max(now, 1e-6)) ** 0.7, 1e-6);
 

@@ -5,7 +5,7 @@ import { boxForTest } from "@/section/solidsForTest";
 import { type Light, lookOf } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
-import { lightFor, pictureOfRoom, toneMapped } from "./room";
+import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
 import { makeScene, type Subject } from "./scene";
 import { nextPicture } from "./steps";
 
@@ -100,13 +100,28 @@ test("the ground isn't in the way of a look from below", () => {
 });
 
 test("clear parts are see-through, and light goes straight on in them", () => {
-  const look = { ...lookOf({ material: "steel" }, 0), opacity: 0.3 };
+  const look = { ...lookOf({ material: "acrylic" }, 0), opacity: 0.3 };
   const clear = surface(meshes(makeScene(subject({ parts: [{ solid: box, look }] })))[0]);
-  expect(clear).toMatchObject({ transparent: true, opacity: 0.3, transmission: 0 });
+  expect(clear).toMatchObject({ transparent: true, transmission: 0 });
+  // In light, a bright surface covers much more than on the screen.
+  expect(clear.opacity).toBeGreaterThan(0.03);
+  expect(clear.opacity).toBeLessThan(0.2);
   expect(surface(meshes(makeScene(subject()))[0])).toMatchObject({
     transparent: false,
     opacity: 1,
   });
+});
+
+const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
+
+test("a clear surface comes out as when the colors are mixed on the screen", () => {
+  for (const gray of [0.02, 0.6]) {
+    const [clear, behind] = [new Color(gray, gray, gray), new Color(0.05, 0.05, 0.05)];
+    const opacity = opacityFor(0.25, clear, behind);
+    const wanted = screen(behind).lerp(screen(clear), 0.25);
+    expect(screen(behind.clone().lerp(clear, opacity)).r).toBeCloseTo(wanted.r, 2);
+  }
+  expect(opacityFor(0.25, new Color(0.1, 0.1, 0.1), new Color(0.1, 0.1, 0.1))).toBe(0.25);
 });
 
 test("the tracer gets its own copy of the triangles, which it sorts", () => {

@@ -161,6 +161,11 @@ test("Esc before the first picture makes one of what there is", async () => {
   act(() => tell.onProgress("rendering", 5));
   await act(async () => onKeyDown(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 5, denoise: true });
+  act(() => tell.onProgress("rendering", 5));
+  expect(status()).toBe("Stopping…");
+  // Once more changes nothing, and doesn't start the wait again.
+  await act(async () => onKeyDown(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(tracing.aim).toHaveBeenCalledOnce();
   act(() => {
     tell.onPicture(canvas, 5);
     tell.onDone();

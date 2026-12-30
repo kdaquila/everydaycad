@@ -145,7 +145,7 @@ export function trace(size: { width: number; height: number }) {
       { samples, denoise },
       {
         onProgress: (stage, soFar) => {
-          if (get().render?.stage !== "stopped") update({ stage, samples: soFar });
+          if (!get().render?.stage.startsWith("stop")) update({ stage, samples: soFar });
         },
         onPicture: (canvas, shown) => {
           picture.width = canvas.width;
@@ -179,17 +179,20 @@ export function trace(size: { width: number; height: number }) {
 }
 
 export const isBusy = ({ stage }: Render) =>
-  stage === "preparing" || stage === "rendering" || stage === "denoising";
+  ["preparing", "rendering", "denoising", "stopping"].includes(stage);
 
 /** Keeps the best picture so far. Without one, it makes one of what there is, or gives up. */
 export function stopRender() {
   const { render, denoise } = get();
   if (!render || !isBusy(render)) return false;
+  if (render.stage === "stopping") return true;
   if (render.shown !== undefined) {
     tracing?.stop();
     set({ render: { ...render, stage: "stopped", samples: render.shown } });
-  } else if (tracing && render.samples >= 1) tracing.aim({ samples: render.samples, denoise });
-  else closeRender();
+  } else if (tracing && render.samples >= 1) {
+    set({ render: { ...render, stage: "stopping" } });
+    tracing.aim({ samples: render.samples, denoise });
+  } else closeRender();
   return true;
 }
 

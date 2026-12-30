@@ -2,11 +2,12 @@ import { loadDenoiser } from "oidn-webgpu";
 import { CustomToneMapping, LinearSRGBColorSpace } from "three";
 import { acesFilmicToneMapping, sRGBTransferOETF } from "three/tsl";
 import { WebGPURenderer } from "three/webgpu";
-import { OIDNDenoiser, type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
+import { type SampleCounts, WebGPUPathTracer } from "three-gpu-pathtracer/webgpu";
 import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 
 import { exposure } from "@/view/looks";
 
+import { Denoiser } from "./guides";
 import { makeScene, type Subject } from "./scene";
 import { nextPicture } from "./steps";
 
@@ -75,7 +76,7 @@ export async function startTracing(
 ): Promise<Tracing> {
   const renderer = await makeRenderer(subject);
   const tracer = new WebGPUPathTracer(renderer);
-  const denoiser = new OIDNDenoiser({
+  const denoiser = new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
       loadDenoiser(url, { device, hdr: true }),
     auxWeightsUrl: WEIGHTS,
@@ -84,6 +85,7 @@ export async function startTracing(
   let wanted = first;
   let isRunning = false;
   let isOver = false;
+  let hasScene = false;
   let frame = 0;
   /** Samples that every pixel has. */
   let have = 0;
@@ -107,9 +109,15 @@ export async function startTracing(
     isOver = true;
     halt();
     denoiser.dispose();
-    tracer.dispose();
-    scene.environment?.dispose();
-    void renderer.dispose();
+    const clear = () => {
+      tracer.dispose();
+      scene.environment?.dispose();
+      void renderer.dispose();
+    };
+    // It may still be reading a count from the graphics chip, and would complain if that went away.
+    // One more count is only there after those before it.
+    if (hasScene) tracer.getSampleCountsAsync().then(clear, clear);
+    else clear();
   }
   function fail(problem: unknown) {
     if (isOver) return;
@@ -197,7 +205,9 @@ export async function startTracing(
 
   try {
     onProgress("preparing", 0);
+    denoiser.prepare(renderer, scene, camera);
     await tracer.setScene(scene, camera);
+    hasScene = true;
   } catch (problem) {
     end();
     throw problem;

@@ -133,6 +133,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `scene.ts` makes a scene of its own from `visibleParts()`, so what is cut off, or hidden in the 3D view one day, isn't in it. `room.ts` makes the light. Both read the same numbers as Material preview.
   - **What a look can do later has to show in a render too.** It goes into `surfaceOf` in `scene.ts`: coat and sheen as `clearcoat` and `sheen`, and textures as `map` and the like, with a `uv` in `shapeOf`. Threads that are only drawn, and not in the triangles, need their bumps there as well.
   - Only Chrome on Windows was tried, with Intel graphics.
+  - `guides.ts` draws what helps the denoiser with clear parts. A look that changes the plain color of a surface, such as a texture, has to go in there as well.
   - The picture is a plain canvas over the 3D view, and only whole pictures are copied into it. So with Denoise on, nobody sees grain.
   - `whyNotWhileRendering` in `state.ts` says which commands wait, as the view is locked. What the trial of it showed is in [engine-findings.md](engine-findings.md#rendering-in-the-3d-view).
 - **The toolbar of the view** (`window/ViewBar.tsx`) has what you switch often. The rest of how the view looks is in the dropdown at its right end, "View options" (`window/ViewOptions.tsx`). That is a popover, so it stays open while you change things. All of it always shows there, and none of it changes the way the parts are shown.

@@ -34,6 +34,8 @@ function saying({ stage, samples, shown }: Render, wanted: number) {
       return `${samples} of ${count(wanted)}`;
     case "denoising":
       return "Removing the grain…";
+    case "stopping":
+      return "Stopping…";
     case "stopped":
       return `Stopped at ${count(shown ?? samples)}`;
     case "done":
@@ -94,7 +96,7 @@ function Controls({ render }: { render: Render }) {
               Render again
             </Button>
           </Tip>
-        ) : isBusy(render) ? (
+        ) : render.stage === "stopping" ? undefined : isBusy(render) ? (
           <Tip name="Stop" shortcut="Esc" help="Keeps the best picture so far." side="bottom">
             <Button onClick={stopRender}>Stop</Button>
           </Tip>

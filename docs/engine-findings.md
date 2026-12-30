@@ -800,6 +800,11 @@ They look smooth with the triangles of the 3D view, also close up, as each corne
 
 With `opacity`, some of the rays go straight through. So clear parts are only see-through, and nothing bends. They cast a light shadow.
 
+Two things only came out in the app:
+
+- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `opacityFor` in `room.ts` works out what comes out the same.
+- **Some grain stayed on clear parts, whatever the samples.** The two pictures that guide the denoiser had grain there too, as every ray goes through or stops by chance. `guides.ts` now draws those two without grain if anything is clear.
+
 ### Browsers
 
 | | WebGPU |

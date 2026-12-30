@@ -7,7 +7,7 @@ export const SAMPLES = [16, 64, 256, 1024];
 
 /** One render, from the click on the button until it is closed. */
 export interface Render {
-  stage: "preparing" | "rendering" | "denoising" | "done" | "stopped" | "failed";
+  stage: "preparing" | "rendering" | "denoising" | "stopping" | "done" | "stopped" | "failed";
   /** So far. */
   samples: number;
   /** Samples in the picture that shows. Without one, the 3D view still does. */
