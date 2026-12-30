@@ -11,7 +11,7 @@ import { isSame } from "@/isSame";
 import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { placedPlane, useMadePlanes } from "@/plane/bases";
-import { useCurrentDocument } from "@/state/file";
+import { useBaseDocument } from "@/saving/made";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
@@ -234,7 +234,8 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
 
 /** Sketches that nothing has been made from yet, and those that a tool needs. */
 function OtherSketches() {
-  const document = useCurrentDocument();
+  // While a tool is open, it can go on to pick from what it was made of.
+  const document = useBaseDocument();
   const built = useShownBuilt();
   const selected = useSelection((state) => state.selected);
   const forExtrude = useExtrude(keptSketches);

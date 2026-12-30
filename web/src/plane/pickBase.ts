@@ -15,6 +15,7 @@ import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, toSpace } from "@/sketch/plane";
 import { isShown } from "@/sketch/shown";
+import { baseDocument } from "@/saving/made";
 import { currentDocument } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
@@ -67,7 +68,7 @@ type Seeker = Pick<Draft, "id" | "kind" | "picks">;
 
 /** The sketches in the view, with where they lie. */
 export function shownSketches() {
-  const document = currentDocument();
+  const document = baseDocument();
   const { selected } = useSelection.getState();
   const kept =
     keptSketches(useExtrude.getState()) ??

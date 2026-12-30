@@ -26,8 +26,7 @@ import { cancelInsert, finishInsert } from "@/inserting/mode";
 import { isInserting } from "@/inserting/state";
 import { finishBringing } from "@/sketch/bringing/bringing";
 import { isBringing } from "@/sketch/bringing/state";
-import { escapeExtrude, finishExtrude } from "@/extrude/mode";
-import { isExtruding } from "@/extrude/state";
+import { enterPanel, escapePanel, isPanelOpen } from "@/saving/panels";
 import { escapeHole, finishHole } from "@/hole/mode";
 import { isDrilling } from "@/hole/state";
 import { escapeQuick, finishQuick } from "@/quick/mode";
@@ -139,7 +138,7 @@ export function onKeyDown(event: KeyboardEvent) {
     } else if (
       useWindow.getState().draft ||
       !(
-        escapeExtrude() ||
+        escapePanel() ||
         escapeBlend() ||
         escapeShell() ||
         escapeThread() ||
@@ -163,7 +162,7 @@ export function onKeyDown(event: KeyboardEvent) {
   }
   const isBesideTool =
     isDeleting() ||
-    isExtruding() ||
+    isPanelOpen() ||
     isBlending() ||
     isShelling() ||
     isThreading() ||
@@ -183,14 +182,14 @@ export function onKeyDown(event: KeyboardEvent) {
     // Or the row that has the focus would be clicked too.
     const isInPanel = isExporting() || isImporting() || isInserting() || isDuplicating();
     if (isBesideTool || isInPanel || useWindow.getState().draft) event.preventDefault();
-    if (isDeleting()) finishDeleting();
+    if (enterPanel()) say("");
+    else if (isDeleting()) finishDeleting();
     else if (isPickingAgain()) finishPickAgain();
     else if (isExporting()) void finishExport();
     else if (isImporting()) finishImport();
     else if (isInserting()) finishInsert();
     else if (isDuplicating()) finishDuplicate();
     else if (useWindow.getState().draft) finishTool();
-    else if (isExtruding()) finishExtrude();
     else if (isBlending()) finishBlend();
     else if (isShelling()) finishShell();
     else if (isThreading()) finishThread();

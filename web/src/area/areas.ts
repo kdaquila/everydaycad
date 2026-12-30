@@ -1,4 +1,5 @@
-import type { Position, Sketch } from "@/format";
+import type { EcadFile, Position, Sketch } from "@/format";
+import { isSame } from "@/isSame";
 import { isSameShape } from "@/model/isSameShape";
 import { asArea } from "@/model/readout";
 import type { AreaShape } from "@/server/messages";
@@ -9,12 +10,40 @@ import { useBuilt } from "@/sketch/built";
 
 const NONE: AreaShape[] = [];
 
-/** Whether the areas are those of the file as it is now. Materials and colors don't change them. */
-export const isUpToDate = () => isSameShape(useBuilt.getState().file, useServer.getState().file);
+/** All that a sketch can depend on, unless copies of parts come before it: those have what comes later too. */
+function upTo(file: EcadFile, sketch: string) {
+  for (const { id, steps } of file.documents) {
+    const end = steps.findIndex((step) => step.id === sketch);
+    if (end < 0) continue;
+    const before = steps.slice(0, end + 1);
+    if (before.some(({ kind }) => kind === "insert")) return undefined;
+    // Making something from a sketch can say which part it is of.
+    const bare = before.map((step) => ({
+      ...step,
+      name: undefined,
+      group: undefined,
+      ...(step.id === sketch && { part: undefined }),
+    }));
+    return { id, variables: file.variables, steps: bare };
+  }
+  return undefined;
+}
 
-export function useIsUpToDate() {
+/** Whether what was built of a sketch still holds, as nothing that it depends on is different. */
+function isSameUpTo(sketch: string | undefined, a: EcadFile | null, b: EcadFile | null) {
+  if (isSameShape(a, b)) return true;
+  if (!a || !b || sketch === undefined) return false;
+  const [one, other] = [upTo(a, sketch), upTo(b, sketch)];
+  return one !== undefined && other !== undefined && isSame(one, other);
+}
+
+/** Whether the areas of a sketch are those of the file as it is now. Materials don't change them. */
+export const isUpToDate = (sketch: string | undefined) =>
+  isSameUpTo(sketch, useBuilt.getState().file, useServer.getState().file);
+
+export function useIsUpToDate(sketch: string | undefined) {
   const { file } = useBuilt();
-  return useServer((state) => isSameShape(state.file, file));
+  return useServer((state) => isSameUpTo(sketch, state.file, file));
 }
 
 export const areasOf = (sketch: string | undefined, { sketches } = useBuilt.getState()) =>

@@ -347,6 +347,8 @@ class Worker:
             # reading an import, which goes on meanwhile.
             reads = isinstance(job, Import | Compare)
             can_wait = (Preview, Import, Compare) if reads else Preview
+            if _is_urgent(job):  # Or the two would go on stopping each other.
+                can_wait = (Preview, Build)
             others = [it for it in self._waiting if not isinstance(it[1], can_wait)]
             steps_aside = bool(others) and (reads or isinstance(job, Preview))
             if isinstance(job, Build):
@@ -356,7 +358,8 @@ class Worker:
                 with suppress(OSError):
                     await asyncio.to_thread(pipe.send, Drop())
             left = None  # A long job is left alone while nothing else waits.
-            if others or (self._waiting and isinstance(job, Preview)):
+            is_alone = _is_urgent(job) and not dropped and not others
+            if others or (self._waiting and isinstance(job, Preview) and not is_alone):
                 first = min(given for given, _ in others or self._waiting)
                 is_awaited = isinstance(job, Export) and not dropped
                 patience = EXPORT_PATIENCE if is_awaited else PATIENCE

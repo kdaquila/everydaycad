@@ -365,7 +365,7 @@ export function LoftTool() {
   const draft = useLoft((state) => state.draft);
   const document = useCurrentDocument();
   const { look, wanted } = useLook();
-  useIsUpToDate(); // Whether a sketch has areas changes with this.
+  useIsUpToDate(undefined); // Whether a sketch has areas changes with this.
   if (!draft || !document) return null;
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;

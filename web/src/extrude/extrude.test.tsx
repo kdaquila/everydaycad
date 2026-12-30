@@ -130,7 +130,7 @@ const press = (key: string) => fireEvent.keyDown(document.body, { key });
 const run = (id: Parameters<typeof commandOf>[0]) => act(() => runCommand(commandOf(id)));
 const box = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${name}`) });
-const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
+const type = (name: string, value: string) => fireEvent.input(box(name), { target: { value } });
 const pick = (name: string, value: string) =>
   fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -182,8 +182,8 @@ test("a sketch on a part adds to it, with a formula, as one step to undo", async
   expect(draft()).toMatchObject({ sketch: "boss", operation: "add", part: "plate" });
   type("Distance", "height / 2");
   await settle();
-  expect(steps()).toHaveLength(4); // It is only shown so far.
   expect(looked.at(-1)?.documents[0]?.steps).toHaveLength(5);
+  expect(steps()).toHaveLength(4); // What is typed waits for a pause.
   press("Enter");
   expect(panel()).toBeNull();
   expect(last()).toEqual({
@@ -299,8 +299,6 @@ test("a countersink needs no depth, as its taper says when it is done", () => {
   fireEvent.click(button("Add a width"));
   typeIn(ofWidth(1, "Depth"), "");
   expect(panelOf().textContent).toContain("Type how deep it is, or give it a taper.");
-  press("Enter");
-  expect(notice()).toBe("Type how deep it is, or give it a taper.");
   typeIn(ofWidth(1, "Taper"), "45");
   press("Enter");
   expect(last()).toMatchObject({ widths: [{ id: "w1", diameter: 14, taper: 45 }] });
@@ -512,8 +510,7 @@ test("what is wrong with a width is said at its field", async () => {
   expect(said()).toBe("");
   expect(ofWidth(1, "Diameter").getAttribute("aria-invalid")).toBe("true");
   expect(panelOf().textContent).toContain("It closes up.");
-  press("Enter");
-  expect(notice()).toBe("It closes up.");
+  expect(steps()).toHaveLength(4);
   typeIn(inGroup("As drawn", "Taper"), "95");
   expect(panelOf().textContent).toContain("It can be 89 at most.");
 });
@@ -521,8 +518,7 @@ test("what is wrong with a width is said at its field", async () => {
 test("up to a face that is clicked, which has to be there before the step", () => {
   start();
   pick("Goes", "face");
-  press("Enter");
-  expect(notice()).toBe("Pick the face that it goes up to.");
+  expect(panelOf().textContent).toContain("Pick the face that it goes up to.");
   face("plate/bottom");
   expect(draft()).toMatchObject({ target: "plate/bottom", isPickingTarget: false });
   press("Enter");
@@ -559,13 +555,11 @@ test("a lost face can be picked again, from the list as well", async () => {
   expect(last()).toMatchObject({ id: "cut", extent: { kind: "face", face: "plate/top" } });
 });
 
-test("what the engine finds wrong is said, and stops OK", async () => {
+test("what the engine finds wrong is said, and not saved", async () => {
   answer = solidsWith([{ where: "documents/d/steps/extrude-1", message: "It misses the part." }]);
   start();
   await settle();
   expect(said()).toBe("It misses the part.");
-  press("Enter");
-  expect(notice()).toBe("It misses the part.");
   expect(steps()).toHaveLength(4);
   answer = solidsWith();
   type("Distance", "12");
@@ -588,28 +582,24 @@ test("it warns about later steps that would stop working, but not about old prob
   expect(steps()[1]).toMatchObject({ extent: { distance: 1 } });
 });
 
-test("the preview stays until what was saved is built, and Cancel takes it away", async () => {
+test("the preview stays until what was saved is built", async () => {
   start();
   await settle();
   const shown = usePreview.getState().preview;
   expect(shown?.step).toBe("extrude-1");
   press("Enter");
   expect(usePreview.getState().preview?.solids).toBe(shown?.solids);
-  act(() => useServer.setState({ solids: solidsWith() }));
+  act(() => useServer.setState({ solids: solidsWith(), saved: true }));
   expect(usePreview.getState().preview).toBeUndefined();
 
   start();
   await settle();
-  expect(looked).toHaveLength(1); // The areas may still change.
-  act(() => useServer.setState({ saved: true }));
-  await settle();
   expect(usePreview.getState().preview).toBeDefined();
-  fireEvent.click(button("Cancel"));
-  expect(usePreview.getState().preview).toBeUndefined();
-  expect(steps()).toHaveLength(5);
+  fireEvent.click(button("Close")); // It is in the file by now, so this takes nothing back.
+  expect(steps()).toHaveLength(6);
 });
 
-test("a step opens with everything that it has, and OK alone changes nothing", () => {
+test("a step opens with everything that it has, and closing it changes nothing", () => {
   const full: Extrude = {
     ...cut,
     operation: "add",
@@ -642,16 +632,13 @@ test("sizes that make nothing say so", () => {
     ["-3", "It has to be more than 0."],
   ] as const) {
     type("Distance", typed);
-    press("Enter");
-    expect(notice()).toBe(problem);
+    expect(panelOf().textContent).toContain(problem);
   }
+  press("Escape");
   expect(steps()).toHaveLength(4);
 });
 
-test("Esc drops what wasn't touched, and keeps what was", () => {
-  start();
-  press("Escape");
-  expect(steps()).toHaveLength(4);
+test("Esc only closes the panel, before the engine has answered too", () => {
   start();
   type("Distance", "4");
   press("Escape");
@@ -868,8 +855,9 @@ test("a sketch that goes away and comes back can be used again", () => {
   const [home] = file.documents;
   const without = { ...home!, steps: home!.steps.filter(({ id }) => id !== "boss") };
   act(() => useServer.setState({ file: { ...file, documents: [without] } }));
-  press("Enter");
-  expect(notice()).toBe("Its sketch is gone. Bring that back, or delete this step.");
+  expect(panelOf().textContent).toContain(
+    "Its sketch is gone. Bring that back, or delete this step.",
+  );
   act(() => useServer.setState({ file }));
   press("Enter");
   expect(isExtruding()).toBe(false);
@@ -983,7 +971,7 @@ test("a new part has the look that it keeps after it is saved", async () => {
   await settle();
   const before = looks();
   expect(before).toHaveLength(2);
-  fireEvent.click(button(/^OK/));
+  fireEvent.click(button("Close"));
   act(() => useServer.setState({ solids }));
   expect(looks()).toEqual(before);
 });

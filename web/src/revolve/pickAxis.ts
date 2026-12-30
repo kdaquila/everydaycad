@@ -9,7 +9,8 @@ import { isAfter, nameOf, ORIGIN_AXES, pickOf, pickOrigin } from "@/plane/bases"
 import { closest, lineUnder, offLine, pixelOf } from "@/plane/pickBase";
 import type { Taken } from "@/plane/state";
 import { visibleSolids } from "@/section/shown";
-import { currentDocument, sketchIn } from "@/state/file";
+import { baseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
@@ -33,7 +34,7 @@ useExtrude.subscribe(({ draft }) => {
 
 /** Whether something straight lies in the plane of the sketch, as far as the view knows. */
 export const isInPlane = (on: string) =>
-  liesIn(sketchIn(currentDocument(), useExtrude.getState().draft?.sketch), on);
+  liesIn(sketchIn(baseDocument(), useExtrude.getState().draft?.sketch), on);
 
 /** The axes of the origin are in the view even when nothing else is. */
 export function originUnder(lens: Lens, x: number, y: number) {
@@ -81,7 +82,7 @@ export function aimAxis(element: HTMLElement, mouse: { x: number; y: number } | 
   const isThing = found !== null && "kind" in found;
   const next = typeof taken === "object" ? taken : undefined;
   aimAt(next);
-  useWindow.setState({ hovered: next && !isThing ? nameOf(next, currentDocument()) : "" });
+  useWindow.setState({ hovered: next && !isThing ? nameOf(next, baseDocument()) : "" });
   hover(isThing && next ? found : null);
 }
 

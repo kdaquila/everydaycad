@@ -1,6 +1,5 @@
 import { create } from "zustand";
 
-import { useAreas } from "@/area/state";
 import { cancelCombine, finishCombine, whyNotReady as whyNotCombined } from "@/combining/mode";
 import { useCombine } from "@/combining/state";
 import { cancelBlend, finishBlend, whyNotDone as whyNotBlended } from "@/blend/mode";
@@ -15,8 +14,7 @@ import { useMirroring } from "@/mirror/state";
 import { useShell } from "@/shell/state";
 import { cancelThread, finishThread, whyNotDone as whyNotThreaded } from "@/thread/mode";
 import { useThread } from "@/thread/state";
-import { cancelExtrude, finishExtrude, whyNotDone } from "@/extrude/mode";
-import { useExtrude } from "@/extrude/state";
+import { giveWay } from "@/saving/panels";
 import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
 import { useHole } from "@/hole/state";
 import { cancelQuick, finishQuick, whyNotDone as whyNotMade } from "@/quick/mode";
@@ -62,14 +60,6 @@ export interface Unfinished {
 
 /** What would be lost by going to another document. */
 export function unfinished(): Unfinished | undefined {
-  const { draft: extrude } = useExtrude.getState();
-  if (extrude && (extrude.isTouched || useAreas.getState().picking?.isChanged))
-    return {
-      what: extrude.kind,
-      whyNot: whyNotDone(extrude),
-      finish: finishExtrude,
-      drop: cancelExtrude,
-    };
   const { draft: blend } = useBlend.getState();
   if (blend?.isTouched)
     return {
@@ -244,6 +234,7 @@ export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile
 
 /** Goes there once nothing is lost by it. */
 export function whenFinished(move: Move) {
+  giveWay();
   const lost = lostBy(move);
   if (lost) set({ asking: { ...move, what: lost.what } });
   else if (move.isOtherFile && hasUnsavedDraft()) set({ losing: move });

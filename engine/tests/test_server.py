@@ -1042,7 +1042,7 @@ def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
 
 # Building the solids, away from everything above
 
-CRASHES, NEVER_ENDS, STUCK, SLOW = 666, 777, 888, 999
+CRASHES, NEVER_ENDS, STUCK, SLOW, STOPPABLE = 666, 777, 888, 999, 85
 
 
 def strange_engine() -> None:
@@ -1065,7 +1065,8 @@ def strange_engine() -> None:
             time.sleep(0.05)
         if width == SLOW:
             time.sleep(1)
-        while width == NEVER_ENDS:
+        end = time.monotonic() + (0.6 if width == STOPPABLE else 0)
+        while width == NEVER_ENDS or time.monotonic() < end:
             if is_outdated():
                 raise module.Outdated
             sum(range(100_000))  # busy, as Open CASCADE would be
@@ -1666,7 +1667,8 @@ def test_a_build_steps_aside_for_the_step_that_is_being_changed(tmp_path: Path):
         await page.shapes()
         await page.widen(NEVER_ENDS)
         await asyncio.sleep(0.1)
-        for id, width in ((300, 75), (301, 76)):
+        # The second takes a while, and the build doesn't stop it in return.
+        for id, width in ((300, 75), (301, STOPPABLE)):
             file = with_width(page.file, width)
             message = {"kind": "preview", "id": id, "name": page.name, "file": file}
             await page.ws.send_json({**message, "first": "plate"})

@@ -140,10 +140,17 @@ function show(file: EcadFile, state: FileState, note?: string) {
   set(state);
 }
 
-let finish = () => {};
+const finishers: (() => void)[] = [];
+const finish = () => {
+  for (const action of finishers) action();
+};
 /** What is still on its way to the file, such as a drag that just ended, goes there with this. It is
  * called before anything else changes the file, takes something back or opens something else. */
-export const finishFirst = (action: () => void) => (finish = action);
+export const finishFirst = (action: () => void) => finishers.push(action);
+
+let isBack = false;
+/** Whether the file is changing because of an undo or a redo. */
+export const isGoingBack = () => isBack;
 
 let refuse = (_why: string) => {};
 /** Says why a change was refused. It is called after whoever asked for it is done. */
@@ -203,11 +210,13 @@ export function undo(): string {
   const { clashes: open } = useServer.getState();
   const clashes = step.clashes?.filter((clash) => open.includes(clash));
   if (clashes) useServer.setState({ clashes: open.filter((clash) => !clashes.includes(clash)) });
+  isBack = true;
   show(step.file, {
     currentId: step.from,
     past: past.slice(0, -1),
     future: [{ ...step, file, ...(clashes && { clashes }) }, ...future],
   });
+  isBack = false;
   return step.by ? `Undid what ${step.by} changed. Ctrl+Y brings it back.` : "";
 }
 
@@ -219,7 +228,9 @@ export function redo() {
   if (!file || !step) return;
   const { clashes: open } = useServer.getState();
   if (step.clashes?.length) useServer.setState({ clashes: [...open, ...step.clashes] });
+  isBack = true;
   show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
+  isBack = false;
 }
 
 /** Whether nothing was changed after it, so that undoing it is a plain undo. */
@@ -346,6 +357,7 @@ export const whyNotDeleteDocument = () =>
 
 /** Makes a change that adds a document, and shows that one. */
 function addAndOpen(edit: (file: EcadFile) => EcadFile) {
+  finish();
   const file = openFile();
   if (!file) return;
   const next = edit(file);

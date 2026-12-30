@@ -1,6 +1,5 @@
 import { AskDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { useLook } from "@/extrude/look";
 import { useAnswer } from "@/window/useCommandState";
 
 import { goOn, goOnWithoutDraft, lostBy, stay, useLeaving } from "./leaving";
@@ -8,7 +7,6 @@ import { goOn, goOnWithoutDraft, lostBy, stay, useLeaving } from "./leaving";
 /** Asks what to do with something unfinished, before going to another document or file. */
 export function LeavingDialog() {
   const asking = useLeaving((state) => state.asking);
-  useLook(); // What the engine says about an extrude can come in meanwhile.
   const whyNot = useAnswer(() => asking && lostBy(asking)?.whyNot);
   return (
     <AskDialog
