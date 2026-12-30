@@ -4089,7 +4089,7 @@ class Part(_Repeats["AnyStep"]):
 
     @property
     def faces(self) -> list["Face"]:
-        return [replace(face, part=self) for face in self._measured().faces]
+        return list(self._measured().faces)
 
     @property
     def edges(self) -> list["Edge"]:
@@ -4106,7 +4106,7 @@ class Part(_Repeats["AnyStep"]):
     def face(self, name: str) -> "Face":
         """The one face with this name, such as `plate/top`. Raises an error that says
         what there is, if the name doesn't fit exactly one."""
-        return replace(self._measured().face(name), part=self)
+        return self._measured().face(name)
 
     def edge(self, name: str) -> "Edge":
         """The one edge with this name, such as `plate/l1 & plate/top`."""
@@ -4123,7 +4123,9 @@ class Part(_Repeats["AnyStep"]):
         drawn, placing = self._drawn(), self._placing
         known = self._model._in_place
         if self.id not in known or known[self.id][0] != placing:
-            known[self.id] = (placing, all_in_place(drawn, placing))
+            placed = all_in_place(drawn, placing)
+            faces = [replace(face, part=self) for face in placed.faces]
+            known[self.id] = (placing, replace(placed, faces=faces))
         return known[self.id][1]
 
     def _drawn(self) -> "Measured":
