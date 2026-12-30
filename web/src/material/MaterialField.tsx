@@ -185,14 +185,10 @@ export function MaterialField({
               <Ball isSmall ball={ballsOf([look])[0]} color={look.color} />
             </span>
           )}
-          <span className="line-clamp-2 min-w-0 flex-1 leading-tight wrap-anywhere">
-            {name}
-            {isFollowing && (
-              <>
-                {" "}
-                <span className="text-small whitespace-nowrap text-muted">(as original)</span>
-              </>
-            )}
+          {/* Apart from the name, so that a long one never hides that it is the original's. */}
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 leading-tight">
+            <span className="line-clamp-2 wrap-anywhere">{name}</span>
+            {isFollowing && <span className="text-small text-muted">(as original)</span>}
           </span>
           <Icon name="down" />
         </PopoverTrigger>

@@ -282,7 +282,10 @@ test("a copy has the material of its original until it gets another one", () => 
   openForTest(addInsert(withParts([red], arm), "d", { original: "arm" }));
   renderPanel();
   pick("arm-2");
-  expect(field().textContent).toBe("Red plastic (as original)");
+  expect(field().ariaLabel).toBe("Material: Red plastic (as original)");
+  // Not inside of the name, which is cut short if it is long.
+  expect(within(field()).getByText("Red plastic").textContent).toBe("Red plastic");
+  expect(within(field()).getByText("(as original)")).toBeDefined();
   expect(screen.getByText("Used by 2 parts")).toBeDefined();
   expect(ball("As original").ariaPressed).toBe("true");
   expect(ball("Red plastic").ariaPressed).toBe("false");
