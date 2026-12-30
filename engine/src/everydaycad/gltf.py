@@ -17,16 +17,12 @@ and has no room for the hinges.
 import json
 import struct
 from collections import deque
-from collections.abc import Iterator, Mapping, Set
+from collections.abc import Mapping, Set
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from build123d import Face, Plane
-from nanocct.BRep import BRep_Tool
-from nanocct.BRepLib import BRepLib_ToolTriangulatedShape
-from nanocct.TopAbs import TopAbs_Orientation
-from nanocct.TopLoc import TopLoc_Location
+from build123d import Plane
 from numpy.typing import NDArray
 
 from everydaycad.api import BuildError
@@ -36,9 +32,11 @@ from everydaycad.format_types import EcadDocument, EcadFile, Joint, Part, Relati
 from everydaycad.freeing import free_in
 from everydaycad.looks import linear_color
 from everydaycad.materials import Dress, dressed
-from everydaycad.meshing import Fineness, cut_into_triangles
+from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
+from everydaycad.texturing import Texture, texture
+from everydaycad.unrolling import Unroller
 
 type Array = NDArray[np.float64]
 type Json = dict[str, Any]
@@ -46,6 +44,8 @@ type Json = dict[str, Any]
 # Numbers that glTF gives a meaning to.
 FLOATS, WHOLE_NUMBERS = 5126, 5125
 CORNERS, TRIANGLES = 34962, 34963
+# How glTF says how large a texture is. Blender, Godot and three.js know it.
+FITTING = "KHR_texture_transform"
 
 
 def to_glb(
@@ -97,6 +97,8 @@ class _Writer:
         self._nodes: list[Json] = []
         self._meshes: list[Json] = []
         self._materials: list[Json] = []
+        self._images: list[Json] = []
+        self._textures: dict[str, int] = {}
         self._shared: dict[str, int] = {}
         self._dressed: dict[str, Dress] = {}
 
@@ -112,6 +114,7 @@ class _Writer:
             "materials": self._materials,
             "accessors": self._accessors,
             "bufferViews": self._views,
+            **self._pictures(),
             "buffers": [{"byteLength": len(self._data)}],
         }
         text = json.dumps(gltf, separators=(",", ":")).encode()
@@ -250,22 +253,28 @@ class _Writer:
         """One mesh for the part, and which of its triangles belong to which face."""
         solid = self._solids[part.id]
         shape = solid.shape
+        unroller = Unroller(shape)
         cut_into_triangles(shape, self._fineness)
 
         points: list[Array] = []
         normals: list[Array] = []
+        laid_out: list[Array] = []
         triangles: list[NDArray[np.int64]] = []
         faces: list[Json] = []
         corner = start = 0
         for face in shape.faces():
-            places, facing, order = _face_mesh(face)
-            points.append(places)
-            normals.append(facing)
-            triangles.append(order + corner)
+            mesh = read_mesh(face)
+            if mesh is None:
+                raise RuntimeError("Open CASCADE couldn't turn a face into triangles")
+            points.append(mesh.points)
+            normals.append(mesh.normals)
+            laid_out.append(unroller.lay_out(face, mesh))
+            triangles.append(mesh.triangles + corner)
+            count = len(mesh.triangles)
             names = solid.names[face]
-            faces.append({"names": names, "start": start, "count": len(order)})
-            corner += len(places)
-            start += len(order)
+            faces.append({"names": names, "start": start, "count": count})
+            corner += len(mesh.points)
+            start += count
         self.triangles += start
 
         index = len(self._meshes)
@@ -276,11 +285,13 @@ class _Writer:
             "max": places.max(axis=0).tolist(),
         }
         facing = _y_up(np.concatenate(normals)).astype(np.float32)
+        uvs = (np.concatenate(laid_out) / 1000).astype(np.float32)
         order = np.concatenate(triangles).astype(np.uint32).ravel()
         piece = {
             "attributes": {
                 "POSITION": spot,
                 "NORMAL": self._add(facing, "VEC3", FLOATS, CORNERS),
+                "TEXCOORD_0": self._add(uvs, "VEC2", FLOATS, CORNERS),
             },
             "indices": self._add(order, "SCALAR", WHOLE_NUMBERS, TRIANGLES),
             "material": self._material(dress),
@@ -307,12 +318,53 @@ class _Writer:
                     "roughnessFactor": look.roughness,
                 },
             }
+            if look.texture:
+                pattern = texture(look.texture)
+                material["pbrMetallicRoughness"]["baseColorTexture"] = {
+                    "index": self._texture(look.texture, pattern),
+                    # The UV map is in meters, and this is how often it fits in one.
+                    "extensions": {FITTING: {"scale": [1000 / pattern.size] * 2}},
+                }
             if look.opacity < 1:
                 material["alphaMode"] = "BLEND"
             if dress.name:
                 material["extras"] = {"material": dress.name}
             self._materials.append(material)
         return self._shared[key]
+
+    def _texture(self, name: str, pattern: Texture) -> int:
+        """Materials with the same texture share it."""
+        if name not in self._textures:
+            self._textures[name] = len(self._images)
+            self._images.append(
+                {
+                    "name": name,
+                    "mimeType": "image/png",
+                    "bufferView": self._store(pattern.png),
+                }
+            )
+        return self._textures[name]
+
+    def _pictures(self) -> Json:
+        if not self._images:
+            return {}
+        numbers = range(len(self._images))
+        return {
+            "images": self._images,
+            # It repeats and is smoothed, also from far away.
+            "samplers": [
+                {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}
+            ],
+            "textures": [{"source": i, "sampler": 0} for i in numbers],
+            "extensionsUsed": [FITTING],
+        }
+
+    def _store(self, data: bytes, **about: int) -> int:
+        """Everything starts at a multiple of 4, as numbers have to."""
+        view = {"buffer": 0, "byteOffset": len(self._data), "byteLength": len(data)}
+        self._views.append(view | about)
+        self._data += data + bytes(-len(data) % 4)
+        return len(self._views) - 1
 
     def _add(
         self,
@@ -322,19 +374,10 @@ class _Writer:
         use: int,
     ) -> int:
         """Store a list of numbers. Each takes 4 bytes, so all of them stay aligned."""
-        data = items.tobytes()
-        self._views.append(
-            {
-                "buffer": 0,
-                "byteOffset": len(self._data),
-                "byteLength": len(data),
-                "target": use,
-            }
-        )
-        self._data += data
+        view = self._store(items.tobytes(), target=use)
         self._accessors.append(
             {
-                "bufferView": len(self._views) - 1,
+                "bufferView": view,
                 "componentType": number,
                 "count": len(items),
                 "type": kind,
@@ -431,29 +474,6 @@ def _swinging(home: EcadDocument, grounded: Set[str]) -> set[str]:
         if a != b:
             found.add(hinge.id)
     return found
-
-
-def _face_mesh(face: Face) -> tuple[Array, Array, NDArray[np.int64]]:
-    """The corners of a meshed face, the exact way it faces at each, and its
-    triangles."""
-    place = TopLoc_Location()
-    mesh = BRep_Tool.Triangulation_s(face.wrapped, place)
-    if mesh is None:
-        raise RuntimeError("Open CASCADE couldn't turn a face into triangles")
-    BRepLib_ToolTriangulatedShape.ComputeNormals_s(face.wrapped, mesh)
-    move = place.Transformation()
-
-    def rows() -> Iterator[tuple[float, ...]]:
-        for i in range(1, mesh.NbNodes() + 1):
-            at, out = mesh.Node(i).Transformed(move), mesh.Normal(i).Transformed(move)
-            yield at.X(), at.Y(), at.Z(), out.X(), out.Y(), out.Z()
-
-    table = np.array(list(rows()))
-    points, normals = table[:, :3], table[:, 3:]
-    triangles = np.array(mesh.InternalTriangles(), dtype=np.int64) - 1
-    if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
-        return points, -normals, triangles[:, ::-1]
-    return points, normals, triangles
 
 
 def _y_up(vectors: Array) -> Array:

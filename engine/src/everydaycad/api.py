@@ -741,6 +741,7 @@ class Model(_Repeats["Part | Array"]):
         roughness: float | None = None,
         metallic: float | None = None,
         opacity: float | None = None,
+        texture: ft.Texture | None = None,
     ) -> "Material":
         """Make a material of your own, which any part in the file can have.
 
@@ -757,6 +758,7 @@ class Model(_Repeats["Part | Array"]):
             roughness=look.roughness if roughness is None else roughness,
             metallic=look.metalness if metallic is None else metallic,
             opacity=look.opacity if opacity is None else opacity,
+            texture=look.texture if texture is None else texture,
         )
         return self._add_material(name, realistic, _shaded(shaded, realistic))
 
@@ -2287,6 +2289,7 @@ class Model(_Repeats["Part | Array"]):
             cut=self._cut(cut, length) if cut else None,
             looks=[as_seen[part.id].look for part in shown],
             light=light or ("studio" if realistic else None),
+            placings=[part._placing for part in shown],
         )
         path.write_bytes(picture)
         return path
@@ -3055,8 +3058,8 @@ class Material:
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
     `color` is for Realistic, which renders and `.glb` files show too, and so are
-    `roughness`, `metallic` and `opacity`. `shaded_color` is for the shaded views, plain
-    pictures and STEP files.
+    `roughness`, `metallic`, `opacity` and `texture`. `shaded_color` is for the shaded
+    views, plain pictures and STEP files.
     """
 
     def __init__(self, model: Model, id: str) -> None:
@@ -3132,6 +3135,16 @@ class Material:
     @opacity.setter
     def opacity(self, opacity: float) -> None:
         self._change(opacity=opacity)
+
+    @property
+    def texture(self) -> str | None:
+        """The pattern on its surface, called after the built-in material that has it,
+        such as "wood". None for an even color."""
+        return self._look.texture
+
+    @texture.setter
+    def texture(self, texture: ft.Texture | None) -> None:
+        self._change(texture=texture)
 
     @property
     def parts(self) -> "list[Part]":

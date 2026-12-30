@@ -109,6 +109,14 @@ A material that is always there, and that nobody can change.
 """
 
 
+type Texture = Literal[
+    "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"
+]
+"""
+A pattern on the surface, called after the built-in material that has it. It darkens the color a little here and there, so it fits any color. It is at real size, on every part.
+"""
+
+
 type Color = Annotated[str, Field(pattern="^#[0-9a-f]{6}$")]
 """
 Red, green and blue, as written for a screen, such as #c0392b.
@@ -1258,6 +1266,10 @@ class RealisticLook(BaseModel):
     opacity: Annotated[float, Field(ge=0.0, le=1.0)]
     """
     From 0 for nothing to see to 1 for nothing that shows through.
+    """
+    texture: Texture | None = None
+    """
+    Left out for an even color.
     """
 
 

@@ -54,8 +54,12 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
   if (heights.every((height) => height <= 0)) return { solid, outline: NO_OUTLINE };
   if (heights.every((height) => height >= 0)) return null;
 
-  const { positions, normals } = solid;
-  const added: { positions: number[]; normals: number[] } = { positions: [], normals: [] };
+  const { positions, normals, uvs } = solid;
+  const added = {
+    positions: new Array<number>(),
+    normals: new Array<number>(),
+    uvs: new Array<number>(),
+  };
   const triangles: number[] = [];
   const rim = new Rim();
   const keyOf = (corner: number) =>
@@ -69,6 +73,11 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
       added.positions.push(positions[a]! + (positions[b]! - positions[a]!) * part);
       added.normals.push(normals[a]! + (normals[b]! - normals[a]!) * part);
     }
+    for (const [a, b] of [
+      [low * 2, high * 2],
+      [low * 2 + 1, high * 2 + 1],
+    ] as const)
+      added.uvs.push(uvs[a]! + (uvs[b]! - uvs[a]!) * part);
     // The triangle on the other side of this line comes to the same words.
     return {
       index: positions.length / 3 + added.positions.length / 3 - 1,
@@ -143,6 +152,11 @@ export function cutSolid(solid: Solid, cut: Cut): Opened | null {
       normals: joined(
         joined(normals, added.normals),
         made.points.flatMap(() => cut.out.toArray()),
+      ),
+      // What the cut made has stripes, and lies flat at real size.
+      uvs: joined(
+        joined(uvs, added.uvs),
+        made.points.flatMap((point) => [point.dot(made.x), -point.dot(made.y)]),
       ),
       triangles: new Uint32Array(triangles),
       faces: [...faces, madeFace],
@@ -289,7 +303,7 @@ function fill(loops: Vector3[][], out: Vector3) {
       triangles.push(...turned.map((corner) => first + corner));
     }
   }
-  return { points, triangles };
+  return { points, triangles, x, y };
 }
 
 /** Whether most of a hole's points are inside a loop. A few can be right on it. */

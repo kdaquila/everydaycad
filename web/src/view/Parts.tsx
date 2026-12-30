@@ -8,6 +8,7 @@ import {
   DoubleSide,
   GreaterDepth,
   MeshLambertMaterial,
+  type Texture,
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
@@ -35,6 +36,7 @@ import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
+import { useTexture } from "./textures";
 import { fitted, useView, type View, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -79,8 +81,9 @@ function makeCutMaterials(
   isXray: boolean,
   shading: View["shading"],
   leansBack: boolean,
+  map: Texture | undefined,
 ) {
-  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading);
+  const [plain, , selected, doomed] = makeMaterials(look, isXray, shading, map);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
@@ -88,7 +91,12 @@ function makeCutMaterials(
 }
 
 /** How a face is drawn: as it is, under the mouse, and selected. `paint` colors the first two. */
-function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
+function makeMaterials(
+  look: Look,
+  isXray: boolean,
+  shading: View["shading"],
+  map: Texture | undefined,
+) {
   const isWireframe = shading === "wireframe";
   const options = {
     side: DoubleSide,
@@ -102,7 +110,11 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
   };
   if (shading === "realistic") {
     // Something clear stays clear. X-ray makes everything else so.
-    const seen = look.opacity < 1 ? { ...options, ...clear(look.opacity) } : options;
+    const seen = {
+      ...options,
+      ...(look.opacity < 1 && clear(look.opacity)),
+      ...(map && { map }),
+    };
     return [
       realMaterial(look, seen),
       realMaterial(look, seen),
@@ -137,9 +149,15 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"]) {
 }
 
 /** For every state a face can be in, by its number. */
-const makeAllMaterials = (look: Look, isXray: boolean, shading: View["shading"], index: number) => [
-  ...makeMaterials(look, isXray, shading),
-  ...makeCutMaterials(look, isXray, shading, index % 2 === 1),
+const makeAllMaterials = (
+  look: Look,
+  isXray: boolean,
+  shading: View["shading"],
+  index: number,
+  map?: Texture,
+) => [
+  ...makeMaterials(look, isXray, shading, map),
+  ...makeCutMaterials(look, isXray, shading, index % 2 === 1, map),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -197,10 +215,11 @@ function applyStates(geometry: BufferGeometry, faces: Face[], states: number[]) 
   });
 }
 
-function makeFaces({ positions, normals, triangles }: Solid) {
+function makeFaces({ positions, normals, uvs, triangles }: Solid) {
   return new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
+    .setAttribute("uv", new BufferAttribute(uvs, 2))
     .setIndex(new BufferAttribute(triangles, 1));
 }
 
@@ -267,7 +286,8 @@ const Body = memo(function Body(part: BodyProps) {
   const isWhole = selected.some((thing) => isAllOf(thing, drawn));
   const isOutlined = isReal && isWhole;
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
-  const { color, shaded, roughness, metalness, opacity } = { ...saved, ...tried };
+  const { color, shaded, roughness, metalness, opacity, texture } = { ...saved, ...tried };
+  const map = useTexture(isReal ? texture : undefined);
   const look = useMemo(
     () => ({ color, shaded, roughness, metalness, opacity }),
     [color, shaded, roughness, metalness, opacity],
@@ -278,8 +298,8 @@ const Body = memo(function Body(part: BodyProps) {
     [roughness, metalness, opacity],
   );
   const materials = useMemo(
-    () => makeAllMaterials(surface, isXray, shading, index),
-    [surface, isXray, shading, index],
+    () => makeAllMaterials(surface, isXray, shading, index, map),
+    [surface, isXray, shading, index, map],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(

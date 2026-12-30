@@ -109,7 +109,8 @@ class Snapshot:
                         {k: v for k, v in width.items() if v is not None}
                         for width in widths
                     ]
-                for field in ("extent", "place", "path"):  # what is left out stays out
+                # What is left out stays out.
+                for field in ("extent", "place", "path", "realistic"):
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 for field in ("sections", "matches"):  # those of a loft
@@ -737,9 +738,10 @@ class _Words:
             return f"Shaded color of {thing} changed from {was} to {now}."
         if field == "realistic":
             said = [
-                f"{it} from {self._show(it, a[it])} to {self._show(it, b[it])}"
-                for it in b
-                if a[it] != b[it]
+                f"{it} from {self._show(it, a.get(it, 'none'))} "
+                f"to {self._show(it, b.get(it, 'none'))}"
+                for it in {**a, **b}
+                if a.get(it) != b.get(it)
             ]
             return f"Realistic look of {thing} changed: {_and(said)}."
         if field == "place" and path[-2] == "parts":

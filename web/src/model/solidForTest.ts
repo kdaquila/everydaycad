@@ -50,6 +50,7 @@ export function solidForTest(id = "plate"): Solid {
     middle: [5, 5, 5],
     positions: new Float32Array([...square(10), ...square(0)].flat()),
     normals: new Float32Array(24),
+    uvs: new Float32Array([...square(10), ...square(0)].flatMap(([x, y]) => [x, -y])),
     triangles: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
     faces: [
       face("top", 0, 2, [L1, L2]),
@@ -69,7 +70,8 @@ export function messageForTest(
   planes?: PlaneShape[],
   replyTo?: number,
 ): ArrayBuffer {
-  const { id, key, volume, middle, positions, normals, triangles, faces, edges, corners } = solid;
+  const { id, key, volume, middle, positions, normals, uvs, triangles, faces, edges, corners } =
+    solid;
   const shapes: Shapes = {
     kind: "shapes",
     name: "a.ecad.json",
@@ -93,7 +95,7 @@ export function messageForTest(
   };
   const text = new TextEncoder().encode(JSON.stringify(shapes));
   const length = Math.ceil(text.length / 4) * 4;
-  const numbers = [positions, normals, triangles, ...edges.map(({ line }) => line)];
+  const numbers = [positions, normals, uvs, triangles, ...edges.map(({ line }) => line)];
   const total = numbers.reduce((sum, { byteLength }) => sum + byteLength, 0);
   const message = new Uint8Array(4 + length + total).fill(32);
   new DataView(message.buffer).setUint32(0, length, true);

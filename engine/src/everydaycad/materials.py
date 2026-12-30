@@ -37,6 +37,8 @@ class Look:
     opacity: float
     shaded: str
     """The color for Shaded."""
+    texture: str | None = None
+    """For Realistic, by its name in `looks.json`. It is in `texturing.py`."""
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ KNOWN = {name: _built_in(name) for name in BUILT_IN}
 def look_of(own: OwnMaterial) -> Look:
     it = own.realistic
     shaded = own.shaded.color if own.shaded else it.color
-    return Look(it.color, it.roughness, it.metallic, it.opacity, shaded)
+    return Look(it.color, it.roughness, it.metallic, it.opacity, shaded, it.texture)
 
 
 def materials_in(file: EcadFile) -> dict[str, Dress]:
@@ -138,7 +140,8 @@ class Found:
         """The new one, as the page gets it."""
         if self.realistic is None:
             return None
-        return {"name": self.name, "realistic": self.realistic.model_dump()}
+        realistic = self.realistic.model_dump(exclude_none=True)
+        return {"name": self.name, "realistic": realistic}
 
 
 def from_color(color: str | None, material: str | None) -> Found:
@@ -168,6 +171,7 @@ def _colored(material: str, color: str) -> Json:
         "roughness": look.roughness,
         "metallic": look.metalness,
         "opacity": look.opacity,
+        **({"texture": look.texture} if look.texture else {}),
     }
 
 

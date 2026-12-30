@@ -5,6 +5,7 @@ import type {
   OwnMaterial,
   Part,
   RealisticLook,
+  Texture,
 } from "@/format";
 import { isSame } from "@/isSame";
 
@@ -26,6 +27,8 @@ export interface Look {
   opacity: number;
   /** The color for Shaded. */
   shaded: string;
+  /** The pattern on it in Realistic, if there is any. It is in `view/textures.ts`. */
+  texture?: Texture | undefined;
 }
 
 /** The two halves of a material, named after the ways to show parts. */
@@ -34,9 +37,15 @@ export type Section = "shaded" | "realistic";
 /** What every new part has. It says nothing about what the part is made of. */
 export const PLAIN = "plain";
 
-const known: Record<BuiltInMaterial, Omit<Look, "shaded">> = numbers.materials;
+const known: Record<BuiltInMaterial, Omit<Look, "shaded" | "texture"> & { texture?: string }> =
+  numbers.materials;
+const isTexture = (name: string | undefined): name is Texture =>
+  name !== undefined && name in numbers.textures;
 const builtIn = new Map<string, Look>(
-  Object.entries(known).map(([name, look]) => [name, { ...look, shaded: look.color }]),
+  Object.entries(known).map(([name, { texture, ...look }]) => [
+    name,
+    { ...look, shaded: look.color, ...(isTexture(texture) && { texture }) },
+  ]),
 );
 export const BUILT_IN = [...builtIn.keys()];
 export const isBuiltIn = (material: Material) => builtIn.has(material);
@@ -47,9 +56,9 @@ const ownLooks = new WeakMap<OwnMaterial, Look>();
 function lookOfOwn(own: OwnMaterial): Look {
   const before = ownLooks.get(own);
   if (before) return before;
-  const { color, roughness, metallic, opacity } = own.realistic;
+  const { color, roughness, metallic, opacity, texture } = own.realistic;
   const shaded = own.shaded?.color ?? color;
-  const look = { color, roughness, metalness: metallic, opacity, shaded };
+  const look = { color, roughness, metalness: metallic, opacity, shaded, texture };
   ownLooks.set(own, look);
   return look;
 }
@@ -170,12 +179,12 @@ export function separateMaterial(
   parts: string[],
   material: Material,
 ): [file: EcadFile, id: string] {
-  const { color, roughness, metalness, opacity } = lookOf(file, material);
+  const { color, roughness, metalness, opacity, texture } = lookOf(file, material);
   const own = ownMaterial(file, material);
   const [next, id] = add(file, {
     name: capital(freeName(file, splitName(own?.name ?? material)[0])),
     ...(own?.shaded && { shaded: own.shaded }),
-    realistic: { color, roughness, metallic: metalness, opacity },
+    realistic: { color, roughness, metallic: metalness, opacity, ...(texture && { texture }) },
   });
   return [putMaterial(next, parts, id), id];
 }

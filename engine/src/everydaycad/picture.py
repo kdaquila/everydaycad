@@ -11,6 +11,7 @@ import struct
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence, Set
+from functools import partial
 from itertools import pairwise
 from typing import Literal
 
@@ -28,11 +29,17 @@ from everydaycad.looks import (
     Look,
     is_dark,
     screen_color,
+    to_screen,
 )
-from everydaycad.measure import Exact, Place
+from everydaycad.measure import Exact, Place, in_place
+from everydaycad.meshing import read_mesh
 from everydaycad.overlaps import run
+from everydaycad.placing import Placing
+from everydaycad.texturing import Texture, texture
+from everydaycad.unrolling import Unroller
 
 type Array = NDArray[np.float64]
+type _Mesh = tuple[Array, Array, NDArray[np.bool_], Array]
 type View = Literal["corner", "front", "back", "left", "right", "top", "bottom"]
 
 # Where the viewer stands.
@@ -75,6 +82,7 @@ def draw(
     cut: Cut | None = None,
     looks: Sequence[Look] | None = None,
     light: Light | None = None,
+    placings: Sequence[Placing] | None = None,
 ) -> bytes:
     """A PNG of the parts, each in its own color, filling the picture.
 
@@ -82,7 +90,8 @@ def draw(
     put in the middle, and `across` how many mm fit from left to right. `cut` takes away
     what is in front of a place on an axis, or of a plane. `looks` says how each part
     looks, instead of taking `PART_COLORS` in order. With a `light` it is as in
-    Realistic, and without one as in Shaded.
+    Realistic, and without one as in Shaded. `placings` is how each part was moved from
+    where it was drawn, as its texture moves along.
     """
     if light is not None and light not in LIGHTS:
         raise ValueError(
@@ -102,6 +111,13 @@ def draw(
     right = _unit(right) if right.any() else np.array((1.0, 0, 0))
     camera = np.array((right, np.cross(toward, right), toward))
 
+    textures = [texture(it.texture) if light and it.texture else None for it in looks]
+    unrollers = [
+        _Unrolling(part, placing) if pattern else None
+        for part, pattern, placing in zip(
+            parts, textures, placings or [Placing()] * len(parts), strict=True
+        )
+    ]
     low, high = _box(parts)
     whole = float(np.linalg.norm(high - low))
     shown = [Opened(part) for part in parts]
@@ -109,11 +125,14 @@ def draw(
         shown = cut_away(parts, cut, tuple(toward))
     width, height = size[0] * FINER, size[1] * FINER
     detail = whole / 2000
-    meshes: list[tuple[Array, Array, NDArray[np.bool_]]] = []
+    meshes: list[_Mesh] = []
     if close_up is None and across is None:
         # Fit everything in.
-        meshes = [_mesh(part.shape, part.made, detail) for part in shown]
-        seen = np.concatenate([corners for corners, _, _ in meshes]) @ camera.T
+        meshes = [
+            _mesh(part.shape, part.made, detail, unroller=unroller)
+            for part, unroller in zip(shown, unrollers, strict=True)
+        ]
+        seen = np.concatenate([corners for corners, *_ in meshes]) @ camera.T
         start, end = seen.min(axis=0), seen.max(axis=0)
         room = (1 - 2 * MARGIN) * np.array((width, height))
         scale = float(np.min(room / np.maximum(end - start, 1e-9)[:2]))
@@ -158,7 +177,10 @@ def draw(
             return [face] if piece is None else list(piece.faces())
 
         trim = in_picture
-        meshes = [_mesh(part.shape, part.made, detail, trim) for part in shown]
+        meshes = [
+            _mesh(part.shape, part.made, detail, trim, unroller)
+            for part, unroller in zip(shown, unrollers, strict=True)
+        ]
     image = np.full((height, width, 3), screen_color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
     # What you can see through comes last, over what is behind it.
@@ -170,8 +192,8 @@ def draw(
 
     def paint(index: int) -> None:
         nonlocal image, depth
-        corners, normals, striped = meshes[index]
-        look = looks[index]
+        corners, normals, striped, places = meshes[index]
+        look, pattern = looks[index], textures[index]
         opacity = look.opacity if light else 1
         onto, near = image, solid
         if opacity < 1:
@@ -183,16 +205,25 @@ def draw(
         facing &= (triangles.max(axis=1)[:, :2] > 0).all(axis=1)
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
         normals = normals.reshape(-1, 3, 3)[facing].reshape(-1, 3)
-        if lamps:
+        finish = None
+        if lamps and pattern:
+            places = places.reshape(-1, 3, 2)[facing].reshape(-1, 2)
+            under = lamps.under_texture(normals, look)
+            shades = np.concatenate((under, places), axis=1)
+            finish = partial(_textured, pattern, 1 / scale)
+        elif lamps:
             shades = lamps.on(normals, look)
         else:
             shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
         leaning = 1 if index % 2 else -1
         for triangle, shade, stripes in zip(
-            triangles[facing], shades.reshape(-1, 3, 3), striped[facing], strict=True
+            triangles[facing],
+            shades.reshape(-1, 3, shades.shape[1]),
+            striped[facing],
+            strict=True,
         ):
-            _fill(onto, near, triangle, shade, leaning if stripes else 0)
+            _fill(onto, near, triangle, shade, leaning if stripes else 0, finish)
         if opacity < 1:
             image += (onto - image) * opacity
             depth = np.maximum(depth, near)
@@ -203,7 +234,7 @@ def draw(
     if len(shown) > 1:
         # Just in front of both parts, which are equally far away there.
         for clash in find_clashes(shown):
-            corners, _, _ = _mesh(Compound([clash]), frozenset(), detail, trim)
+            corners, *_ = _mesh(Compound([clash]), frozenset(), detail, trim)
             red = np.tile(screen_color(CLASH), (3, 1))
             triangles = to_pixels(corners).reshape(-1, 3, 3)
             triangles[:, :, 2] += 0.25
@@ -284,16 +315,20 @@ def _mesh(
     made: Set[Face],
     detail: float,
     trim: Callable[[Face], list[Face]] = _all_of,
-) -> tuple[Array, Array, NDArray[np.bool_]]:
-    """The corners of every triangle, which way the surface faces at each, and whether
-    the triangle is on a face that a cut made. `trim` says how much of a face to do."""
+    unroller: "_Unrolling | None" = None,
+) -> _Mesh:
+    """The corners of every triangle, which way the surface faces at each, whether the
+    triangle is on a face that a cut made, and where each corner is on a texture.
+    `trim` says how much of a face to do."""
     faces = [(piece, face in made) for face in part.faces() for piece in trim(face)]
-    nothing = np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, bool)
+    none = np.zeros((0, 3))
+    nothing = none, none, np.zeros(0, bool), none[:, :2]
     if not faces:
         return nothing
     corners: list[Array] = []
     normals: list[Array] = []
     striped: list[NDArray[np.bool_]] = []
+    laid_out: list[Array] = []
     # build123d's own way takes `detail` as a share of each edge, not as mm.
     every = Compound([face for face, _ in faces]).wrapped
     BRepMesh_IncrementalMesh(every, detail, False, SMOOTH, True)
@@ -313,9 +348,38 @@ def _mesh(
         corners.append(places[order].reshape(-1, 3))
         normals.append((smooth / np.maximum(lengths, 1e-30))[order].reshape(-1, 3))
         striped.append(np.full(len(order), is_made))
+        if unroller:
+            laid_out.append(unroller.lay_out(face)[order].reshape(-1, 2))
     if not corners:
         return nothing
-    return np.concatenate(corners), np.concatenate(normals), np.concatenate(striped)
+    return (
+        np.concatenate(corners),
+        np.concatenate(normals),
+        np.concatenate(striped),
+        np.concatenate(laid_out or [np.zeros((0, 2))]),
+    )
+
+
+class _Unrolling:
+    """Where a part is on its texture. That goes by how the part was drawn, so it stays
+    the same when the part is moved."""
+
+    def __init__(self, part: Solid | Compound, placing: Placing) -> None:
+        self._back = placing.undone
+        self._unroller = Unroller(in_place(part, self._back))
+
+    def lay_out(self, face: Face) -> Array:
+        """For a face of the part, or a piece of one, that has its triangles."""
+        face = in_place(face, self._back)
+        mesh = read_mesh(face)
+        assert mesh is not None  # as it has some
+        return self._unroller.lay_out(face, mesh)
+
+
+def _textured(pattern: Texture, step: float, shades: Array) -> Array:
+    """The colors for a screen of what `Lamps.under_texture` gives, with u and v."""
+    through = pattern.light(shades[:, 6:], step)[:, None]
+    return to_screen(shades[:, :3] + shades[:, 3:6] * through)
 
 
 def _edge_lines(
@@ -363,9 +427,15 @@ def _light(normals: Array) -> Array:
 
 
 def _fill(
-    image: Array, depth: Array, corners: Array, colors: Array, stripes: int
+    image: Array,
+    depth: Array,
+    corners: Array,
+    colors: Array,
+    stripes: int,
+    finish: Callable[[Array], Array] | None = None,
 ) -> None:
     """Draw one triangle, blending its corners' colors, where nothing is in front.
+    `finish` makes the colors out of what is blended, if that is something else.
 
     `stripes` is 1 or -1 for dark stripes that lean one way or the other, or 0.
     """
@@ -395,7 +465,8 @@ def _fill(
     front = z > depth[y, x]
     y, x = y[front], x[front]
     depth[y, x] = z[front]
-    image[y, x] = np.clip(shares[front] @ colors, 0, 1)
+    blended = shares[front] @ colors
+    image[y, x] = np.clip(finish(blended) if finish else blended, 0, 1)
     if stripes:
         dark = (x + stripes * y) % (STRIPE * FINER) < 2 * FINER
         image[y[dark], x[dark]] *= 0.55
@@ -453,14 +524,23 @@ def _inside(
 
 
 def _png(pixels: NDArray[np.uint8]) -> bytes:
-    height, width, _ = pixels.shape
+    """Red, green and blue for each pixel."""
+    return _as_png(pixels, 2)
+
+
+def gray_png(pixels: NDArray[np.uint8]) -> bytes:
+    return _as_png(pixels, 0)
+
+
+def _as_png(pixels: NDArray[np.uint8], colors: int) -> bytes:
+    height, width = pixels.shape[:2]
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         check = zlib.crc32(kind + data)
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", check)
 
     rows = b"".join(b"\0" + row.tobytes() for row in pixels)
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, colors, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
