@@ -3,6 +3,8 @@ import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining, whyNotBesideCombine } from "@/combining/state";
 import { whyNotBesideDeleting } from "@/deleting/state";
+import { switchRender, whyNotRender } from "@/render/mode";
+import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
 import { isBlending, whyNotBesideBlend } from "@/blend/state";
@@ -152,6 +154,8 @@ export interface Command {
   isOn?: () => boolean;
   /** `isOn` says something about what is selected, and not that a tool is open. */
   isAboutSelected?: boolean;
+  /** For what this browser can never do. It isn't in the menus or the search then. */
+  isHidden?: () => boolean;
   /** Why it can't be used right now, or nothing when it can. */
   whyNot?: () => string | undefined;
   run: () => void;
@@ -1213,6 +1217,21 @@ const list = [
     isOn: () => useView.getState().shading === "realistic",
     run: () => useView.setState({ shading: "realistic" }),
   },
+  {
+    id: "render",
+    name: "Render",
+    menu: "View",
+    icon: "render",
+    help: "Makes a picture with real light, right here in the view. It takes a moment, and gets better with time.",
+    also: "picture image png path tracing",
+    isHidden: () => !useRender.getState().canRender,
+    isOn: isRendering,
+    whyNot: (): string | undefined =>
+      useView.getState().shading === "realistic"
+        ? whyNotRender()
+        : `Turn on ${commandOf("realistic").name} first.`,
+    run: switchRender,
+  },
   lighting({
     id: "studio",
     name: "Studio light",
@@ -1271,6 +1290,7 @@ export function commandOf(id: CommandId): Command {
 /** Why a command can't be used right now, if it can't. */
 export const whyNotRun = (command: Command) =>
   whyNotWhileCustomizing(command.id) ??
+  whyNotWhileRendering(command) ??
   // What is open already can be closed.
   (command.isOn?.() ? undefined : whyNotSelected(command.id)) ??
   command.whyNot?.();

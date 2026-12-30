@@ -262,6 +262,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   shaded: LOOKING,
   edges: LOOKING,
   realistic: ["Model.picture(realistic)"],
+  render: why("Needs the graphics chip of a browser. `Model.picture(light)` is the quick kind."),
   studio: ["Model.picture(light)"],
   workshop: ["Model.picture(light)"],
   outdoors: ["Model.picture(light)"],

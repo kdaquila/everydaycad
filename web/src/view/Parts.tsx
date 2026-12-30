@@ -37,7 +37,7 @@ import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
-import { fitted, useView, type View, zoomToFit } from "./view";
+import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
 /** Three.js measures light differently from the mockup's version, by exactly this much. */
@@ -100,7 +100,7 @@ function makeMaterials(look: Look, isXray: boolean, shading: View["shading"], wi
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
     transparent: isXray,
-    opacity: isXray ? 0.42 : 1,
+    opacity: isXray ? XRAY_OPACITY : 1,
     depthWrite: !isXray,
   };
   if (shading === "realistic") {
