@@ -1,6 +1,7 @@
 """Materials, colors and lights: in Python, in pictures and in a `.glb`."""
 
 import json
+from dataclasses import replace
 from multiprocessing import Pipe
 from pathlib import Path
 from typing import Any, cast, get_args
@@ -11,18 +12,15 @@ from build123d import Solid
 from test_gltf import Glb, plates
 from test_picture import pixels, rgb
 
-import everydaycad as ecad
 from everydaycad import format, reach
-from everydaycad.format_types import Material, Part
+from everydaycad.format_types import BuiltInMaterial
 from everydaycad.looks import (
     LIGHTS,
-    MATERIALS,
-    PART_COLORS,
     Lamps,
     Light,
     is_dark,
-    look_of,
 )
+from everydaycad.materials import BUILT_IN, KNOWN, Look
 from everydaycad.picture import BACKGROUND, EDGE, EDGE_ON_DARK, draw
 from everydaycad.worker import Build, _Desk
 
@@ -30,8 +28,9 @@ SIZE = (160, 120)
 BOX = Solid.make_box(40, 30, 20)
 
 
-def look(**fields: Any):
-    return look_of(Part(id="a", name="A", **fields), 0)
+def look(material: str = "plain", color: str | None = None) -> Look:
+    look = KNOWN[material].look
+    return replace(look, color=color, shaded=color) if color else look
 
 
 def top(light: Light | None = None, **fields: Any) -> list[int]:
@@ -42,38 +41,9 @@ def top(light: Light | None = None, **fields: Any) -> list[int]:
 
 def test_every_material_and_light_has_its_numbers():
     schema = Path(__file__).parents[2] / "schema" / "ecad.schema.json"
-    listed = json.loads(schema.read_text("utf-8"))["$defs"]["Material"]["enum"]
-    assert list(MATERIALS) == listed == list(get_args(Material.__value__))
+    listed = json.loads(schema.read_text("utf-8"))["$defs"]["BuiltInMaterial"]["enum"]
+    assert list(BUILT_IN) == listed == list(get_args(BuiltInMaterial.__value__))
     assert get_args(Light.__value__) == LIGHTS
-
-
-def test_a_color_wins_over_the_material_and_the_place_in_the_list():
-    assert look().color == PART_COLORS[0]
-    assert look_of(Part(id="a", name="A"), 6).color == PART_COLORS[1]
-    brass = look(material="brass")
-    painted = look(material="brass", color="#112233")
-    assert painted.color == "#112233" != brass.color
-    assert (painted.metalness, painted.roughness) == (1, brass.roughness)
-
-
-def test_setting_changing_and_saving(tmp_path: Path):
-    model, [a, b] = plates("A", "B")
-    lid = model.add_part("Lid", material="acrylic", color="#aabbcc")
-    a.material = "cast iron"
-    b.color = "#c0392b"
-    lid.color = None
-    again = ecad.open(model.save(tmp_path / "a.ecad.json"))
-    seen = [(part.material, part.color) for part in again.parts.values()]
-    assert seen == [("cast iron", None), (None, "#c0392b"), ("acrylic", None)]
-
-    a.material = None
-    assert '"material": "cast iron"' not in format.to_text(model.file)
-    with pytest.raises(ValueError, match='has to be "steel", "cast iron"'):
-        a.material = cast(Material, "gold")
-    for wrong in ("red", "#ABCDEF", "#fff"):
-        with pytest.raises(ValueError, match="six digits or small letters"):
-            b.color = wrong
-    assert (a.material, b.color) == (None, "#c0392b")
 
 
 def test_a_new_look_builds_nothing_again(monkeypatch: pytest.MonkeyPatch):
@@ -91,7 +61,7 @@ def test_a_new_look_builds_nothing_again(monkeypatch: pytest.MonkeyPatch):
     solid = part.solid
     count = len(built)
     assert count > 0
-    part.material, part.color = "brass", "#c0392b"
+    part.material = model.add_material("Red", color="#c0392b")
     assert part.solid is solid
     assert len(built) == count
 
@@ -107,23 +77,26 @@ def test_a_new_look_builds_nothing_again(monkeypatch: pytest.MonkeyPatch):
 
     before = key()
     count = len(built)
-    part.material, part.color = "steel", None
+    model.materials["red"].color = "#112233"
+    part.material = "steel"
     assert key() == before
     assert len(built) == count
 
 
-def test_a_plain_picture_shows_the_color_whatever_the_material():
+def test_a_shaded_picture_shows_the_shaded_color_whatever_else_there_is():
     red = top(color="#c0392b")
     assert red[0] > 2 * red[1]
     assert red == top(color="#c0392b", material="steel")
+    both = replace(look("steel"), color="#2b39c0", shaded="#c0392b")
+    assert pixels(draw([BOX], "top", SIZE, looks=[both]))[60, 80].tolist() == red
     # Glass would hide what it is, so only a light makes it see-through.
-    assert top(material="acrylic") == top(color=look(material="acrylic").color)
+    assert top(material="acrylic") == top(color=look(material="acrylic").shaded)
 
 
 def test_dark_parts_get_light_edges():
     dark, light = look(material="plastic"), look(material="felt")
-    assert is_dark(dark)
-    assert not is_dark(light)
+    assert is_dark(dark.color)
+    assert not is_dark(light.color)
 
     def has(color: str, image: np.ndarray) -> bool:
         return bool((abs(image - rgb(color)).sum(axis=2) < 12).any())
@@ -147,8 +120,8 @@ def test_each_light_looks_different_and_leaves_the_background():
 
 @pytest.mark.parametrize("light", LIGHTS)
 def test_materials_can_be_told_apart_in_every_light(light: Light):
-    seen = {material: top(light, material=material) for material in MATERIALS}
-    assert len({tuple(color) for color in seen.values()}) == len(MATERIALS)
+    seen = {material: top(light, material=material) for material in BUILT_IN}
+    assert len({tuple(color) for color in seen.values()}) == len(BUILT_IN)
     assert sum(seen["plastic"]) < sum(seen["cast iron"]) < sum(seen["aluminum"])
     red, _, blue = seen["brass"]
     assert red > blue + 40
@@ -188,8 +161,10 @@ def test_a_light_that_is_not_there(tmp_path: Path):
 
 def test_materials_in_a_glb(tmp_path: Path):
     model, [a, b, c, d, _] = plates("A", "B", "C", "D", "E")
-    a.material = b.material = c.material = "brass"
-    c.color = "#ffffff"
+    a.material = b.material = "brass"
+    c.material = model.add_material(
+        "White brass", like="brass", color="#ffffff", shaded_color="#eeeeee"
+    )
     d.material = "acrylic"
     glb = Glb(model.export(tmp_path / "a.glb"))
 
@@ -208,11 +183,15 @@ def test_materials_in_a_glb(tmp_path: Path):
     }
     assert "alphaMode" not in brass
     assert of("b") is brass  # one for both
-    assert of("c")["name"] == "brass"
+    assert of("c")["name"] == "White brass"
+    assert glb.parts["c"]["extras"]["material"] == "White brass"
     assert of("c")["pbrMetallicRoughness"]["baseColorFactor"] == [1, 1, 1, 1]
     assert of("d")["alphaMode"] == "BLEND"
     assert of("d")["pbrMetallicRoughness"]["baseColorFactor"][3] == 0.25
-    assert of("e")["name"] == "E"
+    # Nobody chose what this one is made of, so the file doesn't say anything.
+    assert of("e")["name"] == "plain"
+    assert "extras" not in of("e")
+    assert "material" not in glb.parts["e"]["extras"]
     assert "extras" not in of("e")
     assert len(glb.json["materials"]) == 4
     assert glb.parts["a"]["extras"] == {"part": "a", "material": "brass"}

@@ -27,7 +27,9 @@ import { useCurrentDocument } from "@/state/file";
 
 import { edgePieces } from "./edgePieces";
 import { BEHIND, Edges, ON_LINES } from "./Edges";
-import { isDark, type Look, lookOf } from "./looks";
+import type { Look } from "@/state/materials";
+
+import { isDark } from "./looks";
 import { Outline } from "./Outline";
 import { linear, realMaterial } from "./realMaterial";
 import { RealLights } from "./RealLights";
@@ -65,7 +67,7 @@ const CUT_DOOMED = 6;
 function paint(materials: { color: Color }[], look: Look, shading: View["shading"]) {
   const [plain, lighter, , , cut] = materials;
   const read = shading === "realistic" ? linear : (text: string) => new Color(text);
-  const color = read(look.color);
+  const color = read(shading === "realistic" ? look.color : look.shaded);
   plain?.color.copy(color);
   cut?.color.copy(color);
   lighter?.color.copy(color).lerp(read(themeColor("light")), 0.35);
@@ -204,22 +206,19 @@ function makeFaces({ positions, normals, triangles }: Solid) {
 
 /** In a big file most parts stay the same after a change, and those are left alone. */
 const Part = memo(function Part(part: VisiblePart) {
-  const { whole, drawn, place, outline, index, material, color } = part;
+  const { whole, drawn, place, outline, index, look } = part;
   // One that is moved doesn't have to be made again, unless a section view cuts through it.
   const isCut = part.solid !== whole;
   const solid = isCut ? part.solid : drawn;
   const matrix = useMemo(() => matrixOf(placingOf(isCut ? undefined : place)), [isCut, place]);
   return (
     <group matrix={matrix} matrixAutoUpdate={false}>
-      <Body {...{ solid, drawn, outline, index, material, color }} />
+      <Body {...{ solid, drawn, outline, index, look }} />
     </group>
   );
 });
 
-interface BodyProps extends Pick<
-  VisiblePart,
-  "drawn" | "outline" | "index" | "material" | "color"
-> {
+interface BodyProps extends Pick<VisiblePart, "drawn" | "outline" | "index" | "look"> {
   /** What there is to see of it, where the group around it doesn't have to move it any more. */
   solid: Solid;
 }
@@ -244,7 +243,7 @@ function useLit() {
 
 /** By itself, as nothing in it changes while a part only moves. */
 const Body = memo(function Body(part: BodyProps) {
-  const { solid, drawn, outline, index, material, color: saved } = part;
+  const { solid, drawn, outline, index, look: saved } = part;
   const shading = useView((view) => view.shading);
   const isXray = useView((view) => view.xray);
   const selected = useLit();
@@ -267,10 +266,17 @@ const Body = memo(function Body(part: BodyProps) {
   // A step that made all of it, such as the one that was just added, counts as the part.
   const isWhole = selected.some((thing) => isAllOf(thing, drawn));
   const isOutlined = isReal && isWhole;
-  const tried = useTrying((state) => (state.parts.includes(solid.id) ? state.color : undefined));
-  const color = tried ?? saved;
-  const look = useMemo(() => lookOf({ material, color }, index), [material, color, index]);
-  const surface = useMemo(() => lookOf({ material }, 0), [material]);
+  const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
+  const { color, shaded, roughness, metalness, opacity } = { ...saved, ...tried };
+  const look = useMemo(
+    () => ({ color, shaded, roughness, metalness, opacity }),
+    [color, shaded, roughness, metalness, opacity],
+  );
+  // The colors are painted on, so that picking one makes nothing anew.
+  const surface = useMemo(
+    () => ({ color: "#ffffff", shaded: "#ffffff", roughness, metalness, opacity }),
+    [roughness, metalness, opacity],
+  );
   const materials = useMemo(
     () => makeAllMaterials(surface, isXray, shading, index),
     [surface, isXray, shading, index],
@@ -294,7 +300,7 @@ const Body = memo(function Body(part: BodyProps) {
     invalidate();
   }, [materials, behind, look, shading, invalidate]);
   const holdLook = useHoldLook(solid.id);
-  const edgeColor = isWireframe ? "edge-alone" : isDark(look) ? "edge-on-dark" : "edge";
+  const edgeColor = isWireframe ? "edge-alone" : isDark(look.shaded) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);

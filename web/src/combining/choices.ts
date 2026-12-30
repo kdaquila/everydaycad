@@ -2,7 +2,7 @@ import type { Combine, EcadDocument, EcadFile, PartPlace } from "@/format";
 import { madeBefore } from "@/extrude/choices";
 import type { PlacedPart } from "@/server/messages";
 import { awake, hasMoved, otherPart, placesInWholes, usedUp } from "@/state/combining";
-import { dressed } from "@/state/copies";
+import { materialOn } from "@/state/materials";
 import { addCombine, changeCombine } from "@/state/edits";
 import { nextName } from "@/state/file";
 import { settled } from "@/state/removing";
@@ -111,15 +111,11 @@ export function restingWith(
   const joints = document.joints.filter((joint) => joint.parts.some(isUsed));
   const groups = document.rigid_groups?.filter((group) => group.parts.some(isUsed)) ?? [];
   const isOver = (parts: string[]) => parts.filter((id) => !isUsed(id)).length < 2;
-  const lookOf = (id: string | undefined) => {
-    const found = all.parts.find((it) => it.id === id);
-    const { material, color } = found ? dressed(file, all, found) : {};
-    return `${material} ${color}`;
-  };
+  const stays = part === undefined ? undefined : materialOn(file, part);
   return {
     joints: names(joints),
     groups: names(groups.filter((group) => isOver(group.parts))),
     smaller: names(groups.filter((group) => !isOver(group.parts))),
-    repainted: names(all.parts.filter(({ id }) => isUsed(id) && lookOf(id) !== lookOf(part))),
+    repainted: names(all.parts.filter(({ id }) => isUsed(id) && materialOn(file, id) !== stays)),
   };
 }

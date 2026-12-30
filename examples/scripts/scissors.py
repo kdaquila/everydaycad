@@ -35,8 +35,9 @@ lower = [model.insert_part(link, document=scissors, name="Lower left")]
 lower += [model.insert_part(link, document=scissors, name="Lower right")]
 upper = [model.insert_part(link, document=scissors, name="Upper left")]
 upper += [model.insert_part(link, document=scissors, name="Upper right")]
+yellow = model.add_material("Yellow steel", like="steel", color="#d9a441")
 for part in upper:
-    part.color = "#d9a441"  # Its own, while the rest looks like the original.
+    part.material = yellow  # Its own, while the others have that of the original.
 
 
 def rim(part: Part, hole: str, side: str) -> str:

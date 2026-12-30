@@ -11,6 +11,7 @@ import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { placeOf, useShownBuilt } from "@/sketch/built";
 import { openFile, setMaterial, undo } from "@/state/file";
+import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
@@ -31,7 +32,7 @@ const circle = (id: string, on: string): Sketch => ({
 });
 const loose = circle("loose", "plate/top");
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
@@ -91,7 +92,7 @@ afterEach(() => {
 
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 const ids = () => shownParts().map(({ solid }) => solid.id);
-const materialOf = (id: string) => shownParts().find(({ solid }) => solid.id === id)?.material;
+const lookOn = (id: string) => shownParts().find(({ solid }) => solid.id === id)?.look;
 async function start() {
   act(() => select({ kind: "step", part: "", name: "loose" }));
   act(() => runCommand(commandOf("extrude")));
@@ -106,7 +107,7 @@ test("a material for another part leaves the preview and OK alone", async () => 
   act(() => setMaterial(["plate"], "brass"));
   await settle();
   expect(ids()).toEqual(["plate", "part-1"]);
-  expect(materialOf("plate")).toBe("brass");
+  expect(lookOn("plate")).toEqual(lookOf(openFile(), "brass"));
   expect(whyNotDone(useExtrude.getState().draft!)).toBeUndefined();
   expect(asked).toBe(before);
 
@@ -121,7 +122,7 @@ test("a part that was only just made can get a material before it is built", asy
   act(() => finishExtrude());
   act(() => setMaterial(["part-1"], "brass"));
   expect(ids()).toEqual(["plate", "part-1"]);
-  expect(materialOf("part-1")).toBe("brass");
+  expect(lookOn("part-1")).toEqual(lookOf(openFile(), "brass"));
   act(() => void undo());
   expect(ids()).toEqual(["plate", "part-1"]);
   act(() => void undo()); // Now the extrude is gone.

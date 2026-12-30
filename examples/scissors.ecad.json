@@ -1,9 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "length", "value": 80, "description": "From the first hole to the last" },
     { "name": "pin", "value": 5, "description": "Diameter of the holes" },
     { "name": "thickness", "value": 3 }
+  ],
+  "materials": [
+    { "id": "yellow-steel", "name": "Yellow steel", "realistic": { "color": "#d9a441", "roughness": 0.32, "metallic": 1, "opacity": 1 } }
   ],
   "documents": [
     {
@@ -79,8 +83,8 @@
       "parts": [
         { "id": "lower-left", "name": "Lower left", "place": { "moved": [5.3589838486, -20, 0], "turned": { "angle": 30, "around": [0, 0, 1] } } },
         { "id": "lower-right", "name": "Lower right", "place": { "moved": [60, -34.6410161514, 0], "turned": { "angle": 30, "around": [0, 0, 1] } } },
-        { "id": "upper-left", "name": "Upper left", "color": "#d9a441", "place": { "moved": [60, -34.6410161514, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } },
-        { "id": "upper-right", "name": "Upper right", "color": "#d9a441", "place": { "moved": [114.6410161514, -49.2820323028, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } }
+        { "id": "upper-left", "name": "Upper left", "material": "yellow-steel", "place": { "moved": [60, -34.6410161514, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } },
+        { "id": "upper-right", "name": "Upper right", "material": "yellow-steel", "place": { "moved": [114.6410161514, -49.2820323028, 3], "turned": { "angle": 120, "around": [0, 0, 1] } } }
       ],
       "steps": [
         {

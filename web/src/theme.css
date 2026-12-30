@@ -75,11 +75,6 @@
   --color-size-line: #ffd0a8;
 
   /* Parts, their edges, and what lights them. A part takes the next color in the list. */
-  --color-part-1: #a9bccd;
-  --color-part-2: #d3b184;
-  --color-part-3: #a8c3a0;
-  --color-part-4: #c5a6bd;
-  --color-part-5: #c3c08f;
   --color-edge: #15181b;
   --color-edge-alone: #dfe4e8;
   --color-edge-on-dark: #8d969e;

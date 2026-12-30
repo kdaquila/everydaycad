@@ -19,11 +19,15 @@ import { startingWindow, useWindow } from "@/state/window";
 import { putImport } from "./mode";
 import { useImport } from "./state";
 
+const redSteel = {
+  name: "Red steel",
+  realistic: { color: "#ff0000", roughness: 0.32, metallic: 1, opacity: 1 },
+};
 const solid = (name: string, more: Partial<FoundSolid> = {}): FoundSolid => ({
   name,
   solid: name,
-  color: null,
-  material: null,
+  material: "plain",
+  made: null,
   ...more,
 });
 const OLD = "kit-0a1b2c3d.step";
@@ -31,7 +35,7 @@ const NEW = "kit-4e5f6a7b.step";
 const step = (id: string, name: string) =>
   ({ id, name, kind: "import", part: id, file: OLD, solid: name }) as const;
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
@@ -114,7 +118,7 @@ test("the command asks for a file, and nothing opens before there is one", async
 test("each solid becomes a part, in one step", async () => {
   answers["Side plate.stp"] = {
     name: "side-plate-11112222.step",
-    solids: [solid("Rod", { color: "#ff0000", material: "steel" }), solid("", { solid: "solid" })],
+    solids: [solid("Rod", { material: null, made: redSteel }), solid("", { solid: "solid" })],
     warnings: ["2 faces left out, as they aren't part of a solid."],
   };
   await put("Side plate.stp");
@@ -128,7 +132,8 @@ test("each solid becomes a part, in one step", async () => {
   await press("OK");
   expect(panel()).toBeNull();
   expect(parts()).toEqual(["Drive", "Arm", "Rod", "Side plate"]);
-  expect(currentDocument()?.parts[2]).toMatchObject({ color: "#ff0000", material: "steel" });
+  expect(currentDocument()?.parts[2]).toMatchObject({ material: "red-steel" });
+  expect(openFile()?.materials).toEqual([{ id: "red-steel", ...redSteel }]);
   expect(said()).toBe("Imported 2 parts from Side plate.stp.");
   act(() => void undo());
   expect(openFile()).toEqual(file);

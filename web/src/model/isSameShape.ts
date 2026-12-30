@@ -4,13 +4,13 @@ import { isOfParts } from "@/state/repeating";
 
 const withoutLooks = (file: EcadFile) => ({
   ...file,
+  materials: undefined,
   documents: file.documents.map((document) => ({
     ...document,
     parts: document.parts.map((part) => ({
       ...part,
       name: undefined,
       material: undefined,
-      color: undefined,
       // An array of whole parts goes by where they are.
       place: document.steps.some(isOfParts) ? part.place : undefined,
     })),

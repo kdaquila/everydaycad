@@ -58,7 +58,7 @@ export const middleOf = ({ box: [x0, y0, x1, y1] }: Linework): Position => [
 ];
 
 /** For ids where nothing else is. */
-export const emptyFile: EcadFile = { version: 1, variables: [], documents: [] };
+export const emptyFile: EcadFile = { version: 2, variables: [], documents: [] };
 
 /** How a drawing goes into a sketch: first times `scale`, and then moved. */
 export interface Placing {

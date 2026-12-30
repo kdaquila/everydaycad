@@ -27,7 +27,7 @@ import { useMove } from "./state";
 const [WIDTH, HEIGHT] = [800, 600];
 
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "gap", value: 4 }],
   documents: [
     {
@@ -259,7 +259,7 @@ function openArm() {
   const joints = [hinge("shoulder", 20, "base", "upper"), hinge("elbow", 50, "upper", "lower")];
   act(() => {
     openForTest({
-      version: 1,
+      version: 2,
       variables: [],
       documents: [{ id: "d", name: "D", parts, steps: [], joints }],
     });

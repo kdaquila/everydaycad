@@ -8,7 +8,7 @@
   "properties": {
     "version": {
       "type": "integer",
-      "const": 1
+      "const": 2
     },
     "needs": {
       "type": "string",
@@ -24,6 +24,13 @@
         "$ref": "#/$defs/Variable"
       }
     },
+    "materials": {
+      "type": "array",
+      "description": "The materials that someone made, which any part in the file can have. The built-in ones aren't in here. Left out when there are none.",
+      "items": {
+        "$ref": "#/$defs/OwnMaterial"
+      }
+    },
     "documents": {
       "type": "array",
       "items": {
@@ -35,7 +42,7 @@
     "Id": {
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
-      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints or rigid groups in the file share one, but a part and a step can."
+      "description": "A permanent id, made from the name when the thing is created. Renaming never changes it. No two documents, parts, steps, joints, rigid groups or materials in the file share one, but a part and a step can."
     },
     "ItemId": {
       "type": "string",
@@ -157,11 +164,6 @@
         "material": {
           "$ref": "#/$defs/Material"
         },
-        "color": {
-          "type": "string",
-          "description": "Its own color, instead of the one its material has. Red, green and blue, as written for a screen, such as #c0392b.",
-          "pattern": "^#[0-9a-f]{6}$"
-        },
         "place": {
           "$ref": "#/$defs/PartPlace"
         },
@@ -215,8 +217,95 @@
       }
     },
     "Material": {
-      "description": "What a part is made of. It says how the part looks, and other programs can read it. It changes no shape.",
-      "enum": ["steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"]
+      "description": "What a part has: one that is built in, or the id of one in materials. It alone says how the part looks, and it changes no shape. Every part has one, and plain is what a new part gets, which says nothing about what it is made of. It is only left out for a copy of another part, which then has the one of its original.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BuiltInMaterial"
+        },
+        {
+          "$ref": "#/$defs/Id"
+        }
+      ]
+    },
+    "BuiltInMaterial": {
+      "description": "A material that is always there, and that nobody can change.",
+      "enum": [
+        "plain",
+        "steel",
+        "cast iron",
+        "brass",
+        "aluminum",
+        "wood",
+        "felt",
+        "plastic",
+        "acrylic"
+      ]
+    },
+    "OwnMaterial": {
+      "type": "object",
+      "description": "A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.",
+      "additionalProperties": false,
+      "required": ["id", "name", "realistic"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shaded": {
+          "$ref": "#/$defs/ShadedLook"
+        },
+        "realistic": {
+          "$ref": "#/$defs/RealisticLook"
+        }
+      }
+    },
+    "ShadedLook": {
+      "type": "object",
+      "description": "For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.",
+      "additionalProperties": false,
+      "required": ["color"],
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color"
+        }
+      }
+    },
+    "RealisticLook": {
+      "type": "object",
+      "description": "For the realistic view, renders and glTF files.",
+      "additionalProperties": false,
+      "required": ["color", "roughness", "metallic", "opacity"],
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "roughness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "From 0 for a mirror to 1 for felt."
+        },
+        "metallic": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "1 for metal and 0 for everything else."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "From 0 for nothing to see to 1 for nothing that shows through."
+        }
+      }
+    },
+    "Color": {
+      "type": "string",
+      "pattern": "^#[0-9a-f]{6}$",
+      "description": "Red, green and blue, as written for a screen, such as #c0392b."
     },
     "StepGroup": {
       "type": "string",

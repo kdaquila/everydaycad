@@ -28,7 +28,7 @@ class FakeSocket extends EventTarget {
   }
 }
 
-const file = { version: 1, variables: [], documents: [] } as const;
+const file = { version: 2, variables: [], documents: [] } as const;
 const things: [Thing, Thing] = [
   { kind: "face", part: "plate", name: "plate/top" },
   { kind: "face", part: "plate", name: "plate/bottom" },

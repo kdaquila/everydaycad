@@ -23,11 +23,10 @@ from nanocct.NCollection import (
 from nanocct.TopAbs import TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
-from everydaycad.format_types import Part
 from everydaycad.helper import Helper, TookTooLong
 from everydaycad.imports import ImportFiles, NotImported, Stamp, missing
 from everydaycad.kept import sha256
-from everydaycad.looks import MATERIALS, look_of
+from everydaycad.materials import Found, from_color
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import find_shapes
 
@@ -66,10 +65,8 @@ class ImportedSolid:
     """What it is called there. Empty if nobody gave it a name."""
     solid: str
     """What a step calls it. No other in the file has the same."""
-    color: str | None
-    """None too if it is the color that its material has anyway."""
-    material: str | None
-    """Only one that EverydayCAD knows."""
+    material: Found
+    """Built in, or a new one for the color that it has there."""
     is_broken: bool
     """Whether Open CASCADE finds something wrong with it. It can still be looked at."""
     shape: Solid | Compound
@@ -224,16 +221,10 @@ def _solid(shape: TopoDS.TopoDS_Shape, about: dict[str, Any]) -> ImportedSolid:
     is_one = shape.ShapeType() == TopAbs_ShapeEnum.TopAbs_SOLID
     faces = _numbered(shape, TopAbs_ShapeEnum.TopAbs_FACE)
     edges = _numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE)
-    material, color = about["material"], about["color"]
-    if material not in MATERIALS:
-        material = None
-    elif color and _is_same_color(color, _color_of(material)):
-        color = None
     return ImportedSolid(
         about["name"],
         about["solid"],
-        color,
-        material,
+        from_color(about["color"], about["material"]),
         about["is_broken"],
         Solid(TopoDS.Solid(shape)) if is_one else Compound(TopoDS.Compound(shape)),
         [
@@ -245,17 +236,6 @@ def _solid(shape: TopoDS.TopoDS_Shape, about: dict[str, Any]) -> ImportedSolid:
             for edge, name in zip(edges, about["edges"], strict=True)
         ],
     )
-
-
-def _color_of(material: str) -> str:
-    part = Part.model_validate({"id": "x", "name": "x", "material": material})
-    return look_of(part, 0).color
-
-
-def _is_same_color(a: str, b: str) -> bool:
-    """Files hold colors with less than full precision."""
-    pairs = zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True)
-    return all(abs(x - y) <= 1 for x, y in pairs)
 
 
 def _numbered(

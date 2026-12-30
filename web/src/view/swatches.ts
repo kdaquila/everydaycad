@@ -8,7 +8,8 @@ import {
   WebGLRenderer,
 } from "three";
 
-import type { Look } from "./looks";
+import type { Look } from "@/state/materials";
+
 import { makeRoom, realMaterial, sunOf } from "./realMaterial";
 
 const SIZE = 112;

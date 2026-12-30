@@ -22,7 +22,7 @@ let disconnect: () => void;
 
 const state = () => store.getState();
 const wide = (width: number): EcadFile => ({
-  version: 1,
+  version: 2,
   variables: [{ name: "width", value: width }],
   documents: [],
 });

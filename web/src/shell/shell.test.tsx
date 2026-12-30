@@ -24,7 +24,7 @@ const TOP = "plate/top";
 const BOTTOM = "plate/bottom";
 
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "wall", value: 1 }],
   documents: [
     {

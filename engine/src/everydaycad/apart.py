@@ -67,7 +67,9 @@ def _renames(
         for document in theirs.documents
         for kind, item in _items(document)
     }
-    renames: Renames = {}
+    renames: Renames = {
+        ("materials", id): _free(id, taken) for id in _other_looks(bases, ours, theirs)
+    }
     for document in ours.documents:
         id = document.id
         before = [documents[id] for documents in old if id in documents]
@@ -94,8 +96,26 @@ def _renames(
     return renames
 
 
+def _other_looks(
+    bases: Sequence[ft.EcadFile], ours: ft.EcadFile, theirs: ft.EcadFile
+) -> Iterator[str]:
+    """The new materials of ours that share an id with another one of theirs."""
+    old = {it.id for file in bases for it in file.materials or []}
+    other = {it.id: it for it in theirs.materials or []}
+    for it in ours.materials or []:
+        if it.id not in old and it != other.get(it.id, it):
+            yield it.id
+
+
 def rename(file: ft.EcadFile, renames: Mapping[Path, str]) -> None:
     """Give things in a file other ids, everywhere they are used."""
+    looks = {path[1]: new for path, new in renames.items() if path[0] == "materials"}
+    if looks:
+        for own in file.materials or []:
+            own.id = looks.get(own.id, own.id)
+        for part in (it for home in file.documents for it in home.parts):
+            if part.material is not None:
+                part.material = looks.get(part.material, part.material)
     ordered = _rename_on_copies(file, renames)
     for document, steps_there in zip(file.documents, ordered, strict=True):
         here = ("documents", document.id)
@@ -440,6 +460,7 @@ def _items(document: ft.EcadDocument) -> Iterator[tuple[str, Item]]:
 
 
 def _ids(file: ft.EcadFile) -> Iterator[str]:
+    yield from (own.id for own in file.materials or [])
     for document in file.documents:
         yield document.id
         for _, item in _items(document):

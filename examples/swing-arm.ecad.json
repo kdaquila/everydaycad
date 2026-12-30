@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "thickness", "value": 4 }
   ],
@@ -8,8 +9,8 @@
       "id": "swing-arm",
       "name": "Swing arm",
       "parts": [
-        { "id": "base", "name": "Base" },
-        { "id": "arm", "name": "Arm" }
+        { "id": "base", "name": "Base", "material": "plain" },
+        { "id": "arm", "name": "Arm", "material": "plain" }
       ],
       "steps": [
         {

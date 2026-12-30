@@ -57,6 +57,7 @@ from everydaycad import (
     working,
 )
 from everydaycad import format_types as ft
+from everydaycad import materials as looks
 from everydaycad.apart import change_texts
 from everydaycad.brought import let_names_follow
 from everydaycad.closest import closest, instead, is_typo, quoted
@@ -226,7 +227,7 @@ def _make[T: BaseModel](model: type[T], /, **fields: object) -> T:
 
 def new(name: str) -> "Model":
     """Start an empty model, with one document of this name."""
-    file = ft.EcadFile(version=1, variables=[], documents=[])
+    file = ft.EcadFile(version=2, variables=[], documents=[])
     id = format.new_id(file, "document", name)
     document = ft.EcadDocument(id=id, name=name, parts=[], steps=[], joints=[])
     file.documents.append(document)
@@ -721,6 +722,65 @@ class Model(_Repeats["Part | Array"]):
         }
         return Lookup("rigid group", found, {id: it.name for id, it in found.items()})
 
+    @property
+    def materials(self) -> Lookup["Material"]:
+        """Every material that a part can have, by id or name: those that are built in,
+        and your own from `add_material`."""
+        found = {id: Material(self, id) for id in looks.materials_in(self.file)}
+        names = {it.id: it.name for it in self.file.materials or []}
+        return Lookup("material", found, names, "Use add_material.")
+
+    def add_material(
+        self,
+        name: str,
+        *,
+        like: "Material | str" = "plain",
+        color: str | None = None,
+        shaded_color: str | None = None,
+        roughness: float | None = None,
+        metallic: float | None = None,
+        opacity: float | None = None,
+    ) -> "Material":
+        """Make a material of your own, which any part in the file can have.
+
+        It starts as a copy of the one that it is `like`, with what you give here
+        instead: `add_material("Red plastic", like="plastic", color="#c0392b")`. See
+        `Material` for what each of these is."""
+        look = self._material(like)._look
+        shaded = look.shaded if color is None else color
+        if shaded_color is not None:
+            shaded = shaded_color
+        realistic = _make(
+            ft.RealisticLook,
+            color=look.color if color is None else color,
+            roughness=look.roughness if roughness is None else roughness,
+            metallic=look.metalness if metallic is None else metallic,
+            opacity=look.opacity if opacity is None else opacity,
+        )
+        return self._add_material(name, realistic, _shaded(shaded, realistic))
+
+    def _add_material(
+        self,
+        name: str,
+        realistic: ft.RealisticLook,
+        shaded: ft.ShadedLook | None = None,
+    ) -> "Material":
+        id = format.new_id(self.file, "material", name)
+        own = _make(
+            ft.OwnMaterial, id=id, name=name, shaded=shaded, realistic=realistic
+        )
+        self.file.materials = [*(self.file.materials or []), own]
+        return Material(self, id)
+
+    def _material(self, material: "Material | str") -> "Material":
+        """One of this model, by whatever a script calls it."""
+        if isinstance(material, Material):
+            if material._model is not self:
+                raise ValueError(f'Material "{material.id}" isn\'t in this model.')
+            material._check_here()
+            return material
+        return self.materials[material]
+
     # Changing it
 
     @property
@@ -805,17 +865,16 @@ class Model(_Repeats["Part | Array"]):
         name: str,
         *,
         document: "Document | str | None" = None,
-        material: ft.Material | None = None,
-        color: str | None = None,
+        material: "Material | str" = "plain",
         description: str | None = None,
     ) -> "Part":
         """Add a part. It stays empty until something is extruded into it.
 
-        See `Part.material` and `Part.color` for those."""
+        See `Part.material` for what it can be."""
         home = self._document(document)
         id = format.new_id(self.file, "part", name)
-        look = {"material": material, "color": color}
-        part = _make(ft.Part, id=id, name=name, **look, description=description)
+        look = self._material(material).id
+        part = _make(ft.Part, id=id, name=name, material=look, description=description)
         home.parts.append(part)
         return Part(self, part, home)
 
@@ -831,7 +890,7 @@ class Model(_Repeats["Part | Array"]):
         document, or in another one of this file.
 
         The copy always has the shape that the original has after all its steps, also
-        when that changes later, and its material and color until you give it its own.
+        when that changes later, and its material until you give it another one.
         It starts where the original was drawn, and has a place, a name and joints of
         its own. Do this again for another copy.
 
@@ -932,10 +991,11 @@ class Model(_Repeats["Part | Array"]):
         """Bring in what another CAD program made: a STEP file, up to 50 MB.
 
         Every solid becomes a part, where the file has it and at the right size, with
-        its name, color and material if there are any. Those are yours to change after
-        that. A solid without a name is called after the file. A file that can't be used
-        raises `ValueError` and changes nothing, and what is left out or broken in it
-        gives a warning.
+        its name. A color that it has there becomes a material of your own, such as "Red
+        plastic", unless one that is built in looks the same. All of that is yours to
+        change after that. A solid without a name is called after the file. A file that
+        can't be used raises `ValueError` and changes nothing, and what is left out or
+        broken in it gives a warning.
 
         Everything works on such a part as on any other, but how it was made isn't in
         the file. Its faces are named after what they are and where, such as
@@ -971,8 +1031,7 @@ class Model(_Repeats["Part | Array"]):
             ft.Part,
             id=format.new_id(self.file, "part", name),
             name=name,
-            material=solid.material,
-            color=solid.color,
+            material=self._found_material(solid.material),
         )
         step = _make(
             ft.Import,
@@ -986,6 +1045,19 @@ class Model(_Repeats["Part | Array"]):
         home.parts.append(part)
         home.steps.append(step)
         return Part(self, part, home)
+
+    def _found_material(self, found: "looks.Found") -> str:
+        """The id of the material that an imported solid has, which can be a new one."""
+        if found.realistic is None:
+            return found.material or looks.PLAIN
+        if same := looks.same_as(self.file, found.name, found.realistic):
+            return same.id
+        name = self._free_material_name(found.name)
+        return self._add_material(name, found.realistic).id
+
+    def _free_material_name(self, name: str) -> str:
+        own = {it.name for it in self.file.materials or []}
+        return looks.free_name({*looks.BUILT_IN, *own}, name)
 
     def update_import(
         self,
@@ -1949,10 +2021,10 @@ class Model(_Repeats["Part | Array"]):
             grouped = any(step.data.group for step in self.steps.values())
             if (
                 grouped
+                or self.file.materials
                 or self.rigid_groups
                 or any(
-                    part.material
-                    or part.color
+                    part.material not in {None, looks.PLAIN}
                     or part.place
                     or part.grounded is not None
                     for part in parts
@@ -2176,6 +2248,7 @@ class Model(_Repeats["Part | Array"]):
         across: Size | None = None,
         cut: "Mapping[CutAxis, Size] | CutWords | None" = None,
         parts: Iterable["Part"] | None = None,
+        realistic: bool = False,
         light: "Light | None" = None,
     ) -> Path:
         """Save a PNG of every part, replacing any older picture of that name.
@@ -2185,10 +2258,12 @@ class Model(_Repeats["Part | Array"]):
         `across` is how many mm the picture shows from left to right. `cut={"y": 20}`
         takes away what is in front of y = 20, and `cut={"on": face, "distance": -2}`
         what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
-        draws only those. `light` is "studio", "workshop" or "outdoors", to see what the
-        materials look like.
+        draws only those.
+
+        Parts have the Shaded color of their material. `realistic=True` shows them as
+        Realistic does in the app, with `light` from the "studio", the "workshop" or
+        "outdoors". Giving a `light` is enough for that.
         """
-        from everydaycad.looks import dressed, look_of
         from everydaycad.picture import draw
 
         path = Path(path)
@@ -2201,8 +2276,7 @@ class Model(_Repeats["Part | Array"]):
         if not shown:
             raise ValueError("There is nothing to draw yet.")
         length = Formulas(self.file.variables).length
-        order = [id for id, part in self.parts.items() if part._has_steps()]
-        as_seen = dressed(self.file)
+        as_seen = looks.dressed(self.file)
         picture = draw(
             [part.solid for part in shown],
             view,
@@ -2210,8 +2284,8 @@ class Model(_Repeats["Part | Array"]):
             close_up=None if close_up is None else _exact(close_up, length),
             across=None if across is None else length(across),
             cut=self._cut(cut, length) if cut else None,
-            looks=[look_of(as_seen[part.id], order.index(part.id)) for part in shown],
-            light=light,
+            looks=[as_seen[part.id].look for part in shown],
+            light=light or ("studio" if realistic else None),
         )
         path.write_bytes(picture)
         return path
@@ -2648,7 +2722,9 @@ def _yes(value: bool) -> bool:
     return value
 
 
-def _shown(thing: "Document | Part | _Between[Any] | RigidGroup | Step[Any]") -> str:
+def _shown(
+    thing: "Document | Material | Part | _Between[Any] | RigidGroup | Step[Any]",
+) -> str:
     """What `print` shows."""
     return f"{type(thing).__name__} {thing.id} ({thing.name})"
 
@@ -2926,6 +3002,148 @@ class Document:
             raise ValueError(f'Document "{self.id}" isn\'t in this model any more.')
 
 
+class Material:
+    """What parts have, and all that decides how they look.
+
+    One that is built in can't be changed. Make one of your own from it with
+    `Model.add_material` or `copy`. Changing that changes every part that has it.
+
+    `color` is for Realistic, which renders and `.glb` files show too, and so are
+    `roughness`, `metallic` and `opacity`. `shaded_color` is for the shaded views, plain
+    pictures and STEP files.
+    """
+
+    def __init__(self, model: Model, id: str) -> None:
+        self._model = model
+        self._id = id
+        self._own = next((it for it in model.file.materials or [] if it.id == id), None)
+
+    @override
+    def __repr__(self) -> str:
+        return _shown(self)
+
+    @property
+    def id(self) -> str:
+        return self._id if self._own is None else self._own.id
+
+    @property
+    def name(self) -> str:
+        return self._id if self._own is None else self._own.name
+
+    @property
+    def is_built_in(self) -> bool:
+        return self._own is None
+
+    def rename(self, name: str) -> None:
+        """Change the name. The id stays, so its parts keep it."""
+        own = self._changing()
+        _make(ft.OwnMaterial, id=own.id, name=name, realistic=own.realistic)
+        own.name = name
+
+    @property
+    def color(self) -> str:
+        """Its color in Realistic, such as "#c0392b"."""
+        return self._look.color
+
+    @color.setter
+    def color(self, color: str) -> None:
+        self._change(color=color)
+
+    @property
+    def shaded_color(self) -> str | None:
+        """Its color in the shaded views, or None if that is the same as `color`."""
+        own = self._own
+        return own.shaded.color if own is not None and own.shaded else None
+
+    @shaded_color.setter
+    def shaded_color(self, color: str | None) -> None:
+        own = self._changing()
+        own.shaded = None if color is None else _make(ft.ShadedLook, color=color)
+
+    @property
+    def roughness(self) -> float:
+        """From 0 for a mirror to 1 for felt."""
+        return self._look.roughness
+
+    @roughness.setter
+    def roughness(self, roughness: float) -> None:
+        self._change(roughness=roughness)
+
+    @property
+    def metallic(self) -> float:
+        """1 for metal, and 0 for everything else."""
+        return self._look.metalness
+
+    @metallic.setter
+    def metallic(self, metallic: float) -> None:
+        self._change(metallic=metallic)
+
+    @property
+    def opacity(self) -> float:
+        """From 0 for nothing to see to 1 for nothing that shows through."""
+        return self._look.opacity
+
+    @opacity.setter
+    def opacity(self, opacity: float) -> None:
+        self._change(opacity=opacity)
+
+    @property
+    def parts(self) -> "list[Part]":
+        """Every part that has it, also the copies that have it from their original."""
+        has = looks.materials_on(self._model.file)
+        return [it for id, it in self._model.parts.items() if has[id] == self.id]
+
+    def copy(self, name: str | None = None) -> "Material":
+        """Make one of your own that looks the same. No part has it yet."""
+        self._check_here()
+        if name is None:
+            name = self._model._free_material_name(format.split_name(self.name)[0])
+            name = name[:1].upper() + name[1:]
+        return self._model.add_material(name, like=self, shaded_color=self.shaded_color)
+
+    def remove(self) -> "list[Part]":
+        """Take it out of the file. Its parts get the plain one, and this gives back
+        which those are. A copy goes on following its original."""
+        own = self._changing()
+        file = self._model.file
+        file.materials = [it for it in file.materials or [] if it is not own] or None
+        changed: list[Part] = []
+        for part in self._model.parts.values():
+            if part._part.material == own.id:
+                part._part.material = looks.PLAIN
+                changed.append(part)
+        return changed
+
+    @property
+    def _look(self) -> "looks.Look":
+        own = self._own
+        return looks.KNOWN[self._id].look if own is None else looks.look_of(own)
+
+    def _change(self, **values: object) -> None:
+        own = self._changing()
+        own.realistic = _make(ft.RealisticLook, **{**dict(own.realistic), **values})
+
+    def _changing(self) -> ft.OwnMaterial:
+        """The data of it, unless it can't be changed."""
+        self._check_here()
+        if self._own is None:
+            message = f'"{self._id}" is built in, so it can\'t be changed. Make one of '
+            message += f'your own from it: model.add_material("My {self._id}", '
+            raise ValueError(f'{message}like="{self._id}").')
+        return self._own
+
+    def _check_here(self) -> None:
+        if self._own is not None and not any(
+            it is self._own for it in self._model.file.materials or []
+        ):
+            raise ValueError(f'Material "{self.id}" isn\'t in this model any more.')
+
+
+def _shaded(color: str, realistic: ft.RealisticLook) -> ft.ShadedLook | None:
+    """Left out if it is the same as in Realistic."""
+    return None if color == realistic.color else _make(ft.ShadedLook, color=color)
+
+
 class Part(_Repeats["AnyStep"]):
     """One part of a model."""
 
@@ -2962,28 +3180,34 @@ class Part(_Repeats["AnyStep"]):
         self._part.description = made.description or None
 
     @property
-    def material(self) -> ft.Material | None:
-        """What it is made of: "steel", "cast iron", "brass", "aluminum", "wood",
-        "felt", "plastic", "acrylic", or None. It changes how the part looks, and goes
-        along in an export. It changes no shape."""
-        return self._part.material
+    def material(self) -> str:
+        """The id of its material, which alone decides how it looks, and changes no
+        shape. A new part has "plain", which says nothing about what it is made of. The
+        others that are built in are "steel", "cast iron", "brass", "aluminum", "wood",
+        "felt", "plastic" and "acrylic". For another color, make a material of your own
+        with `Model.add_material`.
+
+        Set it to an id, a name or a `Material`. A copy has that of its original until
+        you give it another one, and again once you set it to None."""
+        return looks.materials_on(self._model.file)[self.id]
 
     @material.setter
-    def material(self, material: ft.Material | None) -> None:
+    def material(self, material: "Material | str | None") -> None:
         self._check_here()
-        made = _make(ft.Part, id=self.id, name=self.name, material=material)
-        self._part.material = made.material
+        if material is not None:
+            self._part.material = self._model._material(material).id
+        elif self._insert is None:
+            message = (
+                'Every part has a material. The one that new parts get is "plain".'
+            )
+            raise ValueError(message)
+        else:
+            self._part.material = None
 
     @property
-    def color(self) -> str | None:
-        """Its own color, such as "#c0392b", or None for the one its material has."""
-        return self._part.color
-
-    @color.setter
-    def color(self, color: str | None) -> None:
-        self._check_here()
-        made = _make(ft.Part, id=self.id, name=self.name, color=color)
-        self._part.color = made.color
+    def follows_material(self) -> bool:
+        """Whether it is a copy that has the material of its original."""
+        return self._part.material is None and self._insert is not None
 
     # Where it is. Its steps always build it where it was drawn, so none of this changes
     # its shape, its names, or anything that is made from it.
@@ -4598,7 +4822,7 @@ def _only_shapes(file: ft.EcadFile) -> ft.EcadFile:
     ]
     for home in documents:
         home.steps = [step.model_copy(update={"group": None}) for step in home.steps]
-    return file.model_copy(update={"documents": documents})
+    return file.model_copy(update={"documents": documents, "materials": None})
 
 
 type Measurable = "Part | Face | Edge | Corner | Point"

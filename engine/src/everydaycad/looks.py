@@ -1,69 +1,21 @@
 """How each part looks, and the light on it.
 
-`looks.json` has the numbers. The page reads the same file, so both show the same. A
-part without a material looks painted, in a color that goes by its place in the list.
+`looks.json` has the numbers. The page reads the same file, so both show the same. Which
+part has which look is in `materials.py`.
 """
 
-import json
-from dataclasses import dataclass, replace
 from functools import cache
-from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
-from everydaycad.format import inserts_in
-from everydaycad.format_types import EcadFile, Part
+from everydaycad.materials import NUMBERS, Look
 
 type Array = NDArray[np.float64]
 type Light = Literal["studio", "workshop", "outdoors"]
 
-_NUMBERS: dict[str, Any] = json.loads(
-    Path(__file__).with_name("looks.json").read_text("utf-8")
-)
-MATERIALS: tuple[str, ...] = tuple(_NUMBERS["materials"])
-LIGHTS: tuple[str, ...] = tuple(_NUMBERS["lights"])
-# From docs/mockup, for parts that have no color of their own.
-PART_COLORS = ["#a9bccd", "#d3b184", "#a8c3a0", "#c5a6bd", "#c3c08f"]
-
-
-@dataclass(frozen=True)
-class Look:
-    """The color is as written for a screen. The rest is as in glTF, from 0 to 1."""
-
-    color: str
-    roughness: float
-    metalness: float
-    opacity: float
-
-
-def look_of(part: Part, place: int) -> Look:
-    """`place` picks the color of a part that has none of its own."""
-    color = PART_COLORS[place % len(PART_COLORS)]
-    look = Look(color=color, **_NUMBERS["paint"])
-    if part.material:
-        look = Look(**_NUMBERS["materials"][part.material])
-    return replace(look, color=part.color) if part.color else look
-
-
-def dressed(file: EcadFile) -> dict[str, Part]:
-    """Every part of the file by its id, with the material and color to show it in. An
-    inserted part looks like its original, as far as it has nothing of its own."""
-    parts = {part.id: part for home in file.documents for part in home.parts}
-    originals = {step.part: step.original for _, step in inserts_in(file)}
-
-    def dress(id: str, seen: frozenset[str] = frozenset()) -> Part:
-        part = parts[id]
-        original = originals.get(id)
-        # With a material of its own, the color of the original would be a wrong one.
-        if part.material or original not in parts or original in seen:
-            return part
-        like = dress(original, seen | {id})
-        look = {"material": like.material, "color": part.color or like.color}
-        return part.model_copy(update=look)
-
-    return {id: dress(id) if id in originals else part for id, part in parts.items()}
+LIGHTS: tuple[str, ...] = tuple(NUMBERS["lights"])
 
 
 def screen_color(text: str) -> Array:
@@ -77,9 +29,9 @@ def linear_color(text: str) -> Array:
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
-def is_dark(look: Look) -> bool:
+def is_dark(color: str) -> bool:
     """Whether dark lines would get lost on it. The page has the same rule."""
-    return float(screen_color(look.color) @ (0.2126, 0.7152, 0.0722)) < 0.25
+    return float(screen_color(color) @ (0.2126, 0.7152, 0.0722)) < 0.25
 
 
 class Lamps:
@@ -130,14 +82,14 @@ def _from_room(normals: Array, toward: Array, rough: float, light: Light) -> Arr
     ways, glow = _room(light)
     soft = np.maximum(normals @ ways.T, 0) @ glow * (4 / len(ways))
     reflected = 2 * (normals @ toward)[:, None] * normals - toward
-    sharp = _blurred(reflected, rough**2, _NUMBERS["lights"][light])
+    sharp = _blurred(reflected, rough**2, NUMBERS["lights"][light])
     return np.concatenate((soft, sharp), axis=1)
 
 
 def _lit(normals: Array, toward: Array, look: Look, light: Light, room: Array) -> Array:
     """What the page's Realistic mode does, apart from shadows: a room of glowing
     panels that reflect in the surface, and a sun."""
-    preset = _NUMBERS["lights"][light]
+    preset = NUMBERS["lights"][light]
     base = linear_color(look.color)
     diffuse = base * (1 - look.metalness)
     mirror = 0.04 * (1 - look.metalness) + base * look.metalness
@@ -160,7 +112,7 @@ def _lit(normals: Array, toward: Array, look: Look, light: Light, room: Array) -
     shine = spread / (np.pi * peak**2) * 0.5 / np.maximum(shade, 1e-6)
     bent = mirror + (1 - mirror) * (1 - np.clip(toward @ half, 0, 1)) ** 5
     color += hit[:, None] * strength * (diffuse / np.pi + shine[:, None] * bent)
-    return _to_screen(color * _NUMBERS["exposure"])
+    return _to_screen(color * NUMBERS["exposure"])
 
 
 def _unit(vector: Array) -> Array:
@@ -180,7 +132,7 @@ def _room(light: Light) -> tuple[Array, Array]:
     z = 1 - 2 * height
     wide = np.sqrt(1 - z**2)
     ways = np.stack((wide * np.cos(turn), wide * np.sin(turn), z), axis=1)
-    return ways, _glow(ways, _NUMBERS["lights"][light])
+    return ways, _glow(ways, NUMBERS["lights"][light])
 
 
 def _glow(ways: Array, preset: dict[str, Any]) -> Array:

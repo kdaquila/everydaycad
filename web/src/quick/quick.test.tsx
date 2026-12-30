@@ -42,7 +42,7 @@ const outline: Sketch = {
   dimensions: [],
 };
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [{ name: "wall", value: 3 }],
   documents: [
     {
@@ -216,7 +216,9 @@ test("a box on a plane is a sketch and an extrude of a new part, and one undo ta
   expect(usePreview.getState().preview?.step).toBe("extrude-1");
   press("Enter");
 
-  expect(openFile()!.documents[0]!.parts).toEqual([{ id: "part-1", name: "Part 1" }]);
+  expect(openFile()!.documents[0]!.parts).toEqual([
+    { id: "part-1", name: "Part 1", material: "plain" },
+  ]);
   expect(steps()).toEqual([
     expect.objectContaining({ id: "sketch-1", name: "Sketch 1", part: "part-1", on: "XY" }),
     {

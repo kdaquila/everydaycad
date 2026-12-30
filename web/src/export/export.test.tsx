@@ -36,7 +36,7 @@ const push = (part: string): Extrude => ({
   extent: { kind: "distance", distance: 10 },
 });
 const file: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {

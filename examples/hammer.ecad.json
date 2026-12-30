@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "shank", "value": 130, "description": "From the pin to the middle of the head" },
     { "name": "bore", "value": 57, "description": "From the middle of the shank up to the tip of the crown" },
@@ -23,18 +24,26 @@
     { "name": "wood_low", "value": "bore - head_length", "description": "Down to the end of the tail" },
     { "name": "wood_there", "value": "wood_top / 2 + (wood_height - felt_end) * (wood_tail - wood_top) / 2 / (wood_height - wood_low)", "description": "Half the width of the wood where the felt ends" }
   ],
+  "materials": [
+    { "id": "flange-wood", "name": "Flange wood", "realistic": { "color": "#c89a62", "roughness": 0.52, "metallic": 0, "opacity": 1 } },
+    { "id": "shank-wood", "name": "Shank wood", "realistic": { "color": "#e0bd85", "roughness": 0.52, "metallic": 0, "opacity": 1 } },
+    { "id": "leather", "name": "Leather", "realistic": { "color": "#9c6b43", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "moulding-wood", "name": "Moulding wood", "realistic": { "color": "#a9713f", "roughness": 0.52, "metallic": 0, "opacity": 1 } },
+    { "id": "red-felt", "name": "Red felt", "realistic": { "color": "#8f3b34", "roughness": 1, "metallic": 0, "opacity": 1 } },
+    { "id": "white-felt", "name": "White felt", "realistic": { "color": "#f1ecdf", "roughness": 1, "metallic": 0, "opacity": 1 } }
+  ],
   "documents": [
     {
       "id": "grand-piano-hammer",
       "name": "Grand piano hammer",
       "parts": [
-        { "id": "flange", "name": "Flange", "material": "wood", "color": "#c89a62" },
+        { "id": "flange", "name": "Flange", "material": "flange-wood" },
         { "id": "center-pin", "name": "Center pin", "material": "steel" },
-        { "id": "shank", "name": "Shank", "material": "wood", "color": "#e0bd85" },
-        { "id": "knuckle", "name": "Knuckle", "color": "#9c6b43" },
-        { "id": "moulding", "name": "Moulding", "material": "wood", "color": "#a9713f" },
-        { "id": "underfelt", "name": "Underfelt", "material": "felt", "color": "#8f3b34" },
-        { "id": "felt", "name": "Felt", "material": "felt", "color": "#f1ecdf" },
+        { "id": "shank", "name": "Shank", "material": "shank-wood" },
+        { "id": "knuckle", "name": "Knuckle", "material": "leather" },
+        { "id": "moulding", "name": "Moulding", "material": "moulding-wood" },
+        { "id": "underfelt", "name": "Underfelt", "material": "red-felt" },
+        { "id": "felt", "name": "Felt", "material": "white-felt" },
         { "id": "wire", "name": "Wire", "material": "steel" }
       ],
       "steps": [

@@ -54,7 +54,8 @@ from nanocct.TopoDS import TopoDS_Shape
 from nanocct.XCAFApp import XCAFApp_Application
 from nanocct.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
-from everydaycad.looks import Look, screen_color
+from everydaycad.looks import screen_color
+from everydaycad.materials import Look
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,7 @@ class StepPart:
     id: str
     name: str
     material: str | None
+    """None if nobody chose one."""
     look: Look
     shape: Solid | Compound
 
@@ -217,7 +219,8 @@ def _in_place(shape: Solid | Compound) -> TopoDS_Shape:
 
 
 def _color(look: Look) -> Quantity_ColorRGBA:
-    red, green, blue = screen_color(look.color).tolist()
+    """Other CAD programs show a color as it is, like Shaded."""
+    red, green, blue = screen_color(look.shaded).tolist()
     color = Quantity_Color(red, green, blue, Quantity_TypeOfColor.Quantity_TOC_sRGB)
     return Quantity_ColorRGBA(color, look.opacity)
 

@@ -76,7 +76,7 @@ function make(seed: number): EcadFile {
       joints: [],
     };
   });
-  return { version: 1, variables: [], documents };
+  return { version: 2, variables: [], documents };
 }
 
 const script = `

@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "needs": "0.2",
   "variables": [
     { "name": "pin", "value": 5, "description": "Diameter of the holes" },
     { "name": "thickness", "value": 3 },
@@ -8,15 +9,21 @@
     { "name": "rod", "value": 90, "description": "From hole to hole" },
     { "name": "rocker", "value": 60, "description": "From hole to hole" }
   ],
+  "materials": [
+    { "id": "gray", "name": "Gray", "realistic": { "color": "#8a8f98", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "red", "name": "Red", "realistic": { "color": "#c0392b", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "yellow", "name": "Yellow", "realistic": { "color": "#d9a441", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
+    { "id": "blue", "name": "Blue", "realistic": { "color": "#3a78b5", "roughness": 0.45, "metallic": 0, "opacity": 1 } }
+  ],
   "documents": [
     {
       "id": "four-bar",
       "name": "Four-bar",
       "parts": [
-        { "id": "base", "name": "Base", "color": "#8a8f98" },
-        { "id": "crank", "name": "Crank", "color": "#c0392b", "place": { "moved": [0, 0, 3], "turned": { "angle": 60, "around": [0, 0, 1] } } },
-        { "id": "rod", "name": "Rod", "color": "#d9a441", "place": { "moved": [15, 25.9807621135, 6], "turned": { "angle": 22.19338901484, "around": [0, 0, 1] } } },
-        { "id": "rocker", "name": "Rocker", "color": "#3a78b5", "place": { "moved": [100, 0, 3], "turned": { "angle": 91.59276446519, "around": [0, 0, 1] } } }
+        { "id": "base", "name": "Base", "material": "gray" },
+        { "id": "crank", "name": "Crank", "material": "red", "place": { "moved": [0, 0, 3], "turned": { "angle": 60, "around": [0, 0, 1] } } },
+        { "id": "rod", "name": "Rod", "material": "yellow", "place": { "moved": [15, 25.9807621135, 6], "turned": { "angle": 22.19338901484, "around": [0, 0, 1] } } },
+        { "id": "rocker", "name": "Rocker", "material": "blue", "place": { "moved": [100, 0, 3], "turned": { "angle": 91.59276446519, "around": [0, 0, 1] } } }
       ],
       "steps": [
         {

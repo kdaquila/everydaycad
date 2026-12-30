@@ -12,7 +12,9 @@ import {
   type WebGLRenderer,
 } from "three";
 
-import { exposure, type Light, lights, type Look } from "./looks";
+import type { Look } from "@/state/materials";
+
+import { exposure, type Light, lights } from "./looks";
 
 /** A color by the amount of light, which is what everything here reckons with. */
 export const linear = (color: string) =>

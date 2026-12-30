@@ -22,7 +22,7 @@ from everydaycad.folder import Folder
 from everydaycad.kept import FOLDER, Home
 from everydaycad.message_types import RenameFile
 
-EMPTY = '{"version": 1, "variables": [], "documents": []}'
+EMPTY = '{"version": 2, "variables": [], "documents": []}'
 CLAUDE = {"kind": "script", "name": "Claude"}
 
 type State = tuple[list[str], bool]

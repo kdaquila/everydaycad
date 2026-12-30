@@ -49,7 +49,7 @@ const sketch = (id: string, name: string): Sketch => ({
   dimensions: [],
 });
 const base: EcadFile = {
-  version: 1,
+  version: 2,
   variables: [],
   documents: [
     {
