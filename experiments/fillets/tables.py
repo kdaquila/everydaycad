@@ -1,6 +1,8 @@
 """Turns what `trials.py` wrote into the tables of the findings.
 
 python experiments/fillets/tables.py single out.jsonl
+
+`patterns` is for the same file as `single`.
 """
 
 import json
@@ -26,6 +28,55 @@ def group(rows: Iterable[Row], by: Callable[[Row], str]) -> dict[str, list[Row]]
     for row in rows:
         found[by(row)].append(row)
     return dict(sorted(found.items()))
+
+
+def pattern(run: Row) -> str:
+    """The first of these that fits, so each edge counts once."""
+    here, faces = run["ends"], run["beside"]
+    is_arc = run["line"] == "circle" and not run["is_closed"]
+    if any(end["smooth"] and end["sharp"] == 2 for end in here):
+        return "1 runs out beside an earlier fillet"
+    if any(end["smooth"] for end in here):
+        return "2 ends at another smooth seam"
+    if any(end["sharp"] > 3 for end in here):
+        return "3 ends where four or more edges meet"
+    if is_arc and "cone" in faces and run["edges"] > 1:
+        return "4 open rim of a cone, with its seam"
+    if is_arc and any(end["face"] == "cylinder" for end in here):
+        return "5 open round rim, up to a round face"
+    if any(end["others"] == "mixed" for end in here):
+        way = "outer" if run["is_outer"] else "inner"
+        return f"6 {way}, with one of each way at its end"
+    if "free" in faces:
+        return "7 beside a free curve"
+    if run["is_closed"]:
+        return "8 closed loop"
+    return "9 outer, the rest" if run["is_outer"] else "9 inner, the rest"
+
+
+def patterns(rows: list[Row]) -> None:
+    rows = [row for row in rows if "tries" in row]
+    for name, some in group(
+        rows, lambda it: f"{it['kind']} {pattern(it['run'])}"
+    ).items():
+        tries = [[row["tries"][at] for at in FITS] for row in some]
+        every = sum(all(it["by"] for it in of) for of in tries)
+        never = sum(not any(it["by"] for it in of) for of in tries)
+        failed = [it for of in tries for it in of if not it["by"]]
+        done = [it for of in tries for it in of if it["by"]]
+        helps = [it["helps"] for it in failed if "helps" in it]
+        by_size = [sum(bool(it["by"]) for it in of) for of in zip(*tries, strict=True)]
+        print(f"{name}\n   edges {len(some)}, all sizes {every}, none {never}")
+        print("   by size:", *(f"{it / len(some):.0%}" for it in by_size))
+        print(f"   poor {sum(it['poor'] for it in done)} of {len(done)}")
+        print("   why:", dict(Counter(it["first"] for it in failed).most_common()))
+        print(
+            f"   of {len(helps)} that fail, at least half the size does: "
+            f"{sum((it.get('less') or 0) >= 0.5 for it in helps)}, "
+            f"a tenth: {sum(bool(it.get('less')) for it in helps)}, "
+            f"a chamfer: {sum(bool(it.get('chamfer')) for it in helps)}, "
+            f"with those beside it: {_yes(helps, 'with those beside it')}"
+        )
 
 
 def ends(run: Row) -> str:
@@ -176,6 +227,41 @@ def several(rows: list[Row]) -> None:
         once = [row["at once"] for row in some if not row["at once"]["by"]]
         print("   why not at once:", Counter(it["first"] for it in once))
 
+    for kind, some in group(rows, lambda it: it["kind"]).items():
+        found = defaultdict[str, Counter[str]](Counter)
+        for row in some:
+            is_mixed = len({run["is_outer"] for run in row["runs"]}) == 2
+            is_even = len(set(row["sizes"])) == 1
+            which = "inner and outer edges" if is_mixed else "all the same way"
+            which += ", one size" if is_even else ", several sizes"
+            found[f"{which}: at once"][result(row["at once"])] += 1
+            for order, it in row["orders"].items():
+                found[f"{which}: {_order(row, order)}"][result(it)] += 1
+        print("\n" + kind)
+        for name, counted in sorted(found.items()):
+            print(f"   {name:55} {counted.total():4}  {_told(counted)}")
+
+
+def _order(row: Row, order: str) -> str:
+    """What comes first."""
+    numbers = [int(it) for it in order]
+    outer = [row["runs"][it]["is_outer"] for it in numbers]
+    sizes = [row["sizes"][it] for it in numbers]
+    if len(set(outer)) == 2:
+        first = "outer" if outer[0] else "inner"
+        is_apart = outer in (sorted(outer), sorted(outer, reverse=True))
+        return f"{first} ones first" if is_apart else "in between"
+    if len(set(sizes)) == 1:
+        return "in turn"
+    if sizes == sorted(sizes, reverse=True):
+        return "largest first"
+    return "smallest first" if sizes == sorted(sizes) else "in between"
+
+
+def feet(rows: list[Row]) -> None:
+    for name, some in group(rows, lambda it: it["way"]).items():
+        print(f"{name:40} {len(some):4}  {_told(Counter(map(result, some)))}")
+
 
 def rims(rows: list[Row]) -> None:
     for name, some in group(rows, lambda it: it["shape"]).items():
@@ -232,11 +318,13 @@ def main() -> None:
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     tables = {
         "single": single,
+        "patterns": patterns,
         "several": several,
         "tops": tops,
         "angles": angles,
         "tips": tips,
         "rims": rims,
+        "feet": feet,
     }
     tables[what]([json.loads(it) for it in lines])
 

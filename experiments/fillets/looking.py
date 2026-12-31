@@ -126,6 +126,12 @@ class Look:
     def place(self, edge: Edge) -> int:
         return next(at for at, it in enumerate(self.edges) if it.is_same(edge))
 
+    def nearest(self, place: tuple[float, float, float]) -> Edge:
+        """The sharp edge that is closest to it."""
+        return min(
+            (self.edges[at] for at in self.sharp), key=lambda it: it.distance_to(place)
+        )
+
     def _corner(self, vertex: Vertex) -> int:
         return next(at for at, it in enumerate(self.corners) if it.is_same(vertex))
 
@@ -337,7 +343,7 @@ class Look:
                 found = [
                     GeomAPI_ProjectPointOnSurf(gp_Pnt(*middle), it) for it in surfaces
                 ]
-                if not all(it.NbPoints() for it in found):
+                if not all(it.NbPoints() and it.LowerDistance() for it in found):
                     return None
                 at = [_numbers(it.NearestPoint()) for it in found]
                 off = [size - it.LowerDistance() for it in found]

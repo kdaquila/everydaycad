@@ -18,7 +18,7 @@ from typing import Any
 
 import psutil
 from asking import Found, Groups, Shape, attempt, is_sound, stop
-from build123d import Cone, Cylinder, Pos, Rot
+from build123d import Box, Cone, Cylinder, Pos, Rot
 from looking import Look, Run, picked_apart
 from parts import BASES, DOWN, FAR, mixed, pyramid, wedge
 
@@ -279,6 +279,40 @@ def tips(seed: int) -> Iterator[Row]:
             yield {"seed": seed, "count": count, "together": much, "row": row}
 
 
+def feet(seed: int) -> Iterator[Row]:
+    """A block on a plate: two edges of its foot and the upright one between them."""
+    random = Random(seed)
+    long, wide, high = (random.uniform(12, 30) for _ in range(3))
+    plate = Pos(0, 0, -10) * Box(80, 80, 10, align=DOWN)
+    part = (plate + Box(long, wide, high, align=DOWN)).solid()
+    x, y = random.choice((1, -1)) * long / 2, random.choice((1, -1)) * wide / 2
+    places = {"one": (x, 0, 0), "other": (0, y, 0), "upright": (x, y, high * 0.6)}
+    foot, upright = random.uniform(0.3, 4), random.uniform(0.3, 4)
+    for ways in (("one", "other"), ("other", "one")):
+        one, other = ways
+        for way, steps in {
+            "one foot edge, upright": [[one], ["upright"]],
+            "one foot edge, then the other two": [[one], [other, "upright"]],
+            "upright, one foot edge": [["upright"], [one]],
+            "both foot edges, upright": [[one, other], ["upright"]],
+            "upright, both foot edges": [["upright"], [one, other]],
+            "all at once": [[one, other, "upright"]],
+        }.items():
+            shape, row = part, {}
+            for step in steps:
+                look = Look(shape)
+                by_size: dict[float, list[Any]] = {}
+                for name in step:
+                    size = upright if name == "upright" else foot
+                    by_size.setdefault(size, []).append(look.nearest(places[name]))
+                groups = [*by_size.items()]
+                found, row = as_app("fillet", shape, groups)
+                if not found.shape:
+                    break
+                shape = found.shape
+            yield {"seed": seed, "way": way, "sizes": [foot, upright], **row}
+
+
 def rims(seed: int) -> Iterator[Row]:
     """The rim of a round part, where a hole breaks through it."""
     random = Random(seed)
@@ -390,8 +424,7 @@ def at_place(
     part: Shape, place: tuple[float, float, float], kind: str = "fillet"
 ) -> Row:
     look = Look(part)
-    at = min(look.sharp, key=lambda it: look.edges[it].distance_to(place))
-    return sizes(kind, look, at)
+    return sizes(kind, look, look.place(look.nearest(place)))
 
 
 KINDS = {
@@ -400,6 +433,7 @@ KINDS = {
     "angles": angles,
     "tips": tips,
     "tops": tops,
+    "feet": feet,
     "rims": rims,
 }
 
