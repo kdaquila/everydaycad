@@ -749,7 +749,7 @@ Measured on 2026-12-28 for [issue 141](https://github.com/kdaquila/everydaycad/i
 | Building again after changing another part | 0.01 s |
 | `model.picture` of it, most of which is for its 42,000 short edge lines | 12 to 19 s |
 
-- **With 906 faces**, reading takes 6 s, and drawing 8 s after every change to that part, of which 7 s is one step of Open CASCADE that nothing can stop. So a build with an import gets 30 s before the CAD process is started again, where others get 5. Comparing it with a newer version of the file takes about 7 s, before OK can be pressed.
+- **With 906 faces**, reading takes 6 s, and drawing 8 s after every change to that part, of which 7 s is one step of Open CASCADE that nothing can stop. So a build with an import gets 30 s before the CAD process is started again, where others get 5. Comparing it with a newer version of the file takes about 7 s, before Update can be pressed.
 - **Big files hit the time limit.** A plate with 4,900 faces and a file of 20 MB would take 80 s, so it is stopped after 60 s. The next file is read as usual.
 
 ## Imported DXF and SVG drawings
@@ -759,7 +759,7 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 | | Time |
 |---|---|
 | Picking the file, until the app asks for a plane | 0.3 to 3 s |
-| OK, until it is in the sketch | 0.1 to 0.5 s |
+| Import, until it is in the sketch | 0.1 to 0.5 s |
 | Dragging it by any line or point | 60 frames a second, 1 in 20 up to 0.07 s |
 | Dragging one corner after letting go of it | 60 frames a second, 1 in 20 up to 0.08 s, the slowest 0.4 s |
 | Building the file with it extruded | 2.5 s |
