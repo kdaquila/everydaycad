@@ -13,19 +13,18 @@ import { Said } from "@/pieces/Said";
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
 import {
   askFor,
-  cancelPlacing,
   choose,
   chooseSide,
+  closePlacing,
   fieldsOf,
-  finishPlacing,
   isLost,
-  isPlain,
   previewOf,
+  problemNow,
   problemsIn,
   type,
   unpick,
+  useLook,
   wayOf,
-  whyNotPlaced,
 } from "./mode";
 import { directionOf, read, spotIn, type Way } from "./reading";
 import { CALLED, type Draft, type Kind, type Taken, type Typed, usePlane } from "./state";
@@ -231,7 +230,8 @@ function Fields({ draft }: { draft: Draft }) {
   const problems = problemsIn(draft);
   const way = wayOf(draft);
   const asked = askFor(draft);
-  const problem = previewOf(draft)?.problem;
+  useLook();
+  const problem = previewOf(draft)?.problem ?? problemNow();
   const isShown = draft.picks.every((pick) => !pick || isInView(pick));
   return (
     <>
@@ -268,9 +268,7 @@ function Fields({ draft }: { draft: Draft }) {
           <p className="text-small text-muted">
             {asked ??
               (isShown
-                ? isPlain(draft)
-                  ? way && SAYS[way]
-                  : `A formula is worked out when you press OK, and the ${CALLED[draft.kind].word} is shown then.`
+                ? way && SAYS[way]
                 : "What it is measured from isn't in the view now, so it can't be shown here.")}
           </p>
         )
@@ -292,9 +290,7 @@ export function PlaneTool() {
     <ToolPanel
       key={id ?? `new ${kind}`}
       title={name ?? `New ${CALLED[kind].word}`}
-      whyNotOk={whyNotPlaced(draft)}
-      onOk={finishPlacing}
-      onCancel={cancelPlacing}
+      onClose={closePlacing}
       keepsFocus={!picks.some(Boolean)}
     >
       <From draft={draft} />

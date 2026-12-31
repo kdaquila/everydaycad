@@ -34,7 +34,7 @@ import {
   shownPlane,
 } from "./bases";
 import { ends } from "./looks";
-import { choose } from "./mode";
+import { choose, ownId } from "./mode";
 import { type Draft, type Taken, usePlane } from "./state";
 
 /* The mouse in the 3D view, while a plane, axis, point or UCS is being placed. */
@@ -164,7 +164,7 @@ export function baseUnder(
   const solids = visibleSolids();
   const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
   if (thing && thing.kind !== "face") return thing;
-  const planes = notHidden(madePlanes()).filter(({ id }) => id !== draft.id);
+  const planes = notHidden(madePlanes()).filter(({ id }) => id !== ownId(draft));
   const on = squareAt(pose, rayAt(lens, x, y), planes, hasOrigin && !draft.picks.some(Boolean));
   if (!on) return thing;
   const made = planes.find((each) => each.on === on);

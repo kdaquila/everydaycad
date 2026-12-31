@@ -35,7 +35,7 @@ import {
 } from "./bases";
 import { ends } from "./looks";
 import type { Line } from "./maths";
-import { previewOf } from "./mode";
+import { isPlain, ownId, previewOf, wayOf } from "./mode";
 import { directionOf, pickNext, spotIn } from "./reading";
 import { type Draft, type Taken, usePlane } from "./state";
 
@@ -246,7 +246,8 @@ function Made() {
   if (isSketching) return null;
   /** How it is drawn, or nothing if it isn't. */
   const lookOf = ({ id, on, part = "" }: { id: string; on: string; part?: string }) => {
-    if (id === draft?.id) return undefined;
+    // What the page can work out itself is drawn by `Preview`.
+    if (draft && id === ownId(draft) && (isPlain(draft) || !wayOf(draft))) return undefined;
     if (doomed.has(id)) return "doomed";
     const isAsking = draft !== undefined || isMirrorAsking;
     const isSelected = selected.some(({ kind, name }) => kind === "step" && name === id);
