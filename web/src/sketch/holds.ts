@@ -13,4 +13,9 @@ const BACKGROUNDS: Record<Look, string> = {
 
 /** The look of an icon or label. `isLit` is for one that is under the mouse, selected or the like. */
 export const holdLook = (look: Look, isLit: boolean) =>
-  cn("border text-text", BACKGROUNDS[look], isLit ? "z-10 border-text" : "border-hold-edge");
+  cn(
+    "border",
+    BACKGROUNDS[look],
+    isLit ? "border-text" : "border-hold-edge",
+    (isLit || look === "wrong") && "z-10",
+  );

@@ -348,6 +348,8 @@ test("icons of constraints and labels of dimensions look the same, whatever happ
     ["bg-hold", "border-hold-edge"],
     ["bg-hold", "border-hold-edge"],
   ]);
+  // Merging the classes can drop one of its own.
+  expect(label("40").className).toContain("text-small");
   act(() => useEditing.setState({ selected: ["d1", "c1"] }));
   expect(looks()).toEqual([["bg-hold-selected"], ["bg-hold-selected"]]);
   act(() => useEditing.setState({ selected: [], doomed: ["d1", "c1"] }));
