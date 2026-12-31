@@ -190,7 +190,7 @@ function Picture({ render }: { render: Render }) {
       ref={view}
       data-testid="render"
       className={cn(
-        "absolute inset-0 touch-none overflow-hidden",
+        "absolute inset-0 touch-none overflow-clip",
         shown !== undefined && "bg-view",
         scale > 1 && "cursor-grab active:cursor-grabbing",
       )}

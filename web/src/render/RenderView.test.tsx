@@ -441,6 +441,9 @@ test("the edge of a camera's picture stays around it when it is zoomed", async (
   for (let i = 0; i < 6; i++) scroll(-120, 700, 200);
   expect(parseFloat(edge().height)).toBeGreaterThan(150);
   expect(box().style).toMatchObject(edge());
+  // Or the browser could scroll the whole view sideways.
+  for (const zoomed of [box(), screen.getByTestId("picture-edge")])
+    expect(zoomed.parentElement!.className).toContain("overflow-clip");
   run("zoomToFit");
   expect(edge()).toEqual(whole);
 });

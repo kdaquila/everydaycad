@@ -24,13 +24,16 @@ export function PictureEdge() {
   const { place } = useZoom();
   if (!frame) return null;
   return (
-    <div
-      data-testid="picture-edge"
-      className="pointer-events-none absolute top-1/2 left-1/2 outline-1 outline-text"
-      style={{
-        ...place,
-        boxShadow: "0 0 0 100vmax var(--color-outside)",
-      }}
-    />
+    // Clipped and not hidden, or the browser could scroll all of the view to what sticks out.
+    <div className="pointer-events-none absolute inset-0 overflow-clip">
+      <div
+        data-testid="picture-edge"
+        className="absolute top-1/2 left-1/2 outline-1 outline-text"
+        style={{
+          ...place,
+          boxShadow: "0 0 0 100vmax var(--color-outside)",
+        }}
+      />
+    </div>
   );
 }
