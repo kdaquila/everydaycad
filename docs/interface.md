@@ -275,6 +275,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `tools/constraints.tsx` has the tools. Pick things first and then the tool, or the tool first. `tools/constraints/pairing.ts` decides what the picks mean, such as midpoint or concentric for Coincident. For Tangent on two curves with a shared end that can be a smooth point instead of a constraint.
 - `rules.ts` has the name and icon of every constraint, and how messages put them in words.
 - `ConstraintIcons.tsx` draws the icons, and `iconPlaces.ts` finds a free place for each. Where there is none it becomes a small dot, which grows when you hover over it or select it. Labels of dimensions can be handed to `placeIcons` as things to stay clear of.
+- `holds.ts` has the look of these icons and of the labels of dimensions. Both hold a sketch, so they look the same: dark, lighter under the mouse, orange when selected and red when something is wrong. Anything else that holds a sketch gets it from there too. What a point catches while you draw is no constraint yet, so that tag is green.
 - `rattle.ts` plays the freedoms. It only changes what is shown, so stopping has nothing to put back in the file.
 - `SolvingRows.tsx` is the part of the sketch's panel with the ways to move, Rattle and the solver indicator. The indicator is a gray dot, and turns orange with a time beside it when solving is slow.
 - `conic.ts` has the sums of conic curves, like `Bow` in `flat.py`. How far one goes towards its corner is a number or a formula. `rhoOf(shape, solved)` gives the number, and `solvedIn` in `built.ts` has it for formulas.
@@ -294,7 +295,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Before the label is placed, the hint of the tool says which dimension it would be, from the same draft as the preview. It also says so when two lines look parallel but aren't quite, as they get an angle.
 - An axis that a click could take gives way to the label when it runs square through the line that is picked, or when there is nothing to measure to it. In a drawing centered on the origin, the axes are right where labels go.
 - `sizing.ts` holds what is being measured, the size box and a label that is being dragged. Only `keepBox` puts a size in the file, after the engine tried it. If it is refused, the box stays open and says why.
-- `DimensionLabels.tsx` draws them all, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
+- `DimensionLabels.tsx` draws them all, in gray. The line with the arrows has a thin dark rim, so that it can be seen on a part. The thin lines beside it have none, as they can run along the sketch and would hide it. `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
 - `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.
 
 ## Tool panels

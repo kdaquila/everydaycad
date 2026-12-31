@@ -10,6 +10,7 @@ import { useView } from "@/view/view";
 
 import { solvedIn, useBuilt } from "./built";
 import { labelsOf, placesOn } from "./dimensions/labels";
+import { holdLook } from "./holds";
 import { type Anchor, placeIcons } from "./iconPlaces";
 import { toPixel } from "./plane";
 import { useRattle } from "./rattle";
@@ -229,14 +230,8 @@ const RuleIcon = memo(function RuleIcon(props: {
 }) {
   const { id, name, x, y, isSmall, isInert, isLit, isSelected, isHolding, isDoomed, problem } =
     props;
-  const color =
-    isDoomed || problem
-      ? "bg-rule-wrong"
-      : isSelected || isHolding
-        ? "bg-rule-selected"
-        : isLit
-          ? "bg-rule-hovered"
-          : "bg-rule";
+  const lit = isSelected || isHolding ? "selected" : isLit ? "hovered" : "plain";
+  const look = isDoomed || problem ? "wrong" : lit;
   return (
     <Tip name={name} shortcut={isSelected ? "Del" : undefined} help={problem} side="bottom">
       <button
@@ -245,11 +240,10 @@ const RuleIcon = memo(function RuleIcon(props: {
         aria-pressed={isSelected}
         tabIndex={isInert ? -1 : undefined}
         className={cn(
-          "absolute flex -translate-1/2 items-center justify-center border text-text [&_svg]:size-4",
+          "absolute flex -translate-1/2 items-center justify-center [&_svg]:size-4",
           isInert ? "pointer-events-none" : "pointer-events-auto",
-          isSmall ? "size-2.5 rounded-full [&_svg]:hidden" : "size-5 rounded-[5px]",
-          isLit ? "z-10 border-text" : "border-bar",
-          color,
+          isSmall ? "size-2.5 rounded-full [&_svg]:hidden" : "size-5.5 rounded-control",
+          holdLook(look, isLit),
         )}
         style={{ left: x, top: y }}
         onClick={({ shiftKey }) => onClick(id, shiftKey)}

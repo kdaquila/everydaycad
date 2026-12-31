@@ -22,19 +22,19 @@ export interface IconPlace extends Pixel {
   isSmall: boolean;
 }
 
-/** The icons are 20 pixels wide, and need this much from middle to middle. */
-const PITCH = 23;
+/** The icons are 22 pixels wide, and need this much from middle to middle. */
+const PITCH = 25;
 const DOT_PITCH = 11;
 /** How far an icon stays from a point, so that the point can still be clicked. */
-const FROM_POINT = 19;
+const FROM_POINT = 20;
 const DOT_FROM_POINT = 12;
-const FROM_LINE = 13;
+const FROM_LINE = 14;
 const DOT_FROM_LINE = 5;
 
 /** No icon is further from its anchor than this, with some room around it. */
 const NEAR = 110;
 
-const SLIDES = [0, 24, -24, 48, -48, 72, -72];
+const SLIDES = [0, 26, -26, 52, -52, 78, -78];
 
 /** Places to try, the best one first. */
 function placesFor({ x, y, along }: Anchor, beside: number): Pixel[] {

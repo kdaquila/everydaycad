@@ -64,18 +64,13 @@
   /* What isn't in the picture of a camera. */
   --color-outside: #14151666;
 
-  /* The icons of constraints. */
-  --color-rule: #24583a;
-  --color-rule-hovered: #3a8a5c;
-  --color-rule-selected: #d0661c;
-  --color-rule-wrong: #a33630;
-
-  /* The sizes in a sketch: their labels, and the lines and arrows that go with them. */
-  --color-size: #3b2a1c;
-  --color-size-hovered: #6b4a2c;
-  --color-size-selected: #a04c12;
-  --color-size-wrong: #8a2f2b;
-  --color-size-line: #ffd0a8;
+  /* What holds a sketch: the icons of constraints and the labels of dimensions, with their lines. */
+  --color-hold: #24272a;
+  --color-hold-hovered: #50575d;
+  --color-hold-selected: #b85614;
+  --color-hold-wrong: #a33630;
+  --color-hold-edge: #5d656c;
+  --color-hold-line: #b4bbc1;
 
   /* Parts, their edges, and what lights them. A part takes the next color in the list. */
   --color-edge: #15181b;

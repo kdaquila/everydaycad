@@ -652,7 +652,7 @@ over.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.d
 /* ---------- overlay drawing ---------- */
 const line = (pts, c, w, dash = []) => { g2.beginPath(); pts.forEach((p, i) => i ? g2.lineTo(p.x, p.y) : g2.moveTo(p.x, p.y)); g2.strokeStyle = c; g2.lineWidth = w; g2.setLineDash(dash); g2.stroke(); g2.setLineDash([]); };
 const dot = (p, r, c, s = '#17191a') => { g2.beginPath(); g2.arc(p.x, p.y, r, 0, 7); g2.fillStyle = c; g2.fill(); g2.strokeStyle = s; g2.lineWidth = 1.5; g2.stroke(); };
-function tag(t, x, y, bg = '#17191a', c = '#fff') { g2.font = '500 13px Inter,system-ui,sans-serif'; const w = g2.measureText(t).width + 14; g2.fillStyle = bg; g2.beginPath(); g2.roundRect(x - w / 2, y - 12, w, 24, 5); g2.fill(); g2.fillStyle = c; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(t, x, y + .5); return w; }
+function tag(t, x, y, bg = '#17191a', c = '#fff', edge) { g2.font = '500 13px Inter,system-ui,sans-serif'; const w = g2.measureText(t).width + 14; g2.fillStyle = bg; g2.beginPath(); if (edge) { g2.roundRect(x - w / 2 + .5, y - 10.5, w - 1, 21, 6); g2.fill(); g2.strokeStyle = edge; g2.lineWidth = 1; g2.stroke(); } else { g2.roundRect(x - w / 2, y - 12, w, 24, 5); g2.fill(); } g2.fillStyle = c; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(t, x, y + .5); return w; }
 const REF = '#c792ea', AXC = [['x', '#f0616d'], ['y', '#7cc04b'], ['z', '#5a9cf8']];
 function drawRefs(f) { // the origin, its axes and the face outline, in colors your own lines never use
   const { R, out } = live(f), Q = screen(f), M = frameOf(f), picking = IS_PICK.has(tool), hue = c => { const v = new V3().setFromMatrixColumn(M, c), i = ['x', 'y', 'z'].reduce((a, k) => Math.abs(v[k]) > Math.abs(v[a]) ? k : a, 'x'); return AXC.find(a => a[0] === i)[1]; };
@@ -668,18 +668,20 @@ function glow(f, k, name) { // highlight one thing you can constrain
   else { const up = p.y === undefined, s = Sk.own(k) ? f[up ? 'y' : 'x'] : R[k].seg || span(R[k], R), e = s.map(v => up ? Q(p.x, v) : Q(v, p.y)); line(e, c, 4); q = Sk.own(k) || R[k].seg ? { x: (e[0].x + e[1].x) / 2, y: (e[0].y + e[1].y) / 2 } : up ? Q(p.x, R.o.y) : Q(R.o.x, p.y); }
   if (name) tag(nameOf(k, R), clamp(q.x, 80, W - 80), clamp(q.y - 24, 16, Hh - 16), '#7a3b0c');
 }
-const INK = k => k === conSel ? '#ff9142' : k === conHot ? '#ffffff' : '#ffd0a8';
+// Constraints and sizes both hold a sketch, so their icons and labels look the same.
+const HOLD = (k, bad) => bad ? '#a33630' : k === conSel ? '#b85614' : k === conHot ? '#50575d' : '#24272a', EDGE = k => k === conSel || k === conHot ? '#eceeef' : '#5d656c', HLINE = '#b4bbc1';
+const INK = k => k === conSel ? '#ff9142' : k === conHot ? '#ffffff' : HLINE;
 function arrow(p, q, c) { const a = Math.atan2(q.y - p.y, q.x - p.x); g2.beginPath(); for (const [r, o] of [[0, 0], [9, .32], [9, -.32]]) g2.lineTo(p.x + r * Math.cos(a + o), p.y + r * Math.sin(a + o)); g2.closePath(); g2.fillStyle = c; g2.fill(); }
 // One straight dimension: extension lines, arrows and the value. a, b: line ends. ea, eb: where the extension lines start.
 function drawSpan(k, a, b, ea, eb, t, o = {}) {
-  const c = o.new ? '#ffd0a8' : INK(k), L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (L || 1), uy = (b.y - a.y) / (L || 1), out = L < 26, flat = Math.abs(ux) > .7;
+  const c = o.new ? HLINE : INK(k), L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / (L || 1), uy = (b.y - a.y) / (L || 1), out = L < 26, flat = Math.abs(ux) > .7;
   for (const [e, q] of [[ea, a], [eb, b]]) if (e) { const d = Math.hypot(q.x - e.x, q.y - e.y); if (d > 5) line([{ x: e.x + (q.x - e.x) * 4 / d, y: e.y + (q.y - e.y) * 4 / d }, { x: q.x + (q.x - e.x) * 5 / d, y: q.y + (q.y - e.y) * 5 / d }], c, 1); }
   const ends = out ? [{ x: a.x - ux * 18, y: a.y - uy * 18 }, { x: b.x + ux * 18, y: b.y + uy * 18 }] : [a, b]; line(ends, c, k === conSel || k === conHot ? 2.5 : 1.5); arrow(a, out ? ends[0] : b, c); arrow(b, out ? ends[1] : a, c);
   if (o.quiet) return; g2.font = '500 13px Inter,system-ui,sans-serif'; const w = g2.measureText(t).width + 14; let x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
   if (flat ? L < w + 24 : L < 48) { if (flat) y += (ea && a.y < ea.y ? -1 : 1) * 18; else x += (ea && a.x > ea.x ? 1 : -1) * (w / 2 + 8); }
   value(k, t, x, y, w, o, [a, b]);
 }
-function value(k, t, x, y, w, o, seg) { x = clamp(x, w / 2 + 6, W - w / 2 - 6); y = clamp(y, 16, Hh - 16); tag(t, x, y, o.bad ? '#8a2f2b' : k === conSel ? '#a04c12' : k === conHot ? '#6b4a2c' : '#3b2a1c'); if (!o.new) conHits.push({ k, x, y, w: w / 2 + 2, h: 13, dim: 1, seg }); }
+function value(k, t, x, y, w, o, seg) { x = clamp(x, w / 2 + 6, W - w / 2 - 6); y = clamp(y, 16, Hh - 16); tag(t, x, y, HOLD(k, o.bad), '#eceeef', EDGE(k)); if (!o.new) conHits.push({ k, x, y, w: w / 2 + 2, h: 13, dim: 1, seg }); }
 const shown = (f, k, v) => f.e?.[k] !== undefined && isNaN(f.e[k]) ? `${f.e[k]} = ${v}` : String(v);
 function drawDist(f, c, isNew) {
   const { R } = live(f), Q = screen(f), A = Sk.at(f, c.a, R), B = Sk.at(f, c.b, R); if (!A || !B) return;
@@ -715,8 +717,8 @@ function drawIcons(f) { // one icon per constraint, beside what it controls; tho
     L.forEach((m, i) => {
       let x, y, low = 0; if (line1) [x, y] = spot(i, slide);
       else { const dx = center ? 1 : s(p.x, mid.x), dy = center ? 1 : s(p.y, mid.y); x = p.x + dx * (20 + i * G); y = p.y + dy * 20; low = dy > 0; }
-      const on = m.k === conSel, h = m.k === conHot; g2.fillStyle = m.bad ? (h ? '#c0453f' : '#a33630') : on ? '#d0661c' : m.built ? (h ? '#5d6770' : '#3a4148') : h ? '#3a8a5c' : '#24583a';
-      g2.beginPath(); g2.roundRect(x - 10, y - 10, 20, 20, 5); g2.fill(); g2.strokeStyle = on || h ? '#fff' : 'rgba(12,14,16,.8)'; g2.lineWidth = on || h ? 1.75 : 1; g2.stroke(); glyph(m.t, x, y, m.built && !on && !h ? '#c9d0d6' : '#fff'); conHits.push({ k: m.k, x, y, w: 12, h: 12, low });
+      const on = m.k === conSel, h = m.k === conHot; g2.fillStyle = HOLD(m.k, m.bad);
+      g2.beginPath(); g2.roundRect(x - 10.5, y - 10.5, 21, 21, 6); g2.fill(); g2.strokeStyle = EDGE(m.k); g2.lineWidth = 1; g2.stroke(); glyph(m.t, x, y, m.built && !on && !h ? '#c9d0d6' : '#fff'); conHits.push({ k: m.k, x, y, w: 12, h: 12, low });
     });
   }
   const k = conHot && conHot !== conSel ? conHot : null, h = k && conHits.find(q => q.k === k); if (h && !h.dim && $('#pop').hidden) { const i = conInfo(f, k); if (i) { const t = i.bad || `${i.n}, ${i.t}`; g2.font = '500 13px Inter,system-ui,sans-serif'; const w = g2.measureText(t).width / 2 + 7; tag(t, clamp(h.x, w + 6, W - w - 6), h.low || h.y - 28 < 14 ? h.y + 28 : h.y - 28); } }

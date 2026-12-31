@@ -4,6 +4,7 @@ import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import type { Position, Sketch } from "@/format";
 import { Tip } from "@/pieces/Tip";
 import { useBuilt } from "@/sketch/built";
+import { holdLook, type Look } from "@/sketch/holds";
 import type { Pixel } from "@/sketch/iconPlaces";
 import { useLost } from "@/sketch/lost";
 import { passWheel } from "@/sketch/overlay";
@@ -94,6 +95,7 @@ function Labels({ saved }: { saved: Sketch }) {
             x={pixel.x}
             y={pixel.y}
             look={lookOf(id)}
+            isLit={[...selected, ...holding, ...doomed, hovered].includes(id)}
             isSelected={selected.includes(id)}
             isInert={isInert || isNew}
             problem={lost.get(id) ?? (clashing.includes(id) ? CLASHES : undefined)}
@@ -104,37 +106,38 @@ function Labels({ saved }: { saved: Sketch }) {
   );
 }
 
-type Look = "plain" | "hovered" | "selected" | "wrong";
-
 const LINES: Record<Look, string> = {
-  plain: "stroke-size-line fill-size-line",
+  plain: "stroke-hold-line fill-hold-line",
   hovered: "stroke-text fill-text",
   selected: "stroke-selected fill-selected",
   wrong: "stroke-error fill-error",
 };
-const LABELS: Record<Look, string> = {
-  plain: "bg-size",
-  hovered: "bg-size-hovered",
-  selected: "bg-size-selected",
-  wrong: "bg-size-wrong",
-};
+
+const RIM = 2; // pixels of dark around the lines, or they can't be seen on a part
 
 function Lines({ drawing, look }: { drawing: Drawing; look: Look }) {
   const [main, ...leaders] = drawing.lines.toReversed();
+  const width = look === "plain" ? 1.5 : 2.5;
+  const arrows = drawing.arrows.map(arrowPoints);
   return (
-    <g className={LINES[look]}>
-      {leaders.map((points) => (
-        <Line key={wordsOf(points)} points={points} width={1} />
-      ))}
-      {main && <Line points={main} width={look === "plain" ? 1.5 : 2.5} />}
-      {drawing.arrows.map((arrow) => (
-        <polygon
-          key={`${arrow.tip.x} ${arrow.tip.y}`}
-          points={arrowPoints(arrow)}
-          className="stroke-none"
-        />
-      ))}
-    </g>
+    <>
+      {/* None around the thin lines: they can run along the sketch, and it would hide that. */}
+      <g className="stroke-hold" strokeLinejoin="round">
+        {main && <Line points={main} width={width + RIM} />}
+        {arrows.map((points) => (
+          <polygon key={points} points={points} strokeWidth={RIM} />
+        ))}
+      </g>
+      <g className={LINES[look]}>
+        {leaders.map((points) => (
+          <Line key={wordsOf(points)} points={points} width={1} />
+        ))}
+        {main && <Line points={main} width={width} />}
+        {arrows.map((points) => (
+          <polygon key={points} points={points} className="stroke-none" />
+        ))}
+      </g>
+    </>
   );
 }
 
@@ -194,11 +197,12 @@ const LabelButton = memo(function LabelButton(props: {
   x: number;
   y: number;
   look: Look;
+  isLit: boolean;
   isSelected: boolean;
   isInert: boolean;
   problem?: string;
 }) {
-  const { id, text, x, y, look, isSelected, isInert, problem } = props;
+  const { id, text, x, y, look, isLit, isSelected, isInert, problem } = props;
   const button = (
     <button
       type="button"
@@ -206,10 +210,9 @@ const LabelButton = memo(function LabelButton(props: {
       aria-pressed={isSelected}
       tabIndex={isInert ? -1 : undefined}
       className={cn(
-        "absolute h-6 -translate-1/2 touch-none rounded-control px-1.75 text-small font-medium whitespace-nowrap",
+        "absolute h-5.5 -translate-1/2 touch-none rounded-control px-1.5 text-small font-medium whitespace-nowrap",
         isInert ? "pointer-events-none" : "pointer-events-auto cursor-grab",
-        look !== "plain" && "z-10",
-        LABELS[look],
+        holdLook(look, isLit),
       )}
       style={{ left: x, top: y }}
       onPointerDown={(event) => onPress(event, { x, y })}
