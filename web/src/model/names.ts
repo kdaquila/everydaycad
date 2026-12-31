@@ -186,9 +186,12 @@ function describeEdge(name: string, partName: string, document: EcadDocument | u
   // What an open panel only shows so far isn't in the document yet.
   if (!first || (sides.length > 1 && !second)) return `Edge${of(partName)}`;
   if (first.kind === "sketch") return `Line of ${first.name}`;
+  // Like its faces, which go by the part.
+  if (first.kind === "import" && (!second || first === second))
+    return `Edge of ${document?.parts.find(({ id }) => id === first.part)?.name ?? first.name}`;
   // A corner of the outline goes round, so it isn't a corner of the part.
   if (!second)
-    return `${["revolve", "sweep", "import"].includes(first.kind) ? "Edge" : "Corner"} of ${first.name}`;
+    return `${["revolve", "sweep"].includes(first.kind) ? "Edge" : "Corner"} of ${first.name}`;
   if (first !== second) return `Between ${first.name} and ${second.name}`;
   const ended = sides.find((side) => END.test(side));
   const end = END.exec(ended ?? "")?.[1];
