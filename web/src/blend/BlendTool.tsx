@@ -136,7 +136,7 @@ const NONE: Trouble[] = [];
 export function BlendTool() {
   const draft = useBlend((state) => state.draft);
   const document = useBaseDocument();
-  const { look, wanted, failing } = useLook();
+  const { look, wanted } = useLook();
   useServer((state) => state.solids);
   const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
   if (!draft || !document) return null;
@@ -176,7 +176,7 @@ export function BlendTool() {
           {`Also goes on ${copied} ${copied === 1 ? "edge" : "edges"} of copies, as the original leads.`}
         </p>
       )}
-      <Outcome {...{ look, wanted, failing }} />
+      <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );
 }

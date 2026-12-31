@@ -9,8 +9,7 @@ const PATIENCE = 300;
 
 /**
  * Lets the engine build versions that aren't saved, for a panel. `wanted` says which one that has to
- * be by now, and `take` gets what came of it, or why it couldn't be tried. `stumble` is told if it
- * doesn't work so far, which can be seconds earlier. `first` is the step that
+ * be by now, and `take` gets what came of it, or why it couldn't be tried. `first` is the step that
  * someone waits for. An answer can end there, and `take` gets the rest once that is saved and built.
  * `patience` is how long an answer may take before something newer goes first, in milliseconds.
  */
@@ -18,7 +17,6 @@ export function makeAsker(
   wanted: () => EcadFile | undefined,
   take: (file: EcadFile, answer: Solids | string) => void,
   first: () => string | undefined = () => undefined,
-  stumble: (file: EcadFile) => void = () => undefined,
   patience = PATIENCE,
 ) {
   /** What was only built up to a step. */
@@ -45,8 +43,7 @@ export function makeAsker(
         if (asked !== mine) return;
         // There is nothing to see of it soon, so something newer needn't wait.
         mine.at = -Infinity;
-        if (wanted() === file) stumble(file);
-        else ask();
+        ask();
       })
       .then((answer) => {
         if (asked !== mine) return;

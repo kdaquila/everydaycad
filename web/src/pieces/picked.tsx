@@ -99,17 +99,12 @@ export function PickedRow(props: RowProps) {
 interface OutcomeProps {
   wanted?: { file: EcadFile };
   look?: { file: EcadFile; problem?: string; breaks: { name: string; message: string }[] };
-  /** What doesn't work so far, while the engine still looks into it. */
-  failing?: EcadFile;
 }
 
 /** What the engine says about a step that has no place of its own in the panel. */
-export const Outcome = ({ look, wanted, failing }: OutcomeProps) => (
+export const Outcome = ({ look, wanted }: OutcomeProps) => (
   // Always here, because screen readers only notice changes to something that already was.
   <output className="flex flex-col gap-1.5 text-small wrap-anywhere empty:hidden">
-    {failing && failing === wanted?.file && look?.file !== failing && (
-      <p className="text-error-text">It doesn't work like this so far. Looking into it…</p>
-    )}
     {look?.problem && look.file === wanted?.file && (
       <p className="text-error-text">
         <Said text={look.problem} />

@@ -99,7 +99,6 @@ const type = (name: string, value: string, at = 0) =>
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const asked = () =>
   within(panel()!).queryAllByText("Click an edge to round it.", { selector: "p" });
-const early = () => screen.queryByText(/^It doesn't work like this so far/);
 const settle = () => act(() => new Promise((done) => setTimeout(done, 0)));
 const edge = (name: string, part = "plate") => act(() => chooseEdge({ kind: "edge", part, name }));
 
@@ -163,7 +162,7 @@ test("F rounds the edges that are clicked, as soon as the view shows it", async 
   expect(openFile()).toEqual(base);
 });
 
-test("what fails says so at once, and the next edge doesn't wait for the reason", async () => {
+test("the next edge doesn't wait for the reason why the last one fails", async () => {
   const waiting: { failing?: () => void; reply: (solids: Solids) => void }[] = [];
   useServer.setState({
     showPreview: (file, _, failing) => {
@@ -174,23 +173,23 @@ test("what fails says so at once, and the next edge doesn't wait for the reason"
   press("f");
   edge(TOP);
   await settle();
-  expect(early()).toBeNull();
+  const before = panel()!.textContent;
   act(() => waiting[0]!.failing!());
-  expect(early()).not.toBeNull();
+  // Nothing is said until the reason is there.
+  expect(panel()!.textContent).toBe(before);
   expect(looked).toHaveLength(1);
 
   edge(BOTTOM);
-  expect(early()).toBeNull();
   await settle();
   expect(looked).toHaveLength(2);
-  // What is known of the older one counts for nothing now.
+  // News of the older one changes nothing any more, and one that is picked by then goes first.
   act(() => waiting[0]!.failing!());
-  expect(early()).toBeNull();
-
+  expect(looked).toHaveLength(2);
+  edge(BOTTOM);
+  await settle();
+  expect(looked).toHaveLength(2);
   act(() => waiting[1]!.failing!());
-  expect(early()).not.toBeNull();
-  await act(async () => waiting[1]!.reply(solidsWith()));
-  expect(early()).toBeNull();
+  expect(looked).toHaveLength(3);
 });
 
 test("while edges are picked quickly, one that takes a while is still shown", async () => {
