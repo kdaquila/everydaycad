@@ -70,9 +70,16 @@ export function useOpenSketch() {
   return sketchIn(useCurrentDocument(), id);
 }
 
-/** Makes construction lines of the shapes that weren't there before, while that is switched on. */
-export function drawnNow(before: Sketch, after: Sketch): Sketch {
-  if (!useSketch.getState().isConstruction) return after;
+/**
+ * Makes construction lines of the shapes that weren't there before, while that is switched on. What
+ * waits for the engine says itself whether it was, as it can be switched meanwhile.
+ */
+export function drawnNow(
+  before: Sketch,
+  after: Sketch,
+  isConstruction = useSketch.getState().isConstruction,
+): Sketch {
+  if (!isConstruction) return after;
   const old = new Set(before.shapes.map(({ id }) => id));
   const shapes = after.shapes.map((each) =>
     old.has(each.id) ? each : { ...each, construction: true },

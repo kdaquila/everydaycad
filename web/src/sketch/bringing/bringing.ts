@@ -1,7 +1,7 @@
 import type { Position, Sketch } from "@/format";
 import { lengthOf, minus, NOTHING } from "@/sketch/handles";
 import { backToSketch, cancelSketch, startSketch, startTool } from "@/sketch/mode";
-import { openSketch, useSketch } from "@/sketch/state";
+import { drawnNow, openSketch, useSketch } from "@/sketch/state";
 import { selectItems } from "@/sketch/tools/editing/editing";
 import { changeSketch } from "@/state/file";
 import {
@@ -107,7 +107,7 @@ export function finishBringing() {
   changeSketch(sketch.id, (now, file) => {
     const next = withLines(file, now, draft.lines, placing);
     ids = next.ids;
-    return next.sketch;
+    return drawnNow(now, next.sketch);
   });
   set({ draft: undefined });
   useSketch.setState({ tool: undefined });

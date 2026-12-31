@@ -3,6 +3,7 @@ import { Vector2 } from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import type { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 
 import { halfHeight } from "./orbit";
 import { themeColor } from "./themeColor";
@@ -21,7 +22,19 @@ interface Props {
 }
 
 /** In pixels, whatever the zoom. */
-const DASH = { dashSize: 7, gapSize: 4 };
+export const DASH = { dashSize: 7, gapSize: 4 };
+
+/** Keeps the dashes of a line that size, also in a group with a scale. Its points have to be final. */
+export function keepDashes(made: LineSegments2) {
+  made.computeLineDistances();
+  const prepare = made.onBeforeRender.bind(made);
+  made.onBeforeRender = (renderer, ...rest) => {
+    prepare(renderer, ...rest);
+    const { y: height } = renderer.getSize(new Vector2());
+    const scale = made.matrixWorld.getMaxScaleOnAxis();
+    made.material.dashScale = (scale * height) / (2 * halfHeight(useView.getState().pose));
+  };
+}
 
 /** A line with a width in pixels, which plain WebGL lines can't have. */
 export function WideLine(props: Props) {
@@ -46,15 +59,7 @@ export function WideLine(props: Props) {
   );
   const line = useMemo(() => {
     const made = new Line2(geometry, material);
-    if (isDashed) {
-      made.computeLineDistances();
-      const prepare = made.onBeforeRender.bind(made);
-      made.onBeforeRender = (renderer, ...rest) => {
-        prepare(renderer, ...rest);
-        const { y: height } = renderer.getSize(new Vector2());
-        made.material.dashScale = height / (2 * halfHeight(useView.getState().pose));
-      };
-    }
+    if (isDashed) keepDashes(made);
     return Object.assign(made, { renderOrder: onTop ? order : 0 });
   }, [geometry, material, onTop, order, isDashed]);
   useEffect(() => () => geometry.dispose(), [geometry]);

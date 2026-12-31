@@ -2,6 +2,7 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
 import { commandOf, whyNotRun } from "@/commands/commands";
+import { waitFor } from "@/sketch/adding";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { finishSketch, startTool } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
@@ -71,6 +72,38 @@ test("the pen goes on with construction lines from the next piece on, and the hi
   await click([10, 30]);
   expect(guides()).toEqual([false, true, false]);
   expect(sketchNow().shapes).toHaveLength(3);
+});
+
+/** Draws from the first point to the second with the pen. */
+const draw = async () => {
+  await user.keyboard("p");
+  await click([10, 0]);
+  await click([40, 0]);
+  await user.keyboard("{Escape}{Escape}");
+};
+
+test("the pen draws over a construction line, but no construction line over another line", async () => {
+  await openInPage(corner);
+  select("l1");
+  await pressQ();
+  await draw();
+  expect(guides()).toEqual([true, false, false]);
+  await pressQ();
+  expect(isOn()).toBe(true);
+  await draw();
+  expect(sketchNow().shapes).toHaveLength(3);
+});
+
+test("Q goes by what was selected when it was pressed", async () => {
+  await openInPage(corner);
+  select("l1");
+  const done: (() => void)[] = [];
+  waitFor(new Promise<void>((resolve) => done.push(resolve)));
+  await user.keyboard("q");
+  select("l2");
+  done[0]?.();
+  await act(settled);
+  await vi.waitFor(() => expect(guides()).toEqual([true, false]));
 });
 
 test.each([

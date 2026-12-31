@@ -32,16 +32,18 @@ function press(spot: Spot) {
   return true;
 }
 
-const add = (edge: string) =>
-  tryAdding(
+function add(edge: string) {
+  const { isConstruction } = useSketch.getState();
+  return tryAdding(
     (now, file) => {
       const seen = edgeCalled(now, edge + WHOLE);
       // Two quick clicks are only one edge.
       if (!seen || isProjected(now, edge)) return now;
-      return drawnNow(now, withProjected(file, now, edge, seen).sketch);
+      return drawnNow(now, withProjected(file, now, edge, seen).sketch, isConstruction);
     },
     { keepRepeats: true },
   );
+}
 
 function Preview() {
   const hovered = useProject((state) => state.hovered);

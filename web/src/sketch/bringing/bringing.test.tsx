@@ -125,6 +125,12 @@ test("a drawing goes into the open sketch as one piece, and one undo takes it ba
   await act(async () => undo());
   expect(sketch().shapes).toEqual([]);
   expect(sketch().points).toEqual([]);
+
+  // While new lines are construction lines, so are these.
+  await user.keyboard("q");
+  await put();
+  await user.keyboard("{Enter}");
+  expect(sketch().shapes.map(({ construction }) => construction)).toEqual(Array(5).fill(true));
 });
 
 test("without a sketch it asks for a plane first", async () => {

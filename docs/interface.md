@@ -250,7 +250,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 7. A shape that takes a few clicks is one entry in `sketch/tools/shapes.ts`. `byClicks` does the clicking, dragging, preview and stopping, so the shape only has to say what it adds to the sketch. The tool stays in use after a shape, until Esc or another tool.
 8. While `isConstruction` in `state.ts` is on, all that a tool adds are construction lines. `drawnNow` does that to what is new in a sketch, and `WideLine` draws the preview dashed with `isDashed`.
 
-**Construction**, on `Q`, is in `sketch/construction.ts`. With something selected and no tool in use, it switches that. Otherwise it switches `isConstruction`, also while a tool is in use, and that goes off when the sketch closes. The hint says so in front of what it says otherwise. What is copied, pasted or imported stays as it was. It is selected afterwards, so `Q` can switch it then.
+**Construction**, on `Q`, is in `sketch/construction.ts`. With something selected and no tool in use, it switches that. Otherwise it switches `isConstruction`, also while a tool is in use, and that goes off when the sketch closes. The hint says so in front of what it says otherwise. What is copied or pasted stays as it was. It is selected afterwards, so `Q` can switch it then.
 
 **Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
 

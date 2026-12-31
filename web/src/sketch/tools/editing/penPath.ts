@@ -79,10 +79,12 @@ export function place(
     typeOf(next, from.id) === "automatic" ||
     type === "automatic";
   if (!isBent) {
+    // A construction line is no use on another line, but the other way around it is.
     const isThere = next.shapes.some(
       ({ kind, ...shape }) =>
         kind === "line" &&
         "start" in shape &&
+        (isConstruction || !shape.construction) &&
         [shape.start, shape.end].toSorted().join() === [from.id, to].toSorted().join(),
     );
     if (isThere) return { sketch: next, id: to };

@@ -35,8 +35,10 @@ export function runConstruction() {
   }
   // A drag that was only just let go of comes first, or it would be lost.
   settleTool();
+  // Something else can be selected by the time that nothing is being tried any more.
+  const selected = selectedNow();
   afterAdding(() => {
-    const ids = shapesIn(openSketch(), selectedNow());
+    const ids = shapesIn(openSketch(), selected);
     if (ids.length) change((now) => switchConstruction(now, ids));
   });
 }
