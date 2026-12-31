@@ -16,6 +16,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 | A button for something else on a toolbar | `ToolButton` |
 | A row among tool buttons that opens a menu beside the panel | `FlapOut` |
 | A line in a menu | `MenuAction` |
+| A line in the panel of what is selected in a sketch | `PanelAction` (in `sketch/selected/`) |
 | A thing in a list, in a group or not, with its problem | `ListRow` |
 | Another name for a thing in a list | `RenameField` |
 | A list with nothing in it | `EmptyState` |
@@ -268,24 +269,33 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 8. While `isConstruction` in `state.ts` is on, all that a tool adds are construction lines. `drawnNow` does that to what is new in a sketch, and `WideLine` draws the preview dashed with `isDashed`.
 9. Another way to draw a shape is one more entry in `shapes.ts`, a command, and a place in `SHAPE_TOOLS` in `commands/toolPlaces.ts`. That gives it its label in the flap-out and its submenu in Create. It only adds plain points, lines and constraints (`tools/shapes/shapes.ts`). Give it a line in `shapes.python.test.ts`: the engine then checks that no constraint says the same as the others, and that the shape stays right with another size.
 
-**Construction**, on `Q`, is in `sketch/construction.ts`. With something selected and no tool in use, it switches that. Otherwise it switches `isConstruction`, also while a tool is in use, and that goes off when the sketch closes. The hint says so in front of what it says otherwise. What is copied or pasted stays as it was. It is selected afterwards, so `Q` can switch it then.
+**Construction**, on `Q`, is in `sketch/construction.ts`. With something selected and no tool in use, it switches that. Otherwise it switches `isConstruction`, also while a tool is in use, and that goes off when the sketch closes. The hint says so in front of what it says otherwise. Its button is in the panel of what is selected, and not in the Tools panel. What is copied or pasted stays as it was. It is selected afterwards, so `Q` can switch it then.
 
 **Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
+- A right click selects what is under the mouse, and keeps the selection if that is in it already (`sketch/rightClick.ts`). With a tool in use, `rightClick` of the tool says what it takes, and the tool is put away first, as `Q` and Delete mean something else in it.
+- `changes.ts` has what the panel below does to the sketch. `addPoint.ts` waits for the click on the line that says where a new point goes.
 - `move.ts` works out where things go in a drag. `startDrag` takes hold in the engine, and `follow` sends the newest place of the mouse once the last answer is there. The file only changes when you let go. If someone else changes the sketch meanwhile, theirs stays, the drag goes back, and a message says so. A change elsewhere in the file doesn't stop the drag.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
 - `penPath.ts` is what one click of the pen adds. `Sketch.path` in Python makes the same lines and curves, and `edits.python.test.ts` checks that they agree. It can only go on from corners that are there already.
 - `piece.ts` is the second click: a piece of a line between the nearest crossings. It only counts on a line that is already the one thing selected. The engine (`trim.py`) finds the piece and sends the sketch without it, so the page works nothing out. Delete saves that. If the file changes meanwhile, the page asks again, and Delete waits for the answer. That piece then goes whatever is selected by that time. Until the answer nobody knows what the piece is, and it must never take the whole line instead. So if a piece can't be found any more, nothing stays selected. Moving its line lets go of it. `PieceView.tsx` draws the piece, and has the hint.
 
+**The panel of what is selected** is `SelectionPanel.tsx` in `sketch/selected/`. All that can be done with a selection in a sketch belongs there, and nowhere else in the view.
+
+- It shows while something is selected and no tool is in use. `Contents` picks what fits. Something new is a `PanelAction` in there, with its shortcut, and with `whyNot` if it can't be done now.
+- `placeBy` puts it under the sketch's panel, or beside that if there isn't enough room. It never goes by what is in it, so it doesn't jump from one selection to the next. What doesn't fit scrolls.
+- It never takes the keyboard by itself, so shortcuts still work. It can open right under the mouse, so it leaves out the second half of a double click that began somewhere else, and Delete only lights up what would go once the mouse moves.
+- `MoveRows.tsx` has the fields for moving, turning and the rho of a conic. While something is dragged they show how far it went.
+
 **Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
 
 - `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
-- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. It says **Move by**, as the one of Move part does. Both end with an `ApplyButton`, which does what Enter does, and is grey until something is typed. In a small view they get more rows. `state.ts` asks the engine and saves.
+- `TurnControls.tsx` is the round handle beside what is selected. The fields to type in are in the panel, under **Move by**, as in the box of Move part. Both end with an `ApplyButton`, which does what Enter does, and is grey until something is typed. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
 - `clipboard.ts` is Copy and Paste. What was copied stays in the page, as its formulas only mean something in the same file. It is forgotten once another file opens.
-- `clear.ts` keeps the box, the round handle and the size field off the sketch's panel, and the first two off labels too.
+- `clear.ts` keeps the round handle and the size field off both panels, and the handle off labels too.
 - `hold_turn` also says what would let something turn that can't (`turning.py`). `withFix` in `pieces.ts` makes that change. `turnAlong` turns what the engine doesn't know about: the handles of curves, and labels that someone placed.
 - `withCopy`, `withFix` and `turnAlong` do the same as Python, and `edits.python.test.ts` checks it. **A new kind of constraint, dimension or shape has to be handled in both.**
 
