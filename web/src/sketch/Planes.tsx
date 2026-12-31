@@ -10,7 +10,7 @@ import { themeColor } from "@/view/themeColor";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
-import { type OnMade, planeSquares, type PlaneSquare } from "./originPlanes";
+import { cornersOf, type OnMade, planeSquares, type PlaneSquare } from "./originPlanes";
 import { type Plane, turnOnto } from "./plane";
 
 /* Planes to pick from, and things that are drawn on one. */
@@ -27,14 +27,6 @@ export function OnPlane({ plane, children }: { plane: Plane; children: ReactNode
     </group>
   );
 }
-
-const cornersOf = ({ near: [a, b], far: [c, d] }: PlaneSquare): Position[] => [
-  [a, b],
-  [c, b],
-  [c, d],
-  [a, d],
-  [a, b],
-];
 
 /** How a square looks: its color, how solid that is, and the color and width of its outline. */
 const LOOKS = {

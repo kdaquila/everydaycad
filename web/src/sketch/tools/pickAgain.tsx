@@ -70,7 +70,7 @@ async function tieTo(sketch: Sketch, id: string, name: string) {
   }
   const constraint = next.constraints.find((each) => each.id === id);
   const problem = constraint
-    ? whyNotAxis(constraint)
+    ? whyNotAxis(constraint, (each) => finder(next)(each)?.isEndless === true)
     : dimension?.items.every(isFixed) && BOTH_FIXED;
   if (problem) {
     say(problem);

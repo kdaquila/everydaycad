@@ -8,23 +8,26 @@ import { expect, test } from "vite-plus/test";
 
 import type { EcadFile } from "@/format";
 import { fits } from "@/model/fits";
-import type { OutsideShape } from "@/server/messages";
+import type { OutsideShape, SketchPlane } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
 import { useBuilt } from "./built";
+import { seenAsAxis, seenAsPlane } from "./markers";
 import { alongIn } from "./others";
 import { seenAlong, seenAsFace, seenFrom, wholeAlong, wholeFrom } from "./outside";
-import type { Plane } from "./plane";
+import { type Plane, planeOf } from "./plane";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const script = `
 import base64, json, math
 import everydaycad as ecad
-from build123d import Plane, Vector
+from build123d import Axis, Plane, Vector
 from everydaycad.drawing import draw, draw_sketch
 from everydaycad.faces import edge_in_space
 from everydaycad.flat import read_shapes
-from everydaycad.places import all_of, lifted, seen_as_face, seen_as_point, seen_from
+from everydaycad.places import (
+    all_of, lifted, seen_as_axis, seen_as_face, seen_as_plane, seen_as_point, seen_from
+)
 from everydaycad.rebuild import rebuild
 from everydaycad.worker import Build, pack
 
@@ -169,8 +172,23 @@ def in_sketch(see, plane, thing):
         return None if see is all_of else seen_as_point(plane, thing)
     return see(plane, thing)
 
+every = planes + [place.plane for place in done.places.values()]
+# What goes on forever. Of each, there is one that stands up from every plane, and one that lies in it.
+others = every + [Plane((7, 8, 9), z_dir=plane.x_dir - plane.y_dir * 0.3) for plane in every]
+lines = [Axis(it.origin, way) for it in others for way in (it.z_dir, it.x_dir)]
+endless = {
+    "planes": [{"at": tuple(it.origin), "x": tuple(it.x_dir), "y": tuple(it.y_dir)} for it in others],
+    "axes": [{"at": tuple(it.position), "way": tuple(it.direction)} for it in lines],
+}
+def drawn_alike(seen):
+    # The page says more about a plane that it can't use than what a rebuild adds to that.
+    return seen if isinstance(seen, str) else plain(seen)
+
 seen = [
     {
+        "planes": [drawn_alike(seen_as_plane(plane, it)) for it in others],
+        "axes": [plain(seen_as_axis(plane, it)) for it in lines],
+        "corners": [[plain(seen_as_point(plane, Vector(*it.at))) for it in d.measured.corners] for d in drawings],
         "at": tuple(plane.origin),
         "x": tuple(plane.x_dir),
         "y": tuple(plane.y_dir),
@@ -183,10 +201,10 @@ seen = [
             for _, things in drawn
         ],
     }
-    for plane in planes + [place.plane for place in done.places.values()]
+    for plane in every
 ]
 message = base64.b64encode(pack(Build("a.ecad.json", "r", b""), drawings + housings, [], [shape for shape, _ in drawn])).decode()
-print(json.dumps({"seen": seen, "fits": fits, "message": message, "file": tied.file.model_dump(mode="json", exclude_none=True)}))`;
+print(json.dumps({"seen": seen, "endless": endless, "fits": fits, "message": message, "file": tied.file.model_dump(mode="json", exclude_none=True)}))`;
 
 type Place = [number, number, number];
 type Seen = (OutsideShape | null)[][];
@@ -194,6 +212,7 @@ type Kind = "faces" | "edges" | "corners";
 interface Answer {
   message: string;
   file: EcadFile;
+  endless: { planes: SketchPlane[]; axes: { at: Place; way: Place }[] };
   /** For each housing, the places of the things that a name fits. */
   fits: Record<Kind, Record<string, number[]>>[];
   seen: {
@@ -204,6 +223,9 @@ interface Answer {
     faces: Seen;
     edges: Seen;
     wholes: (OutsideShape | string)[][];
+    planes: (OutsideShape | string)[];
+    axes: OutsideShape[];
+    corners: OutsideShape[][];
     /** For each sketch, how its points and shapes are seen, and then all of them. */
     drawn: Record<string, [OutsideShape | null, OutsideShape | string | null]>[];
   }[];
@@ -342,4 +364,42 @@ test("points and shapes of another sketch are seen as the engine sees them, and 
   expect(wrong).toEqual([]);
   expect(count.seen).toBeGreaterThan(100);
   expect(count.wholes).toBeGreaterThan(100);
+});
+
+test("planes, axes and corners are seen as the engine sees them", () => {
+  const wrong: unknown[] = [];
+  const count = { lines: 0, points: 0, corners: 0, reasons: new Set<string>() };
+  const check = (what: string, ours: Answered, theirs: Answered) => {
+    if (!isExact(ours, theirs)) wrong.push([what, ours, theirs]);
+  };
+  for (const { at, x, y, out, planes, axes, corners } of answer.seen) {
+    const [a, b, c, d] = [at, x, y, out].map((place) => new Vector3(...place));
+    const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
+    for (const [index, other] of answer.endless.planes.entries()) {
+      const ours = seenAsPlane(plane, planeOf(other));
+      const theirs = planes[index]!;
+      if (typeof ours !== "string") count.lines++;
+      else count.reasons.add(ours);
+      const isSaid = typeof theirs === "string" && typeof ours === "string";
+      if (!isSaid) check(`plane ${index}`, ours, theirs);
+      else if (!ours.startsWith(theirs)) wrong.push([ours, theirs]);
+    }
+    for (const [index, axis] of answer.endless.axes.entries()) {
+      const ours = seenAsAxis(plane, new Vector3(...axis.at), new Vector3(...axis.way));
+      if (ours.points.length === 1) count.points++;
+      check(`axis ${index}`, ours, axes[index]);
+    }
+    for (const [index, solid] of parts.slice(0, corners.length).entries())
+      for (const [nth, corner] of solid.corners.entries()) {
+        const spot = { points: [new Vector3(...corner.at)], isExact: true };
+        const [ours, theirs] = [seenAlong(plane, spot), corners[index]![nth]!];
+        count.corners++;
+        if (!isNear(ours, theirs)) wrong.push([corner.name, ours, theirs]);
+      }
+  }
+  expect(wrong).toEqual([]);
+  expect(count.lines).toBeGreaterThan(10);
+  expect(count.points).toBeGreaterThan(20);
+  expect(count.corners).toBeGreaterThan(100);
+  expect(count.reasons.size).toBe(2);
 });

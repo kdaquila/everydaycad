@@ -5,8 +5,9 @@ import { lengthsNow } from "@/units/now";
 import { inField } from "@/units/typing";
 
 import { AXES, isAxis } from "./axes";
+import { markerInWords, readMarker } from "./markers";
 import { drawnCalled, kindCalled } from "./others";
-import { isOutside } from "./outside";
+import { isCorner, isOutside } from "./outside";
 import { readSide } from "./sides";
 import { itemsOf } from "./tools/editing/reshape";
 
@@ -53,7 +54,9 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
       return called ? `${called} of ${other.name}` : `something in ${other.name}`;
     }
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
-    const kind = readSide(id) ? "side" : "edge";
+    const marker = readMarker(id);
+    if (marker) return markerInWords(marker.kind, step?.name ?? marker.id);
+    const kind = readSide(id) ? "side" : isCorner(id) ? "corner" : "edge";
     return step ? `${kind} of ${step.name}` : `outside ${kind}`;
   }
   const shape = sketch.shapes.find((each) => each.id === id);
