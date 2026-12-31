@@ -56,7 +56,7 @@ test("a path can be a folder, or one file in it", () => {
   );
   expect(() => start("gone.ecad.json")).toThrow("There is no file");
   expect(() => start("--nonsense")).toThrow(
-    "Say which folder your files are in, such as: npm start",
+    "There is no option --nonsense, only --help and --version.",
   );
 });
 

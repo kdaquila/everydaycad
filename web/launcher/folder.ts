@@ -17,7 +17,8 @@ export interface Start {
 export function whatToOpen(typed: string | undefined, from: string, command: string): Start {
   const example = `Say which folder your files are in, such as: ${command} C:\\my\\folder`;
   if (!typed) return { folder: ownFolder(example) };
-  if (typed.startsWith("-")) throw new Error(example);
+  if (typed.startsWith("-"))
+    throw new Error(`There is no option ${typed}, only --help and --version.`);
   const full = path.resolve(from, typed);
   const found = statSync(full, { throwIfNoEntry: false });
   if (found?.isDirectory()) return { folder: full };
