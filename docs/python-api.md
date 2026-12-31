@@ -1036,6 +1036,9 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 - A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for a point, and for an edge or line that is made after the sketch, as that would go round in a circle.
 - A `projected` constraint holds each shape to its edge or line, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
+- `lid.project_face(body.top)` brings in all edges around a face at once, those of its holes too, and gives back the ids of the new shapes. Each follows its own edge. It is the face as it was where the sketch is made, so later steps don't count, and a hole that is made in it afterwards doesn't come in. Edges that are in the sketch already are left out.
+- If the sketch can't have one of a list or of a face, it takes none of them, and the `SketchError` names each one with the reason.
+- The wall of a straight hole has two round edges, which look the same from above. Both come in, on top of each other. For one circle, project only one of the edges.
 
 `trace` puts a picture behind a sketch, to draw over in the app:
 

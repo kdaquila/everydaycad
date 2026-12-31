@@ -651,3 +651,84 @@ def test_part_of_an_ellipse_becomes_a_conic():
         assert isinstance(now, Bow)
         assert now.weight == pytest.approx(math.sqrt(0.5))
         assert sketch.freedoms == []
+
+
+# Whole faces
+
+
+def test_a_whole_face_comes_in_with_its_holes_and_follows(plate: Plate):
+    ids = plate.top.project_face(plate.plate.top)
+    kinds = sorted(it.kind for it in plate.top.data.shapes if it.id in ids)
+    assert kinds == ["circle", "line", "line", "line", "line"]
+    assert plate.top.freedoms == []
+    raised = plate.part.extrude(plate.top, 3, name="Raised")
+    before = plate.part.volume
+    assert before == pytest.approx((80 * 50 - 25 * math.pi) * 13, rel=1e-6)
+    plate.model.set_variable("wide", 100)
+    assert plate.model.problems == []
+    # Only one side of the plate gets longer.
+    assert plate.part.volume == pytest.approx((4500 - 25 * math.pi) * 13, rel=1e-6)
+    # It is about how the face was before the sketch, not what came after it.
+    assert plate.part.face(raised.top)
+    with pytest.raises(SketchError, match="in this sketch already"):
+        plate.top.project_face("plate/top")
+
+
+def test_only_what_is_missing_of_a_face_is_added(plate: Plate):
+    line = plate.top.project(plate.edge("l1"))
+    ids = plate.top.project_face("plate/top")
+    assert len(ids) == 4
+    assert line not in ids
+
+
+def test_a_face_is_taken_as_it_was_before_the_sketch(plate: Plate):
+    small = plate.part.add_sketch("Small", on=plate.plate.top)
+    small.circle(6, at=(60, 30))
+    plate.part.cut(small, 4, name="Pocket")
+    plate.part.chamfer(plate.edge(plate.hole.circle_id), 1)
+    plate.part.fillet(plate.edge("l1"), 2)
+    ids = plate.top.project_face("plate/top")
+    assert len(ids) == 5
+    assert plate.model.problems == []
+
+
+def test_a_face_comes_in_whole_or_not_at_all(plate: Plate):
+    side = plate.part.add_sketch("Side", on="XZ")
+    before = side.data.model_copy(deep=True)
+    # Two of the four edges are seen as points from there.
+    with pytest.raises(SketchError, match="can't have 2 of these 5 edges") as error:
+        side.project_face("plate/top")
+    assert plate.edge("l2") in str(error.value)
+    assert plate.edge("l1") not in str(error.value)
+    assert side.data == before
+
+
+def test_a_face_without_edges_or_made_later_says_so(plate: Plate):
+    part = plate.model.add_part("Ball")
+    half = part.add_sketch("Half", on="XZ")
+    straight = half.path([(0, -5), (0, 5)])
+    half.arc(*straight.points, 5)
+    part.revolve(half, "Z", name="Ball")
+    sketch = part.add_sketch("On ball")
+    [face] = part.faces
+    with pytest.raises(SketchError, match="no edges around"):
+        sketch.project_face(face)
+    raised = plate.part.add_sketch("Rise", on=plate.plate.top)
+    raised.circle(3, at=(50, 30))
+    pin = plate.part.extrude(raised, 3, name="Pin")
+    with pytest.raises(LookupError):
+        plate.top.project_face(pin.top)
+
+
+def test_a_crowded_face_comes_in_too():
+    model = ecad.new("Sieve")
+    part = model.add_part("Sieve")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 60)
+    for x in range(5):
+        for y in range(5):
+            outline.circle(4, at=(10 + 10 * x, 10 + 10 * y))
+    sieve = part.extrude(outline, 2, name="Sieve")
+    sketch = part.add_sketch("On top", on=sieve.top)
+    assert len(sketch.project_face(sieve.top)) == 29
+    assert model.problems == []
