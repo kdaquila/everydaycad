@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mockup: the limits of fillets and chamfers</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+/* The colors and sizes are those of web/src/theme.css. The 3D views are pictures of the app itself. */
+:root{color-scheme:dark;--ink:#eceeef;--dim:#a9afb4;--error:#ff9d97;--red:#d9534f;--amber:#e0a03a}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:20px;width:1180px;background:#17191a;color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif}
+section{margin-bottom:26px}
+h2{margin:0 0 2px;font-size:19px;font-weight:600}
+.now{margin:0 0 10px;color:var(--dim)}
+.view{position:relative;height:470px;background:#3b4045;border-radius:8px;overflow:hidden}
+.view img{position:absolute;left:0;top:0;width:760px;height:470px;mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.view svg{position:absolute;left:0;top:0;width:760px;height:470px}
+.view .panel{position:absolute;left:830px;top:40px}
+.row{display:flex;gap:28px;align-items:start}
+.row h3{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--dim)}
+.panel{width:252px;background:#24272a;border-radius:8px;box-shadow:0 10px 34px #000a,0 0 0 1px #0008}
+.panel header{display:flex;height:36px;align-items:center;justify-content:space-between;padding:0 12px;background:#1a1c1e;border-radius:8px 8px 0 0;font-weight:600}
+.panel header span{color:var(--dim);font-weight:400}
+.in{display:flex;flex-direction:column;gap:10px;padding:12px}
+.kinds{display:flex;border-radius:5px;overflow:hidden;background:#1f2123;line-height:32px;text-align:center}
+.kinds b{flex:1;font-weight:500;background:#2f7de1}.kinds span{flex:1}
+.f{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}
+.f>span{color:var(--dim);padding-top:4px}
+.f>div{display:flex;flex-direction:column;gap:4px}
+.edge{display:flex;justify-content:space-between;padding:4px 9px;border-radius:5px;background:#1a3a61}
+.edge.bad{background:var(--red)}
+.more{padding:4px 8px;border:1px dashed #45494d;border-radius:5px;color:var(--dim)}
+.size{display:flex;align-items:center;gap:6px;color:var(--dim)}
+.size i{flex:1;height:32px;padding:5px 8px;border:1px solid #45494d;border-radius:5px;background:#1a1c1e;color:var(--ink);font-style:normal}
+.size.bad i{border-color:var(--red)}
+.panel p{margin:0;font-size:13px;line-height:1.35}
+.no{color:var(--error)}.warn{color:var(--amber)}.wait{color:var(--dim)}
+.add{color:var(--dim)}
+</style>
+</head>
+<body>
+
+<section id="size">
+  <h2>1. The size is too big</h2>
+  <p class="now">New: the edge that fails is red, in the view and in the panel. The words stay, but 17 mm is now a size that was really tried.</p>
+  <div class="view">
+    <img src="fillets/size.webp" alt="A block on a plate. One top edge of the block is red.">
+    <div class="panel"><header>Fillet 1<span>✕</span></header><div class="in">
+      <div class="kinds"><b>Fillet</b><span>Chamfer</span></div>
+      <div class="f"><span>Edges</span><div><div class="edge bad">Top of Block<span>✕</span></div><div class="more">Click to add more</div></div></div>
+      <div class="f"><span>Radius</span><div><div class="size bad"><i>25</i>mm</div><p class="no">"Top of Block" can't be rounded by 25 mm. It works up to about 17 mm.</p></div></div>
+      <div class="add">+ Another size</div>
+    </div></div>
+  </div>
+</section>
+
+<section id="order">
+  <h2>2. An earlier fillet is in the way</h2>
+  <p class="now">Now it says: "Try another size, or another edge." But no size works here. New: it names the step, and what does work.</p>
+  <div class="view">
+    <img src="fillets/order.webp" alt="The same block, with one edge at its foot rounded. The upright edge that ends there is red.">
+    <div class="panel"><header>Fillet 2<span>✕</span></header><div class="in">
+      <div class="kinds"><b>Fillet</b><span>Chamfer</span></div>
+      <div class="f"><span>Edges</span><div><div class="edge bad">Corner of Block<span>✕</span></div><p class="no">"Corner of Block" can't be rounded after Fillet 1, which ends beside it. It works if you add it to Fillet 1 instead.</p><div class="more">Click to add more</div></div></div>
+      <div class="f"><span>Radius</span><div><div class="size"><i>3</i>mm</div></div></div>
+      <div class="add">+ Another size</div>
+    </div></div>
+  </div>
+</section>
+
+<section id="corner">
+  <h2>3. It works, but leaves a poor corner</h2>
+  <p class="now">Now it says nothing. New: a note, and a ring around each of those corners while the panel is open. The fillet is made as usual.</p>
+  <div class="view">
+    <img src="fillets/corner.webp" alt="A block with slanted sides and all edges rounded. Each corner of its top has a small notch.">
+    <svg viewBox="0 0 760 470" fill="none" stroke="#e0a03a" stroke-width="2.5" aria-hidden="true"><circle cx="194" cy="98" r="15"/><circle cx="299" cy="32" r="15"/><circle cx="569" cy="98" r="15"/><circle cx="488" cy="183" r="15"/></svg>
+    <div class="panel"><header>Fillet 2<span>✕</span></header><div class="in">
+      <div class="kinds"><b>Fillet</b><span>Chamfer</span></div>
+      <div class="f"><span>Edges</span><div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="more">Click to add more</div></div></div>
+      <div class="f"><span>Radius</span><div><div class="size"><i>3</i>mm</div></div></div>
+      <div class="add">+ Another size</div>
+      <p class="warn">This leaves a small notch at 4 corners. They come out clean if you add these edges to Fillet 1 instead.</p>
+    </div></div>
+  </div>
+</section>
+
+<section id="words">
+  <h2>The other messages</h2>
+  <p class="now">In the same places, below the radius.</p>
+  <div class="row">
+    <div><h3>While it still looks for a size</h3><div class="panel"><div class="in">
+      <div class="f"><span>Radius</span><div><div class="size bad"><i>25</i>mm</div><p class="no">"Top of Block" can't be rounded by 25 mm.</p><p class="wait">Looking for a size that works…</p></div></div></div></div></div>
+    <div><h3>It only fails together with others</h3><div class="panel"><div class="in">
+      <div class="f"><span>Radius</span><div><div class="size bad"><i>12</i>mm</div><p class="no">"Top of Block" can't be rounded by 12 mm together with the others. All of them work up to about 10 mm.</p></div></div></div></div></div>
+    <div><h3>Nothing that was tried works</h3><div class="panel"><div class="in">
+      <div class="f"><span>Radius</span><div><div class="size bad"><i>2</i>mm</div><p class="no">"Top of Cup" can't be rounded by 2 mm, and smaller sizes didn't work either. Open CASCADE finds no way to do this edge.</p></div></div></div></div></div>
+  </div>
+</section>
+
+</body>
+</html>
