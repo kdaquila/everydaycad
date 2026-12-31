@@ -17,9 +17,13 @@ import { Icon, type IconName } from "./Icon";
 const INDENT = [0, 16, 36, 56]; // pixels
 const DEEPER = 12; // for each one after that, so that there is still room for the names
 
-/** How far a row starts from the left, in pixels, with this many around it. */
-export const indentOf = (depth: number) =>
-  INDENT[depth] ?? INDENT.at(-1)! + (depth - INDENT.length + 1) * DEEPER;
+const ROOMY = 230; // pixels. In a list that is narrower than this, the rows are indented less.
+
+/** How far a row starts from the left with this many around it, and with some more on top. */
+export function indentOf(depth: number, more = 0) {
+  const wide = INDENT[depth] ?? INDENT.at(-1)! + (depth - INDENT.length + 1) * DEEPER;
+  return `calc(min(${wide}px, ${((wide / ROOMY) * 100).toFixed(1)}%) + ${more}px)`;
+}
 
 /** Shows what something is when you hover over it. Without a description there is no card at all. */
 function Described({
@@ -134,7 +138,7 @@ export function ListRow({
     <div
       className={cn(
         "group/row relative flex rounded-control hover:bg-raised",
-        tag && "@container/row",
+        (tag || depth > 2) && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
@@ -168,7 +172,8 @@ export function ListRow({
             tabIndex={isCurrent === false ? -1 : undefined}
             aria-current={isSelected}
             aria-disabled={whyNot !== undefined || undefined}
-            title={whyNot}
+            // That deep there is little room for the name once the actions are beside it.
+            title={whyNot ?? (depth > 2 && !description?.trim() ? name : undefined)}
             className={cn(
               "w-full rounded-control px-2 text-left",
               isHeading && "font-semibold",

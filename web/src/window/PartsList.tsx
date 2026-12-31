@@ -269,7 +269,8 @@ function RowActions({
         <Button
           variant="link"
           tabIndex={-1}
-          className="px-1"
+          // Deep in a narrow list there is no room for it. A double click does the same.
+          className="px-1 @max-[8rem]/row:hidden"
           aria-label={`Edit ${name}`}
           onClick={onEdit}
         >
@@ -849,7 +850,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         {!items.length && (
           <p
             className="py-1 pr-2 text-small text-muted"
-            style={{ paddingLeft: indentOf(depth) + 36 }}
+            style={{ paddingLeft: indentOf(depth, 36) }}
           >
             No steps yet
           </p>
