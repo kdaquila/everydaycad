@@ -8,6 +8,7 @@ import type { Edge, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { useBefore } from "@/sketch/partBefore";
+import { outsideOf } from "@/sketch/outside";
 import { undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
@@ -158,4 +159,11 @@ test("a face that was changed later is taken as it was where the sketch is made"
   expect(showAfter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ step: "plate" }));
   expect(said()).toBe("");
   expect(edgesIn()).toEqual(all);
+  // The edge that the later step took away still holds its line, also after the next rebuild.
+  const lost = `${all[3]![1]}|whole`;
+  expect(Object.keys(outsideOf(mineNow()))).toContain(lost);
+  act(() => useServer.setState(({ solids }) => ({ solids: { ...solids! } })));
+  await act(settled);
+  expect(showAfter).toHaveBeenCalledTimes(2);
+  expect(Object.keys(outsideOf(mineNow()))).toContain(lost);
 });

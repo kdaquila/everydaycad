@@ -10,7 +10,7 @@ import type { Edge } from "@/server/shapes";
 import { tryAdding } from "@/sketch/adding";
 import { placeOf } from "@/sketch/built";
 import { WHOLE, edgeCalled, whyNotTie, wholeFrom } from "@/sketch/outside";
-import { askBefore, partBefore, useBefore } from "@/sketch/partBefore";
+import { BUSY, askBefore, partBefore, useBefore } from "@/sketch/partBefore";
 import type { Plane } from "@/sketch/plane";
 import { isProjected, withProjected } from "@/sketch/projecting";
 import { edgesOf } from "@/sketch/sides";
@@ -95,6 +95,7 @@ export function move(spot: Spot) {
   const aimed = sketch && faceUnder(spot);
   const { element } = useSketch.getState();
   if (element) element.style.cursor = aimed ? "pointer" : "";
+  if (sketch && aimed) void askBefore(sketch.id, aimed.part);
   const { aimed: before, refused } = useWhole.getState();
   const isSame = isSameFace(before, aimed);
   // The name of the face would hide why it was refused.
@@ -102,7 +103,6 @@ export function move(spot: Spot) {
   if (isSame) return;
   takeBack();
   useWhole.setState({ aimed, refused: undefined });
-  if (sketch && aimed) void askBefore(sketch.id, aimed.part);
 }
 
 export function leave() {
@@ -138,11 +138,13 @@ async function add(face: Named) {
     return;
   }
   const { isConstruction } = useSketch.getState();
+  let isLost = false;
   await tryAdding(
     (now, file) => {
       let next = now;
       for (const name of names) {
         const seen = edgeCalled(next, name + WHOLE);
+        isLost = !seen;
         if (!seen) return now; // All of them, or none.
         // Two quick clicks are only one face.
         if (!isProjected(next, name)) next = withProjected(file, next, name, seen).sketch;
@@ -151,6 +153,7 @@ async function add(face: Named) {
     },
     { keepRepeats: true },
   );
+  if (isLost) say(BUSY);
 }
 
 /** Where the edge is in space, by the x and y of the sketch and how high it is over that. */

@@ -365,7 +365,8 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
     return seenAsSide(place.plane, stretches);
   }
   // What is projected is as it was where the sketch is made.
-  const parts = isWhole ? partsBefore(sketch.id) : (useServer.getState().solids?.parts ?? []);
+  const before = partsBefore(sketch.id);
+  const parts = isWhole ? before : [...(useServer.getState().solids?.parts ?? []), ...before];
   for (const part of parts) {
     const edge = part.edges.find((each) => each.name === plain);
     if (edge && !isWhole) return seenFrom(place.plane, edge);
