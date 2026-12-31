@@ -26,7 +26,7 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   // What `npx everydaycad` starts. Node doesn't run TypeScript inside node_modules.
-  pack: { entry: { everydaycad: "web/launcher/main.ts" }, outDir: "dist", dts: false },
+  pack: { entry: { everydaycad: "web/launcher/start-package.js" }, outDir: "dist", dts: false },
   // `npm run check` runs all of these, and keeps going when one fails.
   run: {
     bail: false,

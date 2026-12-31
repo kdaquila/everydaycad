@@ -112,6 +112,7 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 ## Good to know
 
 - `npm start` without anything behind it uses a folder called EverydayCAD in your Documents, and makes it the first time. You can also name one file to open: `npm start "../my-parts/Key tag.ecad.json"`.
+- `npm start -- --help` lists what you can type, and `npm start -- --version` gives the version, for a bug report. Without the extra `--`, npm answers about itself.
 - The app starts with an empty draft. **It isn't on the disk until you click Save.**
 - To keep a view and come back to it, open the **Cameras** tab at the bottom and click Save this view.
 - To go back to an older version of a file, open the **History** tab at the bottom. The versions are in a hidden folder called `.everydaycad` beside your file.

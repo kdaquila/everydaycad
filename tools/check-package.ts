@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -245,6 +245,20 @@ async function check() {
   const inNpx = path.join(npmCache, "_npx");
   const app = path.join(inNpx, readdirSync(inNpx)[0] ?? "", "node_modules", "everydaycad");
   const launcher = path.join(app, "dist", "everydaycad.mjs");
+
+  // Before anything is installed.
+  const answer = (...typed: string[]) =>
+    spawnSync(process.execPath, typed, { cwd: files, env: environment, encoding: "utf8" });
+  const help = answer(launcher, "--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /npx everydaycad python /);
+  assert.match(answer(launcher, "--version").stdout, /^EverydayCAD \d+\.\d+\.\d+\n$/);
+  const fake = 'Object.defineProperty(process.versions, "node", { value: "18.20.8" })';
+  const old = answer("--import", `data:text/javascript,${encodeURIComponent(fake)}`, launcher);
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /^EverydayCAD needs Node \d+ or newer, and this is Node 18\.20\.8\./);
+  assert.deepEqual(readdirSync(installs), ["my-project"]);
+  done("answered --help and --version, and said that Node is too old");
 
   // Cut an install off halfway, as closing the terminal or a crash would.
   const cutOff = start(process.execPath, [launcher, files]);
