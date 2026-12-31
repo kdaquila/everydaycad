@@ -174,7 +174,7 @@ function Panel({ draft, plan }: { draft: Draft; plan: Plan }) {
 /** The panel that copies parts together with the joints between them. */
 export function DuplicateTool() {
   const { draft } = useDuplicate();
-  // All that the plan and OK go by.
+  // All that the plan and its button go by.
   useServer((state) => state.file);
   useServer((state) => state.solids);
   useBuilt();
@@ -186,9 +186,8 @@ export function DuplicateTool() {
   return (
     <ToolPanel
       title="Duplicate with joints"
-      whyNotOk={whyNotReady(draft)}
-      onOk={finishDuplicate}
-      onCancel={cancelDuplicate}
+      action={{ name: "Duplicate", run: finishDuplicate, whyNot: whyNotReady(draft) }}
+      onClose={cancelDuplicate}
       keepsFocus={!draft.hadParts}
       scrolls
     >

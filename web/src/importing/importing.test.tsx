@@ -1,3 +1,4 @@
+import { useExtrude } from "@/extrude/state";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
@@ -6,7 +7,6 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadFile, Sketch } from "@/format";
-import { stay, useLeaving } from "@/leaving/leaving";
 import { showDocument } from "@/leaving/moves";
 import { describe as say } from "@/model/names";
 import { select } from "@/model/selection";
@@ -94,6 +94,8 @@ afterEach(() => {
 const put = (name: string) => act(() => putImport(new File(["x"], name)));
 const panel = () => screen.queryByRole("form", { name: "Import" });
 const button = (name: string) => screen.getByRole("button", { name });
+/** The button that brings it in, which is called after what it does. */
+const bring = () => screen.getByRole("button", { name: /^(Import|Update)$/ });
 const press = (name: string) => act(async () => void fireEvent.click(button(name)));
 const choose = (label: string, value: string) =>
   act(
@@ -132,7 +134,7 @@ test("each solid becomes a part, in one step", async () => {
   expect(panel()?.textContent).toContain("2 new parts: Rod, Side plate");
   expect(panel()?.textContent).toContain("2 faces left out");
   expect(canUndo()).toBe(false);
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(panel()).toBeNull();
   expect(parts()).toEqual(["Drive", "Arm", "Rod", "Side plate"]);
   expect(currentDocument()?.parts[2]).toMatchObject({ material: "red-steel" });
@@ -142,11 +144,11 @@ test("each solid becomes a part, in one step", async () => {
   expect(openFile()).toEqual(file);
 });
 
-test("what the server can't use is said, and OK does nothing", async () => {
+test("what the server can't use is said, and Import does nothing", async () => {
   answers["a.step"] = "There is no solid in that STEP file.";
   await put("a.step");
   expect(panel()?.textContent).toContain("There is no solid in that STEP file.");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(bring().ariaDisabled).toBe("true");
   await key("Enter");
   expect(canUndo()).toBe(false);
   await key("Escape");
@@ -181,7 +183,7 @@ test("a file with the name of one in use is a newer version of it", async () => 
 test("one that is left for later keeps the name that it can't find", async () => {
   answers["kit.step"] = { name: NEW, solids: [solid("Motor"), solid("Leg")] };
   await put("kit.step");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[1]).toMatchObject({ file: NEW, solid: "Arm" });
   expect(said()).toBe("Updated 1 part, 1 part new, 1 not in it any more.");
 });
@@ -221,7 +223,7 @@ test("a name that would mean another face is lost instead", async () => {
     now: NEW,
     steps: [{ step: "motor", before: "Motor", now: "Motor", names: ["motor/flat z 4"] }],
   });
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[2]).toMatchObject({ on: "motor/flat z 4 at 1 1 4 size 9" });
   act(() => void undo());
   expect(openFile()).toEqual(withSketch);
@@ -240,14 +242,14 @@ test("a comparison that failed is tried again with the file", async () => {
   );
   await put("kit.step");
   expect(panel()?.textContent).toContain("Pick the file again.");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(bring().ariaDisabled).toBe("true");
   isDown = false;
   await put("kit.step");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[0]).toMatchObject({ file: NEW });
 });
 
-test("OK waits until the older file is known, as nothing is guessed", async () => {
+test("it waits until the older file is known, as nothing is guessed", async () => {
   const { fetch: usual } = globalThis;
   let done: (() => void) | undefined;
   const slow = async (address: string) => {
@@ -258,11 +260,11 @@ test("OK waits until the older file is known, as nothing is guessed", async () =
   vi.stubGlobal("fetch", vi.fn(slow));
   answers["kit.step"] = { name: NEW, solids: [solid("Motor")] };
   await put("kit.step");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(bring().ariaDisabled).toBe("true");
   await key("Enter");
   expect(canUndo()).toBe(false);
   await act(async () => done?.());
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[0]).toMatchObject({ file: NEW });
 });
 
@@ -270,7 +272,7 @@ test("without the older file, it says that nothing was compared", async () => {
   answers = { "kit.step": { name: NEW, solids: [solid("Motor")] } };
   await put("kit.step");
   expect(panel()?.textContent).toContain("nothing to compare with");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[0]).toMatchObject({ file: NEW });
 });
 
@@ -278,7 +280,7 @@ test("it can still be something new", async () => {
   answers["kit.step"] = { name: NEW, solids: [solid("Motor")] };
   await put("kit.step");
   await choose("This is", "");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps().map(({ id }) => id)).toEqual(["motor", "arm", "motor-2"]);
   expect(steps()[0]).toMatchObject({ file: OLD });
 });
@@ -303,7 +305,7 @@ test("a double-click on the step picks another solid of the same file", async ()
   expect(canUndo()).toBe(false);
   await act(async () => void fireEvent.doubleClick(screen.getAllByText("Arm").at(-1)!));
   await choose("Arm", "Motor");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(steps()[1]).toMatchObject({ file: OLD, solid: "Motor" });
   expect(parts()).toEqual(["Drive", "Arm"]);
 });
@@ -327,16 +329,15 @@ test("a problem with the file or the solid opens the panel", async () => {
   expect(button("Newer version…")).toBeTruthy();
 });
 
-test("going to another document asks what to do with it", async () => {
+test("going to another document closes the panel, and brings in nothing", async () => {
   answers["a.step"] = { name: "a-11112222.step", solids: [solid("A")] };
   await put("a.step");
   act(() => showDocument({ id: "e", name: "E" }));
-  expect(useLeaving.getState().asking?.what).toBe("import");
-  act(stay);
-  expect(panel()).toBeTruthy();
+  expect(panel()).toBeNull();
+  expect(openFile()).toEqual(file);
 });
 
-test("it waits until another tool is done", async () => {
+test("it takes the place of another tool", async () => {
   openForTest({
     ...file,
     documents: [
@@ -358,9 +359,8 @@ test("it waits until another tool is done", async () => {
   });
   act(() => editExtrude("push"));
   await put("a.step");
-  expect(panel()).toBeNull();
-  expect(fetch).not.toHaveBeenCalled();
-  expect(said()).toMatch(/first/);
+  expect(useExtrude.getState().draft).toBeUndefined();
+  expect(panel()).not.toBeNull();
 });
 
 const face = (name: string) =>
@@ -383,22 +383,22 @@ const mesh = (name: string, size: [number, number, number] = [4, 2, 1.5]) => ({
 });
 const meshes = () => steps().filter((each) => each.kind === "mesh");
 
-test("a mesh asks for its unit, and shows its size before OK", async () => {
+test("a mesh asks for its unit, and shows its size before it comes in", async () => {
   answers["My scan.stl"] = { ...mesh("my-scan-0a1b2c3d.stl"), warnings: ["It has gaps."] };
   await put("My scan.stl");
   expect(panel()?.textContent).toContain("A mesh of 1,200 triangles");
   expect(panel()?.textContent).toContain("The file doesn't say its unit.");
   expect(panel()?.textContent).toContain("4 × 2 × 1.5");
   expect(panel()?.textContent).toContain("It has gaps.");
-  expect(button("OK").ariaDisabled).toBe("true");
-  await press("OK");
+  expect(bring().ariaDisabled).toBe("true");
+  await act(async () => void fireEvent.click(bring()));
   expect(said()).toBe("Pick the unit first.");
   await choose("Made in", "in");
   expect(panel()?.textContent).toContain("101.6 × 50.8 × 38.1 mm");
   await choose("Made in", "cm");
   expect(panel()?.textContent).toContain("40 × 20 × 15 mm");
   expect(canUndo()).toBe(false);
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(panel()).toBeNull();
   expect(parts()).toEqual(["Drive", "Arm", "My scan"]);
   expect(meshes()).toEqual([
@@ -419,10 +419,10 @@ test("a unit that makes no sense is refused", async () => {
   answers["a.obj"] = mesh("a-0a1b2c3d.obj", [2000, 10, 10]);
   await put("a.obj");
   await choose("Made in", "m");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(said()).toBe("That is over 1 km. Pick another unit.");
   await choose("Made in", "mm");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(meshes()).toHaveLength(1);
 });
 
@@ -431,11 +431,11 @@ test("the unit can be changed later, and a newer file takes the place of a mesh"
   answers["scan-0a1b2c3d.stl"] = answers["scan.stl"];
   await put("scan.stl");
   await choose("Made in", "mm");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   await act(async () => editImport("scan"));
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Made in" }).value).toBe("mm");
   await choose("Made in", "in");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(meshes()).toMatchObject([{ unit: "in" }]);
 
   // The next one with that name is most likely a newer version, and in the same unit.
@@ -445,7 +445,7 @@ test("the unit can be changed later, and a newer file takes the place of a mesh"
     "scan-0a1b2c3d.stl",
   );
   expect(panel()?.textContent).not.toContain("A newer kit");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(meshes()).toMatchObject([{ id: "scan", file: "scan-4e5f6a7b.stl", unit: "in" }]);
   expect(said()).toBe("Updated scan from scan.stl.");
 });
@@ -455,6 +455,6 @@ test("a mesh and solids can't take each other's place", async () => {
   await act(async () => editImport("motor"));
   await put("scan.stl");
   expect(panel()?.textContent).toContain("a mesh can't take its place");
-  await press("OK");
+  await act(async () => void fireEvent.click(bring()));
   expect(openFile()).toEqual(file);
 });

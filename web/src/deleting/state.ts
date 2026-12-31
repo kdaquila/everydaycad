@@ -31,7 +31,3 @@ interface DeletingState {
 export const useDeleting = create<DeletingState>(() => ({ doomed: new Set() }));
 
 export const isDeleting = () => useDeleting.getState().deletion !== undefined;
-
-/** Why nothing else can start meanwhile. */
-export const whyNotBesideDeleting = () =>
-  isDeleting() ? "Finish deleting first, or press Esc to keep everything." : undefined;

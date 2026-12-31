@@ -1,30 +1,17 @@
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, whyNotBesideArray } from "@/array/state";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, EcadFile } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { compareBuilds, stepOf } from "@/model/effects";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { watchOthers } from "@/sketch/afterwards";
 import { useBuilt } from "@/sketch/built";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
+import { addPanel, mustWait } from "@/saving/panels";
 import { carryOut, carryOutCopies, planCopies, planRemoval } from "@/state/removing";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 
-import { type Deletion, isDeleting, useDeleting, whyNotBesideDeleting } from "./state";
+import { type Deletion, isDeleting, useDeleting } from "./state";
 import { copiesHere, inWords, listed } from "./words";
 
 /*
@@ -46,23 +33,6 @@ export const asked = (selected: Picked[]) => ({
 
 export function whyNotDelete(things = useSelection.getState().selected) {
   if (files.whyNoDocument()) return files.whyNoDocument();
-  if (isDeleting()) return "Press Enter or ✓ to delete, or Esc to keep everything.";
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (whyNotBesideSection()) return whyNotBesideSection();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
   const { steps, parts, joints, groups } = asked(things);
   return steps.length || parts.length || joints.length || groups.length
     ? undefined
@@ -81,9 +51,8 @@ export function startDeleting(things = useSelection.getState().selected) {
     say(problem ?? "");
     return;
   }
-  cancelPickAgain();
+  if (mustWait(() => startDeleting(things))) return;
   useSketch.setState({ isPicking: false, aimed: undefined });
-  useWindow.setState({ draft: undefined });
   hover(null);
   const wanted = asked(things);
   const planned = plan(document, wanted);
@@ -200,14 +169,13 @@ export function setWithDependents(withDependents: boolean) {
 }
 
 export function cancelDeleting() {
-  if (!isDeleting()) return false;
+  if (!isDeleting()) return;
   clearTimeout(timer);
   asking = undefined;
   set({ deletion: undefined, doomed: NOTHING });
-  return true;
 }
 
-/** Enter or ✓. Says all that happened, also what was in the panel. */
+/** Says all that happened, also what was in the panel. */
 export function finishDeleting() {
   const { deletion } = get();
   const document = files.currentDocument();
@@ -221,6 +189,14 @@ export function finishDeleting() {
   select(null);
   say(inWords(deletion, document, before));
 }
+
+addPanel({
+  isOpen: isDeleting,
+  // Nobody was asked anything yet, so it just goes on. Otherwise, everything stays.
+  close: (isGivingWay) =>
+    isGivingWay && !get().deletion?.isShown ? finishDeleting() : cancelDeleting(),
+  enter: finishDeleting,
+});
 
 /** The file can change meanwhile, by an undo or by someone else. */
 function keepUp() {
@@ -290,4 +266,4 @@ files.useFile.subscribe((now, was) => {
 });
 useBuilt.subscribe(() => void tryOut());
 
-export { isDeleting, listed, whyNotBesideDeleting };
+export { isDeleting, listed };

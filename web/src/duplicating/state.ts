@@ -26,8 +26,6 @@ export interface Draft {
   groups: Record<string, boolean>;
   /** Whether parts were selected already when it opened. */
   hadParts: boolean;
-  /** Whether something was chosen, that would be lost without OK. */
-  isTouched: boolean;
 }
 
 export const useDuplicate = create<{ draft?: Draft }>(() => ({}));

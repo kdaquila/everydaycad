@@ -5,7 +5,6 @@ import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadFile, Joint, Step, UcsPlace } from "@/format";
-import { useLeaving } from "@/leaving/leaving";
 import { showDocument } from "@/leaving/moves";
 import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
@@ -142,7 +141,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
   expect(far()).toEqual(["0", "20", "0"]);
   await vi.waitFor(() => expect(shownParts()).toHaveLength(5));
   expect(files.openFile()).toEqual(file);
-  await press("OK");
+  await press("Duplicate");
   expect(panel()).toBeNull();
   const { parts, steps, joints } = action();
   expect(parts.slice(3)).toEqual([
@@ -189,7 +188,7 @@ test("without its joint to the frame, a copy goes beside everything", async () =
   expect(far()).toEqual(["0", "20", "0"]);
   act(() => void fireEvent.click(box(/Swing to Frame/)));
   expect(far()).toEqual(["20", "0", "0"]);
-  await press("OK");
+  await press("Duplicate");
   expect(action().joints).toHaveLength(2);
   expect(action().parts[3]?.place).toEqual({ moved: [20, 0, 0] });
 });
@@ -216,7 +215,7 @@ test("a rigid group gets a copy, or the copies go into it", async () => {
   await act(async () => void fireEvent.click(box(/Stand to Frame/)));
   expect(box(/Swing to Frame/).checked).toBe(true);
   expect(panel()?.textContent).toContain("1 joint and 1 rigid group between them");
-  await press("OK");
+  await press("Duplicate");
   expect(action().rigid_groups).toEqual([
     held.documents[0]!.rigid_groups![0],
     { id: "stand-2", name: "Stand 2", parts: ["hammer-2", "jack-2"] },
@@ -224,7 +223,7 @@ test("a rigid group gets a copy, or the copies go into it", async () => {
   act(() => void files.undo());
   choose("hammer", "jack");
   await start();
-  await press("OK");
+  await press("Duplicate");
   expect(action().rigid_groups).toEqual([
     { id: "stand", name: "Stand", parts: ["frame", "hammer", "jack", "hammer-2", "jack-2"] },
   ]);
@@ -249,7 +248,7 @@ test("the distance can be a formula, of which the file keeps the number", async 
   expect(files.openFile()).toEqual(file);
   await type("Y", "pitch");
   await type("Z", "");
-  await press("OK");
+  await press("Duplicate");
   expect(action().parts[3]?.place).toEqual({ moved: [0, 24, 0] });
 });
 
@@ -279,7 +278,7 @@ test("a joint that can't be made there is off, with the reason", async () => {
   await start();
   expect(box(/Swing to Frame/).disabled).toBe(true);
   expect(panel()?.textContent).toContain("It turns around a slanted line");
-  await press("OK");
+  await press("Duplicate");
   expect(action().joints).toHaveLength(2);
   expect(action().parts).toHaveLength(4);
 });
@@ -320,7 +319,7 @@ test("a relationship comes along where it still holds, and is off with the reaso
   expect(panel()?.textContent).toContain("It would pull the copy back");
   await type("Z", "0");
   expect(box(/Flat to Frame/).checked).toBe(true);
-  await press("OK");
+  await press("Duplicate");
   expect(action().joints.slice(2)).toEqual([
     {
       ...flat,
@@ -409,11 +408,12 @@ test("it follows new ids, and parts that go", async () => {
   expect(useDuplicate.getState().draft?.parts).toEqual([]);
 });
 
-test("going to another document asks about what was typed", async () => {
+test("going to another document closes the panel, and makes nothing", async () => {
   choose("hammer");
   await start();
   await type("X", "5");
+  const before = files.openFile();
   act(() => showDocument({ id: "library", name: "Library" }));
-  expect(useLeaving.getState().asking).toMatchObject({ what: "set of copies" });
-  await act(async () => useLeaving.setState({ asking: undefined }));
+  expect(useDuplicate.getState().draft).toBeUndefined();
+  expect(files.openFile()).toEqual(before);
 });
