@@ -9123,6 +9123,20 @@ class Sketch(Step[ft.Sketch]):
         dimension.side = side or dimension.side
         if dimension.kind in {"horizontal", "vertical"}:
             self._keep_sides()  # It had none if it was 0 until now.
+        self._roll(id)
+
+    def _roll(self, id: str) -> None:
+        """Let what touches something round outside go all around that, once this has
+        another size. If that can't be, `problems` says why."""
+        from everydaycad.motion import try_new
+        from everydaycad.relations import SketchError
+        from everydaycad.whichside import let_go
+
+        if let_go(self.data) is None:
+            return
+        variables = self._model.file.variables
+        with suppress(SketchError):
+            self._put(try_new(self.data, [id], variables, self._outside()).start)
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app
@@ -9204,7 +9218,8 @@ class Sketch(Step[ft.Sketch]):
             rule.reverse = size.reverse
             rule.value = _tidy(size.value) if value is None else value
             self._check_size(rule.kind, "This", rule.value)
-            rule.side = sides_in(self.data, outside, place).get(rule.id)
+            said = sides_in(self.data, outside, place).get(rule.id)
+            rule.side = said.side if said else None
 
         return self._hold(rule, self.data.dimensions, finish)
 
@@ -9270,6 +9285,42 @@ class Sketch(Step[ft.Sketch]):
                 f'Use set_point_type("{point}", "smooth").'
             )
         return self._tie_on_purpose("tangent", a, b)
+
+    def set_tangent(
+        self,
+        id: str,
+        *,
+        side: str | None = None,
+        touches: Literal["outside", "inside", "around"] | None = None,
+    ) -> None:
+        """Put a tangent to something outside the sketch, such as an edge, on another
+        side of that. It stays on its side when that moves or grows.
+
+        `side` is which way to go from there, by the axes of the document, such as "-x",
+        or "x and z". Between two circles or arcs, `touches` says whether the one in the
+        sketch touches the other from the "outside", lies "inside", or goes "around"."""
+        from everydaycad.relations import centers
+
+        self._check_here()
+        rule = self.constraints[id]  # says what there is, if this isn't
+        if rule.kind != "tangent" or not format.goes_outside(rule):
+            raise ValueError(f"{id} isn't a tangent to something outside the sketch.")
+        assert isinstance(rule, ft.PairConstraint)
+        if touches:
+            outside, own = self._outside(), centers(self.data)
+            fine = [
+                it in own or (it in outside and outside[it].radius is not None)
+                for it in rule.items
+            ]
+            if not all(fine):
+                raise ValueError(f"{id} isn't between two circles or arcs.")
+        fields = {**rule.model_dump(warnings=False)}
+        fields |= {"side": side} if side is not None else {}
+        fields |= {"touches": touches} if touches is not None else {}
+        _make(ft.PairConstraint, **fields)  # refuses what can't be in a file
+        self._keep_sides()
+        rule.side, rule.touches = side or rule.side, touches or rule.touches
+        rule.toward = None if side else rule.toward
 
     def equal(self, a: str, b: str) -> str:
         """Keep two lines equally long, or two circles or arcs the same size."""
@@ -9341,7 +9392,23 @@ class Sketch(Step[ft.Sketch]):
     ) -> str:
         items = self._outside_by_id(a), self._outside_by_id(b)
         id = self._new_id("c")
-        return self._constrain(_make(ft.PairConstraint, id=id, kind=kind, items=items))
+        rule = _make(ft.PairConstraint, id=id, kind=kind, items=items)
+
+        def finish(outside: "Outside") -> None:
+            """It goes to the side where it is now, wherever that was drawn."""
+            from everydaycad.motion import look_at
+            from everydaycad.whichside import sides_in
+
+            others = [it for it in self.data.constraints if it is not rule]
+            sketch = self.data.model_copy(update={"constraints": others})
+            place = look_at(sketch, self._model.file.variables, outside).start
+            if said := sides_in(self.data, outside, place).get(id):
+                rule.side, rule.touches = said.side, said.touches
+                rule.toward = said.toward
+
+        if kind == "tangent" and format.goes_outside(rule):
+            return self._hold(rule, self.data.constraints, finish)
+        return self._constrain(rule)
 
     def _level_on_purpose(
         self, kind: Literal["horizontal", "vertical"], items: Sequence[str]
@@ -9855,7 +9922,7 @@ class Sketch(Step[ft.Sketch]):
     def _put(self, place: "Place", *, follow: bool = True) -> None:
         """Write down where everything is. What didn't move stays as it was written.
         Curves that mirror others go along if they `follow`."""
-        self._say_sides(self.data.dimensions, place)
+        self._say_sides((*self.data.dimensions, *self.data.constraints), place)
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -9869,21 +9936,30 @@ class Sketch(Step[ft.Sketch]):
             alike = keep_mirrored(self.data, _complex(place))
             self.data.points, self.data.shapes = alike.points, alike.shapes
 
-    def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
+    def _say_sides(
+        self, rules: Iterable[ft.Constraint | ft.Dimension], place: "Place"
+    ) -> None:
         """Let these say which side of something outside they are on, when everything is
         at these places."""
-        from everydaycad.whichside import sides_in
+        from everydaycad.whichside import has_side, sides_in
 
-        sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]
-        if sizes:
+        rules = [it for it in rules if has_side(it) and format.goes_outside(it)]
+        if rules:
             sides = sides_in(self.data, self._outside(), place)
-            for size in sizes:
-                size.side = sides.get(size.id, size.side)
+            for rule in rules:
+                said = sides.get(rule.id)
+                if not said:
+                    continue
+                if isinstance(rule, ft.Dimension | ft.PairConstraint):
+                    rule.side = said.side or rule.side
+                if isinstance(rule, ft.PairConstraint):
+                    rule.toward = said.toward if said.side else rule.toward
+                    rule.touches = said.touches or rule.touches
 
     def _keep_sides(self) -> None:
-        """Before the sketch changes, let each dimension that doesn't say its side yet
-        say where it is now. An older file has those."""
-        sizes = [
+        """Before the sketch changes, let each dimension and tangent that doesn't say
+        its side yet say where it is now. An older file has those."""
+        rules: list[ft.Constraint | ft.Dimension] = [
             it
             for it in self.data.dimensions
             if it.side is None
@@ -9891,8 +9967,13 @@ class Sketch(Step[ft.Sketch]):
             and it.kind in SIDED
             and format.goes_outside(it)
         ]
-        if sizes and (result := self._model.rebuild().sketches.get(self.id)):
-            self._say_sides(sizes, result.solved)
+        rules += [
+            it
+            for it in self.data.constraints
+            if it.kind == "tangent" and it.side is None and format.goes_outside(it)
+        ]
+        if rules and (result := self._model.rebuild().sketches.get(self.id)):
+            self._say_sides(rules, result.solved)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()

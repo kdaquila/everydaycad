@@ -5,6 +5,7 @@ import { readMarker } from "@/sketch/markers";
 import { edgeCalled, isOutside } from "@/sketch/outside";
 import { endsAt, partnerOf, typeOf } from "@/sketch/handles";
 import type { Constraint } from "@/sketch/rules";
+import { withSides } from "@/sketch/whichSide";
 import { whyNotType, withoutOwnPoints } from "@/sketch/tools/editing/reshape";
 import { newItemId } from "@/state/edits";
 
@@ -314,9 +315,12 @@ export function outcomeOfSelected(tool: ToolId, sketch: Sketch, selected: string
 /** The sketch with these in it. */
 export function withRules(sketch: Sketch, file: EcadFile, rules: NewRule[]): Sketch {
   let next = sketch;
+  const ids: string[] = [];
   for (const rule of rules) {
     const id = newItemId(file, next, "c");
+    ids.push(id);
     next = { ...next, constraints: [...next.constraints, { id, ...rule }] };
   }
-  return next;
+  // A tangent goes to the side where it is shown now.
+  return withSides(next, solvedIn(sketch), ids);
 }

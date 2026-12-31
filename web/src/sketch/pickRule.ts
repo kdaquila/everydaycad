@@ -85,6 +85,15 @@ function nearestAngle(rule: Dimension, find: Find, size: number | undefined): Di
   return options.toSorted((x, y) => off(x) - off(y))[0] ?? rule;
 }
 
+/** Its side was that of what is gone. */
+function withoutSide<Each extends Rule>(rule: Each): Each {
+  const next = { ...rule };
+  if ("side" in next) delete next.side;
+  if ("toward" in next) delete next.toward;
+  if ("touches" in next) delete next.touches;
+  return next;
+}
+
 /** The sketch with this in place of what is gone. `size` is what a formula for an angle comes to. */
 export function withInstead(sketch: Sketch, id: string, picked: string, size?: number): Sketch {
   const rule = ruleIn(sketch, id);
@@ -105,12 +114,12 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
       : each;
   const next = {
     ...sketch,
-    constraints: sketch.constraints.map(change),
-    dimensions: sketch.dimensions.map((each) => {
-      // Its side was that of what is gone.
-      const { side: _, ...rest } = change(each);
-      return each.id === id ? rest : each;
-    }),
+    constraints: sketch.constraints.map((each) =>
+      each.id === id ? withoutSide(change(each)) : each,
+    ),
+    dimensions: sketch.dimensions.map((each) =>
+      each.id === id ? withoutSide(change(each)) : each,
+    ),
   };
   const find = finder(next);
   const instead = {
@@ -122,5 +131,5 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
     ),
   };
   // It goes to the side of that where it is shown now.
-  return withSides(instead, solvedIn(sketch).points, [id]);
+  return withSides(instead, solvedIn(sketch), [id]);
 }

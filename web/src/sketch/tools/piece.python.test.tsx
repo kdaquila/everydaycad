@@ -2,7 +2,9 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
 import type { EcadFile, Extrude, Sketch } from "@/format";
+import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { useBuilt } from "@/sketch/built";
 import { stopEngine, useEngine, settled } from "@/sketch/engineForTest";
 import { changeIds } from "@/state/edits";
 import { canUndo, currentDocument, openFile, undo } from "@/state/file";
@@ -97,6 +99,38 @@ test("Delete right after the clicks waits for the engine, and takes only the pie
   expect(sketchNow().shapes.map(({ id }) => id)).toEqual(["l1", "l4", "l2", "l3"]);
   // The far ends are as far apart as they were.
   expect(sketchNow().dimensions[0]?.items).toEqual(["p1", "p2"]);
+});
+
+test("a distance and a tangent of an older file say their side, also after a piece is gone", async () => {
+  const other = sketchForTest({ p1: [-10, -30], p2: [70, -30] }, [line("l1", "p1", "p2")], {
+    id: "other",
+    name: "Other",
+  });
+  const old: Sketch = {
+    ...crossed,
+    points: [...crossed.points, { id: "p7", at: [50, -26] }],
+    shapes: [...crossed.shapes, { id: "o1", kind: "circle", center: "p7", radius: 4 }],
+    constraints: [...crossed.constraints, { id: "c2", kind: "tangent", items: ["o1", "other/l1"] }],
+    dimensions: [{ id: "d1", kind: "distance", items: ["p3", "other/l1"], value: 10 }],
+  };
+  await openInPage(old);
+  act(() => {
+    const { file } = useServer.getState();
+    const [document] = file!.documents;
+    const steps = [other, ...document!.steps];
+    useServer.setState({ file: { ...file!, documents: [{ ...document!, steps }] } });
+    const points = Object.fromEntries(old.points.map(({ id, at }) => [id, at]));
+    const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
+    const shape = { id: old.id, plane, outline: [], points, radii: { o1: 4 }, outside: {} };
+    useBuilt.setState({ sketches: new Map([[old.id, shape]]) });
+  });
+  await act(settled);
+  await click([50, 0]);
+  await click([50, 0]);
+  await user.keyboard("{Delete}");
+  expect(said()).toContain("Deleted a piece of the line");
+  expect(sketchNow().dimensions).toMatchObject([{ id: "d1", side: "y" }]);
+  expect(sketchNow().constraints.find(({ id }) => id === "c2")).toMatchObject({ side: "y" });
 });
 
 test("Esc goes back to the whole line, and then to nothing", async () => {

@@ -41,10 +41,17 @@ const opacityOf = (surface: Surface) =>
 const isClear = (surface: Surface) => opacityOf(surface) < 1;
 
 function plainOf(surface: Surface) {
-  const { color, side } = surface;
+  const { color, side, map } = surface;
   const opacity = opacityOf(surface);
   const transparent = isClear(surface);
-  return new MeshBasicMaterial({ color, transparent, opacity, side, depthWrite: !transparent });
+  return new MeshBasicMaterial({
+    color,
+    map,
+    transparent,
+    opacity,
+    side,
+    depthWrite: !transparent,
+  });
 }
 
 function facingOf(surface: Surface) {

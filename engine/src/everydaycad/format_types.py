@@ -591,6 +591,20 @@ class PairConstraint(BaseModel):
         "projected",
     ]
     items: tuple[SketchReference, SketchReference]
+    side: Annotated[
+        str | None, Field(pattern="^(-?x( and -?y)?( and -?z)?|-?y( and -?z)?|-?z)$")
+    ] = None
+    """
+    Only for a tangent to something outside the sketch, such as an edge: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. From a line it is the way to the center of what is round, or to where a curve bends, and from something round it is the way from its center to the line, to the place where a curve touches it, or to the center of the other round one. So it stays on that side when what is outside moves or grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+    """
+    toward: tuple[float, float, float] | None = None
+    """
+    Only next to the side of a tangent to something round outside the sketch: the exact way that the side says roughly, by the axes of the document, 1 long. It tells apart two answers that are both on that side. It only counts if the side is still the word for it, so one that is changed by hand can leave it in.
+    """
+    touches: Literal["outside", "inside", "around"] | None = None
+    """
+    Only for a tangent between a circle or arc of the sketch and something round outside it: whether the one in the sketch touches that from the outside, lies inside it, or goes around it. So it stays that way when one of them grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+    """
 
 
 class SymmetryConstraint(BaseModel):
