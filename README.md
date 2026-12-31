@@ -22,7 +22,7 @@ winget install --exact --id OpenJS.NodeJS.LTS
 winget install --exact --id astral-sh.uv
 ```
 
-On Linux without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
+On Linux without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt update && sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
 
 Then:
 

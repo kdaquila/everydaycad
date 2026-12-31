@@ -194,8 +194,10 @@ class _Shell(Namer):
             alike = [it for it, by in self._beside.items() if tuple(by) in olds]
             there = between.get(frozenset(it for side in sides for it in side), [])
             if len(alike) == len(there) == 1:
-                oldest = min(names, key=self._solid.age)
-                made.raw_edges[there[0]] = [f"{self._step}/{self.WALL}({oldest})"]
+                made.raw_edges[there[0]] = [
+                    f"{self._step}/{self.WALL}({name})"
+                    for name in sorted(names, key=self._solid.age)
+                ]
         return made
 
     def largest(self, thickness: Mapping[Face, float]) -> float | None:

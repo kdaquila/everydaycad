@@ -961,13 +961,19 @@ LEDGE = "ledge"
 """The flat ring where one width ends and another starts, as in `ledge(w1)`."""
 END = "end"
 """The flat end of a loft at an outline, as in `end(s1)`."""
+SIDES = ("start", "middle", "end", "left", "right", "above", "below")
+"""Which side of the axis a revolve made something on, if one line crosses that and so
+makes a side on each: where the line starts, where it ends, or between two crossings. A
+circle has no ends, so those are where its halves lie in the sketch. So are those of the
+flat ends of the revolve."""
 TAGGED = re.compile(
-    rf"([a-z]+[0-9]+|{LEDGE}|{END})\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|{BACK})\)"
+    rf"([a-z]+[0-9]+|{LEDGE}|start|{END})"
+    rf"\(([a-z]+[0-9]+(?:-[a-z]+[0-9]+)?|{BACK}|{'|'.join(SIDES)})\)"
 )
 """What an extrude calls something on one of its widths, such as `l1(w1)`, and a sweep
 what is on a piece of its path, such as `l1(s1)`, or goes round the turn between two, as
 in `l1(s1-s2)`. A loft calls the side at a line of one outline `l1(s1)`, and the one
-that goes from there to another outline `l1(s1-s2)`."""
+that goes from there to another outline `l1(s1-s2)`. A revolve has one of `SIDES`."""
 
 
 TIP = "tip"
@@ -1168,6 +1174,14 @@ def kind_of(document: EcadDocument, name: str) -> Literal["face", "edge"] | None
         is_along = isinstance(made.path, AlongPath)
         if is_along != bool(tag) or not {*tag.split("-")} <= {"", *tags_of(made)}:
             return None
+    if isinstance(made, Revolve):
+        item, tag = untagged(item)
+        if tag:
+            shapes = {shape.id: shape for shape in sketch.shapes}
+            by_place = item in ENDS["revolve"] or isinstance(shapes.get(item), Circle)
+            fitting = SIDES[3:] if by_place else SIDES[:3]
+            is_known = item in shapes or item in ENDS["revolve"]
+            return "face" if is_known and tag in fitting else None
     if not tip and any(point.id == item for point in sketch.points):
         return "edge"
     faces = (set() if tip else ENDS[made.kind]) | {shape.id for shape in sketch.shapes}
@@ -1183,10 +1197,45 @@ WITH_PLACE = re.compile(r".+ at( -?[0-9.]+){3} size [0-9.]+")
 `flat z 4 at 10 20 4 size 25`."""
 
 
-def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
+type Age = tuple[int, bool, str, bool, str]
+OF_SIDE = re.compile(rf"\((?:{'|'.join(SIDES)})\)")
+WITH_SIDE = re.compile(
+    rf"((?:[a-z0-9-]+/)+(?:[a-z]+[0-9]+|start|end)){OF_SIDE.pattern}"
+)
+"""Something that says its side of an axis, such as the `knob/l1(start)` in
+`round/side(knob/l1(start)+knob/l2)`."""
+
+
+def without_sides(name: str, every: Iterable[Iterable[str]]) -> str:
+    """The name without the sides of an axis that nothing says any more, given the names
+    of all faces of a part. A line that no longer crosses the axis has only one side, so
+    `knob/l1(start)` is just `knob/l1` then."""
+    if not OF_SIDE.search(name):
+        return name
+    with_side = {
+        found[1]
+        for names in every
+        for one in names
+        for found in WITH_SIDE.finditer(one)
+    }
+    return WITH_SIDE.sub(
+        lambda found: found[0] if found[1] in with_side else found[1], name
+    )
+
+
+def is_of_axis(name: str, step: str) -> bool:
+    """Whether a face is called this by a step, after a line of its sketch, or after the
+    side of an axis that it has of one."""
+    plain = re.escape(step) + rf"/(?:[a-z]+[0-9]+|start|end)(?:{OF_SIDE.pattern})?"
+    return re.fullmatch(plain, name) is not None
+
+
+def age(name: str, steps: Sequence[str]) -> Age:
     """Sorts the names of faces and edges by the step that made them, given all steps in
     order, and those with an id before those that people gave. The longest name that an
-    import gave comes first, as it only gives one where the others don't do."""
+    import gave comes first, as it only gives one where the others don't do. So does one
+    that says the side of the axis: it stays right when a turn gets smaller, and one
+    face comes apart into two."""
     step, _, own = name.partition("/")
     if nested := MAKER.match(own):  # on a copy, which knows the steps of the original
         inner, own = f"{step}/{nested[0][:-1]}", own[nested.end() :]
@@ -1198,7 +1247,8 @@ def age(name: str, steps: Sequence[str]) -> tuple[int, bool, str]:
         own = tip[1]
     has_id = re.fullmatch("top|bottom|start|end|[a-z]+[0-9]+", own)
     is_best = has_id or TAGGED.fullmatch(own) or WITH_PLACE.fullmatch(own)
-    return place, not is_best, name
+    plain = OF_SIDE.sub("", name)
+    return place, not is_best, plain, plain == name, name
 
 
 def in_order(text: str, steps: Sequence[str]) -> str:

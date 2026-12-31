@@ -120,6 +120,8 @@ type AskEngine = <Kind extends keyof typeof REPLIES>(
 export interface ServerState {
   connection: "connecting" | "connected" | "lost";
   engine: Engine["status"];
+  /** Why the engine didn't start. */
+  engineProblem?: string;
   /**
    * Whether the server is from another EverydayCAD than this page, which was open before an update.
    * Then the page only saves what it still has, and takes in nothing that it may not know.
@@ -712,7 +714,7 @@ function serverState(
           } else set({ notice: { kind: "no-folder", problem: message.problem } });
           return;
         case "engine":
-          set({ engine: message.status });
+          set({ engine: message.status, engineProblem: message.message });
           return;
         case "renamed":
           if (waiting?.name === message.name) waiting = { ...waiting, name: message.to };

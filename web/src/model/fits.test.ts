@@ -37,6 +37,22 @@ test("a name on the original stands for every piece of it on a copy", () => {
   expect(fitting(gone, [one!, two!], faces)).toEqual([]);
 });
 
+test("a line that no longer crosses the axis of a revolve has only one side", () => {
+  const { faces, edges } = solidForTest();
+  const named = (...names: string[][]) =>
+    faces.map((face, place) => ({ ...face, names: names[place] ?? face.names }));
+  const edge = { ...edges[0]!, faces: [0, 1] };
+  const crossing = named(["knob/l1(start)", "knob/l1"], ["knob/l2"], ["knob/l1(end)", "knob/l1"]);
+  expect(crossing.map((face) => fits("knob/l1(end)", face, crossing)).indexOf(true)).toBe(2);
+  expect(fits("knob/l1(end) & knob/l2", edge, crossing)).toBe(false);
+  const half = named(["knob/l1"], ["knob/l2"]);
+  expect(fits("knob/l1(end)", half[0]!, half)).toBe(true);
+  expect(fits("knob/l1(end) & knob/l2", edge, half)).toBe(true);
+  // The line still crosses it, but that side is cut away.
+  const cut = named(["knob/l1(start)", "knob/l1"], ["knob/l2"]);
+  expect(cut.some((face) => fits("knob/l1(end)", face, cut))).toBe(false);
+});
+
 /** Two edges between the same faces, which go opposite ways. */
 function twoEnds() {
   const { faces, edges } = solidForTest();

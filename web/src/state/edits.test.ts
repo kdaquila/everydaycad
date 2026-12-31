@@ -8,6 +8,7 @@ import twoPlates from "../../../examples/two-plates.ecad.json";
 import {
   changeVariable,
   duplicateDocument,
+  inOrder,
   nameProblem,
   newFile,
   removeVariable,
@@ -146,4 +147,11 @@ test("a variable needs a usable name of its own", () => {
 
 test.each(["mm", "deg", "sqrt", "pi"])("formulas already use the name %s", (name) => {
   expect(nameProblem([], name)).toBe("Formulas already use this name. Pick another.");
+});
+
+test("the sides of an axis that one line has go in order as in the engine", () => {
+  // The same as in test_apart_names.py.
+  expect(inOrder("f/corner(a/l3+a/l1(start)+a/l2(start)+a/l1(end))", ["s", "a", "f"])).toBe(
+    "f/corner(a/l1(end)+a/l1(start)+a/l2(start)+a/l3)",
+  );
 });
