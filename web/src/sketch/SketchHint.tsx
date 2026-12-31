@@ -57,7 +57,7 @@ function NextHint() {
   if (conicHint) return conicHint;
   if (pieceHint) return pieceHint;
   if (hasSelection)
-    return "Drag it to move it, or Alt-drag it to copy it. The round handle turns it.";
+    return "Drag it to move it, or Alt-drag it to copy it. The round handle turns it. Alt-drag beside it turns the view.";
   return sketch?.shapes.length
     ? "Drag points and lines to move them, or drag beside them to select with a box. Enter closes the sketch."
     : "Pick a tool to draw with, or press Enter to close the sketch.";

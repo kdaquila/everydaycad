@@ -75,11 +75,14 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
 
     // It stays the same until the button is let go, whatever happens to the keys.
     let use: ReturnType<typeof dragOf>;
+    let wasMoved = false;
     const isWanted = (event: PointerEvent) => {
       use = dragOf(event);
+      wasMoved = false;
       return isForView(event) && !isTaken();
     };
     const onMove = (dx: number, dy: number, event: PointerEvent) => {
+      wasMoved = true;
       if (use === "turn") {
         // Where the mouse was before it moved.
         const from = { x: event.clientX - dx, y: event.clientY - dy };
@@ -91,11 +94,10 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
     };
     const stopDragging = onDrag(element, onMove, letGo, isWanted);
 
-    /** Takes a press that moves the view from what lies over it. A right click opens a menu there. */
+    /** Takes a press that moves the view from what lies over it. */
     const onPressOver = (event: PointerEvent) => {
       const isOver = event.target instanceof Element && event.target.closest("[data-in-view]");
-      const isTheirs = isForTools(event) || event.button === 2;
-      if (!isOver || isTheirs || !isForView(event)) return;
+      if (!isOver || isForTools(event) || !isForView(event)) return;
       event.stopPropagation();
       element.setPointerCapture(event.pointerId);
       element.dispatchEvent(new PointerEvent(event.type, event));
@@ -128,11 +130,24 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
     // Chrome starts scrolling on a middle press unless this is stopped.
     const stopScrolling = (event: MouseEvent) => event.button === 1 && event.preventDefault();
     const stopMenu = (event: Event) => event.preventDefault();
+    // A right drag can end over a panel, and that would open its menu, or that of the browser.
+    const onMenuAnywhere = (event: MouseEvent) => {
+      if (!wasMoved || use !== "slide" || event.button !== 2) return;
+      wasMoved = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    // The next press is for something else, wherever that is.
+    const onPressAnywhere = () => {
+      wasMoved = false;
+    };
 
     const around = element.parentElement;
     around?.addEventListener("pointerdown", onPressOver, { capture: true });
     element.addEventListener("pointerdown", onPress);
     window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("pointerdown", onPressAnywhere, { capture: true });
+    window.addEventListener("contextmenu", onMenuAnywhere, { capture: true });
     element.addEventListener("wheel", onWheel, { passive: false });
     element.addEventListener("mousedown", stopScrolling);
     element.addEventListener("contextmenu", stopMenu);
@@ -141,6 +156,8 @@ export function useMouse(ref: RefObject<HTMLElement | null>, isTaken: () => bool
       around?.removeEventListener("pointerdown", onPressOver, { capture: true });
       element.removeEventListener("pointerdown", onPress);
       window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("pointerdown", onPressAnywhere, { capture: true });
+      window.removeEventListener("contextmenu", onMenuAnywhere, { capture: true });
       element.removeEventListener("wheel", onWheel);
       element.removeEventListener("mousedown", stopScrolling);
       element.removeEventListener("contextmenu", stopMenu);

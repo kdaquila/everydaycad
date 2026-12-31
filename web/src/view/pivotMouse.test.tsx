@@ -168,3 +168,12 @@ test("letting go of Alt after a drag doesn't open the menu of the browser, but b
   expect(letGoOfAlt()).toBe(false);
   expect(letGoOfAlt()).toBe(true);
 });
+
+const menu = () => fireEvent.contextMenu(document.body, { button: 2 });
+test("a right drag that ends over something else opens no menu there, but a right click does", () => {
+  drag(view(), { clientX: 5, clientY: 5 }, right);
+  fireEvent.pointerUp(view(), {});
+  expect(menu()).toBe(false);
+  fireEvent.pointerDown(document.body, right);
+  expect(menu()).toBe(true);
+});
