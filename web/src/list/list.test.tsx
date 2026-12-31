@@ -277,7 +277,7 @@ test("what needs a step is named first, and goes along or stays", async () => {
   await settle();
   fireEvent.click(screen.getByRole("radio", { name: /^Keep/ }));
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(steps()).not.toContain("lid");
   expect(steps()).toContain("lever");
   expect(useWindow.getState().notice).toMatch(
@@ -288,7 +288,7 @@ test("what needs a step is named first, and goes along or stays", async () => {
   fireEvent.click(row("Lid"));
   press("Delete");
   await settle();
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(steps()).toEqual(["outline", "slab", "spare", "doodle"]);
   expect(useWindow.getState().notice).toBe(
     "Deleted Lid and 2 steps built on it. Ctrl+Z brings them back.",

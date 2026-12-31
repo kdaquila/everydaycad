@@ -25,15 +25,16 @@ const LOOKING = why(
 const WINDOW = why("Only about the window of the app.");
 
 export const COMMANDS: Record<CommandId, InPython> = {
-  newDocument: ["Model.add_document"],
-  renameDocument: ["Document.rename"],
-  duplicateDocument: ["Document.duplicate"],
-  deleteDocument: ["Document.remove"],
   newFile: ["new", "Model.save"],
   open: ["open"],
   openElsewhere: ["open"],
   renameFile: ["Model.rename_file"],
   save: ["Model.save"],
+  saveAs: ["Model.save"],
+  newDocument: ["Model.add_document"],
+  renameDocument: ["Document.rename"],
+  duplicateDocument: ["Document.duplicate"],
+  deleteDocument: ["Document.remove"],
   import: ["Model.import_file", "Model.update_import", "Sketch.import_file"],
   export: ["Model.export"],
   undo: ["history", "PastVersion.open"],

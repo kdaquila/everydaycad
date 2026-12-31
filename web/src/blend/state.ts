@@ -39,9 +39,3 @@ interface BlendState {
 export const useBlend = create<BlendState>(() => ({}));
 
 export const isBlending = () => useBlend.getState().draft !== undefined;
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export function whyNotBesideBlend() {
-  const { draft } = useBlend.getState();
-  return draft && `Finish the ${draft.kind} first.`;
-}

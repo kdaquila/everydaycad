@@ -5,8 +5,8 @@ import { useServer } from "@/server/store";
 /*
  * The page's address says which folder and file are open, as in `/?folder=1a2b#file=bracket.ecad.json`.
  * The folder is an id that the server knows. The page keeps its folder for as long as it lives:
- * going to another one loads the page again, so nothing of the old folder is left in it. Only a draft
- * goes along into the folder that it is saved in.
+ * going to another one loads the page again, so nothing of the old folder is left in it. Only a draft,
+ * or a copy, goes along into the folder that it is saved in.
  *
  * A draft is in it as well, as in `/#draft=3c4d`. Without a file, the page opens the draft there is.
  */

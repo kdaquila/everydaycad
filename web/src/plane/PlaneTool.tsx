@@ -8,24 +8,24 @@ import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
 import { useServer } from "@/server/store";
 import { describe } from "@/model/names";
+import { toSize } from "@/state/edits";
 import { Said } from "@/pieces/Said";
 
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
 import {
   askFor,
-  cancelPlacing,
   choose,
   chooseSide,
+  closePlacing,
   fieldsOf,
-  finishPlacing,
   isLost,
-  isPlain,
   previewOf,
+  problemNow,
   problemsIn,
   type,
   unpick,
+  useLook,
   wayOf,
-  whyNotPlaced,
 } from "./mode";
 import { directionOf, read, spotIn, type Way } from "./reading";
 import { CALLED, type Draft, type Kind, type Taken, type Typed, usePlane } from "./state";
@@ -231,7 +231,12 @@ function Fields({ draft }: { draft: Draft }) {
   const problems = problemsIn(draft);
   const way = wayOf(draft);
   const asked = askFor(draft);
-  const problem = previewOf(draft)?.problem;
+  useLook();
+  // The engine doesn't say which field it means, but with only one formula it can only be that.
+  const said = problemNow();
+  const formulas = fieldsOf(draft).filter((name) => typeof toSize(draft[name]) !== "number");
+  const wrong = said && formulas.length === 1 ? formulas[0] : undefined;
+  const problem = previewOf(draft)?.problem ?? (wrong ? undefined : said);
   const isShown = draft.picks.every((pick) => !pick || isInView(pick));
   return (
     <>
@@ -243,7 +248,7 @@ function Fields({ draft }: { draft: Draft }) {
             label={label}
             unit={unit}
             value={draft[name]}
-            problem={problems[name]}
+            problem={problems[name] ?? (name === wrong ? said : undefined)}
             onChange={(typed) => type({ [name]: typed })}
           />
         );
@@ -268,9 +273,7 @@ function Fields({ draft }: { draft: Draft }) {
           <p className="text-small text-muted">
             {asked ??
               (isShown
-                ? isPlain(draft)
-                  ? way && SAYS[way]
-                  : `A formula is worked out when you press OK, and the ${CALLED[draft.kind].word} is shown then.`
+                ? way && SAYS[way]
                 : "What it is measured from isn't in the view now, so it can't be shown here.")}
           </p>
         )
@@ -292,9 +295,7 @@ export function PlaneTool() {
     <ToolPanel
       key={id ?? `new ${kind}`}
       title={name ?? `New ${CALLED[kind].word}`}
-      whyNotOk={whyNotPlaced(draft)}
-      onOk={finishPlacing}
-      onCancel={cancelPlacing}
+      onClose={closePlacing}
       keepsFocus={!picks.some(Boolean)}
     >
       <From draft={draft} />

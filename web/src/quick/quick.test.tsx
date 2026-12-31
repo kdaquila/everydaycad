@@ -25,7 +25,7 @@ import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
-import { cancelQuick, choosePath, putAt } from "./mode";
+import { closeQuick, choosePath, putAt } from "./mode";
 import { startOfPath } from "./pipe";
 import { isQuick, useQuick } from "./state";
 
@@ -136,7 +136,7 @@ const box = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${name}`) });
 const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
 const button = (name: string) => screen.getByRole("button", { name });
-const said = (text: string) => screen.queryByText(text, { ignore: "[hidden]" });
+const said = (text: string) => screen.queryByText(text, { selector: "p.text-error-text" });
 /** What a pipe along these starts by, or why it can't. */
 function from(...items: string[]) {
   const begin = startOfPath(items.map((item) => ({ on: `route/${item}` })));
@@ -204,15 +204,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a box on a plane is a sketch and an extrude of a new part, and one undo takes both", async () => {
+test("a box on a plane is a sketch and an extrude of a new part, and each change is one step to undo", async () => {
   act(() => open(empty, []));
   start("quickBox");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   act(() => useQuick.setState({ draft: { ...draft(), spot: { on: "XY", at: [8, 0] } } }));
   type("Width", "wall * 4");
   type("Depth", "12");
   await settle();
-  expect(openFile()).toBe(useServer.getState().file);
   expect(usePreview.getState().preview?.step).toBe("extrude-1");
   press("Enter");
 
@@ -250,7 +248,7 @@ test("a box on a plane is a sketch and an extrude of a new part, and one undo ta
     { kind: "step", part: "part-1", name: "extrude-1" },
   ]);
   expect(JSON.stringify(openFile()).toLowerCase()).not.toMatch(/quick|box/);
-  act(() => void undo());
+  while (steps().length) act(() => void undo());
   expect(openFile()).toEqual(empty);
 });
 
@@ -353,7 +351,7 @@ test("each size has an arrow, unless it is a formula", () => {
   expect(quickArrows(100).map(({ name }) => name)).toEqual(["depth", "height"]);
 });
 
-test("Esc without a place puts it away, and with one keeps it", () => {
+test("Esc without a place makes nothing, and with one it is there already", () => {
   start("quickBox");
   press("Escape");
   expect(isQuick()).toBe(false);
@@ -361,9 +359,8 @@ test("Esc without a place puts it away, and with one keeps it", () => {
   start("quickBox");
   type("Width", "55");
   press("Escape");
-  expect(draft().width).toBe("55");
-  expect(useWindow.getState().notice).toBe("Click a plane or a flat face.");
-  act(cancelQuick);
+  expect(isQuick()).toBe(false);
+  expect(openFile()).toBe(base);
   start("quickCylinder");
   click([20, 0]);
   click([0, 20]);
@@ -376,7 +373,9 @@ test("what is wrong is said at the size that it is about", async () => {
   start("quickBox");
   act(() => useQuick.setState({ draft: { ...draft(), spot: { on: "XY", at: [1, 2] } } }));
   type("Depth", "0");
-  expect(screen.getByText("It has to be more than 0.", { ignore: "[hidden]" })).toBeDefined();
+  expect(
+    screen.getByText("It has to be more than 0.", { selector: "p.text-error-text" }),
+  ).toBeDefined();
   const at = "documents/d/steps";
   answer = solidsWith([{ where: `${at}/sketch-2/dimensions/d2/value`, message: "No such name." }]);
   type("Depth", "nut");
@@ -415,8 +414,8 @@ test("it closes with its document, and says so when its face is gone", () => {
   click([7, 7], 10);
   act(() => useServer.setState({ solids: solidsWith([], []) }));
   expect(
-    screen.getByText("That is gone. Click another plane or face.", { ignore: "[hidden]" }),
-  ).toBeDefined();
+    screen.getAllByText("That is gone. Click another plane or face.", { ignore: "[hidden]" }),
+  ).not.toEqual([]);
   act(() => useServer.setState({ file: { ...base, documents: [] } }));
   expect(isQuick()).toBe(false);
 });
@@ -490,7 +489,7 @@ test("sizes of a coil or a pipe that can't be are explained at their field", () 
   expect(said("It has to be thinner than the diameter of the coil, which is 20.")).not.toBeNull();
   type("Turns", "201");
   expect(said("It can be 200 at most.")).not.toBeNull();
-  act(cancelQuick);
+  act(closeQuick);
   act(() => open(withRoute, [cube()]));
   start("quickPipe");
   type("Wall", "3");
@@ -513,7 +512,6 @@ test("sizes of a coil or a pipe that can't be are explained at their field", () 
 test("a pipe goes along the lines that are clicked, from a plane that follows them", () => {
   act(() => open(withRoute, [cube()]));
   start("quickPipe");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   const mouse = pixelOf(new Vector3(-30, 0, 10));
   fireEvent.click(view(), { ...mouse, detail: 1 });
   expect(draft().path.map(({ on }) => on)).toEqual(["route/l1", "route/l2", "route/a1"]);
@@ -539,6 +537,7 @@ test("a pipe goes along the lines that are clicked, from a plane that follows th
     operation: "new",
     path: { kind: "along", corners: "round", items: [{ id: "s1" }, { id: "s2" }, { id: "s3" }] },
   });
+  act(() => void undo());
   act(() => void undo());
   expect(openFile()).toEqual(withRoute);
 });

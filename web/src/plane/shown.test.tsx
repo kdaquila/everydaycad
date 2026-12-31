@@ -86,6 +86,6 @@ test("a plane that is in no part still shows with a sketch on it", () => {
 });
 
 test("while a sketch is open, no plane shows", () => {
-  act(() => useSketch.setState({ open: { id: "empty", place, earlier: [], others: [], view } }));
+  act(() => useSketch.setState({ open: { id: "empty", place, view } }));
   expect(shown()).toEqual([]);
 });

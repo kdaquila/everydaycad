@@ -11,6 +11,7 @@ import { say } from "@/state/window";
 import { rayAt } from "@/view/pick";
 import { lensOf } from "@/view/lens";
 
+import { waitFor } from "./adding";
 import { lengthOf, minus, plus, times } from "./handles";
 import { meet } from "./plane";
 import { openSketch, useSketch } from "./state";
@@ -151,6 +152,12 @@ export async function putPicture(file: File) {
   if (!id) return;
   const why = "A picture is kept in a folder beside your file, so save the draft first.";
   if (isDraft(useServer.getState().name) && !(await askToSave(why))) return;
+  const work = putBehind(id, file);
+  waitFor(work);
+  await work;
+}
+
+async function putBehind(id: string, file: File) {
   const kept = await send(file);
   if (typeof kept === "string") {
     say(kept);

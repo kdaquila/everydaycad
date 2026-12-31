@@ -78,7 +78,7 @@ test("no two commands share an id or a shortcut", () => {
 });
 
 test("search puts the closest names first, and also finds words in the menu's name", () => {
-  expect(found("re").slice(0, 2)).toEqual(["Rename document", "Rename file…"]);
+  expect(found("re").slice(0, 2)).toEqual(["Rename file…", "Rename document"]);
   expect(found("VIEW top")).toEqual(["Top"]);
   expect(found("nonsense")).toEqual([]);
   expect(found("")).toHaveLength(commands.length - 1); // Without Render, as there is no graphics chip.;
@@ -95,4 +95,26 @@ test.each([
   [{ key: " ", code: "Space" }, "Space"],
 ])("reads %o as %s", (press, name) => {
   expect(keyOf(new KeyboardEvent("keydown", press))).toBe(name);
+});
+
+test("the File menu is about files, and the search still finds what is done to documents", () => {
+  const inMenu = commands.filter(({ menu }) => menu === "File").map(({ name }) => name);
+  expect(inMenu).toEqual([
+    "New draft",
+    "Open file…",
+    "Open from another folder…",
+    "Rename file…",
+    "Save",
+    "Save as…",
+    "Import…",
+    "Export…",
+  ]);
+  expect(searchCommands("document").map(({ name }) => name)).toEqual(
+    expect.arrayContaining([
+      "New document",
+      "Rename document",
+      "Duplicate document",
+      "Delete document",
+    ]),
+  );
 });

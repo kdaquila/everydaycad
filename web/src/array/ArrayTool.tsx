@@ -8,27 +8,25 @@ import { iconOf } from "@/pieces/stepIcon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { isLine, itemIn, nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
+import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
-import { sketchIn, useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
+import { sketchIn } from "@/state/file";
 import { PathRow } from "@/sweep/SweepFields";
 import { arrayAs } from "@/sweep/pickPath";
 import { Said } from "@/pieces/Said";
 
-import { ASK_WHAT, isEmpty, SHAPES, sizeProblem } from "./choices";
+import { isEmpty, SHAPES, sizeProblem, whyNotReady } from "./choices";
 import { type Trouble, type TroubleField, useLook } from "./look";
 import {
-  cancelArray,
   choose,
   chooseAxis,
   chooseKind,
   chooseOf,
-  finishArray,
+  closeArray,
   leaveOut,
   pickFor,
   toggleCopy,
-  whyNotDone,
 } from "./mode";
 import { aimAt } from "./pick";
 import { type Draft, useArray } from "./state";
@@ -476,26 +474,21 @@ const NONE: Trouble[] = [];
 /** The panel that repeats features of a part, or whole parts. */
 export function ArrayTool() {
   const draft = useArray((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
-  // All that OK goes by.
+  // All that the panel says goes by these.
   useServer((state) => state.solids);
   useBuilt();
   if (!draft || !document) return null;
   const { of, kind, id } = draft;
   const name = document.steps.find((step) => step.id === id)?.name;
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
-  const isIdle = draft.before !== undefined && !draft.isTouched;
   return (
     <ToolPanel
       key={id ?? ""}
       title={name ?? "Array"}
-      whyNotOk={isIdle ? undefined : whyNotDone(draft)}
-      onOk={finishArray}
-      onCancel={() => {
-        say("");
-        cancelArray();
-      }}
+      onClose={closeArray}
+      needs={whyNotReady(draft)}
       scrolls
       keepsFocus
     >
@@ -521,13 +514,13 @@ export function ArrayTool() {
       </p>
       <ShapeFields draft={draft} document={document} troubles={troubles} />
       {!isEmpty(draft) && <Skipped skip={draft.skip} />}
-      <p className="text-small text-muted">
-        {isEmpty(draft)
-          ? ASK_WHAT[of]
-          : of === "steps"
+      {!isEmpty(draft) && (
+        <p className="text-small text-muted">
+          {of === "steps"
             ? "Add a fillet or chamfer after this. On the original, it goes on every copy."
             : "Each copy is a linked part, and changes along with its original."}
-      </p>
+        </p>
+      )}
       <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );

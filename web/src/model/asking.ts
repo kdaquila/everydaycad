@@ -2,17 +2,24 @@ import type { EcadFile } from "@/format";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
+import { builtNow, withRest } from "./early";
+
 /** How long an answer may take before something newer goes first, in milliseconds. */
 const PATIENCE = 300;
 
 /**
  * Lets the engine build versions that aren't saved, for a panel. `wanted` says which one that has to
- * be by now, and `take` gets what came of it, or why it couldn't be tried.
+ * be by now, and `take` gets what came of it, or why it couldn't be tried. `first` is the step that
+ * someone waits for. An answer can end there, and `take` gets the rest once that is saved and built.
  */
 export function makeAsker(
   wanted: () => EcadFile | undefined,
   take: (file: EcadFile, answer: Solids | string) => void,
+  first: () => string | undefined = () => undefined,
 ) {
+  /** What was only built up to a step. */
+  let early: EcadFile | undefined;
+
   let asked: { file: EcadFile; at: number } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -30,11 +37,16 @@ export function makeAsker(
     asked = mine;
     void useServer
       .getState()
-      .showPreview(file)
+      .showPreview(file, first())
       .then((answer) => {
         if (asked !== mine) return;
         // It may be a little old, but it is newer than what is shown.
-        if (wanted() && answer !== null) take(file, answer);
+        if (wanted() && answer !== null) {
+          const isEarly = typeof answer !== "string" && answer.ends_at !== undefined;
+          early = isEarly ? file : undefined;
+          take(file, isEarly ? withRest(file, answer) : answer);
+          takeRest();
+        }
         // What was asked for stays, so that the same isn't asked again. Without an answer, something
         // else took over, and what comes of that asks for it again.
         const isOther = wanted() !== file;
@@ -49,7 +61,18 @@ export function makeAsker(
   function forget() {
     clearTimeout(timer);
     asked = undefined;
+    early = undefined;
   }
+
+  /** The rest is there once the engine has built what was saved. */
+  function takeRest() {
+    const built = early && early === wanted() ? builtNow(early) : undefined;
+    if (!early || !built) return;
+    const file = early;
+    early = undefined;
+    take(file, built);
+  }
+  useServer.subscribe(takeRest);
 
   return { ask, forget };
 }

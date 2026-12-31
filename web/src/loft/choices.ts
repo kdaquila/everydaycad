@@ -80,7 +80,7 @@ export function whyNotReady({ sections }: Draft, document: EcadDocument | undefi
   if (sections.length < 2) return "Pick another outline, or a point to end in.";
   const gone = outlines.some(({ sketch }) => !sketchIn(document, sketch));
   if (gone) return "One of its sketches is gone. Take that out, or bring it back.";
-  const empty = outlines.find(({ sketch }) => isUpToDate() && !areasOf(sketch).length);
+  const empty = outlines.find(({ sketch }) => isUpToDate(sketch) && !areasOf(sketch).length);
   return empty && `${sketchIn(document, empty.sketch)?.name} has no closed areas.`;
 }
 

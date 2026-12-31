@@ -6,10 +6,12 @@ import { isSame } from "@/isSame";
 import type { Problem, Thing } from "@/server/messages";
 import type { Edge, Face, Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { currentDocument, openFile, useFile } from "@/state/file";
+import { baseDocument, baseFile, changeMade, lastSaved, madeNow, withMade } from "@/saving/made";
+import { openFile, useFile } from "@/state/file";
 import { withSynced } from "@/state/repeating";
 
 import { makeAsker } from "./asking";
+import { builtNow } from "./early";
 import { fits } from "./fits";
 import { isSameShape } from "./isSameShape";
 import { usePreview } from "./preview";
@@ -68,6 +70,7 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   useDraft,
   fileWith,
   troubleOf,
+  changesOthers,
 }: {
   useDraft: UseBoundStore<StoreApi<{ draft?: Panel }>>;
   /** What the file would be with the panel, and which step it is there. Nothing while it isn't ready. */
@@ -78,14 +81,16 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   ) => { file: EcadFile; step: string } | undefined;
   /** Where the panel says it, or nothing if it has no place for that. */
   troubleOf: (found: Found, draft: Panel) => Trouble | undefined;
+  /** Whether it makes or changes other parts too. Then showing only its own part isn't enough. */
+  changesOthers?: (draft: Panel) => boolean;
 }) {
   const useLook = create<LookState<Trouble>>(() => ({}));
   const { getState: get, setState: set } = useLook;
 
   /** The file as it was before the step, or nothing for a new one, as that is what is saved. */
   function fileBefore({ id, documentId }: Panel, file: EcadFile) {
-    if (!id) return undefined;
-    const next = before(file, documentId, id);
+    if (!id && !madeNow()) return undefined;
+    const next = id ? before(file, documentId, id) : file;
     const known = get().base?.file ?? get().wanted?.file;
     return known && isSameShape(known, next) ? known : next;
   }
@@ -93,16 +98,25 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   /** Copies of whole parts that the engine asked for, in the version that this makes of another. */
   let synced: { from: EcadFile; to: EcadFile } | undefined;
 
+  /** What the file has to be with the panel as it is now. */
+  function wantSaved() {
+    const { draft } = useDraft.getState();
+    const [file, document] = [baseFile(), baseDocument()];
+    if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
+    const made = fileWith(draft, file, document);
+    const next = made ? withMade(made) : lastSaved(draft.id);
+    if (next && synced && isSame(next.file, synced.from)) return { ...next, file: synced.to };
+    return next;
+  }
+
   function want(): LookState<Trouble>["wanted"] {
     const { draft } = useDraft.getState();
-    const [file, document] = [openFile(), currentDocument()];
-    if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
+    const file = baseFile();
+    if (!draft || !file || baseDocument()?.id !== draft.documentId) return undefined;
     const from = fileBefore(draft, file);
     // First what there is to pick from.
     if (from && from !== get().base?.file) return { file: from };
-    const next = fileWith(draft, file, document);
-    if (next && synced && isSame(next.file, synced.from)) return { ...next, file: synced.to };
-    return next ?? (from && { file: from });
+    return wantSaved() ?? (from && { file: from });
   }
 
   const { ask, forget } = makeAsker(
@@ -124,7 +138,8 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
         return;
       }
       if (solids.synced?.length) {
-        const to = withSynced(file, solids.synced);
+        const news = solids.synced;
+        const to = changeMade(file, (each) => withSynced(each, news));
         // An answer can be about something older.
         if (file === wanted.file && !isSame(to, file)) {
           synced = { from: file, to };
@@ -140,9 +155,23 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
       const troubles = found.flatMap((each) => troubleOf(each, draft) ?? []);
       set({ look: { file, troubles, problem: troubles.length ? undefined : problem, breaks } });
     },
+    () => {
+      const { draft } = useDraft.getState();
+      return draft && changesOthers?.(draft) ? undefined : get().wanted?.step;
+    },
   );
 
+  /** What there is to pick from once a new step is saved is what there is now. */
+  function keepBase() {
+    const { draft } = useDraft.getState();
+    const file = openFile();
+    if (!draft || draft.id || madeNow() || !file || get().base?.file === file) return;
+    const solids = builtNow(file);
+    if (solids) set({ base: { file, solids } });
+  }
+
   function keepUp() {
+    keepBase();
     const { wanted, look, base } = get();
     const next = want();
     if (!next) {
@@ -190,8 +219,9 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   /** The solids to pick from. */
   function solidsBefore(): Solid[] {
     const { draft } = useDraft.getState();
-    const solids = draft?.id ? get().base?.solids : useServer.getState().solids;
-    const ids = new Set(currentDocument()?.parts.map(({ id }) => id));
+    const isSaved = draft?.id ?? madeNow();
+    const solids = isSaved ? get().base?.solids : useServer.getState().solids;
+    const ids = new Set(baseDocument()?.parts.map(({ id }) => id));
     return solids?.parts.filter(({ id }) => ids.has(id)) ?? [];
   }
 
@@ -211,5 +241,19 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     return others.length ? undefined : face;
   }
 
-  return { useLook, want, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
+  /** Whether the engine has looked at this. */
+  function isChecked(file: EcadFile) {
+    const { wanted, look } = get();
+    return look !== undefined && look.file === wanted?.file && isSameShape(wanted.file, file);
+  }
+
+  /** What `makeSaver` has to know of it. */
+  const saving = {
+    want: wantSaved,
+    isChecked,
+    problem: () => problemNow(),
+    watch: useLook.subscribe,
+  };
+
+  return { useLook, want, saving, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
 }

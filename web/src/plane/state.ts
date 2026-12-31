@@ -65,6 +65,8 @@ export interface Draft extends Typed {
   /** For a UCS: which of those the next click is for. */
   slot: number;
   reverse: boolean;
+  /** Whether something was changed here that isn't saved yet. */
+  isTouched: boolean;
 }
 
 interface PlaneState {
@@ -77,9 +79,3 @@ export const usePlane = create<PlaneState>(() => ({}));
 
 /** Whether the mouse is needed to pick what a plane, axis, point or UCS is measured from. */
 export const isPlacing = () => usePlane.getState().draft !== undefined;
-
-/** Why nothing else can start while one is being made. */
-export function whyNotBesidePlacing() {
-  const { draft } = usePlane.getState();
-  return draft && `Finish the ${CALLED[draft.kind].word} first.`;
-}

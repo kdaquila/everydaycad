@@ -1,36 +1,17 @@
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
+import { addPanel, mustWait } from "@/saving/panels";
 import { awake } from "@/state/combining";
-import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
-import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Part } from "@/format";
-import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
-import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
-import { isGrouping, useGrouping } from "@/grouping/state";
-import { useImport } from "@/importing/state";
-import { useDuplicate } from "@/duplicating/state";
-import { useInsert } from "@/inserting/state";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { describe } from "@/model/names";
 import { shownParts } from "@/model/open";
 import { asLength } from "@/model/readout";
 import { type Picked, useSelection } from "@/model/selection";
 import { whyNotAs, whyNotWith } from "@/model/works";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import type { Outlined } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
 import { makesPart } from "@/state/edits";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 
 import {
   type Draft,
@@ -67,31 +48,8 @@ export function partsFor(
   };
 }
 
-/** What has to be finished first, if a tool or a sketch is open. */
-export function whyNotBesideTool() {
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isDeleting()) return whyNotBesideDeleting();
-  if (isSectioning()) return whyNotBesideSection();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return undefined;
-}
-
-/** What someone is still busy with isn't in the file, so it wouldn't be in the export either. */
 export function whyNotExport() {
-  const reason = whyNoDocument() ?? whyNotBesideTool();
+  const reason = whyNoDocument();
   if (reason) return reason;
   const document = currentDocument();
   return document && (hasPart(document) || document.steps.some(({ kind }) => kind === "sketch"))
@@ -119,10 +77,8 @@ export function outlineOf(document: EcadDocument, selected: Picked[]): Outlined 
 
 /** Starts with what is selected, if that is on a part. */
 export function startExport() {
-  if (isExporting()) return;
-  cancelPickAgain();
+  if (isExporting() || mustWait(startExport)) return;
   stopPicking();
-  useWindow.setState({ draft: undefined });
   const { selected } = useSelection.getState();
   const document = currentDocument();
   const { parts } = partsFor(document, selected, { isOnlySelected: true });
@@ -302,6 +258,8 @@ function finishOutline(draft: Draft, home: EcadDocument, format: FlatFormat) {
 /** Such as "80 × 50 mm". */
 export const inMm = (size: [number, number]) => `${size.map(asLength).join(" × ")} mm`;
 
+addPanel({ isOpen: isExporting, close: cancelExport, enter: () => void finishExport() });
+
 // Keeping up
 
 useServer.subscribe((now, before) => {
@@ -318,69 +276,4 @@ useSelection.subscribe(({ selected }, before) => {
   if (selected === before.selected) return;
   if (get().draft?.isOnlySelected) forgetRefusal();
   lookAtOutline();
-});
-
-// One tool at a time. Nothing in this one is lost when another starts.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelExport();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelExport();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelExport();
-});
-useExtrude.subscribe(() => {
-  if (isExtruding()) cancelExport();
-});
-useBlend.subscribe(() => {
-  if (isBlending()) cancelExport();
-});
-useLoft.subscribe(() => {
-  if (isLofting()) cancelExport();
-});
-useShell.subscribe(() => {
-  if (isShelling()) cancelExport();
-});
-useThread.subscribe(() => {
-  if (isThreading()) cancelExport();
-});
-useArray.subscribe(() => {
-  if (isArraying()) cancelExport();
-});
-useMirroring.subscribe(() => {
-  if (isMirroring()) cancelExport();
-});
-useCombine.subscribe(() => {
-  if (isCombining()) cancelExport();
-});
-useHole.subscribe(() => {
-  if (isDrilling()) cancelExport();
-});
-useQuick.subscribe(() => {
-  if (isQuick()) cancelExport();
-});
-useJoint.subscribe(() => {
-  if (isJointing()) cancelExport();
-});
-useGrouping.subscribe(() => {
-  if (isGrouping()) cancelExport();
-});
-useDeleting.subscribe(() => {
-  if (isDeleting()) cancelExport();
-});
-useSection.subscribe(() => {
-  if (isSectioning()) cancelExport();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelExport();
-});
-useImport.subscribe(({ draft }) => {
-  if (draft) cancelExport();
-});
-useInsert.subscribe(({ draft }) => {
-  if (draft) cancelExport();
-});
-useDuplicate.subscribe(({ draft }) => {
-  if (draft) cancelExport();
 });

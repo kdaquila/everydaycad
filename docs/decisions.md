@@ -8,7 +8,21 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - You click what you have, and the tool works out what you mean.
 - Anything that can't be used right now is greyed out, and hovering says why.
 - Nothing you've done is thrown away without asking. Esc never discards work.
+- **A change is saved as it is made.** No tool has an OK. The X of a panel only closes it, and undo takes a change back. Something that can't work isn't saved, and its field says why.
+- **No tool is held back because a sketch or another panel is open.** One panel is open at a time, and another tool takes its place without a question.
 - Parts stay based on sketches and steps. Imported parts without history are for looking at and building around.
+
+## Changing something
+
+Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every panel had an OK and a Cancel, and other tools waited for one of them.
+
+- **A step is made as soon as it has what it needs,** with the usual sizes, and only changed after that. An extrude needs an area, a fillet an edge, a combine two parts, a joint both of its places. A panel that would have all of that as it opens, such as Shell, waits for a choice or for Enter. If a panel is closed before that, nothing was made.
+- **Something typed is saved after half a second,** or right away on Enter, on leaving the field, or when the panel closes in any way. Something dragged is saved when the mouse lets go. Each of these is one step to undo.
+- **Undo goes on working while a panel is open,** and the panel then shows what is in the file. If it takes back the making of the step itself, the panel closes, as there is nothing left to change. Redo brings the step back, without the panel.
+- **What is picked goes by the part as it was before the step,** also once the step is in the file. So an edge that a fillet took away can still be taken out of it.
+- **If an agent changes the same step meanwhile,** the panel shows that. Only a field that is being changed right then wins. A shortcut that makes several steps, such as Quick hole, closes instead.
+- **Actions that happen once keep a button:** Export, Import, Duplicate, the way to size a drawing in a sketch, and the question before deleting something that is used.
+- **The step that is changed is built first,** and shown at once. What later steps made of the part is faded until they are built too.
 
 ## Architecture
 
@@ -49,11 +63,12 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
 - A file can be opened from any folder on the computer. The page has its own window for that and asks the server what is on the disk, so the server never opens a window of the system. The page then works in that folder. Only a person at the app can choose a folder, never a website or a file that is opened.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
-- Documents are listed in a searchable dropdown, with rename, duplicate and delete.
+- Documents are listed in a searchable dropdown at the top of the Outline, with new, rename, duplicate and delete. They are not in the File menu, as that is about files. The search finds them too.
 - The app saves by itself after each change. Undo is the safety net. A draft is the one exception: it is only in memory until you save it, and then goes on as any other file. The page's own window asks for the name and the folder.
 - There is one draft at a time, in the memory of the local server, and never on the disk. Kept in a tab, it would be gone after a reload, or each tab would have its own and the last to save would win. In the browser's storage, tabs would need a second way to combine changes, and old drafts would pile up out of sight. The server already does all that for files. So a reload keeps the draft, and a second tab shows the same one and combines its changes. [How it works](shared-file.md#drafts).
 - A draft with work in it only goes after a question: save it, throw it away, or stay. Closing its tab gives the browser's own warning. Stopping the app loses it, unless a tab still shows it when the app starts again.
 - Saving a draft never takes the place of a file. A name that is taken is refused, and the draft stays as it was.
+- Save as makes a copy in any folder, and goes on in the copy, as in Blender and most other apps. The file from before stays as it was at that moment. The same window asks for the name and the folder, and a name that is taken is refused here too.
 - Agents and Python can't see a draft. They work on files, so save it first.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
 - The app also shows when a script is working on the open file, before anything is saved, so a person can hold off. It is a hint and not a lock, and there is no Stop button. Agents don't have to do anything for it: opening the file is enough, and it ends with the script. It stays for about 60 seconds after that, as an agent runs one script after another. [How it works](shared-file.md#scripts-at-work).
@@ -71,7 +86,19 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
-- Dragging turns the view around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
+- **The mouse works as in Blender,** with and without a middle button. Both ways always work, everywhere in the view, and while a tool is open too.
+
+  | | Without a middle button | With one |
+  |---|---|---|
+  | Select | left click | left click |
+  | Draw a box | left drag | left drag |
+  | Turn the view | `Alt` + left drag | middle drag |
+  | Slide the view | `Alt+Shift` + left drag | `Shift` + middle drag |
+  | Zoom | scroll | scroll |
+
+  A right drag slides the view too, and a right click opens the menu. Where no box can be drawn, a left drag does nothing.
+- **A box selects all that is in it.** In a sketch that is points, lines and other shapes, but not constraints and dimensions. In the 3D view it is whole parts, also those behind others, but not hidden ones. From left to right it takes only what is completely inside, and its edge is solid. From right to left it also takes what it touches, and its edge is dashed. Shift adds to the selection, and Esc gives the box up. There is no box while a tool asks for something in the view. A drag that starts on something that can be dragged moves that instead.
+- Turning the view goes around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.
@@ -88,7 +115,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 ## Sketching
 
 - Start with New sketch, on a face or on the XY, XZ or YZ plane, or open one with Edit sketch. Without an open sketch, the drawing tools are grey, like the constraints. The document's origin and the face's outline are there to build on, for reference only.
-- Leave with the check mark or Enter. "Back to sketch" appears at the top left when the view has turned away.
+- Leave with the X, Enter or Esc, or by starting any tool, such as Extrude, which then takes that sketch. All that was drawn stays. A new sketch with nothing in it goes away. "Back to sketch" appears at the top left when the view has turned away.
 - Snapping only helps with placing. Hold Ctrl to flip it.
 - Constraints are only added on purpose, with one exception: an end left by trimming stays attached to what it was cut against.
 - If the thing a constraint is tied to disappears, the shape stays put, the sketch is flagged, and you pick a new target.
@@ -114,7 +141,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 - No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
 - Crossing lines split a sketch into areas, and Extrude takes the areas you click.
-- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies.
+- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies what is selected already. Anywhere else it turns the view.
 - Dragging something constrained follows one freedom at a time, whichever best fits the pull. It moves as little as possible, close to what you grabbed, and stays where you leave it.
 - If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
 
@@ -157,7 +184,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
-  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
+  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so.
   - The used parts can be kept too, as with a tool that cuts several others.
 - One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
 - Mirror, outside a sketch, works on a part or on features of one, across a flat face, a plane or a UCS. It is the same button as in a sketch.
@@ -172,9 +199,9 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A UCS (user coordinate system) is a point with its own directions. Joints attach to it, and sketches can start on it. Ready-made ones appear while picking.
 - One Joint tool, for everything that holds two parts to each other. Its panel says for each way to move whether it is held or free: a slide along x, y and z, and a turn around none, one or all of them. Until issue 223 there were two tools, Joint and Create Relationships, and it was hard to tell which one was needed.
   - Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball are presets that set the switches, and the name follows from the switches. What has no name is Custom.
-  - With everything free a joint would do nothing, so OK is off and says why.
+  - With everything free a joint would do nothing, so none is made, and the panel says why.
   - Center is a way to pick a place, halfway between two flat faces, for any joint. Angle, Tangent and Edge on a face are in the same tool, under Special, as they aren't about slides and turns.
-  - A new joint starts with everything held. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later. What turns around x or y also gets its 0 where that is nearer, so limits such as -30 to 30 don't throw a lid over that lies on its box.
+  - A new joint starts with everything held. It is made as soon as both places are picked, and the panel says what it moved. One undo puts that back. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later. What turns around x or y also gets its 0 where that is nearer, so limits such as -30 to 30 don't throw a lid over that lies on its box.
   - A switch says whether parts move into place or stay where they are.
 - How a joint is written: there is one way for each. What has a name is saved under that name, also if it turns or slides along another axis than z. Then `z_is` and `x_is` say which directions of its places those are. Only what has no name is `custom`, with a list of what is free.
   - `z_is` is in the joint, and not worked into its places, as a place that was picked has to stay as it was picked: the panel shows it again, and the switches keep their colors.
@@ -198,14 +225,14 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 
 ## Import and export
 
-- One Export: STEP, STL, 3MF, and glTF with parts named and pivoting at their joints. SVG and DXF are of one sketch or one flat face, for cutters, and the size is shown before OK.
+- One Export: STEP, STL, 3MF, and glTF with parts named and pivoting at their joints. SVG and DXF are of one sketch or one flat face, for cutters, and the size is shown before exporting.
 - One Import that goes by file type: STEP as solids, STL or OBJ as a mesh to look at, DXF or SVG as lines in a sketch.
 - Insert part places a copy of a part, from the same document or another one in the same file. It follows the original. A copy that its original needs, straight away or by way of others, is refused with the reason.
 - Duplicate with joints copies parts with the joints and relationships between them. An inserted part gets another copy of the same original, and a part drawn in the document gets steps of its own, so it doesn't follow the one it was copied from.
   - A rigid group is copied along with its parts. If only some of them are copied, they go into the same group if that leads to what is grounded, and otherwise get one of their own.
 - An imported STEP file stays beside the file, in a folder called `imports`, as pictures do. The file only has its name and which solid each part is. Whoever moves the file has to take that folder along.
 - Faces of an imported part are named after what they are and where, such as `motor/flat z 4`. A newer version of the STEP file takes the place of the older one, and whatever was on a face that isn't there any more is flagged. Nothing is guessed.
-- An imported DXF or SVG drawing becomes ordinary lines, held as one piece until someone lets go of it. Hundreds of loose points would make a sketch slow and confusing. The size is shown before OK, and can be set from one known length.
+- An imported DXF or SVG drawing becomes ordinary lines, held as one piece until someone lets go of it. Hundreds of loose points would make a sketch slow and confusing. The size is shown before it goes in, and can be set from one known length.
 
 ## Left out on purpose
 

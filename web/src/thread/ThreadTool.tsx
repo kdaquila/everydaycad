@@ -5,15 +5,14 @@ import { Outcome, PickedRow } from "@/pieces/picked";
 import { Said } from "@/pieces/Said";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { sizeProblem } from "@/shell/choices";
-import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 
+import { whyNotReady } from "./choices";
 import { isRound } from "./ends";
 import { faceCalled, type Trouble, useLook } from "./look";
 import {
-  cancelThread,
   chooseDistance,
   chooseHand,
   choosePitch,
@@ -22,10 +21,9 @@ import {
   chooseStart,
   chooseWhole,
   endsNow,
-  finishThread,
+  closeThread,
   pickRoundAgain,
   removeRound,
-  whyNotDone,
 } from "./mode";
 import { pitchOf, sizesFor } from "./sizes";
 import { useThread } from "./state";
@@ -83,7 +81,7 @@ const Problem = ({ text }: { text: string | undefined }) =>
 /** The panel of the thread that is being made or changed. */
 export function ThreadTool() {
   const draft = useThread((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
   if (!draft || !document) return null;
@@ -102,12 +100,8 @@ export function ThreadTool() {
     <ToolPanel
       key={id ?? ""}
       title={title ?? "Thread"}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishThread}
-      onCancel={() => {
-        say("");
-        cancelThread();
-      }}
+      onClose={closeThread}
+      needs={whyNotReady(draft)}
       scrolls
       keepsFocus={!name || draft.isReplacing}
     >

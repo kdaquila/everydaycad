@@ -1,5 +1,5 @@
 import { landOn } from "@/hole/landing";
-import { savedSolids } from "@/hole/look";
+import { solidsBefore } from "@/saving/solidsBefore";
 import type { Mouse } from "@/hole/pickSpot";
 import { usePreview } from "@/model/preview";
 import { hover } from "@/model/selection";
@@ -10,7 +10,7 @@ import { startOn } from "@/sketch/mode";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, type Plane, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { currentDocument } from "@/state/file";
+import { baseDocument } from "@/saving/made";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { castRay, rayAt } from "@/view/pick";
@@ -37,7 +37,7 @@ function spotAt(
   const land = (on: string, home: string | undefined, plane: Plane, far = Infinity) => {
     const hit = meet(plane, ray);
     if (!hit || hit.distance > far) return undefined;
-    const solid = savedSolids().find(({ id }) => id === home);
+    const solid = solidsBefore().find(({ id }) => id === home);
     const how = {
       isOn: useSketch.getState().isSnapping !== Boolean(mouse.ctrlKey),
       toPixel: (place: Spot["at"]) => toPixel(plane, place, lens),
@@ -59,9 +59,9 @@ function spotAt(
   // The solid itself is in front of what it stands on.
   if (plane && made && castRay(visibleSolids(), ray)?.thing.name.startsWith(`${made}/`))
     return undefined;
-  const thing = castRay(openedUp(savedSolids()), ray)?.thing;
+  const thing = castRay(openedUp(solidsBefore()), ray)?.thing;
   if (thing) {
-    const start = startOn(thing, savedSolids());
+    const start = startOn(thing, solidsBefore());
     // Where the view is cut open, there is no face.
     if (typeof start === "string") return thing.kind === "face" ? start : PICK_START;
     return land(start.on, thing.part, start.place.plane);
@@ -72,7 +72,7 @@ function spotAt(
 }
 
 const placeIsFace = ({ on, home }: Spot) =>
-  savedSolids().some(({ id, faces }) => id === home && faces.some(({ name }) => name === on));
+  solidsBefore().some(({ id, faces }) => id === home && faces.some(({ name }) => name === on));
 
 export function aimStart(element: HTMLElement, mouse: Mouse | undefined) {
   const { draft, aimed: before } = useQuick.getState();
@@ -83,7 +83,7 @@ export function aimStart(element: HTMLElement, mouse: Mouse | undefined) {
     useQuick.setState({ aimed });
   const isFace = aimed !== undefined && placeIsFace(aimed);
   const isPlaced = Boolean(draft?.spot && planeOn(draft.spot));
-  const called = aimed && !isFace && !isPlaced ? nameOf({ on: aimed.on }, currentDocument()) : "";
+  const called = aimed && !isFace && !isPlaced ? nameOf({ on: aimed.on }, baseDocument()) : "";
   const name = spot?.name ?? called;
   if (useWindow.getState().hovered !== name) useWindow.setState({ hovered: name });
   // The face only has to stand out while there is one to choose.

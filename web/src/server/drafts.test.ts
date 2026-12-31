@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Drafts, with the real Python server and a real folder.
+// Drafts and Save as, with the real Python server and a real folder.
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -232,4 +232,116 @@ test("a file that isn't there, and a draft from before, lead to the draft there 
   const old = await openTab(`${DRAFT}0123`);
   expect(nameOf(old)).toBe(nameOf(lost));
   expect(old.state().notice).toBeNull();
+});
+
+/** Makes a file with one size in it, and opens it. */
+async function openFile(name: string) {
+  const tab = await openTab();
+  put(tab, "wall", 3);
+  await isSaved(tab);
+  expect(await tab.state().saveDraft(first, name)).toBeUndefined();
+  await until(() => expect(tab.state().files).toContain(name));
+  await isSaved(tab);
+  return tab;
+}
+
+test("Save as goes on in the copy, and the file and other tabs stay as they were", async () => {
+  const tab = await openFile("arm.ecad.json");
+  const old = await openTab("arm.ecad.json");
+  await until(() => expect(nameOf(old)).toBe("arm.ecad.json"));
+  // Right before it, while saving is on its way, and right after.
+  put(tab, "gap", 1);
+  const shown = tab.state().file;
+  const copying = tab.state().saveCopy(other, "arm.ecad.json");
+  expect(tab.state().file).toBe(shown);
+  put(tab, "late", 2);
+  const drawn = tab.state().file;
+  expect(await copying).toBeUndefined();
+  put(tab, "later", 4);
+  await until(() => expect(tab.state().files).toContain("arm.ecad.json"));
+  await isSaved(tab);
+  expect(tab.state()).toMatchObject({ name: "arm.ecad.json", folderPath: other, notice: null });
+  expect(drawn).not.toBe(shown);
+  expect(await onDisk(other, "arm.ecad.json")).toEqual(["wall 3", "gap 1", "late 2", "later 4"]);
+  const before = await onDisk(first, "arm.ecad.json");
+  expect(before.slice(0, 2)).toEqual(["wall 3", "gap 1"]);
+  expect(before).not.toContain("later 4");
+
+  // Each goes on in its own.
+  await until(() => expect(sizes(old)).toEqual(before));
+  expect(old.state().folderPath).toBe(first);
+  put(old, "old", 9);
+  await isSaved(old);
+  expect(await onDisk(first, "arm.ecad.json")).toEqual([...before, "old 9"]);
+  expect(sizes(tab)).not.toContain("old 9");
+  const versions = await tab.state().listVersions(9);
+  expect(versions?.versions.at(-1)?.changes).toEqual([]);
+  expect(versions?.versions.length).toBeLessThan(4);
+});
+
+test("a copy never takes the place of a file, and the page then stays where it was", async () => {
+  const tab = await openFile("leg.ecad.json");
+  const { saveCopy } = tab.state();
+  expect(await saveCopy(first, "leg.ecad.json")).toContain("already a file");
+  expect(await saveCopy(path.join(home, "gone"), "a.ecad.json")).toContain("can't be found");
+  put(tab, "wall", 5);
+  await isSaved(tab);
+  expect(tab.state().name).toBe("leg.ecad.json");
+  expect(await onDisk(first, "leg.ecad.json")).toEqual(["wall 5"]);
+});
+
+test("a file that is gone can still be saved as another one", async () => {
+  const tab = await openFile("foot.ecad.json");
+  await rm(path.join(first, "foot.ecad.json"), {
+    recursive: true,
+    maxRetries: 10,
+    retryDelay: 50,
+  });
+  await until(() => expect(tab.state().stuck).toBe(true));
+  expect(await tab.state().saveCopy(other, "foot.ecad.json")).toBeUndefined();
+  await until(() => expect(tab.state().connection).toBe("connected"));
+  await isSaved(tab);
+  expect(tab.state()).toMatchObject({ stuck: false, notice: null });
+  expect(await onDisk(other, "foot.ecad.json")).toEqual(["wall 3"]);
+  expect(await readdir(first)).not.toContain("foot.ecad.json");
+});
+
+test("while another file opens, no copy is made, as it would be of that one", async () => {
+  const tab = await openFile("toe.ecad.json");
+  await writeFile(
+    path.join(first, "heel.ecad.json"),
+    await readFile(path.join(first, "toe.ecad.json")),
+  );
+  tab.state().open("heel.ecad.json");
+  expect(await tab.state().saveCopy(other, "toe 2.ecad.json")).toContain("being opened");
+  await until(() => expect(nameOf(tab)).toBe("heel.ecad.json"));
+  expect(await readdir(other)).not.toContain("toe 2.ecad.json");
+});
+
+test("what is told about two files of the old folder doesn't go along with a copy", async () => {
+  const tab = await openFile("knee.ecad.json");
+  await writeFile(
+    path.join(first, "knee.ecad.json"),
+    '{"version": 2, "needs": "99.1", "waves": []}',
+  );
+  await until(() => expect(tab.state().notice?.kind).toBe("broken"));
+  put(tab, "gap", 1);
+  await until(() => expect(tab.state().notice?.kind).toBe("kept-copy"));
+  expect(await tab.state().saveCopy(other, "knee.ecad.json")).toBeUndefined();
+  expect(tab.state().notice).toBeNull();
+  expect(await onDisk(other, "knee.ecad.json")).toEqual(["wall 3", "gap 1"]);
+});
+
+test("a clash goes along with a copy as it is, as undo looks for that very one", async () => {
+  const [tab, old] = [await openFile("hip.ecad.json"), await openTab("hip.ecad.json")];
+  await until(() => expect(nameOf(old)).toBe("hip.ecad.json"));
+  put(tab, "wall", 90);
+  put(old, "wall", 91); // At the same moment.
+  const clashed = () => [tab, old].find((each) => each.state().clashes.length);
+  await until(() => expect(clashed()).toBeDefined());
+  const one = clashed()!;
+  await isSaved(one);
+  const [clash] = one.state().clashes;
+  expect(await one.state().saveCopy(other, "hip.ecad.json")).toBeUndefined();
+  expect(one.state().clashes[0]).toBe(clash);
 });

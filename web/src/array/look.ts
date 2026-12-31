@@ -35,9 +35,10 @@ const FIELDS: Record<string, TroubleField> = {
   first: "point",
 };
 
-export const { useLook, problemNow, solidsBefore, want } = makePickLook({
+export const { useLook, saving, problemNow, solidsBefore } = makePickLook({
   useDraft: useArray,
   fileWith,
+  changesOthers: ({ of }) => of === "parts",
   troubleOf: ({ at: [list, name = ""], message, choices }): Trouble | undefined => {
     if (list === "repeats" || list === "parts") return { field: "what", message, choices };
     const field = list === "shape" ? FIELDS[name] : undefined;

@@ -23,7 +23,7 @@ import { askFor as askForPlace } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { useGrouping } from "@/grouping/state";
 import { useSelection } from "@/model/selection";
-import { askFor, isChanged } from "@/plane/mode";
+import { askFor } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
@@ -85,7 +85,7 @@ function Message() {
 
   if (hovered) return <ThingName thing={hovered} />;
   if (said) return <span>{said === exact ? said : <Said text={said} />}</span>;
-  if (picking) return `${askFor(picking)} ${isChanged(picking) ? "✗" : "Esc"} cancels.`;
+  if (picking) return `${askFor(picking)} Esc closes the panel.`;
   const isTurned = goesRound(extruding);
   if (extruding?.isPickingTarget)
     return isTurned
@@ -108,23 +108,23 @@ function Message() {
     return combining.part === undefined
       ? "Click the part that stays."
       : combining.others.length
-        ? "Click more parts to use on it. Enter keeps this. ✗ cancels."
+        ? "Click more parts to use on it. Enter closes the panel."
         : "Click the parts to use on it.";
   if (drilling)
     return drilling.spots.length ? "Click more spots, or one of these to take it out." : PICK_SPOT;
   if (quick?.kind === "pipe")
     return quick.isPickingPath
       ? "Click lines, curves or edges to go along, or one of them to take it out."
-      : "Drag the arrow to change the diameter. Enter keeps the pipe. ✗ cancels.";
+      : "Drag the arrow to change the diameter. Enter closes the panel.";
   if (quick)
     return quick.spot
       ? "Drag an arrow to change a size, or click somewhere else to move it."
       : PICK_START;
-  if (jointing) return askForPlace(jointing) ?? "Enter keeps the joint. ✗ cancels.";
+  if (jointing) return askForPlace(jointing) ?? "Enter closes the panel.";
   if (grouping)
     return grouping.parts.length < 2
       ? "Click the parts to hold together."
-      : "Enter keeps the group. ✗ cancels.";
+      : "Click more parts, or one of these to take it out.";
   if (isPickingAreas) return "Click an area to take it, or to leave it out again.";
   if (isSectioning) return "Click a plane or a flat face to cut along.";
   if (isMoving) return <PartHint />;

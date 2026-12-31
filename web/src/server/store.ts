@@ -11,6 +11,7 @@ import type {
   Changed,
   Clash,
   Conflict,
+  CopySaved,
   DraftSaved,
   Engine,
   Export,
@@ -26,6 +27,7 @@ import type {
   Previewed,
   Problem,
   Save,
+  SaveCopy,
   SaveDraft,
   Saved,
   ServerMessage,
@@ -181,6 +183,12 @@ export interface ServerState {
    */
   saveDraft: (path: string, to: string) => Promise<string | undefined>;
   /**
+   * Make another file of what the page has open, in the folder with this path. The page goes on in
+   * that one, as with a draft, and the open file stays as it is, also in other tabs. `also` names
+   * pictures and imported files that only undoing needs. Gives back why it didn't work, if it didn't.
+   */
+  saveCopy: (path: string, to: string, also?: string[]) => Promise<string | undefined>;
+  /**
    * Replace the open file's contents and save it. Call this when an action is finished, never
    * during a drag: each save is a version in the history. The note is for that.
    */
@@ -214,8 +222,9 @@ export interface ServerState {
   /**
    * Build a version of the open file without saving it. Gives its solids, or why there are none in
    * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
+   * `first` is a step that someone waits for. The answer can end there, if the rest takes long.
    */
-  showPreview: (file: EcadFile) => Promise<Solids | string | null>;
+  showPreview: (file: EcadFile, first?: string) => Promise<Solids | string | null>;
   /** Make a file for other programs from the open one, as the page has it: of parts, or of one outline. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /** Say that nobody waits for that file any more. */
@@ -252,10 +261,15 @@ type Answer =
   | Drawn
   | Made;
 /** Only one of these is under way at a time. */
-type Request = Open | Save | SaveDraft;
+type Request = Open | Save | SaveDraft | SaveCopy;
 type Question = Exclude<PageMessage, Request | StopExport>;
 /** Without the id, for each kind by itself. */
 type WithoutId<Message> = Message extends unknown ? Omit<Message, "id"> : never;
+
+function withoutCombined<Told extends { combined?: string }>(news: Told) {
+  const { combined: _, ...rest } = news;
+  return rest;
+}
 
 const refuse = (about: string, problems: Problem[] = []): Refusal => ({ about, problems });
 
@@ -297,8 +311,19 @@ function serverState(
     let asides: { before: EcadFile; after: EcadFile; note: string }[] = [];
     /** Who those could clash with, by what they send. The server only knows who is new to the page. */
     const othersOf = new WeakMap<EcadFile, Author[]>();
-    /** Where to make a file of the draft, once the server has all of it, and who waits for that. */
-    let keeping: { path: string; to: string; done: (whyNot?: string) => void } | null = null;
+    /**
+     * Where to make a file of the draft, or a copy of the file, once the server has all of it, and who
+     * waits for that.
+     */
+    let keeping: {
+      path: string;
+      to: string;
+      done: (whyNot?: string) => void;
+      /** Only for a copy. */
+      also?: string[];
+    } | null = null;
+    /** Whether someone else did something to the file while a copy of it was made. */
+    let missedNews = false;
     /** Whether there is no draft to be had, though nothing else is open. */
     let hasNoDraft = false;
     /** Connects again at once, to the folder that `folder` says now. */
@@ -392,6 +417,7 @@ function serverState(
     }
 
     const isSaving = () => waiting?.kind === "save";
+    const isCopying = () => waiting?.kind === "save_copy";
 
     function want(request: typeof wanted) {
       wanted = request;
@@ -421,12 +447,27 @@ function serverState(
 
     /** Send the next request, if there is one. */
     function next() {
-      const { name, file, connection } = get();
+      const { name, file, connection, stuck } = get();
       if (waiting || connection !== "connected") return;
       if (!name && !wanted && !hasNoDraft) want({ name: DRAFT });
       const canSave = name && file && !wanted?.discard;
       const [aside] = asides;
-      if (canSave && unsent) {
+      const isAllSent = !unsent && !aside;
+      if (keeping?.also && name && file && !isDraft(name) && (isAllSent || stuck)) {
+        // If something is in the way of saving, a copy somewhere else is the way out.
+        const { path, to, also } = keeping;
+        waiting = {
+          kind: "save_copy",
+          id: ++lastId,
+          name,
+          file,
+          path,
+          to,
+          save_id: crypto.randomUUID(),
+          also,
+          ...(seen && { seen }),
+        };
+      } else if (canSave && unsent) {
         waiting = { ...newSave(name, file, base), ...(note && { note }) };
         unsent = false;
         note = "";
@@ -576,6 +617,41 @@ function serverState(
       reconnect?.();
     }
 
+    /**
+     * The page goes on in the copy that it asked for. That holds what the page had when it asked. All
+     * that was done since is saved there too, and not in the file from before.
+     */
+    function goOnInCopy({ to, revision, folder: id, called, path }: CopySaved, { file }: SaveCopy) {
+      const { file: shown, solids, notice } = get();
+      waiting = null;
+      want(null);
+      clearTimeout(saveAgain);
+      clearNotice();
+      settled(file, revision);
+      unsent = shown !== file;
+      missedNews = false;
+      folder = id;
+      set({
+        connection: "connecting",
+        folder: id,
+        folderName: called,
+        folderPath: path,
+        files: null,
+        name: to,
+        revision,
+        solids: solids && { ...solids, name: to },
+        saved: !unsent && !asides.length,
+        stuck: false,
+        // The clashes stay the same objects, as undo looks for them.
+        ...(notice?.kind === "news" && { notice: withoutCombined(notice) }),
+        // That one is about two files of the folder from before.
+        ...(notice?.kind === "kept-copy" && { notice: null }),
+      });
+      keeping?.done();
+      keeping = null;
+      reconnect?.();
+    }
+
     /** The server was stopped, so it has forgotten this draft. The page still has it. */
     function bringBack() {
       isGone = true;
@@ -634,8 +710,17 @@ function serverState(
         case "draft_saved":
           goOnIn(message);
           return;
+        case "copy_saved":
+          if (waiting?.kind === "save_copy" && message.reply_to === waiting.id)
+            goOnInCopy(message, waiting);
+          return;
         case "changed":
           if (message.name !== get().name || get().isOutdated) return;
+          if (isCopying()) {
+            // The page goes on in the copy, which doesn't have this.
+            missedNews = true;
+            return;
+          }
           // With changes of our own, the reply to the next save has both.
           if (isSaving() || unsent) onDisk = null;
           else if (isGone && get().file !== base) {
@@ -646,16 +731,21 @@ function serverState(
           } else show(message);
           return;
         case "broken":
-          if (message.name === get().name) lost({ kind: "broken", problems: message.problems });
+          if (isCopying()) missedNews = true;
+          else if (message.name === get().name)
+            lost({ kind: "broken", problems: message.problems });
           return;
         case "removed":
-          if (message.name === get().name) lost({ kind: "removed" });
+          if (isCopying()) missedNews = true;
+          else if (message.name === get().name) lost({ kind: "removed" });
           return;
         case "failed":
           if (message.reply_to !== undefined && asked.has(message.reply_to)) {
             answer(message.reply_to, message);
           } else if (waiting && (message.reply_to ?? waiting.id) === waiting.id) {
             receiveFailure(message, waiting);
+            // Then the copy is made without saving here first.
+            if (keeping?.also && get().stuck) next();
           }
           return;
         case "opened":
@@ -788,9 +878,12 @@ function serverState(
         }
         return;
       }
-      if (request.kind === "save_draft") {
+      if (request.kind === "save_draft" || request.kind === "save_copy") {
         keeping?.done(problems.map((it) => it.message).join(" "));
         keeping = null;
+        // The page is still in this file, so it has to know.
+        if (missedNews && !wanted) want({ name: request.name });
+        missedNews = false;
         next();
         return;
       }
@@ -971,6 +1064,23 @@ function serverState(
         });
       },
 
+      saveCopy(path, to, also = []) {
+        const { name, file, connection } = get();
+        if (!name || !file) return Promise.resolve("Open a file first.");
+        if (connection !== "connected")
+          return Promise.resolve(
+            "There's no connection to EverydayCAD on this computer right now.",
+          );
+        if (keeping) return Promise.resolve("It is being saved already.");
+        // Its answer would come first, and then the copy would be of that one.
+        if (waiting?.kind === "open" && waiting.name !== name)
+          return Promise.resolve("Another file is being opened. Wait until it is there.");
+        return new Promise((resolve) => {
+          keeping = { path, to, done: resolve, also };
+          next();
+        });
+      },
+
       change(file, about = "") {
         if (!get().name) throw new Error("Open a file before changing it.");
         unsent = file !== onDisk || isSaving();
@@ -1026,9 +1136,10 @@ function serverState(
         return name ? ask("pictures", { kind: "show_version", name, version }) : null;
       },
 
-      async showPreview(file) {
+      async showPreview(file, first) {
         const { name } = get();
-        const reply = name ? await askAnything({ kind: "preview", name, file }) : null;
+        const question = { kind: "preview", name, file, ...(first && { first }) };
+        const reply = name ? await askAnything(question) : null;
         if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
         if (reply?.kind !== "previewed") return null;
         return reply.solids ?? reply.problem ?? null;

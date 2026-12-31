@@ -54,16 +54,15 @@ npm start ../my-parts
 - Click **Rectangle**. Click the yellow dot in the middle, then a spot to the lower right of it. Any size will do.
 - Click **Dimension**. Click a long side of the rectangle, then an empty spot beside it. Type `50` and press Enter.
 - Do the same with a short side, and type `20`. The rectangle may slide a bit. That's fine.
-- Click the green check mark in the panel.
 
-**2. Make it solid.** Click **Extrude**, type `3` and press Enter. That's how thick it is, in mm.
+**2. Make it solid.** Click **Extrude**, type `3` and press Enter. That's how thick it is, in mm. There is no OK: whatever you do is saved right away, and starting another tool closes this one.
 
-**3. Make the hole.** Under **Solid**, click **More**, then **Quick hole**. Click on top of the tag, near one of its short ends. Click the green check mark.
+**3. Make the hole.** Under **Solid**, click **More**, then **Quick hole**. Click on top of the tag, near one of its short ends.
 
 **4. Round the corners.**
 
 - Click the small arrow at the right end of the toolbar above the view, and then **Zoom to fit**.
-- Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: drag an empty spot to turn the view, and click it too. Scroll to zoom, and drag the panel by its title if it's in the way.
+- Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: hold Alt and drag to turn the view, and click it too. The middle button turns it as well. Scroll to zoom, and drag the panel by its title if it's in the way.
 - Click the number at **Radius**, type `5` and press Enter.
 
 **5. Save it.** Click **Save** at the top, type `Key tag` and press Enter. From now on, it saves by itself.

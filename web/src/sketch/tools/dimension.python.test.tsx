@@ -5,7 +5,7 @@ import { commands, runCommand } from "@/commands/commands";
 import type { Position, Sketch } from "@/format";
 import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
-import { finishSketch } from "@/sketch/mode";
+import { closeSketch } from "@/sketch/mode";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { useSizing } from "@/sketch/dimensions/sizing";
 import { pickRuleAgain } from "@/sketch/pickRule";
@@ -298,7 +298,7 @@ test("undo and leaving wait for a size that is still being tried", async () => {
   expect(sketchNow()).toEqual(second);
 
   await measure([-25, -20], [-25, -32]);
-  await act(async () => finishSketch());
+  await act(async () => closeSketch());
   await act(settled);
   expect(sizes()).toHaveLength(1);
   expect(useSketch.getState().open).toBeUndefined();

@@ -15,8 +15,8 @@ import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fiel
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { sketchIn, useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
+import { useBaseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { Said } from "@/pieces/Said";
 
 import {
@@ -28,17 +28,10 @@ import {
   problemsIn,
   usualReverse,
   whyNotOperation,
+  whyNotReady,
 } from "./choices";
 import { isAboutShape, problemNow, useLook } from "./look";
-import {
-  cancelExtrude,
-  choose,
-  chooseGoes,
-  chooseOperation,
-  chooseSketch,
-  finishExtrude,
-  whyNotDone,
-} from "./mode";
+import { choose, chooseGoes, chooseOperation, chooseSketch, closeExtrude } from "./mode";
 import { type Draft, type Goes, useExtrude } from "./state";
 import { Targets } from "./Targets";
 import { Widths } from "./Widths";
@@ -254,7 +247,7 @@ function More({ draft, document }: { draft: Draft; document: EcadDocument }) {
 function Areas() {
   const picking = useAreas((state) => state.picking);
   const areas = useAreasOf(picking?.sketch);
-  const isNew = useIsUpToDate();
+  const isNew = useIsUpToDate(picking?.sketch);
   if (!picking || (areas.length < 2 && !countGone(picking, areas, isNew))) return null;
   return (
     <div>
@@ -288,22 +281,18 @@ function Outcome() {
 /** The panel of the extrude, revolve, sweep or cut that is being made or changed. */
 export function ExtrudeTool() {
   const draft = useExtrude((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   // What can be picked, and what is wrong, change with these.
-  useAreas();
-  useIsUpToDate();
+  const { picking } = useAreas();
+  useIsUpToDate(picking?.sketch);
   useLook();
   if (!draft || !document) return null;
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
   return (
     <ToolPanel
       title={name ?? NAMES[draft.kind]}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishExtrude}
-      onCancel={() => {
-        say("");
-        cancelExtrude();
-      }}
+      onClose={closeExtrude}
+      needs={whyNotReady(draft, document)}
       keepsFocus={!draft.sketch || hasTarget(draft) || draft.kind === "sweep"}
       scrolls={draft.kind !== "revolve"}
     >

@@ -1,27 +1,9 @@
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
-import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
-import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { useExport } from "@/export/state";
-import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadDocument, Import, Mesh } from "@/format";
-import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
-import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
-import { isGrouping, useGrouping } from "@/grouping/state";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
-import { useDuplicate } from "@/duplicating/state";
-import { useInsert } from "@/inserting/state";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { askToSave } from "@/state/askToSave";
 import { isDraft } from "@/server/drafts";
 import { inFolder } from "@/server/inFolder";
 import { useServer } from "@/server/store";
+import { addPanel, mustWait } from "@/saving/panels";
 import { stopPicking } from "@/sketch/mode";
 import { bringIn } from "@/sketch/bringing/bringing";
 import { useSketch } from "@/sketch/state";
@@ -38,19 +20,17 @@ import {
   whyNoDocument,
 } from "@/state/file";
 import { LARGEST, type Linework, SMALLEST, UNITS } from "@/state/linework";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 
 import { type Draft, type Found, isImporting, type MeshUnit, useImport } from "./state";
 
 /*
  * Bringing in what another program made: solids from a STEP file, or a mesh from an STL or OBJ file.
  * The server reads the file, keeps it in a folder called `imports` beside ours, and says what is in it.
- * Nothing changes here before OK.
+ * Nothing changes here before someone presses Import.
  */
 
-/** Only lines can go into a sketch that is open. */
-const [PARTS, DRAWINGS] = [".step,.stp,.stl,.obj", ".dxf,.svg"];
-const takes = () => (useSketch.getState().open ? DRAWINGS : `${PARTS},${DRAWINGS}`);
+const TAKES = ".step,.stp,.stl,.obj,.dxf,.svg";
 const isDrawing = (called: string) => /\.(?:dxf|svg)$/i.test(called);
 
 const { getState: get, setState: set } = useImport;
@@ -59,26 +39,7 @@ const patch = (more: Partial<Draft>) => {
   if (draft) set({ draft: { ...draft, ...more } });
 };
 
-export function whyNotImport() {
-  if (whyNoDocument()) return whyNoDocument();
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isDeleting()) return whyNotBesideDeleting();
-  if (isSectioning()) return whyNotBesideSection();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return undefined;
-}
+export const whyNotImport = whyNoDocument;
 
 export const importsIn = (document: EcadDocument | undefined): Import[] =>
   document?.steps.filter((step) => step.kind === "import") ?? [];
@@ -174,10 +135,6 @@ async function readDrawing(file: File) {
 /** Reads a file from this computer, and opens the panel if it isn't yet. */
 export async function putImport(file: File) {
   const isLines = isDrawing(file.name);
-  if (!isLines && useSketch.getState().open) {
-    say("Finish the sketch first. Only the lines of a DXF or SVG file can go into it.");
-    return;
-  }
   const why = "The file is kept in a folder beside yours, so save the draft first.";
   if (!isLines && isDraft(useServer.getState().name) && !(await askToSave(why))) return;
   if (!get().draft) {
@@ -186,6 +143,8 @@ export async function putImport(file: File) {
       say(problem);
       return;
     }
+    // Only lines can go into a sketch that is open.
+    if (mustWait(() => void putImport(file), isLines)) return;
     open({});
   }
   if (isLines) {
@@ -199,7 +158,7 @@ export async function putImport(file: File) {
 export function pickImport() {
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = takes();
+  input.accept = TAKES;
   input.addEventListener("change", () => {
     const [file] = input.files ?? [];
     if (file) void putImport(file);
@@ -210,16 +169,14 @@ export function pickImport() {
 // The panel
 
 function open(draft: Partial<Draft>) {
-  cancelPickAgain();
   stopPicking();
-  useWindow.setState({ draft: undefined });
   set({ draft: { called: "", isReading: false, picks: {}, ...draft } });
 }
 
 /** Shows what is in the file that a part came from, to pick another solid or a newer version. */
 export function editImport(id: string) {
-  const isDrawn = useSketch.getState().open !== undefined;
-  const problem = isDrawn ? "Finish the sketch first." : whyNotImport();
+  if (mustWait(() => editImport(id))) return;
+  const problem = whyNotImport();
   const document = currentDocument();
   const step = [...importsIn(document), ...meshStepsIn(document)].find((each) => each.id === id);
   if (problem || !step) {
@@ -339,7 +296,7 @@ export function whyNotReady(draft: Draft) {
   return undefined;
 }
 
-/** Whether OK would change something. */
+/** Whether Update would change something. */
 export const isTouched = ({ called, found, picks, unit, step }: Draft) =>
   Boolean((called && found) || Object.keys(picks).length) ||
   meshStepsIn(currentDocument()).some((each) => each.id === step && each.unit !== unit);
@@ -418,70 +375,10 @@ useFile.subscribe((now, before) => {
   if (now.currentId !== before.currentId) cancelImport();
 });
 
-// One tool at a time.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelImport();
-});
+addPanel({ isOpen: isImporting, close: cancelImport, enter: finishImport });
+
 useSketch.subscribe((now, before) => {
   // Lines can be on their way into the sketch that is open.
-  if (now.isPicking && !before.isPicking) cancelImport();
   if (now.open?.id !== before.open?.id) cancelImport();
   if (now.tool && now.tool !== before.tool) cancelImport();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelImport();
-});
-useExtrude.subscribe(() => {
-  if (isExtruding()) cancelImport();
-});
-useBlend.subscribe(() => {
-  if (isBlending()) cancelImport();
-});
-useLoft.subscribe(() => {
-  if (isLofting()) cancelImport();
-});
-useShell.subscribe(() => {
-  if (isShelling()) cancelImport();
-});
-useThread.subscribe(() => {
-  if (isThreading()) cancelImport();
-});
-useArray.subscribe(() => {
-  if (isArraying()) cancelImport();
-});
-useMirroring.subscribe(() => {
-  if (isMirroring()) cancelImport();
-});
-useCombine.subscribe(() => {
-  if (isCombining()) cancelImport();
-});
-useHole.subscribe(() => {
-  if (isDrilling()) cancelImport();
-});
-useQuick.subscribe(() => {
-  if (isQuick()) cancelImport();
-});
-useJoint.subscribe(() => {
-  if (isJointing()) cancelImport();
-});
-useGrouping.subscribe(() => {
-  if (isGrouping()) cancelImport();
-});
-useDeleting.subscribe(() => {
-  if (isDeleting()) cancelImport();
-});
-useSection.subscribe(() => {
-  if (isSectioning()) cancelImport();
-});
-useExport.subscribe(({ draft }) => {
-  if (draft) cancelImport();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelImport();
-});
-useInsert.subscribe(({ draft }) => {
-  if (draft) cancelImport();
-});
-useDuplicate.subscribe(({ draft }) => {
-  if (draft) cancelImport();
 });

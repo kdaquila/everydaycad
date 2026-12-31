@@ -23,7 +23,7 @@ const hole = (on: string, kind: Kind): Taken =>
 function clicked(kind: Kind, ...clicks: Taken[]) {
   const start = { picks: [] as Draft["picks"], slot: 0 };
   const picked = clicks.reduce((now, pick) => pickNext({ kind, ...now }, pick, () => false), start);
-  return placingOf({ ...EMPTY, kind, documentId: "", ...picked })?.place;
+  return placingOf({ ...EMPTY, kind, documentId: "", isTouched: false, ...picked })?.place;
 }
 const centerAt = (on: string) => ({ kind: "center", on });
 const ref = ({ at, on }: Base) => ({ kind: at, on });
@@ -157,7 +157,7 @@ const all: { [Each in Kind]: Extract<Marker, { kind: Each }>["place"][] } = {
 
 test.each(
   Object.entries(all).flatMap(([kind, places]) => places.map((place) => ({ kind, place }))),
-)("opening a $kind and pressing OK gives the same place: $place", ({ kind: name, place }) => {
+)("opening a $kind gives the same place: $place", ({ kind: name, place }) => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The keys of an object are only text.
   const kind = name as Kind;
   const found = picksIn(kind, place, (on) => on.startsWith("row/") || on.includes(" & "));
@@ -165,6 +165,13 @@ test.each(
     kind === "ucs"
       ? ["at", "z", "x"].map((slot) => found.find(({ field }) => field === slot)?.pick)
       : found.map(({ pick }) => pick);
-  const draft: Draft = { kind, documentId: "", slot: 0, picks, ...typedIn(place) };
+  const draft: Draft = {
+    kind,
+    documentId: "",
+    slot: 0,
+    picks,
+    isTouched: false,
+    ...typedIn(place),
+  };
   expect(placingOf(draft)?.place).toEqual(place);
 });

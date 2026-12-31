@@ -5,7 +5,7 @@ import { Tip } from "@/pieces/Tip";
 import { defaultOf, isSameLists } from "@/state/toolChoice";
 import { say } from "@/state/window";
 
-import { cancelCustomizing, finishCustomizing, listOf, resetTools, useCustomizing } from "./state";
+import { closeCustomizing, listOf, resetTools, useCustomizing } from "./state";
 import { HOW, ToolList } from "./ToolList";
 
 /** Says to screen readers where the tool is that the keyboard moves. */
@@ -45,18 +45,9 @@ export function CustomizeBox({ section }: { section: string }) {
           Reset to default
         </Button>
       </Tip>
-      <div className="mt-1.5 flex gap-1.5">
-        <Button
-          variant="main"
-          className="flex-1"
-          onClick={({ detail }) => finishCustomizing(detail === 0)}
-        >
-          OK
-        </Button>
-        <Button className="flex-1" onClick={({ detail }) => cancelCustomizing(detail === 0)}>
-          Cancel
-        </Button>
-      </div>
+      <Button className="mt-1.5" onClick={({ detail }) => closeCustomizing(detail === 0)}>
+        Close
+      </Button>
     </>
   );
 }

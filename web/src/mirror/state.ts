@@ -37,8 +37,5 @@ export const isMirroring = () => useMirroring.getState().draft !== undefined;
  * they are. */
 export const isMirroringAsDrawn = () => useMirroring.getState().draft?.isNew === false;
 
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideMirror = () => (isMirroring() ? "Finish the mirror first." : undefined);
-
 /** The plane or face that a click would mirror across. */
 export const useAimedPlane = create<{ aimed?: Taken }>(() => ({}));

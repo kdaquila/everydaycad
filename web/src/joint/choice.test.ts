@@ -25,7 +25,7 @@ const taken = (part: string, on: string, as: "flat" | "straight"): Taken => {
   return { on: name, as, part, or: [{ on: name, as: "spot", at: "center" }] };
 };
 const flat = (part: string, on = "top") => taken(part, on, "flat");
-const fresh: Draft = { ...FRESH, documentId: "d", slot: 0, start: FRESH };
+const fresh: Draft = { ...FRESH, documentId: "d", slot: 0, start: FRESH, isTouched: false };
 
 /** What is chosen after these clicks. */
 function after(draft: Draft, ...picks: Taken[]) {

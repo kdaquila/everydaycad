@@ -47,11 +47,12 @@ from everydaycad.folder import (
 from everydaycad.format import FormatError
 from everydaycad.format_types import EcadFile
 from everydaycad.joint_desk import JointDesk
-from everydaycad.kept import SUFFIX, Author, same_name
+from everydaycad.kept import SUFFIX, Author, same_name, sha256
 from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
     Conflict,
+    CopySaved,
     DraftSaved,
     DriveJoint,
     Engine,
@@ -81,6 +82,7 @@ from everydaycad.message_types import (
     RenameFile,
     Reshape,
     Save,
+    SaveCopy,
     SaveDraft,
     ServerMessage,
     Shift,
@@ -282,7 +284,6 @@ class Server:
 
     def _show_next(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """The same, but after the reply that is being made."""
-        page.preview = None  # It was for what was open before. A newer one may follow.
         asyncio.get_running_loop().call_soon(self._show, page, name, revision, data)
 
     def hear(self, news: News) -> None:
@@ -365,12 +366,14 @@ class Server:
         page.send(self.engine)
         self.pages.add(page)
         # What is asked about joints has a line of its own. So a drag never waits for
-        # anything else, such as a save.
+        # anything else, such as a save. Neither does the shape of what is changed next.
         questions = asyncio.Queue[PageMessage | None]()
         about_joints = asyncio.Queue[PageMessage | None]()
+        previews = asyncio.Queue[PageMessage | None]()
         delivery = asyncio.create_task(page.deliver())
         answering = asyncio.create_task(self._reply_to_all(page, questions))
         dragging = asyncio.create_task(self._reply_to_all(page, about_joints))
+        previewing = asyncio.create_task(self._reply_to_all(page, previews))
         try:
             async for message in socket:
                 if message.type is not WSMsgType.TEXT:
@@ -385,7 +388,10 @@ class Server:
                 is_drag = isinstance(
                     asked, LookJoints | MeetJoint | DriveJoint | HoldPart | PullPart
                 )
-                (about_joints if is_drag else questions).put_nowait(asked)
+                if isinstance(asked, Preview):
+                    previews.put_nowait(asked)
+                else:
+                    (about_joints if is_drag else questions).put_nowait(asked)
             # Whatever it sent before it went, such as its last save, still counts.
             questions.put_nowait(None)
             await answering
@@ -393,7 +399,7 @@ class Server:
             self.pages.discard(page)
             if not self.pages:
                 self._left = time.monotonic()
-            for task in (delivery, answering, dragging):
+            for task in (delivery, answering, dragging, previewing):
                 task.cancel()
         return socket
 
@@ -450,6 +456,8 @@ class Server:
                 return await self._save(page, message)
             case SaveDraft():
                 return await self._save_draft(page, message)
+            case SaveCopy():
+                return await self._save_copy(message)
             case RenameFile():
                 return await self._rename(message)
             case Measure():
@@ -464,7 +472,9 @@ class Server:
                     return Previewed(kind="previewed", reply_to=message.id)
                 data = json.dumps(message.file).encode()
                 build = Build(message.name, "", data, folder=self.folder.path)
-                page.preview = worker.Preview(id(page), message.id, build)
+                page.preview = worker.Preview(
+                    id(page), message.id, build, message.first
+                )
                 self._worker.give(page.preview)
                 return None
             case Export():
@@ -532,6 +542,7 @@ class Server:
             if is_allowed(message.name):  # It may still come.
                 self._now_knows(page, message.name, None)
             opened, data = await asyncio.to_thread(self.folder.open, message)
+            page.preview = None  # It was for what was open before.
             self._follow(page, message.name, opened.name)
             self._now_knows(page, opened.name, opened.revision)
             self._show_next(page, opened.name, opened.revision, data)
@@ -596,6 +607,7 @@ class Server:
             if message.name != opened.name:
                 page.send(Renamed(kind="renamed", name=message.name, to=opened.name))
             page.draft = opened.name, opened.revision
+            page.preview = None
             data = drafts.find(opened.name).data
             self._show_next(page, opened.name, opened.revision, data)
             return opened
@@ -648,6 +660,36 @@ class Server:
     async def _keep_draft(self, name: str, file: EcadFile) -> None:
         async with self._lock:
             await asyncio.to_thread(self.folder.keep_draft, name, file)
+
+    async def _save_copy(self, message: SaveCopy) -> ServerMessage:
+        """Only the page that asks goes on with the copy. Others stay in the file."""
+        assert self._shared.choose
+        path = path_from(message.path)
+        if path is None:
+            raise NotThere("This isn't the whole path of a folder.")
+        target = await self._shared.choose(path)
+        try:
+            async with target._lock:
+                data = await asyncio.to_thread(
+                    target.folder.keep_copy, message, self.folder.path
+                )
+        except Busy:
+            raise
+        except OSError as error:  # About that folder, as this one can be gone.
+            raise NotThere(await target._why(error)) from None
+        built = self._shapes.get(message.name)
+        if built and message.to not in target._shapes:
+            target._shapes[message.to] = worker.with_name(built, message.to)
+        at = place_of(target.folder)
+        return CopySaved(
+            kind="copy_saved",
+            reply_to=message.id,
+            to=message.to,
+            revision=sha256(data),
+            folder=at.id,
+            called=at.name,
+            path=at.path,
+        )
 
     # Pictures
 

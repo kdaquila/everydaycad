@@ -146,9 +146,12 @@ export function ImportTool() {
   return (
     <ToolPanel
       title="Import"
-      whyNotOk={whyNotReady(draft)}
-      onOk={finishImport}
-      onCancel={cancelImport}
+      action={{
+        name: replaces ? "Update" : "Import",
+        run: finishImport,
+        whyNot: whyNotReady(draft),
+      }}
+      onClose={cancelImport}
       keepsFocus
       scrolls
     >

@@ -8,11 +8,10 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { finishDeleting, startDeleting } from "@/deleting/mode";
 import { useArrow } from "@/extrude/arrow";
 import type { EcadFile, Step } from "@/format";
-import { usePickAgain } from "@/model/pickAgain";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { editSketch, finishSketch } from "@/sketch/mode";
+import { editSketch, closeSketch } from "@/sketch/mode";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { pickUnder } from "@/sketch/tools/constraints/picking";
@@ -179,17 +178,16 @@ test("a flat face or a plane can be clicked, and a distance typed", async () => 
   expect(reach(2)).toEqual([0, 15]);
 });
 
-test("cancel brings back what there was", () => {
-  run("section");
-  act(() => screen.getByRole("button", { name: "Cancel" }).click());
-  expect(useSection.getState()).toMatchObject({ isOn: false, section: undefined });
+test("the X only closes the panel, and Section view takes the cut away", () => {
   run("section");
   press("Escape");
   run("editSection");
   act(() => screen.getByRole("button", { name: "XY plane" }).click());
-  act(() => screen.getByRole("button", { name: "Cancel" }).click());
+  act(() => screen.getByRole("button", { name: "Close" }).click());
   expect(useSection.getState()).toMatchObject({ isOn: true, isOpen: false });
-  expect(section()?.on).toBe("XZ");
+  expect(section()?.on).toBe("XY");
+  run("section");
+  expect(useSection.getState().isOn).toBe(false);
 });
 
 test("what is cut away can't be selected, but what shows behind it can", () => {
@@ -245,8 +243,7 @@ test("a formula works, and follows its variables", async () => {
   await act(settled);
   expect(reach(1)).toEqual([7, 20]);
   press("Escape");
-  expect(said()).toMatch(/deeper/);
-  expect(useSection.getState().isOpen).toBe(true);
+  expect(said()).toMatch(/stays where it was.*deeper/);
 });
 
 test("it follows the face, and stays where it was if that goes away", () => {
@@ -271,18 +268,13 @@ test("it follows the face, and stays where it was if that goes away", () => {
 test("a sketch keeps the view cut open, and the cut can be switched meanwhile", () => {
   run("section");
   act(() => editSketch("drawn"));
-  expect(said()).toBe("Finish the section first.");
-  press("Enter");
-  act(() => editSketch("drawn"));
   expect(useSketch.getState().open).toBeDefined();
   expect(cutNow()).toBeDefined();
-  run("editSection");
-  expect(said()).toBe("Finish the sketch first.");
   run("section");
   expect(cutNow()).toBeUndefined();
   run("section");
   expect(cutNow()).toBeDefined();
-  act(() => finishSketch());
+  act(() => closeSketch());
   expect(cutNow()).toBeDefined();
 });
 
@@ -308,20 +300,19 @@ test("a rebuild keeps what was set, also with the plane selected in the list", (
   expect(section()?.on).toBe("far/plane");
 });
 
-test("cancel goes back to a formula with the variables of now", async () => {
+test("a formula goes on with the variables of now", async () => {
   act(() => addVariable({ name: "deep", value: 4 }));
   run("section");
   fireEvent.change(distance(), { target: { value: "-deep" } });
   await act(settled);
   press("Enter");
   run("editSection");
-  act(() => screen.getByRole("button", { name: "XY plane" }).click());
   await act(async () => {
     changeVariable({ name: "deep", value: 4 }, { name: "depth" });
     changeVariable({ name: "depth", value: 4 }, { value: 9 });
     await settled();
   });
-  act(() => screen.getByRole("button", { name: "Cancel" }).click());
+  act(() => screen.getByRole("button", { name: "Close" }).click());
   await act(settled);
   expect(section()).toMatchObject({ distance: "-depth", length: -9, problem: undefined });
 });
@@ -406,6 +397,7 @@ test("a sketch can't be tied to an edge that is cut away", () => {
         isGone: false,
         distance: "10",
         length: 10,
+        kept: "10",
         isFlipped: false,
       },
     });
@@ -426,16 +418,6 @@ test("deleting the plane it is on leaves the cut where it is, and undo brings th
   run("undo");
   act(() => useServer.setState({ solids: solidsWith() }));
   expect(section()?.isGone).toBe(false);
-});
-
-test("a face that is half picked again isn't lost to a section", () => {
-  act(() =>
-    usePickAgain.setState({ where: "x", chosen: { kind: "face", part: "box", name: "box/s5" } }),
-  );
-  run("section");
-  expect(section()).toBeUndefined();
-  expect(said()).toBe("Finish picking the face first.");
-  act(() => usePickAgain.setState(usePickAgain.getInitialState(), true));
 });
 
 test("the arrow keys and the menu of the list leave the cut where it is", () => {

@@ -138,7 +138,7 @@ test("without a sketch it asks for a plane first", async () => {
   expect(screen.getByRole("form", { name: "New sketch" })).toBeTruthy();
   await press("XZ plane");
   expect(sketch().on).toBe("XZ");
-  await press("OK");
+  await press("Import");
   expect(sketch().shapes).toHaveLength(5);
 });
 
@@ -159,7 +159,7 @@ test("asking for a new sketch while it waits for a plane keeps the drawing", asy
   await user.keyboard("s");
   await press("XY plane");
   expect(panel()).not.toBeNull();
-  await press("Cancel");
+  await press("Close");
   expect(sketches()).toEqual([]);
 });
 
@@ -173,14 +173,14 @@ test("a drawing that made way for another tool doesn't come back", async () => {
   expect(panel()).toBeNull();
   expect(useBringing.getState().draft).toBeUndefined();
   await put();
-  await press("Cancel");
+  await press("Close");
   expect(sketches()).toHaveLength(1);
 });
 
 test("a sketch that was there stays when the import is cancelled", async () => {
   await startSketch();
   await put();
-  await press("Cancel");
+  await press("Close");
   expect(panel()).toBeNull();
   expect(useSketch.getState().open?.id).toBe(sketch().id);
   expect(sketch().shapes).toEqual([]);
@@ -202,17 +202,17 @@ test("the size can be set by unit, by width, and from a known length", async () 
   await click([10, -5.05]);
   await type("Distance", "80");
   expect(field("Width").value).toBe("80");
-  await press("OK");
+  await press("Import");
   expect(xs()).toEqual([-40, 40, 40, -40, -20]);
   expect(sketch().shapes.at(-1)).toMatchObject({ kind: "circle", radius: 6 });
 });
 
-test("a size that can't be used stops OK", async () => {
+test("a size that can't be used can't be imported", async () => {
   await startSketch();
   await put();
   await type("Width", "0.01");
   expect(panel()?.textContent).toContain("That is too small.");
-  await press("OK");
+  await press("Import");
   expect(sketch().shapes).toEqual([]);
 });
 
@@ -226,25 +226,18 @@ test("what the server can't use is said", async () => {
   expect(useSketch.getState().open).toBeDefined();
 });
 
-test("a STEP file can't go into a sketch", async () => {
+test("lines go into the open sketch, and a STEP file closes it", async () => {
+  answer = "It can't be read.";
   await startSketch();
-  const asked: string[] = [];
-  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function pick(
-    this: HTMLInputElement,
-  ) {
-    asked.push(this.accept);
-  });
-  act(() => runCommand(commandOf("import")));
-  expect(asked).toEqual([".dxf,.svg"]);
   await put("motor.step");
-  expect(fetch).not.toHaveBeenCalled();
-  expect(said()).toContain("Finish the sketch first.");
+  expect(useSketch.getState().open).toBeUndefined();
+  expect(fetch).toHaveBeenCalled();
 });
 
 test("letting go makes every line loose, as one step", async () => {
   await startSketch();
   await put();
-  await press("OK");
+  await press("Import");
   act(() => useEditing.setState({ selected: [] }));
   await press("plate");
   expect(useEditing.getState().selected).toHaveLength(5);

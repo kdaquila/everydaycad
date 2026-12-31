@@ -1,3 +1,4 @@
+import { isPanelOpen } from "@/saving/panels";
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -21,7 +22,6 @@ import {
   savePicture,
   stopRender,
   trace,
-  whyNotLock,
 } from "./mode";
 import { type Render, SAMPLES, useRender } from "./state";
 
@@ -164,7 +164,7 @@ export function RenderView() {
   const render = useRender((state) => state.render);
   useEffect(() => void findOut(), []);
   // A tool can also be opened from the list. It needs the view.
-  const isInWay = useAnswer(() => whyNotLock() !== undefined);
+  const isInWay = useAnswer(() => isPanelOpen());
   useEffect(() => {
     if (isInWay) closeRender();
   }, [isInWay]);

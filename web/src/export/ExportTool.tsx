@@ -112,9 +112,12 @@ export function ExportTool() {
   return (
     <ToolPanel
       title="Export"
-      whyNotOk={isOutline ? whyNotOutline(draft, document, selected) : whyNotReady(draft, parts)}
-      onOk={() => void finishExport()}
-      onCancel={cancelExport}
+      action={{
+        name: "Export",
+        run: () => void finishExport(),
+        whyNot: isOutline ? whyNotOutline(draft, document, selected) : whyNotReady(draft, parts),
+      }}
+      onClose={cancelExport}
       keepsFocus
     >
       <ToolGroup label="Format">

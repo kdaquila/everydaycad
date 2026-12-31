@@ -67,11 +67,11 @@ function pixelOf(at: Vector3) {
   return { clientX: (x + 1) * 400, clientY: (1 - y) * 300 };
 }
 const pivot = () => usePivot.getState().at;
-/** Presses at a pixel and drags, without letting go. */
+/** Presses the middle button at a pixel and drags, without letting go. */
 function drag(on: HTMLElement, from: { clientX: number; clientY: number }, more = {}) {
-  fireEvent.pointerDown(on, { ...from, buttons: 1, ...more });
+  fireEvent.pointerDown(on, { ...from, button: 1, buttons: 4, ...more });
   const to = { clientX: from.clientX + 40, clientY: from.clientY - 30 };
-  fireEvent.pointerMove(on, { ...to, buttons: 1, ...more });
+  fireEvent.pointerMove(on, { ...to, buttons: 4, ...more });
 }
 const offFrom = (x: number, y: number, z: number) => pivot()?.distanceTo(new Vector3(x, y, z));
 
@@ -98,7 +98,15 @@ test("it takes what is seen: not a hidden part, and not what is cut away", () =>
   useHiding.setState({ hidden: new Set() });
   useView.setState({ pose: lookFrom(HOME, 0, 0, 1) });
   const base = { ...ORIGIN_PLANES.XY! };
-  const section = { documentId: "d", on: "XY", base, isGone: false, distance: "4", length: 4 };
+  const section = {
+    documentId: "d",
+    on: "XY",
+    base,
+    isGone: false,
+    distance: "4",
+    kept: "4",
+    length: 4,
+  };
   useSection.setState({ section: { ...section, isFlipped: false }, isOn: true });
   drag(view(), pixelOf(new Vector3(50, 40, 4)));
   expect(offFrom(50, 40, 4)).toBeCloseTo(0, 3);
@@ -124,11 +132,48 @@ test("sliding, a click and a drag for something else have none", () => {
   expect(axes(useView.getState().pose)).toEqual(axes(pose));
   fireEvent.pointerUp(view(), {});
 
-  fireEvent.pointerDown(view(), { ...from, buttons: 1 });
+  fireEvent.pointerDown(view(), { ...from, button: 1, buttons: 4 });
   expect(pivot()).toBeUndefined();
   fireEvent.pointerUp(view(), {});
 
   isTaken = true;
   drag(view(), from);
   expect(pivot()).toBeUndefined();
+});
+
+const left = { button: 0, buttons: 1 };
+const right = { button: 2, buttons: 2 };
+test.each([
+  ["the left button", left, "nothing"],
+  ["Shift and the left button", { ...left, shiftKey: true }, "nothing"],
+  ["Alt and the left button", { ...left, altKey: true }, "turns"],
+  ["Alt+Shift and the left button", { ...left, altKey: true, shiftKey: true }, "slides"],
+  ["the middle button", {}, "turns"],
+  ["Shift and the middle button", { shiftKey: true }, "slides"],
+  ["the right button", right, "slides"],
+])("a drag with %s: %s %s", (_, press, does) => {
+  Object.defineProperty(view(), "clientHeight", { value: 600 });
+  const { pose } = useView.getState();
+  drag(view(), pixelOf(new Vector3(50, 40, 15)), press);
+  const now = useView.getState().pose;
+  expect(now.yaw !== pose.yaw).toBe(does === "turns");
+  expect(now.target.equals(pose.target)).toBe(does === "nothing");
+});
+
+const letGoOfAlt = () => fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
+test("letting go of Alt after a drag doesn't open the menu of the browser, but by itself it does", () => {
+  expect(letGoOfAlt()).toBe(true);
+  drag(view(), { clientX: 5, clientY: 5 }, { ...left, altKey: true });
+  fireEvent.pointerUp(view(), {});
+  expect(letGoOfAlt()).toBe(false);
+  expect(letGoOfAlt()).toBe(true);
+});
+
+const menu = () => fireEvent.contextMenu(document.body, { button: 2 });
+test("a right drag that ends over something else opens no menu there, but a right click does", () => {
+  drag(view(), { clientX: 5, clientY: 5 }, right);
+  fireEvent.pointerUp(view(), {});
+  expect(menu()).toBe(false);
+  fireEvent.pointerDown(document.body, right);
+  expect(menu()).toBe(true);
 });

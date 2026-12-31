@@ -16,7 +16,6 @@ import { editPlaced, type as typePlane } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { putAt } from "@/quick/mode";
 import { useQuick } from "@/quick/state";
-import { DRAFT } from "@/server/drafts";
 import type { SketchPlane } from "@/server/messages";
 import { type OutsideNews, type ServerState, useServer } from "@/server/store";
 import { watchIds } from "@/sketch/adding";
@@ -26,12 +25,13 @@ import { useSketch } from "@/sketch/state";
 import { currentDocument, openDocument, openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { RECENT } from "@/state/recent";
-import { startingWindow, startVariable, useWindow } from "@/state/window";
+import { startingWindow, useWindow } from "@/state/window";
+import { startVariable, type as typeVariable, useNewVariable } from "@/variables/newVariable";
 
-import { stay, useLeaving } from "./leaving";
+import { useLeaving } from "./leaving";
 import { holdFile, showDocument, showFile, showVersion } from "./moves";
 
-/* Every panel that can hold something unfinished, against every way to another document or file. */
+/* Every panel with a change in it, against every way to another document or file. */
 
 const sketch: Sketch = {
   id: "drawn",
@@ -103,6 +103,7 @@ beforeEach(() => {
   useSizing.setState(useSizing.getInitialState(), true);
   useLeaving.setState(useLeaving.getInitialState(), true);
   usePickAgain.setState(usePickAgain.getInitialState(), true);
+  useNewVariable.setState(useNewVariable.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
   const plane: SketchPlane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] };
@@ -129,7 +130,6 @@ afterEach(cleanup);
 const home = () => openFile()?.documents.find(({ id }) => id === "base");
 const step = (id: string) => home()?.steps.find((each) => each.id === id);
 const shown = () => currentDocument()?.name;
-const asks = () => useLeaving.getState().asking !== undefined;
 const press = (name: string) => void fireEvent.click(screen.getByRole("button", { name }));
 const run = (id: Parameters<typeof commandOf>[0]) => () => runCommand(commandOf(id));
 
@@ -180,7 +180,7 @@ const panels = {
   "new face": {
     begin: () => startPickAgain(LOST),
     change: () => chooseFace(top),
-    now: () => usePickAgain.getState().chosen ?? undefined,
+    now: () => usePickAgain.getState().where || undefined,
     saved: () => step("lost"),
     done: { on: "plate/top" },
   },
@@ -188,49 +188,21 @@ const panels = {
 const each = Object.entries(panels);
 const goToLid = () => act(() => showDocument({ id: "lid", name: "Lid" }));
 
-test.each(each)(
-  "a changed %s is asked about, and stays as it is",
-  (what, { begin, change, now }) => {
-    act(begin);
-    act(change);
-    const before = now();
-    expect(before).toBeDefined();
-    goToLid();
-    expect(screen.getByRole("dialog", { name: `The ${what} isn't finished` })).toBeDefined();
-    expect(shown()).toBe("Base");
-    press("Stay here");
-    expect(asks()).toBe(false);
-    expect(shown()).toBe("Base");
-    expect(now()).toEqual(before);
-    expect(openFile()).toBe(file);
-  },
-);
-
-test.each(each)("a changed %s can be finished first", (_, { begin, change, now, saved, done }) => {
-  act(begin);
-  act(change);
+test.each(each)("a changed %s is kept, and its panel closes", (_, panel) => {
+  act(panel.begin);
+  act(panel.change);
   goToLid();
-  press("Finish it first");
-  expect(saved()).toMatchObject(done);
+  expect(panel.saved()).toMatchObject(panel.done);
   expect(shown()).toBe("Lid");
-  expect(now()).toBeUndefined();
+  expect(panel.now()).toBeUndefined();
 });
 
-test.each(each)("a changed %s can be thrown away", (_, { begin, change, now }) => {
+test.each(each)("a %s that nobody changed just closes", (_, { begin, now }) => {
   act(begin);
-  act(change);
   goToLid();
-  press("Throw it away");
+  expect(shown()).toBe("Lid");
+  expect(now()).toBeUndefined();
   expect(openFile()).toBe(file);
-  expect(shown()).toBe("Lid");
-  expect(now()).toBeUndefined();
-});
-
-test.each(each)("a %s that nobody changed just closes", (_, { begin }) => {
-  act(begin);
-  goToLid();
-  expect(asks()).toBe(false);
-  expect(shown()).toBe("Lid");
 });
 
 const ways = {
@@ -238,27 +210,21 @@ const ways = {
   "Duplicate document": run("duplicateDocument"),
   "Delete document": run("deleteDocument"),
   "another file": () => showFile("other.ecad.json"),
-  "an old version without the document": () =>
-    showVersion({ ...file, documents: file.documents.slice(1) }, () => openDocument("lid")),
+  "an old version without the document": () => showVersion(() => openDocument("lid")),
 };
-test.each(Object.entries(ways))("%s asks first, and then does it", (_, go) => {
-  const { begin, change, done, saved } = panels.plane;
+test.each(Object.entries(ways))("%s saves what is in a panel, and goes on", (_, go) => {
+  const { begin, change, now } = panels.plane;
+  const saves = vi.spyOn(useServer.getState(), "change");
   act(begin);
   act(change);
   act(go);
-  expect(asks()).toBe(true);
-  expect(openFile()).toBe(file);
-  expect(open).not.toHaveBeenCalled();
-  press("Stay here");
-  expect(openFile()).toBe(file);
-  expect(shown()).toBe("Base");
-  act(go);
-  press("Throw it away");
+  expect(now()).toBeUndefined();
   expect(shown() !== "Base" || open.mock.calls.length === 1).toBe(true);
-  expect(saved() ?? {}).not.toMatchObject(done);
+  // The change came first, whatever happened to the document after that.
+  expect(JSON.stringify(saves.mock.calls[0]?.[0].documents[0])).toContain('"offset":7');
 });
 
-test("a recent file and a new one ask first too, and their windows don't get in the way", async () => {
+test("a recent file opens without a question, once the change is saved", async () => {
   localStorage.setItem(
     RECENT,
     JSON.stringify([{ name: "other.ecad.json", folder: "here", called: "" }]),
@@ -268,15 +234,8 @@ test("a recent file and a new one ask first too, and their windows don't get in 
   act(panels.plane.change);
   press("File: test");
   fireEvent.click(await screen.findByRole("menuitem", { name: "other" }));
-  expect(asks()).toBe(true);
-  expect(open).not.toHaveBeenCalled();
-  act(stay);
-
-  act(() => runCommand(commandOf("newFile")));
-  expect(asks()).toBe(true);
-  expect(open).not.toHaveBeenCalled();
-  press("Throw it away");
-  expect(open).toHaveBeenCalledExactlyOnceWith(DRAFT);
+  expect(panels.plane.saved()).toMatchObject(panels.plane.done);
+  expect(open).toHaveBeenCalledExactlyOnceWith("other.ecad.json");
 });
 
 const staysWhenRenamed = (_: string, panel: (typeof each)[number][1]) => {
@@ -285,15 +244,16 @@ const staysWhenRenamed = (_: string, panel: (typeof each)[number][1]) => {
   const before = panel.now();
   act(() => useServer.setState({ name: "lid.ecad.json" }));
   expect(panel.now()).toEqual(before);
-  expect(asks()).toBe(false);
 };
 // Each panel has its own rule for this, except that a revolve is an extrude in the page.
+// The new face is in the file at once, so there is no panel left.
+const staysOpen = each.filter(([name]) => name !== "new face");
 const isRevolve = ([name]: (typeof each)[number]) => name === "revolve";
-test.each(each.filter((panel) => !isRevolve(panel)))(
+test.each(staysOpen.filter((panel) => !isRevolve(panel)))(
   "a changed %s stays when the file gets another name",
   staysWhenRenamed,
 );
-test.each(each.filter(isRevolve))(
+test.each(staysOpen.filter(isRevolve))(
   "a changed %s stays when the file gets another name",
   { tags: "dormant" },
   staysWhenRenamed,
@@ -307,66 +267,41 @@ test("what waits for the engine goes on when the file gets another name", () => 
   expect(isStale()).toBe(true);
 });
 
-test("what can't be finished says why, and isn't lost", () => {
+test("what can't be used is said, and the file keeps the last one that could", () => {
   act(panels.plane.begin);
   act(() => typePlane({ offset: "" }));
   goToLid();
-  const finish = screen.getByRole("button", { name: "Finish it first" });
-  expect(finish.ariaDisabled).toBe("true");
-  expect(screen.getByRole("dialog").textContent).toContain("can't be finished as it is");
-  press("Finish it first");
-  expect(asks()).toBe(true);
-  press("Stay here");
-  expect(usePlane.getState().draft?.offset).toBe("");
+  expect(shown()).toBe("Lid");
+  expect(openFile()).toBe(file);
+  expect(useWindow.getState().notice).toContain("The last change wasn't kept.");
 });
 
-test("a new variable stays for another document, and is asked about for another file", () => {
+test("a new variable is saved too", () => {
   act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "wall", value: "3", description: "" } }));
-  goToLid();
-  expect(asks()).toBe(false);
-  expect(useWindow.getState().draft?.name).toBe("wall");
-  const goBack = vi.fn<() => void>();
-  act(() => showFile("other.ecad.json", goBack));
-  press("Stay here");
-  expect(goBack).toHaveBeenCalledTimes(1);
+  act(() => typeVariable({ name: "wall" }));
+  act(() => typeVariable({ value: "3" }));
   act(() => showFile("other.ecad.json"));
-  press("Finish it first");
   expect(openFile()?.variables).toMatchObject([{ name: "wall", value: 3 }]);
+  expect(useNewVariable.getState().draft).toBeUndefined();
   expect(open).toHaveBeenCalledWith("other.ecad.json");
-});
-
-test("a plane and a new variable are each asked about", () => {
-  act(panels.plane.begin);
-  act(panels.plane.change);
-  act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "wall", value: "3", description: "" } }));
-  act(() => showFile("other.ecad.json"));
-  press("Finish it first");
-  expect(screen.getByRole("dialog", { name: "The new variable isn't finished" })).toBeDefined();
-  expect(open).not.toHaveBeenCalled();
-  press("Finish it first");
-  expect(step("far")).toMatchObject({ place: { offset: 7 } });
-  expect(open).toHaveBeenCalledTimes(1);
 });
 
 test("an open sketch is saved already, so it closes without a question", () => {
   act(() => editSketch("drawn"));
   goToLid();
-  expect(asks()).toBe(false);
   expect(useSketch.getState().open).toBeUndefined();
   expect(shown()).toBe("Lid");
 });
 
-test("a size that can't be used keeps the sketch open", async () => {
+test("a size that can't be used isn't kept, and that is said", async () => {
   act(() => editSketch("drawn"));
   act(() => askAgain("d1"));
   act(() => typeSize("5 +"));
   await act(async () => showDocument({ id: "lid", name: "Lid" }));
-  expect(shown()).toBe("Base");
-  expect(useSketch.getState().open?.id).toBe("drawn");
-  expect(useSizing.getState().box).toMatchObject({ typed: "5 +", problem: "That isn't a size." });
-  expect(useWindow.getState().notice).toContain("can't be used yet");
+  expect(shown()).toBe("Lid");
+  expect(useSketch.getState().open).toBeUndefined();
+  expect(home()?.steps[0]).toEqual(sketch);
+  expect(useWindow.getState().notice).toContain("That isn't a size.");
 });
 
 const newsOf = (before: EcadFile): OutsideNews => {
@@ -382,68 +317,35 @@ const startPlane = () => {
   act(panels.plane.change);
 };
 
-test("Undo in the news waits if it would go to another document", () => {
+test("Undo in the news saves what is in a panel, and undoes only the news", () => {
   act(() => openDocument("lid"));
   const next = { ...file, variables: [{ name: "wall", value: 3 }] };
   const news = { ...newsOf(file), after: next };
-  act(() => useServer.setState({ file: next, notice: news }));
+  const apply = vi.fn<ServerState["apply"]>();
+  act(() => useServer.setState({ file: next, notice: news, apply }));
   act(() => openDocument("base"));
   startPlane();
   undoNews();
-  expect(useWindow.getState().notice).toContain("Finish the plane first.");
-  expect(usePlane.getState().draft?.offset).toBe("7");
-  expect(openFile()).toBe(next);
+  expect(step("far")).toMatchObject(panels.plane.done);
+  expect(apply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ before: next, after: file }),
+  );
 });
 
-test("Undo in the news asks before it takes away this document", () => {
-  const apply = vi.fn<ServerState["apply"]>();
-  const without = { ...file, documents: file.documents.slice(1) };
-  act(() => useServer.setState({ apply, notice: newsOf(without) }));
+test("a file that comes in later saves what was started since", () => {
+  expect(holdFile("other.ecad.json", () => {})).toBe(false);
   startPlane();
-  undoNews();
-  expect(asks()).toBe(true);
-  expect(apply).not.toHaveBeenCalled();
-  press("Throw it away");
-  expect(apply).toHaveBeenCalledTimes(1);
-});
-
-test("a file that comes in later waits for what was started since", () => {
-  const goBack = vi.fn<() => void>();
-  expect(holdFile("other.ecad.json", goBack)).toBe(false);
-  startPlane();
-  act(() => expect(holdFile("other.ecad.json", goBack)).toBe(true));
-  press("Stay here");
-  expect(goBack).toHaveBeenCalledTimes(1);
-  expect(usePlane.getState().draft?.offset).toBe("7");
-  act(() => void holdFile("other.ecad.json", goBack));
-  press("Finish it first");
+  act(() => expect(holdFile("other.ecad.json", () => {})).toBe(true));
   expect(step("far")).toMatchObject(panels.plane.done);
   expect(open).toHaveBeenCalledWith("other.ecad.json");
 });
 
-test("keys don't reach what is behind the question", () => {
-  startPlane();
-  goToLid();
-  const finish = screen.getByRole("button", { name: "Finish it first" });
-  finish.focus();
-  fireEvent.click(document.body, { detail: 1 });
-  expect(document.activeElement).toBe(finish);
-  fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
-  expect(openFile()).toBe(file);
-  expect(asks()).toBe(true);
-});
-
-test("Undo and Redo wait if they would go to another document", () => {
+test("Undo and Redo go to another document, also with a panel open", () => {
   act(run("newDocument"));
   act(run("undo"));
   expect(shown()).toBe("Base");
   act(panels.plane.begin);
-  act(panels.plane.change);
-  act(run("redo"));
-  expect(useWindow.getState().notice).toContain("Finish the plane first.");
-  expect(usePlane.getState().draft?.offset).toBe("7");
-  expect(shown()).toBe("Base");
-  press("Cancel");
   act(run("redo"));
   expect(shown()).toBe("Document 1");
+  expect(usePlane.getState().draft).toBeUndefined();
 });

@@ -25,11 +25,10 @@ import {
   choose,
   chooseStays,
   editJoint,
-  escapeJoint,
+  closeJoint,
   flipOver,
   unpick,
   whyNotDone,
-  whyNotYet,
 } from "./mode";
 import { isSliding, tidied } from "./slide";
 import { joinedPlaces, type Kind, useJoint } from "./state";
@@ -145,15 +144,19 @@ const isWaiting = () => {
 };
 /** So that the panel asks again right away, as if someone took their time between two changes. */
 const letTimePass = () => vi.setSystemTime(Date.now() + 1000);
+const rebuild = () =>
+  useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
 /** The page builds what is in the file by now, and the engine answers the panel. */
 const answered = () =>
   act(async () => {
     letTimePass();
-    useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
+    rebuild();
     await settled();
-    while (isWaiting()) {
+    while (isWaiting() || !useServer.getState().saved) {
       await new Promise((done) => setTimeout(done, 10));
       letTimePass();
+      // Each change that the panel saves is built too.
+      if (!useServer.getState().saved) rebuild();
       await settled();
     }
     letTimePass();
@@ -181,9 +184,8 @@ const placesOf = (joint: Joint | undefined) => placesIn(joint) as JointPlace[] |
 
 const madeAndChanged = async (kind: Kind) => {
   await begin(kind);
-  expect(openFile()).toBe(file); // Nothing before OK.
   expect(useJoint.getState().look?.places?.arm).toBeDefined();
-  await press("OK");
+  await press("Close");
   expect(joints()).toMatchObject([{ kind, name: "Joint 1", parts: ["base", "arm"] }]);
   // Both faces look up already, so the arm stays upright. What can slide up stays where it is.
   expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
@@ -197,32 +199,33 @@ const madeAndChanged = async (kind: Kind) => {
   await type("Offset", "3");
   act(flipOver);
   await answered();
-  await press("OK");
+  await press("Close");
   expect(placesOf(joints()[0])).toMatchObject([{ offset: [0, 0, 3] }, {}]);
   expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
   // Upside down on the base, as a ball doesn't mind.
   expect(armAt()?.moved?.[2]).toBeCloseTo(isUp ? 15 : kind === "ball" ? 7 : 19);
-  expect(undos()).toBe(2);
+  expect(undos()).toBe(3);
 
   act(() => select({ kind: "joint", part: "", name: "joint-1" }));
   act(() => runCommand(commandOf("delete")));
   await answered();
   expect(joints()).toEqual([]);
-  expect(undos()).toBe(3);
+  expect(undos()).toBe(4);
   act(() => void undo());
   expect(joints()).toHaveLength(1);
+  act(() => void undo());
   act(() => void undo());
   expect(placesOf(joints()[0])?.[1]?.reverse).toBeUndefined();
   act(() => void undo());
   expect(openFile()).toEqual(file);
 };
 test.each<Kind>(["rigid", "slider", "ball"])(
-  "a %s joint is made, changed, flipped and deleted, each as one step to undo",
+  "a %s joint is made, changed, flipped and deleted, and each change is one step to undo",
   madeAndChanged,
 );
 // These go the same way as the ones above.
 test.each<Kind>(["revolute", "cylindrical", "pin-slot", "planar"])(
-  "a %s joint is made, changed, flipped and deleted, each as one step to undo",
+  "a %s joint is made, changed, flipped and deleted, and each change is one step to undo",
   { tags: "dormant" },
   madeAndChanged,
 );
@@ -232,7 +235,7 @@ test("parts that stay keep their places, and the joint says how far apart they a
   act(() => chooseStays(true));
   await answered();
   expect(useJoint.getState().look?.places).toBeUndefined();
-  await press("OK");
+  await press("Close");
   expect(armAt()).toEqual({ moved: [80, 0, 0] });
   expect(placesOf(joints()[0])?.[1]?.offset).toEqual([-75, 10, 4]);
 });
@@ -259,7 +262,7 @@ test("a joint that lost its place can be picked again", async () => {
   expect(screen.getByText("Gone. Pick something else.")).toBeTruthy();
   act(() => choose(top("arm")));
   await answered();
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({
     name: "Hinge",
     places: [{ z: "base/top" }, { at: { on: "arm/top" }, z: "arm/top" }],
@@ -294,12 +297,12 @@ test("a hinge in numbers asks for a place before its parts can move", () => {
 
 test("a joint that can't be met with another one warns, and can still be kept", async () => {
   await begin();
-  await press("OK");
+  await press("Close");
   await answered();
   await begin();
   await type("Offset", "9");
   expect(useJoint.getState().look?.warnings.join()).toMatch(/can't be met together/);
-  await press("OK");
+  await press("Close");
   expect(joints()).toHaveLength(2);
   expect(joints()[1]?.name).toBe("Joint 2");
 });
@@ -309,7 +312,7 @@ test("a face that is taken out and picked again gives the same joint", async () 
   const before = useJoint.getState().draft;
   act(() => unpick(1));
   act(() => choose(top("arm")));
-  expect(useJoint.getState().draft).toEqual(before);
+  expect(useJoint.getState().draft).toEqual({ ...before, isTouched: true });
   act(flipOver);
   expect(useJoint.getState().draft).toMatchObject({ flip: true, isNearest: false });
   act(() => unpick(0));
@@ -340,14 +343,13 @@ test("the switches say what a joint is, and the kinds set the switches", async (
   expect(left()).toBe("The two can still slide two ways.");
   await press("Free everything");
   expect(screen.getAllByText(/With everything free, a joint does nothing/)).not.toHaveLength(0);
-  await press("OK");
-  expect(joints()).toEqual([]);
+  expect(joints()).toMatchObject([{ kind: "custom", slides: ["y", "z"] }]);
   await press("Hold everything");
   expect(kindNow()).toBe("rigid");
   fireEvent.change(screen.getByRole("combobox", { name: "Kind" }), { target: { value: "slider" } });
   expect(screen.getByRole("button", { name: "Free z" }).getAttribute("aria-pressed")).toBe("true");
   await press("Free x");
-  await press("OK");
+  await press("Close");
   expect(joints()).toMatchObject([{ kind: "custom", slides: ["x", "z"], name: "Joint 1" }]);
   expect(joints()[0]).not.toHaveProperty("turns_around");
   // What can slide stays where it is. Only y is brought together.
@@ -361,7 +363,7 @@ test("a hinge around the red line is written as one, the nearer way round", asyn
   await begin();
   await press("Turn around x, the red line");
   expect(useJoint.getState().look?.flips).toBe(true);
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({ kind: "revolute", z_is: "x", places: [{}, { turn: 180 }] });
   const was = armAt();
   await answered();
@@ -369,7 +371,7 @@ test("a hinge around the red line is written as one, the nearer way round", asyn
   await answered();
   expect(useJoint.getState().draft).toMatchObject({ stays: false, flip: true, turns: "x" });
   await type("Offset", "1");
-  await press("OK");
+  await press("Close");
   const [x, y, z] = was!.moved!;
   [x, y, z + 1].forEach((each, index) => expect(armAt()?.moved?.[index]).toBeCloseTo(each));
 });
@@ -380,7 +382,7 @@ test("Center puts a place halfway between two faces", async () => {
   screen.getByText("Click the face opposite");
   act(() => choose({ on: "base/bottom", as: "flat", part: "base" }));
   await answered();
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({
     kind: "rigid",
     places: [{ between: ["base/top", "base/bottom"] }, { z: "arm/top" }],
@@ -392,7 +394,7 @@ test("Center puts a place halfway between two faces", async () => {
 
 test("a slider that is opened stays as far out as it is", async () => {
   await begin("slider");
-  await press("OK");
+  await press("Close");
   const { moved, ...turned } = armAt()!;
   const [x, y, z] = moved!;
   act(() => placeParts({ arm: { ...turned, moved: [x, y, z + 50] } }));
@@ -401,7 +403,7 @@ test("a slider that is opened stays as far out as it is", async () => {
   await answered();
   expect(useJoint.getState().look?.places?.arm?.moved?.[2]).toBeCloseTo(z + 50);
   await type("Offset", "1");
-  await press("OK");
+  await press("Close");
   expect(armAt()?.moved?.[2]).toBeCloseTo(z + 51);
 });
 
@@ -414,7 +416,7 @@ const slide = async (name: string, to: number) => {
 };
 const armNow = () => joinedPlaces(useJoint.getState())?.arm;
 
-test("limits stop the slider, and OK keeps where it is as one step to undo", async () => {
+test("limits stop the slider, and where it ends up is kept", async () => {
   await begin("slider");
   await type("Lowest distance", "0");
   await type("Highest distance", "30");
@@ -425,29 +427,29 @@ test("limits stop the slider, and OK keeps where it is as one step to undo", asy
   await slide("Distance", 500);
   const far = armNow()!.moved![2];
   expect(Math.abs(far - start)).toBeCloseTo(30);
-  expect(openFile()).toBe(file);
   // A change to something else leaves it there.
   await type("Highest distance", "25");
   expect(Math.abs(armNow()!.moved![2] - start)).toBeCloseTo(25);
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({ slide_limits: { min: 0, max: 25 } });
   expect(Math.abs(armAt()!.moved![2] - start)).toBeCloseTo(25);
-  expect(undos()).toBe(1);
+  // The joint, its two ends, twice the slider, and its end once more.
+  expect(undos()).toBe(6);
 
   // Only the slider, and nothing else.
   await answered();
   act(() => editJoint("joint-1"));
   await answered();
   await slide("Distance", 5);
-  await press("OK");
+  await press("Close");
   expect(Math.abs(armAt()!.moved![2] - start)).toBeCloseTo(5);
-  expect(undos()).toBe(2);
+  expect(undos()).toBe(7);
 });
 
 test("another offset leaves the limits of a joint that stays where they were", async () => {
   await begin("revolute");
   await slide("Angle", 40);
-  await press("OK");
+  await press("Close");
   await answered();
   act(() => editJoint("joint-1"));
   await answered();
@@ -456,22 +458,23 @@ test("another offset leaves the limits of a joint that stays where they were", a
   await type("Lowest angle", "-10");
   await type("Highest angle", "40");
   expect(useJoint.getState().look?.at?.angle).toBeCloseTo(40);
+  const at = armAt();
   await type("Offset", "5");
   expect(useJoint.getState().look?.at?.angle).toBeCloseTo(40);
+  expect(armAt()).toEqual(at);
   expect(screen.queryByText(/limits now count/)).toBeNull();
   const on = "base/side";
   act(() => choose({ on, as: "flat", part: "base", or: [{ on, as: "spot", at: "center" }] }));
   expect(screen.getByText(/limits now count/)).toBeTruthy();
 });
 
-test("limits that can't be are said before OK", async () => {
+test("limits that can't be are said, and the last ones that can stay", async () => {
   await begin("revolute");
   await type("Lowest angle", "20");
   expect(screen.getAllByText(/both/)).not.toEqual([]);
   await type("Highest angle", "10");
   expect(screen.getAllByText(/lowest one comes first/)).not.toEqual([]);
-  await press("OK");
-  expect(joints()).toEqual([]);
+  expect(joints()[0]).not.toHaveProperty("limits");
   await type("Highest angle", "50");
   // It starts inside them.
   expect(useJoint.getState().look?.at?.angle).toBeCloseTo(20);
@@ -490,14 +493,13 @@ test("the angle slider goes to both of its ends, and back the way it came", asyn
   }
 });
 
-test("OK waits for the slider, and not for good if the engine refuses", async () => {
+test("closing waits for the slider, and not for good if the engine refuses", async () => {
   await begin("revolute");
   fireEvent.change(screen.getByRole("slider", { name: "Angle" }), { target: { value: "50" } });
-  // Going somewhere else can't finish it yet.
-  expect(whyNotYet(useJoint.getState().draft!)).toMatch(/still working out/);
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
-  expect(joints()).toEqual([]);
-  await act(() => expect.poll(joints).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(useJoint.getState().draft).toBeDefined();
+  await act(() => expect.poll(() => useJoint.getState().draft).toBeUndefined());
+  expect(armAt()?.turned?.angle).toBeCloseTo(50);
   await answered();
 
   act(() => editJoint("joint-1"));
@@ -505,20 +507,25 @@ test("OK waits for the slider, and not for good if the engine refuses", async ()
   const { askJoints } = useServer.getState();
   useServer.setState({ askJoints: () => Promise.resolve("No.") });
   fireEvent.change(screen.getByRole("slider", { name: "Angle" }), { target: { value: "20" } });
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
-  await act(() => expect.poll(() => useJoint.getState().isFinishing).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await act(() => expect.poll(() => useJoint.getState().draft).toBeUndefined());
+  expect(armAt()?.turned?.angle).toBeCloseTo(50);
   useServer.setState({ askJoints });
 });
 
-const refusal = () => screen.queryAllByText("They can't meet.", { selector: "p.sticky" });
-test("a problem that is found after OK is said in the panel", async () => {
-  await begin("revolute");
-  const { look } = useJoint.getState();
-  act(() => useJoint.setState({ isFinishing: true }));
-  expect(refusal()).toHaveLength(0);
-  act(() => useJoint.setState({ look: { ...look!, problem: "They can't meet." } }));
+test("a problem that is found after closing is said", async () => {
+  const { askJoints } = useServer.getState();
+  useServer.setState({ askJoints: () => Promise.resolve("They can't meet.") });
+  act(() => {
+    runCommand(commandOf("joint"));
+    choose(top("base"));
+    choose(top("arm"));
+  });
+  await press("Close");
+  expect(useJoint.getState().draft).toBeUndefined();
   expect(joints()).toEqual([]);
-  expect(refusal()).toHaveLength(1);
+  expect(useWindow.getState().notice).toContain("They can't meet.");
+  useServer.setState({ askJoints });
 });
 
 test("a slider goes to round numbers, and to both ends", () => {
@@ -536,33 +543,34 @@ test("the way of a slot goes with the slot", async () => {
   expect(useJoint.getState().draft?.sides[0]?.x).toBeUndefined();
 });
 
-test("nothing is kept while something is missing or wrong", async () => {
+test("nothing is made while something is missing, and what is wrong isn't kept", async () => {
   act(() => runCommand(commandOf("joint")));
   act(() => choose(top("base")));
   await answered();
-  expect(screen.getByRole("button", { name: "OK" }).getAttribute("aria-disabled")).toBe("true");
+  expect(joints()).toEqual([]);
   act(() => choose({ on: "XY", as: "flat" }));
   expect(useWindow.getState().notice).toMatch(/isn't in a part/);
   act(() => choose(top("arm")));
+  await answered();
+  const made = openFile();
   for (const wrong of ["", "2 *"]) {
     await type("Offset", wrong);
-    await press("OK");
-    expect(joints()).toEqual([]);
+    expect(openFile()).toBe(made);
   }
   await type("Offset", "gap * 2");
   expect(useJoint.getState().look?.problem).toBeUndefined();
-  act(() => void escapeJoint()); // Esc keeps what was done, as everywhere.
+  act(closeJoint);
   await answered();
   expect(placesOf(joints()[0])?.[0]?.offset).toEqual([0, 0, "gap * 2"]);
 });
 
-test("OK right away waits for the engine", async () => {
+test("closing right away waits for the engine", async () => {
   act(() => {
     runCommand(commandOf("joint"));
     choose(top("base"));
     choose(top("arm"));
   });
-  fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(joints()).toEqual([]);
   await answered();
   expect(joints()).toHaveLength(1);
@@ -570,25 +578,26 @@ test("OK right away waits for the engine", async () => {
   expect(useSelection.getState().selected).toMatchObject([{ kind: "joint", name: "joint-1" }]);
 });
 
-test.each(["Finish it first", "Throw it away"])(
-  "going to another document asks what to do with it: %s",
-  async (answer) => {
-    const lid = { id: "lid", name: "Lid", parts: [], steps: [], joints: [] };
-    const two = { ...file, documents: [...file.documents, lid] };
-    act(() => openForTest(two));
-    await begin();
-    act(() => showDocument(lid));
-    expect(screen.getByRole("dialog", { name: "The joint isn't finished" })).toBeTruthy();
-    await press(answer);
-    expect(currentDocument()?.name).toBe("Lid");
-    expect(openFile()?.documents[0]?.joints).toHaveLength(answer === "Throw it away" ? 0 : 1);
-    expect(useJoint.getState().draft).toBeUndefined();
-  },
-);
+test("going to another document waits for the engine, and keeps the joint", async () => {
+  const lid = { id: "lid", name: "Lid", parts: [], steps: [], joints: [] };
+  act(() => openForTest({ ...file, documents: [...file.documents, lid] }));
+  await answered();
+  act(() => {
+    runCommand(commandOf("joint"));
+    choose(top("base"));
+    choose(top("arm"));
+    showDocument(lid);
+  });
+  expect(currentDocument()?.name).toBe("D");
+  await answered();
+  expect(currentDocument()?.name).toBe("Lid");
+  expect(openFile()?.documents[0]?.joints).toHaveLength(1);
+  expect(useJoint.getState().draft).toBeUndefined();
+});
 
 test("something else that deletes the joint closes its panel", async () => {
   await begin();
-  await press("OK");
+  await press("Close");
   await answered();
   act(() => editJoint("joint-1"));
   act(() => useServer.setState({ file }));
@@ -610,7 +619,7 @@ test("a connection that drops while the engine is asked doesn't leave the panel 
   act(() => useServer.setState({ connection: "connected" }));
   await answered();
   expect(useJoint.getState().look?.problem).toBeUndefined();
-  await press("OK");
+  await press("Close");
   expect(joints()).toHaveLength(1);
 });
 
@@ -635,13 +644,13 @@ test("a flipped hinge that turns around another line leaves its parts where they
   await begin("revolute");
   act(flipOver);
   await answered();
-  await press("OK");
+  await press("Close");
   await answered();
   const before = armAt()!;
   act(() => editJoint("joint-1"));
   await answered();
   await press("Turn around x, the red line");
-  await press("OK");
+  await press("Close");
   expect(joints()).toMatchObject([{ kind: "revolute", z_is: "x" }]);
   const after = armAt()!;
   expect(after.moved?.map((each) => Math.round(each * 1000))).toEqual(
@@ -655,13 +664,12 @@ test("a joint that turned every way isn't thrown over when it is held", async ()
   act(() => placeParts({ arm: { moved: [80, 0, 30], turned: { around: [1, 0, 0], angle: 180 } } }));
   await answered();
   await begin("ball");
-  await press("OK");
+  await press("Close");
   await answered();
   act(() => editJoint("joint-1"));
   await answered();
   await press("Hold everything");
-  expect(useJoint.getState().look?.flips).toBe(true);
-  await press("OK");
+  await press("Close");
   expect(joints()).toMatchObject([{ kind: "rigid", places: [{}, { reverse: true }] }]);
   expect(armAt()?.turned?.angle).toBeCloseTo(180);
 });
@@ -672,23 +680,23 @@ test("a hinge around the red line is at 0 between two faces that meet, and opens
   await begin();
   await press("Turn around x, the red line");
   expect(useJoint.getState().look?.at?.angle).toBeCloseTo(0);
-  await press("OK");
+  await press("Close");
   expect(placesOf(joints()[0])?.[1]?.reverse).toBe(true);
   const before = openFile();
   await answered();
   act(() => editJoint("joint-1"));
   await answered();
   expect(useJoint.getState().draft).toMatchObject({ stays: false, flip: false, isHalf: true });
-  await press("OK");
+  await press("Close");
   expect(openFile()).toBe(before);
 });
 
-test("OK waits for the other face of Center", async () => {
+test("Center keeps the joint as it was until its other face is picked", async () => {
   await begin();
+  const made = openFile();
   await press("Center second");
   expect(askFor(useJoint.getState().draft!)).toMatch(/face opposite/);
-  await press("OK");
-  expect(joints()).toEqual([]);
+  expect(openFile()).toBe(made);
   await press("Pick first");
   expect(askFor(useJoint.getState().draft!)).toBeUndefined();
 });

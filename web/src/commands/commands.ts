@@ -1,15 +1,13 @@
 import { saveCamera, switchEdge, whyNotEdge } from "@/cameras/mode";
 import { useCameras } from "@/cameras/state";
-import { whyNotWhileCustomizing } from "@/customizing/state";
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
-import { isCombining, whyNotBesideCombine } from "@/combining/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
+import { isCombining } from "@/combining/state";
 import { switchRender, whyNotRender } from "@/render/mode";
 import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
+import { isBlending } from "@/blend/state";
 import { startExport, whyNotExport } from "@/export/mode";
 import { isExporting } from "@/export/state";
 import { pickImport, whyNotImport } from "@/importing/mode";
@@ -27,7 +25,7 @@ import {
   whyNotEditExtrude,
   whyNotExtrude,
 } from "@/extrude/mode";
-import { isMaking, whyNotBesideExtrude } from "@/extrude/state";
+import { isMaking } from "@/extrude/state";
 import {
   groupSelected,
   nextProblem,
@@ -48,29 +46,22 @@ import {
   whyNotShowAll,
 } from "@/hiding/mode";
 import { startHole, whyNotHole } from "@/hole/mode";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
+import { isDrilling } from "@/hole/state";
 import { startQuick, whyNotPipe, whyNotQuick } from "@/quick/mode";
-import { useQuick, whyNotBesideQuick } from "@/quick/state";
+import { useQuick } from "@/quick/state";
 import { startJoint, whyNotJoint } from "@/joint/mode";
 import { copyNames, whyNotCopyName } from "@/model/copyName";
 import { whyNotSelected } from "@/model/works";
-import { isJointing, whyNotBesideJoint } from "@/joint/state";
+import { isJointing } from "@/joint/state";
 import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
-import { startBrowsing } from "@/leaving/browsing";
+import { startBrowsing, startSaveAs } from "@/leaving/browsing";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
 import { editPlaced, startPlacing, whyNotEditPlaced, whyNotPlace } from "@/plane/mode";
-import {
-  copyDocument,
-  dropDocument,
-  makeDocument,
-  startDraft,
-  whyNotRedoYet,
-  whyNotUndoYet,
-} from "@/leaving/moves";
+import { copyDocument, dropDocument, makeDocument, startDraft } from "@/leaving/moves";
 import {
   flipSection,
   openSection,
@@ -79,7 +70,7 @@ import {
   whyNotFlip,
   whyNotSection,
 } from "@/section/mode";
-import { useSection, whyNotBesideSection } from "@/section/state";
+import { useSection } from "@/section/state";
 import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
 import {
@@ -96,15 +87,15 @@ import {
 import { startRattle, stopRattle, useRattle } from "@/sketch/rattle";
 import { copySelected, paste, whyNotCopy, whyNotPaste } from "@/sketch/moving/clipboard";
 import { editLoft, startLoft, whyNotEditLoft, whyNotLoft } from "@/loft/mode";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
+import { isLofting } from "@/loft/state";
 import { editArray, startArray, whyNotEditArray, whyNotArray } from "@/array/mode";
 import { editShell, startShell, whyNotEditShell, whyNotShell } from "@/shell/mode";
 import { editThread, startThread, whyNotEditThread, whyNotThread } from "@/thread/mode";
-import { isArraying, whyNotBesideArray } from "@/array/state";
+import { isArraying } from "@/array/state";
 import { editMirror, startMirror, whyNotEditMirror, whyNotMirror } from "@/mirror/mode";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
+import { isMirroring } from "@/mirror/state";
+import { isShelling } from "@/shell/state";
+import { isThreading } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
 import { runConstruction, whyNotConstruction } from "@/sketch/construction";
 import { constrainSelected } from "@/sketch/tools/constraints";
@@ -122,18 +113,12 @@ import {
   whyNoFile,
   whyNotDeleteDocument,
   whyNotRenameFile,
+  whyNotSaveAs,
 } from "@/state/file";
+import { startVariable, useNewVariable } from "@/variables/newVariable";
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
-import {
-  hidePanel,
-  isShown,
-  say,
-  showPanel,
-  startRename,
-  startVariable,
-  useWindow,
-} from "@/state/window";
+import { hidePanel, isShown, say, showPanel, startRename, useWindow } from "@/state/window";
 import { MODEL, startNaming, showLayout } from "@/state/layouts";
 import type { Light } from "@/view/looks";
 import {
@@ -154,7 +139,10 @@ export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as
 export interface Command {
   id: string;
   name: string;
-  menu: (typeof MENUS)[number];
+  /** Left out for what has a place of its own. The search finds it all the same. */
+  menu?: (typeof MENUS)[number];
+  /** Where it is, if not in a menu. The search says so. */
+  where?: string;
   icon: IconName;
   /** Names as `keyOf` gives them. The first one is shown. */
   keys?: string[];
@@ -250,43 +238,10 @@ function whyNotSave() {
 
 const list = [
   {
-    id: "newDocument",
-    name: "New document",
-    menu: "File",
-    icon: "file",
-    whyNot: whyNoFile,
-    run: makeDocument,
-  },
-  {
-    id: "renameDocument",
-    name: "Rename document",
-    menu: "File",
-    icon: "rename",
-    whyNot: whyNoDocument,
-    run: () => startRename(currentId()),
-  },
-  {
-    id: "duplicateDocument",
-    name: "Duplicate document",
-    menu: "File",
-    icon: "copy",
-    whyNot: whyNoDocument,
-    run: () => copyDocument(currentId()),
-  },
-  {
-    id: "deleteDocument",
-    name: "Delete document",
-    menu: "File",
-    icon: "delete",
-    whyNot: whyNotDeleteDocument,
-    run: () => dropDocument(currentId()),
-  },
-  {
     id: "newFile",
     name: "New draft",
     menu: "File",
     icon: "plus",
-    startsGroup: true,
     help: "Starts with an empty file. It is only on the disk once you save it.",
     run: startDraft,
   },
@@ -326,6 +281,50 @@ const list = [
     },
   },
   {
+    id: "saveAs",
+    name: "Save as…",
+    menu: "File",
+    icon: "save",
+    keys: ["Ctrl+Shift+S"],
+    help: "Makes a copy in any folder, and goes on in that one. The file from before stays as it was.",
+    also: "copy duplicate",
+    whyNot: whyNotSaveAs,
+    run: startSaveAs,
+  },
+  // These are in the list of documents, at the top of the Outline.
+  {
+    id: "newDocument",
+    name: "New document",
+    where: "Documents",
+    icon: "file",
+    whyNot: whyNoFile,
+    run: makeDocument,
+  },
+  {
+    id: "renameDocument",
+    name: "Rename document",
+    where: "Documents",
+    icon: "rename",
+    whyNot: whyNoDocument,
+    run: () => startRename(currentId()),
+  },
+  {
+    id: "duplicateDocument",
+    name: "Duplicate document",
+    where: "Documents",
+    icon: "copy",
+    whyNot: whyNoDocument,
+    run: () => copyDocument(currentId()),
+  },
+  {
+    id: "deleteDocument",
+    name: "Delete document",
+    where: "Documents",
+    icon: "delete",
+    whyNot: whyNotDeleteDocument,
+    run: () => dropDocument(currentId()),
+  },
+  {
     id: "import",
     name: "Import…",
     menu: "File",
@@ -353,8 +352,7 @@ const list = [
     menu: "Edit",
     icon: "undo",
     keys: ["Ctrl+Z"],
-    whyNot: () =>
-      canUndo() || isAdding() || isEnding() ? whyNotUndoYet() : "There's nothing to undo.",
+    whyNot: () => (canUndo() || isAdding() || isEnding() ? undefined : "There's nothing to undo."),
     run: () => {
       settleTool();
       // What was only just asked for is what this takes back.
@@ -367,7 +365,7 @@ const list = [
     menu: "Edit",
     icon: "redo",
     keys: ["Ctrl+Y", "Ctrl+Shift+Z"],
-    whyNot: () => (canRedo() ? whyNotRedoYet() : "There's nothing to redo."),
+    whyNot: () => (canRedo() ? undefined : "There's nothing to redo."),
     run: redo,
   },
   {
@@ -936,22 +934,8 @@ const list = [
     menu: "Modify",
     icon: "dimension",
     help: "Gives a size a name you can use anywhere in the file.",
-    whyNot: () =>
-      whyNoFile() ??
-      whyNotBesideExtrude() ??
-      whyNotBesideBlend() ??
-      whyNotBesideShell() ??
-      whyNotBesideThread() ??
-      whyNotBesideArray() ??
-      whyNotBesideMirror() ??
-      whyNotBesideLoft() ??
-      whyNotBesideCombine() ??
-      whyNotBesideHole() ??
-      whyNotBesideQuick() ??
-      whyNotBesideJoint() ??
-      whyNotBesideDeleting() ??
-      whyNotBesideSection(),
-    isOn: () => Boolean(useWindow.getState().draft),
+    whyNot: whyNoFile,
+    isOn: () => useNewVariable.getState().draft !== undefined,
     run: startVariable,
   },
 
@@ -1402,7 +1386,6 @@ export function commandOf(id: CommandId): Command {
 
 /** Why a command can't be used right now, if it can't. */
 export const whyNotRun = (command: Command) =>
-  whyNotWhileCustomizing(command.id) ??
   whyNotWhileRendering(command) ??
   // What is open already can be closed.
   (command.isOn?.() ? undefined : whyNotSelected(command.id)) ??

@@ -1,40 +1,21 @@
 import type { Vector3 } from "three";
-import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 import { usedUp } from "@/state/combining";
 
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
-import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { isDuplicating, useDuplicate } from "@/duplicating/state";
-import { useExport } from "@/export/state";
-import { isImporting, useImport } from "@/importing/state";
-import { isInserting, useInsert } from "@/inserting/state";
-import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
-import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
-import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
-import { isGrouping, useGrouping } from "@/grouping/state";
 import { isSame } from "@/isSame";
-import { places, type ShownPart, shownParts } from "@/model/open";
+import { hasParts, places, type ShownPart, shownParts } from "@/model/open";
 import { hiddenNow } from "@/hiding/look";
 import { wholeParts } from "@/section/shown";
-import { isPickingAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { isSectioning, useSection, whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import type { EcadFile, PartPlace } from "@/format";
 import type { Author, PartShift } from "@/server/messages";
 import type { Notice } from "@/server/store";
 import * as edits from "@/state/edits";
 import { bodiesIn } from "@/state/bodies";
+import { addPanel, mustWait } from "@/saving/panels";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
 
 import {
@@ -70,30 +51,6 @@ import {
 
 const { getState: get, setState: set } = useMove;
 
-/** Why no part can be moved now. */
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (hasDraft()) return "Finish the new variable first.";
-  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return (
-    whyNotBesidePlacing() ??
-    whyNotBesideExtrude() ??
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideLoft() ??
-    whyNotBesideCombine() ??
-    whyNotBesideHole() ??
-    whyNotBesideQuick() ??
-    whyNotBesideJoint() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection()
-  );
-}
-
 const partIn = (id: string, document = files.currentDocument()) =>
   document?.parts.find((part) => part.id === id);
 const nameOf = (id: string) => partIn(id)?.name ?? "The part";
@@ -115,7 +72,7 @@ export function partToMove(selected = useSelection.getState().selected, parts = 
 export const whyNotMove = () =>
   isMoving()
     ? undefined
-    : (whyNotNow() ?? (shownParts().length ? undefined : "There's no part to move yet."));
+    : (files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to move yet."));
 
 /** Starts with the part that is selected. Otherwise the next click picks one. */
 export function switchMove() {
@@ -123,13 +80,12 @@ export function switchMove() {
     stopMove();
     return;
   }
+  if (mustWait(switchMove)) return;
   const [first, ...others] = partsWith(useSelection.getState().selected);
   // A hidden one stays selected, so that the hint can say why it doesn't move.
   const isHidden = first !== undefined && !others.length && hiddenNow().has(first);
   const part = isHidden ? first : partToMove()?.solid.id;
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
-  usePickAgain.setState(usePickAgain.getInitialState(), true);
   hover(null);
   set({ isOn: true });
   select(part === undefined ? null : { kind: "part", part, name: "" });
@@ -143,13 +99,7 @@ export function stopMove() {
   set({ isOn: false, drag: undefined, moving: undefined });
 }
 
-/** Esc puts the tool away. Gives back whether it was for this. */
-export function escapeMove() {
-  if (!isMoving()) return false;
-  say("");
-  stopMove();
-  return true;
-}
+addPanel({ isOpen: isMoving, close: stopMove });
 
 // Dragging
 
@@ -392,7 +342,7 @@ const movedParts = () =>
   );
 
 export const whyNotPutBack = () =>
-  whyNotNow() ?? (movedParts().length ? undefined : "Select a part that was moved.");
+  files.whyNoDocument() ?? (movedParts().length ? undefined : "Select a part that was moved.");
 
 /** Puts the selected parts where they were drawn, as one step to undo. */
 export function putBack() {
@@ -472,30 +422,3 @@ function goOn(joined: Joined, before: EcadFile | null, notice: Notice | null) {
 files.useFile.subscribe((now, before) => {
   if (now.currentId !== before.currentId) dropDrag();
 });
-
-// One tool at a time. Nothing in this one is lost when another starts.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) stopMove();
-};
-useWindow.subscribe(stopFor(() => Boolean(useWindow.getState().draft)));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useExtrude.subscribe(stopFor(isExtruding));
-useBlend.subscribe(stopFor(isBlending));
-useLoft.subscribe(stopFor(isLofting));
-useShell.subscribe(stopFor(isShelling));
-useThread.subscribe(stopFor(isThreading));
-useArray.subscribe(stopFor(isArraying));
-useMirroring.subscribe(stopFor(isMirroring));
-useCombine.subscribe(stopFor(isCombining));
-useHole.subscribe(stopFor(isDrilling));
-useQuick.subscribe(stopFor(isQuick));
-useJoint.subscribe(stopFor(isJointing));
-useGrouping.subscribe(stopFor(isGrouping));
-useDeleting.subscribe(stopFor(isDeleting));
-useSection.subscribe(stopFor(isSectioning));
-useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
-useImport.subscribe(stopFor(isImporting));
-useInsert.subscribe(stopFor(isInserting));
-useDuplicate.subscribe(stopFor(isDuplicating));
-usePickAgain.subscribe(stopFor(isPickingAgain));

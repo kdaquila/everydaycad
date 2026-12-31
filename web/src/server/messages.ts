@@ -17,6 +17,7 @@ export type PageMessage =
   | Save
   | RenameFile
   | SaveDraft
+  | SaveCopy
   | Measure
   | Preview
   | Export
@@ -104,6 +105,7 @@ export type ServerMessage =
   | Working
   | FileRenamed
   | DraftSaved
+  | CopySaved
   | Versions
   | VersionContents
   | VersionNamed
@@ -212,6 +214,38 @@ export interface SaveDraft {
   to: FileName;
 }
 /**
+ * Make another file of what the page shows, in any folder that the person at the app picked, with the pictures and imported files that it uses. It never takes the place of a file. The open file isn't touched. The reply is copy_saved or failed.
+ */
+export interface SaveCopy {
+  kind: "save_copy";
+  id: number;
+  /**
+   * The open file.
+   */
+  name: FileName;
+  file: Content;
+  /**
+   * The folder, as a whole path.
+   */
+  path: string;
+  /**
+   * What to call the copy.
+   */
+  to: FileName;
+  /**
+   * Its own for every copy. Sending the same one again has no further effect.
+   */
+  save_id: string;
+  /**
+   * The contents of the open file that this was made from, for the history of the copy.
+   */
+  seen?: Revision;
+  /**
+   * More pictures and imported files to bring along, which only an older version uses that the page can go back to.
+   */
+  also?: string[];
+}
+/**
  * Measure between two things that the page was sent. The reply is measured or failed, and may come after replies to later messages.
  */
 export interface Measure {
@@ -250,6 +284,10 @@ export interface Preview {
   id: number;
   name: FileName;
   file: Content;
+  /**
+   * The id of a step that is needed right away. If all of it would take too long, the shapes end at that step, and say so in ends_at. Building what is saved steps aside for that, and goes on afterwards.
+   */
+  first?: string;
 }
 /**
  * Make a file for other programs of some parts, or of one outline. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
@@ -988,6 +1026,10 @@ export interface Shapes {
    */
   reply_to?: number;
   revision: Revision;
+  /**
+   * The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+   */
+  ends_at?: string;
   parts: PartShape[];
   /**
    * Every sketch whose plane or face was found.
@@ -1486,6 +1528,27 @@ export interface DraftSaved {
    * The file.
    */
   to: FileName;
+  /**
+   * The same three as in files.
+   */
+  folder: string;
+  called: string;
+  path: string;
+}
+/**
+ * The copy is there. Only the page that asked for it goes on with it, in its folder.
+ */
+export interface CopySaved {
+  kind: "copy_saved";
+  reply_to: number;
+  /**
+   * The copy.
+   */
+  to: FileName;
+  /**
+   * What the copy held first.
+   */
+  revision: Revision;
   /**
    * The same three as in files.
    */

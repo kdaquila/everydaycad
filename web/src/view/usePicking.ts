@@ -171,6 +171,9 @@ function takerOf() {
   return isPlacing() ? { aim: aimBase, click: clickBase } : undefined;
 }
 
+/** Whether nothing asks for something in the view, so that a box can be drawn around parts. */
+export const canBoxParts = () => !isSketching() && !isPickingAgain() && !takerOf();
+
 /**
  * Hover lights things up. Click selects, with Shift to add, and a double click selects the whole
  * part. While sketching, `useSketchMouse` has the mouse instead.

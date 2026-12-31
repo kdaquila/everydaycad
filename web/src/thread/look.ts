@@ -12,7 +12,7 @@ export interface Trouble {
   choices: Thing[];
 }
 
-export const { useLook, problemNow, solidsBefore, solidOf, faceCalled } = makePickLook({
+export const { useLook, saving, problemNow, solidsBefore, solidOf, faceCalled } = makePickLook({
   useDraft: useThread,
   fileWith,
   troubleOf: ({ at: [field, own], ...said }): Trouble | undefined => {

@@ -110,7 +110,7 @@ function useField(r) { if (!r.make) return r.src; file().vars.push({ id: uid(), 
 /* ---------- actions ---------- */
 const stub = (id, name, menu, icon = id) => ({ id, name, menu, icon, stub: 1 });
 const A = [
-  { id: 'newdoc', name: 'New document', menu: 'File', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } },
+  { id: 'newdoc', name: 'New document', where: 'Documents', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } }, { ...stub('saveas', 'Save as…', 'File', 'save'), key: 'Ctrl Shift S' }, '-',
   stub('import', 'Import from another file…', 'File', 'insert'), '-', stub('step', 'Export STEP…', 'File', 'file'), stub('gltf', 'Export glTF…', 'File', 'file'), stub('stl', 'Export STL or 3MF…', 'File', 'file'),
   { id: 'undo', name: 'Undo', menu: 'Edit', key: 'Ctrl Z', run: () => undo('u', 'r') }, { id: 'redo', name: 'Redo', menu: 'Edit', key: 'Ctrl Y', run: () => undo('r', 'u') },
   { id: 'del', name: 'Delete', menu: 'Edit', key: 'Del', run: del },
@@ -139,25 +139,30 @@ const IS_PICK = new Set(['dim', 'coin', 'hv', 'mid', 'repick']);
 const act = id => A.find(a => a.id === id);
 const kinds = () => new Set(sel.map(s => s.t === 'feat' ? (feat(s.id)?.type === 'sketch' ? 'sk' : 'step') : s.t === 'face' ? (s.ref ? 'flat' : 'curved') : s.t));
 const spare = () => { const used = new Set(doc().feats.map(f => f.sketch)); return doc().feats.filter(f => f.type === 'sketch' && !used.has(f.id)).pop(); };
+const inSketch = id => !!editing('sketch') && (id === 'rect' || id === 'circle' || id === 'del' || IS_PICK.has(id));
 // The one place that knows when an action applies. Empty string: go ahead. Otherwise: what to do first.
 function why(id) {
   if (id === 'vsketch') return editing('sketch') ? '' : 'Open a sketch first';
   const a = act(id); if (!a || a.stub || a.menu === 'View' || id === 'save' || id === 'newvar') return '';
-  const f = editing(), k = kinds();
+  const f = editing();
   if (id === 'del' && f?.type === 'sketch') return conSel ? '' : 'Click a constraint or dimension first';
-  if (id === 'undo') return f?.type === 'sketch' ? (edit.u.length ? '' : 'Nothing to undo in this sketch') : f ? `Finish ${f.name} first` : H.u.length ? '' : 'Nothing to undo';
-  if (f?.type === 'sketch') return id === 'rect' || id === 'circle' ? '' : IS_PICK.has(id) ? (f.shape && !drawing ? '' : 'Draw a shape first') : 'Finish the sketch first';
-  if (f) return `Finish ${f.name} first`;
-  if (id === 'redo') return H.r.length ? '' : 'Nothing to redo';
+  if (id === 'undo') return f?.type === 'sketch' ? (edit.u.length ? '' : 'Nothing to undo in this sketch') : H.u.length || f ? '' : 'Nothing to undo';
+  if (inSketch(id)) return id === 'rect' || id === 'circle' || (f.shape && !drawing) ? '' : 'Draw a shape first';
+  return elsewhere(id, f);
+}
+// Starting it closes what is open, and an extrude takes the sketch that was.
+function elsewhere(id, f) {
+  const k = f?.type === 'sketch' && f.shape ? new Set(['sk']) : kinds();
+  if (id === 'redo') return !f && H.r.length ? '' : 'Nothing to redo';
   if (id === 'del') return k.has('sk') || k.has('step') ? '' : 'Select a step in the list first';
   if (IS_PICK.has(id)) return 'Open a sketch first';
   if (id === 'sketch' || id === 'rect' || id === 'circle') return '';
   if (id === 'extrude' || id === 'cut') {
-    const s = k.has('sk') ? feat(sel.find(s => s.t === 'feat').id) : k.size ? null : spare();
+    const s = k.has('sk') ? f || feat(sel.find(s => s.t === 'feat').id) : k.size ? null : spare();
     if (!s) return k.size && doc().feats.some(f => f.type === 'sketch') ? 'Select a sketch in the list first' : 'Draw a sketch first';
     return id === 'cut' && !s.host?.ext ? 'Pick a sketch drawn on a part first' : '';
   }
-  if (id === 'fillet') return sel.some(s => s.t === 'edge' && s.ref) || (!k.size && geo.edges.some(e => e.ref)) ? '' : k.has('edge') ? (sel.every(s => s.t !== 'edge' || s.label.startsWith('Smooth')) ? 'This edge is already smooth' : "This mockup can't round that edge") : k.size ? 'Select an edge first' : 'No sharp edges left to round';
+  if (id === 'fillet') return (f && geo.edges.some(e => e.ref)) || sel.some(s => s.t === 'edge' && s.ref) || (!k.size && geo.edges.some(e => e.ref)) ? '' : k.has('edge') ? (sel.every(s => s.t !== 'edge' || s.label.startsWith('Smooth')) ? 'This edge is already smooth' : "This mockup can't round that edge") : k.size ? 'Select an edge first' : 'No sharp edges left to round';
   return '';
 }
 function run(id) {
@@ -167,37 +172,40 @@ function run(id) {
   const no = why(id); if (no) return say(no + '.');
   if (!['undo', 'redo', 'save'].includes(id) && a.menu !== 'View') S.recent = [id, ...S.recent.filter(r => r !== id)].slice(0, 5);
   if (a.menu !== 'View') want = null; // turning the view doesn't interrupt choosing a plane
+  if (a.menu !== 'View' && !['undo', 'redo', 'save', 'newvar'].includes(id) && !inSketch(id)) giveWay();
   a.run();
 }
 const say = t => { msg = t; hint(); };
 function undo(from, to) { msg = "";
   if (editing('sketch')) { S.file = edit.u.pop(); drawing = drag = null; clearPick(); tool = 'select'; return all(); }
-  const h = H; if (!h[from].length) return;
+  giveWay(); const h = H; if (!h[from].length) return;
   h[to].push(snapFile()); S.file = h[from].pop(); S.dirty = true; sel = []; all();
 }
 const mark1 = () => edit.u.push(snapFile());
 const nextName = (t, base) => { const n = doc().feats.map(f => f.name.match(new RegExp('^' + base + ' (\\d+)$'))?.[1] | 0); return `${base} ${Math.max(0, ...n) + 1}`; };
-function begin(f) { const backup = snapFile(); f.id = uid(); doc().feats.push(f); edit = { id: f.id, isNew: true, backup, u: [] }; sel = []; }
-const busy = () => { if (!edit) return false; const f = editing(); say(f.type === 'sketch' ? 'Finish the sketch first.' : `Finish ${f.name} first.`); return true; };
+function begin(f) { const backup = snapFile(); f.id = uid(); doc().feats.push(f); edit = { id: f.id, backup, u: [] }; sel = []; }
+// Nothing waits for an open panel. What was done in it stays.
+function giveWay() {
+  if (!edit) return;
+  if (drawing) { S.file = edit.u.pop(); drawing = null; mark = null; }
+  if (!commit(true)) say("The last change wasn't kept.");
+}
 function open(id) {
-  if (busy()) return;
+  if (edit?.id === id) return; giveWay();
   const f = feat(id); if (!f) return;
   edit = { id, backup: snapFile(), u: [] }; sel = []; want = null; tool = 'select'; msg = '';
   if (f.type === 'sketch') { rebuild(); lookAt(f); }
   all();
 }
-function commit() {
-  const f = editing(); if (!f || !settle()) return;
-  if ((f.type === 'sketch' && !f.shape) || (f.type === 'fillet' && !f.edges.length)) return cancel();
-  H.u.push(edit.backup); H.r = []; S.dirty = true;
+function commit(anyway) {
+  const f = editing(), isKept = !f || settle(); if (!f || (!isKept && !anyway)) return isKept;
+  if ((f.type === 'sketch' && !f.shape) || (f.type === 'fillet' && !f.edges.length)) { cancel(); return isKept; }
+  if (JSON.stringify(edit.backup) !== JSON.stringify(snapFile())) { H.u.push(edit.backup); H.r = []; S.dirty = true; }
   if (f.type === 'sketch') { sel = [{ t: 'feat', id: f.id, label: f.name }]; step('draw'); }
   if (f.type === 'extrude') step('extrude'); if (f.type === 'fillet') step('fillet');
-  leave(); msg = ''; all();
+  leave(); msg = ''; all(); return isKept;
 }
-function cancel() { // a drawn sketch can still be brought back with redo, so a stray Esc never costs work
-  const f = editing(), lost = f?.type === 'sketch' && f.shape && edit.u.length; if (lost) H.r = [snapFile()];
-  if (edit) S.file = edit.backup; leave(); msg = ''; all(); if (lost) say('Sketch changes discarded. Ctrl Y brings them back.');
-}
+function cancel() { if (edit) S.file = edit.backup; leave(); msg = ''; all(); }
 function leave() { if (edit?.cam) { autoO = edit.cam.auto; fly(edit.cam); drawView(); } edit = null; tool = 'select'; drawing = drag = null; clearPick(); $('#dimin').hidden = true; }
 function dependents(id) { const out = new Set([id]); for (const f of doc().feats) if (out.has(f.sketch) || out.has(f.host?.ext) || (f.type === 'fillet' && f.edges.every(e => out.has(e.ext)))) out.add(f.id); return out; }
 function del() {
@@ -892,12 +900,12 @@ P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
   if (t.closest('#docbtn')) return docMenu(); if (b = t.closest('[data-open]')) return open(b.dataset.open);
   if (b = t.closest('[data-eye]')) { const p = d.parts.find(p => p.id === b.dataset.eye); p.hidden = !p.hidden; return all(); }
-  if (b = t.closest('.part')) { const p = d.parts.find(p => p.id === b.dataset.p); if (!p) return; if (t.closest('.tw')) { p.shut = !p.shut; return drawModel(); } if (edit) return busy(); d.open = p.id; sel = [{ t: 'part', id: p.id, label: p.name }]; msg = ''; want = null; return all(); }
+  if (b = t.closest('.part')) { const p = d.parts.find(p => p.id === b.dataset.p); if (!p) return; if (t.closest('.tw')) { p.shut = !p.shut; return drawModel(); } giveWay(); doc().open = p.id; sel = [{ t: 'part', id: p.id, label: p.name }]; msg = ''; want = null; return all(); }
   if (b = t.closest('.row')) { if (e.detail > 1) return open(b.dataset.f); if (edit) return; const f = feat(b.dataset.f); sel = [{ t: 'feat', id: f.id, label: f.name }]; msg = ''; want = null; paint(); $$('.row').forEach(r => r.classList.toggle('sel', r.dataset.f === f.id)); $$('.part').forEach(r => r.classList.remove('sel')); drawActions(); drawMat(); drawRead(); hint(); }
 };
-P.model.el.oncontextmenu = e => { const b = e.target.closest('.row'); if (!b) return; e.preventDefault(); const id = b.dataset.f; popup(e.clientX, e.clientY, [{ n: 'Edit', f: () => open(id) }, { n: 'Delete', i: 'del', k: 'Del', f: () => { if (busy()) return; sel = [{ t: 'feat', id }]; run('del'); } }]); };
+P.model.el.oncontextmenu = e => { const b = e.target.closest('.row'); if (!b) return; e.preventDefault(); const id = b.dataset.f; popup(e.clientX, e.clientY, [{ n: 'Edit', f: () => open(id) }, { n: 'Delete', i: 'del', k: 'Del', f: () => { giveWay(); if (!feat(id)) return; sel = [{ t: 'feat', id }]; run('del'); } }]); };
 function docMenu() {
-  if (busy()) return; const r = $('#docbtn').getBoundingClientRect(), f = file(), list = f.docs.map((d, i) => ({ n: d.name, i: 'file', on: i === f.di, f: () => { f.di = i; sel = []; msg = ''; want = null; all(); zoomTo(false); }, more: (x, y) => popup(x, y, [
+  giveWay(); const r = $('#docbtn').getBoundingClientRect(), f = file(), list = f.docs.map((d, i) => ({ n: d.name, i: 'file', on: i === f.di, f: () => { f.di = i; sel = []; msg = ''; want = null; all(); zoomTo(false); }, more: (x, y) => popup(x, y, [
     { n: 'Rename', f: () => ask(r.left, r.bottom + 4, 'New name', d.name, n => { touch(snapFile()); d.name = n; all(); }) },
     { n: 'Duplicate', f: () => { touch(snapFile()); f.docs.splice(i + 1, 0, copyDoc(d)); f.di = i + 1; sel = []; all(); } },
     { n: 'Delete', off: f.docs.length < 2, f: () => { touch(snapFile()); f.docs.splice(i, 1); f.di = clamp(f.di > i ? f.di - 1 : f.di, 0, f.docs.length - 1); sel = []; all(); say(`Deleted ${d.name}. Ctrl Z brings it back.`); } }]) }));
@@ -963,7 +971,7 @@ P.vars.el.onclick = e => {
   const t = e.target; if (t.closest('#addv')) return newVar();
   const rm = t.closest('[data-rm]'), us = t.closest('[data-use]');
   if (rm) { const v = file().vars.find(v => v.id === rm.dataset.rm), u = usesOf(v.name), go = () => { touch(snapFile()); file().vars = file().vars.filter(x => x !== v); all(); say(`Deleted ${v.name}. Ctrl Z brings it back.`); }; if (!u.length) return go(); const r = rm.getBoundingClientRect(); return popup(r.left - 240, r.top - 90, [{ n: `Delete ${v.name} anyway`, i: 'del', f: go }, { n: 'Keep it', f: () => {} }], { cap: `Used by ${where(u)}. Those keep their current size but will show a problem.` }); }
-  if (us) { const n = us.dataset.use, u = usesOf(n); if (busy()) return; sel = [...new Set(u.filter(x => x.d === doc()).map(x => x.f))].map(f => ({ t: 'feat', id: f.id, label: f.name })); want = null; msg = `${n} is used by ${where(u)}.`; all(); }
+  if (us) { giveWay(); const n = us.dataset.use, u = usesOf(n); sel = [...new Set(u.filter(x => x.d === doc()).map(x => x.f))].map(f => ({ t: 'feat', id: f.id, label: f.name })); want = null; msg = `${n} is used by ${where(u)}.`; all(); }
 };
 const where = u => [...u].sort((a, b) => (b.d === doc()) - (a.d === doc())).map(x => x.v ? x.v.name : `${x.f.name}${x.d === doc() ? '' : ' in ' + x.d.name}`).filter((x, i, a) => a.indexOf(x) === i).join(', ');
 
@@ -1012,7 +1020,7 @@ function panel() {
   else if (f.type === 'extrude') { const s = feat(f.sketch); b = `<div class="f"><span>Profile</span><span>${esc(s.name)}</span></div><label class="f"><span>Operation</span><select id="xop">${opt(s.host?.ext ? ['Add', 'Remove', 'New part'] : ['Add'], f.op)}</select></label>` + num('xd', 'Distance', f, 'depth'); }
   else if (f.type === 'fillet') b = `<div class="f"><span>Edges</span><div class="chips">${f.edges.map((e, i) => `<span>${e.kind === 'v' ? 'Corner' : 'Top'} of ${esc(feat(e.ext)?.name || '')}<button data-x="${i}" aria-label="Remove this edge">✕</button></span>`).join('')}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>` + num('fr', 'Radius', f, 'r');
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
-  p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="yes" id="ok" aria-label="Done" title="Done (Enter)">✓</button><button class="nope" id="no" aria-label="Cancel" title="Cancel (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel();
+  p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel();
 }
 const FIELD = { xd: 'depth', fr: 'r' };
 function settle() { // turn whatever is typed into a stored formula before accepting the step
@@ -1036,7 +1044,7 @@ function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); 
   p.addEventListener('pointerup', end); p.addEventListener('lostpointercapture', end);
   p.addEventListener('dblclick', e => { if (edit && !e.target.closest('button') && e.clientY - p.getBoundingClientRect().top < 36) { edit.at = null; placePanel(); } });
 }
-$('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } if (e.target.closest('#ok')) commit(); else if (e.target.closest('#no')) cancel(); else if (x && settle()) { editing().edges.splice(+x.dataset.x, 1); all(); } };
+$('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } if (e.target.closest('#no')) giveWay(); else if (x && settle()) { editing().edges.splice(+x.dataset.x, 1); all(); } };
 $('#edit').onpointerover = e => heatCon(e.target.closest('[data-con]')?.dataset.con || null); $('#edit').onpointerleave = () => heatCon(null);
 $('#edit').oninput = e => { const f = editing(), k = FIELD[e.target.id]; if (!k) return; try { const q = readField(e.target.value); (f.e ??= {})[k] = q.make ? String(r3(q.v)) : q.src; rebuild(); const x = e.target.parentNode.querySelector('.res'); x.textContent = (isNaN(e.target.value) ? '= ' + r3(q.v) : '') + ' mm'; } catch {} };
 $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; };
@@ -1063,7 +1071,7 @@ function search() { closePop(); hideCard(); $('#find').hidden = false; const q =
 function drawHits() {
   const q = $('#q').value.trim().toLowerCase(), all = A.filter(a => a.id), rec = q ? [] : S.recent.map(act);
   hits = q ? all.filter(a => a.name.toLowerCase().includes(q)).sort((a, b) => a.name.toLowerCase().indexOf(q) - b.name.toLowerCase().indexOf(q)) : [...rec, ...all.filter(a => !rec.includes(a))]; hi = clamp(hi, 0, Math.max(0, hits.length - 1));
-  $('#hits').innerHTML = hits.map((a, i) => (!q && i === 0 && rec.length ? '<p>Recent</p>' : '') + (!q && i === rec.length ? '<p>Everything</p>' : '') + `<button data-h="${i}" class="${i === hi ? 'on' : ''} ${a.stub || why(a.id) ? 'grey' : ''}">${ic(a.icon || a.id)}<span>${esc(a.name)}</span> <small>${esc(why(a.id) || a.menu)}</small><kbd>${esc(a.key || '')}</kbd></button>`).join('') || '<p>No action has that name.</p>';
+  $('#hits').innerHTML = hits.map((a, i) => (!q && i === 0 && rec.length ? '<p>Recent</p>' : '') + (!q && i === rec.length ? '<p>Everything</p>' : '') + `<button data-h="${i}" class="${i === hi ? 'on' : ''} ${a.stub || why(a.id) ? 'grey' : ''}">${ic(a.icon || a.id)}<span>${esc(a.name)}</span> <small>${esc(why(a.id) || a.menu || a.where)}</small><kbd>${esc(a.key || '')}</kbd></button>`).join('') || '<p>No action has that name.</p>';
   $('#hits .on')?.scrollIntoView({ block: 'nearest' });
 }
 const fire = i => { const a = hits[i]; $('#find').hidden = true; over.focus(); if (a) { step('search'); run(a.id); } };
@@ -1102,7 +1110,7 @@ function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i
 function hint() {
   const f = editing(); let t = msg; if (!t && want) t = want.msg;
   if (!t && f && conSel && tool === 'select') { const i = conInfo(f, conSel); t = i && (i.built ? `${i.n}, built into the rectangle.` : `${isDim(f, conSel) && con(f, conSel)?.t !== 'coin' && f.e?.[conSel] !== undefined ? 'Dimension' : i.n} selected. Press Delete to remove it.`); }
-  if (!t && f) t = { sketch: drawing ? (f.shape === 'rect' ? 'Click the opposite corner.' : 'Click to set the radius.') : tool === 'rect' ? 'Click the first corner.' : tool === 'circle' ? 'Click the center.' : IS_PICK.has(tool) ? PICK[tool][picks.length ? 1 : 0] : !f.shape ? 'Pick Rectangle or Circle to start drawing.' : free(f).length ? 'Blue parts can still move. Drag them, or tie them to the origin' + (f.host?.ext ? ' or the face.' : '.') : 'Fully defined. Press ✓ or Enter to finish.', extrude: 'Drag the orange arrow, or type a distance.', fillet: f.edges?.length ? 'Click more edges, or change the radius.' : 'Click the edges you want to round.', mate: '' }[f.type];
+  if (!t && f) t = { sketch: drawing ? (f.shape === 'rect' ? 'Click the opposite corner.' : 'Click to set the radius.') : tool === 'rect' ? 'Click the first corner.' : tool === 'circle' ? 'Click the center.' : IS_PICK.has(tool) ? PICK[tool][picks.length ? 1 : 0] : !f.shape ? 'Pick Rectangle or Circle to start drawing.' : free(f).length ? 'Blue parts can still move. Drag them, or tie them to the origin' + (f.host?.ext ? ' or the face.' : '.') : 'Fully defined. Press Enter to close it.', extrude: 'Drag the orange arrow, or type a distance.', fillet: f.edges?.length ? 'Click more edges, or change the radius.' : 'Click the edges you want to round.', mate: '' }[f.type];
   if (!t && sel.length) t = sel.length > 1 ? `${sel.length} selected` : sel[0].label; $('#hint').textContent = t || '';
 }
 
@@ -1136,7 +1144,7 @@ $('#layouts').onclick = e => {
 };
 
 /* ---------- mockup strip ---------- */
-const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Press ✓'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
+const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Close the sketch'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
 $('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, axes: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
@@ -1147,7 +1155,7 @@ addEventListener('keydown', e => {
   if (k === 'control' && !flip) { flip = true; }
   if (panelField) { if (k === 'enter') e.target.blur(); if (k === 'escape') { if (e.target.dataset.c) e.target.value = e.target.defaultValue; e.target.blur(); } return; }
   if (pie) { const n = DIR.findIndex(d => String(d[2]) === k); if (n >= 0) shutPie(n); if (k === 'escape') shutPie(-1); e.preventDefault(); return; }
-  if (k === 'escape') { if (!$('#pop').hidden) return closePop(); if (drawing) { S.file = edit.u.pop(); drawing = null; mark = null; return all(); } if (picks.length || placing) { clearPick(); msg = ''; hint(); dirty = true; return; } if (tool !== 'select') { tool = 'select'; clearPick(); mark = null; msg = ''; return all(); } if (conSel) { conSel = null; msg = ''; hint(); syncRows(); dirty = true; return; } if (edit) return cancel(); want = null; sel = []; msg = ''; return all(); }
+  if (k === 'escape') { if (!$('#pop').hidden) return closePop(); if (drawing) { S.file = edit.u.pop(); drawing = null; mark = null; return all(); } if (picks.length || placing) { clearPick(); msg = ''; hint(); dirty = true; return; } if (tool !== 'select') { tool = 'select'; clearPick(); mark = null; msg = ''; return all(); } if (conSel) { conSel = null; msg = ''; hint(); syncRows(); dirty = true; return; } if (edit) return giveWay(); want = null; sel = []; msg = ''; return all(); }
   if (k === 'enter' && edit && !e.target.matches?.('button') && !drawing) { e.preventDefault(); return commit(); }
   if (typing) return;
   if (k === ' ') { e.preventDefault(); return search(); }

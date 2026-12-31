@@ -3,11 +3,13 @@ import { create } from "zustand";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
+import { baseDocument, baseFile, lastSaved, madeNow, withMade } from "@/saving/made";
+import { knownBefore } from "@/model/before";
+import { builtNow } from "@/model/early";
 import { makeAsker } from "@/model/asking";
 import { isSameShape } from "@/model/isSameShape";
 import { usePreview } from "@/model/preview";
 import type { Problem, Thing } from "@/server/messages";
-import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { currentDocument, openFile, useFile } from "@/state/file";
@@ -53,14 +55,25 @@ export const before = (file: EcadFile, home: string, id: string): EcadFile => ({
   }),
 });
 
+/** What the file has to be with what is in the panel. */
+export function wantSaved() {
+  const { draft } = useExtrude.getState();
+  const [file, document] = [baseFile(), baseDocument()];
+  if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
+  const next = fileWith(draft, file, document);
+  return next ? withMade(next) : lastSaved(draft.id);
+}
+
+/** What has to be in the view. What it goes up to or along is picked from what was there before it. */
 function want(): LookState["wanted"] {
   const { draft } = useExtrude.getState();
-  const [file, document] = [openFile(), currentDocument()];
-  if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-  // Those of a step that is there already are picked from what was there before it.
-  if (draft.isPickingTarget || (draft.isPickingPath && draft.id))
-    return draft.id ? { file: before(file, document.id, draft.id) } : undefined;
-  return fileWith(draft, file, document);
+  const [file, document] = [baseFile(), baseDocument()];
+  if (!draft || !file || document?.id !== draft.documentId) return undefined;
+  if (draft.id && (draft.isPickingTarget || draft.isPickingPath))
+    return { file: before(file, document.id, draft.id) };
+  // The lines for a new sweep are found without what is in the view.
+  if (draft.isPickingTarget) return madeNow() ? { file } : undefined;
+  return wantSaved();
 }
 
 const { ask, forget } = makeAsker(
@@ -74,7 +87,14 @@ const { ask, forget } = makeAsker(
     usePreview.setState({ preview: { file, solids, step } });
     if (step) set({ look: judge(file, solids.problems, step) });
   },
+  () => get().wanted?.step,
 );
+
+/** Whether the engine has looked at this. */
+export function isChecked(file: EcadFile) {
+  const { wanted, look } = get();
+  return look !== undefined && look.file === wanted?.file && isSameShape(wanted.file, file);
+}
 
 /** Why this can't be, if a part would need its own copy. Whatever else is wrong then comes from that. */
 export function circleIn(file: EcadFile) {
@@ -91,7 +111,7 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
   const isAt = ({ where }: Problem, id: string) => `${where}/`.startsWith(`${at}${id}/`);
   const field = targetField(useExtrude.getState().draft?.kind ?? "extrude");
   const own = problems.filter((problem) => isAt(problem, step));
-  const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));
+  const known = knownBefore();
   return {
     file,
     problem: own[0]?.message,
@@ -107,21 +127,22 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
 const othersIn = (home: EcadDocument | undefined, step: string) =>
   home?.steps.filter(({ id }) => id !== step) ?? [];
 
-/** The solids that were there when the preview was saved. */
-let held: { file: EcadFile | null; solids: Solids | null } | undefined;
+/** What the preview is of that is still in the view after its panel closed. */
+let held: EcadFile | undefined;
 
 /**
  * Leaves the preview in the view until this is built, as the old version would flash by otherwise.
  * Gives back what to save, which is the very file that the preview was made of if that is the same.
- * A material can have changed since the engine was asked.
+ * A material can have changed since the engine was asked. With a step, its panel stays open.
  */
-export function holdPreview(file: EcadFile) {
+export function holdPreview(file: EcadFile, step?: string) {
   const { preview } = usePreview.getState();
-  const { file: saved, solids } = useServer.getState();
-  if (!preview || !isSameShape(preview.file, file) || isSame(saved, file)) return file;
+  if (!preview || !isSameShape(preview.file, file)) return file;
   const kept = isSame(preview.file, file) ? preview.file : file;
+  if (step) return kept;
+  if (builtNow(file)) return file;
   usePreview.setState({ preview: { ...preview, file: kept, step: undefined } });
-  held = { file: kept, solids };
+  held = kept;
   return kept;
 }
 
@@ -133,8 +154,7 @@ export const stopHolding = () => {
 };
 
 function letGo() {
-  const { file, solids } = useServer.getState();
-  if (!held || (solids === held.solids && isSameShape(file, held.file))) return;
+  if (!held || (!builtNow(held) && isSameShape(useServer.getState().file, held))) return;
   held = undefined;
   usePreview.setState({ preview: undefined });
 }
@@ -184,7 +204,6 @@ useServer.subscribe((now, was) => {
     forget(); // An answer that was on its way is lost.
     ask();
   }
-  if (now.file === was.file && now.solids === was.solids) return;
-  keepUp();
+  if (now.file !== was.file || now.solids !== was.solids) keepUp();
   letGo();
 });

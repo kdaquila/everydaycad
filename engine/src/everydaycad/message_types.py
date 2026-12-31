@@ -276,6 +276,10 @@ class Preview(BaseModel):
     id: int
     name: FileName
     file: Content
+    first: str | None = None
+    """
+    The id of a step that is needed right away. If all of it would take too long, the shapes end at that step, and say so in ends_at. Building what is saved steps aside for that, and goes on afterwards.
+    """
 
 
 class Previewed(BaseModel):
@@ -650,6 +654,69 @@ class DraftSaved(BaseModel):
     to: FileName
     """
     The file.
+    """
+    folder: str
+    """
+    The same three as in files.
+    """
+    called: str
+    path: str
+
+
+class SaveCopy(BaseModel):
+    """
+    Make another file of what the page shows, in any folder that the person at the app picked, with the pictures and imported files that it uses. It never takes the place of a file. The open file isn't touched. The reply is copy_saved or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["save_copy"]
+    id: int
+    name: FileName
+    """
+    The open file.
+    """
+    file: Content
+    path: str
+    """
+    The folder, as a whole path.
+    """
+    to: FileName
+    """
+    What to call the copy.
+    """
+    save_id: str
+    """
+    Its own for every copy. Sending the same one again has no further effect.
+    """
+    seen: Revision | None = None
+    """
+    The contents of the open file that this was made from, for the history of the copy.
+    """
+    also: list[str] | None = None
+    """
+    More pictures and imported files to bring along, which only an older version uses that the page can go back to.
+    """
+
+
+class CopySaved(BaseModel):
+    """
+    The copy is there. Only the page that asked for it goes on with it, in its folder.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["copy_saved"]
+    reply_to: int
+    to: FileName
+    """
+    The copy.
+    """
+    revision: Revision
+    """
+    What the copy held first.
     """
     folder: str
     """
@@ -2225,6 +2292,7 @@ type PageMessage = (
     | Save
     | RenameFile
     | SaveDraft
+    | SaveCopy
     | Measure
     | Preview
     | Export
@@ -2304,6 +2372,10 @@ class Shapes(BaseModel):
     The preview that these are for. Then the revision is empty. Left out for what is saved.
     """
     revision: Revision
+    ends_at: str | None = None
+    """
+    The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+    """
     parts: list[PartShape]
     sketches: list[SketchShape]
     """
@@ -2371,6 +2443,7 @@ type ServerMessage = (
     | Working
     | FileRenamed
     | DraftSaved
+    | CopySaved
     | Versions
     | VersionContents
     | VersionNamed

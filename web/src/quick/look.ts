@@ -1,8 +1,8 @@
 import { makeLook } from "@/model/stepLook";
-import { currentDocument, openFile } from "@/state/file";
+import { baseDocument, baseFile, withMade } from "@/saving/made";
 
 import { fileWith } from "./choices";
-import { type Kind, SIZES, type Sizes, useQuick } from "./state";
+import { isQuick, type Kind, SIZES, type Sizes, useQuick } from "./state";
 
 /* What the engine makes of the solid in the panel. */
 
@@ -17,12 +17,14 @@ const FIELDS: [RegExp, keyof Sizes][] = [
 ];
 const IN_STEP = new Set(FIELDS.map(([, name]) => name));
 
-export const { useLook, problemNow, problemAt, keepUp } = makeLook<keyof Sizes>({
+export const { useLook, problemNow, problemAt, saving, keepUp } = makeLook<keyof Sizes>({
+  isOpen: isQuick,
   want() {
     const { draft } = useQuick.getState();
-    const [file, document] = [openFile(), currentDocument()];
+    const [file, document] = [baseFile(), baseDocument()];
     if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-    return fileWith(draft, file, document);
+    const made = fileWith(draft, file, document);
+    return made && withMade(made);
   },
   // The dimensions of the sizes come first, in the order of the panel. The others are its place.
   inSketch(at, { dimensions }) {

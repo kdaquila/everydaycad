@@ -6,9 +6,9 @@ import type { Position, Sketch } from "@/format";
 import { spanOf } from "@/sketch/dimensions/geometry";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { pickRuleAgain } from "@/sketch/pickRule";
-import { useSketch } from "@/sketch/state";
 import { finder } from "@/sketch/where";
 import { canUndo, undo } from "@/state/file";
+import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
 import { ToolsPanel } from "@/window/ToolsPanel";
 
@@ -73,6 +73,10 @@ async function type(text: string) {
   await user.keyboard(`${text}{Enter}`);
   await act(settled);
 }
+/** Esc closes the sketch as well once there is no tool left. */
+async function putToolAway() {
+  while (useSketch.getState().tool) await user.keyboard("{Escape}");
+}
 async function takeBack() {
   act(() => void undo());
   await act(settled);
@@ -114,7 +118,7 @@ test("what makes no sense with an axis is refused in words", async () => {
     for (const [x, y] of places) await click([x, y]);
     expect(JSON.stringify(message())).toMatch(words);
     expect(sketchNow()).toEqual(loose);
-    await user.keyboard("{Escape}{Escape}{Escape}");
+    await putToolAway();
     act(() => useWindow.setState({ notice: undefined }));
   }
 });
@@ -150,7 +154,7 @@ test("the angle of a line to an axis goes by the label's side, and turns the lin
   await click([55, 0]);
   await click([-20, 12]);
   expect(Number(box().value)).toBeCloseTo(180 - degrees, 2);
-  await user.keyboard("{Escape}{Escape}");
+  await putToolAway();
   await start("dimension");
   await click([20, 5]);
   await click([55, 0]);
@@ -164,7 +168,7 @@ test("the angle of a line to an axis goes by the label's side, and turns the lin
   expect(at("p1")).toEqual([0, 0]);
 
   // Now it can only get longer or shorter.
-  await user.keyboard("{Escape}{Escape}");
+  await putToolAway();
   const [x, y] = at("p2");
   await drag([x, y], [x + 5, y - 5], [x + 12, y - 4]);
   expect(slant("p1", "p2")).toBeCloseTo(30, 4);

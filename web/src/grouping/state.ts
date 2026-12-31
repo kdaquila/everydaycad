@@ -11,6 +11,8 @@ export interface Draft {
   documentId: string;
   /** In the order of the document. */
   parts: string[];
+  /** Whether something was changed here that isn't saved yet. */
+  isTouched: boolean;
   /** How it started, to see whether anything was changed. */
   start: string[];
 }

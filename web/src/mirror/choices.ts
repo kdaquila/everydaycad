@@ -51,8 +51,8 @@ export function askFor(draft: Draft): string {
   if (picking === "what" && of === "steps" && !isEmpty(draft))
     return draft.across === undefined
       ? "Click more features, or Across in the panel."
-      : "Click more features. Enter keeps this. ✗ cancels.";
-  return missing ?? "Enter keeps this. ✗ cancels.";
+      : "Click more features. Enter closes the panel.";
+  return missing ?? "Enter closes the panel.";
 }
 
 /** Whether something in it turns one way, such as a thread, and so comes out the other way. */

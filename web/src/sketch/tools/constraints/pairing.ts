@@ -4,7 +4,7 @@ import { solvedIn } from "@/sketch/built";
 import { edgeCalled, isOutside } from "@/sketch/outside";
 import { partnerOf, typeOf } from "@/sketch/handles";
 import type { Constraint } from "@/sketch/rules";
-import { whyNotType } from "@/sketch/tools/editing/reshape";
+import { whyNotType, withoutOwnPoints } from "@/sketch/tools/editing/reshape";
 import { newItemId } from "@/state/edits";
 
 /* What each constraint can hold, and which one comes out of what is picked. */
@@ -278,8 +278,9 @@ export function outcomeOf(tool: ToolId, sketch: Sketch, picks: Pick[]): Outcome 
 
 /** The same for what is selected already, if all of it fits. More than two are fine where that makes sense. */
 export function outcomeOfSelected(tool: ToolId, sketch: Sketch, selected: string[]): Outcome {
-  const picks = selected.flatMap((id) => pickOf(sketch, id) ?? []);
-  if (!picks.length || picks.length < selected.length) return undefined;
+  const items = withoutOwnPoints(sketch, selected);
+  const picks = items.flatMap((id) => pickOf(sketch, id) ?? []);
+  if (!picks.length || picks.length < items.length) return undefined;
   if (tool === "regular") {
     const loop = around(sketch, picks[0]!.id);
     return loop && picks.every(({ id }) => loop.includes(id))

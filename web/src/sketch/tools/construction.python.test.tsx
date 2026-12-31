@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test
 import { commandOf, whyNotRun } from "@/commands/commands";
 import { waitFor } from "@/sketch/adding";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { finishSketch, startTool } from "@/sketch/mode";
+import { closeSketch, startTool } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { canUndo, undo } from "@/state/file";
 
@@ -213,7 +213,7 @@ test("it goes off when the sketch closes", async () => {
   await openInPage(corner);
   await pressQ();
   expect(commandOf("construction").isOn?.()).toBe(true);
-  act(finishSketch);
+  act(closeSketch);
   expect(useSketch.getState().open).toBeUndefined();
   expect(isOn()).toBe(false);
 });

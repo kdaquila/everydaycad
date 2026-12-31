@@ -21,6 +21,7 @@ import { useSketch } from "@/sketch/state";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { type Lens, rayAt } from "@/view/pick";
 import { lensOf, pixelIn } from "@/view/lens";
+import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
 import { withPoints } from "./pieces";
@@ -393,6 +394,7 @@ function TurnHandle({
       >
         <button
           type="button"
+          {...IN_VIEW}
           aria-label="Turn"
           aria-disabled={!canTurn}
           className={cn(

@@ -8,6 +8,7 @@ import { useSketch } from "@/sketch/state";
 import { lensOf, pixelIn } from "@/view/lens";
 import { axes } from "@/view/orbit";
 import { castRay, rayAt } from "@/view/pick";
+import { isForTools } from "@/view/mouse";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
@@ -68,7 +69,7 @@ export function usePartMouse(ref: RefObject<HTMLElement | null>) {
     };
     const onDown = (event: PointerEvent) => {
       letGoOf();
-      if (!isMoving() || event.button !== 0 || event.shiftKey) return;
+      if (!isMoving() || !isForTools(event)) return;
       const ray = rayOf(event);
       const hit = castRay(visibleSolids(), ray);
       if (!hit) return;

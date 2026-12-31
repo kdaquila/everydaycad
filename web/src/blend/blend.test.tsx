@@ -132,21 +132,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("F rounds the edges that are clicked, and shows it before it is saved", async () => {
+test("F rounds the edges that are clicked, as soon as the view shows it", async () => {
   press("f");
   expect(panel()).not.toBeNull();
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  expect(asked()).toHaveLength(1);
   expect(button("Click edges in the model")).toHaveProperty("ariaPressed", "true");
   expect(looked).toHaveLength(0);
 
   edge(TOP);
   type("Radius", "soft * 3");
   await settle();
-  expect(openFile()).toBe(base);
+  expect(last()).toMatchObject({ kind: "fillet" });
   expect(usePreview.getState().preview?.step).toBe("fillet-1");
   expect(screen.getByText("Top of Slab")).not.toBeNull();
 
-  fireEvent.click(button("OK"));
+  fireEvent.click(button("Close"));
   expect(last()).toEqual({
     id: "fillet-1",
     name: "Fillet 1",
@@ -179,12 +179,14 @@ test("a click on the number selects it, also after the view took the keyboard aw
   expect(chosen()).toBe("");
 });
 
-test("Enter in the view says in the panel what is missing", () => {
+test("the panel says what is missing, and Enter leaves it open", () => {
   press("f");
-  expect(asked()).toHaveLength(0);
-  press("Enter");
   expect(asked()).toHaveLength(1);
+  press("Enter");
+  expect(isBlending()).toBe(true);
+  expect(notice()).toBe("Click an edge to round it.");
   edge(TOP);
+  expect(isBlending()).toBe(true);
   expect(asked()).toHaveLength(0);
 });
 
@@ -299,7 +301,7 @@ test("only edges of one part, that a name can tell apart", () => {
   expect(draft().groups[0]!.edges).toEqual([TOP]);
 });
 
-test("Esc drops one without edges, and keeps one with edges", () => {
+test("Esc and the X keep what was done, and one without edges was never made", () => {
   run("fillet");
   press("Escape");
   expect(isBlending()).toBe(false);
@@ -309,8 +311,8 @@ test("Esc drops one without edges, and keeps one with edges", () => {
   expect(last()?.kind).toBe("fillet");
   run("fillet");
   edge(BOTTOM);
-  fireEvent.click(button("Cancel"));
-  expect(steps()).toHaveLength(3);
+  fireEvent.click(button("Close"));
+  expect(steps()).toHaveLength(4);
 });
 
 test("what a message lit up goes out along with the message", async () => {
@@ -394,7 +396,7 @@ test("nothing changes when nothing was changed", async () => {
   press("Escape");
   expect(openFile()).toBe(before);
   act(() => editBlend("rim"));
-  fireEvent.click(button("OK"));
+  fireEvent.click(button("Close"));
   expect(openFile()).toEqual(before);
 });
 

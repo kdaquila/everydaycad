@@ -24,6 +24,7 @@ from test_server import (
     with_width,
 )
 
+from everydaycad import imports
 from everydaycad.browsing import path_from, usual_places
 from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.server import make_app
@@ -148,6 +149,64 @@ def picture(at: Path) -> Path:
     path = at / "made.png"
     Image.new("RGB", (4, 4)).save(path)
     return path
+
+
+def test_save_as_makes_a_copy_with_all_that_it_uses(tmp_path: Path):
+    async def test(computer: Computer) -> None:
+        # Beside the file: what it shows, what only undoing needs, and one of others.
+        shown, before = "seen-1.png", "before-2.png"
+        beside = computer.first / "pictures"
+        beside.mkdir()
+        for name in (shown, before, "other.png"):
+            shutil.copy(picture(tmp_path), beside / name)
+        step = b"ISO-10303-21;"
+        kept = imports.name_for("motor.step", step)
+        imports.keep(computer.first, kept, step)
+
+        file = json.loads(BRACKET)
+        sketch = next(
+            each for each in file["documents"][0]["steps"] if each["kind"] == "sketch"
+        )
+        sketch["picture"] = {"file": shown, "at": [0, 0], "size": [4, 4]}
+        (computer.first / NAME).write_text(json.dumps(file), "utf-8")
+        ws, _ = await computer.connect()
+        tab, _ = await computer.connect()
+        opened = await ask(ws, kind="open", name=NAME)
+        await ask(tab, kind="open", name=NAME)
+        disk = (computer.first / NAME).read_bytes()
+
+        about = {"kind": "save_copy", "name": NAME, "file": opened["file"]}
+        about |= {"seen": opened["revision"], "also": [before, kept, "gone.png"]}
+        taken = {"path": str(computer.other), "to": NAME, "save_id": "one"}
+        reply = await ask(ws, **about, **taken)
+        assert (reply["kind"], reply["reason"]) == ("failed", "invalid")
+        assert "already a file" in reply["problems"][0]["message"]
+        assert not (computer.other / "pictures").exists()
+        for to, why in (("../up.ecad.json", "can't be used"), ("a.json", "can't be")):
+            reply = await ask(ws, **about, **{**taken, "to": to})
+            assert why in reply["problems"][0]["message"]
+
+        to = {**taken, "to": "copy.ecad.json"}
+        reply = await ask(ws, **about, **to)
+        assert (reply["kind"], reply["to"]) == ("copy_saved", "copy.ecad.json")
+        assert reply["path"] == str(computer.other)
+        # Asked again, as the page never heard: it is that same copy. Another isn't.
+        assert (await ask(ws, **about, **to))["revision"] == reply["revision"]
+        assert (await ask(ws, **about, **{**to, "save_id": "x"}))["kind"] == "failed"
+
+        found = {each.name for each in (computer.other / "pictures").iterdir()}
+        assert found == {shown, before}
+        assert [each.name for each in (computer.other / "imports").iterdir()] == [kept]
+        assert (computer.first / NAME).read_bytes() == disk
+        await hear_nothing(tab)
+
+        there, _ = await computer.connect(reply["folder"])
+        copy = await ask(there, kind="open", name="copy.ecad.json")
+        assert (copy["file"], copy["revision"]) == (opened["file"], reply["revision"])
+        listed = await ask(there, kind="list_versions", name="copy.ecad.json", count=9)
+        assert len(listed["versions"]) == 1
+
+    run(tmp_path, test)
 
 
 def test_only_the_page_can_look_around_and_choose_a_folder(tmp_path: Path):

@@ -7,25 +7,30 @@ import { Outcome, PickedRow } from "@/pieces/picked";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
-import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 
 import { useOnCopies } from "./copies";
-import { NAMES, SIZE_NAMES, sizeProblem, TOOL, usedGroups, whyNotKind } from "./choices";
+import {
+  NAMES,
+  SIZE_NAMES,
+  sizeProblem,
+  TOOL,
+  usedGroups,
+  whyNotKind,
+  whyNotReady,
+} from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
   addSize,
-  cancelBlend,
   chooseEdge,
   chooseKind,
   chooseSize,
-  finishBlend,
+  closeBlend,
   pickAgain,
   pickFor,
   removeEdge,
   removeSize,
-  whyNotDone,
 } from "./mode";
 import { type Draft, type Group, type Kind, useBlend } from "./state";
 
@@ -128,7 +133,7 @@ const NONE: Trouble[] = [];
 /** The panel of the fillet or chamfer that is being made or changed. */
 export function BlendTool() {
   const draft = useBlend((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
   const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
@@ -139,12 +144,8 @@ export function BlendTool() {
     <ToolPanel
       key={draft.id ?? ""}
       title={name ?? TOOL}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishBlend}
-      onCancel={() => {
-        say("");
-        cancelBlend();
-      }}
+      onClose={closeBlend}
+      needs={whyNotReady(draft)}
       scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >

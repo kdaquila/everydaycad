@@ -98,8 +98,8 @@ const draft = () => useHole.getState().draft!;
 const notice = () => useWindow.getState().notice;
 const press = (key: string) => fireEvent.keyDown(document.body, { key });
 const start = () => act(() => runCommand(commandOf("hole")));
-/** Without the copy for screen readers at OK. */
-const shown = (text: string) => screen.queryAllByText(text, { ignore: "[hidden]" });
+/** What is said at a field. */
+const shown = (text: string) => screen.queryAllByText(text, { selector: "p.text-error-text" });
 const box = (name: string) =>
   screen.getByRole<HTMLInputElement>("textbox", { name: new RegExp(`^${name}`) });
 const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
@@ -159,11 +159,10 @@ afterEach(() => {
 test("clicked spots become one sketch and one extrude, and nothing says hole", async () => {
   start();
   pick("Screw", "M3");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   click([3, 3]);
+  await settle();
   click([7.1, 6.9]);
   await settle();
-  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("extrude-1");
 
   press("Enter");
@@ -201,6 +200,8 @@ test("clicked spots become one sketch and one extrude, and nothing says hole", a
   expect(useSelection.getState().selected).toEqual([
     { kind: "step", part: "plate", name: "extrude-1" },
   ]);
+  act(() => void undo());
+  expect(made()[0]).toMatchObject({ points: [{ at: [3, 3] }] });
   act(() => void undo());
   expect(openFile()).toEqual(base);
 });
@@ -442,7 +443,9 @@ test("when the face is gone, a click on another one starts again", () => {
   const solid = cube();
   const faces = solid.faces.map((face, at) => (at ? face : { ...face, name: "plate/other" }));
   act(() => useServer.setState({ solids: { ...solidsWith(), parts: [{ ...solid, faces }] } }));
-  expect(shown("That face is gone. Click another one to start again.")).toHaveLength(1);
+  expect(screen.getAllByText("That face is gone. Click another one to start again.")).not.toEqual(
+    [],
+  );
   click([3, 3]);
   expect(draft()).toMatchObject({ on: "plate/other", spots: [[3, 3]] });
 });
@@ -474,14 +477,11 @@ test("a hole in a moved part goes where it was clicked, on the part as it was dr
   expect(openFile()!.documents[0]!.parts[0]!.place).toEqual(place);
 });
 
-test("moving parts waits for the hole, and a hole puts moving away", () => {
+test("moving parts and a hole take each other's place", () => {
   act(() => runCommand(commandOf("movePart")));
   expect(isMoving()).toBe(true);
   start();
   expect([isMoving(), isDrilling()]).toEqual([false, true]);
-  act(() => runCommand(commandOf("movePart")));
-  expect([isMoving(), isDrilling()]).toEqual([false, true]);
-  press("Escape");
   act(() => runCommand(commandOf("movePart")));
   expect([isMoving(), isDrilling()]).toEqual([true, false]);
   press("Escape");

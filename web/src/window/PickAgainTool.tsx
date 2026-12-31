@@ -2,31 +2,23 @@ import { describe } from "@/model/names";
 import {
   cancelPickAgain,
   choose,
-  finishPickAgain,
   hoverChoice,
   sketchAt,
   useChoices,
   usePickAgain,
-  whyNotPickAgain,
 } from "@/model/pickAgain";
-import { isSame } from "@/model/selection";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
 
 /** Asks which face a sketch goes on, when its own is lost. */
 export function PickAgainTool() {
-  const state = usePickAgain();
+  const where = usePickAgain((state) => state.where);
   const choices = useChoices();
   const document = useCurrentDocument();
-  const sketch = sketchAt(state.where);
+  const sketch = sketchAt(where);
   if (!sketch) return null;
   return (
-    <ToolPanel
-      title="Pick a face"
-      whyNotOk={whyNotPickAgain(state)}
-      onOk={finishPickAgain}
-      onCancel={cancelPickAgain}
-    >
+    <ToolPanel title="Pick a face" onClose={cancelPickAgain}>
       <p className="wrap-anywhere">
         {sketch.name} was on <span className="text-muted">{sketch.on}</span>. Click the face it
         should be on, or pick it here.
@@ -43,7 +35,7 @@ export function PickAgainTool() {
               type="radio"
               name="face"
               className="sr-only"
-              checked={isSame(choice, state.chosen)}
+              checked={false}
               onChange={() => choose(choice)}
             />
             {describe(choice, document)}

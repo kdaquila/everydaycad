@@ -55,7 +55,7 @@ A note that is still marked as under way says that a save was cut off. The next 
 - If more was edited while the reply was on its way, the page doesn't take the result over. What it just sent becomes what its edits are built on, and the next save combines again.
 - Each save has an id, which the history keeps. When the connection drops before the reply, the page sends the save again, and the server sees that it is already in. Without that, a change that an agent has since undone would come back.
 - The server says which release it is from. If the page is from another one, as it was open before an update, it saves what it still has, takes in nothing, and asks to be loaded again.
-- A page works in one folder for as long as it is open. Its address has an id for that folder, `?folder=`, and so has all that it asks the server. Another folder is another address: the page saves everything first, and then loads again. Only a draft that is saved in another folder goes there without loading. So two tabs can work in two folders, and nothing is ever saved in the wrong one, also not when the server is started again for another folder.
+- A page works in one folder for as long as it is open. Its address has an id for that folder, `?folder=`, and so has all that it asks the server. Another folder is another address: the page saves everything first, and then loads again. Only a draft that is saved in another folder, or a copy that is made there, goes there without loading. So two tabs can work in two folders, and nothing is ever saved in the wrong one, also not when the server is started again for another folder.
 - The server only knows an id if a person chose that folder, by starting the app with it or in the app's own window. `folders.json`, in the EverydayCAD folder of the user (`%LOCALAPPDATA%\EverydayCAD` on Windows, `~/.local/share/everydaycad` on Linux), keeps the last 200, so a page finds its folder again after a restart.
 - If the folder of a page is gone, the server hangs up on it. The page keeps what isn't saved, says so, and tries to connect until the folder is back. Then it saves.
 - Nothing is saved during a drag.
@@ -87,6 +87,15 @@ A draft is a file that isn't saved yet (`engine/src/everydaycad/drafts.py`, and 
 - **After an update** the server was started again too. So a page from before it gives the draft back first, and only then asks to be loaded again. If another tab changed the same thing meanwhile, its draft goes back as one of its own, as there is no history that could keep the other side.
 - Drafts have no history. The server only remembers the last 20 versions, to say what changed.
 
+## Save as
+
+Save as (`save_copy`) makes another file of what the page shows, and the page goes on in that one.
+
+- **First the page saves** what it still has to, so the file from before has all that was done up to then. If something is in the way, such as a file that is gone or a full disk, it doesn't wait for that: then a copy somewhere else is the way out.
+- **The copy** is made by the same steps as a file from a draft, so it never takes the place of anything. Its history begins with it, and says which version it came from. The pictures and imported files that it uses are copied first, and those that only undoing needs. One that is missing stays missing.
+- **What is changed while the copy is made** goes in the copy, and not in the file from before.
+- **Other tabs** stay in the file from before. Only the page that asked goes on in the copy (`copy_saved`). It connects to the folder of the copy, without loading again. If the reply gets lost, the page asks again with the same `save_id`, and hears that the copy is there.
+
 ## Undo, clashes and open sketches
 
 **Undo** stays a line of whole versions. An agent's change is one more step on it, so Ctrl+Z after it takes back the agent's change, and says so. The Undo button in the message takes back only that change, even if you have gone on since: it combines the version before it with what is there now. Undoing is a save like any other, so the agent sees it, and combining doesn't bring it back.
@@ -95,7 +104,7 @@ A draft is a file that isn't saved yet (`engine/src/everydaycad/drafts.py`, and 
 
 **New ids:** when something of yours gets a new id, the reply says so. The page then uses it everywhere: in what its edits are built on, in the versions to undo, in what is selected, and in the open sketch. Otherwise your next edit would land on the other side's thing.
 
-**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. The page waits for the server before it says how it went. A new sketch that an agent has changed too is kept.
+**An open sketch or panel** stays open when an agent changes what it is about, and shows that. The X only closes it, and Ctrl+Z takes back only your own changes.
 
 ## Clashes
 
@@ -129,5 +138,5 @@ Once a day, after a save, under the lock:
 - **Renamed in the app:** the same, but under the lock (`rename` in `saving.py`). It never takes the place of another file, also not of one that appears at that very moment. A name that a file had which is gone now is refused too, as its history is still there and the two would get mixed up. Every open page hears the new name at once. A script that has the file open finds it when it saves, also after several new names. What is going to happen is written down first (`.renaming.json`), with every version that goes along. So if this is cut off, the next look at the folder finishes it, or forgets about it if the file didn't have its new name yet.
 - **Moved with its folder:** the history comes along.
 - **Moved alone, or sent to someone:** it starts a new history there. The file itself never holds old versions. The old history stays where it was, and goes on if the file comes back.
-- **Copied:** the copy starts its own history, and knows which version it came from.
+- **Copied**, also with Save as: the copy starts its own history, and knows which version it came from.
 - **Deleted:** its history stays, and shows up again when there is a file with that name.

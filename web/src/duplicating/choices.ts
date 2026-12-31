@@ -136,7 +136,7 @@ export interface OutsideGroup {
   isOn: boolean;
 }
 
-/** All that the panel shows and that OK does, for what is chosen now. */
+/** All that the panel shows and that its button does, for what is chosen now. */
 export interface Plan {
   /** The parts that get steps of their own. */
   drawn: Part[];

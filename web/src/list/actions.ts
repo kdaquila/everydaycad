@@ -4,7 +4,6 @@ import { editArray } from "@/array/mode";
 import { editShell } from "@/shell/mode";
 import { editThread } from "@/thread/mode";
 import { editCombine } from "@/combining/mode";
-import { isDeleting } from "@/deleting/state";
 import { editExtrude } from "@/extrude/mode";
 import type { EcadDocument, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
@@ -161,8 +160,7 @@ export function editSelected() {
 
 // Names
 
-const whyNotNow = () =>
-  files.whyNoDocument() ?? (isDeleting() ? "Finish deleting first." : undefined);
+const whyNotNow = files.whyNoDocument;
 
 /** The one row that is selected. */
 function selectedRow() {

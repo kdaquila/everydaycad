@@ -10,7 +10,7 @@ import { select, useSelection } from "@/model/selection";
 import { boxForTest } from "@/section/solidsForTest";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { editSketch, finishSketch } from "@/sketch/mode";
+import { editSketch, closeSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { placeParts as placeIn } from "@/state/edits";
 import { currentDocument, openFile, placeParts, redo, undo, useFile } from "@/state/file";
@@ -253,7 +253,7 @@ test("in a sketch the parts are where they were drawn, and that is said", () => 
   act(() => editSketch("drawn"));
   expect(shownHeight()).toBe(placed! - 30);
   expect(screen.getByText(/Box is shown where it was drawn/)).toBeDefined();
-  act(() => finishSketch());
+  act(() => closeSketch());
   expect(shownHeight()).toBe(placed);
   expect(screen.queryByText(/is shown where it was drawn/)).toBeNull();
 });

@@ -16,6 +16,7 @@ import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import { hoverItem, selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import { lensOf } from "@/view/lens";
 import { rayAt } from "@/view/pick";
+import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
 import { arrowPoints, type Drawing, tidy } from "./geometry";
@@ -206,6 +207,7 @@ const LabelButton = memo(function LabelButton(props: {
   const button = (
     <button
       type="button"
+      {...IN_VIEW}
       aria-label={`Dimension ${text}`}
       aria-pressed={isSelected}
       tabIndex={isInert ? -1 : undefined}

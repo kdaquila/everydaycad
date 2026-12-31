@@ -14,9 +14,10 @@ export interface Trouble {
   choices: Thing[];
 }
 
-export const { useLook, problemNow, solidsBefore, faceCalled, want } = makePickLook({
+export const { useLook, saving, problemNow, solidsBefore, faceCalled } = makePickLook({
   useDraft: useMirroring,
   fileWith,
+  changesOthers: ({ isNew }) => isNew,
   troubleOf: ({ at: [name], message, choices }): Trouble | undefined => {
     if (name === "repeats" || name === "original") return { field: "what", message, choices };
     return name === "across" ? { field: "across", message, choices } : undefined;

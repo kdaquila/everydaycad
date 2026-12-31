@@ -157,7 +157,8 @@ test("Polygon makes a drawn shape regular", async () => {
 
 test("what is selected is used right away", async () => {
   await openInPage(loose);
-  act(() => selectItems(["l1", "l2"]));
+  // A box takes the ends of a line too.
+  act(() => selectItems(["p1", "p2", "p3", "p4", "l1", "l2"]));
   await start("equal");
   expect(rules()).toEqual([{ kind: "equal", items: ["l1", "l2"] }]);
   expect(useSketch.getState().tool).toBeUndefined();

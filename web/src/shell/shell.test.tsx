@@ -124,18 +124,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("it opens the faces that are clicked, and shows it before it is saved", async () => {
+test("it opens the faces that are clicked, as soon as the view shows it", async () => {
   run("shell");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  expect(panel()?.textContent).toContain("Click a face of the part to hollow out.");
   expect(looked).toHaveLength(0);
   face(TOP);
   type("wall * 2");
   await settle();
-  expect(openFile()).toBe(base);
+  expect(last()).toMatchObject({ kind: "shell", open: [TOP] });
   expect(usePreview.getState().preview?.step).toBe("shell-1");
   expect(screen.getByText("Top of Slab")).not.toBeNull();
 
-  fireEvent.click(button("OK"));
+  fireEvent.click(button("Close"));
   expect(last()).toEqual({
     id: "shell-1",
     name: "Shell 1",
@@ -172,14 +172,18 @@ test("without a face it is hollow and closed, and the part is chosen from a list
   });
 });
 
-test("the only part needs no choosing", () => {
+test("the only part needs no choosing, and is only made hollow when that is asked for", async () => {
   act(() => useServer.setState({ solids: solidsWith([], ["plate"]) }));
   run("shell");
   expect(draft().part).toBe("plate");
   expect(screen.queryByRole("combobox", { name: "Part" })).toBeNull();
-  // Nothing was chosen, so there is nothing to keep.
+  await settle();
   press("Escape");
   expect(openFile()).toBe(base);
+  run("shell");
+  press("Enter");
+  expect(last()).toMatchObject({ kind: "shell", part: "plate" });
+  expect(isShelling()).toBe(false);
 });
 
 test("it starts with the faces that are selected", () => {
@@ -210,7 +214,6 @@ test("a thickness without faces isn't saved, and can be taken out", () => {
   face(TOP);
   fireEvent.click(button("+ Another thickness"));
   type("0", 1);
-  expect(button("OK")).toHaveProperty("ariaDisabled", "false");
   fireEvent.click(button("Remove this thickness"));
   expect(draft()).toMatchObject({ walls: [], active: "open" });
   press("Enter");
@@ -276,7 +279,7 @@ test("nothing changes when nothing was changed", async () => {
   press("Escape");
   expect(openFile()).toBe(before);
   act(() => editShell("thin"));
-  fireEvent.click(button("OK"));
+  fireEvent.click(button("Close"));
   expect(openFile()).toEqual(before);
 });
 

@@ -30,6 +30,7 @@ import { useSketch } from "@/sketch/state";
 import { useCurrentDocument } from "@/state/file";
 
 import { Around } from "./Around";
+import { useBox } from "./box";
 import { edgePieces } from "./edgePieces";
 import { BEHIND, Edges, ON_LINES } from "./Edges";
 import type { Look } from "@/state/materials";
@@ -85,6 +86,7 @@ function paint(
   look: Look,
   isXray: boolean,
   shading: View["shading"],
+  isBoxed = false,
 ) {
   const [plain, lighter, , , cut, , , thread, lighterThread] = materials;
   const isReal = shading === "realistic";
@@ -95,7 +97,9 @@ function paint(
     // X-ray makes everything see-through that isn't yet.
     if (each instanceof MeshPhysicalMaterial) wear(each, look, seenThrough(isXray));
   }
-  for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor("light")), 0.35);
+  // Only a little lighter would be hard to see through a box that is drawn over it.
+  const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
+  for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor(lit)), much);
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
@@ -218,6 +222,8 @@ function stateOf(
   part: string,
   selected: Picked[],
   hovered: Picked | null,
+  /** Whether a box that is being drawn takes the part. */
+  isBoxed: boolean,
   doomed: ReadonlySet<string>,
   /** Whether a thread that is selected lights up its face. */
   lightsThreads: boolean,
@@ -235,8 +241,9 @@ function stateOf(
   );
   if (isSelected) return SELECTED;
   const isHovered =
-    hovered?.part === part &&
-    (hovered.kind === "part" || (hovered.kind === "face" && hovered.name === face.name));
+    isBoxed ||
+    (hovered?.part === part &&
+      (hovered.kind === "part" || (hovered.kind === "face" && hovered.name === face.name)));
   return isHovered ? HOVERED : PLAIN;
 }
 
@@ -321,6 +328,7 @@ const Body = memo(function Body(part: BodyProps) {
   const isXray = useView((view) => view.xray);
   const selected = useLit();
   const hovered = useSelection((state) => state.hovered);
+  const isBoxed = useBox((state) => state.parts.has(solid.id));
   const step = usePreview((state) => state.preview?.step);
   const doomed = useDeleting((state) => state.doomed);
   const invalidate = useThree((state) => state.invalidate);
@@ -363,10 +371,10 @@ const Body = memo(function Body(part: BodyProps) {
     [showsBehind, index, wires],
   );
   useLayoutEffect(() => {
-    paint(materials, look, isXray, shading);
-    paint(behind, look, true, shading);
+    paint(materials, look, isXray, shading, isBoxed);
+    paint(behind, look, true, shading, isBoxed);
     invalidate();
-  }, [materials, behind, look, isXray, shading, invalidate]);
+  }, [materials, behind, look, isXray, shading, isBoxed, invalidate]);
   const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look.shaded) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
@@ -379,7 +387,7 @@ const Body = memo(function Body(part: BodyProps) {
     const isGoing = drawn.faces.every((face) => isDoomed(face, doomed));
     const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
     const states = solid.faces.map((face) => {
-      const state = stateOf(face, solid.id, things, hovered, doomed, !isReal, step);
+      const state = stateOf(face, solid.id, things, hovered, isBoxed, doomed, !isReal, step);
       return state === CUT ? cut : state;
     });
     applyStates(faces, solid, states, thread !== undefined);
@@ -390,6 +398,7 @@ const Body = memo(function Body(part: BodyProps) {
     faces,
     selected,
     hovered,
+    isBoxed,
     isWhole,
     isOutlined,
     isReal,
@@ -532,6 +541,31 @@ function Ghost({ solid, place }: { solid: Solid; place: PartPlace }) {
   );
 }
 
+/** What later steps had made of a part, while the engine is still busy with the one that is changing. */
+function Faded() {
+  const solid = usePreview((state) => state.preview?.solids.faded);
+  const faces = useMemo(() => solid && makeFaces(solid), [solid]);
+  useEffect(() => () => faces?.dispose(), [faces]);
+  const document = useCurrentDocument();
+  const hidden = useHidden();
+  const index = document?.parts.findIndex(({ id }) => id === solid?.id) ?? -1;
+  if (!solid || !faces || index < 0 || hidden.has(solid.id)) return null;
+  return (
+    <mesh geometry={faces} renderOrder={1}>
+      <meshLambertMaterial
+        color={themeColor("light")}
+        side={DoubleSide}
+        transparent
+        opacity={0.22}
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={2}
+        polygonOffsetUnits={2}
+      />
+    </mesh>
+  );
+}
+
 function Ghosts() {
   const solids = useServer((state) => state.solids);
   const document = useCurrentDocument();
@@ -570,6 +604,7 @@ export function Parts() {
         <Part key={part.solid.id} {...part} />
       ))}
       <Ghosts />
+      <Faded />
       {hovered && !isIn(selected, hovered) && <Mark thing={hovered} isSelected={false} />}
       {selected.map((thing) => (
         <Mark key={`${thing.kind} ${thing.part} ${thing.name}`} thing={thing} isSelected />

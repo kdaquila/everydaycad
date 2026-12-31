@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vite-p
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadDocument, EcadFile, Joint } from "@/format";
-import { change, editJoint, finishJoint, heldTogether, startJoint, whyNotYet } from "@/joint/mode";
+import { change, closeJoint, editJoint, heldTogether, startJoint } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { select, useSelection } from "@/model/selection";
 import { tryShift } from "@/move/joined";
@@ -19,7 +19,7 @@ import { currentDocument, openFile, undo, useFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { editRigidGroup, escapeRigidGroup, togglePart } from "./mode";
+import { closeRigidGroup, editRigidGroup, togglePart } from "./mode";
 import { useGrouping } from "./state";
 
 /* Rigid groups and what stays still, with the real engine behind it. */
@@ -92,6 +92,7 @@ const pick = (...parts: string[]) =>
   );
 const click = (name: string) =>
   act(() => void fireEvent.click(screen.getByRole("button", { name })));
+const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
 const groups = () => currentDocument()!.rigid_groups ?? [];
 const panel = () => within(screen.getByRole("form"));
 const said = () => useWindow.getState().notice;
@@ -102,11 +103,11 @@ const stays = () =>
 function makeGroup(...parts: string[]) {
   pick(...parts);
   run("rigidGroup");
-  click("OK");
+  click("Close");
   built();
 }
 
-test("a group is made of what is selected, changed and deleted, each as one step to undo", () => {
+test("a group is made of what is selected, changed and deleted, and every change is one step to undo", () => {
   makeGroup("gear", "shaft");
   expect(groups()).toEqual([
     { id: "rigid-group-1", name: "Rigid group 1", parts: ["shaft", "gear"] },
@@ -118,16 +119,17 @@ test("a group is made of what is selected, changed and deleted, each as one step
 
   act(() => editRigidGroup("rigid-group-1"));
   act(() => togglePart("key")); // As a click in the view does.
+  built();
   click("Leave out Gear");
   expect(useGrouping.getState().draft?.parts).toEqual(["shaft", "key"]);
-  act(() => void escapeRigidGroup()); // Esc keeps what was done.
+  built();
+  act(closeRigidGroup);
   expect(groups()).toMatchObject([{ parts: ["shaft", "key"] }]);
   built();
 
   run("delete");
   expect(groups()).toEqual([]);
-  act(() => void undo());
-  act(() => void undo());
+  for (let times = 0; times < 3; times++) act(() => void undo());
   expect(groups()).toMatchObject([{ parts: ["shaft", "gear"] }]);
   act(() => void undo());
   expect(openFile()).toEqual(file);
@@ -136,22 +138,19 @@ test("a group is made of what is selected, changed and deleted, each as one step
 test("the panel says what is missing, and what the group means for the rest", () => {
   pick("shaft");
   run("rigidGroup");
-  click("OK");
+  press("Enter");
   expect(said()).toBe("Pick at least two parts.");
   act(() => togglePart("base"));
   expect(text()).toContain("Base is grounded, so all of them stay.");
   expect(text()).toContain("Pin can't move while they are together.");
-  click("OK");
+  click("Close");
   built();
   pick("shaft", "gear");
   run("rigidGroup");
   expect(text()).toContain("Shaft is in Rigid group 1 too, so both hold together.");
   act(() => togglePart("gear"));
   act(() => togglePart("base"));
-  click("OK");
-  expect(said()).toBe("Rigid group 1 holds these together already.");
-  act(() => void undo()); // The other group goes, but this one isn't in the file yet.
-  expect(useGrouping.getState().draft?.parts).toEqual(["base", "shaft"]);
+  expect(panel().getByText("Rigid group 1 holds these together already.")).toBeDefined();
 });
 
 test("whatever moves one part takes the others along", async () => {
@@ -181,11 +180,10 @@ test("a joint that a group already holds can still be changed", async () => {
   makeGroup("base", "shaft");
   act(() => editJoint("pin"));
   act(() => change({ leastTurn: "-20", mostTurn: "20" }));
+  act(closeJoint);
   await act(async () => {
-    for (let tries = 0; whyNotYet(useJoint.getState().draft!) && tries < 50; tries++)
-      await settled();
+    for (let tries = 0; useJoint.getState().draft && tries < 50; tries++) await settled();
   });
-  act(finishJoint);
   expect(currentDocument()!.joints).toMatchObject([{ limits: { min: -20, max: 20 } }]);
 });
 
@@ -257,7 +255,7 @@ test("a part that goes takes a group of two along, and it says so first", async 
   run("delete");
   await act(settled);
   expect(panel().getByText("Rigid group 1")).toBeDefined();
-  click("OK");
+  click("Delete");
   expect(groups()).toEqual([]);
   expect(said()).toContain("1 rigid group");
 });

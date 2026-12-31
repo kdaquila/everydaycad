@@ -6,35 +6,22 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
+import { listed } from "@/deleting/words";
 import { Said } from "@/pieces/Said";
 
-import {
-  canGoHalfway,
-  hasTurn,
-  isChanged,
-  isNamed,
-  isSettled,
-  KINDS,
-  losesFormulas,
-  losesLimits,
-  movesLimits,
-  saysOf,
-} from "./choice";
-import { isLooked } from "./look";
+import { canGoHalfway, hasTurn, warningsOf, isNamed, KINDS, saysOf } from "./choice";
+import { isLooked, movedParts } from "./look";
 import {
   askFor,
-  cancelJoint,
   change,
   chooseKind,
   chooseStays,
-  finishJoint,
+  closeJoint,
   flipOver,
   isLost,
   heldTogether,
   problemsIn,
   type Special,
-  whyNotDone,
 } from "./mode";
 import { Movement } from "./Movement";
 import { needsX } from "./freeing";
@@ -183,12 +170,29 @@ const WAYS = [
   [true, "Stay", "The parts stay where they are now, and the joint goes on the first place."],
 ] as const;
 
+/** What making the joint moved. It is right below what was clicked for it, as the panel is long. */
+function Moved() {
+  useJoint((state) => state.look);
+  useServer((state) => state.solids);
+  const moved = movedParts();
+  return (
+    <output className="text-small wrap-anywhere text-text empty:hidden">
+      {moved.length > 0 && (
+        <p>
+          It moved {listed(moved.map(({ name }) => name))}. Ctrl+Z puts{" "}
+          {moved.length > 1 ? "them" : "it"} back.
+        </p>
+      )}
+    </output>
+  );
+}
+
 /** What the engine says, or what is still to be done. */
 function Outcome({ draft }: { draft: Draft }) {
   const look = useJoint((state) => state.look);
-  const isFinishing = useJoint((state) => state.isFinishing);
   useServer((state) => state.solids);
   const asked = askFor(draft);
+  const warnings = warningsOf(draft);
   const problem = asked
     ? undefined
     : (heldTogether(draft) ?? (isLooked(look) ? look?.problem : undefined));
@@ -196,7 +200,6 @@ function Outcome({ draft }: { draft: Draft }) {
     // Always here, because screen readers only notice changes to something that already was.
     <output className="flex flex-col gap-1.5 text-small wrap-anywhere text-muted empty:hidden">
       {asked && <p>{asked}</p>}
-      {isFinishing && <p>Working out where the parts go…</p>}
       {problem && (
         <p className="text-error-text">
           <Said text={problem} />
@@ -209,17 +212,17 @@ function Outcome({ draft }: { draft: Draft }) {
             <Said text={message} />
           </p>
         ))}
-      {isChanged(draft) && !isSettled(draft) && losesFormulas(draft) && (
+      {warnings.includes("formulas") && (
         <p className="text-warning">
           The formulas that place the second part become plain numbers with this change.
         </p>
       )}
-      {movesLimits(draft) && (
+      {warnings.includes("moved") && (
         <p className="text-warning">
           Its limits now count from where the parts are, as it sits somewhere else.
         </p>
       )}
-      {losesLimits(draft) && (
+      {warnings.includes("limits") && (
         <p className="text-warning">
           Some of its limits go, as a {KINDS[draft.kind].name.toLowerCase()} joint can't have those.
         </p>
@@ -307,6 +310,7 @@ function Panel({ draft }: { draft: Draft }) {
           ))}
         </ToolGroup>
       )}
+      <Moved />
       {isSpecial ? <SpecialPlacing draft={draft} /> : hasFields && <Placing draft={draft} />}
       <Movement draft={draft} />
       <Outcome draft={draft} />
@@ -327,12 +331,7 @@ export function JointTool() {
     <ToolPanel
       key={draft.id ?? "new"}
       title={name ?? "New joint"}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishJoint}
-      onCancel={() => {
-        say("");
-        cancelJoint();
-      }}
+      onClose={closeJoint}
       // Clicking the places comes first, and Enter works from the view too.
       keepsFocus
       scrolls

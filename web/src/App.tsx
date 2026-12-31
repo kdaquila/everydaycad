@@ -17,8 +17,10 @@ import { QuickTool } from "@/quick/QuickTool";
 import { JointTool } from "@/joint/JointTool";
 import { GroupTool } from "@/grouping/GroupTool";
 import { browser } from "@/leaving/folders";
-import { unfinishedInFile } from "@/leaving/leaving";
-import { DraftDialog, LeavingDialog } from "@/leaving/LeavingDialog";
+import { isBringing } from "@/sketch/bringing/state";
+import { isPanelWaiting } from "@/saving/panels";
+import * as files from "@/state/file";
+import { DraftDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
 import { RenderBar, RenderView } from "@/render/RenderView";
 import { useRender } from "@/render/state";
@@ -60,7 +62,9 @@ keepLeftOn();
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {
   finishField();
-  const isTyping = unfinishedInFile() !== undefined || hasUnusableText();
+  files.finish();
+  // The lines of a drawing that is being brought in aren't in the file yet.
+  const isTyping = isBringing() || isPanelWaiting() || hasUnusableText();
   // A size that was just typed is tried first, and saved after that.
   const isTrying = isAdding() || useSizing.getState().box !== undefined;
   // The server keeps a draft while it runs, but nobody finds it there after closing the page for good.
@@ -155,7 +159,6 @@ export function App() {
       <FileDialog />
       <SidesDialog />
       <LayoutDialog />
-      <LeavingDialog />
       <DraftDialog />
       <OutdatedDialog />
     </TooltipProvider>

@@ -146,7 +146,7 @@ function helixProblems({ follows, measures, pitch, coils, height }: Draft) {
 function whyNotSketch(sketch: Sketch | undefined) {
   if (!sketch) return PICK_SKETCH;
   const areas = useBuilt.getState().sketches.get(sketch.id)?.areas;
-  if (areas?.length || !isUpToDate()) return undefined;
+  if (areas?.length || !isUpToDate(sketch.id)) return undefined;
   return areas
     ? `${sketch.name} has no closed areas.`
     : `${sketch.name} has a problem. Fix that first.`;

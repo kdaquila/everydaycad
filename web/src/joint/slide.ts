@@ -12,7 +12,7 @@ import { type Draft, type Look, type Slid, useJoint, type Way } from "./state";
 
 /*
  * The sliders of a joint. The engine moves the joint that it was last asked about, with all that hangs
- * on it, as far as limits and other joints let it. Nothing is in the file until OK.
+ * on it, as far as limits and other joints let it. Where it ends up is saved once the mouse lets go.
  */
 
 const { getState: get, setState: set } = useJoint;
@@ -106,6 +106,7 @@ async function follow() {
   if (isBusy) return;
   isBusy = true;
   let slid: Slid | undefined;
+  let isRefused = false;
   while (isNew()) {
     const { draft, look } = get();
     const to = draft?.to ?? {};
@@ -114,22 +115,24 @@ async function follow() {
     done = { to, look };
     if (typeof reached === "string") {
       say(reached);
-      set({ isFinishing: false }); // OK would wait for good.
+      isRefused = true;
       break;
     }
     slid = reached;
     if (isNew()) set({ slid });
   }
   isBusy = false;
-  // Last, as OK may be waiting for this.
-  if (slid && get().look === done.look && get().draft) set({ slid });
+  // Last, as saving it or closing the panel may be waiting for this, also if the engine refused.
+  const { draft, look } = get();
+  if (slid && look === done.look && draft) set({ slid });
+  else if (isRefused && draft) set({ draft: { ...draft } });
 }
 
 /** Puts a slider somewhere. */
 export function slideTo(way: Way, value: number) {
   const { draft } = get();
   if (!draft) return;
-  set({ draft: { ...draft, to: { ...draft.to, [way]: value } }, isFinishing: false });
+  set({ draft: { ...draft, to: { ...draft.to, [way]: value }, isTouched: true } });
   void follow();
 }
 

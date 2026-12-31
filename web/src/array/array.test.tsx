@@ -17,7 +17,7 @@ import { currentDocument, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { want } from "./look";
+import { saving } from "./look";
 import { chooseAxis, choosePoint, chooseWhat, editArray, toggleCopy } from "./mode";
 import { copyOf } from "./pick";
 import { isArraying, useArray } from "./state";
@@ -152,11 +152,12 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
   expect(panel()).not.toBeNull();
   expect(button("Leave out Peg")).toBeTruthy();
   await type("Count", "5");
+  await vi.waitFor(() => expect(last()).toMatchObject({ shape: { count: 5 } }));
   await type("Distance", "gap * 2");
-  expect(steps()).toHaveLength(7);
+  expect(steps()).toHaveLength(8);
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "array" });
 
-  await click("OK");
+  await click("Close");
   expect(panel()).toBeNull();
   expect(last()).toEqual({
     id: "array-1",
@@ -167,10 +168,14 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
     shape: { kind: "line", count: 5, axis: "X", distance: "gap * 2" },
   });
   act(() => void undo());
+  expect(last()).toMatchObject({ shape: { count: 5, distance: 20 } });
+  act(() => void undo());
+  expect(last()).toMatchObject({ shape: { count: 3 } });
+  act(() => void undo());
   expect(steps()).toHaveLength(7);
 });
 
-const shape = () => want()?.file.documents[0]?.steps.at(-1);
+const shape = () => saving.want()?.file.documents[0]?.steps.at(-1);
 
 test("every shape has its own sizes", async () => {
   await start();
@@ -198,13 +203,13 @@ test("every shape has its own sizes", async () => {
   expect(shape()).toMatchObject({ shape: { kind: "transform", count: 3, by: [20, 7, 0] } });
 
   await chooseIn("Shape", "curve");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(panel()?.textContent).toContain("Pick what it goes along.");
 
   await chooseIn("Shape", "points");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(panel()?.textContent).toContain("Click the point where the original is.");
   await does(() => choosePoint("spots", "p2"));
   await does(() => toggleCopy("p4"));
-  await click("OK");
+  await click("Close");
   expect(last()).toMatchObject({
     repeats: ["peg", "hole"],
     shape: { kind: "points", sketch: "spots", first: "p2" },
@@ -218,13 +223,14 @@ test("what can't be repeated is said, and a fillet has to come after", async () 
   expect(notice()).toMatch(/fillet can't be repeated. Add it after the array/);
   await pickStep("plate");
   expect(notice()).toMatch(/makes the part itself/);
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(steps()).toHaveLength(7);
   await pickStep("peg");
   await pickStep("bolt");
   expect(notice()).toMatch(/another part|makes the part itself/);
   expect(useArray.getState().draft?.repeats).toEqual(["peg"]);
   await type("Count", "2.5");
-  expect(button("OK").ariaDisabled).toBe("true");
+  await press("Enter");
+  expect(isArraying()).toBe(true);
 });
 
 test("copies are skipped and brought back, and an array can be changed", async () => {
@@ -248,10 +254,11 @@ test("copies are skipped and brought back, and an array can be changed", async (
   expect(last()).toMatchObject({ skip: [2] });
 });
 
-test("cancel leaves the file alone", async () => {
+test("undo takes back the making of it, and closes the panel", async () => {
   await start();
   await pickStep("peg");
-  await click("Cancel");
+  expect(steps()).toHaveLength(8);
+  act(() => void undo());
   expect(isArraying()).toBe(false);
   expect(steps()).toEqual(base.documents[0]!.steps);
 });
@@ -276,7 +283,7 @@ test("copies of whole parts are parts of their own, in the same step to undo", a
     expect(now?.parts).toHaveLength(3);
     expect(now?.steps.find(({ id }) => id === "array-1")).toMatchObject({ shape: { count: 2 } });
   });
-  await click("OK");
+  await click("Close");
   expect(steps().slice(-2)).toMatchObject([
     { id: "array-1", kind: "array", parts: ["bolt"] },
     { id: "bolt-2", kind: "insert", part: "bolt-2", original: "bolt", array: "array-1", number: 2 },
@@ -284,17 +291,18 @@ test("copies of whole parts are parts of their own, in the same step to undo", a
   expect(steps().at(-2)).not.toHaveProperty("part");
   expect(currentDocument()!.parts.map(({ id }) => id)).toEqual(["plate", "bolt", "bolt-2"]);
   act(() => void undo());
+  act(() => void undo());
   expect(currentDocument()).toEqual(base.documents[0]);
 });
 
-test("a problem of the array is said in its panel, and holds up OK", async () => {
+test("a problem of the array is said in its panel, and it is not made", async () => {
   problems = [
     { where: "documents/d/steps/array-1/shape/count", message: "Too many copies.", choices: [] },
   ];
   await start();
   await pickStep("peg");
   expect((await screen.findAllByText("Too many copies.")).length).toBeGreaterThan(0);
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(steps()).toHaveLength(7);
 });
 
 const at = (id: string) => ({

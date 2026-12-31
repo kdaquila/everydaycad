@@ -8,24 +8,14 @@ import { iconOf } from "@/pieces/stepIcon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { nameOf, pickOrigin } from "@/plane/bases";
+import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { ORIGIN_PLANES } from "@/sketch/plane";
-import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 
-import { hasCoil } from "./choices";
+import { hasCoil, whyNotReady } from "./choices";
 import { type Trouble, useLook } from "./look";
-import {
-  cancelMirror,
-  chooseAcross,
-  chooseNew,
-  chooseOf,
-  finishMirror,
-  leaveOut,
-  pickFor,
-  whyNotDone,
-} from "./mode";
+import { chooseAcross, chooseNew, chooseOf, closeMirror, leaveOut, pickFor } from "./mode";
 import { aimAt } from "./pick";
 import { type Draft, useAimedPlane, useMirroring } from "./state";
 
@@ -211,9 +201,9 @@ const NONE: Trouble[] = [];
 /** The panel that mirrors a part, or features of one. */
 export function MirrorTool() {
   const draft = useMirroring((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
-  // All that OK goes by.
+  // All that the panel says goes by these.
   useServer((state) => state.solids);
   useAimedPlane();
   useBuilt();
@@ -221,18 +211,13 @@ export function MirrorTool() {
   const { of, id, isNew } = draft;
   const name = document.steps.find((step) => step.id === id)?.name;
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
-  const isIdle = draft.before !== undefined && !draft.isTouched;
   const What = of === "steps" ? WhatSteps : WhatPart;
   return (
     <ToolPanel
       key={id ?? ""}
       title={name ?? "Mirror"}
-      whyNotOk={isIdle ? undefined : whyNotDone(draft)}
-      onOk={finishMirror}
-      onCancel={() => {
-        say("");
-        cancelMirror();
-      }}
+      onClose={closeMirror}
+      needs={whyNotReady(draft)}
       scrolls
       keepsFocus
     >

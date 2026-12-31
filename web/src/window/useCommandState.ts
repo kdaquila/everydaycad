@@ -6,7 +6,6 @@ import { useArray } from "@/array/state";
 import { useShell } from "@/shell/state";
 import { useThread } from "@/thread/state";
 import { type Command, whyNotRun } from "@/commands/commands";
-import { useCustomizing } from "@/customizing/state";
 import { useDeleting } from "@/deleting/state";
 import { useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
@@ -21,6 +20,7 @@ import { useJoint } from "@/joint/state";
 import { useMirroring } from "@/mirror/state";
 import { useGrouping } from "@/grouping/state";
 import { usePickAgain } from "@/model/pickAgain";
+import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
 import { usePlane } from "@/plane/state";
@@ -42,6 +42,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useServer(answer);
   useWindow(answer);
   useSelection(answer);
+  usePreview(answer);
   useBuilt(answer);
   useSketch(answer);
   useEditing(answer);
@@ -70,7 +71,6 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useSection(answer);
   useHiding(answer);
   useMove(answer);
-  useCustomizing(answer);
   useRender(answer);
   return useView(answer);
 }

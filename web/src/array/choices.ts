@@ -147,7 +147,7 @@ export function askFor(draft: Draft): string {
   if (picking === "what")
     return isEmpty(draft)
       ? ASK_WHAT[of]
-      : `Click more ${of === "steps" ? "features" : "parts"}, or a copy to skip it. Enter keeps this. ✗ cancels.`;
+      : `Click more ${of === "steps" ? "features" : "parts"}, or a copy to skip it. Enter closes the panel.`;
   if (picking === "axis")
     return kind === "line"
       ? "Click an edge, a line or an axis to go along."
@@ -157,7 +157,7 @@ export function askFor(draft: Draft): string {
       ? "Click more, or one of them to take it out."
       : "Click lines, curves or edges to go along.";
   if (picking === "point") return "Click the point of the sketch where the original is.";
-  return "Click a copy to skip it, or to bring it back. Enter keeps this. ✗ cancels.";
+  return "Click a copy to skip it, or to bring it back. Enter closes the panel.";
 }
 
 /** What still has to be chosen, or nothing when that is all of it. */

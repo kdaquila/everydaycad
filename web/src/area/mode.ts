@@ -43,7 +43,7 @@ export function toggleArea(area: AreaShape) {
     say(area.problem);
     return;
   }
-  if (!isUpToDate()) {
+  if (!isUpToDate(picking.sketch)) {
     say(WAIT);
     return;
   }
@@ -69,7 +69,11 @@ export const chosenIn = (picking: Picking, areas = areasOf(picking.sketch)) =>
   areas.filter((area) => !area.problem && isChosen(area, picking)).map(({ around }) => around);
 
 /** How many of those that were picked can't be found any more. Until it is built, nobody knows. */
-export function countGone(picking: Picking, areas = areasOf(picking.sketch), isNew = isUpToDate()) {
+export function countGone(
+  picking: Picking,
+  areas = areasOf(picking.sketch),
+  isNew = isUpToDate(picking.sketch),
+) {
   const { chosen } = picking;
   if (!chosen || !isNew) return 0;
   return new Set(chosen.map(keyOf)).size - new Set(chosenIn(picking, areas).map(keyOf)).size;
@@ -78,7 +82,7 @@ export function countGone(picking: Picking, areas = areasOf(picking.sketch), isN
 export function whyNotAreas(
   picking: Picking,
   areas = areasOf(picking.sketch),
-  isNew = isUpToDate(),
+  isNew = isUpToDate(picking.sketch),
 ) {
   if (!isNew) return WAIT;
   return chosenIn(picking, areas).length ? undefined : PICK_ONE;

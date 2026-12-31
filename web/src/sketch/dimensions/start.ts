@@ -2,6 +2,7 @@ import { startTool } from "@/sketch/mode";
 import { openSketch, useSketch } from "@/sketch/state";
 import { pickOf } from "@/sketch/tools/constraints/pairing";
 import { useEditing } from "@/sketch/tools/editing/editing";
+import { withoutOwnPoints } from "@/sketch/tools/editing/reshape";
 
 import { pick, whyNotMeasure } from "./picks";
 import { askAgain } from "./sizing";
@@ -20,10 +21,11 @@ export function startDimension() {
     return;
   }
   startTool("dimension");
+  const items = sketch ? withoutOwnPoints(sketch, selected) : [];
   const fits =
     sketch &&
     isIdle &&
-    selected.length <= 2 &&
-    selected.every((id) => (pickOf(sketch, id)?.kind ?? "curve") !== "curve");
-  if (fits && selected.length && !whyNotMeasure(sketch, selected)) pick(selected);
+    items.length <= 2 &&
+    items.every((id) => (pickOf(sketch, id)?.kind ?? "curve") !== "curve");
+  if (fits && items.length && !whyNotMeasure(sketch, items)) pick(items);
 }

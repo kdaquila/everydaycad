@@ -114,7 +114,7 @@ function allJoined(sketch: Sketch, ids: string[]) {
 
 /** The areas that lines cut out where no closed shape is, such as in a box with a line across it. */
 export const otherAreas = (sketch: Sketch): Closed[] => {
-  if (!isUpToDate()) return [];
+  if (!isUpToDate(sketch.id)) return [];
   const closed = new Set(closedShapes(sketch).flatMap(({ ids }) => ids));
   return areasOf(sketch.id).flatMap(({ around, outlines: [outline] }) => {
     const ids = [...new Set(around.map((name) => name.replace(/^-/, "")))];

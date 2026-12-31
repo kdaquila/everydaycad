@@ -9,7 +9,7 @@ import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import type { PlaneShape, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { cancelSketch, editSketch, finishSketch, startOnPlane } from "@/sketch/mode";
+import { closeSketch, startOnPlane } from "@/sketch/mode";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { changeIds, newFile } from "@/state/edits";
@@ -25,7 +25,8 @@ import {
   useFile,
 } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { startingWindow, startVariable, useWindow } from "@/state/window";
+import { startingWindow, useWindow } from "@/state/window";
+import { startVariable, useNewVariable } from "@/variables/newVariable";
 import { lensOf } from "@/view/lens";
 import { axes, HOME } from "@/view/orbit";
 import { heading, useView } from "@/view/view";
@@ -144,14 +145,15 @@ function click(x: number, y: number, z = 0) {
   fireEvent.click(view(), mouse);
 }
 
-test("a plane that leans two ways is saved once, and can be undone", async () => {
+test("a plane is there once it has a base, and each change after that is one step to undo", async () => {
   start();
   await user.click(screen.getByRole("button", { name: "XY plane" }));
+  expect(plane()?.place).toEqual({ kind: "lean", on: "XY" });
   await type("Lean to x", "20");
   await type("Lean to y", "tilt / 2");
   await type("At x", "70");
-  expect(useFile.getState().past).toHaveLength(0);
   await user.keyboard("{Enter}");
+  press("Enter");
 
   expect(plane()).toEqual({
     id: "plane-1",
@@ -159,11 +161,14 @@ test("a plane that leans two ways is saved once, and can be undone", async () =>
     kind: "plane",
     place: { kind: "lean", on: "XY", at: [70, 0], toward_x: 20, toward_y: "tilt / 2" },
   });
-  expect(useFile.getState().past).toHaveLength(1);
+  // The formula waits for the engine, so it is saved together with what came after it.
+  expect(useFile.getState().past).toHaveLength(3);
   expect(useSelection.getState().selected).toEqual([{ kind: "step", part: "", name: "plane-1" }]);
   expect(usePlane.getState().draft).toBeUndefined();
 
   act(() => void undo());
+  expect(plane()?.place).toEqual({ kind: "lean", on: "XY", toward_x: 20 });
+  for (let times = 0; times < 2; times++) act(() => void undo());
   expect(steps()).toEqual([]);
 });
 
@@ -185,7 +190,7 @@ test("a click in the view measures from a face, an edge or a line", async () => 
   expect(base()).toEqual({ as: "line", on: "row/l1", part: "plate" });
   expect(screen.getByText("Line of Row")).toBeTruthy();
   await type("Lean to x", "5");
-  await user.click(screen.getByRole("button", { name: "OK" }));
+  press("Escape");
 
   expect(plane()).toMatchObject({ part: "plate", place: { on: "row/l1", toward_x: 5 } });
 });
@@ -197,7 +202,7 @@ test("what is selected is where it starts from", () => {
   expect(base()?.on).toBe("plate/top");
 });
 
-test("a problem is shown under its field, and nothing is saved with it", async () => {
+test("a problem is shown under its field, and the file keeps the last one that worked", async () => {
   start();
   press("Enter");
   expect(said()).toMatch(/^Pick what to measure from/);
@@ -206,9 +211,23 @@ test("a problem is shown under its field, and nothing is saved with it", async (
   await type("Lean to y", "10");
   expect(screen.getByText(/To lean both ways/, { selector: "p" })).toBeTruthy();
   await user.keyboard("{Enter}");
-  expect(steps()).toEqual([]);
+  expect(plane()?.place).toEqual({ kind: "lean", on: "XZ", toward_x: 90 });
   await type("Lean to y", "0");
   expect(screen.queryByText(/To lean both ways/, { selector: "p" })).toBeNull();
+});
+
+test("what the engine says about a formula is under its field", async () => {
+  open([pinPlane], [built]);
+  const where = `documents/${currentDocument()!.id}/steps/pin-plane`;
+  const { solids } = useServer.getState();
+  const problems = [{ where, message: "gap isn't a variable." }];
+  const showPreview = async () => ({ ...solids!, problems });
+  act(() => useServer.setState({ connection: "connected", showPreview }));
+  act(() => editPlaced("pin-plane"));
+  await type("Lean to y", "gap");
+  const label = field("Lean to y").closest("label")?.parentElement;
+  await vi.waitFor(() => expect(label?.textContent).toContain("gap isn't a variable."));
+  expect(screen.getAllByText("gap isn't a variable.")).toHaveLength(1);
 });
 
 test("Esc closes an empty plane and keeps one that was started", async () => {
@@ -222,13 +241,12 @@ test("Esc closes an empty plane and keeps one that was started", async () => {
   expect(plane()?.place.on).toBe("YZ");
 });
 
-test("a double click opens a plane, and cancel leaves it alone", async () => {
+test("a double click opens a plane, and closing it unchanged leaves it alone", async () => {
   open([pinPlane], [built]);
   const before = openFile();
   await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
   expect(screen.getByRole("form", { name: "Pin plane" })).toBeTruthy();
-  await type("Lean to x", "7");
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Close" }));
   expect(openFile()).toBe(before);
 
   await user.dblClick(screen.getByRole("button", { name: /^Pin plane/ }));
@@ -271,25 +289,23 @@ test("a sketch starts on a plane that leans, with its x to the right", async () 
   expect(axes(heading().pose).back.z).toBeCloseTo(c);
   expect(screen.getAllByText("Pin plane").length).toBeGreaterThan(1);
 
-  act(finishSketch);
+  act(closeSketch);
   expect(heading().pose.roll).toBeUndefined();
 });
 
 test("only one tool at a time asks for the mouse", () => {
   start();
   act(() => runCommand(commandOf("sketch")));
-  expect(said()).toBe("Finish the plane first.");
-  press("Escape");
-
-  act(() => runCommand(commandOf("sketch")));
+  expect(usePlane.getState().draft).toBeUndefined();
+  expect(useSketch.getState().isPicking).toBe(true);
   start();
   expect(useSketch.getState().isPicking).toBe(false);
   press("Escape");
 
   act(startVariable);
-  act(() => useWindow.setState({ draft: { name: "a", value: "", description: "" } }));
   start();
-  expect(said()).toBe("Finish the new variable first.");
+  expect(useNewVariable.getState().draft).toBeUndefined();
+  expect(usePlane.getState().draft).toBeDefined();
 });
 
 test("another file closes the panel", () => {
@@ -352,14 +368,13 @@ test("a base or document that goes away isn't saved", () => {
   expect(usePlane.getState().draft).toBeUndefined();
 });
 
-test("cancelling a new sketch keeps it if a plane leans from its line", () => {
+test("a new sketch that is still empty stays if a plane leans from its line", () => {
   open();
   act(() => startOnPlane("XY"));
   const id = steps()[0]!.id;
   act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: `${id}/l1` } }, "Plane"));
-  act(cancelSketch);
+  act(closeSketch);
   expect(steps()).toHaveLength(2);
-  expect(said()).toMatch(/^Kept Sketch 1/);
 });
 
 test("an open panel goes on with its own plane and line when they get other ids", async () => {
@@ -383,21 +398,6 @@ test("an open panel goes on with its own plane and line when they get other ids"
   const planes = currentDocument()!.steps.filter((step) => step.kind === "plane");
   expect(planes[0]).toEqual(pinPlane);
   expect(planes[1]).toMatchObject({ id: "pin-plane-2", place: { on: "row-2/l4", toward_x: 8 } });
-});
-
-test("cancelling a sketch on a plane only takes back what was drawn", () => {
-  const drawing: Sketch = { ...row, id: "pin", name: "Pin", on: "pin-plane/plane" };
-  open([pinPlane, drawing], [built]);
-  const { solids } = useServer.getState();
-  const shape = { id: "pin", plane: built.plane, outline: [], points: {}, radii: {}, outside: {} };
-  act(() => useServer.setState({ solids: { ...solids!, sketches: [shape] } }));
-  act(() => editSketch("pin"));
-  expect(useSketch.getState().open).toBeDefined();
-  act(() => changeSketch("pin", (sketch) => ({ ...sketch, shapes: [] })));
-  outside({ ...pinPlane, place: { ...pinPlane.place, toward_y: 12 } });
-  act(cancelSketch);
-  expect(currentDocument()!.steps[1]).toEqual(drawing);
-  expect(plane()?.place).toMatchObject({ toward_x: 5, toward_y: 12 });
 });
 
 /** Another program saves the whole file like this. */
@@ -436,10 +436,10 @@ test("a formula only follows variables that were really renamed", async () => {
 test("a base that comes back is taken up again, with what was typed", async () => {
   open([row, { ...pinPlane, place: { ...pinPlane.place, on: "row/l1" } }]);
   await edit();
-  await type("Lean to x", "30");
   const before = openFile()!;
   act(() => changeSketch("row", (sketch) => ({ ...sketch, shapes: [] })));
-  press("Escape");
+  await type("Lean to x", "30");
+  press("Enter");
   expect(usePlane.getState().draft).toMatchObject({ towardX: "30" });
   expect(base()).toBeUndefined();
   expect(said()).toBe("Pick again what is gone.");
@@ -464,14 +464,4 @@ test("Esc changes nothing if nothing was changed", async () => {
   expect(usePlane.getState().draft).toBeUndefined();
   expect(plane()?.place).toEqual(place);
   expect(useFile.getState().past).toHaveLength(0);
-});
-
-test("cancelling a sketch says which plane it took the line from", () => {
-  open([row]);
-  act(() => editSketch("row"));
-  const extra = { id: "l2", kind: "line", start: "p2", end: "p1" } as const;
-  act(() => changeSketch("row", (it) => ({ ...it, shapes: [...it.shapes, extra] })));
-  act(() => void addMarker({ kind: "plane", place: { kind: "lean", on: "row/l2" } }, "Plane"));
-  act(cancelSketch);
-  expect(said()).toMatch(/Plane 1 needs something else to be measured from now\.$/);
 });
