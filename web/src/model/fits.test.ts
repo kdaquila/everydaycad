@@ -71,5 +71,9 @@ test("on a copy, only the engine knows which one it is if it ends at other faces
   expect(fittingOnCopy(copy, goingAlongX("a/bottom", "a/l2"), both, faces, ["plate/"])).toEqual([
     two,
   ]);
+  // `ate/` only looks like it is in there, so that isn't a mirror of this.
+  expect(
+    fittingOnCopy(copy, goingAlongX("a/bottom", "a/l2"), both, faces, ["plate/", "ate/"]),
+  ).toEqual([two]);
   expect(fittingOnCopy(copy, goingAlongX("plate/bottom", "a/l2"), both, faces, [])).toEqual([]);
 });

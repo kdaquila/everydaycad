@@ -235,6 +235,39 @@ def test_a_fillet_goes_along_with_copies_of_copies():
     assert len(made) == 4
 
 
+def test_a_copy_without_that_edge_never_takes_the_next_one():
+    """A post with six flat sides has six such edges, and some go nearly the same way."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(100, 40, at=(-20, -20))
+    part.extrude(outline, 5, name="Plate")
+    circle = part.add_sketch("Circle", on="plate/top")
+    circle.circle(20)
+    post = part.extrude(circle, 20, name="Post")
+    sides = part.add_sketch("Sides", on="post/top")
+    sides.circle(32)
+    turns = [radians(15 + 60 * n) for n in range(6)]
+    sides.path([(10.8 * cos(it), 10.8 * sin(it)) for it in turns], closed=True)
+    cut = part.cut(sides, 10, name="Cut")
+    part.array_line([post, cut], "X", 50, count=2, name="Row")
+    base = "post/o1 & post/top"
+    [edge] = [it for it in alike(part, base) if it.exact.position_at(0.5).X > 9]
+    name = f"{base}[from cut/l1, to cut/l6, along -y]"
+    assert part.edge(name).name == edge.name
+    fillet = part.fillet(name, 0.3, name="Soft")
+    assert sum("soft/" in it.name for it in part.faces) == 2
+
+    fillet.remove()
+    notch = part.add_sketch("Notch outline", on="post/top")
+    notch.rectangle(6, 6, at=(50 + 6.7, -0.4))
+    part.cut(notch, 3, name="Notch")
+    part.fillet(name, 0.3, name="Soft")
+    assert model.problems == []
+    [made] = [it for it in part.faces if "soft/" in it.name]
+    assert made.exact.center().X < 11
+
+
 # Random ones
 
 

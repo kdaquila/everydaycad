@@ -116,6 +116,13 @@ export function fits(name: string, thing: Named, faces: Face[]) {
   );
 }
 
+/** Whether a name has this start of one in it. `flip/2(` isn't in `my-flip/2(peg/top)`. */
+function isIn(start: string, name: string) {
+  for (let at = name.indexOf(start); at >= 0; at = name.indexOf(start, at + 1))
+    if (!/[\w-]/.test(name[at - 1] ?? "")) return true;
+  return false;
+}
+
 /**
  * The same as `fitting`, for a name that says where the edge goes on the original. If both faces at its
  * ends are on the copy too, they are enough. Otherwise only the engine knows which one it is, so then
@@ -132,7 +139,7 @@ export function fittingOnCopy<Thing extends Named>(
   if (!told || !was) return fitting(name, things, faces);
   if (told.start === was.start || told.end === was.end) return [];
   // The other way round in a mirror, and back again in the mirror of that.
-  const isFlipped = flips.filter((start) => told.start.includes(start)).length % 2 === 1;
+  const isFlipped = flips.filter((start) => isIn(start, told.start)).length % 2 === 1;
   const seen = isFlipped ? { ...told, start: told.end, end: told.start } : told;
   const found = things.filter((each) => {
     const ends = endsOf(seen, each, faces);

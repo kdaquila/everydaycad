@@ -133,7 +133,7 @@ def edges_on_copy(
     mirror, a step can meet another face than it does here: a peg on the left end is on
     the right end there. So then it goes by where that is. `array` is what made the
     copy, if that is all that did. `place` is where that is, seen from the original."""
-    found = finder.on_copy(copy, place)
+    found = finder.on_copy(copy, place, original)
     if not found and array and array.flip:
         found = finder.across(original, copy, array.flip.undone)
     return found

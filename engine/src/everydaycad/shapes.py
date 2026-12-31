@@ -585,13 +585,15 @@ class EdgeFinder:
                 for name in faces[face]:
                     self._at.setdefault(name, set()).add(index)
 
-    def on_copy(self, name: str, place: Placing = DRAWN) -> list[Edge]:
+    def on_copy(
+        self, name: str, place: Placing = DRAWN, original: str = ""
+    ) -> list[Edge]:
         """The edges with this name. That can be several, as something can split what is
         one edge on the original. The other way around, what tells it apart there can be
         missing here. Then it has to be the only one. `place` is where the copy is, seen
-        from the original."""
+        from the original, and `original` is the name there."""
         if told := read(name):
-            return self._going(told, place)
+            return self._going(told, place, read(original))
         base, near = _split(name)
         there = [self._at.get(it, set[int]()) for it in base.split(AND)]
         some = sorted(set.intersection(*there))
@@ -601,10 +603,11 @@ class EdgeFinder:
             found = found if len(found) == 1 else []
         return [self._edges[it].shape for it in found]
 
-    def _going(self, told: Told, place: Placing) -> list[Edge]:
+    def _going(self, told: Told, place: Placing, was: Told | None) -> list[Edge]:
         """The one that goes the same way on the copy. It can end at other faces there,
-        such as at the other side of a plate. But it is known where the copy is, so the
-        way is enough to be sure."""
+        such as at the other side of a plate. It is known where the copy is, so then the
+        way is enough. But if a face at its ends is copied too, it has to be at one that
+        is, or this could be the next edge along."""
         # Which way the original goes is told as it is on what the part is a copy of.
         moved = self._place.then(place).then(self._place.undone)
         there = [self._at.get(it, set[int]()) for it in told.base.split(AND)]
@@ -615,7 +618,14 @@ class EdgeFinder:
         ]
         found = [index for index, run in ways if run.fits(told, self._names)]
         if len(found) != 1:
-            found = [index for index, run in ways if told.is_way(run.way)]
+            starts = {told.start} if was and told.start != was.start else set[str]()
+            ends = {told.end} if was and told.end != was.end else set[str]()
+            found: list[int] = []
+            for index, run in ways:
+                start, end = run.ends(self._names)
+                is_at_one = bool(starts & start or ends & end)
+                if told.is_way(run.way) and (is_at_one or not (starts or ends)):
+                    found.append(index)
         return [self._edges[it].shape for it in found] if len(found) == 1 else []
 
     def _run_as(self, index: int, base: str) -> Run | None:
