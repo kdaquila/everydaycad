@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
-import { whyNotDelete } from "@/deleting/mode";
+import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadFile, Extrude, Step } from "@/format";
 import { switchHidden } from "@/hiding/mode";
@@ -410,14 +410,28 @@ test("what nothing comes after is deleted without asking the engine", () => {
   const copy: Step = { id: "copy", name: "Copy", kind: "insert", part: "copy", original: "arm" };
   const parts = [...home!.parts, { id: "copy", name: "Copy" }];
   const lever = extrude("lever-2", "Lever 2", "arm", "arm-outline");
+  const isStillThere = (id: string) => {
+    expect(useDeleting.getState().deletion).toBeDefined();
+    expect(currentDocument()?.steps.map((step) => step.id)).toContain(id);
+  };
   open({ steps: home!.steps });
   remove("Lever");
+  isStillThere("lever");
   open({ joints: home!.joints });
   remove("Lever");
+  isStillThere("lever");
   open({ parts, steps: [copy, ...steps, { ...lever, operation: "add" }] });
   remove("Lever 2");
-  expect(useDeleting.getState().deletion).toBeDefined();
-  expect(currentDocument()?.steps.map(({ id }) => id)).toContain("lever-2");
+  isStillThere("lever-2");
+
+  // The copy goes along, and something comes after that in its own document.
+  const pole = extrude("pole", "Pole", "mast", "ring");
+  const other = { id: "e", name: "E", parts: [parts[2]!], steps: [copy, pole], joints: [] };
+  act(() => openForTest({ ...file, documents: [{ ...home!, steps, joints: [] }, other] }));
+  showPreview.mockClear();
+  act(() => startDeleting([{ kind: "part", part: "arm", name: "" }]));
+  expect(useDeleting.getState().deletion?.copies).toHaveLength(1);
+  expect(useDeleting.getState().deletion?.effects).toBeUndefined();
 });
 
 test("without an answer from the engine it says so, and doesn't delete by itself", async () => {

@@ -107,7 +107,8 @@ const without = (file: EcadFile, { documentId, removal, copies, withDependents }
 const GO_BY_THE_END: ReadonlySet<string> = new Set(["insert", "array", "mirror"]);
 
 /** Whether nothing that stays can turn out differently, as nothing comes after what goes. */
-function isTheEnd(file: EcadFile, after: EcadFile, documentId: string) {
+function isTheEnd(file: EcadFile, after: EcadFile, { documentId, copies }: Deletion) {
+  if (copies.length) return false; // Those can be in front of steps in other documents.
   const [was, now] = [file, after].map(({ documents }) =>
     documents.find(({ id }) => id === documentId),
   );
@@ -131,7 +132,7 @@ async function tryOut() {
   const { solids, connection, engine, showPreview } = useServer.getState();
   if (!deletion || !file || deletion.effects || deletion.unknown) return;
   const after = without(file, deletion);
-  if (isTheEnd(file, after, deletion.documentId)) {
+  if (isTheEnd(file, after, deletion)) {
     learn({ effects: { moved: [], reshaped: [], broken: [] } });
     return;
   }
