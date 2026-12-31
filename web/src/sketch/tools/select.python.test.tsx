@@ -261,7 +261,7 @@ test("the menu of a line adds a point, bends it, and makes it a guide", async ()
   expect(shapeOf("l3")?.kind).toBe("curve");
 
   await rightClick([10, 20]);
-  await user.click(await screen.findByText("Construction line"));
+  await user.click(await screen.findByText("Construction"));
   expect(shapeOf("l4")).toMatchObject({ construction: true });
 });
 

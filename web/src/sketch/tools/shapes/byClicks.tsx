@@ -11,7 +11,7 @@ import { WideLine } from "@/view/WideLine";
 
 import { solvedIn } from "../../built";
 import { linesOf } from "../../lines";
-import { openSketch, useOpenSketch, useSketch } from "../../state";
+import { drawnNow, openSketch, useOpenSketch, useSketch } from "../../state";
 import type { DrawingTool, Spot } from "../../tools";
 import { onNewItemIds } from "../editing/editing";
 import { type Corner, Draft } from "./draft";
@@ -144,7 +144,7 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
     changeSketch(open.id, (sketch, file) => {
       const draft = new Draft(sketch, itemIds(file, sketch));
       add(draft, places);
-      return draft.sketch;
+      return drawnNow(sketch, draft.sketch);
     });
   }
 
@@ -165,13 +165,21 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
     Preview: () => {
       const { placed, next } = useDrawing();
       const sketch = useOpenSketch();
+      const isConstruction = useSketch((state) => state.isConstruction);
       if (!placed.length || !sketch) return null;
       const places = placesIn(sketch, next ? [...placed, next] : placed);
       const { points, lines } = previewOf(shape, places);
       return (
         <>
           {lines.map((line, index) => (
-            <WideLine key={index} points={flat(line)} color="moving" width={3} onTop />
+            <WideLine
+              key={index}
+              points={flat(line)}
+              color="moving"
+              width={3}
+              onTop
+              isDashed={isConstruction}
+            />
           ))}
           {points.map(([x, y], index) => (
             <Dot key={index} at={[x, y, 0]} color="moving" size={12} />

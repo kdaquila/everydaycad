@@ -30,6 +30,7 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { useRattle } from "@/sketch/rattle";
 import { useSketch } from "@/sketch/state";
+import { useEditing } from "@/sketch/tools/editing/editing";
 import { useFile } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { useView } from "@/view/view";
@@ -43,6 +44,7 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useSelection(answer);
   useBuilt(answer);
   useSketch(answer);
+  useEditing(answer);
   useRattle(answer);
   usePlane(answer);
   useAreas(answer);

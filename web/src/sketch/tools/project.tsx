@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { tryAdding } from "@/sketch/adding";
 import { edgeCalled, WHOLE, whyNotWhole } from "@/sketch/outside";
 import { IS_THERE, isProjected, withProjected } from "@/sketch/projecting";
-import { openSketch, useSketch } from "@/sketch/state";
+import { drawnNow, openSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { say } from "@/state/window";
 
@@ -37,14 +37,16 @@ const add = (edge: string) =>
     (now, file) => {
       const seen = edgeCalled(now, edge + WHOLE);
       // Two quick clicks are only one edge.
-      return seen && !isProjected(now, edge) ? withProjected(file, now, edge, seen).sketch : now;
+      if (!seen || isProjected(now, edge)) return now;
+      return drawnNow(now, withProjected(file, now, edge, seen).sketch);
     },
     { keepRepeats: true },
   );
 
 function Preview() {
   const hovered = useProject((state) => state.hovered);
-  return hovered === undefined ? null : <LitEdge name={hovered} />;
+  const isDashed = useSketch((state) => state.isConstruction);
+  return hovered === undefined ? null : <LitEdge name={hovered} isDashed={isDashed} />;
 }
 
 function show(hovered: string | undefined) {

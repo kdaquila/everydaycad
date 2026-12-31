@@ -4,7 +4,7 @@ import type { Curve, EcadFile, Line, Position, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { solvedIn } from "@/sketch/built";
 import { endsAt, lengthOf, NOTHING, type Places, spanOf, times, typeOf } from "@/sketch/handles";
-import { openSketch } from "@/sketch/state";
+import { openSketch, useSketch } from "@/sketch/state";
 import { newItemId } from "@/state/edits";
 import { changeSketch } from "@/state/file";
 
@@ -27,16 +27,21 @@ export interface From {
   out?: Position;
 }
 
-const drawnAt = (sketch: Sketch, id: string) =>
-  endsAt(sketch, id).filter(({ shape }) => !shape.construction).length;
+/** How many lines of the same sort end here, as construction lines and others don't count for each other. */
+const drawnAt = (sketch: Sketch, id: string, isConstruction: boolean) =>
+  endsAt(sketch, id).filter(({ shape }) => (shape.construction === true) === isConstruction).length;
 
-/** Adds what one click of the pen draws. Gives back the point it landed on too. */
+/**
+ * Adds what one click of the pen draws, as a construction line if you want. Gives back the point it
+ * landed on too.
+ */
 export function place(
   file: EcadFile,
   sketch: Sketch,
   places: Places,
   from: From | undefined,
   { at, id: landed, pull }: Landing,
+  isConstruction = false,
 ): { sketch: Sketch; id: string; added?: string } {
   let next = sketch;
   // Undo or another program can take the point away while the button is down.
@@ -55,7 +60,7 @@ export function place(
 
   // An automatic point between two lines has no handles once there is a third.
   for (const each of [from.id, to])
-    if (typeOf(next, each) === "automatic" && drawnAt(next, each) === 2)
+    if (typeOf(next, each) === "automatic" && drawnAt(next, each, isConstruction) === 2)
       next = keepHandles(next, places, each);
 
   const all = new Map([...places, [to, places.get(to) ?? tidySpot(at)]]);
@@ -81,7 +86,13 @@ export function place(
         [shape.start, shape.end].toSorted().join() === [from.id, to].toSorted().join(),
     );
     if (isThere) return { sketch: next, id: to };
-    const line: Line = { id: newItemId(file, next, "l"), kind: "line", start: from.id, end: to };
+    const line: Line = {
+      id: newItemId(file, next, "l"),
+      kind: "line",
+      start: from.id,
+      end: to,
+      ...(isConstruction && { construction: true }),
+    };
     return { sketch: { ...next, shapes: [...next.shapes, line] }, id: to, added: line.id };
   }
   const curve: Curve = {
@@ -91,6 +102,7 @@ export function place(
     end: to,
     ...(from.out && lengthOf(from.out) > NOTHING && { start_handle: tidySpot(from.out) }),
     ...(!isPulled && lengthOf(back) > NOTHING && { end_handle: tidySpot(back) }),
+    ...(isConstruction && { construction: true }),
   };
   next = { ...next, shapes: [...next.shapes, curve] };
   if (isPulled) next = setHandle(next, all, curve.id, "end", times(pull, -1));
@@ -280,7 +292,7 @@ export function finishClick(landing: Landing) {
   } else {
     let click: Click | undefined;
     changeSketch(sketch.id, (now, file) => {
-      const placed = place(file, now, places, from, landing);
+      const placed = place(file, now, places, from, landing, useSketch.getState().isConstruction);
       const isNew = !now.points.some((point) => point.id === placed.id);
       const changed = changesIn(now, placed.sketch);
       click = { id: placed.id, isNew, changed, ...(placed.added && { line: placed.added }) };

@@ -436,10 +436,12 @@ test("an arc outside is projected, also if its ends are no round numbers", async
   });
   await act(settled);
   await start("project");
+  await user.keyboard("q");
   await click([0, -5]);
   expect(sketchNow().constraints).toMatchObject([{ kind: "projected", items: ["a2", arcName] }]);
   const added = sketchNow().shapes.at(-1);
   if (added?.kind !== "arc") throw new Error("It is an arc.");
+  expect(added.construction).toBe(true);
   expect(at(added.end)[1]).toBeCloseTo(-1.5, 4);
 });
 

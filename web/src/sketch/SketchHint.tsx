@@ -28,8 +28,18 @@ function useConicHint() {
   return `${dot} Its rho is ${Math.round(rho * 1000) / 1000}, so it's ${what}.`;
 }
 
-/** What to do next in the sketch, for the bottom left. */
+/** What to do next in the sketch, for the bottom left, and whether new lines are construction lines. */
 export function SketchHint() {
+  const isConstruction = useSketch((state) => state.isConstruction);
+  return (
+    <>
+      {isConstruction && "New lines are construction lines. "}
+      <NextHint />
+    </>
+  );
+}
+
+function NextHint() {
   const isPicking = useSketch((state) => state.isPicking);
   const Hint = toolCalled(useSketch((state) => state.tool))?.Hint;
   const sketch = useOpenSketch();
