@@ -6,6 +6,7 @@ import { usePieceHint } from "./PieceView";
 import { followingEdges } from "./projecting";
 import { useOpenSketch, useSketch } from "./state";
 import { toolCalled } from "./tools";
+import { useAddPoint } from "./tools/editing/addPoint";
 import { useEditing } from "./tools/editing/editing";
 import { usePiece } from "./tools/editing/piece";
 
@@ -48,12 +49,14 @@ function NextHint() {
   const hasSelection = useEditing(({ selected }) =>
     selected.some((id) => sketch?.shapes.some((shape) => shape.id === id)),
   );
+  const isAddingPoint = useAddPoint(({ id }) => id !== undefined);
   const hasParts = useShownParts().length > 0;
   if (isPicking) {
     const what = hasParts ? "a plane or a flat face" : "a plane";
     return `Click ${what} to sketch on. Esc cancels.`;
   }
   if (Hint) return <Hint />;
+  if (isAddingPoint) return "Click on the line where the point should go. Esc stops.";
   if (conicHint) return conicHint;
   if (pieceHint) return pieceHint;
   if (hasSelection)

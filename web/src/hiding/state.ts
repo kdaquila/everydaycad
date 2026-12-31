@@ -10,6 +10,9 @@ import { type NewId, newIdOf } from "@/state/edits";
  */
 export type Eye = "shown" | "alone" | "hidden";
 
+/** What one switch in the view options hides: the shapes of all parts, all sketches, or all the rest. */
+export type Kind = "bodies" | "sketches" | "reference";
+
 interface Hiding {
   /** The ids of the parts that someone hid, in any document of the open file. */
   hidden: ReadonlySet<string>;
@@ -18,6 +21,8 @@ interface Hiding {
    * planes, axes and point of the origin go by their name, as every document has the same ones.
    */
   eyes: ReadonlyMap<string, Eye>;
+  /** The kinds that are switched off. That is on top of the eyes, and changes none of them. */
+  off: ReadonlySet<Kind>;
 }
 
 /** The same step id can be in several documents. */
@@ -25,7 +30,11 @@ export const eyeKey = (documentId: string, step: string) => `${documentId}/${ste
 const isOfFile = (key: string) => key.includes("/");
 
 /** What is hidden belongs to the window, like the section view, so it is never saved. */
-export const useHiding = create<Hiding>(() => ({ hidden: new Set(), eyes: new Map() }));
+export const useHiding = create<Hiding>(() => ({
+  hidden: new Set(),
+  eyes: new Map(),
+  off: new Set(),
+}));
 
 /** Something else can have taken the id of a part or step meanwhile. Then the one from here has another. */
 function followIds(ids: NewId[]) {
@@ -63,11 +72,11 @@ function forgetGone({ documents }: EcadFile) {
 }
 
 useServer.subscribe((now, before) => {
-  const { hidden, eyes } = useHiding.getState();
-  if (now.file === before.file || !(hidden.size || eyes.size)) return;
+  const { hidden, eyes, off } = useHiding.getState();
+  if (now.file === before.file || !(hidden.size || eyes.size || off.size)) return;
   if (now.name !== before.name) {
     const origin = [...eyes].filter(([key]) => !isOfFile(key));
-    useHiding.setState({ hidden: new Set(), eyes: new Map(origin) });
+    useHiding.setState({ hidden: new Set(), eyes: new Map(origin), off: new Set() });
     return;
   }
   if (now.newIds && now.newIds !== before.newIds) followIds(now.newIds);

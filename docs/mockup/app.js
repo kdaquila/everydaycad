@@ -630,12 +630,26 @@ function hitCon(x, y, lines) { // icons and values first; the thin dimension lin
   return conHits.findLast(h => Math.abs(h.x - x) <= h.w && Math.abs(h.y - y) <= h.h) || (lines && conHits.find(h => h.seg && segDist({ x, y }, ...h.seg).d < 6)) || null;
 }
 const conOver = (f, x, y) => { const h = hitCon(x, y), { R } = live(f), Q = screen(f); return h && Object.values(R).some(q => { if (!isPt(q) || q.mid) return false; const s = Q(q.x, q.y); return Math.hypot(s.x - x, s.y - y) < 7; }) ? null : h; }; // while picking, a point right under the cursor wins
-const syncRows = () => $$('#edit [data-con]').forEach(r => { r.classList.toggle('hot', r.dataset.con === conHot); r.classList.toggle('on', r.dataset.con === conSel); });
+const syncRows = () => { $$('#edit [data-con]').forEach(r => { r.classList.toggle('hot', r.dataset.con === conHot); r.classList.toggle('on', r.dataset.con === conSel); }); selPanel(); };
 function heatCon(k) { if (k === conHot) return; conHot = k; syncRows(); dirty = true; }
-function chooseCon(f, h) { // select it and offer what can be done with it
-  conSel = h.k; msg = ''; step('icon'); hint(); syncRows(); dirty = true; const i = conInfo(f, h.k), b = over.getBoundingClientRect(), c = con(f, h.k), done = fn => () => { fn(); if ($('#dimin').hidden) over.focus({ preventScroll: true }); };
-  popup(b.left + h.x + h.w + 6, b.top + h.y + h.h + 4, [...(h.dim ? [{ n: 'Edit value', i: 'dim', k: 'Double-click', f: () => askDim(f, h.k, h.x, h.y) }] : []), ...(c ? [{ n: "Change what it's tied to", i: 'coin', f: done(() => swap(h.k)) }] : []), { n: 'Remove', i: 'del', k: i.built ? '' : 'Del', stub: i.built, f: done(() => drop(f, h.k)) }], { cap: i.bad || (h.dim && !c ? i.n : `${h.dim ? 'Distance' : i.n}, ${i.t}`) });
+function chooseCon(f, h) { // select it; what can be done with it is in the panel under the sketch's own
+  conSel = h.k; msg = ''; step('icon'); hint(); syncRows(); dirty = true;
 }
+function selPanel() {
+  const p = $('#sel'), f = editing('sketch'), k = conSel, i = f && k && !drawing && tool === 'select' && conInfo(f, k); if (!i) { p.hidden = true; p.innerHTML = ''; return; }
+  const c = con(f, k), dim = f.lock[k] === 'dim' || c?.t === 'dist', row = (n, icon, key, what, off) => `<button class="m ${off ? 'stub' : ''}" ${off ? 'disabled' : ''} data-do="${what}">${ic(icon)}<span>${n}</span><kbd>${key}</kbd></button>`;
+  const html = `<header>${dim ? 'Dimension' : esc(i.n)}<button class="shut" data-do="none" aria-label="Deselect" title="Deselect (Esc)">✕</button></header><div class="do"><p>${esc(i.bad || (dim ? `${i.n} ${i.t}` : i.t))}</p>${dim ? row('Change the size', 'dim', '', 'size') : ''}${c ? row('Pick again', 'coin', '', 'swap') : ''}${dim || c ? '<hr>' : ''}${row('Delete', 'del', i.built ? '' : 'Del', 'drop', i.built)}</div>`;
+  if (p.dataset.html !== html || p.hidden) { p.innerHTML = html; p.dataset.html = html; } p.hidden = false; placeSel();
+}
+function placeSel() { // under the sketch's panel, or beside it where there is no room
+  const p = $('#sel'), q = $('#edit').getBoundingClientRect(); if (p.hidden) return; const under = innerHeight - q.bottom - 14 >= 200, w = p.offsetWidth, left = q.left - w - 8;
+  p.style.left = (under ? q.left : left >= 6 ? left : q.right + 8) + 'px'; const top = under ? q.bottom + 8 : Math.max(6, Math.min(q.top, innerHeight - 400)); p.style.top = top + 'px'; p.style.maxHeight = innerHeight - top - 6 + 'px';
+}
+$('#sel').onclick = e => {
+  const what = e.target.closest('[data-do]')?.dataset.do, f = editing(), k = conSel, h = conHits.find(h => h.k === k); if (!what) return;
+  if (what === 'none') { conSel = null; msg = ''; hint(); syncRows(); dirty = true; } if (what === 'size') askDim(f, k, h?.x ?? 200, h?.y ?? 200); if (what === 'swap') swap(k); if (what === 'drop') drop(f, k);
+  if ($('#dimin').hidden) over.focus({ preventScroll: true });
+};
 function swap(k) { usePick('repick'); fixing = conSel = k; syncRows(); dirty = true; }
 function moveDim(f, k, p) { // drag a dimension's line to where it reads best
   const c = con(f, k), at = f.at ??= {}; if (c) { c.o = p[c.ax === 'x' ? 'y' : 'x'] - side(f, c, live(f).R); return; }
@@ -1099,12 +1113,12 @@ P.material.el.onclick = e => {
 const opt = (l, v) => l.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
 const num = (id, n, f, k) => { const e = f.e?.[k] ?? String(r3(f[k])); return `<label class="f"><span>${n}</span><span class="num"><input id="${id}" class="ex ${f.bad?.[k] ? 'bad' : ''}" type="text" autocomplete="off" value="${esc(e)}"> <span class="res">${isNaN(e) ? '= ' + r3(f[k]) : ''} mm</span></span></label>`; };
 function panel() {
-  const f = editing(), p = $('#edit'), ins = f?.type === 'sketch'; if (!ins) $('#backb').hidden = true; if (!f) return p.hidden = true; let b = '';
+  const f = editing(), p = $('#edit'), ins = f?.type === 'sketch'; if (!ins) $('#backb').hidden = true; if (!f) { selPanel(); return p.hidden = true; } let b = '';
   if (f.type === 'sketch') { const fr = free(f), hs = f.host && feat(f.host.ext); b = `<div class="f"><span>Plane</span><span>${hs ? `${f.host.face === 'top' ? (hs.op === 'Remove' ? 'Floor' : 'Top') : 'Side'} of ${esc(hs.name)}` : (f.host?.base || 'xy').toUpperCase() + ' plane'}</span></div><div class="f"><span>Still free</span><span id="free">${!f.shape ? 'Draw a shape first' : fr.length ? fr.join(', ') : 'Nothing, fully defined'}</span></div>` + (f.shape && !drawing ? listCons(f) : ''); }
   else if (f.type === 'extrude') { const s = feat(f.sketch); b = `<div class="f"><span>Profile</span><span>${esc(s.name)}</span></div><label class="f"><span>Operation</span><select id="xop">${opt(s.host?.ext ? ['Add', 'Remove', 'New part'] : ['Add'], f.op)}</select></label>` + num('xd', 'Distance', f, 'depth'); }
   else if (f.type === 'fillet') b = `<div class="f"><span>Edges</span><div class="chips">${f.edges.map((e, i) => `<span>${e.kind === 'v' ? 'Corner' : 'Top'} of ${esc(feat(e.ext)?.name || '')}<button data-x="${i}" aria-label="Remove this edge">✕</button></span>`).join('')}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>` + num('fr', 'Radius', f, 'r');
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
-  p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel();
+  p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();
 }
 const FIELD = { xd: 'depth', fr: 'r' };
 function settle() { // turn whatever is typed into a stored formula before accepting the step
@@ -1120,7 +1134,7 @@ function placePanel() {
   const k = $('#backb').getBoundingClientRect(); if (k.width && x < k.right && x + q.width > k.left && y < k.bottom && y + q.height > k.top) y = k.bottom + 6; // and of Back to sketch
   movePanel(x, y);
 }
-function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); p.style.left = Math.max(6, Math.min(x, innerWidth - q.width - 6)) + 'px'; p.style.top = Math.max(6, Math.min(y, innerHeight - q.height - 6)) + 'px'; }
+function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); p.style.left = Math.max(6, Math.min(x, innerWidth - q.width - 6)) + 'px'; p.style.top = Math.max(6, Math.min(y, innerHeight - q.height - 6)) + 'px'; placeSel(); }
 { // drag the panel by its title bar; it stays put until this step is finished. Double-click sends it back.
   const p = $('#edit'); let g = null; const end = () => { g = null; p.classList.remove('moving'); };
   p.addEventListener('pointerdown', e => { if (e.button || !edit || !e.target.closest('header') || e.target.closest('button')) return; const q = p.getBoundingClientRect(); g = { x: e.clientX - q.left, y: e.clientY - q.top, sx: e.clientX, sy: e.clientY }; p.setPointerCapture(e.pointerId); });

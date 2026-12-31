@@ -3,12 +3,12 @@
 How they are laid out is under `Shapes` in `schema/messages.schema.json`.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from build123d import Axis, Compound, Face, Plane, Solid, Vector, Vertex
+from build123d import Axis, Compound, Edge, Face, Plane, Solid, Vector, Vertex
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from nanocct.BRepTools import BRepTools
@@ -31,7 +31,7 @@ from everydaycad.places import (
     is_hollow,
 )
 from everydaycad.rebuild import SketchResult
-from everydaycad.shapes import NameLost
+from everydaycad.shapes import Found, NameLost
 from everydaycad.solver import SketchError
 from everydaycad.thread_pattern import lay_threads
 from everydaycad.threads import Mark, threads_on
@@ -128,9 +128,18 @@ def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     return MeshDrawing(part, data, made)
 
 
+def _run(found: Found[Edge], places: Mapping[Face, int]) -> mt.EdgeRun | None:
+    if not (run := found.run):
+        return None
+    start, end = (sorted(places[it] for it in at) for at in (run.start, run.end))
+    x, y, z = (round(size, 6) for size in run.way)
+    return mt.EdgeRun(start=start, end=end, way=(x, y, z))
+
+
 def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     measured = measure(solid)
     shapes = measured.shapes
+    places = {face.shape: place for place, face in enumerate(shapes.faces)}
     size = solid.shape.bounding_box().diagonal
     unroller = Unroller(solid.shape)
     BRepMesh_IncrementalMesh(
@@ -208,6 +217,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
                 pieces=[beside for _, beside in found.pieces]
                 if len(found.pieces) > 1
                 else None,
+                run=_run(found, places),
             )
             for edge, line, found in zip(
                 measured.edges, along_edges, shapes.edges, strict=True

@@ -36,6 +36,8 @@ from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.doubting import WrongResult, check, is_doubtful
 from everydaycad.format import age, on_copy
+from everydaycad.frames import AS_DRAWN, Frames
+from everydaycad.placing import DRAWN, Placing
 from everydaycad.whole import whole_edges
 
 THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
@@ -60,6 +62,8 @@ class NamedSolid:
     kept: tuple[Edge, ...] = ()
     """The lines to keep in `shape` between faces that lie flush, as long as they still
     keep two faces apart."""
+    frames: Frames = AS_DRAWN
+    """Where the copies on it are, or all of it if it is a copy itself."""
 
     @cached_property
     def _merged(self) -> "_Merged":
@@ -134,6 +138,7 @@ class NamedSolid:
             self.steps,
             {edge(old): [*names] for old, names in self.raw_edges.items()},
             tuple(map(edge, self.kept)),
+            self.frames,
         )
 
     def as_copy(
@@ -141,10 +146,11 @@ class NamedSolid:
         step: str,
         left_out: Collection[str],
         at: TopLoc_Location | None = None,
+        place: Placing = DRAWN,
     ) -> "NamedSolid":
         """The same solid, as the part that this step makes a copy of it for. `left_out`
         are names that don't come along. `at` is where it is put, if not at the same
-        place."""
+        place, and `place` is the same in numbers."""
 
         def face(old: Face) -> Face:
             return as_face(old.wrapped.Moved(at)) if at else old
@@ -168,6 +174,9 @@ class NamedSolid:
             steps,
             {edge(old): own for old, own in names(self.raw_edges).items()},
             tuple(map(edge, self.kept)),
+            self.frames.renamed(step, lambda it: on_copy(step, it) or f"{step}/").moved(
+                place
+            ),
         )
         # Working out what is flush takes a while, and it is the same for every copy.
         merged = self._merged
@@ -448,6 +457,7 @@ def combine(
         tuple(dict.fromkeys(step for solid in every for step in solid.steps)),
         {edge: names for edge, names in edge_names.items() if names},
         tuple(edge for edge in kept if edge in lines),
+        first.frames.with_others([it.frames for it in others]),
     )
 
 

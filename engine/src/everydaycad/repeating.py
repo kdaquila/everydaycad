@@ -190,7 +190,7 @@ def skipped(array: Repeating) -> set[str]:
 # Names
 
 
-_STEP = re.compile(r"(?<![a-z0-9/-])(?:[a-z0-9-]+/)+")
+STEPS = re.compile(r"(?<![a-z0-9/-])(?:[a-z0-9-]+/)+")
 _AROUND = re.compile(r"(?:side|corner|inside|outside)\(")
 _COPY = re.compile(r"[a-z]*[0-9]+\(")
 
@@ -204,20 +204,20 @@ def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | 
     What an array or a combine calls something is taken as a whole. The names in there
     are of something else."""
     found, at, is_changed = "", 0, False
-    while step := _STEP.search(text, at):
+    while step := STEPS.search(text, at):
         found += text[at : step.start()]
         around = _AROUND.match(text, step.end())
         # After the step of a copied part come those of its original.
         is_on = step[0].partition("/")[0] in inside
         if not is_on and around:
-            end = _end(text, around.end())
+            end = end_of_name(text, around.end())
             own = renamed(text[around.end() : end], inside, array, copy)
             is_changed = is_changed or own is not None
             found += text[step.start() : around.end()]
             found += text[around.end() : end] if own is None else own
             at = end
             continue
-        end = _end(text, step.end())
+        end = end_of_name(text, step.end())
         name = text[step.start() : end]
         if is_on:
             name, is_changed = on_repeat(array, copy, name), True
@@ -230,7 +230,7 @@ def renamed(text: str, inside: Collection[str], array: str, copy: str) -> str | 
     return found + text[at:] if is_changed else None
 
 
-def _end(text: str, at: int) -> int:
+def end_of_name(text: str, at: int) -> int:
     """Where the name that this is in the middle of ends."""
     depth = 0
     while at < len(text):

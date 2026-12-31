@@ -30,7 +30,7 @@ interface Props {
 /** Fields that people type in. Everything else in a panel is a click or a drag. */
 const TYPED = new Set(["text", "number", "search"]);
 
-const WIDTH = 252;
+export const WIDTH = 252;
 const startingPlace = (isSecond?: boolean) => ({
   x: window.innerWidth - 640,
   y: isSecond ? 388 : 188,
@@ -42,12 +42,17 @@ export interface Bounds {
   top: number;
   bottom: number;
 }
-/** Where the first panel is in the window, for what has to stay clear of it. */
-export const usePanelBounds = create<{ bounds?: Bounds }>(() => ({}));
-function measure(element: HTMLElement | null) {
-  if (!element) return;
+/**
+ * Where the first panel is in the window, and the one of the selection below it, for what has to stay
+ * clear of them.
+ */
+export const usePanelBounds = create<{ bounds?: Bounds; below?: Bounds }>(() => ({}));
+export function boundsOf(element: HTMLElement): Bounds {
   const { left, right, top, bottom } = element.getBoundingClientRect();
-  usePanelBounds.setState({ bounds: { left, right, top, bottom } });
+  return { left, right, top, bottom };
+}
+function measure(element: HTMLElement | null) {
+  if (element) usePanelBounds.setState({ bounds: boundsOf(element) });
 }
 
 /** Whether a panel already shows what is wrong, where it isn't scrolled away or below the window. */

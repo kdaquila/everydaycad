@@ -76,7 +76,7 @@ def test_long_names_and_what_is_only_counted(tmp_path: Path):
     round_one = part.add_sketch("Round", on="plate/top")
     round_one.circle(50, at=(30, 20))
     part.extrude(round_one, 10, name="Housing")
-    # A slot through a disc cuts its rim in two, and nothing tells those apart.
+    # A hole across a disc has two rims, and nothing tells those apart.
     disc = model.add_part("Disc")
     rim = disc.add_sketch("Rim")
     rim.circle(40)
@@ -84,9 +84,13 @@ def test_long_names_and_what_is_only_counted(tmp_path: Path):
     slot = disc.add_sketch("Slot outline", on="disc/top")
     slot.rectangle(60, 6, at=(-30, -3))
     disc.cut(slot, 4, name="Slot")
+    hole = disc.add_sketch("Hole outline", on="XZ")
+    hole.circle(2, at=(0, 3))
+    disc.cut(hole, 30, back=30, name="Hole")
     model = reopened(model, tmp_path)
 
     copied = check(model.parts.values())
     assert LONG in copied
     every = {edge.name for edge in model.parts["disc"].edges}
     assert any(name.endswith("(1 of 2)") for name in every - copied)
+    assert any("[from slot/" in name for name in copied)

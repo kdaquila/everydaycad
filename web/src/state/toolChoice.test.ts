@@ -71,6 +71,17 @@ test("tools that are gone, from another section or there twice are left out", ()
   });
 });
 
+test("Construction, which was in the panel once, goes without a gap", () => {
+  const { column, flapOut } = defaultOf("sketch");
+  const kept = {
+    column: ["sketch", "construction", ...column.slice(1)],
+    flapOut,
+  };
+  localStorage.setItem(TOOLS, JSON.stringify({ sketch: kept }));
+  restoreTools();
+  expect(now("sketch")).toEqual(defaultOf("sketch"));
+});
+
 test("whatever is damaged falls back to the default", () => {
   for (const broken of [null, 5, "pen", [], {}, { column: ["pen"] }, { column: 1, flapOut: [] }])
     expect(listsFrom(broken, usual)).toEqual(usual);

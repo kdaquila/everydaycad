@@ -237,7 +237,7 @@ function Made() {
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
-  const { hidden, eyes } = useHidingNow();
+  const { hidden, eyes, switched } = useHidingNow();
   const pointed = usePointed((state) => state.pointed);
   /** How it is drawn, or nothing if it isn't. */
   const lookOf = ({ id, on, part = "" }: { id: string; on: string; part?: string }) => {
@@ -249,7 +249,9 @@ function Made() {
     const isAsking = draft !== undefined || isMirrorAsking;
     const isSelected = selected.some(({ kind, name }) => kind === "step" && name === id);
     const eye = eyes.get(id);
-    const isOut = eye === "hidden" || (hidden.has(part) && eye !== "alone");
+    const isAway = switched.has(id) || eye === "hidden" || (hidden.has(part) && eye !== "alone");
+    // What the tool is making always shows.
+    const isOut = isAway && !(draft && id === ownId(draft));
     if (isOut && (isAsking || !isSelected)) return undefined;
     if (isAsking) return aimed?.on === on ? "aimed" : "plain";
     if (isSelected) return "selected";

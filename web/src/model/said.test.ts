@@ -94,6 +94,7 @@ test.each([
   ["row/3(peg/l1) & block/top", "Between Peg and Block, copy 3 of Row", "edge"],
   ["thin/inside(block/p1)", "Corner of Thin", "edge"],
   ["thin/inside(block/p1)[near thin/inside(block/l1)]", "Corner of Thin", "edge"],
+  ["block/l1 & block/top[from block/l2, to block/l4, along x and -y]", "Top of Block", "edge"],
   ["thin/outside(block/l1)", "Outside of Thin", "face"],
   ["both/from(thin/inside(block/p1))", "Corner of Thin", "edge"],
   ["rim/side(block/p1)", "Face of Rim", "face"],

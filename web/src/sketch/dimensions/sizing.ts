@@ -108,7 +108,9 @@ export function askAgain(id: string) {
   const dimension = dimensionIn(sketch, id);
   if (!sketch || !dimension) return;
   if (lostIn(sketch, dimension)) {
-    say("What this measures to is gone. Right-click it to pick something else.");
+    say(
+      "What this measures to is gone. Select it, and Pick again in the panel ties it to something else.",
+    );
     return;
   }
   const { value, kind, items, reverse, label } = dimension;

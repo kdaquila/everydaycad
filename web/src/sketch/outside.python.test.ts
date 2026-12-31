@@ -107,6 +107,23 @@ for name, size in (("Wide", 30), ("Touching", 20)):
     circle = part.add_sketch("Circle", on=plate.top)
     circle.circle(size, at=(30, 10))
     part.extrude(circle, 10, back=14, name=f"{name} housing")
+# Both edges at the top of a blade touch the same faces, as do those of a bar that lies in a plate.
+blade = wide.add_part("Blade")
+outline = blade.add_sketch("Outline")
+outline.circle(16)
+blade.extrude(outline, 30, name="Blade bar")
+sides = blade.add_sketch("Sides", on="blade-bar/top")
+sides.rectangle(40, 20, at=(-20, 3))
+sides.rectangle(40, 20, at=(-20, -23))
+blade.cut(sides, 20, name="Blade sides")
+blade.mirrored_copy("YZ", name="Blade image")
+part = wide.add_part("Lying")
+outline = part.add_sketch("Outline")
+outline.rectangle(60, 40)
+part.extrude(outline, 6, name="Lying plate")
+circle = part.add_sketch("Circle", on=part.add_plane("Upright", "YZ", offset=10))
+circle.circle(10, at=(20, 7))
+part.extrude(circle, 40, name="Lying bar")
 housings = [draw(f"housings-{id}", part) for id, part in rebuild(wide.file).parts.items()]
 
 def fitting(kind, drawing):
@@ -226,16 +243,19 @@ const { parts, sketches } = readShapes(
 
 test("a name fits the same things here as in the engine", () => {
   const housings = parts.filter(({ id }) => id.startsWith("housings-"));
-  expect(housings.length).toBe(2);
+  expect(housings.length).toBe(5);
   let pieces = 0;
+  const byEnds = new Set<string>();
   for (const [index, solid] of housings.entries())
     for (const kind of ["faces", "edges", "corners"] as const)
       for (const [name, places] of Object.entries(answer.fits[index]![kind])) {
         const found = [...solid[kind].entries()].filter(([, it]) => fits(name, it, solid.faces));
         expect([name, found.map(([place]) => place)]).toEqual([name, places]);
         if (/\[.*\[/.test(name) && places.length === 1) pieces++;
+        if (name.includes("[from ") && places.length === 1) byEnds.add(`${solid.id} ${name}`);
       }
   expect(pieces).toBeGreaterThan(10);
+  expect(byEnds.size).toBeGreaterThanOrEqual(6);
 });
 
 test("edges and faces are seen from a sketch as the engine sees them", () => {

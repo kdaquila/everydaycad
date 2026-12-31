@@ -12,7 +12,7 @@ import { useServer } from "@/server/store";
 import { useWindow } from "@/state/window";
 
 import { selectItems, useEditing } from "./editing/editing";
-import { changeType } from "./editing/Menus";
+import { changeType } from "./editing/changes";
 import { click, drag, openInPage, sketchNow, user } from "./editing/mouseForTest";
 import { line, sketchForTest } from "./editing/sketchForTest";
 

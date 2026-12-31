@@ -20,6 +20,7 @@ import { keepBox, useSizing } from "./dimensions/sizing";
 import { PICK_ONE, sketchOn, startOn, startOnPlane } from "./mode";
 import { squareAt } from "./originPlanes";
 import { meet, toPixel } from "./plane";
+import { selectByRightClick } from "./rightClick";
 import { snap, targetsOf } from "./snap";
 import { openSketch, useSketch } from "./state";
 import { type DrawingTool, type Spot, toolCalled } from "./tools";
@@ -253,9 +254,10 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
       if (spot) tool.doubleClick?.(spot);
       else tool?.stop?.();
     };
-    const onMenu = (event: MouseEvent) => {
+    const onRightClick = (event: MouseEvent) => {
       const spot = wasDragged ? undefined : current(event);
-      if (spot) toolCalled(useSketch.getState().tool)?.menu?.(spot);
+      const items = spot && toolCalled(useSketch.getState().tool)?.rightClick?.(spot);
+      if (items) selectByRightClick(items);
     };
     /** Ctrl flips snapping, even while the mouse stays still. */
     const onKey = (event: KeyboardEvent) => {
@@ -275,7 +277,7 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("pointerleave", onLeave, { signal });
     element.addEventListener("click", onClick, { signal });
     element.addEventListener("dblclick", onDoubleClick, { signal });
-    element.addEventListener("contextmenu", onMenu, { signal });
+    element.addEventListener("contextmenu", onRightClick, { signal });
     window.addEventListener("keydown", onKey, { signal });
     window.addEventListener("keyup", onKey, { signal });
     // Things also move under a mouse that stays still.

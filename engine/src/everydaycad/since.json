@@ -2346,6 +2346,7 @@
     "items: tangent ss": "0.1",
     "items: vertical l": "0.1",
     "items: vertical pp": "0.1",
+    "names: an edge by where it starts and ends": "0.2",
     "names: something in another sketch, in a constraint or dimension": "0.2"
   }
 }

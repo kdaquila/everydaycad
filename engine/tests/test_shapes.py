@@ -106,15 +106,29 @@ def test_pieces_that_nothing_tells_apart_are_only_counted():
     slot.rectangle(10, 60, at=(-5, -30))
     part.cut(slot, 3, name="Slot")
     # Both ends of the slot's floor lie between the same two faces, and touch the same.
+    # Only where they start and end tells them apart.
     ends = [e for e in part.edges if e.name.startswith("disc/o1 & slot/bottom")]
     assert [edge.name for edge in ends] == [
-        "disc/o1 & slot/bottom (1 of 2)",
-        "disc/o1 & slot/bottom (2 of 2)",
+        "disc/o1 & slot/bottom[from slot/l2, to slot/l4, along -x]",
+        "disc/o1 & slot/bottom[from slot/l4, to slot/l2, along x]",
     ]
-    assert not any(edge.lasting for edge in ends)
-    for name in ("disc/o1 & slot/bottom", ends[0].name):
+    assert all(edge.lasting for edge in ends)
+
+    # Both rims of a hole across it go all the way round, so they don't start anywhere.
+    hole = part.add_sketch("Hole outline", on="XZ")
+    hole.circle(2, at=(0, 2.5))
+    part.cut(hole, 30, back=30, name="Hole")
+    rims = [e for e in part.edges if e.name.startswith("disc/o1 & hole/o1")]
+    assert [edge.name for edge in rims] == [
+        "disc/o1 & hole/o1 (1 of 2)",
+        "disc/o1 & hole/o1 (2 of 2)",
+    ]
+    assert not any(edge.lasting for edge in rims)
+    for name in ("disc/o1 & slot/bottom", "disc/o1 & hole/o1", rims[0].name):
         with pytest.raises(NameLost):
             part.edge(name)
+    with pytest.raises(NameLost, match="nothing tells them apart"):
+        part.edge("disc/o1 & hole/o1")
 
 
 def test_the_oldest_name_is_the_one_to_go_by():
@@ -545,7 +559,7 @@ def test_names_that_go_by_a_seam_still_work_but_are_not_given_any_more():
     assert part.edge(older).name == LEFT
 
 
-def test_two_edges_between_all_the_same_faces_are_only_counted():
+def test_two_edges_between_all_the_same_faces_say_where_they_start_and_end():
     model = ecad.new("Test")
     part = model.add_part("Plate")
     outline = part.add_sketch("Outline")
@@ -557,6 +571,7 @@ def test_two_edges_between_all_the_same_faces_are_only_counted():
     alike = [
         edge for edge in part.edges if edge.name.startswith("plate/top & housing/o1")
     ]
-    assert [edge.lasting for edge in alike] == [False, False]
-    with pytest.raises(NameLost, match="nothing tells them apart"):
+    assert [edge.lasting for edge in alike] == [True, True]
+    assert all("[from housing/" in edge.name for edge in alike)
+    with pytest.raises(NameLost, match=r"is now 2 edges.* Pick one"):
         part.edge("plate/top & housing/o1")

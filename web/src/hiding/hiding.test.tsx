@@ -26,7 +26,7 @@ import { HOME } from "@/view/orbit";
 import { boxOfParts } from "@/view/view";
 import { PartsList } from "@/window/PartsList";
 
-import { eyesNow, isOff } from "./eyes";
+import { eyesNow, isGone, isOff, shownOrigin } from "./eyes";
 import { hiddenNow, notHidden } from "./look";
 import { areAxesShown, areHidden, switchAxes, switchHidden } from "./mode";
 import { pointAt, usePointed } from "./pointed";
@@ -468,4 +468,118 @@ test("the rows that hold others have an eye for all that is in them", () => {
   expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
   // An extrude goes by its part.
   expect(eye("Hide Disk")).toBeNull();
+});
+
+const flip = (id: "showBodies" | "showSketches" | "showReference") =>
+  act(() => runCommand(commandOf(id)));
+/** A sketch on a hidden part, one on a part that shows, and planes in one and in none. */
+const mixed = withSteps([
+  plane("wall"),
+  plane("shelf", "pin"),
+  sketch("round", "pin"),
+  sketch("spare", "lid"),
+  sketch("doodle"),
+]);
+function openMixed() {
+  open(mixed);
+  const sketches: Solids["sketches"] = ["round", "spare", "doodle"].map((id) => ({
+    id,
+    plane: { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
+    outline: [],
+    points: {},
+    radii: {},
+    outside: {},
+  }));
+  useServer.setState({ solids: { ...useServer.getState().solids!, sketches } });
+}
+const sketchesSeen = () => shownSketches().map((each) => each.sketch.id);
+const steps = () => notHidden(mixed.documents[0]!.steps).map(({ id }) => id);
+
+test("without bodies their sketches and planes still show, and the eyes stay as they are", () => {
+  openMixed();
+  switchHidden([part("lid")]);
+  const around = boxOfParts();
+  select({ kind: "face", part: "pin", name: "pin/top" });
+  flip("showBodies");
+  expect(selected()).toEqual([]);
+  expect(seen()).toEqual([]);
+  expect(openedUp(solids)).toEqual([]);
+  expect(under()).toBeNull();
+  // A part that its own eye hides takes its sketches along, also now.
+  expect(sketchesSeen()).toEqual(["round", "doodle"]);
+  expect(steps()).toEqual(["wall", "shelf", "round", "doodle"]);
+  // The camera still finds where everything is.
+  expect(boxOfParts()).toEqual(around);
+  // What a sketch works on shows.
+  draw("round");
+  expect(seen()).toEqual(["pin"]);
+  useSketch.setState({ open: undefined });
+  flip("showBodies");
+  expect(seen()).toEqual(["base", "pin"]);
+  expect(openFile()).toBe(mixed);
+});
+
+test("sketches and reference geometry have switches too, apart from the open sketch", () => {
+  openMixed();
+  switchHidden([thing("doodle")]);
+  // This one only showed because it is selected.
+  select(thing("doodle"));
+  flip("showSketches");
+  expect(selected()).toEqual([]);
+  expect(sketchesSeen()).toEqual([]);
+  expect(steps()).toEqual(["wall", "shelf"]);
+  draw("round");
+  expect(isGone(thing("round", "pin"), eyesNow())).toBe(false);
+  useSketch.setState({ open: undefined });
+  flip("showSketches");
+  expect(sketchesSeen()).toEqual(["round", "spare"]);
+
+  expect(shownOrigin()).toEqual(["X", "Y", "Z"]);
+  flip("showReference");
+  expect(shownOrigin()).toEqual([]);
+  expect(steps()).toEqual(["round", "spare"]);
+  expect(whyNotRun(commandOf("showAxes"))).toBe("Turn on Reference geometry first.");
+  expect(commandOf("showAxes").isOn?.()).toBe(true);
+  flip("showReference");
+  expect(shownOrigin()).toEqual(["X", "Y", "Z"]);
+  expect(whyNotRun(commandOf("showAxes"))).toBeUndefined();
+});
+
+test("Show all turns the switches on again, and so does another file", () => {
+  openMixed();
+  for (const id of ["showBodies", "showSketches", "showReference"] as const) flip(id);
+  expect(whyNot("showAll")).toBeUndefined();
+  run("showAll");
+  expect(seen()).toEqual(["base", "lid", "pin"]);
+  expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
+  flip("showBodies");
+  useServer.setState({ name: "copy.ecad.json", file: structuredClone(mixed) });
+  expect(useHiding.getState().off.size).toBe(0);
+});
+
+test("the list greys out what a switch hides, and its eye says which one", () => {
+  openMixed();
+  switchHidden([part("base")]);
+  render(<PartsList />);
+  flip("showBodies");
+  const reason = "Turn on Bodies in View options first.";
+  expect(row().className).toContain("opacity-50");
+  const lid = eye("Show Lid")!;
+  expect(lid.ariaDisabled).toBe("true");
+  expect(lid.title).toBe(reason);
+  fireEvent.click(lid);
+  expect(notice()).toBe(reason);
+  // V says the same.
+  select(part("lid"));
+  expect(whyNot("hidePart")).toBe(reason);
+  expect(whyNot("hideOthers")).toBe(reason);
+  expect([...useHiding.getState().hidden]).toEqual(["base"]);
+  expect(eye("Hide round")!.ariaDisabled).toBe("false");
+  flip("showSketches");
+  expect(eye("Show Sketches")!.title).toBe("Turn on Sketches in View options first.");
+  expect(eye("Show round")!.title).toBe("Turn on Sketches in View options first.");
+  flip("showReference");
+  expect(eye("Show Origin")!.title).toBe("Turn on Reference geometry in View options first.");
+  run("showAll");
+  expect(eye("Hide Lid")!.ariaDisabled).toBe("false");
 });

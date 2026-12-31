@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
-import { areAxesShown } from "@/hiding/mode";
+import { areAxesShown, isKindShown } from "@/hiding/mode";
+import { useHiding } from "@/hiding/state";
 import { useRender } from "@/render/state";
 import { closeSection } from "@/section/mode";
 import { boxForTest } from "@/section/solidsForTest";
@@ -21,6 +22,7 @@ import { ViewBar } from "./ViewBar";
 const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
+  useHiding.setState(useHiding.getInitialState(), true);
   localStorage.clear();
   restoreSettings();
   openForTest();
@@ -58,7 +60,7 @@ test("the dropdown has the rest in sections, each line with its key", async () =
   expect(sections).toEqual([
     ["Camera", "Reset viewH", "Zoom to fitHome", "Orthographic5"],
     ["Section", "Section view", "Edit section", "Flip section"],
-    ["Show", "Grid✓", "Axes✓"],
+    ["Show", "Grid✓", "Axes✓", "Bodies✓", "Sketches✓", "Reference geometry✓"],
     ["Shaded with edges"],
     ["Realistic"],
   ]);
@@ -76,7 +78,7 @@ test("the options work with only the keyboard, stay open and never change the mo
     const now = document.activeElement;
     const { name } = now instanceof HTMLSelectElement ? { name: now.labels[0]?.firstChild } : {};
     seen.push(name?.textContent ?? now?.getAttribute("aria-label"));
-    if (["Orthographic", "Axes"].includes(seen.at(-1) ?? "")) await user.keyboard(" ");
+    if (["Orthographic", "Axes", "Bodies"].includes(seen.at(-1) ?? "")) await user.keyboard(" ");
   }
   expect(seen).toEqual([
     "Reset view",
@@ -88,6 +90,9 @@ test("the options work with only the keyboard, stay open and never change the mo
     "Grid",
     "Grid size",
     "Axes",
+    "Bodies",
+    "Sketches",
+    "Reference geometry",
     "Edge opacity",
     "Light",
   ]);
@@ -95,6 +100,7 @@ test("the options work with only the keyboard, stay open and never change the mo
 
   expect(isOrthographic(useView.getState())).toBe(!wasOrthographic);
   expect(areAxesShown()).toBe(false);
+  expect(isKindShown("bodies")).toBe(false);
   expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
   expect(options.isConnected).toBe(true);
 
@@ -123,7 +129,7 @@ test("a render locks the view, and the settings with it", async () => {
   const options = within(await openOptions());
   expect(options.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
   expect(options.getByRole("slider", { name: "Edge opacity" })).toHaveProperty("disabled", true);
-  expect(options.getAllByText("Close the render first.")).toHaveLength(11);
+  expect(options.getAllByText("Close the render first.")).toHaveLength(14);
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });
 

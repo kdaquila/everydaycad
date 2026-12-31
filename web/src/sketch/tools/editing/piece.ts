@@ -14,7 +14,7 @@ import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
 
 import { aheadOfSelection, selectItems, useEditing } from "./editing";
-import { deleteItems, goingIn, lostWords, NAMES } from "./Menus";
+import { deleteItems, goingIn, lostWords, NAMES } from "./changes";
 
 /*
  * A piece of the line that is selected, between the nearest crossings, picked with a second click.

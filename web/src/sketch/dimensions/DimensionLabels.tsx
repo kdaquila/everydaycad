@@ -10,6 +10,7 @@ import { useLost } from "@/sketch/lost";
 import { passWheel } from "@/sketch/overlay";
 import { meet, toPixel } from "@/sketch/plane";
 import { useRattle } from "@/sketch/rattle";
+import { selectByRightClick } from "@/sketch/rightClick";
 import { useShown } from "@/sketch/SketchView";
 import { useSolving } from "@/sketch/solving";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -237,9 +238,7 @@ const LabelButton = memo(function LabelButton(props: {
       }}
       onContextMenu={(event) => {
         event.preventDefault();
-        selectItems([id]);
-        const { clientX, clientY } = event;
-        useEditing.setState({ menu: { x: clientX, y: clientY, id, along: 0 } });
+        selectByRightClick([id]);
       }}
       onPointerEnter={() => hoverItem(id)}
       onPointerLeave={() => hoverItem(undefined)}

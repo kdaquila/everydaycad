@@ -584,7 +584,7 @@ def test_the_edge_on_the_axis(angle: float):
 
 
 def test_a_half_turn_has_no_edge_on_the_axis():
-    """Its two ends are one flat face, and so an edge of that can be on either side."""
+    """Its two ends are one flat face, and so each side of that has its own edge."""
     model, part = knob(0, 180)
     step = part.fillet("knob/start & knob/end", 1, name="Soft")
     where, message = problem(model)
@@ -592,7 +592,7 @@ def test_a_half_turn_has_no_edge_on_the_axis():
     assert "There is no edge" in message
     step.remove()
     part.fillet("knob/l2 & knob/start", 1, name="Soft")
-    assert "nothing tells them apart" in problem(model)[1]
+    assert '"knob/l2 & knob/start" is now 2 edges' in problem(model)[1]
 
 
 @pytest.mark.parametrize("is_turned", [False, True])
