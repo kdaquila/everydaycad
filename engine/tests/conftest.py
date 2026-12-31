@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from threadpoolctl import threadpool_limits
 
 import everydaycad as ecad
 from everydaycad import disk
@@ -19,6 +20,10 @@ def do_not_wait(fd: object) -> None: ...
 # Waiting for the disk takes most of the time of a test that saves, and more so on
 # Windows. No test can see the difference, as that takes a power cut.
 os.fsync = do_not_wait
+
+# Several of these run side by side. The threads of the maths library then wait for each
+# other, and the matrices are too small to gain from them.
+threadpool_limits(1)
 
 
 @pytest.fixture(scope="module", autouse=True)

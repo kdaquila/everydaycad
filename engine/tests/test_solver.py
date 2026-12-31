@@ -10,7 +10,7 @@ import pytest
 import sketches
 from pydantic import TypeAdapter
 from sketches import Drawing, every_kind, flips, worst
-from threadpoolctl import threadpool_info
+from threadpoolctl import threadpool_info, threadpool_limits
 
 from everydaycad.equations import one_thread
 from everydaycad.format_types import Constraint, Dimension, Shape, Sketch
@@ -366,21 +366,22 @@ def test_the_maths_library_gets_its_threads_back():
     def threads() -> list[int]:
         return [it["num_threads"] for it in threadpool_info()]
 
-    before = threads()
     first, second = Event(), Event()
 
     @one_thread
     def wait(mine: Event) -> None:
         mine.wait(10)
 
-    with ThreadPoolExecutor() as pool:
+    # In all other tests it has one from the start.
+    with threadpool_limits(2), ThreadPoolExecutor() as pool:
+        before = threads()
         one = pool.submit(wait, first)
         other = pool.submit(wait, second)
         first.set()
         one.result()
         second.set()
         other.result()
-    assert threads() == before
+        assert threads() == before
 
 
 def test_a_triangle_that_would_fold_up_is_answered_quickly():

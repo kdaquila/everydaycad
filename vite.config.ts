@@ -120,15 +120,15 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} "--ignore-glob=tests/test_[!ac-e]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!ac-f]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} "--ignore-glob=tests/test_[!m-pv]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!m-quv]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:3": {
-        command: `${pytest} "--ignore-glob=tests/test_[a-eim-psv]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[a-fim-qsuv]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
         dependsOn: ["engine:install"],
       },
     },
