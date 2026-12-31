@@ -1,4 +1,5 @@
-"""Answers the page's messages about a sketch: what is loose, dragging, Rattle and trim.
+"""Answers the page's messages about a sketch: what is loose, dragging, Rattle, trim,
+and making one point of two or several of one.
 
 The page sends the sketch along, so none of this touches the file or waits for a save.
 The page saves the places it was sent when a drag ends.
@@ -33,6 +34,8 @@ type Question = (
     | mt.Sway
     | mt.WorkOut
     | mt.Trim
+    | mt.Join
+    | mt.Separate
 )
 type Reply = (
     mt.Looked
@@ -46,6 +49,8 @@ type Reply = (
     | mt.Swayed
     | mt.WorkedOut
     | mt.Trimmed
+    | mt.Joined
+    | mt.Separated
 )
 
 
@@ -84,6 +89,10 @@ class SketchDesk:
                     return _work_out(message)
                 case mt.Trim():
                     return _trim(message)
+                case mt.Join():
+                    return _join(message)
+                case mt.Separate():
+                    return _separate(message)
         except SketchError as error:
             raise FormatError(Problem("", error.plain)) from error
 
@@ -139,12 +148,17 @@ class SketchDesk:
         self._playing = None
         self._playing = motion = _motion(message)
         freedoms = motion.list_freedoms()
-        return mt.Rattled(kind="rattled", reply_to=message.id, freedoms=freedoms)
+        return mt.Rattled(
+            kind="rattled",
+            reply_to=message.id,
+            freedoms=freedoms,
+            stuck=motion.list_stuck(),
+        )
 
     def _sway(self, message: mt.Sway) -> mt.Swayed:
         if self._playing is None:
             raise SketchError("Ask for the freedoms first.")
-        if not 0 <= message.freedom < self._playing.freedoms:
+        if not 0 <= message.freedom < len(self._playing.list_freedoms()):
             raise SketchError(f"There is no freedom {message.freedom}.")
         sway = self._playing.sway(message.freedom)
         frames = [_plain(frame) for frame in sway.frames]
@@ -232,10 +246,37 @@ def _trim(message: mt.Trim) -> mt.Trimmed:
         return mt.Trimmed(kind="trimmed", reply_to=message.id)
     cut = mt.TrimCut(
         piece=[(place.real, place.imag) for place in found.points()],
-        sketch=found.sketch.model_dump(exclude_defaults=True, mode="json"),
+        sketch=_dumped(found.sketch),
         picks=found.picks,
     )
     return mt.Trimmed(kind="trimmed", reply_to=message.id, cut=cut)
+
+
+def _join(message: mt.Join) -> mt.Joined:
+    from everydaycad.joining import join
+
+    reply = mt.Joined(kind="joined", reply_to=message.id, clashing=[])
+    try:
+        done = join(*_read(message), message.kept, message.gone)
+    except SketchError as error:
+        reply.problem, reply.clashing = error.plain, error.clashing
+    else:
+        reply.sketch = _dumped(done.sketch)
+    return reply
+
+
+def _separate(message: mt.Separate) -> mt.Separated:
+    from everydaycad.joining import separate
+
+    ids = iter(message.new_ids)
+    done = separate(*_read(message), message.point, lambda: next(ids))
+    return mt.Separated(
+        kind="separated", reply_to=message.id, sketch=_dumped(done.sketch)
+    )
+
+
+def _dumped(sketch: ft.Sketch) -> mt.SketchContent:
+    return sketch.model_dump(exclude_defaults=True, mode="json")
 
 
 def _shift(message: mt.Shift) -> mt.Shifted:
@@ -292,7 +333,9 @@ def _read(
     | mt.Shift
     | mt.HoldTurn
     | mt.Rattle
-    | mt.Trim,
+    | mt.Trim
+    | mt.Join
+    | mt.Separate,
 ) -> tuple[ft.Sketch, list[ft.Variable], Outside]:
     sketch = _usable(ft.Sketch, message.sketch)
     variables = _variables(message.variables)

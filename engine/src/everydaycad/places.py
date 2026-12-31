@@ -21,6 +21,7 @@ from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.format import LEAST_RHO
 from everydaycad.outside import Fixed
+from everydaycad.quarters import STANDS_UP, TILTED, ring
 from everydaycad.sides import Stretch
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
@@ -436,6 +437,8 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
         flat = seen_from(plane, edge)
         if flat is None and (leaning := _as_conic(plane, edge)):
             return leaning
+        if flat is None and (whole := ring(plane, edge)):
+            return STANDS_UP if whole.is_upright else TILTED
         if flat is None:
             return "Seen from this sketch, that isn't round."
         if edge.is_closed or flat.radius is None:
@@ -447,6 +450,17 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
         if to_middle > to_end:  # The other way round.
             start, end = end, start
         return Fixed([(x, y), start, end], flat.radius)
+    if whole := ring(plane, edge):
+        if abs(whole.short) <= LEVEL * abs(whole.long):
+            ends = [whole.center + it for it in (whole.long, -whole.long)]
+            a, b = ((_exact(it.real), _exact(it.imag)) for it in ends)
+            return _pointing(a, b)
+        if whole.is_upright:
+            return STANDS_UP
+        if not whole.is_round:
+            return TILTED
+        center = _exact(whole.center.real), _exact(whole.center.imag)
+        return Fixed([center], _exact(abs(whole.long + whole.short) / sqrt(2)))
     along = [spot(edge @ (part / 8)) for part in range(9)]
     size = max(dist(along[0], at) for at in along)
     if size < SEEN_LEAST:

@@ -23,6 +23,7 @@ const I = {
   shell: '<path d="M3 5h14v11H3z"/><path d="M6 5v8h8V5"/>', pattern: '<path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/>',
   mirror: '<path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z"/>', chamfer: '<path d="M4 17v-7l6-6h7"/>', line: '<path d="M4 16L16 4"/>', arc: '<path d="M4 15a11 11 0 0112-11"/>', slot: '<path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z"/>', polygon: '<path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z"/>', spline: '<path d="M3 14c4-14 9 10 14-8"/>',
   coin: '<path d="M3 15L15 3"/><circle class="f" cx="9" cy="9" r="2.6"/>', hv: '<path d="M3 16h9M16 3v9"/><circle class="f" cx="3.5" cy="16" r="1.7"/><circle class="f" cx="16" cy="3.5" r="1.7"/>',
+  combine: '<path class="f" d="M3 3h9v5h5v9H8v-5H3z"/><path d="M8 12V8h4" stroke-dasharray="1.5 1.5"/>',
   mate: '<circle class="f" cx="10" cy="10" r="2"/><path d="M10 10V3M10 10l6 4M10 10l-6 4"/>', part: box, insert: box, undo: '<path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9"/>', redo: '<path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3"/>',
   del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M1.8 9.8L10 3l8.2 6.8M4.5 8v9h11V8"/><path class="f" d="M8.25 17v-5.5h3.5V17z"/>',
   shaded: '<path class="f" d="M3 7l7-4 7 4v7l-7 4-7-4z"/>', edges: box.replace('<path', '<path class="f"'), wire: box, preview: '<circle cx="10" cy="10" r="7"/><path class="f" d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z"/>',
@@ -52,7 +53,13 @@ const seed = () => ({
       sk('a', 1, 'p1', null, [-75, 55], [-3, 3], { e: { h: 'shank' }, cons: [Dx('k1', 'x', 's:0,m', 'o', 75, 1, 14), { ...Kx('k2', 's:0,m', 'o', 'align'), ax: 'y' }] }), { ...ex('A', 1, 'p1', 'a', 6), e: { depth: 'shank' } },
       sk('b', 2, 'p2', { ext: 'A', face: 'top' }, [30, 52], [-6, 6], { e: { h: 'head' }, cons: [Dx('k1', 'x', 's:1,m', 'f:1,m', 3, 1, 14), { ...Kx('k2', 's:m,m', 'f:m,m', 'align'), ax: 'y' }] }), ex('B', 2, 'p2', 'b', 40, 'New part'),
       { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p2', r: 5, edges: [{ ext: 'B', kind: 'top' }] },
-      { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] }] });
+      { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] },
+    { name: 'Coat hook', open: 'p1', parts: [{ id: 'p1', name: 'Plate' }, { id: 'p2', name: 'Peg' }, { id: 'p3', name: 'Pin' }], feats: [
+      sk('a', 1, 'p1', null, [-60, 60], [-40, 40]), ex('A', 1, 'p1', 'a', 12),
+      sk('b', 2, 'p2', null, [0, 0], [0, 0], { shape: 'circle', cx: -20, cy: 0, r: 14, lock: { r: 'dim' } }), ex('B', 2, 'p2', 'b', 45),
+      sk('c', 3, 'p3', null, [0, 0], [0, 0], { shape: 'circle', cx: -20, cy: 0, r: 5, lock: { r: 'dim' } }), ex('C', 3, 'p3', 'c', 70),
+      { id: 'J', type: 'combine', name: 'Combine 1', part: 'p2', others: ['p3'] }, { id: 'K', type: 'combine', name: 'Combine 2', part: 'p1', others: ['p2'] },
+      { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p1', r: 10, edges: [0, 1, 2, 3].map(i => ({ ext: 'A', kind: 'v', i })) }] }] });
 // The material alone decides how a part looks. A part has the id of one, and plain without. One that is built in has all of these numbers, which nobody can change.
 const mat = (group, name, color, rough, metal, dens, words, more) => ({ id: name.toLowerCase().replace(/ /g, '-'), group, name, color, rough, metal, opacity: 1, coat: 0, coatRough: .1, sheen: 0, sheenRough: .5, dens, words, ...more });
 const LIB = [
@@ -278,7 +285,7 @@ function del() {
   doc().feats = doc().feats.filter(f => !d.has(f.id)); prune(); sel = []; all();
   say(`Deleted ${n}${d.size > 1 ? ` and ${d.size - 1} step${d.size > 2 ? 's' : ''} built on it` : ''}. Ctrl Z brings it back.`);
 }
-function prune() { const d = doc(); d.parts = d.parts.filter((p, i) => !i || d.feats.some(f => f.part === p.id)); if (!d.parts.some(p => p.id === d.open)) d.open = d.parts[0].id; }
+function prune() { const d = doc(); d.parts = d.parts.filter((p, i) => !i || d.feats.some(f => f.part === p.id)); d.feats = d.feats.filter(f => f.type !== 'combine' || (f.others = f.others.filter(id => d.parts.some(p => p.id === id))).length); if (!d.parts.some(p => p.id === d.open)) d.open = d.parts[0].id; }
 function newDoc() {
   const f = file(); touch(snapFile()); let n = f.docs.length + 1;
   f.docs.push({ name: 'Document ' + n, open: 'p1', parts: [{ id: 'p1', name: 'Part 1' }], feats: [] }); f.di = f.docs.length - 1; sel = []; all(); say('Empty document. Choose New sketch, then pick a plane.');
@@ -352,7 +359,7 @@ function relight() {
 function rebuild() {
   recalc(); const d = doc(), k = edit ? d.feats.findIndex(f => f.id === edit.id) + 1 : d.feats.length;
   prisms = Model.replay(d.feats.slice(0, k));
-  const hid = new Set(d.parts.filter(p => p.hidden).map(p => p.id)), vis = new Map([...prisms].filter(([, p]) => !hid.has(p.part)));
+  const hid = hiddenParts(), vis = new Map([...prisms].filter(([, p]) => !hid.has(p.part)));
   if (geo) for (const f of geo.faces) f.geo.dispose();
   geo = Model.mesh(vis);
   body.traverse(o => { if (o.isLineSegments) o.geometry.dispose(); }); body.clear();
@@ -462,6 +469,9 @@ const atFirst = k => 'xyz'.includes(k) && k.length === 1 || feat(k)?.type === 's
 const shows = (k, first = atFirst(k)) => S.eyes[k] ?? first, lit = k => listHot === k || sel.some(s => s.t === 'origin' && s.id === k);
 // A sketch on a face is in the part of that, and any other one in the only part that uses it, if there is one.
 const homeOf = f => { if (f.type !== 'sketch' || f.host) return f.part; const by = new Set(doc().feats.filter(o => o.sketch === f.id).map(o => o.part)); return by.size === 1 ? [...by][0] : null; };
+// Which combine has used up a part. Such a part is listed inside that step, and is hidden with the part that stays.
+const usedUp = () => new Map(doc().feats.flatMap(f => f.type === 'combine' && !f.keep ? f.others.map(p => [p, f]) : []));
+const hiddenParts = () => { const up = usedUp(), whole = id => up.has(id) ? whole(up.get(id).part) : id; return new Set(doc().parts.filter(p => doc().parts.find(q => q.id === whole(p.id)).hidden).map(p => p.id)); };
 const looseOnes = () => doc().feats.filter(f => homeOf(f) === null);
 const flipEyes = ks => { const on = !ks.some(k => shows(k)); ks.forEach(k => { S.eyes[k] = on; }); }, axesOn = () => ['x', 'y', 'z'].some(k => shows(k));
 function flipAxes() { flipEyes(['x', 'y', 'z']); all(); }
@@ -847,7 +857,7 @@ function frameLoop(now) {
   requestAnimationFrame(frameLoop);
   if (anim) { const t = clamp((now - anim.s) / anim.d, 0, 1), e = 1 - (1 - t) ** 3, { a, k } = anim; cam.t = a.t.clone().lerp(k.t, e); cam.yaw = a.yaw + anim.dy * e; cam.pitch = a.pitch + (k.pitch - a.pitch) * e; cam.dist = a.dist + (k.dist - a.dist) * e; if (t >= 1) { const g = anim.done; anim = null; g?.(); } dirty = true; }
   if (!dirty) return; dirty = false; C = S.ortho || autoO ? CO : CP; place(C, cam, W / Hh); R.render(scene, C); g2.clearRect(0, 0, W, Hh); conHits = [];
-  const live = editing('sketch'), cur = editing('extrude'), used = new Set(doc().feats.map(f => f.sketch)), seen = new Set(sel.map(s => s.id)), k = edit ? doc().feats.findIndex(f => f.id === edit.id) : 1e9, hid = new Set(doc().parts.filter(p => p.hidden).map(p => p.id));
+  const live = editing('sketch'), cur = editing('extrude'), used = new Set(doc().feats.map(f => f.sketch)), seen = new Set(sel.map(s => s.id)), k = edit ? doc().feats.findIndex(f => f.id === edit.id) : 1e9, hid = hiddenParts();
   if (S.sketches) doc().feats.forEach((f, i) => { if (f.type === 'sketch' && f !== live && i < k && !hid.has(f.part) && (shows(f.id, !used.has(f.id)) || seen.has(f.id) || cur?.sketch === f.id)) drawSketch(f, false); });
   for (const e of geo.edges) if (seen.has(e.id) || hover?.id === e.id) line(e.pts.map(px), seen.has(e.id) ? '#ff9142' : '#ffd0a8', seen.has(e.id) ? 4 : 3);
   for (const q of geo.points) if (seen.has(q.id) || hover?.id === q.id) dot(px(q.p), 6, seen.has(q.id) ? '#ff9142' : '#ffd0a8');
@@ -974,18 +984,22 @@ document.addEventListener('contextmenu', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); hideCard(); const id = b.dataset.act, g = S.pins.find(p => p[1].includes(id));
   popup(e.clientX, e.clientY, [{ n: g ? 'Remove from sidebar' : 'Add to sidebar', f: () => { if (g) g[1].splice(g[1].indexOf(id), 1); else { const m = act(id).menu; let t = S.pins.find(p => p[0] === (act(id).shape ? 'Sketch' : ['Create', 'Modify'].includes(m) ? 'Solid' : m)); if (!t) S.pins.push(t = [m, []]); t[1].push(id); } drawActions(); } }]);
 });
-const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate' };
+const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate', combine: 'combine' };
 function drawModel() {
   const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
-  const row = (f, deep = '') => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) ? 'off' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const up = usedUp(), gone = hiddenParts(), into = px => px ? `style="padding-left:${px}px"` : '';
+  const row = (f, deep = '', px = 0) => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) || gone.has(f.part) ? 'off' : ''}" ${into(px)} data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
   const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
   const loose = looseOnes(), names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
   const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
   const top = head('foldR', 'Reference geometry', S.foldR, [...names, ...loose.map(f => f.id)]) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin) + (loose.length ? head('foldS', 'Sketches', S.foldS, loose.map(f => f.id), true) + (S.foldS ? '' : loose.map(f => row(f, 'deep')).join('')) : ''));
   const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
-  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.map(p => {
-    const fs = d.feats.filter(f => homeOf(f) === p.id); return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''}" data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${p.id === 'mates' ? '' : `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>`}</div>` + (p.shut ? '' : fs.map(f => row(f)).join('') || '<p class="none">No steps yet</p>');
-  }).join('');
+  // A part with its steps, on its own or inside the combine that has used it up.
+  const partRows = (p, deep = 0) => {
+    const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id);
+    return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30) + d.parts.filter(q => up.get(q.id) === f).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
+  };
+  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.filter(p => !up.has(p.id)).map(p => partRows(p)).join('');
 }
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
@@ -1124,6 +1138,7 @@ function panel() {
   if (f.type === 'sketch') { const fr = free(f), hs = f.host && feat(f.host.ext); b = `<div class="f"><span>Plane</span><span>${hs ? `${f.host.face === 'top' ? (hs.op === 'Remove' ? 'Floor' : 'Top') : 'Side'} of ${esc(hs.name)}` : (f.host?.base || 'xy').toUpperCase() + ' plane'}</span></div><div class="f"><span>Still free</span><span id="free">${!f.shape ? 'Draw a shape first' : fr.length ? fr.join(', ') : 'Nothing, fully defined'}</span></div>` + (f.shape && !drawing ? listCons(f) : ''); }
   else if (f.type === 'extrude') { const s = feat(f.sketch); b = `<div class="f"><span>Profile</span><span>${esc(s.name)}</span></div><label class="f"><span>Operation</span><select id="xop">${opt(s.host?.ext ? ['Add', 'Remove', 'New part'] : ['Add'], f.op)}</select></label>` + num('xd', 'Distance', f, 'depth'); }
   else if (f.type === 'fillet') b = `<div class="f"><span>Edges</span><div class="chips">${f.edges.map((e, i) => `<span>${e.kind === 'v' ? 'Corner' : 'Top'} of ${esc(feat(e.ext)?.name || '')}<button data-x="${i}" aria-label="Remove this edge">✕</button></span>`).join('')}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>` + num('fr', 'Radius', f, 'r');
+  else if (f.type === 'combine') { const n = id => esc(doc().parts.find(p => p.id === id)?.name || ''); b = `<div class="f"><span>Stays</span><span>${n(f.part)}</span></div><div class="f"><span>With</span><span>${f.others.map(n).join(', ')}</span></div><label class="f"><span>Keep the used parts too</span><input type="checkbox" id="keep" ${f.keep ? 'checked' : ''}></label>`; }
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
   p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();
 }
@@ -1152,7 +1167,7 @@ function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); 
 $('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } if (e.target.closest('#no')) giveWay(); else if (x && settle()) { editing().edges.splice(+x.dataset.x, 1); all(); } };
 $('#edit').onpointerover = e => heatCon(e.target.closest('[data-con]')?.dataset.con || null); $('#edit').onpointerleave = () => heatCon(null);
 $('#edit').oninput = e => { const f = editing(), k = FIELD[e.target.id]; if (!k) return; try { const q = readField(e.target.value); (f.e ??= {})[k] = q.make ? String(r3(q.v)) : q.src; rebuild(); const x = e.target.parentNode.querySelector('.res'); x.textContent = (isNaN(e.target.value) ? '= ' + r3(q.v) : '') + ' mm'; } catch {} };
-$('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; };
+$('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; if (e.target.id === 'keep') { f.keep = e.target.checked; all(); } };
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {

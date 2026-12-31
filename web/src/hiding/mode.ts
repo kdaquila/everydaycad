@@ -19,6 +19,7 @@ import {
   isOff,
   switchOf,
   turnOn,
+  whyNotPiece,
   whyNotStep,
 } from "./eyes";
 import { needsAll } from "./leftOut";
@@ -225,12 +226,10 @@ export function whyNotHide(things = chosen()) {
   if (things.every((thing) => isOpenSketch(thing)))
     return "The open sketch always shows. Finish it first.";
   const now = eyesNow();
-  const used = usedUp(document);
-  const piece = things.find(({ kind, part }) => kind === "part" && used.has(part))?.part;
-  if (piece !== undefined) {
-    const [own, whole] = [piece, wholeOf(document, piece)].map((id) => names([partThing(id)]));
-    return `${own} is a piece of ${whole} now. Hide or show that instead.`;
-  }
+  const piece = things
+    .map(({ kind, part }) => (kind === "part" ? whyNotPiece(part, now) : undefined))
+    .find(Boolean);
+  if (piece) return piece;
   return whyNotSeen(things) ?? things.map((thing) => whyNotStep(thing, now)).find(Boolean);
 }
 

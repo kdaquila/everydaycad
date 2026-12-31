@@ -84,6 +84,17 @@ def _says_a_side(file: EcadFile) -> bool:
     )
 
 
+def _says_a_quarter(file: EcadFile) -> bool:
+    """Whether part of a tilted circle is projected: see `quarters.py`."""
+    from everydaycad import format
+    from everydaycad.told import read_quarter
+
+    return any(
+        key in format.GEOMETRY and read_quarter(text)
+        for _, key, text in format.strings(file.model_dump(warnings=False))
+    )
+
+
 def _ties_to_new_things(file: EcadFile) -> bool:
     """Whether a sketch is tied to a corner, or to a plane, axis, point or UCS."""
     from everydaycad.format import CALLED, goes_outside, is_corner
@@ -104,6 +115,7 @@ BY_HAND: dict[str, Callable[[EcadFile], bool]] = {
         _ties_to_new_things
     ),
     "names: an edge by where it starts and ends": _says_where_an_edge_goes,
+    "names: a quarter of a tilted circle": _says_a_quarter,
     "names: the side of a round face": _says_a_side,
     "names: something in another sketch, in a constraint or dimension": _ties_sketches,
 }

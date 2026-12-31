@@ -25,6 +25,8 @@ interface Rattle {
 export const useRattle = create<Rattle>(() => ({ at: 0, moves: [] }));
 const { getState: get, setState: set } = useRattle;
 
+const SMALLEST = "even the smallest move would break a constraint or dimension";
+
 const SWAY = 1500; // milliseconds, there and back on both sides
 
 /** Counts up with everything that starts or stops, so that whatever was under way before that ends. */
@@ -46,8 +48,15 @@ export async function startRattle() {
   const rattled = await useServer.getState().askSketch("rattle", { ...aboutSketch(sketch) });
   if (turn !== mine) return;
   if (typeof rattled === "string") say(rattled);
-  else if (!rattled.freedoms.length) say("Nothing can move. Everything is held.");
-  else {
+  else if (!rattled.freedoms.length) {
+    say(
+      rattled.stuck.length
+        ? `Nothing can really move. It only looks loose, as ${SMALLEST}.`
+        : "Nothing can move. Everything is held.",
+    );
+  } else {
+    const left = rattled.stuck.length;
+    if (left) say(`${left} more ${left === 1 ? "way" : "ways"} can't be played, as ${SMALLEST}.`);
     set({ freedoms: rattled.freedoms, at: 0 });
     void play(sketch, 0);
   }
@@ -71,7 +80,9 @@ async function play(sketch: Sketch, at: number) {
     say(swayed);
     return;
   }
-  set({ moves: touching(sketch, new Set(freedoms[at])), shown: sketch });
+  const isStopped = swayed.frames.length < 2;
+  if (isStopped) say(`Way ${at + 1} can't be played. Something stops it right away.`);
+  set({ moves: isStopped ? [] : touching(sketch, new Set(freedoms[at])), shown: sketch });
   const started = performance.now();
   const next = () => {
     if (turn !== mine) return;

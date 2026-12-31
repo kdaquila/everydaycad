@@ -1592,6 +1592,120 @@ export const putTrimmed = (
   return next;
 };
 
+// Two points that become one
+
+/**
+ * Finds a point of a sketch in names: `outline/p1`, and the edge that it makes, such as `plate/p1`, or
+ * `vase/p1(s2)` on a loft. Copies have another step in front: `plate-2/plate/p1`.
+ */
+function namedAfter(document: EcadDocument, sketch: string, point: string) {
+  const makers = [sketch];
+  const lofted: string[] = [];
+  for (const step of document.steps) {
+    if (step.kind === "loft") {
+      for (const section of outlinesOf(step))
+        if (section.sketch === sketch)
+          lofted.push(String.raw`${step.id}/${point}(?=\(${section.id}[-)])`);
+    } else if (isFromSketch(step) && step.sketch === sketch) makers.push(step.id);
+  }
+  const names = [`(?:${makers.join("|")})/${point}(?![a-z0-9-])`, ...lofted];
+  return new RegExp(`(?<![a-z0-9-])(?:${names.join("|")})`, "g");
+}
+
+const startsAt = (step: Step, sketch: string, point: string) =>
+  step.kind === "array" &&
+  step.shape.kind === "points" &&
+  step.shape.sketch === sketch &&
+  step.shape.first === point;
+
+/** The matches of a loft that are at a point of this sketch. */
+const matchedAt = (step: Step, sketch: string, point: string) => {
+  if (step.kind !== "loft") return () => false;
+  const ours = new Set(outlinesOf(step).flatMap((it) => (it.sketch === sketch ? [it.id] : [])));
+  return ({ section, item }: { section: string; item: string }) =>
+    ours.has(section) && item === point;
+};
+
+/** Whether something outside of a sketch goes by one of its points, like `renaming.uses_point`. */
+export function usesPoint(file: EcadFile, document: EcadDocument, sketch: string, point: string) {
+  const name = namedAfter(document, sketch, point);
+  let isUsed = false;
+  mapText(file.documents, (text, field) => {
+    if (GEOMETRY.has(field) && text.search(name) >= 0) isUsed = true;
+    return text;
+  });
+  return (
+    isUsed ||
+    document.steps.some(
+      (step) =>
+        startsAt(step, sketch, point) ||
+        (step.kind === "loft" &&
+          step.matches?.some(({ places }) => places.some(matchedAt(step, sketch, point)))),
+    )
+  );
+}
+
+/** Without an edge that is in it twice. The first one says the size. */
+function once<Blend extends Fillet | Chamfer>(blend: Blend): Blend {
+  const seen = new Set<string>();
+  const groups = blend.groups.map((group) => ({
+    ...group,
+    edges: group.edges.filter((edge) => !seen.has(edge) && seen.add(edge)),
+  }));
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The first edge always stays.
+  return { ...blend, groups: groups.filter(({ edges }) => edges.length) };
+}
+
+/**
+ * Lets everything that goes by one point of a sketch go by another, as the two are one now. The same
+ * as `renaming.follow_point`.
+ */
+export function followPoint(
+  file: EcadFile,
+  document: EcadDocument,
+  sketch: string,
+  gone: string,
+  kept: string,
+): EcadFile {
+  const name = namedAfter(document, sketch, gone);
+  const homes = homesOf(file);
+  const documents = file.documents.map((each) => {
+    const steps = allSteps(file, each, homes);
+    const follow = <Data>(data: Data) =>
+      mapText(data, (text, field) => {
+        if (!GEOMETRY.has(field)) return text;
+        const now = text.replace(name, (found) => found.slice(0, -gone.length) + kept);
+        return now === text ? text : inOrder(now, steps);
+      });
+    return {
+      ...each,
+      steps: each.steps.map((step): Step => {
+        const next = follow(step);
+        if (next !== step && (next.kind === "fillet" || next.kind === "chamfer")) return once(next);
+        if (next.kind === "array" && next.shape.kind === "points" && startsAt(next, sketch, gone))
+          return { ...next, shape: { ...next.shape, first: kept } };
+        if (next.kind !== "loft" || !next.matches) return next;
+        const isThere = matchedAt(next, sketch, gone);
+        const matches = next.matches.map((match) => ({
+          ...match,
+          places: match.places.map((it) => (isThere(it) ? { ...it, item: kept } : it)),
+        }));
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- As many as there were.
+        return { ...next, matches } as Loft;
+      }),
+      joints: follow(each.joints),
+    };
+  });
+  return { ...file, documents };
+}
+
+/** Puts in what the engine made of a sketch with one point in place of two ends. */
+export function putJoined(file: EcadFile, sketch: Sketch, gone: string, kept: string): EcadFile {
+  const document = file.documents.find(({ steps }) => steps.some(({ id }) => id === sketch.id));
+  if (!document) return file;
+  return changeSketch(followPoint(file, document, sketch.id, gone, kept), sketch.id, () => sketch);
+}
+
 /** Changes the names of the areas that other steps take of a sketch, after its lines were changed. */
 export const followAreas = (
   file: EcadFile,

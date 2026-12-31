@@ -1,8 +1,8 @@
-"""Copies of a document, and variables with another name: changes that everything else
-in the file has to follow.
+"""Copies of a document, variables with another name, and points that went into another
+one: changes that everything else in the file has to follow.
 
-The same as `duplicateDocument` and `changeVariable` in `web/src/state/edits.ts`, which
-`edits.python.test.ts` checks.
+The same as `duplicateDocument`, `changeVariable` and `followPoint` in
+`web/src/state/edits.ts`, which `edits.python.test.ts` checks.
 """
 
 import re
@@ -11,7 +11,19 @@ from collections.abc import Callable, Iterable
 from pydantic import BaseModel
 
 from everydaycad import format, removing
-from everydaycad.format_types import EcadDocument, EcadFile, Insert, Variable
+from everydaycad.format_types import (
+    Array,
+    Chamfer,
+    EcadDocument,
+    EcadFile,
+    Fillet,
+    Insert,
+    Joint,
+    Loft,
+    PointsArray,
+    Step,
+    Variable,
+)
 
 type Change = Callable[[str, str], str]
 """From a text and the name of the field it is in, to what it should be."""
@@ -120,6 +132,101 @@ def duplicate(
     index = next(n for n, it in enumerate(file.documents) if it is original)
     file.documents.insert(index + 1, copy)
     return copy
+
+
+def _named_after(document: EcadDocument, sketch: str, point: str) -> re.Pattern[str]:
+    """Finds a point of a sketch in names: `outline/p1`, and the edge that it makes,
+    such as `plate/p1`, or `vase/p1(s2)` on a loft. Copies have
+    another step in front: `plate-2/plate/p1`."""
+    makers, lofted = [re.escape(sketch)], list[str]()
+    for step in document.steps:
+        if isinstance(step, Loft):
+            for section in format.outlines_of(step):
+                if section.sketch == sketch:
+                    lofted.append(rf"{step.id}/{point}(?=\({section.id}[-)])")
+        elif isinstance(step, format.FROM_SKETCH) and step.sketch == sketch:
+            makers.append(re.escape(step.id))
+    names = [rf"(?:{'|'.join(makers)})/{point}(?![a-z0-9-])", *lofted]
+    return re.compile(rf"(?<![a-z0-9-])(?:{'|'.join(names)})")
+
+
+def uses_point(file: EcadFile, document: EcadDocument, sketch: str, point: str) -> bool:
+    """Whether something outside of a sketch goes by one of its points."""
+    name = _named_after(document, sketch, point)
+    return any(
+        (field in format.GEOMETRY and name.search(text))
+        for each in file.documents
+        for _, field, text in format.strings(each.model_dump(warnings=False))
+    ) or any(
+        point in format.loft_mentions(step, sketch)
+        if isinstance(step, Loft)
+        else _starts_at(step, sketch, point)
+        for step in document.steps
+    )
+
+
+def _starts_at(step: object, sketch: str, point: str) -> bool:
+    return (
+        isinstance(step, Array)
+        and isinstance(step.shape, PointsArray)
+        and (step.shape.sketch, step.shape.first) == (sketch, point)
+    )
+
+
+def follow_point(
+    file: EcadFile, document: EcadDocument, sketch: str, gone: str, kept: str
+) -> None:
+    """Let everything that goes by one point of a sketch go by another, as the two are
+    one now."""
+    name = _named_after(document, sketch, gone)
+    homes = format.homes_of(file)
+    for each in file.documents:
+        steps = format.all_steps(each, homes)
+        for thing in (*each.steps, *each.joints):
+            has_it = _follow_in(thing, name, gone, kept, steps)
+            if has_it and isinstance(thing, Fillet | Chamfer):
+                _once(thing)
+    for step in document.steps:
+        if _starts_at(step, sketch, gone):
+            assert isinstance(step, Array)
+            assert isinstance(step.shape, PointsArray)
+            step.shape.first = kept
+        elif isinstance(step, Loft):
+            ours = {it.id for it in format.outlines_of(step) if it.sketch == sketch}
+            for match in step.matches or []:
+                for place in match.places:
+                    if place.section in ours and place.item == gone:
+                        place.item = kept
+
+
+def _follow_in(
+    thing: Step | Joint, name: re.Pattern[str], gone: str, kept: str, steps: list[str]
+) -> bool:
+    """Says whether anything in it had that name."""
+    found: list[str] = []
+
+    def change(text: str, field: str) -> str:
+        if field not in format.GEOMETRY or not name.search(text):
+            return text
+        found.append(text)
+        now = name.sub(lambda it: f"{it[0].removesuffix(gone)}{kept}", text)
+        return format.in_order(now, steps)
+
+    change_texts(thing, change)
+    return bool(found)
+
+
+def _once(blend: Fillet | Chamfer) -> None:
+    """Without an edge that is in it twice. The first one says the size."""
+    seen: set[str] = set()
+    for group in blend.groups:
+        group.edges = [it for it in group.edges if not (it in seen or seen.add(it))]
+    if not all(group.edges for group in blend.groups):
+        # A list of its own kind, for the type checker.
+        if isinstance(blend, Fillet):
+            blend.groups = [group for group in blend.groups if group.edges]
+        else:
+            blend.groups = [group for group in blend.groups if group.edges]
 
 
 def _new_ids(

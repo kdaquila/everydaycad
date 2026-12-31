@@ -30,6 +30,7 @@ import {
   NAMES,
 } from "@/sketch/tools/editing/changes";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
+import { separate, sharing, whyNotSeparate } from "@/sketch/tools/editing/joining";
 import { dropPiece, usePiece } from "@/sketch/tools/editing/piece";
 import {
   bendOrStraighten,
@@ -327,6 +328,15 @@ function Contents({ sketch, ids }: { sketch: Sketch; ids: string[] }) {
             help="Starts the pen at this point."
             onClick={() => drawFrom(id)}
           />
+          {sharing(sketch, id) > 1 && (
+            <PanelAction
+              icon="separate"
+              name="Separate"
+              help="Gives each line here an end of its own, in the same spot. The one that was drawn first keeps the constraints and dimensions of this point."
+              whyNot={whyNotSeparate(sketch, id)}
+              onClick={() => void separate(id)}
+            />
+          )}
         </PanelGroup>
       )}
       {shapes.length > 0 && (

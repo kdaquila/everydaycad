@@ -3,7 +3,15 @@ import { tryAdding } from "@/sketch/adding";
 import { BOTH_FIXED, isFixed, whyNotAxis } from "@/sketch/axes";
 import { spanOf } from "@/sketch/dimensions/geometry";
 import { lostIn } from "@/sketch/lost";
-import { canPickAgain, ruleIn, usePickAgain, withInstead } from "@/sketch/pickRule";
+import { quartersCalled } from "@/sketch/outside";
+import {
+  canPickAgain,
+  quartersWith,
+  ruleIn,
+  usePickAgain,
+  withInstead,
+  withQuartersOf,
+} from "@/sketch/pickRule";
 import { IS_THERE, isProjected } from "@/sketch/projecting";
 import { ruleName } from "@/sketch/rules";
 import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
@@ -48,7 +56,42 @@ function onPress(spot: Spot) {
   return true;
 }
 
+/** Puts all four quarters of a tilted circle in place of those that were there. */
+async function tieAll(sketch: Sketch, id: string, name: string) {
+  const old = quartersWith(sketch, ruleIn(sketch, id)) ?? [];
+  const four = quartersCalled(sketch, name);
+  if (!four) {
+    say(
+      "These curves come from a tilted circle or ellipse. Pick one that this sketch sees at a slant.",
+    );
+    return;
+  }
+  const others = {
+    ...sketch,
+    constraints: sketch.constraints.filter((each) => old.every((mine) => mine.id !== each.id)),
+  };
+  if (four.some((each) => isProjected(others, each.name))) {
+    say(IS_THERE);
+    return;
+  }
+  const isDone = await tryAdding((now) => withQuartersOf(now, id, name) ?? now);
+  if (!isDone || get().rule !== id) return;
+  leaveTool();
+  selectItems(old.map((each) => each.id));
+}
+
 async function tieTo(sketch: Sketch, id: string, name: string) {
+  const rule = ruleIn(sketch, id);
+  if (quartersWith(sketch, rule)) {
+    await tieAll(sketch, id, name);
+    return;
+  }
+  if (rule?.kind === "projected" && quartersCalled(sketch, name)) {
+    say(
+      "That circle is tilted from here, so it comes in as four curves. Delete this shape, and project that instead.",
+    );
+    return;
+  }
   const { value } = sketch.dimensions.find((each) => each.id === id) ?? {};
   const size = typeof value === "string" ? await workOut(value) : value;
   if (get().rule !== id) return;
