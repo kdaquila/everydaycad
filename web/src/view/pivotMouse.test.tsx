@@ -160,8 +160,8 @@ test.each([
   expect(now.target.equals(pose.target)).toBe(does === "nothing");
 });
 
+const letGoOfAlt = () => fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
 test("letting go of Alt after a drag doesn't open the menu of the browser, but by itself it does", () => {
-  const letGoOfAlt = () => fireEvent.keyUp(document.body, { key: "Alt", code: "AltLeft" });
   expect(letGoOfAlt()).toBe(true);
   drag(view(), { clientX: 5, clientY: 5 }, { ...left, altKey: true });
   fireEvent.pointerUp(view(), {});

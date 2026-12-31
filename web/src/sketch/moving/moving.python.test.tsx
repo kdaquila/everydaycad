@@ -346,7 +346,7 @@ test("a line in a box can be copied by itself, but not a corner", async () => {
   await openInPage(level);
   // What isn't selected stays, and the view turns.
   const { yaw } = useView.getState().pose;
-  await dragWith({ altKey: true }, [25, 10], [25, 0]);
+  await dragWith({ altKey: true }, [25, 10], [40, 10]);
   expect(sketchNow().shapes).toHaveLength(4);
   expect(useView.getState().pose.yaw).not.toBe(yaw);
 
