@@ -9434,7 +9434,8 @@ class Sketch(Step[ft.Sketch]):
     @property
     def freedoms(self) -> list[list[str]]:
         """Each way that is left to move, as the points and circles that move with it.
-        Empty when everything is fixed."""
+        Empty when nothing can move, also if `loose` has something that only seems to: a
+        point between two arms that are pulled straight."""
         return self._motion().list_freedoms()
 
     def sway(self, freedom: int) -> "Sway":

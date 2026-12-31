@@ -9,7 +9,7 @@ from dormant import dormant
 from sketches import Drawing, every_kind, flips, mixed, slanted, straight, worst
 
 from everydaycad.formulas import Formulas
-from everydaycad.motion import Drag, Motion, look_at
+from everydaycad.motion import Drag, Motion, look_at, says_nothing_new
 from everydaycad.relations import Place, SketchError
 from everydaycad.solver import check
 
@@ -285,6 +285,143 @@ def test_a_circle_sways_in_size():
     it = motion(drawing)
     assert it.list_freedoms() == [[circle]]
     assert it.loose == [circle]
+
+
+# What the first small step doesn't show
+
+
+def held(drawing: Drawing, *points: str, along: str = "xy") -> Drawing:
+    """Hold points where they are, or only along x or y."""
+    for point in points:
+        for axis, at in zip("xy", drawing.points[point], strict=True):
+            if axis in along and at:
+                kind = "horizontal" if axis == "x" else "vertical"
+                drawing.size(kind, abs(at), "origin", point)
+            elif axis in along:
+                kind = "vertical" if axis == "x" else "horizontal"
+                drawing.rule(kind, "origin", point)
+    return drawing
+
+
+def half_circle() -> Drawing:
+    """Its center can go up and down, and that doesn't change its radius at first."""
+    drawing = Drawing()
+    a, b, center = (drawing.point(*at) for at in ((10, 0), (-10, 0), (0, 0)))
+    drawing.arc(center, a, b)
+    return held(drawing, a, b)
+
+
+def straight_lever(end: str) -> Drawing:
+    drawing = arm((10, 0), (20, 0))
+    return held(drawing, "p3", along=end)
+
+
+def crank_at_its_highest() -> Drawing:
+    drawing = Drawing()
+    p = [drawing.point(*at) for at in ((0, 0), (0, 10), (0, -20))]
+    drawing.size("distance", 10, drawing.line(p[0], p[1]))
+    drawing.size("distance", 30, drawing.line(p[1], p[2]))
+    held(drawing, p[2], along="x")
+    return held(drawing, p[0])
+
+
+def touching_circles(radii: int) -> Drawing:
+    """Right above each other. The upper one can only go sideways."""
+    drawing = Drawing()
+    a, b = drawing.point(0, 0), drawing.point(0, 15)
+    circles = drawing.circle(a, 10), drawing.circle(b, 5)
+    drawing.rule("tangent", *circles)
+    for circle, radius in list(zip(circles, (10, 5), strict=True))[:radii]:
+        drawing.size("radius", radius, circle)
+    held(drawing, b, along="y")
+    return held(drawing, a)
+
+
+def equal_lines() -> Drawing:
+    """The end of the first goes up, and three others get longer one after another."""
+    drawing = Drawing()
+    p = [drawing.point(x, y) for y in (0, 20, 40) for x in (0, 10)]
+    lines = [drawing.line(*p[n : n + 2]) for n in (0, 2, 4)]
+    drawing.rule("equal", *lines[:2])
+    drawing.rule("equal", *lines[1:])
+    held(drawing, p[1], along="x")
+    held(drawing, p[3], p[5], along="y")
+    return held(drawing, p[0], p[2], p[4])
+
+
+@pytest.mark.parametrize(
+    ("drawing", "freedoms"),
+    [
+        (half_circle(), [["p3", "a1"]]),
+        (straight_lever("y"), [["p2", "p3"]]),
+        (crank_at_its_highest(), [["p2", "p3"]]),
+        (touching_circles(1), [["p2", "o2"]]),
+        (equal_lines(), [["p2", "p4", "p6"]]),
+    ],
+)
+def test_what_starts_to_move_later_comes_along(
+    drawing: Drawing, freedoms: list[list[str]]
+):
+    sketch, it = drawing.sketch(), motion(drawing)
+    assert it.list_freedoms() == freedoms
+    assert it.list_stuck() == []
+    sway = it.sway(0)
+    assert (len(sway.frames), sway.rest) == (21, 10)
+    for frame in sway.frames:
+        whole = Place(it.start.points | frame.points, it.start.radii | frame.radii)
+        assert worst(sketch, whole) < 1e-8
+
+
+def test_the_center_of_a_half_circle_goes_both_ways():
+    it = motion(half_circle())
+    ends = [it.sway(0).frames[n] for n in (0, -1)]
+    heights = sorted(end.points["p3"][1] for end in ends)
+    assert heights[0] < -0.5 < 0.5 < heights[1]
+    for end in ends:
+        assert end.radii["a1"] == pytest.approx(math.hypot(10, end.points["p3"][1]))
+    for height in (4, -4):
+        drag = it.grab("p3")
+        drag.pull((0, height))
+        assert drag.at == pytest.approx((0, height), abs=1e-3)
+
+
+def test_two_movements_that_cross():
+    """A flat parallelogram goes on as one, or folds. No corner can go alone."""
+    drawing = Drawing()
+    a, b, c, d = (drawing.point(x, 0) for x in (0, 30, 40, 10))
+    for start, end in ((a, d), (b, c), (d, c)):
+        x = drawing.points[end][0] - drawing.points[start][0]
+        drawing.size("distance", x, drawing.line(start, end))
+    held(drawing, a, b)
+    sketch, it = drawing.sketch(), motion(drawing)
+    assert it.list_freedoms() == [["p3", "p4"], ["p3", "p4"]]
+    turns: set[bool] = set()
+    for number in range(2):
+        sway = it.sway(number)
+        assert len(sway.frames) == 21
+        end = sway.frames[-1].points
+        turns.add(end[c][1] * end[d][1] > 0)
+        assert worst(sketch, Place(it.start.points | end, it.start.radii)) < 1e-8
+    assert turns == {True, False}
+    drag = it.grab(c)
+    drag.pull((38, 6))
+    drag.pull((30, 14))
+    assert drag.at == pytest.approx((30, 10), abs=1e-3)
+    assert worst(sketch, drag.place) < 1e-8
+
+
+@pytest.mark.parametrize("drawing", [straight_lever("xy"), touching_circles(2)])
+def test_what_only_seems_to_move_is_left_out(drawing: Drawing):
+    it = motion(drawing)
+    assert it.freedoms == 1  # As planegcs counts them too.
+    assert it.list_freedoms() == []
+    assert it.list_stuck() == [["p2"]]
+
+
+def test_a_constraint_that_says_nothing_new_about_a_half_circle():
+    drawing = half_circle()
+    same = drawing.rule("vertical", "origin", "p3")
+    assert says_nothing_new(drawing.sketch(), [same], [])
 
 
 # Everything at once

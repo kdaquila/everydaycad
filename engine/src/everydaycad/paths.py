@@ -63,12 +63,7 @@ class Path:
         self._motion = motion
         self._moves = moves
         self._slides = slide
-        # Both x and y of whatever moves, as one of them may only start to later on. But
-        # not what is shared with something that is held.
-        can = np.zeros(motion.layout.count, dtype=np.bool_)
-        can[[n for id in moves for n in motion.items[id]]] = True
-        unknown = motion.equations.unknown
-        moving = np.setdiff1d(unknown[can], unknown[~can])
+        moving = unknowns_of(motion, moves)
         self._all = motion.equations.only(motion.unknowns, moving).held(kept)
         # Moving something twice as heavy counts twice.
         used = np.bincount(self._all.unknown, minlength=len(moving) + 1)[:-1]
@@ -231,6 +226,34 @@ class Path:
 
     # Swaying
 
+    def look_ahead(self, way: Numbers, *, go: bool = False) -> None:
+        """Start from a special place, such as where two movements cross. An equation
+        that only repeats others there does count a little further this way. With `go`, a
+        pull starts from there too."""
+        step = self._changes(way)
+        most = float(np.abs(way).max())
+        now = step * (SWAY / FRAMES * self._motion.size / max(most, TINY))
+        nothing = np.zeros((0, len(now)))
+        for _ in range(8):
+            errors, slopes = self._all.both(now)
+            if np.abs(errors).max(initial=0) < MET / 10:
+                break
+            now = (
+                now
+                + self._solve(errors, slopes * self._scale, nothing)[0] * self._scale
+            )
+        else:
+            return
+        self._few = self._all.pick(_independent(self._all.both(now)[1] * self._scale))
+        if go:
+            self._trail.append(now)
+
+    def _changes(self, way: Numbers) -> Numbers:
+        """A way as a change of the unknowns that move here."""
+        change = np.zeros(self._all.count + 1)
+        change[self._all.unknown] = way
+        return change[:-1]
+
     def follow(self, way: Numbers) -> list[Numbers]:
         """Move this way in small steps, for as long as nothing is in the way."""
         most = max(
@@ -239,10 +262,7 @@ class Path:
         change = self._spans.change(self.start, way) or TINY
         length = min(SWAY * self._motion.size / most, 0.4 / change) / FRAMES
 
-        # The way as a change of the unknowns that move here.
-        direction = np.zeros(self._all.count + 1)
-        direction[self._all.unknown] = way
-        direction = direction[:-1] / self._scale
+        direction = self._changes(way) / self._scale
         full = float(np.linalg.norm(direction))
         now = self._trail[0]
         frames: list[Numbers] = []
@@ -298,6 +318,15 @@ class Spans:
         then = before[self._b] - before[self._a]
         real = np.hypot(*then.T) > SMALLEST / 10
         return bool(((now * then).sum(axis=1)[real] > 0).all())
+
+
+def unknowns_of(motion: "Motion", moves: Iterable[str]) -> Places:
+    """What can change when just these move. Both x and y of each, as one of them may
+    only start to later on. But not what is shared with something that is held."""
+    can = np.zeros(motion.layout.count, dtype=np.bool_)
+    can[[n for id in moves for n in motion.items[id]]] = True
+    unknown = motion.equations.unknown
+    return np.setdiff1d(unknown[can], unknown[~can])
 
 
 def null(matrix: Numbers) -> Numbers:

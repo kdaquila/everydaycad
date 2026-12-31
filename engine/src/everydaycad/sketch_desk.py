@@ -139,12 +139,17 @@ class SketchDesk:
         self._playing = None
         self._playing = motion = _motion(message)
         freedoms = motion.list_freedoms()
-        return mt.Rattled(kind="rattled", reply_to=message.id, freedoms=freedoms)
+        return mt.Rattled(
+            kind="rattled",
+            reply_to=message.id,
+            freedoms=freedoms,
+            stuck=motion.list_stuck(),
+        )
 
     def _sway(self, message: mt.Sway) -> mt.Swayed:
         if self._playing is None:
             raise SketchError("Ask for the freedoms first.")
-        if not 0 <= message.freedom < self._playing.freedoms:
+        if not 0 <= message.freedom < len(self._playing.list_freedoms()):
             raise SketchError(f"There is no freedom {message.freedom}.")
         sway = self._playing.sway(message.freedom)
         frames = [_plain(frame) for frame in sway.frames]

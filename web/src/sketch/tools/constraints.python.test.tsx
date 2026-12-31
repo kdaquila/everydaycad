@@ -249,6 +249,52 @@ test("says how much is loose, and Rattle shows it without saving anything", asyn
   await rightClick([20, 0]);
 });
 
+const play = () =>
+  act(async () => {
+    await startRattle();
+    await settled();
+  });
+
+test("Rattle moves the center of a half circle, and says what only looks loose", async () => {
+  const ends = sketchForTest(
+    { p1: [10, 0], p2: [-10, 0], p3: [0, 0] },
+    [{ id: "a1", kind: "arc", center: "p3", start: "p1", end: "p2" }],
+    {
+      constraints: [
+        { id: "c1", kind: "horizontal", items: ["origin", "p1"] },
+        { id: "c2", kind: "horizontal", items: ["origin", "p2"] },
+      ],
+      dimensions: [
+        { id: "d1", kind: "horizontal", items: ["origin", "p1"], value: 10 },
+        { id: "d2", kind: "horizontal", items: ["origin", "p2"], value: 10 },
+      ],
+    },
+  );
+  await openInPage(ends);
+  await play();
+  expect(useRattle.getState().freedoms).toEqual([["p3", "a1"]]);
+  expect(useRattle.getState().moves).toContain("a1");
+  await user.keyboard("{Escape}");
+  cleanup();
+
+  const lever = sketchForTest(
+    { p1: [10, 0], p2: [-10, 0], p3: [0, 0] },
+    [line("l1", "p1", "p3"), line("l2", "p3", "p2")],
+    {
+      constraints: ends.constraints,
+      dimensions: [
+        ...ends.dimensions,
+        { id: "d3", kind: "distance", items: ["l1"], value: 10 },
+        { id: "d4", kind: "distance", items: ["l2"], value: 10 },
+      ],
+    },
+  );
+  await openInPage(lever);
+  await play();
+  expect(useRattle.getState().freedoms).toBeUndefined();
+  expect(useWindow.getState().notice).toMatch(/^Nothing can really move/);
+});
+
 test("the origin wins over a line that runs across it", async () => {
   await openInPage(
     sketchForTest({ p1: [-30, 0], p2: [10, 0], p3: [-20, 25] }, [line("l1", "p1", "p2")]),

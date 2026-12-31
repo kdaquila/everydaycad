@@ -273,6 +273,16 @@ class Equations:
         )
         return errors, total.reshape(self.height, wide)[:, :-1]
 
+    def about(self, moving: Places) -> NDArray[np.bool_]:
+        """Which equations have any of these unknowns in them."""
+        number = np.zeros(self.count + 1, dtype=np.bool_)
+        number[moving] = True
+        used = number[self.unknown]
+        about = np.zeros(self.height, dtype=np.bool_)
+        for rows in self.rows:
+            about[rows.row] |= used[rows.at].any(axis=1)
+        return about
+
     def only(self, unknowns: Numbers, moving: Places) -> "Equations":
         """The same with just some unknowns, and the others fixed where they are.
 
@@ -282,9 +292,7 @@ class Equations:
         number = np.full(self.count + 1, len(moving))
         number[moving] = np.arange(len(moving))
         unknown = number[self.unknown]
-        keep = np.zeros(self.height, dtype=np.bool_)
-        for rows in self.rows:
-            keep[rows.row] |= (unknown[rows.at] < len(moving)).any(axis=1)
+        keep = self.about(moving)
         renumbered = np.cumsum(keep) - 1
         kept = [rows.only(keep, renumbered) for rows in self.rows]
         return Equations(

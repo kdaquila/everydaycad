@@ -1273,6 +1273,10 @@ class Rattled(BaseModel):
     """
     The points, circles and arcs that move with each one.
     """
+    stuck: list[list[str]]
+    """
+    The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.
+    """
 
 
 class Sway(BaseModel):
