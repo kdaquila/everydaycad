@@ -49,6 +49,9 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - A file says in `needs` which release can open it, but only if it uses something that came after 0.1. That is worked out on every save, from a list of what came in which release, which is made from the schema. So nobody has to remember it, and files without anything new still open in older releases. A number that goes up with each release would block those too. Guessing from what a file has that isn't known would tell people to update when a field is only misspelled.
 - A file that needs a newer release is never replaced, not even when a script says `overwrite`.
 - A page that was open before an update saves what it has, and then has to be loaded again.
+- Each file has its unit, millimeters or inches, and one that doesn't say is in millimeters. It only decides how sizes are shown, and what a plain number is that someone types. All numbers in the file stay in millimeters, so changing the unit changes no part, and scripts go on working.
+- What someone types in an inch file is saved with its unit: `2` as `2 in`, and `width + 2` as `width + 2 in`. So a formula means the same wherever it is read.
+- Exports stay in millimeters, and threads keep their metric sizes.
 - Sizes are a number in millimeters or a formula in text. Variables, parts, steps and joints can have a description.
 - Faces and edges have readable names, such as `plate/top`. When a face is split, each piece is named by what it touches.
 - If a name no longer fits exactly one face or edge, the step that uses it is flagged and you pick again. The app never guesses.
@@ -115,6 +118,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Lighting presets.
 - **Render** makes a slow, good-looking picture by path tracing, right in the 3D view, with the same materials and lights as Realistic. It is a button there and not a mode: it locks the view, gets better step by step, and can be saved as a PNG. It shows the shapes as they are, so rounded edges come from fillets and chamfers. Clear parts are only see-through: light doesn't bend in them. It is only in the app, not for Python or agents, and needs a browser with WebGPU. Without that, its button is hidden.
 - The panel for the current tool can be dragged by its title bar.
+- What someone sets for themselves is in the Settings window, in the Edit menu. It is kept for the person at this computer, and never in a file. The first section is Units: the unit of new files, and whether inches are shown as fractions or decimals.
 
 ## Sketching
 

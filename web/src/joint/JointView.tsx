@@ -9,6 +9,7 @@ import { EMPTY } from "@/plane/reading";
 import { useServer } from "@/server/store";
 import { planeOf } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 import { choiceOf } from "./choice";
 import { isRelated, isRelationship } from "./relating";
@@ -29,7 +30,10 @@ function planeAt(
   if (!at) return undefined;
   if (other) {
     const middle = halfwayAt(at.on, other.on);
-    const [by, angle] = [[byX, byY, offset].map(Number), Number(turn)];
+    const [by, angle] = [
+      [byX, byY, offset].map((each) => plainSize(each ?? "") ?? Number.NaN),
+      Number(turn),
+    ];
     if (!middle || [...by, angle].some(Number.isNaN)) return undefined;
     const ways = { z: z ? directionAt(z) : middle, x: x && directionAt(x) };
     try {

@@ -13,6 +13,9 @@ import { useServer } from "@/server/store";
 import { newItemId, toSize, valueProblem } from "@/state/edits";
 import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
+import { inchesIn, plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
+import { forFile, inField } from "@/units/typing";
 
 import { type Dimension, type Draft, draftAt, short, spanOf, switched, tidy } from "./geometry";
 
@@ -25,6 +28,8 @@ export interface Box {
   typed: string;
   /** What was in it to begin with. */
   start: string;
+  /** How big that is, if it is only a number, as the field may show it less exactly. */
+  exact?: number;
   /** Why that can't be used. The box then stays open. */
   problem?: string;
   /** How often it was refused, as each time the keyboard goes back to the field. */
@@ -74,13 +79,27 @@ export function switchedIn(sketch: Sketch, draft: Draft): Draft | undefined {
 
 // The box
 
-const open = (box: Pick<Box, "id" | "draft" | "typed">) =>
+/** A size as the field shows it, and what goes into the file for it. In mm that is the same. */
+function startWith(kind: Draft["kind"], value: Dimension["value"]): Pick<Box, "typed" | "exact"> {
+  const lengths = lengthsNow();
+  const isInches = kind !== "angle" && lengths.isInches;
+  if (typeof value !== "number") return { typed: isInches ? inField(value, lengths) : value };
+  return isInches ? { typed: lengths.size(value), exact: value } : { typed: String(short(value)) };
+}
+
+/** What goes into the file for what is typed. */
+function textOf({ typed, start, exact, draft }: Box) {
+  if (exact !== undefined && typed.trim() === start) return lengthsNow().asTyped(exact);
+  return draft.kind === "angle" ? typed : forFile(typed);
+}
+
+const open = (box: Pick<Box, "id" | "draft" | "typed" | "exact">) =>
   set({ picks: [], mouse: undefined, box: { ...box, start: box.typed, refusals: 0 } });
 
 /** Asks for the size of a new dimension, starting with what it is now. */
 export function askNew(sketch: Sketch, draft: Draft) {
   const size = spanOf(draft, finder(sketch))?.size;
-  if (size !== undefined) open({ draft, typed: String(short(size)) });
+  if (size !== undefined) open({ draft, ...startWith(draft.kind, size) });
 }
 
 /** Asks for another size of a dimension that is there. */
@@ -93,8 +112,7 @@ export function askAgain(id: string) {
     return;
   }
   const { value, kind, items, reverse, label } = dimension;
-  const typed = typeof value === "number" ? String(short(value)) : value;
-  open({ id, draft: { kind, items, reverse, label }, typed });
+  open({ id, draft: { kind, items, reverse, label }, ...startWith(kind, value) });
 }
 
 export function typeSize(typed: string) {
@@ -110,19 +128,20 @@ export function switchBox() {
   const sketch = openSketch();
   const draft = box && sketch && switchedIn(sketch, box.draft);
   if (!box || box.isBusy || !draft) return;
-  const size = toSize(box.typed);
+  const size =
+    box.exact ?? (draft.kind === "angle" ? toSize(box.typed) : plainSize(forFile(box.typed)));
   const by = draft.kind === "diameter" ? 2 : 0.5;
   const isUntouched = box.typed === box.start && typeof size === "number";
-  const typed = isUntouched ? String(short(size * by)) : box.typed;
+  const { typed, exact } = isUntouched ? startWith(draft.kind, size * by) : box;
   const start = isUntouched ? typed : box.start;
   const isSwitched = !box.isSwitched;
-  set({ box: { ...box, draft, typed, start, isSwitched, problem: undefined } });
+  set({ box: { ...box, draft, typed, exact, start, isSwitched, problem: undefined } });
 }
 
 const isTouched = ({ typed, start }: Box) => typed.trim() !== start;
 
 function whyNotSize(kind: Draft["kind"], typed: string) {
-  const size = toSize(typed);
+  const size = kind === "angle" ? toSize(typed) : plainSize(typed);
   if (typeof size !== "number") return valueProblem(typed);
   if (kind === "angle")
     return size > 0 && size < 360 ? undefined : "An angle is between 0 and 360 degrees.";
@@ -190,7 +209,8 @@ export async function keepBox() {
     dropBox();
     return;
   }
-  const { typed, draft } = box;
+  const { draft } = box;
+  const typed = textOf(box);
   const wrong = whyNotSize(draft.kind, typed);
   if (wrong) {
     set({ box: refused(box, wrong) });
@@ -252,10 +272,13 @@ export function switchKind(id: string) {
   if (!draft) return;
   const { value } = dimension;
   const isDouble = draft.kind === "diameter";
+  const by = isDouble ? 2 : 0.5;
   const next =
     typeof value === "number"
-      ? value * (isDouble ? 2 : 0.5)
-      : `(${value}) ${isDouble ? "*" : "/"} 2`;
+      ? value * by
+      : inchesIn(value) !== undefined
+        ? toSize(lengthsNow().asTyped((plainSize(value) ?? 0) * by))
+        : `(${value}) ${isDouble ? "*" : "/"} 2`;
   // It is still as big, so there is nothing to try.
   changeSketch(sketch.id, (now, file) =>
     withSize(now, file, { id, draft, isSwitched: true }, next),
@@ -288,7 +311,7 @@ onNewItemIds((follow) => {
   });
 });
 
-/** Undo and others can take away what this is about. */
+/** Undo and others can take away what this is about, or the unit that a size was typed in. */
 useServer.subscribe((now, before) => {
   if (now.file === before.file) return;
   const { picks, box, moving } = get();
@@ -301,7 +324,7 @@ useServer.subscribe((now, before) => {
   if (moving && !dimensionIn(sketch, moving.id)) set({ moving: undefined });
   if (!box) return;
   const isGone = box.id ? !dimensionIn(sketch, box.id) : !box.draft.items.every(isThere);
-  if (isGone) dropBox();
+  if (isGone || now.file?.unit !== before.file?.unit) dropBox();
 });
 
 /** What clashes with the size in the box is old news once the box is gone. */

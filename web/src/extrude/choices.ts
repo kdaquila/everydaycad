@@ -2,7 +2,7 @@ import { chosenIn, whyNotAreas } from "@/area/mode";
 import { usedUp } from "@/state/combining";
 import { areasOf, isUpToDate, keyOf } from "@/area/areas";
 import { type Picking, useAreas } from "@/area/state";
-import type { EcadDocument, EcadFile, Extrude, Revolve, Size, Sketch, Sweep } from "@/format";
+import type { EcadDocument, EcadFile, Extrude, Revolve, Sketch, Sweep } from "@/format";
 import { isSame } from "@/isSame";
 import { meshesNow } from "@/model/works";
 import { useBuilt } from "@/sketch/built";
@@ -19,6 +19,8 @@ import {
   valueProblem,
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
+import { plainSize } from "@/units/formula";
+import { whyUnclear } from "@/units/typing";
 
 import { type Draft, goesRound, type Typed } from "./state";
 import { shapeFor, whyNotWidths } from "./tapering";
@@ -112,8 +114,8 @@ export const canTurnRound = ({ kind, goes, turns, widths }: Draft, sketch: Sketc
       (goes !== "all" || widths.length > 0 || (sketch !== undefined && !isOnPlane(sketch)));
 
 const lengthProblem = (typed: string) => {
-  const size: Size = toSize(typed);
-  return typeof size === "number" && size <= 0 ? "It has to be more than 0." : undefined;
+  const size = plainSize(typed);
+  return size !== undefined && size <= 0 ? "It has to be more than 0." : undefined;
 };
 
 const angleProblem = (typed: string) =>
@@ -128,7 +130,7 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   if (goes !== "distance") return {};
   return {
     distance: valueProblem(distance) ?? lengthProblem(distance),
-    back: back.trim() ? lengthProblem(back) : undefined,
+    back: back.trim() ? (whyUnclear(back) ?? lengthProblem(back)) : undefined,
   };
 }
 

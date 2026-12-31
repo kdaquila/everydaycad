@@ -5,6 +5,7 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 
 import { spotPlace } from "@/view/pick";
+import { lengthsNow } from "@/units/now";
 
 import type { Picked } from "./selection";
 
@@ -19,14 +20,21 @@ export interface Fact {
 const length = (label: string, value: number) => ({ label, value, unit: "mm", decimals: 3 });
 const area = (label: string, value: number) => ({ label, value, unit: "mm²", decimals: 2 });
 
-export const show = ({ value, decimals }: Fact, grouped = true) =>
-  value.toLocaleString("en-US", { maximumFractionDigits: decimals, useGrouping: grouped });
+/** Only the number, in the unit of the file. */
+export function show({ value, unit, decimals }: Fact, grouped = true, lengths = lengthsNow()) {
+  if (lengths.isInches && unit === "mm") return lengths.size(value, grouped);
+  if (unit === "mm²") return lengths.area(value, grouped);
+  if (unit === "cm³") return lengths.volume(value * 1000, grouped);
+  return value.toLocaleString("en-US", { maximumFractionDigits: decimals, useGrouping: grouped });
+}
 
-/** Only the number, as precise as a measured length. */
-export const asLength = (value: number) => show(length("", value));
-
-/** The same for a measured area. */
-export const asArea = (value: number) => show(area("", value));
+/** What comes after the number. */
+export function unitOf({ unit }: Fact, lengths = lengthsNow()) {
+  if (unit === "mm") return ` ${lengths.unit}`;
+  if (unit === "mm²") return ` ${lengths.unit}²`;
+  if (unit === "cm³") return ` ${lengths.volumeUnit}`;
+  return unit ?? "";
+}
 
 const sum = (values: (number | undefined)[]) =>
   values.reduce<number>((total, value) => total + (value ?? 0), 0);

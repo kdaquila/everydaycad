@@ -49,6 +49,7 @@ interface WindowState extends Arrangement {
   squeezed: Partial<Record<Place, boolean>>;
   searching: boolean;
   choosingDocument: boolean;
+  showsSettings: boolean;
   /** Which of the windows about files is showing. */
   fileDialog: "open" | "rename" | "elsewhere" | "save" | "saveAs" | undefined;
   renamingId: string | undefined;
@@ -73,6 +74,7 @@ const start: WindowState = {
   squeezed: {},
   searching: false,
   choosingDocument: false,
+  showsSettings: false,
   fileDialog: undefined,
   renamingId: undefined,
   comparing: undefined,

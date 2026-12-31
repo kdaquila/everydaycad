@@ -4,6 +4,8 @@ import { addArray, changeArray, type Repeated, toSize, valueProblem } from "@/st
 import { nextName } from "@/state/file";
 import { settled } from "@/state/removing";
 import { type ArrayShape, type ArrayStep, withSkip } from "@/state/repeating";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import type { Draft, ShapeKind } from "./state";
 
@@ -18,7 +20,7 @@ export const SHAPES: { id: ShapeKind; name: string; does: string }[] = [
 ];
 
 /** What the panel starts with, before anything is picked. */
-export const START = {
+const START = {
   kind: "line",
   way: "axis",
   axis: "X",
@@ -34,6 +36,12 @@ export const START = {
   align: true,
   skip: [],
 } satisfies Partial<Draft>;
+
+/** The same, with round sizes in the unit of the file. */
+export function startNow(): typeof START {
+  const distance = lengthsNow().usual(20);
+  return { ...START, distance, by: [distance, "0", "0"] };
+}
 
 const texts = (by: readonly Size[] | undefined): [string, string, string] => {
   const [x = 0, y = 0, z = 0] = by ?? [];
@@ -84,7 +92,7 @@ function drawn(shape: ArrayShape): Partial<Draft> {
 }
 
 export const draftOf = (step: ArrayStep, documentId: string): Draft => ({
-  ...START,
+  ...startNow(),
   ...drawn(step.shape),
   kind: step.shape.kind,
   id: step.id,
@@ -114,9 +122,9 @@ export const textOf = (draft: Draft, field: Field) =>
 export function sizeProblem(draft: Draft, field: Field) {
   const typed = textOf(draft, field);
   if (field === "angle" && !typed.trim()) return undefined;
-  const value = toSize(typed);
+  const value = plainSize(typed);
   const wrong = valueProblem(typed);
-  if (wrong || typeof value !== "number") return wrong;
+  if (wrong || value === undefined) return wrong;
   if (field === "count") return value >= 1 && Number.isInteger(value) ? undefined : WHOLE;
   return (field === "distance" || field === "angle") && value <= 0
     ? "It has to be more than 0."

@@ -15,6 +15,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import { homeIn, whyNotReady } from "./choices";
 import { saving } from "./look";
@@ -28,18 +29,19 @@ import { type Draft, isQuick, type Kind, SIZES, type Sizes, type Spot, useQuick 
 
 const { getState: get, setState: set } = useQuick;
 
-const START: Sizes = {
-  width: "20",
-  depth: "20",
-  diameter: "20",
-  height: "10",
-  wall: "1",
-  wire: "2",
-  pitch: "5",
-  turns: "5",
-};
-/** What suits one of them better. */
-const OWN: Partial<Record<Kind, Partial<Sizes>>> = { pipe: { diameter: "6" } };
+function startSizes(kind: Kind): Sizes {
+  const { usual } = lengthsNow();
+  return {
+    width: usual(20),
+    depth: usual(20),
+    diameter: usual(kind === "pipe" ? 6 : 20),
+    height: usual(10),
+    wall: usual(1),
+    wire: usual(2),
+    pitch: usual(5),
+    turns: "5",
+  };
+}
 
 // Starting
 
@@ -73,8 +75,7 @@ export function startQuick(kind: Kind) {
   useSketch.setState({ isPicking: false, aimed: undefined });
   const document = baseDocument();
   const draft: Draft = {
-    ...START,
-    ...OWN[kind],
+    ...startSizes(kind),
     kind,
     documentId: document?.id ?? "",
     path: [],

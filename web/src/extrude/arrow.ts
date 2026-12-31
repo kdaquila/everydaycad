@@ -13,13 +13,14 @@ import { isSectioning, useSection } from "@/section/state";
 import { useBuilt } from "@/sketch/built";
 import { planeOf, toSpace } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { toSize } from "@/state/edits";
 import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { type Lens, type Ray, rayAt } from "@/view/pick";
 import { isForTools } from "@/view/mouse";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import { choose } from "./mode";
 import { type Draft, useExtrude } from "./state";
@@ -68,10 +69,10 @@ function middleOf(areas: AreaShape[]): [number, number] {
 export function arrowOf(draft: Draft | undefined, far: number): Arrow | undefined {
   const { picking } = useAreas.getState();
   const shape = useBuilt.getState().sketches.get(draft?.sketch ?? "");
-  const size = draft && toSize(draft.distance);
+  const size = draft && plainSize(draft.distance);
   if (!draft || !picking || !shape) return undefined;
   if (draft.kind !== "extrude" || draft.goes !== "distance") return undefined;
-  if (typeof size !== "number" || size <= 0) return undefined;
+  if (size === undefined || size <= 0) return undefined;
   const areas = areasOf(picking.sketch).filter((area) => isChosen(area, picking));
   if (!areas.length) return undefined;
   const plane = planeOf(shape.plane);
@@ -105,13 +106,9 @@ function offBy({ start, tip }: Arrow, { camera, width, height }: Lens, x: number
   return Math.hypot(a.x + dx * part - x, a.y + dy * part - y);
 }
 
-const round = (value: number, step: number) => Math.round(value / step) * step;
-
-/** What the distance is after dragging it, in whole millimeters while snapping is on. */
-export function draggedTo(distance: number, isSnapping: boolean) {
-  const rounded = round(distance, isSnapping ? 1 : 0.01);
-  return Number(rounded.toFixed(2));
-}
+/** What the distance is after dragging it, in whole steps of the file's unit while snapping is on. */
+export const draggedTo = (distance: number, isSnapping: boolean) =>
+  lengthsNow().dragged(distance, isSnapping);
 
 /** Whether the drag under way moves the arrow, instead of turning the view. */
 export const isArrowHeld = () => useArrow.getState().isHeld;

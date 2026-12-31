@@ -1,7 +1,6 @@
 import type { EcadFile, Position, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { isSameShape } from "@/model/isSameShape";
-import { asArea } from "@/model/readout";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
@@ -89,5 +88,3 @@ export const describeAround = ({ around }: AreaShape, sketch: Sketch | undefined
   const ids = [...new Set(around.map((name) => name.replace(/^-/, "")))];
   return ids.map((id) => sketch?.shapes.find((shape) => shape.id === id)?.name ?? id).join(", ");
 };
-
-export const describeSize = ({ size }: AreaShape) => `${asArea(size)} mm²`;

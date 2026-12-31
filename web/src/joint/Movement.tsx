@@ -1,6 +1,7 @@
-import { NumberInput } from "@/pieces/NumberInput";
+import { SizeInput } from "@/pieces/SizeInput";
 import { useServer } from "@/server/store";
 import { Said } from "@/pieces/Said";
+import { useLengths } from "@/units/now";
 
 import { ENDS, waysOf } from "./choice";
 import { isLooked } from "./look";
@@ -30,16 +31,18 @@ const WORDS = {
 /** From where to where it goes. Both are empty if it doesn't stop. */
 function LimitFields({ draft, way }: { draft: Draft; way: Way }) {
   const { limits, unit, least, most } = WORDS[way];
+  const lengths = useLengths();
   const [low, high] = ENDS[way];
   const problem = problemsIn(draft)[high];
   const field = (name: typeof low | typeof high, label: string) => (
-    <NumberInput
+    <SizeInput
       className="px-1.5"
       aria-label={label}
       aria-invalid={Boolean(problem)}
       placeholder="any"
+      isLength={way === "distance"}
       value={draft[name]}
-      onChange={({ target }) => change({ [name]: target.value })}
+      onType={(typed) => change({ [name]: typed })}
     />
   );
   return (
@@ -50,7 +53,7 @@ function LimitFields({ draft, way }: { draft: Draft; way: Way }) {
           {field(low, least)}
           to
           {field(high, most)}
-          {unit}
+          {way === "distance" ? lengths.unit : unit}
         </span>
       </div>
       {problem && (
@@ -67,11 +70,15 @@ const shown = (value: number) => String(Math.round(value * 10) / 10 + 0);
 function Slider({ draft, way }: { draft: Draft; way: Way }) {
   const look = useJoint((state) => state.look);
   const slid = useJoint((state) => state.slid);
+  const lengths = useLengths();
   const { name, unit } = WORDS[way];
   const track = look && trackOf(draft, look, way);
   if (!track) return null;
   const { [way]: value = 0 } = valuesNow({ look, slid });
-  const text = `${shown(value)}${unit === "mm" ? " mm" : unit}`;
+  const text =
+    way === "distance" && lengths.isInches
+      ? lengths.full(value)
+      : `${shown(value)}${unit === "mm" ? " mm" : unit}`;
   return (
     <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
       <span className="text-muted">

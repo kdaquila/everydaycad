@@ -8,12 +8,16 @@ import { keepClear, usePanelIn } from "@/sketch/clear";
 import { useBuilt } from "@/sketch/built";
 import { toPixel } from "@/sketch/plane";
 import type { Sketch } from "@/format";
-import { inWords, useWorkedOut } from "@/state/workOut";
+import { asLength, inWords, useWorkedOut } from "@/state/workOut";
 import { lensOf } from "@/view/lens";
 import { useView } from "@/view/view";
 
 import type { Pixel } from "@/sketch/iconPlaces";
 import { Said } from "@/pieces/Said";
+import { inchesIn } from "@/units/formula";
+import { useLengths } from "@/units/now";
+import { forFile, whyUnclear } from "@/units/typing";
+import { toSize } from "@/state/edits";
 
 import { labelsOf } from "./labels";
 import { type Box, escapeBox, keepBox, switchBox, switchedIn, typeSize, useSizing } from "./sizing";
@@ -66,8 +70,14 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
   const { draft, typed, problem, refusals, isBusy } = box;
   const input = useRef<HTMLInputElement>(null);
   const problemId = useId();
-  const isFormula = !/^\s*[-+]?[\d.]*\s*$/.test(typed);
-  const [result] = useWorkedOut(isFormula ? [typed] : []);
+  const lengths = useLengths();
+  const isInches = draft.kind !== "angle" && lengths.isInches;
+  const text = isInches ? forFile(typed) : typed;
+  const isFormula = isInches
+    ? typed.trim() !== "" && inchesIn(text) === undefined && toSize(text) !== 0
+    : !/^\s*[-+]?[\d.]*\s*$/.test(typed);
+  const unclear = whyUnclear(text);
+  const [result] = useWorkedOut(isFormula && !unclear ? [text] : []);
   const canSwitch = switchedIn(saved, draft) !== undefined;
   const isDiameter = draft.kind === "diameter";
 
@@ -81,7 +91,8 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
     if (refusals) input.current?.focus();
   }, [refusals]);
 
-  const answer = result && (result.problem ?? `= ${inWords(result)}`);
+  const answer =
+    unclear ?? (result && (result.problem ?? `= ${inWords(isInches ? asLength(result) : result)}`));
   return (
     <div
       className="pointer-events-auto absolute z-20 w-[150px]"

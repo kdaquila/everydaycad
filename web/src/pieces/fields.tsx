@@ -4,6 +4,7 @@ import { type ComponentProps, type ReactNode, useId } from "react";
 import { Input } from "@/components/ui/input";
 import { useClickSelects } from "@/pieces/NumberInput";
 import { Said } from "@/pieces/Said";
+import { useLengthText } from "@/units/typing";
 
 /** A label with its control beside it, and what's wrong underneath. */
 export function LabelledRow({
@@ -70,9 +71,23 @@ export function TextField({
   );
 }
 
-/** For any size. It holds text, because a size may be a formula. The first click selects all of it. */
+/**
+ * For any size. It holds text, because a size may be a formula. The first click selects all of it.
+ * A length, which has mm as its unit, is as the file has it, and shown in the unit of the file.
+ */
 export function NumberField({ unit = "mm", ...props }: FieldProps & { unit?: string }) {
-  return <TextField unit={unit} {...props} {...useClickSelects(props)} />;
+  const isLength = unit === "mm";
+  const text = useLengthText(props.value, props.onChange, isLength);
+  return (
+    <TextField
+      {...props}
+      {...useClickSelects(props)}
+      unit={isLength ? text.unit : unit}
+      value={text.value}
+      onChange={text.onChange}
+      problem={text.problem ?? props.problem}
+    />
+  );
 }
 
 type Options = (readonly [value: string, name: string])[];

@@ -1,6 +1,7 @@
 import type { EcadDocument, EcadFile, Shell } from "@/format";
 import { addShell, changeShell, type Hollow, toSize, valueProblem } from "@/state/edits";
 import { nextName } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 import type { Draft, List, Wall } from "./state";
 
@@ -19,10 +20,10 @@ export function askForFace({ part, active, replacing }: Draft) {
 
 /** What is wrong with a thickness, or nothing. Formulas are for the engine to check. */
 export function sizeProblem(typed: string) {
-  const value = toSize(typed);
+  const value = plainSize(typed);
   return (
     valueProblem(typed) ??
-    (typeof value === "number" && value <= 0 ? "It has to be more than 0." : undefined)
+    (value !== undefined && value <= 0 ? "It has to be more than 0." : undefined)
   );
 }
 

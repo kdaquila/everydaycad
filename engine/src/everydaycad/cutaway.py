@@ -101,8 +101,8 @@ def _beside_plane(
         raise ValueError(f"{message} Pick another view.")
     low, high = _ends(parts, plane)
     if not low[2] + 1e-6 < cut.distance < high[2] - 1e-6:
-        reach = f"The parts go from {_tidy(low[2])} to {_tidy(high[2])} from there."
-        raise ValueError(f"The cut at distance {cut.distance:g} misses. {reach}")
+        reach = f"The parts go from {_tidy(low[2])} to {_tidy(high[2])} mm from there."
+        raise ValueError(f"The cut at distance {cut.distance:g} mm misses. {reach}")
     size = max(end - start for start, end in zip(low, high, strict=True))
     low, high = [at - size for at in low], [at + size for at in high]
     (low if slope > 0 else high)[2] = cut.distance
@@ -137,8 +137,8 @@ def _corner(
         i = AXES.index(axis)
         first, last = low[i] + size, high[i] - size
         if not first + 1e-6 < at < last - 1e-6:
-            reach = f"The parts go from {axis} = {first:g} to {last:g}."
-            raise ValueError(f"The cut at {axis} = {at:g} misses. {reach}")
+            reach = f"The parts go from {axis} = {first:g} to {last:g} mm."
+            raise ValueError(f"The cut at {axis} = {at:g} mm misses. {reach}")
         if abs(toward[i]) < 1e-9:
             others = " or ".join(
                 other

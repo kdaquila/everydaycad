@@ -8,6 +8,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { useBaseDocument } from "@/saving/made";
 import { Said } from "@/pieces/Said";
+import { useLengths } from "@/units/now";
 
 import { problemsIn, whyNotReady } from "./choices";
 import { placeOn, problemAt, problemNow, useLook } from "./look";
@@ -39,6 +40,7 @@ function Spots({ draft }: { draft: Draft }) {
   const problem = problemsIn(draft).spots;
   useServer((state) => state.solids); // The face can be gone.
   const isLost = spots.length > 0 && !placeOn(draft);
+  const lengths = useLengths();
   return (
     <div className="grid grid-cols-[78px_minmax(0,1fr)] gap-2">
       <span className="pt-1 text-muted">Spots</span>
@@ -53,9 +55,7 @@ function Spots({ draft }: { draft: Draft }) {
                 key={at.join()}
                 className="flex shrink-0 items-center rounded-control bg-chosen py-1 pr-1 pl-2"
               >
-                <span className="min-w-0 flex-1">
-                  {at.map((each) => +each.toFixed(2)).join(", ")}
-                </span>
+                <span className="min-w-0 flex-1">{at.map(lengths.shortly).join(", ")}</span>
                 <button
                   type="button"
                   aria-label={`Remove spot ${place + 1}`}

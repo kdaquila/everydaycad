@@ -1,5 +1,5 @@
 import type { Arrow } from "@/extrude/arrow";
-import { toSize } from "@/state/edits";
+import { plainSize } from "@/units/formula";
 
 import { middleOfParts, typeDistance } from "./mode";
 import { cutOf } from "./shown";
@@ -18,7 +18,7 @@ export function sectionArrow(
   far: number,
   section: Section | undefined = useSection.getState().section,
 ): Arrow | undefined {
-  if (!section || typeof toSize(section.distance) !== "number") return undefined;
+  if (!section || plainSize(section.distance) === undefined) return undefined;
   const { at, out } = section.base;
   const middle = middleOfParts();
   const from = middle.addScaledVector(out, at.clone().sub(middle).dot(out));

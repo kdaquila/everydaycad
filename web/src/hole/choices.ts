@@ -2,6 +2,7 @@ import type { EcadDocument, EcadFile, Extrude, Size, Width } from "@/format";
 import { lengthProblem, valueOf } from "@/model/worth";
 import { addHoles, newWidthId, toSize } from "@/state/edits";
 import { nextName } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 import type { Draft, Sizes } from "./state";
 
@@ -97,7 +98,7 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
     spots,
     diameter: toSize(diameter),
     // The engine works out the real one. This is what the file starts with.
-    radius: typeof toSize(diameter) === "number" ? (radiusOf(draft) ?? 2.5) : 2.5,
+    radius: plainSize(diameter) !== undefined ? (radiusOf(draft) ?? 2.5) : 2.5,
     sketchName: nextName(document, "Sketch"),
     cutName: nextName(document, "Extrude"),
     extent: goes === "all" ? { kind: "all" } : { kind: "distance", distance: toSize(distance) },

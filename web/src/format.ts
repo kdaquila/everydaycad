@@ -155,6 +155,10 @@ export interface EcadFile {
    */
   needs?: string;
   based_on?: BasedOn;
+  /**
+   * The unit that the app shows sizes in, and takes a plain number for that someone types there. It changes nothing in the file: a number in here is in millimetres, whatever this says.
+   */
+  unit?: "mm" | "in";
   variables: Variable[];
   /**
    * The materials that someone made, which any part in the file can have. The built-in ones aren't in here. Left out when there are none.

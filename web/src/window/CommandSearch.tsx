@@ -31,7 +31,7 @@ function Result({ command }: { command: AppCommand }) {
       <Icon name={command.icon} />
       <span className="shrink-0">{command.name}</span>
       <span className="truncate text-small text-muted group-data-[selected=true]:text-current">
-        {whyNot ?? command.menu ?? command.where}
+        {whyNot ?? command.under ?? command.menu ?? command.where}
       </span>
       <span className="ml-auto text-small text-muted group-data-[selected=true]:text-current">
         {command.keys?.[0]}

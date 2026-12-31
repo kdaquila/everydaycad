@@ -6,6 +6,7 @@ import { SIZES, useQuick } from "@/quick/state";
 import { useServer } from "@/server/store";
 import { toSize, valueProblem } from "@/state/edits";
 import { openFile, useFile } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 /*
  * What the formulas in the panel of a quick tool come to, as the engine works them out. It is needed
@@ -25,10 +26,10 @@ const variablesNow = () => openFile()?.variables;
 
 /** The number that was typed, or what the formula comes to. Nothing while nobody knows. */
 export function valueOf(typed: string) {
-  const size = toSize(typed);
-  if (typeof size === "number") return size;
+  const number = plainSize(typed);
+  if (number !== undefined) return number;
   const { variables, values } = useWorth.getState();
-  return variables === variablesNow() ? values.get(size) : undefined;
+  return variables === variablesNow() ? values.get(typed.trim()) : undefined;
 }
 
 /** What is wrong with a length, or nothing. A formula that makes no sense is for the engine. */

@@ -6,10 +6,11 @@ import { hover, type Picked, useSelection } from "@/model/selection";
 import { numberFor, partsWith } from "@/move/mode";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { type NewId, newIdOf, toSize } from "@/state/edits";
+import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
 import { addPanel, mustWait } from "@/saving/panels";
 import { say } from "@/state/window";
+import { plainSize } from "@/units/formula";
 
 import { planFor, settledHome } from "./choices";
 import { builtNow, isWaiting, lookNow, want } from "./look";
@@ -100,8 +101,7 @@ export function planNow() {
 
 function farOf(typed: string): Far {
   if (!typed.trim()) return { typed, value: 0 };
-  const size = toSize(typed);
-  return typeof size === "number" ? { typed, value: size } : { typed };
+  return { typed, value: plainSize(typed) };
 }
 
 export function typeFar(axis: Axis, typed: string) {
@@ -115,7 +115,7 @@ export function typeFar(axis: Axis, typed: string) {
 async function workOutFar() {
   const { far } = get().draft ?? {};
   if (!far) return;
-  const open = AXES.filter((axis) => typeof toSize(far[axis].typed) === "string");
+  const open = AXES.filter((axis) => plainSize(far[axis].typed) === undefined);
   await Promise.all(
     open.map(async (axis) => {
       const { typed } = far[axis];

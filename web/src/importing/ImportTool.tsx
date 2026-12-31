@@ -5,6 +5,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import type { FoundSolid } from "@/state/edits";
 import { useCurrentDocument } from "@/state/file";
 import { Said } from "@/pieces/Said";
+import { useLengths } from "@/units/now";
 
 import {
   cameAs,
@@ -61,8 +62,11 @@ const isUnit = (text: string): text is MeshUnit => Object.hasOwn(UNIT_NAMES, tex
 /** The unit of a mesh, as its file doesn't say it, and how big that makes it. */
 function MeshSize({ size, triangles, unit }: NonNullable<Found["mesh"]> & Pick<Draft, "unit">) {
   const numbers = unit ? sizeIn(size, unit) : size;
+  const lengths = useLengths();
   const shown = numbers.map((value) =>
-    value.toLocaleString("en-US", { maximumSignificantDigits: 5 }),
+    unit && lengths.isInches
+      ? lengths.size(value, true)
+      : value.toLocaleString("en-US", { maximumSignificantDigits: 5 }),
   );
   return (
     <>
@@ -86,7 +90,7 @@ function MeshSize({ size, triangles, unit }: NonNullable<Found["mesh"]> & Pick<D
         Size:{" "}
         <span className="text-muted tabular-nums">
           {shown.join(" × ")}
-          {unit && " mm"}
+          {unit && ` ${lengths.unit}`}
         </span>
       </p>
     </>

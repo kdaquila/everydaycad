@@ -477,6 +477,17 @@ def test_descriptions_names_and_ways_to_extrude_are_combined():
     assert merged(ours, theirs) == (edited(*ours, *theirs), [])
 
 
+def test_the_unit_is_a_change_of_its_own():
+    inches: list[Edit] = [lambda raw: raw.update(unit="in")]
+    assert [str(it) for it in compare(edited(), edited(*inches))] == [
+        "The file is in inches now. No size changed."
+    ]
+    longer = [variable("length", "3/4 in")]
+    file, conflicts = merged(inches, longer)
+    assert file and conflicts == [] and file.unit == "in"
+    assert file == edited(*inches, *longer)
+
+
 def test_two_materials_for_one_part_are_a_choice():
     conflict = both_ways([part_look(material="wood")], [part_look(material="steel")])
     assert conflict.key.endswith("parts/base/material")

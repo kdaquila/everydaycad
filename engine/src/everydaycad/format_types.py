@@ -2206,6 +2206,10 @@ class EcadFile(BaseModel):
     The oldest release of EverydayCAD that can open this file, such as 0.2. It is worked out from what is in the file each time it is saved. Left out if every release can.
     """
     based_on: BasedOn | None = None
+    unit: Literal["mm", "in"] = "mm"
+    """
+    The unit that the app shows sizes in, and takes a plain number for that someone types there. It changes nothing in the file: a number in here is in millimetres, whatever this says.
+    """
     variables: list[Variable]
     materials: list[OwnMaterial] | None = None
     """

@@ -793,7 +793,7 @@ class _Reader:
             size = self._formulas.length(dimension.value)
             if size < 0:
                 message = (
-                    f"{dimension.id} is {size:g}, and can't be less than 0. For the "
+                    f"{dimension.id} is {size:g} mm, and can't be less than 0. For the "
                     "other side, move the point's `at` there, and use a plus size."
                 )
                 raise SketchError(message)

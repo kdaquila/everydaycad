@@ -206,7 +206,7 @@ class SketchAreas:
         """Which area this place is in. Raises `AreaLost` if it's on a line, or in
         none."""
         place = complex(*spot)
-        said = f"({spot[0]:g}, {spot[1]:g})"
+        said = f"({spot[0]:g}, {spot[1]:g}) mm"
         for index, (outside, *holes) in enumerate(self._loops):
             for half in (half for loop in (outside, *holes) for half in loop):
                 shape = half.edge.shape
@@ -261,7 +261,9 @@ class SketchAreas:
         for half in outer:
             if half.start in onward:
                 x, y = self.corners[half.start].real, self.corners[half.start].imag
-                message = f"At ({x:g}, {y:g}) this only touches itself at one point, "
+                message = (
+                    f"At ({x:g}, {y:g}) mm this only touches itself at one point, "
+                )
                 raise AreaLost(
                     f"{message}so the solid would have no thickness there. Move or "
                     "resize something a little."

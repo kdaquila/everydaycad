@@ -8,6 +8,7 @@ import { useCurrentDocument } from "@/state/file";
 import { lensOf } from "@/view/lens";
 import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { useLengths } from "@/units/now";
 
 import { solvedIn, useBuilt } from "./built";
 import { labelsOf, placesOn } from "./dimensions/labels";
@@ -114,6 +115,7 @@ function Icons({ saved }: { saved: Sketch }) {
   // The view moving is what moves these.
   useView();
   useBuilt();
+  useLengths();
   const document = useCurrentDocument();
   const sketch = useShown(saved);
   const place = useSketch((state) => state.open?.place);

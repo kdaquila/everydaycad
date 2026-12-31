@@ -2,7 +2,7 @@ import { Fragment } from "react";
 
 import { DropdownMenuSeparator, DropdownSubmenu } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { type Command, commandOf, commands, MENUS } from "@/commands/commands";
+import { type Command, commands, MENUS } from "@/commands/commands";
 import { SHAPE_TOOLS } from "@/commands/toolPlaces";
 import { Icon } from "@/pieces/Icon";
 import { useRender } from "@/render/state";
@@ -14,28 +14,44 @@ import { FileMenu } from "./FileMenu";
 import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
 
-/** A command in its menu. The first way to draw a shape opens all of them, and the others are in there. */
-function MenuLine({ command }: { command: Command }) {
-  const shape = SHAPE_TOOLS.find(({ tools }) => tools.some((id) => id === command.id));
-  if (!shape) return <CommandMenuItem command={command} />;
-  if (shape.tools[0] !== command.id) return null;
-  return (
-    <DropdownSubmenu
-      name={
-        <>
-          <Icon name={shape.label === "Line" ? "line" : command.icon} />
-          <span className="flex-1">{shape.label}</span>
-          <span className="-mr-1.5">
-            <Icon name="aside" />
-          </span>
-        </>
-      }
-    >
-      {shape.tools.map((id) => (
-        <CommandMenuItem key={id} command={commandOf(id)} />
-      ))}
-    </DropdownSubmenu>
-  );
+/** The name that a command is under in its menu, if it is in a smaller one. All ways to draw a shape are. */
+const nameOver = ({ id, under }: Command) =>
+  under ?? SHAPE_TOOLS.find(({ tools }) => tools.some((tool) => tool === id))?.label;
+
+/** The lines of a menu. Those that are under the same name are in a smaller menu, where the first is. */
+function Lines({ all }: { all: Command[] }) {
+  return all.map((command, index) => {
+    const { id, startsGroup } = command;
+    const under = nameOver(command);
+    const before = all[index - 1];
+    if (under && before && nameOver(before) === under) return null;
+    return (
+      <Fragment key={id}>
+        {startsGroup && <DropdownMenuSeparator />}
+        {under ? (
+          <DropdownSubmenu
+            label={
+              <>
+                <Icon name={under === "Line" ? "line" : command.icon} />
+                <span>{under}</span>
+                <span className="ml-auto">
+                  <Icon name="aside" />
+                </span>
+              </>
+            }
+          >
+            {all
+              .filter((each) => nameOver(each) === under)
+              .map((each) => (
+                <CommandMenuItem key={each.id} command={each} />
+              ))}
+          </DropdownSubmenu>
+        ) : (
+          <CommandMenuItem command={command} />
+        )}
+      </Fragment>
+    );
+  });
 }
 
 function Menus() {
@@ -47,14 +63,9 @@ function Menus() {
         <MenubarMenu key={menu}>
           <MenubarTrigger>{menu}</MenubarTrigger>
           <MenubarContent sideOffset={2}>
-            {commands
-              .filter((command) => command.menu === menu && !command.isHidden?.())
-              .map((command) => (
-                <Fragment key={command.id}>
-                  {command.startsGroup && <DropdownMenuSeparator />}
-                  <MenuLine command={command} />
-                </Fragment>
-              ))}
+            <Lines
+              all={commands.filter((command) => command.menu === menu && !command.isHidden?.())}
+            />
           </MenubarContent>
         </MenubarMenu>
       ))}

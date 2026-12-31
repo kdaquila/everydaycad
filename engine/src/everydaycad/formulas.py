@@ -2,6 +2,12 @@
 
 Every value carries its units as powers of length and angle, so that a length plus an
 angle is caught and explained. The rules are those of `docs/mockup/expr.js`.
+
+`3/4 in` is three quarters of an inch, and `1 1/2 in` one and a half. Until release 0.2
+the first was 3 divided by 4 inches, and `12 in * 3/4 in` still is, as files may have
+that. So every formula is first read the old way. Only what comes to no size that way,
+such as one per inch, is read with fractions. No size can come to one both ways: a
+fraction on the other side of a division makes a difference of two powers of length.
 """
 
 import math
@@ -50,10 +56,17 @@ UNIT = {
 }
 assert set(UNIT) == UNITS
 
+SIZES = {(0, 0), (1, 0), (0, 1)}
+"""The powers of length and angle that some field can take."""
+
 TOKEN = re.compile(
     r"\s*(?:(?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)"
     rf"(?:\s*(?P<unit>{'|'.join(UNIT)})\b)?|(?P<name>[A-Za-z_]\w*)|(?P<sign>\S))"
 )
+
+FRACTION = r"(?<![\w.])\d+\s*/\s*\d+(?![\w.])\s*(?:" + "|".join(UNIT) + r")\b"
+FRACTION = rf"\d\s+\d+\s*/\s*\d|{FRACTION}"
+"""Where a formula can have one, for a quick look."""
 
 
 class Formulas:
@@ -63,7 +76,8 @@ class Formulas:
         variables = list(variables)
         self._variables = {variable.name: variable.value for variable in variables}
         self._times = Counter(variable.name for variable in variables)
-        self._known: dict[str, Quantity] = {}
+        self._known: dict[bool, dict[str, Quantity]] = {False: {}, True: {}}
+        """What variables come to, read without fractions and with them."""
 
     def length(self, size: Size) -> float:
         """A size in mm. A plain number counts as mm."""
@@ -89,17 +103,21 @@ class Formulas:
 
     def quantity(self, size: Size) -> Quantity:
         if isinstance(size, str):
+            before = wrong = None
             try:
-                result = _Parser(size, self._variable).result()
-            except RecursionError as error:
-                raise FormulaError("This formula is nested too deeply.") from error
+                before = self._read(size, fractions=False)
+            except FormulaError as error:
+                wrong = error
+            if before and (before.length, before.angle) in SIZES:
+                return before
+            try:
+                return self._read(size, fractions=True)
             except FormulaError:
+                if before:
+                    return before
+                if wrong and not re.search(FRACTION, size):
+                    raise wrong from None
                 raise
-            except (
-                ArithmeticError,
-                ValueError,
-            ) as error:  # such as the sine of infinity
-                raise FormulaError("That doesn't work out to a number.") from error
         elif isinstance(size, int | float):
             result = Quantity(size)
         else:
@@ -107,9 +125,20 @@ class Formulas:
             if hasattr(size, "__float__"):
                 message += f", not {type(size).__name__}. Write float(...) around it"
             raise FormulaError(f"{message}.")
-        if not math.isfinite(result.value):
-            raise FormulaError("That doesn't work out to a number.")
-        return result
+        return _finite(result)
+
+    def _read(self, text: str, *, fractions: bool) -> Quantity:
+        def variable(name: str) -> Quantity:
+            return self._variable(name, fractions=fractions)
+
+        try:
+            return _finite(_Parser(text, variable, fractions=fractions).result())
+        except RecursionError as error:
+            raise FormulaError("This formula is nested too deeply.") from error
+        except FormulaError:
+            raise
+        except (ArithmeticError, ValueError) as error:  # such as the sine of infinity
+            raise FormulaError("That doesn't work out to a number.") from error
 
     def values(self, names: Iterable[str]) -> tuple[tuple[str, str], ...]:
         """What each of these that is a variable comes to, or why it doesn't."""
@@ -122,23 +151,27 @@ class Formulas:
 
         return tuple((it, value(it)) for it in names if it in self._variables)
 
-    def _variable(self, name: str) -> Quantity:
+    def _variable(self, name: str, *, fractions: bool = True) -> Quantity:
         """Works out what a variable needs before the variable itself.
 
         Going one at a time keeps long chains quick, and clear of Python's limit on how
         deep calls can go.
         """
-        path: list[str] = [] if name in self._known else [name]
+        known = self._known[fractions]
+        path: list[str] = [] if name in known else [name]
         while path:
             size = self._size(path[-1])
             needs = (
                 token["name"]
                 for token in TOKEN.finditer(size if isinstance(size, str) else "")
-                if token["name"] in self._variables and token["name"] not in self._known
+                if token["name"] in self._variables and token["name"] not in known
             )
             need = next(needs, None)
             if need is None:
-                self._known[path[-1]] = self.quantity(size)
+                if isinstance(size, str) and not fractions:
+                    known[path[-1]] = self._read(size, fractions=False)
+                else:
+                    known[path[-1]] = self.quantity(size)
                 path.pop()
             elif need in path:
                 loop = [*path[path.index(need) :], need]
@@ -146,7 +179,7 @@ class Formulas:
                 raise FormulaError(f"{message} Give one of them a number.")
             else:
                 path.append(need)
-        return self._known[name]
+        return known[name]
 
     def _size(self, name: str) -> Size:
         if name not in self._variables:
@@ -154,6 +187,12 @@ class Formulas:
         if self._times[name] > 1:
             raise FormulaError(f'Two variables are called "{name}". Rename one.')
         return self._variables[name]
+
+
+def _finite(result: Quantity) -> Quantity:
+    if not math.isfinite(result.value):
+        raise FormulaError("That doesn't work out to a number.")
+    return result
 
 
 def _same_units(a: Quantity, b: Quantity, verb: str) -> tuple[Quantity, Quantity]:
@@ -201,8 +240,11 @@ ONE_VALUE = {
 class _Parser:
     """Reads a formula from left to right. Each method handles one level of it."""
 
-    def __init__(self, text: str, variable: Callable[[str], Quantity]) -> None:
+    def __init__(
+        self, text: str, variable: Callable[[str], Quantity], *, fractions: bool
+    ) -> None:
         self._tokens = list(TOKEN.finditer(text))
+        self._fractions = fractions
         self._next = 0
         self._variable = variable
 
@@ -272,6 +314,8 @@ class _Parser:
         token = self._tokens[self._next]
         self._next += 1
         if token["number"]:
+            if self._fractions and (fraction := self._fraction(token)):
+                return fraction
             number = float(token["number"])
             unit = UNIT.get(token["unit"] or "", Quantity(1))
             return replace(unit, value=number * unit.value)
@@ -286,6 +330,34 @@ class _Parser:
             self._close()
             return inside
         raise FormulaError(f'Didn\'t expect "{token["sign"]}" here.')
+
+    def _fraction(self, first: re.Match[str]) -> Quantity | None:
+        """`3/4 in`, `1 1/2 in` or `1 1/2`. A plain `3/4` is an ordinary division."""
+
+        def whole(at: int) -> re.Match[str] | None:
+            token = self._tokens[at] if at < len(self._tokens) else None
+            return token if token and (token["number"] or "").isdecimal() else None
+
+        def over(at: int) -> re.Match[str] | None:
+            is_there = at < len(self._tokens) and self._tokens[at]["sign"] == "/"
+            return whole(at + 1) if is_there else None
+
+        if not whole(self._next - 1) or first["unit"]:
+            return None
+        number, top, below = 0.0, first, over(self._next)
+        after = self._next + 2
+        second = whole(self._next)
+        if second and not second["unit"] and (under := over(self._next + 1)):
+            number, top, below = float(first["number"]), second, under
+            after += 1
+        if not below or (top is first and not below["unit"]):
+            return None
+        if not float(below["number"]):
+            raise FormulaError("You can't divide by zero.")
+        self._next = after
+        number += float(top["number"]) / float(below["number"])
+        unit = UNIT.get(below["unit"] or "", Quantity(1))
+        return replace(unit, value=number * unit.value)
 
     def _function(self, name: str) -> Quantity:
         if not self._take("("):

@@ -265,6 +265,7 @@ class _Merge:
             for path, fields in file.things.items()
             for name, value in fields.items()
         }
+        cells["unit",] = file.unit
         # The order of the steps that all three have is a cell too.
         for path, order in file.orders.items():
             if path[-1] == "steps":

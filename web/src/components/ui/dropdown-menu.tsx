@@ -5,6 +5,11 @@ import { type ReactNode, useRef } from "react";
 export const DropdownMenu = MenuPrimitive.Root;
 export const DropdownMenuTrigger = MenuPrimitive.Trigger;
 
+const POPUP =
+  "max-h-(--available-height) max-w-[min(30rem,var(--available-width))] min-w-50 overflow-y-auto rounded-float bg-float p-1.5 shadow-float outline-none";
+const ITEM =
+  "group flex h-control cursor-default items-center gap-2.5 rounded-control px-2 outline-none aria-disabled:text-unavailable data-highlighted:bg-accent data-highlighted:text-on-accent aria-disabled:data-highlighted:bg-raised aria-disabled:data-highlighted:text-muted";
+
 export function DropdownMenuContent({
   sideOffset = 4,
   anchor,
@@ -33,7 +38,7 @@ export function DropdownMenuContent({
           ref={popup}
           // What was chosen may want the focus. The menu's button only gets it back after Esc.
           finalFocus={(closedBy) => closedBy === "keyboard" && !popup.current?.dataset.chosen}
-          className="max-h-(--available-height) max-w-[min(30rem,var(--available-width))] min-w-50 overflow-y-auto rounded-float bg-float p-1.5 shadow-float outline-none"
+          className={POPUP}
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -41,8 +46,21 @@ export function DropdownMenuContent({
   );
 }
 
-const menuLine =
-  "group flex h-control cursor-default items-center gap-2.5 rounded-control px-2 outline-none aria-disabled:text-unavailable data-highlighted:bg-accent data-highlighted:text-on-accent aria-disabled:data-highlighted:bg-raised aria-disabled:data-highlighted:text-muted";
+/** A line that opens a smaller menu beside it. */
+export function DropdownSubmenu({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <MenuPrimitive.SubmenuRoot>
+      <MenuPrimitive.SubmenuTrigger className={cn(ITEM, "data-popup-open:bg-raised")}>
+        {label}
+      </MenuPrimitive.SubmenuTrigger>
+      <MenuPrimitive.Portal>
+        <MenuPrimitive.Positioner className="z-40" align="start" alignOffset={-6}>
+          <MenuPrimitive.Popup className={POPUP}>{children}</MenuPrimitive.Popup>
+        </MenuPrimitive.Positioner>
+      </MenuPrimitive.Portal>
+    </MenuPrimitive.SubmenuRoot>
+  );
+}
 
 export function DropdownMenuItem({
   className,
@@ -52,10 +70,10 @@ export function DropdownMenuItem({
 }: MenuPrimitive.Item.Props) {
   return (
     <MenuPrimitive.Item
-      className={cn(menuLine, className)}
+      className={cn(ITEM, className)}
       closeOnClick={closeOnClick}
       onClick={(event) => {
-        // In a menu inside another one, both of them close.
+        // A smaller menu closes together with the one that it is in.
         const menus = document.querySelectorAll<HTMLElement>("[role=menu]");
         if (closeOnClick) for (const menu of menus) menu.dataset.chosen = "true";
         onClick?.(event);
@@ -76,20 +94,6 @@ export function DropdownMenuGroup({ label, children }: { label?: ReactNode; chil
       )}
       {children}
     </MenuPrimitive.Group>
-  );
-}
-
-/** A line that opens another menu beside it. */
-export function DropdownSubmenu({ name, children }: { name: ReactNode; children: ReactNode }) {
-  return (
-    <MenuPrimitive.SubmenuRoot>
-      <MenuPrimitive.SubmenuTrigger className={cn(menuLine, "data-popup-open:bg-raised")}>
-        {name}
-      </MenuPrimitive.SubmenuTrigger>
-      <DropdownMenuContent side="right" sideOffset={2} alignOffset={-6}>
-        {children}
-      </DropdownMenuContent>
-    </MenuPrimitive.SubmenuRoot>
   );
 }
 

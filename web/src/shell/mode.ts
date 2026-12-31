@@ -12,6 +12,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import { askForFace, choicesOf, facesIn, hasFaces, whyNotReady } from "./choices";
 import { faceCalled, saving } from "./look";
@@ -21,7 +22,7 @@ import { type Draft, isShelling, type List, useShell, type Wall } from "./state"
 
 const { getState: get, setState: set } = useShell;
 
-const THICKNESS = "2";
+const usualThickness = () => lengthsNow().usual(2);
 
 // Starting
 
@@ -40,7 +41,7 @@ export function startShell() {
   begin({
     documentId: document?.id ?? "",
     part,
-    thickness: THICKNESS,
+    thickness: usualThickness(),
     open: [],
     walls: [],
     isOutward: false,

@@ -829,6 +829,22 @@ class Model(_Repeats["Part | Array"]):
         said = {it.name: it.description for it in variables if it.description}
         return Lookup("variable with a description", said, {}, "Use set_variable.")
 
+    @property
+    def unit(self) -> Literal["mm", "in"]:
+        """What the app shows sizes in, and takes a plain number for that someone types
+        there: "mm" or "in". Set it to change that.
+
+        It changes nothing for a script: every number here is still in mm, whatever this
+        says, and `"3/4 in"` is a size in both.
+        """
+        return self.file.unit
+
+    @unit.setter
+    def unit(self, unit: Literal["mm", "in"]) -> None:
+        if unit not in ("mm", "in"):
+            raise ValueError(f'The unit of a file is "mm" or "in", not "{unit}".')
+        self.file.unit = unit
+
     def set_variable(
         self, name: str, value: Size, *, description: str | None = None
     ) -> None:

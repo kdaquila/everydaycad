@@ -12,8 +12,10 @@ import { useServer } from "@/server/store";
 import { toSize, usesOf, valueProblem } from "@/state/edits";
 import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
 import { removeVariable } from "@/state/window";
-import { inWords, useWorkedOut } from "@/state/workOut";
+import { asLength, inWords, useWorkedOut } from "@/state/workOut";
 import { Said } from "@/pieces/Said";
+import { useLengths } from "@/units/now";
+import { forFile, inField, isWithoutUnit, whyUnclear } from "@/units/typing";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -118,6 +120,10 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
   // The browser has one kind of line break, and the file can have another.
   const description = variable.description?.replace(/\r\n?/g, "\n").trim() ?? "";
   const [isIn, setIn] = useState(false);
+  const lengths = useLengths();
+  // One without a unit stays without, such as how many there are of something.
+  const isPlain = useServer(({ file }) => isWithoutUnit(variable, file));
+  const inFile = (typed: string) => (isPlain ? typed : forFile(typed));
   const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
     // In a narrow panel, each variable takes a few lines: its name and value, what it comes to, and
@@ -139,10 +145,10 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
       <Cell
         className={cn(FIRST_LINE, "@max-[13rem]:col-span-2")}
         label={`Value of ${name}`}
-        value={String(value)}
+        value={isPlain ? String(value) : inField(String(value), lengths)}
         isSize
-        check={valueProblem}
-        onKeep={(typed) => changeVariable(variable, { value: toSize(typed) })}
+        check={(typed) => whyUnclear(inFile(typed)) ?? valueProblem(inFile(typed))}
+        onKeep={(typed) => changeVariable(variable, { value: toSize(inFile(typed)) })}
       />
       <td
         className={cn(
@@ -150,7 +156,12 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
           result?.problem && "text-small text-error-text",
         )}
       >
-        {result && (result.problem ? <Said text={result.problem} /> : inWords(result))}
+        {result &&
+          (result.problem ? (
+            <Said text={result.problem} />
+          ) : (
+            inWords(isPlain ? result : asLength(result))
+          ))}
       </td>
       <td
         className={cn(

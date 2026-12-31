@@ -5,7 +5,7 @@ import type { Solid } from "@/server/shapes";
 import { type Plane, toSketch } from "@/sketch/plane";
 import { snap, type SnapPoint } from "@/sketch/snap";
 import { useWindow } from "@/state/window";
-import { gridStep } from "@/view/orbit";
+import { gridStep } from "@/units/now";
 import { useView } from "@/view/view";
 
 /** The middle of a face, and of every round edge on it. */

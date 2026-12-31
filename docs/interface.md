@@ -388,6 +388,18 @@ SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, a
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.
 
+## Units and settings
+
+- **Every length on the screen goes through `units/`.** The engine, the file and the stores only know mm. `lengthsNow()` (`units/now.ts`) writes a size in the unit of the open file, and `useLengths()` does that in a component, which is then drawn again when the unit changes.
+- `NumberField` with `mm` as its unit, which is the usual one, takes a length. It shows what the file has in the unit of the file, and gives back text for the file: 2 typed in an inch file is `2 in`. So a tool's own state always has what goes in the file. Other fields for a length use `useLengthText`, `inField` and `forFile` (`units/typing.ts`).
+- In an inch file, a plain number that stands for a length gets ` in`. `units/formula.ts` works out which those are, as in `width + 2` but not in `width * 2`. A variable without a unit is one too, so `count` becomes `count * 1 in`. If it can't tell, as in `count * 2`, the field asks for a unit. A formula from before that has plain millimeters is shown with `mm`. A new variable is a length, unless "No unit" is picked. One that is only a number, from a file that was in mm, is a length if the sizes that use it show that (`units/variables.ts`).
+- A fraction is only shown for a size that is one, to within 0.001 mm. Any other is a decimal.
+- What a drag, the grid and snapping step by comes from `units/lengths.ts` too: 1/16 in, or 0.05 in with decimals.
+- Messages from the engine have mm in them. `Said` puts those in the unit of the file, so show every message with it.
+- Units in the File menu is a smaller menu. Commands with the same `under` share one.
+- The Settings window (`window/SettingsDialog.tsx`) has a section for each kind of setting. `units/settings.ts` keeps them in `localStorage`. A new kind of setting gets a section of its own.
+- An empty draft that nobody touched gets the unit from the settings, which is nothing to undo.
+
 ## Keyboard and focus
 
 - Nothing uses `disabled`. Things that can't be used go grey but can still be focused, and say why.

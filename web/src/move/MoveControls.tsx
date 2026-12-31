@@ -28,6 +28,8 @@ import { axes } from "@/view/orbit";
 import { type Lens, rayAt } from "@/view/pick";
 import { IN_VIEW, SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { useLengths } from "@/units/now";
+import { forFile } from "@/units/typing";
 
 import {
   dragTo,
@@ -398,6 +400,13 @@ function JointLine({ part }: { part: string }) {
   return <p className="text-small">{said}</p>;
 }
 
+/** A plain number that was typed is in the unit of the file. */
+const forTheFile = ({ X, Y, Z, angle }: Typed): Typed => ({
+  X: forFile(X),
+  Y: forFile(Y),
+  Z: forFile(Z),
+  angle,
+});
 const NOTHING: Typed = { X: "", Y: "", Z: "", angle: "" };
 
 const DRAWN = "It is where it was drawn.";
@@ -405,6 +414,7 @@ const DRAWN = "It is where it was drawn.";
 function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
   const { part, place, isNarrow } = props;
   const { id } = part.solid;
+  const lengths = useLengths();
   const drag = useMove((state) => state.drag);
   const around = useMove((state) => state.around);
   const [typed, setTyped] = useState(NOTHING);
@@ -413,9 +423,9 @@ function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
   const isBusy = useRef(false);
   /** How far it has been dragged, while that goes on. */
   const now: Typed | undefined = drag && {
-    X: inShort(drag.shift.by[0]),
-    Y: inShort(drag.shift.by[1]),
-    Z: inShort(drag.shift.by[2]),
+    X: lengths.shortly(drag.shift.by[0]),
+    Y: lengths.shortly(drag.shift.by[1]),
+    Z: lengths.shortly(drag.shift.by[2]),
     angle: inShort(drag.shift.angle),
   };
   const shown = now ?? typed;
@@ -426,7 +436,7 @@ function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
     event.preventDefault();
     if (!isTyped || isBusy.current) return; // A double click moves it once.
     isBusy.current = true;
-    const isMoved = await shiftBy(id, typed, around).finally(() => {
+    const isMoved = await shiftBy(id, forTheFile(typed), around).finally(() => {
       isBusy.current = false;
     });
     if (!isMoved) return;
@@ -463,7 +473,7 @@ function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
         {AXES.map((axis) => (
           <label key={axis} className="flex min-w-0 flex-1 items-center gap-1">
             <span className={TEXTS[axis]}>{axis}</span>
-            {field(`Move along ${axis}, in mm`, axis)}
+            {field(`Move along ${axis}, in ${lengths.name}`, axis)}
           </label>
         ))}
       </div>

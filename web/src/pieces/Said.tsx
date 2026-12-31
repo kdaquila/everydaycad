@@ -5,6 +5,8 @@ import { asShown, inPanelWords } from "@/model/said";
 import { hover, type Picked } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
+import { useLengths } from "@/units/now";
+import { inUnit } from "@/units/said";
 
 const NONE: EcadDocument[] = [];
 
@@ -42,13 +44,14 @@ interface Props {
 }
 
 /**
- * A message of the engine, with faces and edges called what the panels call them. Every place that
- * shows such a message uses this.
+ * A message of the engine, with faces and edges called what the panels call them, and sizes in the
+ * unit of the file. Every place that shows such a message uses this.
  */
 export function Said({ text, document, isAboutFile }: Props) {
   const current = useCurrentDocument();
   const file = useServer((state) => state.file);
   const one = document ?? current;
+  const lengths = useLengths();
   const documents = isAboutFile ? (file?.documents ?? NONE) : one ? [one] : NONE;
   // What is in another document isn't in the view.
   const isInView = documents.length === 1 && documents[0]?.id === current?.id;
@@ -58,7 +61,7 @@ export function Said({ text, document, isAboutFile }: Props) {
       // oxlint-disable-next-line react/no-array-index-key
       <Name key={`${at} ${thing.name}`} thing={thing} words={words} />
     ) : (
-      words
+      inUnit(words, lengths)
     ),
   );
 }

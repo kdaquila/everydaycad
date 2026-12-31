@@ -52,6 +52,7 @@ import { PanelBody, PanelContents } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { ScriptBorder } from "@/window/ScriptAtWork";
 import { SidePanel } from "@/window/SidePanel";
+import { SettingsDialog } from "@/window/SettingsDialog";
 import { SidesDialog } from "@/window/SidesDialog";
 import { TopBar } from "@/window/TopBar";
 import { VariableTool } from "@/window/VariableTool";
@@ -158,6 +159,7 @@ export function App() {
       <CommandSearch />
       <FileDialog />
       <SidesDialog />
+      <SettingsDialog />
       <LayoutDialog />
       <DraftDialog />
       <OutdatedDialog />

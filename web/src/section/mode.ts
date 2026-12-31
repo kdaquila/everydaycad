@@ -14,7 +14,6 @@ import {
   newIdOf,
   renamedVariables,
   renameInFormulas,
-  toSize,
   valueProblem,
   withNewIds,
 } from "@/state/edits";
@@ -24,6 +23,8 @@ import { say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
 import { axes } from "@/view/orbit";
 import { boxOfParts, useView } from "@/view/view";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import { isSectioning, type Section, useSection } from "./state";
 
@@ -116,7 +117,9 @@ export const middleOfParts = () => boxOfParts().getCenter(new Vector3());
 /** The planes of the origin are often outside the parts, so those start halfway through them. */
 function startOf(on: string, { at, out }: Plane) {
   if (!ORIGIN_PLANES[on]) return 0;
-  return Math.round(middleOfParts().sub(at).dot(out) * 10) / 10 + 0;
+  const halfway = middleOfParts().sub(at).dot(out);
+  const lengths = lengthsNow();
+  return lengths.isInches ? lengths.dragged(halfway, true) : Math.round(halfway * 10) / 10 + 0;
 }
 
 /** Cuts along something flat, and takes away the side that you look from. */
@@ -161,8 +164,8 @@ export const flipSection = () => change({ isFlipped: !get().section?.isFlipped }
 
 /** Moves it to where this comes to. The cut stays where it is until that is known. */
 export function typeDistance(distance: string) {
-  const size = toSize(distance);
-  if (typeof size === "number") {
+  const size = plainSize(distance);
+  if (size !== undefined) {
     change({ distance, kept: distance, length: size, problem: undefined });
     return;
   }
@@ -175,7 +178,7 @@ const variablesNow = () => JSON.stringify(files.openFile()?.variables ?? []);
 /** Asks the engine what a formula comes to, now and whenever a variable changes. */
 async function workOut() {
   const { section } = get();
-  if (!section || typeof toSize(section.distance) === "number" || !section.distance.trim()) return;
+  if (!section || plainSize(section.distance) !== undefined || !section.distance.trim()) return;
   const { distance } = section;
   const asked = variablesNow();
   const found = await quantityOf(distance.trim());

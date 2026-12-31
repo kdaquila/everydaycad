@@ -18,6 +18,11 @@
     "based_on": {
       "$ref": "#/$defs/BasedOn"
     },
+    "unit": {
+      "enum": ["mm", "in"],
+      "default": "mm",
+      "description": "The unit that the app shows sizes in, and takes a plain number for that someone types there. It changes nothing in the file: a number in here is in millimetres, whatever this says."
+    },
     "variables": {
       "type": "array",
       "items": {

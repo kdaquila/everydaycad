@@ -14,6 +14,7 @@ VARIABLES = [
     Variable(name="tilt", value="30 deg"),
     Variable(name="a", value="b + 1"),
     Variable(name="b", value="a"),
+    Variable(name="ply", value="3/4 in"),
 ]
 
 
@@ -39,6 +40,21 @@ VARIABLES = [
         ("max(width, 10 mm, 70)", 70),
         ("round(2.5) + floor(-0.5) + ceil(0.1) + abs(-1)", 4),
         ("pi", 3.141592653589793),
+        ("3/4 in", 19.05),
+        ("1 1/2 in", 38.1),
+        ("-1 1/2in + 1/4 in", -31.75),
+        ("2 * 3/4 in", 38.1),
+        ("width - 1/2 in", 47.3),
+        ("ply * 2", 38.1),
+        ("floor(48 in / ply)", 64),
+        ("max(ply, 1/2 in)", 19.05),
+        # These worked before there were fractions, and come to the same.
+        ("12 in * 3/4 in", 9),
+        ("60 mm * 3 / 4 in", 60 * 3 / 101.6),
+        ("(3/4 in) * 8 in", 6),
+        ("ply * 8 in", 6),
+        ("24 in / 4 in", 6),
+        ("1 / (1/4 in) / 1 in", 4),
     ],
 )
 def test_works_out(formula: float | str, expected: float):
@@ -51,6 +67,8 @@ def test_works_out(formula: float | str, expected: float):
         ("", "Type a number"),
         ("2 +", "stops too early"),
         ("2 3", 'before "3"'),
+        ("3/0 in", "divide by zero"),
+        ("1 1/2 in deg", 'before "deg"|no variable'),
         ("2 $ 3", 'expect "\\$"'),
         ("(2", "closing bracket"),
         ("sqrt 9", "needs brackets"),

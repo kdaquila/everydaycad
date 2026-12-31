@@ -5,8 +5,9 @@ import { useBuilt } from "@/sketch/built";
 import { type NewId, newIdOf, newItemIdOf, oldDocumentId } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
-import { areasOf, describeAround, describeSize, isUpToDate, keyOf } from "./areas";
+import { areasOf, describeAround, isUpToDate, keyOf } from "./areas";
 import { isPickingAreas, type Picking, useAreas } from "./state";
 
 /* Picking areas of a sketch. `showAreas` and `hideAreas` are for any panel that needs some. */
@@ -59,7 +60,8 @@ export function aimAt(area: AreaShape | undefined) {
   const { picking, aimed } = get();
   if (area === aimed) return;
   const sketch = files.sketchIn(files.currentDocument(), picking?.sketch);
-  const name = area && `${describeSize(area)} inside ${describeAround(area, sketch)}`;
+  const { area: sizeOf, unit } = lengthsNow();
+  const name = area && `${sizeOf(area.size)} ${unit}² inside ${describeAround(area, sketch)}`;
   set({ aimed: area });
   useWindow.setState({ hovered: area?.problem ?? name ?? "" });
 }

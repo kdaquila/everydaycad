@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import type { Quantity } from "@/server/messages";
 import { useServer } from "@/server/store";
 
+import { lengthsNow } from "@/units/now";
+
 import { openFile, useVariables } from "./file";
 
 /**
@@ -45,11 +47,19 @@ export async function workOut(formula: string) {
   return typeof found === "string" ? undefined : found?.value;
 }
 
-/** Such as "40 mm" or "30°". A plain number, such as 2 * 3, can be used as either, so it stays one. */
+/** For where only a length can be, so that a plain number is one too: it is in mm. */
+export const asLength = (found: Quantity): Quantity =>
+  lengthsNow().isInches && !found.length && !found.angle ? { ...found, length: 1 } : found;
+
+/** Such as "40 mm" or "30°", with a length in the unit of the file. A plain number, such as 2 * 3, can be used as either, so it stays one. */
 export function inWords({ value, length = 0, angle = 0 }: Quantity) {
   if (value === undefined) return undefined;
   const number = String(Math.round(value * 1000) / 1000 + 0);
   if (angle === 1 && !length) return `${number}°`;
   if (!length || angle) return number;
-  return `${number} mm${length === 2 ? "²" : length === 3 ? "³" : length === 1 ? "" : `^${length}`}`;
+  const lengths = lengthsNow();
+  if (length === 1) return lengths.full(value);
+  if (lengths.isInches && length === 2) return `${lengths.area(value)} in²`;
+  if (lengths.isInches && length === 3) return `${lengths.volume(value)} in³`;
+  return `${number} mm${length === 2 ? "²" : length === 3 ? "³" : `^${length}`}`;
 }

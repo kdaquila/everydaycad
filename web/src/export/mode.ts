@@ -3,7 +3,7 @@ import { awake } from "@/state/combining";
 import type { EcadDocument, Part } from "@/format";
 import { describe } from "@/model/names";
 import { shownParts } from "@/model/open";
-import { asLength } from "@/model/readout";
+import { lengthsNow } from "@/units/now";
 import { type Picked, useSelection } from "@/model/selection";
 import { whyNotAs, whyNotWith } from "@/model/works";
 import type { Outlined } from "@/server/messages";
@@ -251,12 +251,15 @@ function finishOutline(draft: Draft, home: EcadDocument, format: FlatFormat) {
   const name = fileNameFor(called, format);
   download(made.data, name);
   set({ draft: undefined });
-  const size = made.size ? `, ${inMm(made.size)}` : "";
+  const size = made.size ? `, ${inUnit(made.size)}` : "";
   say(`Exported ${called}${size}. It's in your browser's downloads as ${name}.`);
 }
 
-/** Such as "80 × 50 mm". */
-export const inMm = (size: [number, number]) => `${size.map(asLength).join(" × ")} mm`;
+/** Such as "80 × 50 mm", in the unit of the open file. What is exported is always in mm. */
+export function inUnit(size: [number, number]) {
+  const lengths = lengthsNow();
+  return `${size.map((each) => lengths.size(each, true)).join(" × ")} ${lengths.unit}`;
+}
 
 addPanel({ isOpen: isExporting, close: cancelExport, enter: () => void finishExport() });
 

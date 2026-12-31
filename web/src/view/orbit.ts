@@ -186,6 +186,3 @@ export function between(from: Pose, to: Pose, part: number): Pose {
     ...((from.wide ?? to.wide) && { wide: MathUtils.lerp(from.wide ?? 1, to.wide ?? 1, part) }),
   };
 }
-
-/** The size of a small grid square, in millimeters: a power of ten that suits the zoom. */
-export const gridStep = (distance: number) => 10 ** Math.round(Math.log10(distance / 25));

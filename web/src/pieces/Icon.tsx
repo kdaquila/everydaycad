@@ -480,6 +480,13 @@ const drawings = {
     </>
   ),
   layout: <path d="M3 4h14v12H3zM7.5 4v12M7.5 12H17" />,
+  settings: (
+    <>
+      <path d="M3 6h14M3 14h14" />
+      <circle {...f} cx="7" cy="6" r="2.2" />
+      <circle {...f} cx="13" cy="14" r="2.2" />
+    </>
+  ),
   check: <path d="M4 10.5l4 4 8-9" />,
   close: <path d="M5 5l10 10M15 5L5 15" />,
   plus: <path d="M10 4v12M4 10h12" />,

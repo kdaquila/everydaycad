@@ -11,6 +11,7 @@ import { castRay, rayAt } from "@/view/pick";
 import { isForTools } from "@/view/mouse";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { lengthsNow } from "@/units/now";
 
 import { dragTo, dragUnder, dropDrag, isDragging, isLoose, letGo, takeHold } from "./mode";
 import { isMoving, useMove } from "./state";
@@ -28,11 +29,9 @@ let isPressed = false;
 export const isSnapping = (event: { ctrlKey: boolean }) =>
   useSketch.getState().isSnapping !== event.ctrlKey;
 
-/** A distance in whole millimeters, or in hundredths. */
-export const inSteps = (distance: number, event: { ctrlKey: boolean }) => {
-  const step = isSnapping(event) ? 1 : 0.01;
-  return Number((Math.round(distance / step) * step).toFixed(2)) + 0;
-};
+/** A distance in whole steps, or as fine as makes sense in the unit of the file. */
+export const inSteps = (distance: number, event: { ctrlKey: boolean }) =>
+  lengthsNow().dragged(distance, isSnapping(event));
 
 /** The plane through a point that it slides along. */
 function slideOn(at: Vector3): Plane {

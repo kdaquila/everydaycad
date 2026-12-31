@@ -414,17 +414,5 @@ export function arrowPoints({ tip, from }: Drawing["arrows"][number]) {
   return `${tip.x},${tip.y} ${back.x + x},${back.y + y} ${back.x - x},${back.y - y}`;
 }
 
-// Words
-
 /** A number without a long tail. */
 export const short = (value: number) => Math.round(value * 1000) / 1000 + 0;
-
-const BEFORE: Partial<Record<Draft["kind"], string>> = { radius: "R ", diameter: "⌀ " };
-
-/** Such as "R 12", "40°" or "width = 40". `size` is how big it is, for a formula. */
-export function labelText(kind: Draft["kind"], value: number | string, size: number | undefined) {
-  const number = typeof value === "number" ? value : size;
-  const shown = number === undefined ? "?" : `${short(number)}${kind === "angle" ? "°" : ""}`;
-  const text = typeof value === "number" ? shown : `${value} = ${shown}`;
-  return `${BEFORE[kind] ?? ""}${text}`;
-}

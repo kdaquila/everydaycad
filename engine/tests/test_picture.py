@@ -244,10 +244,10 @@ def test_two_cuts_take_out_the_corner_between_them():
 def test_a_cut_that_shows_nothing_new():
     box = [Solid.make_box(20, 20, 20)]
     with pytest.raises(
-        ValueError, match=r"y = 30 misses\. The parts go from y = 0 to 20"
+        ValueError, match=r"y = 30 mm misses\. The parts go from y = 0 to 20 mm"
     ):
         draw(box, "front", cut={"y": 30})
-    with pytest.raises(ValueError, match=r"y = 0 misses"):
+    with pytest.raises(ValueError, match=r"y = 0 mm misses"):
         draw(box, "front", cut={"y": 0})
     with pytest.raises(ValueError, match=r"seen from its edge\. Cut across y, or pick"):
         draw(box, "front", cut={"x": 10})
@@ -586,7 +586,7 @@ def test_a_cut_along_a_plane_that_can_not_be(tmp_path: Path):
         path = tmp_path / "cut.png"
         model.picture(path, view, SIZE, cut=cast(dict[Axis, float], cut))
 
-    with pytest.raises(ValueError, match=r"99 misses\. The parts go from 0 to"):
+    with pytest.raises(ValueError, match=r"99 mm misses\. The parts go from 0 to"):
         look({"on": "XY", "distance": 99})
     with pytest.raises(ValueError, match=r"only seen from its edge\. Pick another"):
         look({"on": "XZ", "distance": -10})

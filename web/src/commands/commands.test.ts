@@ -113,6 +113,8 @@ test("the File menu is about files, and the search still finds what is done to d
     "Rename file…",
     "Save",
     "Save as…",
+    "Millimeters",
+    "Inches",
     "Import…",
     "Export…",
   ]);

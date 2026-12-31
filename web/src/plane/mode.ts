@@ -22,6 +22,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { plainSize } from "@/units/formula";
 import type { Vector3 } from "three";
 
 import {
@@ -279,9 +280,17 @@ export function whyNotPlaced(draft: Draft) {
   return problem ?? previewOf(draft)?.problem;
 }
 
+const LENGTHS = new Set<keyof Typed>(["x", "y", "offset"]);
+
+/** A field in mm or degrees, if it is only a number, with or without a unit. */
+export function numberOf(draft: Typed, name: keyof Typed) {
+  const size = LENGTHS.has(name) ? plainSize(draft[name]) : toSize(draft[name]);
+  return typeof size === "number" ? size : undefined;
+}
+
 /** Whether all of it is plain numbers, so that it can be drawn before the engine has seen it. */
 export const isPlain = (draft: Draft) =>
-  fieldsOf(draft).every((name) => isNumber(toSize(draft[name])));
+  fieldsOf(draft).every((name) => numberOf(draft, name) !== undefined);
 
 export interface Preview {
   /** What a plane leans from, or a point is measured from. */
@@ -317,8 +326,8 @@ function all<Thing>(things: (Thing | undefined)[]): Thing[] | undefined {
 }
 
 function placed(draft: Draft, way: Way | undefined, bases: Base[]): Preview | undefined {
-  const at: Position = [Number(draft.x), Number(draft.y)];
-  const offset = Number(draft.offset);
+  const at: Position = [numberOf(draft, "x") ?? 0, numberOf(draft, "y") ?? 0];
+  const offset = numberOf(draft, "offset") ?? 0;
   const [a, b] = bases;
   if (!a) return undefined;
   const lineOf = (line: maths.Line | undefined): Preview | undefined =>

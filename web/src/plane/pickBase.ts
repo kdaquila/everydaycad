@@ -23,6 +23,7 @@ import { currentDocument } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
 import { useView } from "@/view/view";
+import { lengthsNow } from "@/units/now";
 
 import {
   frameOf,
@@ -201,7 +202,10 @@ export function aimBase(element: HTMLElement, mouse: { x: number; y: number } | 
 }
 
 /** A tenth of a millimeter is as well as a mouse can place anything. */
-const rounded = (size: number) => Math.round(size * 10) / 10 || 0;
+function rounded(size: number) {
+  const lengths = lengthsNow();
+  return lengths.isInches ? lengths.dragged(size, false) : Math.round(size * 10) / 10 || 0;
+}
 
 export function clickBase(element: HTMLElement, mouse: { x: number; y: number }) {
   const { draft } = usePlane.getState();
