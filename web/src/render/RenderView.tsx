@@ -1,14 +1,14 @@
 import { isPanelOpen } from "@/saving/panels";
 import { cn } from "cn";
-import { useEffect, useRef } from "react";
-import { useShallow } from "zustand/react/shallow";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { ToolButton } from "@/pieces/ToolButton";
 import { useVisibleParts } from "@/section/shown";
-import { placeOf, useView } from "@/view/view";
+import { dragOf, isForTools } from "@/view/mouse";
+import { onMouse } from "@/view/useMouse";
 import { useAnswer } from "@/window/useCommandState";
 
 import {
@@ -24,6 +24,7 @@ import {
   trace,
 } from "./mode";
 import { type Render, SAMPLES, useRender } from "./state";
+import { showWholePicture, slidePicture, useZoom, zoomPicture } from "./zoom";
 
 const count = (samples: number) => `${samples} ${samples === 1 ? "sample" : "samples"}`;
 
@@ -50,7 +51,32 @@ function saying({ stage, samples, shown }: Render, wanted: number) {
 /** What there is to do with a render. It is in the view, so there is no panel for it. */
 export function RenderBar() {
   const render = useRender((state) => state.render);
-  return render && <Controls render={render} />;
+  return (
+    render && (
+      <>
+        <Controls render={render} />
+        <ZoomedIn />
+      </>
+    )
+  );
+}
+
+/** How far the picture is zoomed in, and the way back. */
+function ZoomedIn() {
+  const { scale } = useZoom();
+  if (scale === 1) return null;
+  return (
+    <div className="flex items-center gap-2 rounded-control bg-bar py-1 pr-1 pl-2.5">
+      <span data-testid="zoom" className="tabular-nums">
+        {scale.toFixed(scale < 10 ? 1 : 0)}×
+      </span>
+      <Tip name="Whole picture" shortcut="Home" side="bottom">
+        <Button className="text-link" onClick={showWholePicture}>
+          Whole picture
+        </Button>
+      </Tip>
+    </div>
+  );
 }
 
 function Controls({ render }: { render: Render }) {
@@ -124,11 +150,12 @@ function Controls({ render }: { render: Render }) {
 /**
  * The picture, over the 3D view that it was made of. It takes the mouse, as the view is locked.
  * While the edge of a camera's picture shows, it is only what is inside that, and nothing is around.
+ * The drags and the wheel that slide and zoom the view do that with the picture, and a plain drag too.
  */
 function Picture({ render }: { render: Render }) {
   const view = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const place = useView(useShallow(placeOf));
+  const { scale, place } = useZoom();
   const { picture, shown } = render;
   useEffect(() => {
     if (!view.current) return undefined;
@@ -140,20 +167,38 @@ function Picture({ render }: { render: Render }) {
       height: Math.max(Math.round(height * pixels), 1),
     });
   }, [picture]);
+  useEffect(() => {
+    const element = view.current;
+    if (!element) return undefined;
+    return onMouse(element, {
+      isWanted: (event) => isForTools(event) || dragOf(event) === "slide",
+      onMove: (dx, dy) => {
+        const half = element.clientHeight / 2;
+        slidePicture(-dx / half, dy / half);
+      },
+      onZoom: zoomPicture,
+    });
+  }, []);
+  // Larger pixels are shown as they are. Smaller ones have to be mixed, or thin lines would break.
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    const height = box.current.getBoundingClientRect().height * window.devicePixelRatio;
+    box.current.style.imageRendering = scale > 1 && height > picture.height ? "pixelated" : "";
+  });
   return (
     <div
       ref={view}
       data-testid="render"
-      className={cn("absolute inset-0", shown !== undefined && "bg-view")}
+      className={cn(
+        "absolute inset-0 touch-none overflow-hidden",
+        shown !== undefined && "bg-view",
+        scale > 1 && "cursor-grab active:cursor-grabbing",
+      )}
     >
       <div
         ref={box}
         data-testid="render-picture"
-        className={cn(
-          "absolute top-1/2 left-1/2 -translate-1/2",
-          place.aspectRatio === undefined && "w-full",
-          shown === undefined && "invisible",
-        )}
+        className={cn("absolute top-1/2 left-1/2", shown === undefined && "invisible")}
         style={place}
       />
     </div>

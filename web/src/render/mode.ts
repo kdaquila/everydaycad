@@ -13,7 +13,7 @@ import { heading, isOrthographic, useView, XRAY_OPACITY } from "@/view/view";
 
 import type { Subject } from "./scene";
 import { type Size, sizeOf } from "./size";
-import { type Render, useRender } from "./state";
+import { type Render, useRender, WHOLE } from "./state";
 import type { Tracing } from "./tracer";
 
 /* A picture of the 3D view that takes its time. It is only in the window: never in the file. */
@@ -44,7 +44,7 @@ export function whyNotRender() {
 
 function newPicture() {
   const picture = document.createElement("canvas");
-  picture.className = "size-full object-contain";
+  picture.className = "size-full";
   picture.role = "img";
   picture.ariaLabel = "Rendered picture";
   return picture;
@@ -71,7 +71,7 @@ export function openRender() {
 }
 
 export const closeRender = () => {
-  if (get().render) set({ render: undefined });
+  if (get().render) set({ render: undefined, zoom: WHOLE, size: undefined });
 };
 export const switchRender = () => (get().render ? closeRender() : openRender());
 
@@ -140,6 +140,10 @@ export function trace(size: Size) {
           picture.width = canvas.width;
           picture.height = canvas.height;
           picture.getContext("2d")?.drawImage(canvas, 0, 0);
+          const { width, height } = canvas;
+          const { size: last } = get();
+          if (!isOver && (last?.width !== width || last.height !== height))
+            set({ size: { width, height }, zoom: WHOLE });
           update({ shown });
         },
         onNoPicture: () => update({ shown: undefined }),

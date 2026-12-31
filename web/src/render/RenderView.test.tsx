@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
-import { commandOf, whyNotRun } from "@/commands/commands";
+import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
 import { onKeyDown } from "@/commands/shortcuts";
 import { startDuplicating } from "@/duplicating/mode";
@@ -19,6 +19,7 @@ import type { Camera } from "@/format";
 import { moveTo, useView } from "@/view/view";
 
 import type { Subject } from "./scene";
+import { openRender } from "./mode";
 import { useRender } from "./state";
 import type { Listener, Tracing, Wanted } from "./tracer";
 
@@ -313,4 +314,133 @@ test("another file closes it", async () => {
   await start();
   await act(async () => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
   expect(useRender.getState().render).toBeUndefined();
+});
+
+/** A render with a picture of 1200 × 800 pixels, in a view of that size. */
+async function startLarge() {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1200, 800),
+  );
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+  HTMLElement.prototype.setPointerCapture = () => {};
+  const tell = await start();
+  act(() => useView.setState({ aspect: 1.5 }));
+  act(() => tell.onPicture(large(1200, 800), 64));
+  return tell;
+}
+function large(width: number, height: number) {
+  const made = document.createElement("canvas");
+  Object.assign(made, { width, height });
+  return made;
+}
+const edge = () => {
+  const { height, translate, aspectRatio } = screen.getByTestId("picture-edge").style;
+  return { height, translate, aspectRatio };
+};
+const view = () => screen.getByTestId("render");
+const box = () => screen.getByTestId("render-picture");
+const scroll = (deltaY: number, clientX = 600, clientY = 400) =>
+  fireEvent.wheel(view(), { deltaY, clientX, clientY });
+const placed = () => [box().style.height, box().style.translate];
+function drag(how: { button: number; altKey?: boolean; shiftKey?: boolean }, dx: number, dy = 0) {
+  const at = { ...how, buttons: 1, pointerId: 1 };
+  fireEvent.pointerDown(view(), { ...at, clientX: 500, clientY: 400 });
+  fireEvent.pointerMove(view(), { ...at, clientX: 500 + dx, clientY: 400 + dy });
+  fireEvent.pointerUp(view(), at);
+}
+const WHOLE_PLACE = ["100%", "-50% -50%"];
+const run = (id: "zoomIn" | "zoomOut" | "zoomToFit") => act(() => runCommand(commandOf(id)));
+
+test("scrolling zooms the picture towards the mouse, and never past the whole of it", async () => {
+  await startLarge();
+  const { pose } = useView.getState();
+  expect(placed()).toEqual(WHOLE_PLACE);
+  expect(screen.queryByTestId("zoom")).toBeNull();
+  // The top left corner stays where it is.
+  for (let i = 0; i < 5; i++) scroll(-120, 0, 0);
+  const { scale, x, y } = useRender.getState().zoom;
+  expect(scale).toBeCloseTo(Math.exp(5 * 120 * 0.0013));
+  expect([x, y]).toEqual([expect.closeTo(0.5 / scale), expect.closeTo(0.5 / scale)]);
+  expect(screen.getByTestId("zoom").textContent).toBe("2.2×");
+  for (let i = 0; i < 100; i++) scroll(-120, 300, 300);
+  // Few enough pixels to see each.
+  expect(useRender.getState().zoom.scale).toBeCloseTo(800 / 48);
+  for (let i = 0; i < 100; i++) scroll(120, 900, 100);
+  expect(placed()).toEqual(WHOLE_PLACE);
+  expect(useView.getState().pose).toEqual(pose);
+});
+
+test("what slides the view moves the picture, a plain drag too, and what turns it does nothing", async () => {
+  await startLarge();
+  run("zoomToFit");
+  drag({ button: 0 }, 100);
+  expect(placed()).toEqual(WHOLE_PLACE);
+  for (let i = 0; i < 5; i++) run("zoomIn");
+  const { scale } = useRender.getState().zoom;
+  for (const how of [
+    { button: 0 },
+    { button: 2 },
+    { button: 0, altKey: true, shiftKey: true },
+    { button: 1, shiftKey: true },
+  ]) {
+    act(() => useRender.setState({ zoom: { scale, x: 0.5, y: 0.5 } }));
+    drag(how, 120, -80);
+    const { x, y } = useRender.getState().zoom;
+    expect([x, y]).toEqual([expect.closeTo(0.5 - 0.1 / scale), expect.closeTo(0.5 + 0.1 / scale)]);
+  }
+  const before = placed();
+  drag({ button: 1 }, 100);
+  drag({ button: 0, altKey: true }, 100);
+  expect(placed()).toEqual(before);
+  // It stops at the edge of the picture.
+  drag({ button: 0 }, 1e5, 1e5);
+  expect(useRender.getState().zoom.x).toBeCloseTo(0.5 / scale);
+});
+
+test("the display and the key that fits everything show the whole picture again", async () => {
+  await startLarge();
+  run("zoomIn");
+  await act(
+    async () => void fireEvent.click(screen.getByRole("button", { name: "Whole picture" })),
+  );
+  expect(placed()).toEqual(WHOLE_PLACE);
+  run("zoomIn");
+  expect(screen.getByTestId("zoom").textContent).toBe("1.3×");
+  await act(async () => onKeyDown(new KeyboardEvent("keydown", { key: "Home" })));
+  expect(placed()).toEqual(WHOLE_PLACE);
+});
+
+test("the zoom stays when a render goes on or is made again, but not in another size", async () => {
+  const tell = await startLarge();
+  run("zoomIn");
+  const zoomed = placed();
+  act(() => tell.onPicture(large(1200, 800), 128));
+  expect(placed()).toEqual(zoomed);
+  // The 3D view shows until there is a picture, and that isn't zoomed.
+  act(() => openRender());
+  expect(placed()).toEqual(WHOLE_PLACE);
+  expect(whyNotRun(commandOf("zoomIn"))).toBe("There's no picture yet.");
+  scroll(-120);
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalledTimes(2));
+  const again = startTracing.mock.calls[1]![2];
+  act(() => again.onPicture(large(1200, 800), 8));
+  expect(placed()).toEqual(zoomed);
+  act(() => again.onPicture(large(900, 600), 8));
+  expect(placed()).toEqual(WHOLE_PLACE);
+  run("zoomIn");
+  await press("Close render");
+  expect(useRender.getState().zoom.scale).toBe(1);
+});
+
+test("the edge of a camera's picture stays around it when it is zoomed", async () => {
+  await renderFrom();
+  const tell = startTracing.mock.calls[0]![2];
+  act(() => tell.onPicture(large(735, 1306), 64));
+  const whole = edge();
+  expect(parseFloat(whole.height)).toBeCloseTo(100 / 1.1);
+  for (let i = 0; i < 6; i++) scroll(-120, 700, 200);
+  expect(parseFloat(edge().height)).toBeGreaterThan(150);
+  expect(box().style).toMatchObject(edge());
+  run("zoomToFit");
+  expect(edge()).toEqual(whole);
 });
