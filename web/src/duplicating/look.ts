@@ -4,7 +4,7 @@ import { isHolding, stopHolding } from "@/extrude/look";
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
-import { jointOf } from "@/model/effects";
+import { jointOf, spotOf } from "@/model/effects";
 import { shownNow } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import type { Problem } from "@/server/messages";
@@ -51,7 +51,7 @@ export function want(): Wanted | undefined {
 
 /** Problems that the file doesn't have yet. What was wrong with an original is so with its copy. */
 function newOnes(problems: Problem[], { ids }: Wanted): string[] {
-  const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));
+  const known = new Set(useServer.getState().solids?.problems.map(spotOf));
   const lists = {
     parts: ids.part,
     steps: ids.step,
@@ -63,11 +63,12 @@ function newOnes(problems: Problem[], { ids }: Wanted): string[] {
       [...made].map(([before, now]) => [`${list}/${now}`, before] as const),
     ),
   );
-  const found = problems.filter(({ where }) => {
-    const [documents, home, list, id, ...rest] = where.split("/");
+  const found = problems.filter((problem) => {
+    const spot = spotOf(problem);
+    const [documents, home, list, id, ...rest] = spot.split("/");
     const before = old.get(`${list}/${id}`);
     const original = [documents, home, list, before, ...rest].join("/");
-    return !known.has(where) && !(before !== undefined && known.has(original));
+    return !known.has(spot) && !(before !== undefined && known.has(original));
   });
   return [...new Set(found.map(({ message }) => message))];
 }

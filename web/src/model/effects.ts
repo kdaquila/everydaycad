@@ -120,15 +120,22 @@ export function compareBuilds(
     for (const step of document.steps)
       if (step.kind === "insert" && meant.has(step.original)) meant.add(step.part);
   }
-  const known = new Set(before.problems.map(({ where }) => where));
+  const known = new Set(before.problems.map(spotOf));
   return {
     moved: document.steps.map(({ id }) => id).filter((id) => id !== sketch && moved.has(id)),
     reshaped: document.parts.map(({ id }) => id).filter((id) => reshaped.has(id) && !meant.has(id)),
     broken: after.problems.filter(
-      ({ where }) => where.startsWith("documents/") && !known.has(where),
+      (each) => each.where.startsWith("documents/") && !known.has(spotOf(each)),
     ),
   };
 }
+
+/**
+ * The place to know a problem again by. A fillet or chamfer that can't be made says it at the size
+ * or at an edge, whichever is the way out, and that can change.
+ */
+export const spotOf = ({ where, choices }: Problem) =>
+  choices?.length ? where : where.replace(/^(documents\/[^/]+\/steps\/[^/]+\/groups)\/.*/, "$1");
 
 /** The id of the step that a problem is about, if it is about one. */
 export const stepOf = ({ where }: Problem) => /^documents\/[^/]+\/steps\/([^/]+)/.exec(where)?.[1];

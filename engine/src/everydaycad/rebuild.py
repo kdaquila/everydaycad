@@ -2048,7 +2048,7 @@ class _Builder:
         own = {step.id for step in news}
 
         def wrong(problems: Iterable[Problem]) -> set[str]:
-            found = {it.where for it in problems if it.where.startswith(here)}
+            found = {it.spot for it in problems if it.where.startswith(here)}
             return {it for it in found if it.removeprefix(here).split("/")[0] in own}
 
         known = wrong(self._result.problems)
@@ -2070,7 +2070,11 @@ class _Builder:
             return None
         except _Astray:
             return False
-        return not wrong(built.problems) - known
+        news_of_it = wrong(built.problems) - known
+        was_stopped = any(
+            it.spot in news_of_it and it.message == TOO_BUSY for it in built.problems
+        )
+        return None if was_stopped else not news_of_it
 
     def _shell(self, step: Shell) -> None:
         before = self._part(step.part)
@@ -3599,7 +3603,8 @@ class _Blending:
         size = groups[error.group].size
         name, place = called[error.group][error.edge]
         if self.earlier_at is None:
-            refusal = WrongFields([Wrong("groups", error.why)])
+            why = TOO_BUSY if error.ran_out_of_time else error.why
+            refusal = WrongFields([Wrong("groups", why)])
             refusal.ran_out_of_time = True  # So that it isn't remembered.
             return refusal
         if error.is_explained:

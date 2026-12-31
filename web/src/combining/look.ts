@@ -5,7 +5,7 @@ import { circleIn, isHolding, stopHolding } from "@/extrude/look";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
-import { jointOf, stepOf } from "@/model/effects";
+import { jointOf, spotOf, stepOf } from "@/model/effects";
 import { usePreview } from "@/model/preview";
 import { baseDocument, baseFile, lastSaved, madeNow, withMade } from "@/saving/made";
 import type { PlacedPart, Problem } from "@/server/messages";
@@ -82,8 +82,8 @@ function judge(file: EcadFile, problems: Problem[], step: string): Look {
   if (circle) return { file, problem: circle, breaks: [] };
   const own = problems.find((problem) => stepOf(problem) === step);
   const other = /\/others\/item (\d+)/.exec(own?.where ?? "")?.[1];
-  const known = new Set(useServer.getState().solids?.problems.map(({ where }) => where));
-  const news = problems.filter((it) => stepOf(it) !== step && !known.has(it.where));
+  const known = new Set(useServer.getState().solids?.problems.map(spotOf));
+  const news = problems.filter((it) => stepOf(it) !== step && !known.has(spotOf(it)));
   const breaks = new Map(
     news.map((problem) => {
       const home = file.documents.find(({ id }) => id === problem.where.split("/")[1]);

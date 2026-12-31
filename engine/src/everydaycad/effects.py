@@ -53,7 +53,7 @@ def compare_builds(
             if isinstance(step, Insert) and step.original in meant
         }
     known = {(problem.where, problem.message) for problem in before.problems}
-    there = {problem.where for problem in before.problems}
+    there = {problem.spot for problem in before.problems}
     reaching = {
         step.part
         for step in document.steps
@@ -75,7 +75,7 @@ def compare_builds(
             problem
             for problem in after.problems
             if (problem.where, problem.message) not in known
-            and problem.where not in there
+            and problem.spot not in there
         ],
     )
 

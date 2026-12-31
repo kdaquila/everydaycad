@@ -141,6 +141,14 @@ class Problem:
     """What it is about, if `where` is only the field to change, such as the edge that
     can't be rounded by a size. A path like `where`."""
 
+    @property
+    def spot(self) -> str:
+        """The place to know it again by. A fillet or chamfer that can't be made says it
+        at the size or at an edge, whichever is the way out, and that can change."""
+        start, groups, _ = self.where.partition("/groups/")
+        is_blend = groups and "/steps/" in start and not self.choices
+        return f"{start}/groups" if is_blend else self.where
+
     def __str__(self) -> str:
         if not self.where:
             return self.message

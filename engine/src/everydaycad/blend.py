@@ -143,7 +143,9 @@ def blend(
         return done
     stumble_once()
     if is_trial:
-        raise NotBlended(done.why, 0, 0)
+        no = NotBlended(done.why, 0, 0)
+        no.ran_out_of_time = work.was_slow
+        raise no
     try:
         return work.blame(groups, done)
     except NotBlended as error:

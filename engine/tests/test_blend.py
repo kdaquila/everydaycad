@@ -1,7 +1,7 @@
 """Fillets and chamfers: sizes, messages, and never a broken solid."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import repeat
 from math import pi, radians, sqrt, tan
 from typing import IO, Any
@@ -16,10 +16,11 @@ from test_tapering import ARCH, CURVE, TURN, arch, new_arch
 
 import everydaycad as ecad
 from everydaycad import helper
+from everydaycad import rebuild as rebuilding
 from everydaycad.api import Extrude, Part, PathPoint
 from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
 from everydaycad.blend_reasons import Reason, Search
-from everydaycad.format import parse, to_text
+from everydaycad.format import Choice, Problem, parse, to_text
 from everydaycad.helper import TookTooLong
 from everydaycad.measure import volume
 from everydaycad.naming import combine
@@ -278,6 +279,44 @@ def test_an_earlier_fillet_is_not_advised_if_that_breaks_something():
     beside.remove_items(line)
     assert problem(model)[1].endswith("if you add this edge to Foot instead.")
     assert first.sizes == [(3, [FOOT])]  # It was only tried.
+
+
+def test_another_broken_fillet_does_not_hide_that():
+    model, part = stand()
+    part.fillet(FOOT, 3, name="Foot")
+    part.fillet("plate/l3 & plate/bottom", 50, name="Too big")
+    part.fillet(UPRIGHT, 3, name="Corner")
+    [_, found] = model.problems
+    assert found.message.endswith("It works if you add this edge to Foot instead.")
+
+
+def test_an_earlier_fillet_that_was_stopped_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def busy(*args: Any, is_trial: bool = False) -> Any:
+        if is_trial:
+            error = NotBlended("busy", 0, 0)
+            error.ran_out_of_time = True
+            raise error
+        return blend(*args)
+
+    model, part = stand()
+    part.fillet(FOOT, 3, name="Foot")
+    part.fillet(UPRIGHT, 3, name="Corner")
+    with monkeypatch.context() as patch:
+        patch.setattr(rebuilding, "blend", busy)
+        assert "instead" not in problem(model)[1]
+    model.set_variable("other", 1)  # So that it is built again.
+    assert problem(model)[1].endswith("It works if you add this edge to Foot instead.")
+
+
+def test_a_broken_fillet_is_known_again_when_something_else_helps():
+    size = Problem("documents/d/steps/rim/groups/item 1/radius", "Too big.")
+    edge = Problem("documents/d/steps/rim/groups/item 2/edges/item 1", "Nothing.")
+    assert size.spot == edge.spot == "documents/d/steps/rim/groups"
+    # A lost edge has to be picked again, so that is news.
+    lost = replace(edge, choices=(Choice("edge", "part", "slab/l1"),))
+    assert lost.spot == lost.where
 
 
 def test_only_a_step_of_its_own_helps():

@@ -5,6 +5,7 @@ import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { baseDocument, baseFile, lastSaved, madeNow, withMade } from "@/saving/made";
 import { knownBefore } from "@/model/before";
+import { spotOf } from "@/model/effects";
 import { builtNow } from "@/model/early";
 import { makeAsker } from "@/model/asking";
 import { isSameShape } from "@/model/isSameShape";
@@ -118,7 +119,7 @@ export function judge(file: EcadFile, problems: Problem[], step: string): Look {
     at: own[0]?.where.slice(`${at}${step}/`.length),
     choices: own.find(({ where }) => where.endsWith(`/${field}`) || pieceAt(where))?.choices ?? [],
     breaks: othersIn(home, step).flatMap(({ id, name }) => {
-      const found = problems.find((problem) => isAt(problem, id) && !known.has(problem.where));
+      const found = problems.find((problem) => isAt(problem, id) && !known.has(spotOf(problem)));
       return found ? [{ name, message: found.message }] : [];
     }),
   };
