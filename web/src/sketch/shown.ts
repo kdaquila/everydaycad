@@ -37,6 +37,10 @@ export const isUsed = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => sketchesOf(step).includes(id) || pathsOf(step).includes(id)) ??
   false;
 
+/** The sketches that these steps were made from, or along. */
+const usedIn = (steps: Step[]) =>
+  new Set(steps.flatMap((step) => [...sketchesOf(step), ...pathsOf(step)]));
+
 const started = new WeakMap<EcadDocument, Map<string | undefined, ReadonlySet<string>>>();
 
 /**
@@ -49,8 +53,6 @@ export function hiddenAtFirst(document: EcadDocument, open?: string): ReadonlySe
   const there = known.get(open);
   if (there) return there;
   const { steps } = document;
-  const usedIn = (some: Step[]) =>
-    new Set(some.flatMap((step) => [...sketchesOf(step), ...pathsOf(step)]));
   const at = open === undefined ? -1 : steps.findIndex(({ id }) => id === open);
   const [used, before] = [usedIn(steps), at < 0 ? undefined : usedIn(steps.slice(0, at))];
   const users = new Map<string, Set<string>>();

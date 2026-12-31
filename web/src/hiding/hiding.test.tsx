@@ -28,7 +28,8 @@ import { PartsList } from "@/window/PartsList";
 
 import { eyesNow, isOff } from "./eyes";
 import { hiddenNow, notHidden } from "./look";
-import { areAxesShown, switchAxes, switchHidden } from "./mode";
+import { areAxesShown, areHidden, switchAxes, switchHidden } from "./mode";
+import { pointAt, usePointed } from "./pointed";
 import { useHiding } from "./state";
 
 const sketch = (id: string, owner?: string, on = "XY"): Step => ({
@@ -366,6 +367,12 @@ test("at first, what is used and the planes of the origin are hidden, and Show a
     run("hidePart");
   }
   expect(closed(...all)).toEqual(["doodle", "origin", "X", "XZ", "YZ"]);
+  // With the mouse still on its row, it would stay in the view.
+  select(all[0]!);
+  act(() => pointAt(all[0]));
+  run("hidePart");
+  expect(usePointed.getState().pointed).toBeUndefined();
+  switchHidden([all[0]!]);
   // The view options have a switch for all three axes.
   expect(areAxesShown()).toBe(true);
   switchAxes();
@@ -431,6 +438,8 @@ test("the open sketch always shows, and an eye follows its step to a new id", ()
   expect(closed(thing("doodle"), thing("wall"))).toEqual(["wall"]);
   switchHidden([thing("doodle")]);
   expect(notice()).toBe("The open sketch always shows. Finish it first.");
+  // Beside others, it isn't what an eye goes by.
+  expect(areHidden([thing("doodle"), thing("wall")])).toBe(true);
   useSketch.setState({ open: undefined });
   const steps = [plane("wall"), sketch("doodle-2")];
   change([{ ...home, steps }], {

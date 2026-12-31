@@ -219,8 +219,6 @@ function Eye({ things, name, isHidden }: { things: Picked[]; name: string; isHid
       className={isHidden ? undefined : "hidden group-hover/row:inline-flex"}
       onClick={() => {
         const problem = whyNotSwitch(things);
-        // The mouse is on the row, and would keep it in the view.
-        pointAt(undefined);
         if (problem) say(problem);
         else switchHidden(things);
       }}

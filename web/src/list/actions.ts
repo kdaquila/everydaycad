@@ -9,9 +9,9 @@ import type { EcadDocument, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { pointAt } from "@/hiding/pointed";
+import { pointAt, usePointed } from "@/hiding/pointed";
 import { isOrigin, whyBuiltIn } from "@/model/origin";
-import { isIn, type Picked, select, useSelection } from "@/model/selection";
+import { isIn, isSame, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -155,11 +155,15 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
-/** Gives the row that the keyboard is at to the open tool, if that asks for such a thing. */
+/**
+ * Gives the row that the arrow keys went to, to the open tool, if that asks for such a thing. Once it
+ * has that, or after a click, Enter is for the panel again.
+ */
 export function takeAtCursor() {
-  if (!isTaking()) return false;
-  const row = rowsNow().find(({ key }) => key === get().cursor);
-  return row?.things.length === 1 && takeListed(row.things[0]);
+  const { pointed } = usePointed.getState();
+  if (!pointed || !isTaking()) return false;
+  const [thing, ...others] = rowsNow().find(({ key }) => key === get().cursor)?.things ?? [];
+  return thing !== undefined && !others.length && isSame(thing, pointed) && takeListed(thing);
 }
 
 /** Opens the step, joint or rigid group that is selected. Gives back whether there is one. */

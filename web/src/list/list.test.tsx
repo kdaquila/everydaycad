@@ -7,7 +7,7 @@ import { whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadFile, Step } from "@/format";
 import { select, useSelection } from "@/model/selection";
-import { closePlacing, startPlacing } from "@/plane/mode";
+import { startPlacing } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { startSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
@@ -544,7 +544,7 @@ test("a click in the list counts for a tool that asks for a plane, and what it c
   act(() => useSketch.setState(useSketch.getInitialState(), true));
 });
 
-test("the keyboard can give a tool something from the list too", () => {
+test("the keyboard can give a tool something from the list too", async () => {
   unfoldOrigin();
   act(() => startPlacing("point"));
   row("Reference geometry").focus();
@@ -556,7 +556,10 @@ test("the keyboard can give a tool something from the list too", () => {
   expect(document.activeElement).toBe(row("Origin point"));
   press("Enter");
   expect(usePlane.getState().draft?.picks).toMatchObject([{ on: "origin", as: "spot" }]);
-  act(() => closePlacing());
+  // Now Enter is for the panel, also after a click in the list.
+  fireEvent.click(row("Origin point"));
+  press("Enter");
+  await waitFor(() => expect(usePlane.getState().draft).toBeUndefined());
 });
 
 test("one that is selected is where a new sketch goes", () => {

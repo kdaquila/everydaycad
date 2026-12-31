@@ -10,6 +10,7 @@ import { say } from "@/state/window";
 
 import { type Eyes, eyesNow, hasEye, isOff } from "./eyes";
 import { partsAtWork } from "./look";
+import { pointAt } from "./pointed";
 import { type Eye, eyeKey, useHiding } from "./state";
 
 /*
@@ -117,6 +118,8 @@ class Change {
   keep() {
     const was = eyesNow();
     useHiding.setState({ hidden: this.hidden, eyes: this.eyes });
+    // The mouse can still be on the row, and would keep it in the view.
+    pointAt(undefined);
     letGo(was, eyesNow());
   }
 }
@@ -140,21 +143,25 @@ function letGo(was: Eyes, now: Eyes) {
 
 // One thing, or a few
 
-/** Whether the eyes of all these are closed. */
-export const areHidden = (things = chosen(), now = eyesNow()) =>
-  things.length > 0 && things.every((thing) => isOff(thing, now));
+/** The open sketch always shows. */
+const isOpenSketch = ({ kind, name }: Picked, { open } = eyesNow()) =>
+  kind === "step" && name === open;
+
+/** Whether the eyes of all these are closed. The open sketch doesn't count, beside others. */
+export function areHidden(things = chosen(), now = eyesNow()) {
+  const others = things.filter((thing) => !isOpenSketch(thing, now));
+  return others.length > 0 && others.every((thing) => isOff(thing, now));
+}
 
 const SELECT = "Select a part, sketch, plane, axis or point first.";
-
-/** The open sketch always shows. */
-const isOpenSketch = ({ kind, name }: Picked) => kind === "step" && name === eyesNow().open;
 
 /** Why these can't be hidden, or be shown again. */
 export function whyNotHide(things = chosen()) {
   const document = files.currentDocument();
   if (!document) return files.whyNoDocument();
   if (!things.length) return SELECT;
-  if (things.every(isOpenSketch)) return "The open sketch always shows. Finish it first.";
+  if (things.every((thing) => isOpenSketch(thing)))
+    return "The open sketch always shows. Finish it first.";
   const used = usedUp(document);
   const piece = things.find(({ kind, part }) => kind === "part" && used.has(part))?.part;
   if (piece !== undefined) {
