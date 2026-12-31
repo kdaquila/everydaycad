@@ -1,0 +1,199 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+
+import { useDeleting } from "@/deleting/state";
+import type { Combine, EcadDocument, EcadFile, Step } from "@/format";
+import { select, useSelection } from "@/model/selection";
+import { useServer } from "@/server/store";
+import { openForTest } from "@/state/openForTest";
+import { PartsList } from "@/window/PartsList";
+
+import { nextProblem, onListKey } from "./actions";
+import { rowsOf, stepKey } from "./rows";
+import { useList } from "./state";
+
+const sketch = (id: string, part?: string): Step => ({
+  id: id.toLowerCase(),
+  name: id,
+  kind: "sketch",
+  ...(part && { part }),
+  on: "XY",
+  points: [],
+  shapes: [],
+  constraints: [],
+  dimensions: [],
+});
+const extrude = (id: string, part: string, from: string): Step => ({
+  id: id.toLowerCase(),
+  name: id,
+  kind: "extrude",
+  part,
+  operation: "new",
+  sketch: from.toLowerCase(),
+  extent: { kind: "distance", distance: 10 },
+});
+const combine = (id: string, part: string, [first, ...rest]: string[], more = {}): Combine => ({
+  id: id.toLowerCase(),
+  name: id,
+  kind: "combine",
+  part,
+  operation: "join",
+  others: [{ part: first! }, ...rest.map((other) => ({ part: other }))],
+  ...more,
+});
+const home: EcadDocument = {
+  id: "d",
+  name: "D",
+  parts: ["Base", "Peg", "Pin", "Lid"].map((name) => ({ id: name.toLowerCase(), name })),
+  steps: [
+    sketch("Outline", "base"),
+    extrude("Slab", "base", "Outline"),
+    // In no part, and only the peg uses it.
+    sketch("Ring"),
+    extrude("Rod", "peg", "Ring"),
+    extrude("Needle", "pin", "Gone"),
+    combine("Inner", "peg", ["pin"]),
+    combine("Outer", "base", ["peg"]),
+    extrude("Rib", "base", "Outline"),
+    extrude("Plate", "lid", "Gone"),
+  ],
+  joints: [],
+};
+const fileWith = (steps = home.steps): EcadFile => ({
+  version: 2,
+  variables: [],
+  documents: [{ ...home, steps }],
+});
+const swap = (step: Step) => home.steps.map((each) => (each.id === step.id ? step : each));
+
+/** The names from the top, each with a dot for every row around it. */
+function outline(steps = home.steps) {
+  const rows = rowsOf({ ...home, steps }).filter(({ key }) => /^(?:part|step|group) /.test(key));
+  const depths = new Map<string, number>();
+  const names = new Map(steps.map(({ id, name }) => [stepKey(id), name]));
+  return rows.map(({ key, parent }) => {
+    const depth = parent === undefined ? 0 : (depths.get(parent) ?? 0) + 1;
+    depths.set(key, depth);
+    return ".".repeat(depth) + (names.get(key) ?? key.split(" ").at(-1)!);
+  });
+}
+
+beforeEach(() => {
+  useDeleting.setState(useDeleting.getInitialState(), true);
+  useList.setState(useList.getInitialState(), true);
+  openForTest(fileWith());
+  useServer.setState({
+    solids: { name: "test.ecad.json", revision: "1", parts: [], sketches: [], problems: [] },
+  });
+  select(null);
+  render(<PartsList />);
+});
+afterEach(cleanup);
+
+const fold = (...keys: string[]) => act(() => useList.setState({ folded: new Set(keys) }));
+const folded = () => [...useList.getState().folded];
+const at = () => useSelection.getState().selected.map(({ name, part }) => name || part);
+const press = (key: string) => act(() => void onListKey(key, true));
+const row = (name: string) => screen.queryByRole("button", { name });
+
+test("what a combine used up is inside it, with its sketches and its own combines", () => {
+  expect(outline()).toEqual([
+    "base",
+    ".Outline",
+    ".Slab",
+    ".Outer",
+    "..peg",
+    "...Ring",
+    "...Rod",
+    "...Inner",
+    "....pin",
+    ".....Needle",
+    ".Rib",
+    "lid",
+    ".Plate",
+  ]);
+  const pin = screen.getByRole("region", { name: "Pin, used by Inner" });
+  expect(pin.parentElement).toBe(screen.getByRole("region", { name: "Peg, used by Outer" }));
+  expect(pin.parentElement!.parentElement).toBe(screen.getByRole("region", { name: "Base" }));
+});
+
+test("a part that is kept, or isn't used any more, is one of its own", () => {
+  const whole = ["peg", ".Ring", ".Rod", ".Inner", "..pin", "...Needle"];
+  const base = ["base", ".Outline", ".Slab", ".Outer"];
+  const rest = [".Rib", ...whole, "lid", ".Plate"];
+  expect(outline(swap(combine("Outer", "base", ["peg"], { keep: true })))).toEqual([
+    ...base,
+    ...rest,
+  ]);
+  expect(outline(swap(combine("Outer", "base", ["lid"])))).toEqual([
+    ...base,
+    "..lid",
+    "...Plate",
+    ".Rib",
+    ...whole,
+  ]);
+  expect(outline(home.steps.filter(({ id }) => id !== "outer"))).toEqual([
+    ...base.slice(0, -1),
+    ...rest,
+  ]);
+});
+
+test("a combine lists all parts that it uses in its order, also in a group", () => {
+  const both = swap(combine("Outer", "base", ["lid", "peg"], { group: "End" }));
+  expect(outline(both).slice(3, 8)).toEqual([".End", "..Outer", "...lid", "....Plate", "...peg"]);
+});
+
+test("parts that use each other, in a file by hand, are all still in the list", () => {
+  const around = [...home.steps, combine("Back", "pin", ["base"])];
+  const parts = outline(around).filter((name) => /^\.*(?:base|peg|pin|lid)$/.test(name));
+  expect(parts).toEqual(["base", "peg", "pin", "lid"]);
+});
+
+test("the arrow keys follow the order, and go out from the part to its combine", () => {
+  fireEvent.click(row("Outer")!);
+  press("ArrowDown");
+  expect(at()).toEqual(["peg"]);
+  press("ArrowLeft");
+  expect(folded()).toEqual(["origin", "part peg"]);
+  press("ArrowDown");
+  expect(at()).toEqual(["rib"]);
+  press("ArrowUp");
+  press("ArrowLeft");
+  expect(at()).toEqual(["outer"]);
+});
+
+test("a folded row stands out for what is deep inside it, and counts its problems", () => {
+  const problems = [{ where: "documents/d/steps/needle", message: "No size." }];
+  act(() => useServer.setState({ solids: { ...useServer.getState().solids!, problems } }));
+  fold("part base");
+  expect(screen.getByRole("button", { name: "Base" }).textContent).toBe("Base!");
+  act(() => nextProblem());
+  expect(folded()).toEqual([]);
+  expect(useSelection.getState().selected[0]?.name).toBe("needle");
+});
+
+test("picking in the view and deleting unfold what hides it, and clicks in the list don't", () => {
+  fold("part base", "part pin", "part lid");
+  act(() => select({ kind: "face", part: "base", name: "needle/top" }));
+  expect(folded()).toEqual(["part lid"]);
+  // Any other part only stands out, as always.
+  act(() => select({ kind: "face", part: "lid", name: "plate/top" }));
+  expect(folded()).toEqual(["part lid"]);
+
+  // Folding it again while that is selected lasts.
+  act(() => select({ kind: "face", part: "base", name: "needle/top" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fold Pin" }));
+  expect(row("Needle")).toBeNull();
+
+  act(() => useDeleting.setState({ doomed: new Set(["needle"]) }));
+  expect(row("Needle")).not.toBeNull();
+});
+
+test("a click on a folded group in a used part selects its steps and leaves it folded", () => {
+  const steps = home.steps.map((step) => (step.id === "needle" ? { ...step, group: "Tip" } : step));
+  act(() => openForTest(fileWith(steps)));
+  fold("group pin Tip");
+  fireEvent.click(row("Tip")!);
+  expect(useSelection.getState().selected).toHaveLength(1);
+  expect(folded()).toEqual(["group pin Tip"]);
+});

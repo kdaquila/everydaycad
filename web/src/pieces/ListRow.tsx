@@ -14,8 +14,12 @@ import { Said } from "@/pieces/Said";
 
 import { Icon, type IconName } from "./Icon";
 
-const INDENT = ["", "pl-4", "pl-9", "pl-14"];
-const UNDER_NAME = ["ml-7", "ml-7", "ml-7", "ml-7"];
+const INDENT = [0, 16, 36, 56]; // pixels
+const DEEPER = 12; // for each one after that, so that there is still room for the names
+
+/** How far a row starts from the left, in pixels, with this many around it. */
+export const indentOf = (depth: number) =>
+  INDENT[depth] ?? INDENT.at(-1)! + (depth - INDENT.length + 1) * DEEPER;
 
 /** Shows what something is when you hover over it. Without a description there is no card at all. */
 function Described({
@@ -85,7 +89,7 @@ export function ListRow({
   /** For the first row of a group. */
   isHeading?: boolean;
   /** How many rows this one is inside. */
-  depth?: 0 | 1 | 2 | 3;
+  depth?: number;
   /** For a row that can hide the ones inside it. */
   fold?: { isFolded: boolean; onFold: () => void };
   isSelected?: boolean;
@@ -130,12 +134,12 @@ export function ListRow({
     <div
       className={cn(
         "group/row relative flex rounded-control hover:bg-raised",
-        INDENT[depth],
         tag && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
       )}
+      style={{ paddingLeft: indentOf(depth) }}
       onContextMenu={onContextMenu}
       onPointerEnter={onPoint && (() => onPoint(true))}
       onPointerLeave={onPoint && (() => onPoint(false))}
@@ -230,7 +234,7 @@ export function ListRow({
         {fix && (
           <Button
             variant="link"
-            className={cn("mb-1", UNDER_NAME[depth])}
+            className="mb-1 ml-7"
             aria-label={`${fix.name}: ${name}`}
             onClick={fix.run}
           >
