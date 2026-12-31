@@ -228,8 +228,8 @@ class Path:
 
     def look_ahead(self, way: Numbers, *, go: bool = False) -> None:
         """Start from a special place, such as where two movements cross. An equation
-        that only repeats others there does count a little further this way. With `go`, a
-        pull starts from there too."""
+        that only repeats others there does count a little further this way. With `go`,
+        a pull starts from there too."""
         step = self._changes(way)
         most = float(np.abs(way).max())
         now = step * (SWAY / FRAMES * self._motion.size / max(most, TINY))
