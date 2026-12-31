@@ -8,7 +8,7 @@ import { openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
-import { WideLine } from "@/view/WideLine";
+import { RoundLine } from "@/sketch/RoundLine";
 
 import { clearEditing, handlesShown, itemUnder } from "./editing/editing";
 import { HandleLines } from "./editing/HandleLines";
@@ -140,9 +140,9 @@ function Preview() {
   return (
     <>
       {lines.map(({ id, points }) => (
-        <WideLine
+        <RoundLine
           key={id}
-          points={points.flatMap(([x, y]) => [x, y, 0])}
+          points={points}
           color="moving"
           width={2.5}
           onTop

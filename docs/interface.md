@@ -313,7 +313,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 **Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
 
-- `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
+- `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. It does that too for a loop that crosses itself. Those areas don't follow a drag, so `cutApart` fills such a loop until it is let go of. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
 - `TurnControls.tsx` is the round handle beside what is selected. The fields to type in are in the panel, under **Move by**, as in the box of Move part. Both end with an `ApplyButton`, which does what Enter does, and is grey until something is typed. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
@@ -420,6 +420,7 @@ SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, a
 - `withLines` in `state/linework.ts` puts it in the sketch like `Sketch.import_file` does, and `edits.python.test.ts` compares the two.
 - **It is one piece**, as each shape has the same `drawing`. Anything that copies, turns, bends or splits shapes has to pass that on, or leave it out on purpose. `withDrawings` in `reshape.ts` gives all shapes of a drawing for one of them.
 - Its points only show when the mouse is on them, and its lines are drawn all in one go. A drawing can have thousands, and each dot or line by itself costs time in every frame.
+- **Curves are as smooth as the view needs** (`sketch/fine.ts`). `linesOf` gives the same few points at any zoom, and `finely` adds more where the view is close. In what draws on a plane, use `useFinely` for lines, `RoundLine` for a single one and `useOutlines` for areas. What looks for something under the mouse takes the eye from `openEye()`.
 - `solvedIn`, `linesOf` and `closedShapes` remember their last answer for each sketch, so never change what they give back.
 
 ## Words

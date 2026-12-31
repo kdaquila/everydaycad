@@ -29,6 +29,7 @@ function Outline({ section }: { section: OutlineSection }) {
         <Area
           key={keyOf(area.around)}
           area={area}
+          sketch={section.sketch}
           look={isAimed(area.around) ? "chosenAimed" : "chosen"}
         />
       ))}
@@ -46,7 +47,7 @@ function NextOutline({ outlines }: { outlines: OutlineSection[] }) {
     return null;
   return (
     <OnPlane plane={planeOf(plane)}>
-      <Area area={aimed.area} look="aimed" />
+      <Area area={aimed.area} sketch={aimed.sketch} look="aimed" />
     </OnPlane>
   );
 }

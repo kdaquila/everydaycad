@@ -9,7 +9,7 @@ import { Middles } from "@/sketch/moving/Middles";
 import { copyable, movable } from "@/sketch/moving/pieces";
 import { aimAtMiddle, isTurnLanding, landTurn } from "@/sketch/moving/state";
 import { TurnControls } from "@/sketch/moving/TurnControls";
-import { stopRattle } from "@/sketch/rattle";
+import { stopRattle, useRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { dim, useSolving } from "@/sketch/solving";
@@ -354,11 +354,12 @@ function Preview() {
   const moving = useEditing((state) => state.moving);
   const selected = useEditing((state) => state.selected);
   const pointAt = useAddPoint(({ at }) => at);
+  const played = useRattle((state) => state.shown);
   const sketch = moving ?? saved;
   return (
     sketch && (
       <>
-        <Middles sketch={sketch} isMoving={moving !== undefined} />
+        <Middles sketch={played ?? sketch} isMoving={(played ?? moving) !== undefined} />
         <HandleLines handles={handlesShown(sketch, selected)} />
         <BulgeLines bulges={bulgesShown(sketch, selected)} />
         {!moving && <PieceLine />}

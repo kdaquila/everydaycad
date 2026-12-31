@@ -4,6 +4,7 @@ import type { Conic, Curve, Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { conicAt, endsOf, rhoOf } from "@/sketch/conic";
 import { type End, endsAt, handleAt, lengthOf, minus, NOTHING, plus } from "@/sketch/handles";
+import { nearestOn } from "@/sketch/fine";
 import { linesOf } from "@/sketch/lines";
 import { keepMirrored, asDrawn } from "@/sketch/mirroring";
 import { followingEdges } from "@/sketch/projecting";
@@ -208,7 +209,10 @@ export function itemUnder(
     lengthOf(minus(at, exact)),
   );
   if (point) return { id: point[0], kind: "point" };
-  const near = linesOf(sketch, solved).map(({ id, points }) => ({ id, ...along(points, exact) }));
+  const near = linesOf(sketch, solved).map(({ id, points }) => ({
+    id,
+    ...nearestOn(points, exact, LINE_REACH * pixel),
+  }));
   const shape = nearest(near, LINE_REACH * pixel, ({ off }) => off);
   return shape && { id: shape.id, kind: "shape" };
 }
@@ -216,23 +220,8 @@ export function itemUnder(
 /** Where the mouse is on this shape, if it is on it: the place, and how far along, from 0 to 1. */
 export function placeOn(sketch: Sketch, id: string, { exact, pixel }: Aim) {
   const line = linesOf(sketch).find((each) => each.id === id);
-  const place = line && along(line.points, exact);
+  const place = line && nearestOn(line.points, exact);
   return place && place.off <= LINE_REACH * pixel ? place : undefined;
-}
-
-function along(points: Position[], at: Position) {
-  let best: { off: number; along: number; at: Position } = { off: Infinity, along: 0, at };
-  for (let index = 1; index < points.length; index++) {
-    const [a, b] = [points[index - 1]!, points[index]!];
-    const [way, there] = [minus(b, a), minus(at, a)];
-    const length = way[0] ** 2 + way[1] ** 2 || 1;
-    const part = Math.min(Math.max((way[0] * there[0] + way[1] * there[1]) / length, 0), 1);
-    const on: Position = [way[0] * part, way[1] * part];
-    const off = lengthOf(minus(there, on));
-    if (off < best.off)
-      best = { off, along: (index - 1 + part) / (points.length - 1), at: plus(a, on) };
-  }
-  return best;
 }
 
 /** What a drag takes along, which shouldn't be snapped to. */
