@@ -344,20 +344,22 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const push = { ...pushed, name: nextName(document, NAMES[STEPS[draft.kind]]), sketch };
   const next = part
     ? addExtrude(drawn, document.id, { ...push, part, operation })
-    : withPlane(extrudePart(drawn, document.id, { ...push, partName }), plane, sketch);
+    : inItsPart(extrudePart(drawn, document.id, { ...push, partName }), plane, sketch);
   const step = documentIn(next, document.id)?.steps.at(-1)?.id;
   return step ? { file: next, plane, sketch, step } : undefined;
 }
 
-/** Puts the plane in the same part as the sketch on it, which can be a new one. */
-const withPlane = (file: EcadFile, plane: string | undefined, sketch: string): EcadFile => ({
+/** Puts the sketch that was drawn for a new part in that, unless it is on another one, and its plane too. */
+const inItsPart = (file: EcadFile, plane: string | undefined, sketch: string): EcadFile => ({
   ...file,
   documents: file.documents.map((document) => {
-    const part = sketchIn(document, sketch)?.part;
+    const own = sketchIn(document, sketch);
+    const part = own && (own.part ?? document.steps.at(-1)?.part);
+    if (!part) return document;
     const steps = document.steps.map((step) =>
-      step.id === plane && part && step.kind === "plane" ? { ...step, part } : step,
+      (step.id === plane && step.kind === "plane") || step.id === sketch ? { ...step, part } : step,
     );
-    return part && plane ? { ...document, steps } : document;
+    return { ...document, steps };
   }),
 });
 

@@ -4092,8 +4092,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            self._take_along(sketch)
         return Revolve(self._model, step, self._home)
 
     def sweep(
@@ -4152,8 +4150,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            self._take_along(sketch)
         return Sweep(self._model, step, self._home)
 
     def loft(
@@ -4212,16 +4208,7 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            for id in format.sketches_of(step):
-                self._take_along(self._model.sketches[id])
         return Loft(self._model, step, self._home)
-
-    def _take_along(self, sketch: "Sketch") -> None:
-        """What a part is made from is in that part, if no other one has or uses it."""
-        others = belonging.parts_using(self._home, sketch.id) - {self.id}
-        if sketch.data.part is None and not others:
-            sketch.data.part = self.id
 
     def _check_sketch(self, sketch: "Sketch") -> None:
         if sketch._model is not self._model or not sketch._is_here():
@@ -4349,8 +4336,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if operation == "new":
-            self._take_along(sketch)
         return Extrude(self._model, step, self._home)
 
     def fillet(

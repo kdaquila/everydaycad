@@ -36,7 +36,6 @@ import type { Places } from "@/move/state";
 import { UNCLEAR, WHY_UNCLEAR } from "@/units/formula";
 import type { LengthUnit } from "@/units/lengths";
 
-import { isUsedByPart } from "./belonging";
 import { namesAfter } from "./brought";
 import { bringBack, usedUp } from "./combining";
 import {
@@ -1252,14 +1251,7 @@ export function addHoles(file: EcadFile, documentId: string, holes: Holes): Ecad
 /** `Omit` for each kind on its own. */
 type Without<Each, Name extends string> = Each extends unknown ? Omit<Each, Name> : never;
 
-/** Puts a sketch in a new part that is made from it, unless a part has or uses it already. */
-function takeAlong(file: EcadFile, documentId: string, id: string, part: string) {
-  const home = file.documents.find((document) => document.id === documentId);
-  if (home && isUsedByPart(id, home)) return file;
-  return changeSketch(file, id, (sketch) => (sketch.part ? sketch : { ...sketch, part }));
-}
-
-/** Adds a part with the step that makes it. A sketch that no part has or uses yet goes along. */
+/** Adds a part with the step that makes it. Its sketch stays as it is, as `belonging.ts` says where that goes. */
 export function extrudePart(
   file: EcadFile,
   documentId: string,
@@ -1277,8 +1269,7 @@ export function extrudePart(
         : document,
     ),
   };
-  const joined = takeAlong(added, documentId, push.sketch, part);
-  return addExtrude(joined, documentId, { ...push, part, operation: "new" });
+  return addExtrude(added, documentId, { ...push, part, operation: "new" });
 }
 
 /** Changes everything that was chosen about an extrude, a revolve, a sweep or a cut. */
@@ -1366,7 +1357,7 @@ export const addLoft = (
   { name, ...lofted }: { name: string } & Lofted,
 ): EcadFile => addStep(file, documentId, loftFrom({ id: newId(file, "step", name), name }, lofted));
 
-/** Adds a part with the loft that makes it. Sketches that no part has or uses yet go along. */
+/** Adds a part with the loft that makes it. Its sketches stay as they are, as with `extrudePart`. */
 export function loftPart(
   file: EcadFile,
   documentId: string,
@@ -1381,11 +1372,7 @@ export function loftPart(
         : document,
     ),
   };
-  const joined = outlinesOf(lofted).reduce(
-    (before, { sketch }) => takeAlong(before, documentId, sketch, part),
-    added,
-  );
-  return addLoft(joined, documentId, { ...lofted, part, operation: "new" });
+  return addLoft(added, documentId, { ...lofted, part, operation: "new" });
 }
 
 /** Changes everything that was chosen about a loft. */

@@ -12,6 +12,8 @@ import type { Solid } from "@/server/shapes";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { handleAt } from "@/sketch/handles";
 import { type Plane, planeOf, toSketch, toSpace } from "@/sketch/plane";
+import { homeOf } from "@/state/belonging";
+import { currentDocument } from "@/state/file";
 
 /*
  * Where a pipe starts: at an end of its path that a plane can be put square to, as the outline of a
@@ -91,7 +93,7 @@ function runInSketch(on: string): Run | undefined {
   const plane = sketch && placeOf(sketch)?.plane;
   if (!sketch || !shape || !plane) return undefined;
   const { points, radii } = solvedIn(sketch);
-  const home = sketch.part;
+  const home = homeOf(sketch, currentDocument());
   if (shape.kind === "circle") {
     const center = points.get(shape.center);
     const radius = radii.get(shape.id) ?? shape.radius;

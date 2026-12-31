@@ -52,20 +52,6 @@ def _on_joint(joint: Joint) -> Users:
     return found
 
 
-def parts_using(document: EcadDocument, sketch: str) -> set[str]:
-    """The parts that use a sketch, in their steps or in what belongs to them, or on
-    their side of a joint."""
-    belongs = belonging_in(document)
-    homes = {
-        step.part or belongs.get(step.id)
-        for step in document.steps
-        if sketch in format.uses(step)
-    }
-    for joint in document.joints:
-        homes |= _on_joint(joint).get(sketch, set())
-    return {home for home in homes if home is not None}
-
-
 def _work_out(document: EcadDocument) -> dict[str, str]:
     parts = {part.id for part in document.parts}
     found: dict[str, str] = {}

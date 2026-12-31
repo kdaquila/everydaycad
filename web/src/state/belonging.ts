@@ -23,12 +23,7 @@ interface Users {
   first?: string;
 }
 
-interface Known {
-  belonging: ReadonlyMap<string, Belonging>;
-  users: ReadonlyMap<string, Users>;
-}
-
-const known = new WeakMap<EcadDocument, Known>();
+const known = new WeakMap<EcadDocument, ReadonlyMap<string, Belonging>>();
 
 /** Which part each place of a joint is on. A joint with only one has that on both. */
 const placesOf = (joint: Joint) => {
@@ -39,7 +34,10 @@ const placesOf = (joint: Joint) => {
   }));
 };
 
-function workOut(document: EcadDocument): Known {
+/** The sketches in no part that only one part uses, in its steps or on its side of a joint. Another sketch
+ * that uses one counts for the part that it belongs to itself. What is in no part, such as an array of
+ * whole parts, keeps it out of all of them. */
+export function belongingIn(document: EcadDocument): ReadonlyMap<string, Belonging> {
   const there = known.get(document);
   if (there) return there;
   const parts = new Set(document.parts.map(({ id }) => id));
@@ -61,19 +59,9 @@ function workOut(document: EcadDocument): Known {
       users.set(id, { homes: homes.add(own), first: step.id });
     }
   }
-  const all = { belonging: found, users };
-  known.set(document, all);
-  return all;
+  known.set(document, found);
+  return found;
 }
-
-/** The sketches in no part that only one part uses, in its steps or on its side of a joint. Another sketch
- * that uses one counts for the part that it belongs to itself. What is in no part, such as an array of
- * whole parts, keeps it out of all of them. */
-export const belongingIn = (document: EcadDocument) => workOut(document).belonging;
-
-/** Whether any part uses a step already. */
-export const isUsedByPart = (id: string, document: EcadDocument) =>
-  [...(workOut(document).users.get(id)?.homes ?? [])].some((home) => home !== undefined);
 
 /** The part that a step is in, or belongs to. */
 export const homeOf = (

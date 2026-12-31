@@ -119,7 +119,7 @@ print(json.dumps([belonging_in(document), gone.steps, gone.freed]))`;
   expect(belongingIn(document).get("early")?.before).toBe("one");
 });
 
-test("a new part takes a sketch along, unless another part uses that already", () => {
+test("a sketch is in the new part that is made from it, while no other part uses it", () => {
   const file: EcadFile = { version: 2, variables: [], documents: [document] };
   const homeAfter = (from: string) => {
     const extent = { kind: "distance", distance: 5 } as const;
@@ -128,6 +128,6 @@ test("a new part takes a sketch along, unless another part uses that already", (
     const step = after!.steps.find(({ id }) => id === from)!;
     return [step.part, belongingIn(after!).get(from)?.part];
   };
-  expect(homeAfter("unused")).toEqual(["new", undefined]);
+  expect(homeAfter("unused")).toEqual([undefined, "new"]);
   expect(homeAfter("early")).toEqual([undefined, undefined]);
 });
