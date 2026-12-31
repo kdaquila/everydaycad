@@ -200,7 +200,7 @@ test("a sketch on a part adds to it, with a formula, as one step to undo", async
   expect(openFile()).toEqual(base);
 });
 
-test("a loose sketch makes a part, and goes along with it", () => {
+test("a loose sketch makes a part, and is offered for that part from then on", () => {
   start("loose");
   expect(draft().operation).toBe("new");
   press("Enter");
@@ -209,7 +209,11 @@ test("a loose sketch makes a part, and goes along with it", () => {
     { id: "part-1", name: "Part 1", material: "plain" },
   ]);
   expect(last()).toMatchObject({ operation: "new", part: "part-1", sketch: "loose" });
-  expect(steps()[3]).toMatchObject({ id: "loose", part: "part-1" });
+  // It goes along with that part while no other one uses it, so the file needn't say so.
+  expect(steps()[3]).toMatchObject({ id: "loose" });
+  expect(steps()[3]).not.toHaveProperty("part");
+  start("loose");
+  expect(draft()).toMatchObject({ operation: "add", part: "part-1" });
 });
 
 test("a cut from a face goes into the part, and through everything only when it cuts", () => {

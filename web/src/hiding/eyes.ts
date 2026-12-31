@@ -6,6 +6,7 @@ import type { Picked } from "@/model/selection";
 import { baseDocument, useBaseDocument } from "@/saving/made";
 import { useSketch } from "@/sketch/state";
 import { hiddenAtFirst } from "@/sketch/shown";
+import { type Belonging, belongingIn } from "@/state/belonging";
 import { usedUp, wholeOf } from "@/state/combining";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
@@ -23,6 +24,8 @@ export interface Eyes {
   /** The parts that someone hid. */
   hidden: ReadonlySet<string>;
   eyes: ReadonlyMap<string, Eye>;
+  /** The sketches that go along with a part without being in it. */
+  belonging: ReadonlyMap<string, Belonging>;
   /** The steps that don't show at first. */
   atFirst: ReadonlySet<string>;
   /** The open sketch, which always shows. */
@@ -34,6 +37,7 @@ export interface Eyes {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_SKETCHES: ReadonlyMap<string, Belonging> = new Map();
 
 function read(
   { hidden, eyes, off, until }: ReturnType<typeof useHiding.getState>,
@@ -45,6 +49,7 @@ function read(
     document,
     hidden: withPieces(hidden, document),
     eyes: eyesIn(eyes, document?.id),
+    belonging: document ? belongingIn(document) : NO_SKETCHES,
     atFirst: base ? hiddenAtFirst(base, open) : NONE,
     open,
     off,
@@ -71,7 +76,9 @@ export const hidesAlone = (step: Step | undefined): boolean =>
 /** Whether a step has an eye. */
 export const hasEye = (step: Step | undefined): boolean => hidesAlone(step) || isShaping(step);
 
-const isHomeHidden = ({ hidden }: Eyes, part: string) => part !== "" && hidden.has(part);
+/** The part that something goes along with, if any. */
+export const homeOfThing = ({ part, name }: Picked, { belonging }: Eyes) =>
+  part || (belonging.get(name)?.part ?? "");
 
 /** At first there are only the axes. The planes and the point would be in the way. */
 function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
@@ -80,14 +87,15 @@ function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
 }
 
 /** Whether the eye of something is closed: of a part, a step that shapes one, a sketch, or a plane, axis, point or UCS. */
-export function isOff({ kind, part, name }: Picked, now: Eyes) {
+export function isOff(thing: Picked, now: Eyes) {
+  const { kind, part, name } = thing;
   if (kind === "part") return now.hidden.has(part);
   const eye = now.eyes.get(name);
   if (kind === "origin") return !showsOrigin(name, now.eyes);
   if (name === now.open) return false;
   if (now.leftOut.has(name)) return true;
   if (eye === "alone") return false;
-  if (eye === "hidden" || isHomeHidden(now, part)) return true;
+  if (eye === "hidden" || now.hidden.has(homeOfThing(thing, now))) return true;
   return eye === undefined && now.atFirst.has(name);
 }
 

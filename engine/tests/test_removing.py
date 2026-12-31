@@ -89,6 +89,50 @@ def test_a_part_leaves_what_other_parts_use():
     assert [*model.steps] == ["arm-outline", "arm-block", "shared", "shared-hole"]
 
 
+def test_a_sketch_that_only_one_part_uses_belongs_to_it():
+    """As in the list of the app. The file never says so."""
+    model = two_parts()
+    base, arm = model.parts["base"], model.parts["arm"]
+    slot = model.add_sketch("Slot")
+    slot.circle(3)
+    assert slot.part is None
+    first = base.cut(slot, 4, name="Base slot")
+    assert slot.part and slot.part.id == "base"
+    assert "slot" in [*base.steps]
+    assert slot.data.part is None
+    second = arm.cut(slot, 40, name="Arm slot")
+    assert slot.part is None
+    second.remove()
+    first.remove()
+    assert slot.part is None
+    base.cut(slot, 4, name="Base slot")
+    gone = base.remove(dependents="remove")
+    assert "slot" in gone.steps
+
+
+def test_a_sketch_that_others_use_stays_when_its_part_goes():
+    """A joint of other parts counts as well, and so does a new part."""
+    model = two_parts()
+    base, arm = model.parts["base"], model.parts["arm"]
+    foot = model.add_part("Foot")
+    outline = foot.add_sketch("Foot outline")
+    outline.circle(5)
+    foot.extrude(outline, 5)
+    slot = model.add_sketch("Slot")
+    slot.circle(3)
+    base.cut(slot, 4, name="Base slot")
+    assert slot.part and slot.part.id == "base"
+    center = f"slot/{slot.data.points[0].id}"
+    ball = model.add_ball("Ball", arm, foot, on=(center, center))
+    assert slot.part is None
+    ball.remove()
+    assert slot.part and slot.part.id == "base"
+    lid = model.add_part("Lid")
+    lid.extrude(slot, 2)
+    assert slot.part is None
+    assert slot.data.part is None
+
+
 def test_what_only_goes_along_is_not_left_behind():
     """The arm needs the base, so nothing that stays uses the sketch they share."""
     model = two_parts()

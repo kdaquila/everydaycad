@@ -14,6 +14,7 @@ import {
   eyesNow,
   hasEye,
   hidesAlone,
+  homeOfThing,
   isGone,
   isOff,
   switchOf,
@@ -96,7 +97,7 @@ class Change {
     } else if (isShapingStep(thing)) this.turnStep(part, name, isOn);
     else {
       const isAsAtFirst = this.now.atFirst.has(name) !== isOn;
-      const isAlone = isOn && this.isGone(part);
+      const isAlone = isOn && this.isGone(homeOfThing(thing, this.now));
       const eye = isAlone ? "alone" : isAsAtFirst ? undefined : isOn ? "shown" : "hidden";
       this.put(eyeKey(this.documentId, name), eye);
     }
@@ -132,8 +133,9 @@ class Change {
   /** What showed alone goes along with its part from now on. */
   private settle(id: string) {
     const document = files.currentDocument();
-    for (const { name, part } of stepThings()) {
-      const key = eyeKey(this.documentId, name);
+    for (const thing of stepThings()) {
+      const { name } = thing;
+      const [key, part] = [eyeKey(this.documentId, name), homeOfThing(thing, this.now)];
       if (!document || !part || wholeOf(document, part) !== id) continue;
       if (this.eyes.get(key) === "alone")
         this.put(key, this.now.atFirst.has(name) ? "shown" : undefined);
@@ -182,7 +184,8 @@ function letGo(was: Eyes, now: Eyes, asked: Picked[]) {
     const { kind, part, name } = thing;
     const isOwn = isOrigin(thing) || (kind === "step" && hasEye(steps.get(name)));
     if (!isOwn) return part !== "" && isBodyOut(part, now) && !isBodyOut(part, was);
-    const isHome = part !== "" && now.hidden.has(part) && !was.hidden.has(part);
+    const home = homeOfThing(thing, now);
+    const isHome = now.hidden.has(home) && !was.hidden.has(home);
     return isGone(thing, now) && (isHome || !isGone(thing, was) || isIn(asked, thing));
   };
   const { selected, hovered } = useSelection.getState();
@@ -206,8 +209,11 @@ export function areHidden(things = chosen(), now = eyesNow()) {
 }
 
 /** Which switch to turn on first, as the eyes of what it hides do nothing that anyone could see. */
-const whyNotSeen = (things: Picked[], now = eyesNow()) =>
-  turnOn(things.map((thing) => switchOf(thing, now)).find(Boolean));
+function whyNotSeen(things: Picked[], now = eyesNow()) {
+  const kinds = things.map((thing) => switchOf(thing, now));
+  // The row of the reference geometry has sketches in it too, and its eye still counts for the others.
+  return kinds.every(Boolean) ? turnOn(kinds[0]) : undefined;
+}
 
 const SELECT = "Select a part, step, sketch, plane, axis or point first.";
 
@@ -336,8 +342,10 @@ function withOnly(keep: Picked[]) {
     if (!used.has(id)) change.turn(partThing(id), isIn(keep, partThing(id)));
   for (const thing of stepThings()) {
     if (isIn(keep, thing)) change.turn(thing, true);
-    else if (!thing.part || !partsNow().some(({ id }) => id === thing.part))
-      change.turn(thing, false);
+    else {
+      const home = homeOfThing(thing, change.now);
+      if (!partsNow().some(({ id }) => id === home)) change.turn(thing, false);
+    }
   }
   for (const name of ORIGIN_NAMES) change.turn(originThing(name), isIn(keep, originThing(name)));
   return change;

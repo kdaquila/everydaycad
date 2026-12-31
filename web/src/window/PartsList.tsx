@@ -287,6 +287,9 @@ function RowActions({
   );
 }
 
+type Depth = NonNullable<ComponentProps<typeof ListRow>["depth"]>;
+const DEEPER = { 0: 1, 1: 2, 2: 3 } as const;
+
 interface RowState {
   isSelected: boolean;
   isRelated: boolean;
@@ -316,7 +319,7 @@ const StepRow = memo(function StepRow({
   detail,
   isRenaming,
   ...state
-}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
   if (problems.length)
     return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
   return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
@@ -339,7 +342,7 @@ function PlainRow({
 }: RowState &
   StepState & {
     step: Step;
-    depth: 0 | 1 | 2;
+    depth: Depth;
     detail?: string;
     problems?: string[];
     fix?: { name: string; run: () => void };
@@ -402,7 +405,7 @@ function FlaggedRow({
   step,
   problems,
   ...rest
-}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
   useBuilt();
   const lost = problems.find((problem) => canPickAgain(problem, step));
   return (
@@ -516,7 +519,7 @@ const HeadingRow = memo(function HeadingRow({
   isStaying?: boolean;
   /** The kind of file that it comes from, such as `STL`. */
   importedAs?: string;
-  depth: 0 | 1;
+  depth: Depth;
   problems?: Problem[];
   /** How many steps in it have a problem. */
   flags: number;
@@ -752,8 +755,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     hasEye(step)
       ? eyeOf(stepThing(step), isMarker(step))
       : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
-  const stepRow = (step: Step, depth: 0 | 1 | 2) => {
-    const homes = alsoUsedBy(step, users.get(step.id), parts);
+  const stepRow = (step: Step, depth: Depth) => {
+    const homes = alsoUsedBy(step, users.get(step.id), parts, document);
     return (
       <StepRow
         key={step.id}
@@ -776,7 +779,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // What stands out inside it can't be seen then.
     isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
   });
-  const groupRows = (group: Group, depth: 0 | 1) => {
+  const groupRows = (group: Group, depth: 0 | 1 | 2) => {
     const { key, name, steps } = group;
     const isFolded = folded.has(key);
     return (
@@ -791,12 +794,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           {...heading(steps, isFolded)}
           {...stateOf(key)}
         />
-        {!isFolded && steps.map((step) => stepRow(step, depth === 0 ? 1 : 2))}
+        {!isFolded && steps.map((step) => stepRow(step, DEEPER[depth]))}
       </fieldset>
     );
   };
 
-  const contentOf = (items: Section["items"], depth: 0 | 1) =>
+  const contentOf = (items: Section["items"], depth: 0 | 1 | 2) =>
     items.map((item) => (item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth)));
   /** The row above what is in no part. */
   const fixedRow = (
@@ -821,7 +824,10 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         }
         isDoomed={false}
         isFaint={areHidden(things, eyes)}
-        switchedOff={turnOn(things[0] && switchOf(things[0], eyes))}
+        // The sketches in the reference geometry have a switch of their own.
+        switchedOff={turnOn(
+          things.every((thing) => switchOf(thing, eyes)) ? switchOf(things[0]!, eyes) : undefined,
+        )}
         {...stateOf(rowKey)}
       />
     );
@@ -851,16 +857,21 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
                   {...stateOf(originKey(name))}
                 />
               ))}
+            {sections.sketches.length > 0 && (
+              <section aria-label="Sketches">
+                {fixedRow(SKETCHES, {
+                  name: "Sketches",
+                  icon: "group",
+                  depth: 1,
+                  things: ofSketches,
+                })}
+                {!folded.has(SKETCHES) && contentOf(sections.sketches, 2)}
+              </section>
+            )}
             {contentOf(sections.reference, 1)}
           </>
         )}
       </section>
-      {sections.sketches.length > 0 && (
-        <section aria-label="Sketches" className="mb-2">
-          {fixedRow(SKETCHES, { name: "Sketches", icon: "group", depth: 0, things: ofSketches })}
-          {!folded.has(SKETCHES) && contentOf(sections.sketches, 1)}
-        </section>
-      )}
       {sections.rest.map(({ part, items }) => {
         if (!part)
           return (
