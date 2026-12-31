@@ -344,4 +344,4 @@ def test_a_file_says_that_it_is_in_inches_or_has_fractions():
     model.unit = "mm"
     assert '"unit"' not in to_text(model.file)
     with pytest.raises(ValueError, match='"mm" or "in", not "ft"'):
-        model.unit = "ft"  # pyright: ignore[reportAttributeAccessIssue]
+        model.unit = "ft"  # pyrefly: ignore[bad-argument-type]

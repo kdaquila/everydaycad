@@ -88,10 +88,13 @@ test("a plain number from a file in mm is a length where it is used as one", () 
     { name: "many", value: 3 },
     { name: "tilt", value: 30 },
     { name: "spare", value: 7 },
+    { name: "gap", value: 20 },
   ];
   const sizes = [
     { id: "d1", kind: "distance", items: ["l1"], value: "width / many - 2" },
     { id: "d2", kind: "distance", items: ["l2"], value: "half" },
+    { id: "d4", kind: "distance", items: ["l3"], value: "gap * 2" },
+    { id: "d5", kind: "distance", items: ["l4"], value: "many * 25" },
     { id: "d3", kind: "angle", items: ["l1", "l2"], value: "tilt" },
   ];
   const [document] = file.documents;
@@ -104,6 +107,7 @@ test("a plain number from a file in mm is a length where it is used as one", () 
     "width",
     "deep",
     "half",
+    "gap",
   ]);
   expect(forFile("width * 2 + 1")).toBe("width * 2 + 1 in");
 });

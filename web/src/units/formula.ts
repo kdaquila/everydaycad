@@ -221,9 +221,12 @@ function unitsIn(variables: readonly Variable[]) {
 const hasVariable = (node: Node): boolean =>
   node.kind === "variable" || partsOf(node).some(hasVariable);
 
+/** A length is made this many times as big at most. By more, it is a number of things so far apart. */
+const SCALE = 5;
+
 /**
  * The variables that a formula for a length shows to be one, such as `width` in `width / 2 + 3`, and
- * all that it uses. In `count * 25` nobody can tell.
+ * all that it uses. In `width * 2` it is one, and in `count * 25` it more likely isn't.
  */
 export function wantedAsLength(text: string, variables: readonly Variable[]) {
   const [wanted, used] = [new Set<string>(), new Set<string>()];
@@ -233,8 +236,13 @@ export function wantedAsLength(text: string, variables: readonly Variable[]) {
     else if (each.kind === "over") {
       // Not in `60 / count`, or in `area / width`.
       if (isPlain(each.b.units)) want(each.a);
+    } else if (each.kind === "times") {
+      const factors = factorsOf(each);
+      const [one, ...more] = factors.filter(hasVariable);
+      const numbers = factors.map((factor) => numberIn(factor) ?? 1);
+      if (one && !more.length && Math.abs(numbers.reduce((a, b) => a * b)) < SCALE) want(one);
     } else if (each.kind === "call" ? SAME.has(each.name) || MOST.has(each.name) : true)
-      if (each.kind !== "power" && each.kind !== "times") partsOf(each).forEach(want);
+      if (each.kind !== "power") partsOf(each).forEach(want);
   }
   function note(each: Node): void {
     if (each.kind === "variable") used.add(each.name);
@@ -269,7 +277,7 @@ class Unclear extends Error {}
 function withUnit(text: string, all: Node, unit: LengthUnit) {
   const places = new Map<number, string>();
 
-  /** Makes a length of something without a unit. A variable alone counts as mm in the file. */
+  /** Makes a length of something without a unit, as `count * 1 in` of a variable. */
   function give(node: Node): void {
     if (isFraction(node)) {
       places.set(node.end, ` ${unit}`);
@@ -283,7 +291,6 @@ function withUnit(text: string, all: Node, unit: LengthUnit) {
       partsOf(node).forEach(give);
       return;
     }
-    if (node.kind === "variable") return;
     if (node.kind === "number") {
       if (node.value) places.set(node.end, ` ${unit}`);
       return;
@@ -295,11 +302,12 @@ function withUnit(text: string, all: Node, unit: LengthUnit) {
       if (added) give(added);
       else if (own.length < factors.length) {
         if (own.length) throw new Unclear();
+        give(factors[0]!);
       } else if (node.kind === "over" && isFraction(node.a)) give(node.a);
       else give(factors.find((each) => each.kind === "number") ?? factors[0]!);
       return;
     }
-    if (hasVariable(node)) throw new Unclear();
+    if (node.kind !== "variable" && hasVariable(node)) throw new Unclear();
     places.set(node.end, ` * 1 ${unit}`);
   }
 

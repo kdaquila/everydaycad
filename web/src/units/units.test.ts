@@ -71,6 +71,8 @@ test.each([
   ["sqrt(4)", "sqrt(4) * 1 in"],
   ["sqrt((width + 1)^2 + 4 in^2)", "sqrt((width + 1 in)^2 + 4 in^2)"],
   ["sin(30 deg) * 2", "sin(30 deg) * 2 in"],
+  ["count", "count * 1 in"],
+  ["count / 2 + 1", "count * 1 in / 2 + 1 in"],
   // Nobody can tell whether this is 4 times 2 inches, or 4 mm twice.
   ["count * 2", "count * 2 ?"],
   // What makes no sense stays as it is, for the engine to say why.
