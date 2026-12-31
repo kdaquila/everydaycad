@@ -264,11 +264,19 @@ test("a coat and a sheen are in a render, and only where a look has them", () =>
 
 test.each([false, true])("a thread leans along its turns (left-handed: %s)", (isLeft) => {
   const solid = rodForTest("rod", "screw", isLeft);
-  const picture = new Texture();
-  const parts = [{ solid, look: lookOf(null, "steel") }];
-  const [smooth, threaded] = meshes(makeScene(subject({ parts }), picture));
-  expect(surface(smooth).normalMap).toBeNull();
-  expect(surface(threaded).normalMap).toBe(picture);
+  const pictures = { normal: new Texture(), shade: new Texture() };
+  const parts = [{ solid, look: lookOf(null, "polished steel") }];
+  const [smooth, threaded] = meshes(makeScene(subject({ parts }), pictures));
+  expect(surface(smooth)).toMatchObject({ map: null, normalMap: null });
+  expect(surface(threaded).normalMap).toBe(pictures.normal);
+  expect(surface(threaded)).toMatchObject({
+    map: pictures.shade,
+    clearcoatMap: pictures.shade,
+    specularColorMap: pictures.shade,
+  });
+  // A thread that mirrors the room looks like wire.
+  expect(surface(smooth).roughness).toBeLessThan(0.3);
+  expect(surface(threaded).roughness).toBe(0.3);
   const { index } = threaded!.geometry;
   expect(smooth!.geometry.index!.count + index!.count).toBe(solid.triangles.length);
   const [tangents, normals] = ["tangent", "normal"].map((name) =>

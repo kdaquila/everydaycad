@@ -129,7 +129,9 @@ test("a render locks the view, and the settings with it", async () => {
   const options = within(await openOptions());
   expect(options.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
   expect(options.getByRole("slider", { name: "Edge opacity" })).toHaveProperty("disabled", true);
-  expect(options.getAllByText("Close the render first.")).toHaveLength(14);
+  // Zoom to fit is for its picture.
+  expect(options.getAllByText("Close the render first.")).toHaveLength(13);
+  expect(options.getByRole("button", { name: "Zoom to fit" }).ariaDisabled).not.toBe("true");
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });
 

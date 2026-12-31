@@ -19,12 +19,17 @@ FOLDER = Path(__file__).parents[1] / "engine" / "src" / "everydaycad" / "pattern
 def thread() -> tuple[NDArray[np.uint8], NDArray[np.uint8]]:
     """Which way the surface of a thread leans, as a normal map, and how much light gets
     there. Both only change from left to right, so a few rows are enough."""
-    wide, high = 128, 4
+    wide, high = 512, 4
     across = (np.arange(wide) + 0.5) / wide
     leans = lean_at(across)
     ways = np.stack((np.sin(leans), np.zeros(wide), np.cos(leans)), axis=1)
     normal = np.tile(((ways + 1) * 127.5).round().astype(np.uint8), (high, 1, 1))
-    shade = np.tile((light_at(across) * 255).round().astype(np.uint8), (high, 1))
+    # It is multiplied with a color, so it is written as colors are.
+    light = light_at(across)
+    light = np.where(
+        light < 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055
+    )
+    shade = np.tile((light * 255).round().astype(np.uint8), (high, 1))
     return normal, shade
 
 

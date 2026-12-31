@@ -36,10 +36,15 @@ type Whole = NDArray[np.int64]
 STEEPEST = math.radians(42)
 """How much the sides seem to lean. A real thread has 60 degrees, which looks too rough
 on a surface that is flat."""
-CREST, ROOT = 1 / 14, 1 / 14
+CREST, ROOT = 0.03, 0.025
 """How much of a turn is flat, on each side of the middle of the crest and the root."""
-DARKEST = 0.35
+SOFT = 0.01
+"""How much of a turn it takes to get from flat to a side. Any more looks round."""
+DARKEST = 0.05
 """How much light gets to the root."""
+SMOOTHEST = 0.3
+"""The least roughness of a thread. If its sides mirrored the room like a polished rod,
+it would look like wire. `threadPictures.ts` has the same number."""
 
 
 def pictures() -> tuple[bytes, bytes]:
@@ -55,16 +60,18 @@ def lean_at(across: Array) -> Array:
     """How far the surface leans there toward where u grows, in radians."""
     far = abs((across + 0.5) % 1 - 0.5)  # from the middle of the crest, up to 0.5
     side = np.sign((across + 0.5) % 1 - 0.5)
-    soft = 1 / 20
-    up = np.clip((far - CREST) / soft + 0.5, 0, 1)
-    down = np.clip((0.5 - ROOT - far) / soft + 0.5, 0, 1)
+    up = np.clip((far - CREST) / SOFT + 0.5, 0, 1)
+    down = np.clip((0.5 - ROOT - far) / SOFT + 0.5, 0, 1)
     return STEEPEST * side * np.minimum(up, down)
 
 
 def light_at(across: Array) -> Array:
-    """How much light gets there, from 0 to 1."""
-    far = 2 * abs((across + 0.5) % 1 - 0.5)
-    return 1 - (1 - DARKEST) * np.clip(far, 0, 1) ** 1.5
+    """How much light gets there, from 0 to 1. The sides get a bit less farther down,
+    and only a thin line in the root is dark."""
+    far = abs((across + 0.5) % 1 - 0.5)
+    side = 1 - 0.3 * np.clip((far - CREST) / (0.5 - CREST), 0, 1)
+    line = np.clip((0.5 - far - ROOT) / 0.05, 0, 1)
+    return DARKEST + (side - DARKEST) * line
 
 
 @dataclass(frozen=True)

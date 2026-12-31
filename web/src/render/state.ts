@@ -2,6 +2,8 @@ import { create } from "zustand";
 
 import type { VisiblePart } from "@/section/shown";
 
+import type { Size } from "./size";
+
 /** How many times every pixel is looked at. Each choice takes about four times as long as the last. */
 export const SAMPLES = [16, 64, 256, 1024];
 
@@ -18,10 +20,24 @@ export interface Render {
   parts: VisiblePart[];
 }
 
+/** How the picture is looked at. */
+export interface Zoom {
+  /** 1 is the whole picture. */
+  scale: number;
+  /** What is in the middle of the view, in parts of the picture from its top left corner. */
+  x: number;
+  y: number;
+}
+export const WHOLE: Zoom = { scale: 1, x: 0.5, y: 0.5 };
+
 interface RenderState {
   /** Whether this browser has WebGPU and a graphics chip for it. Until that is known, it hasn't. */
   canRender: boolean;
   render: Render | undefined;
+  /** It stays when a render goes on or is made again, unless `size` changes. */
+  zoom: Zoom;
+  /** How many pixels the last picture has. */
+  size: Size | undefined;
   samples: number;
   denoise: boolean;
 }
@@ -29,6 +45,8 @@ interface RenderState {
 export const useRender = create<RenderState>(() => ({
   canRender: false,
   render: undefined,
+  zoom: WHOLE,
+  size: undefined,
   samples: 64,
   denoise: true,
 }));
@@ -37,11 +55,15 @@ export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
 const BESIDE = new Set(["render", "material", "history", "cameras", "modelLayout", "saveLayout"]);
+/** They zoom the picture, once there is one. */
+const FOR_PICTURE = new Set(["zoomIn", "zoomOut", "zoomToFit"]);
 const OFF = new Set(["Create", "Modify", "Assemble", "View"]);
 const OFF_TOO = new Set(["import", "paste", "delete", "dissolve", "group", "ungroup"]);
 
 /** A render locks the view, so nothing turns it or draws in it meanwhile. */
 export function whyNotWhileRendering({ id, menu = "" }: { id: string; menu?: string }) {
   if (!isRendering() || BESIDE.has(id)) return undefined;
+  if (FOR_PICTURE.has(id))
+    return useRender.getState().render?.shown === undefined ? "There's no picture yet." : undefined;
   return OFF.has(menu) || OFF_TOO.has(id) ? "Close the render first." : undefined;
 }
