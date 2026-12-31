@@ -16,15 +16,8 @@ import {
   undo,
 } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import {
-  say,
-  setPlace,
-  showPanel,
-  startingWindow,
-  startRename,
-  startVariable,
-  useWindow,
-} from "@/state/window";
+import { say, setPlace, showPanel, startingWindow, startRename, useWindow } from "@/state/window";
+import { startVariable, type, useNewVariable } from "@/variables/newVariable";
 import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
 
@@ -113,23 +106,25 @@ test("the view follows the number pad, the view cube and Reset view", async () =
 });
 
 test("shortcuts stay out of the way while typing", async () => {
-  act(() => useWindow.setState({ draft: { name: "", value: "", description: "" } }));
+  act(startVariable);
 
   await user.type(screen.getByLabelText("Name"), "h7");
 
-  expect(useWindow.getState().draft?.name).toBe("h7");
+  expect(useNewVariable.getState().draft?.name).toBe("h7");
   expect(useView.getState().pose).toEqual(HOME);
 });
 
-test("Esc keeps a finished variable, and leaves an unfinished one open", async () => {
-  act(() => useWindow.setState({ draft: { name: "", value: "", description: "" } }));
+test("Esc keeps a variable that has all it needs, and makes nothing of a name alone", async () => {
+  act(startVariable);
 
   await user.type(screen.getByLabelText("Name"), "wall{Escape}");
-  expect(useWindow.getState().draft?.name).toBe("wall");
-  expect(screen.getByText("Type a number or a formula.", { selector: "output *" })).toBeDefined();
+  expect(useNewVariable.getState().draft).toBeUndefined();
+  expect(variables()).toEqual([]);
 
+  act(startVariable);
+  await user.type(screen.getByLabelText("Name"), "wall");
   await user.type(screen.getByLabelText(/^Value/), "3{Escape}");
-  expect(useWindow.getState().draft).toBeUndefined();
+  expect(useNewVariable.getState().draft).toBeUndefined();
   expect(variables()).toEqual(["wall = 3"]);
 });
 
@@ -259,22 +254,12 @@ test("a complaint goes away once it no longer holds", async () => {
   expect(screen.queryByText("There's already a variable called gap.")).toBeNull();
 });
 
-test("a grey OK says what is missing", async () => {
-  act(() => startVariable());
-  await user.keyboard("wall{Enter}");
+test("Enter says what a new variable still needs", async () => {
+  act(startVariable);
+  await user.keyboard("wall{Enter}{Enter}"); // The first one leaves the field.
 
-  expect(screen.getByText("Type a number or a formula.", { selector: "output *" })).toBeDefined();
+  expect(footer()).toBe("Type a number or a formula.");
   expect(newVariable()).not.toBeNull();
-});
-
-test("one Esc is enough while the mouse rests on OK", async () => {
-  act(() => startVariable());
-  await user.hover(screen.getByRole("button", { name: "OK" }));
-  await screen.findByText("Enter");
-
-  await user.keyboard("{Escape}");
-  expect(screen.queryByText("Enter")).toBeNull();
-  expect(newVariable()).toBeNull();
 });
 
 test("changing another document from its menu doesn't open it", async () => {
@@ -309,12 +294,13 @@ test("a mouse click doesn't leave the keyboard on a button", async () => {
 
 const isAsked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-test("leaving asks first when something would be lost", () => {
-  act(() => startVariable());
+test("leaving saves a new variable, and asks while that is on its way", () => {
+  act(startVariable);
   expect(isAsked()).toBe(false);
 
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
-  expect(isAsked()).toBe(true);
+  act(() => type({ name: "wall", value: "3" }));
+  act(() => void isAsked());
+  expect(variables()).toEqual(["wall = 3"]);
 });
 
 test("leaving asks first while the open file isn't saved", () => {
@@ -791,7 +777,8 @@ test("deleting a variable says how many sizes still use it", async () => {
 });
 
 test("a half-filled variable goes away when another file opens", () => {
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
+  act(startVariable);
+  act(() => type({ name: "wall" }));
   act(() => useServer.setState({ name: "other.ecad.json", file: newFile("Other") }));
 
   expect(newVariable()).toBeNull();

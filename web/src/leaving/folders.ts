@@ -1,3 +1,4 @@
+import { isPanelOpen } from "@/saving/panels";
 import { useServer } from "@/server/store";
 import { addressOf } from "@/state/address";
 import { leaveFile, shortName } from "@/state/file";
@@ -5,7 +6,7 @@ import { forget, type RecentFile } from "@/state/recent";
 import { say, useWindow } from "@/state/window";
 
 import { leaveFor } from "./leaving";
-import { isUnfinished, showFile } from "./moves";
+import { showFile } from "./moves";
 
 /*
  * Going to another folder, and looking for one. A web page isn't told where a file is that someone
@@ -80,7 +81,7 @@ function goTo(folder: Folder, file: string | null) {
       doing: `Opening ${what}`,
       isOtherFile: true,
       // People can start something else while the file here is still being saved.
-      go: () => leaveFile(file ?? folder.name, () => (isUnfinished() ? leave() : load())),
+      go: () => leaveFile(file ?? folder.name, () => (isPanelOpen() ? leave() : load())),
     });
   leave();
 }

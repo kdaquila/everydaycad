@@ -1,153 +1,15 @@
 import { create } from "zustand";
 
-import { cancelCombine, finishCombine, whyNotReady as whyNotCombined } from "@/combining/mode";
-import { useCombine } from "@/combining/state";
 import { giveWay, mustWait } from "@/saving/panels";
-import { cancelHole, finishHole, whyNotDone as whyNotDrilled } from "@/hole/mode";
-import { useHole } from "@/hole/state";
-import { cancelQuick, finishQuick, whyNotDone as whyNotMade } from "@/quick/mode";
-import { useQuick } from "@/quick/state";
-import { isChanged as isJointChanged } from "@/joint/choice";
-import { cancelJoint, finishJoint, whyNotYet } from "@/joint/mode";
-import { useJoint } from "@/joint/state";
-import { cancelRigidGroup, finishRigidGroup, whyNotDone as whyNotGrouped } from "@/grouping/mode";
-import { isGroupChanged, useGrouping } from "@/grouping/state";
-import { cancelImport, finishImport, isTouched, whyNotReady } from "@/importing/mode";
-import { useImport } from "@/importing/state";
-import { cancelDuplicate, finishDuplicate, whyNotReady as whyNotCopied } from "@/duplicating/mode";
-import { useDuplicate } from "@/duplicating/state";
-import { cancelInsert, finishInsert, whyNotReady as whyNotInserted } from "@/inserting/mode";
-import { useInsert } from "@/inserting/state";
-import { cancelBringing, finishBringing, whyNotBring } from "@/sketch/bringing/bringing";
-import { isBringing, useBringing } from "@/sketch/bringing/state";
-import { cancelPickAgain, finishPickAgain, usePickAgain, whyNotPickAgain } from "@/model/pickAgain";
-import { cancelPlacing, finishPlacing, isChanged, whyNotPlaced } from "@/plane/mode";
-import { CALLED, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { askToSave } from "@/state/askToSave";
 import { emptyDraft, hasUnsavedDraft, openFile, shortName, undo } from "@/state/file";
-import { cancelTool, finishTool, hasDraft, say, useWindow, whyNotFinish } from "@/state/window";
+import { say } from "@/state/window";
 
 /*
- * Going to another document or file closes the panel of the current tool. If something was chosen or
- * typed in it, this asks first what to do with that. A panel as it started just closes.
+ * Going to another document or file closes the panel of the current tool. What was done in it is saved
+ * by then. Only a draft that has no place on the disk yet needs a question.
  */
-
-/** Something in a panel that isn't in the file yet. */
-export interface Unfinished {
-  /** What to call it, such as "extrude". */
-  what: string;
-  /** Why it can't be finished as it is. */
-  whyNot?: string;
-  finish: () => void;
-  drop: () => void;
-}
-
-/** What would be lost by going to another document. */
-export function unfinished(): Unfinished | undefined {
-  const { draft: combine } = useCombine.getState();
-  if (combine?.isTouched)
-    return {
-      what: "combine",
-      whyNot: whyNotCombined(combine),
-      finish: finishCombine,
-      drop: cancelCombine,
-    };
-  const { draft: hole } = useHole.getState();
-  if (hole?.isTouched)
-    return {
-      what: "hole",
-      whyNot: whyNotDrilled(hole),
-      finish: finishHole,
-      drop: cancelHole,
-    };
-  const { draft: quick } = useQuick.getState();
-  if (quick?.isTouched)
-    return {
-      what: quick.kind,
-      whyNot: whyNotMade(quick),
-      finish: finishQuick,
-      drop: cancelQuick,
-    };
-  const { draft: joint } = useJoint.getState();
-  if (joint && isJointChanged(joint))
-    return {
-      what: "joint",
-      whyNot: whyNotYet(joint),
-      finish: finishJoint,
-      drop: cancelJoint,
-    };
-  const { draft: group } = useGrouping.getState();
-  if (group && isGroupChanged(group))
-    return {
-      what: "rigid group",
-      whyNot: whyNotGrouped(group),
-      finish: finishRigidGroup,
-      drop: cancelRigidGroup,
-    };
-  const { draft: placed } = usePlane.getState();
-  if (placed && isChanged(placed))
-    return {
-      what: CALLED[placed.kind].word,
-      whyNot: whyNotPlaced(placed),
-      finish: finishPlacing,
-      drop: cancelPlacing,
-    };
-  const { draft: imported } = useImport.getState();
-  if (imported && isTouched(imported))
-    return {
-      what: "import",
-      whyNot: whyNotReady(imported),
-      finish: finishImport,
-      drop: cancelImport,
-    };
-  const { draft: inserted } = useInsert.getState();
-  if (inserted?.isTouched)
-    return {
-      what: "new copy",
-      whyNot: whyNotInserted(inserted),
-      finish: finishInsert,
-      drop: cancelInsert,
-    };
-  const { draft: copied } = useDuplicate.getState();
-  if (copied?.isTouched)
-    return {
-      what: "set of copies",
-      whyNot: whyNotCopied(copied),
-      finish: finishDuplicate,
-      drop: cancelDuplicate,
-    };
-  const { draft: drawing } = useBringing.getState();
-  if (drawing && isBringing())
-    return {
-      what: "import",
-      whyNot: whyNotBring(drawing),
-      finish: finishBringing,
-      drop: cancelBringing,
-    };
-  const picking = usePickAgain.getState();
-  if (picking.chosen)
-    return {
-      what: "new face",
-      whyNot: whyNotPickAgain(picking),
-      finish: finishPickAgain,
-      drop: cancelPickAgain,
-    };
-  return undefined;
-}
-
-/** What would be lost by going to another file. A new variable is for every document of the file. */
-export function unfinishedInFile(): Unfinished | undefined {
-  const { draft } = useWindow.getState();
-  const variable = draft &&
-    hasDraft() && {
-      what: "new variable",
-      whyNot: whyNotFinish(draft),
-      finish: finishTool,
-      drop: cancelTool,
-    };
-  return unfinished() ?? (variable || undefined);
-}
 
 export interface Move {
   /** What someone is about to do, such as "Opening Lid". */
@@ -159,22 +21,14 @@ export interface Move {
   isOtherFile?: boolean;
 }
 
-/** The move that waits for an answer, and what it would lose. */
-export const useLeaving = create<{
-  asking?: Move & { what: string };
-  /** The one that waits because it would lose the open draft. */
-  losing?: Move;
-}>(() => ({}));
+/** The move that waits for an answer, because it would lose the open draft. */
+export const useLeaving = create<{ losing?: Move }>(() => ({}));
 const { getState: get, setState: set } = useLeaving;
-
-export const lostBy = ({ isOtherFile }: Move) => (isOtherFile ? unfinishedInFile() : unfinished());
 
 /** Goes there once nothing is lost by it. */
 export function whenFinished(move: Move) {
   giveWay();
-  const lost = lostBy(move);
-  if (lost) set({ asking: { ...move, what: lost.what } });
-  else if (move.isOtherFile && hasUnsavedDraft()) set({ losing: move });
+  if (move.isOtherFile && hasUnsavedDraft()) set({ losing: move });
   else move.go();
 }
 
@@ -185,9 +39,8 @@ export function leaveFor(move: Move) {
 
 /** Stays where it is, with everything as it was. */
 export function stay() {
-  const { asking, losing } = get();
-  set({ asking: undefined, losing: undefined });
-  asking?.stay?.();
+  const { losing } = get();
+  set({ losing: undefined });
   losing?.stay?.();
 }
 
@@ -223,21 +76,4 @@ function backIfItFails() {
       });
     }
   });
-}
-
-/** Throws it away, or finishes it first, and goes on. */
-export function goOn(isKept: boolean) {
-  const { asking } = get();
-  const lost = asking && lostBy(asking);
-  if (!asking) return;
-  if (isKept && lost?.whyNot) {
-    say(lost.whyNot);
-    return;
-  }
-  set({ asking: undefined });
-  if (isKept) lost?.finish();
-  else lost?.drop();
-  const left = lostBy(asking);
-  if (left && left.what === lost?.what) asking.stay?.(); // It couldn't be finished, and said why.
-  else whenFinished(asking); // There can be a new variable as well.
 }
