@@ -11,32 +11,32 @@ afterEach(() => {
 
 const TOO_BIG = "That is too big.";
 
-function panel(whyNotOk: string | undefined, onOk = () => {}, problem?: string) {
+function panel(whyNot: string | undefined, run = () => {}, problem?: string) {
   return (
-    <ToolPanel title="Fillet" whyNotOk={whyNotOk} onOk={onOk} onCancel={() => {}}>
+    <ToolPanel title="Export" action={{ name: "Export", run, whyNot }} onClose={() => {}}>
       <NumberField label="Radius" value="25" onChange={() => {}} problem={problem} />
     </ToolPanel>
   );
 }
-/** Not the hidden help of the OK button. */
+/** Not the hidden help of the button. */
 const said = (text: string) => screen.queryAllByText(text, { selector: "p" });
-const enter = () => fireEvent.submit(screen.getByRole("form", { name: "Fillet" }));
+const enter = () => fireEvent.submit(screen.getByRole("form", { name: "Export" }));
 
 test("Enter says in the panel why it can't be done, until that changes", () => {
-  const onOk = vi.fn<() => void>();
-  const { rerender } = render(panel("Click an edge first.", onOk));
-  expect(said("Click an edge first.")).toHaveLength(0);
+  const run = vi.fn<() => void>();
+  const { rerender } = render(panel("Pick a part first.", run));
+  expect(said("Pick a part first.")).toHaveLength(0);
   enter();
-  expect(said("Click an edge first.")).toHaveLength(1);
-  expect(onOk).not.toHaveBeenCalled();
+  expect(said("Pick a part first.")).toHaveLength(1);
+  expect(run).not.toHaveBeenCalled();
 
-  rerender(panel(undefined, onOk));
-  expect(said("Click an edge first.")).toHaveLength(0);
-  rerender(panel("Click an edge first.", onOk));
-  expect(said("Click an edge first.")).toHaveLength(0);
-  rerender(panel(undefined, onOk));
+  rerender(panel(undefined, run));
+  expect(said("Pick a part first.")).toHaveLength(0);
+  rerender(panel("Pick a part first.", run));
+  expect(said("Pick a part first.")).toHaveLength(0);
+  rerender(panel(undefined, run));
   enter();
-  expect(onOk).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledOnce();
 });
 
 test("a problem under its field is only said again if it is out of sight", () => {

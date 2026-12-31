@@ -6,23 +6,20 @@ import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
-import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
+import { useBaseDocument } from "@/saving/made";
 import { Said } from "@/pieces/Said";
 
-import { problemsIn } from "./choices";
+import { problemsIn, whyNotReady } from "./choices";
 import { placeOn, problemAt, problemNow, useLook } from "./look";
 import {
-  cancelHole,
   choose,
   chooseFit,
   chooseKind,
   chooseScrew,
   chooseSize,
-  finishHole,
+  closeHole,
   removeSpot,
   screwOptions,
-  whyNotDone,
 } from "./mode";
 import { type Draft, type Fit, type Kind, type Sizes, useHole } from "./state";
 
@@ -114,7 +111,7 @@ function SizeField({
 /** The panel of the holes that are being made. */
 export function HoleTool() {
   const draft = useHole((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const state = useLook(); // What the engine found.
   useWorth(); // And what formulas come to.
   if (!draft || !document) return null;
@@ -122,12 +119,8 @@ export function HoleTool() {
   return (
     <ToolPanel
       title="Quick hole"
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishHole}
-      onCancel={() => {
-        say("");
-        cancelHole();
-      }}
+      onClose={closeHole}
+      needs={whyNotReady(draft)}
       // Clicking more spots comes first, and Enter works from the view too.
       keepsFocus
       scrolls

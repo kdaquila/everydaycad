@@ -18,7 +18,6 @@ import type {
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
 import { DRAFT, isDraft } from "@/server/drafts";
-import type { Author } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
 
@@ -140,10 +139,22 @@ function show(file: EcadFile, state: FileState, note?: string) {
   set(state);
 }
 
-let finish = () => {};
+const finishers: (() => void)[] = [];
+export const finish = () => {
+  for (const action of finishers) action();
+};
 /** What is still on its way to the file, such as a drag that just ended, goes there with this. It is
  * called before anything else changes the file, takes something back or opens something else. */
-export const finishFirst = (action: () => void) => (finish = action);
+export const finishFirst = (action: () => void) => finishers.push(action);
+
+const holders: (() => boolean)[] = [];
+/** For what can't be in the file, such as text that is no size. An undo takes that back first, and
+ * then nothing else. This gives back whether there was any. */
+export const takeBackFirst = (action: () => boolean) => holders.push(action);
+
+let isBack = false;
+/** Whether the file is changing because of an undo or a redo. */
+export const isGoingBack = () => isBack;
 
 let refuse = (_why: string) => {};
 /** Says why a change was refused. It is called after whoever asked for it is done. */
@@ -193,6 +204,7 @@ export const redoShows = () => get().future[0]?.to;
 /** Gives back what to say about it, which is only something if it was someone else's change. */
 export function undo(): string {
   finish();
+  if (holders.some((takeBack) => takeBack())) return "";
   const file = openFile();
   const { past, future } = get();
   const step = past.at(-1);
@@ -203,11 +215,13 @@ export function undo(): string {
   const { clashes: open } = useServer.getState();
   const clashes = step.clashes?.filter((clash) => open.includes(clash));
   if (clashes) useServer.setState({ clashes: open.filter((clash) => !clashes.includes(clash)) });
+  isBack = true;
   show(step.file, {
     currentId: step.from,
     past: past.slice(0, -1),
     future: [{ ...step, file, ...(clashes && { clashes }) }, ...future],
   });
+  isBack = false;
   return step.by ? `Undid what ${step.by} changed. Ctrl+Y brings it back.` : "";
 }
 
@@ -219,7 +233,9 @@ export function redo() {
   if (!file || !step) return;
   const { clashes: open } = useServer.getState();
   if (step.clashes?.length) useServer.setState({ clashes: [...open, ...step.clashes] });
+  isBack = true;
   show(step.file, { currentId: step.to, past: [...past, { ...step, file }], future: rest });
+  isBack = false;
 }
 
 /** Whether nothing was changed after it, so that undoing it is a plain undo. */
@@ -227,6 +243,7 @@ export const isLastChange = (news: OutsideNews) => news.after === openFile() && 
 
 /** Takes back what someone else changed, and only that, whatever has been done since. */
 export function undoNews(news: OutsideNews): string {
+  finish();
   const { apply, dismissNotice } = useServer.getState();
   if (isLastChange(news)) return undo();
   const who = whoMade(news.by);
@@ -338,12 +355,12 @@ const keptBeside = ({ documents }: EcadFile) =>
 
 /**
  * Makes a copy in the folder with this path, and goes on in that one. What can be undone goes along,
- * with all that it needs. Gives back why it didn't work, if it didn't.
+ * with all that it needs. `more` names files beside it that something open still needs. Gives back why it didn't work, if it didn't.
  */
-export function saveAs(path: string, to: string) {
+export function saveAs(path: string, to: string, more: string[] = []) {
   finish();
   const { past, future } = get();
-  const also = new Set([...past, ...future].flatMap(({ file }) => keptBeside(file)));
+  const also = new Set([...more, ...[...past, ...future].flatMap(({ file }) => keptBeside(file))]);
   return useServer.getState().saveCopy(path, to, [...also]);
 }
 
@@ -374,6 +391,7 @@ export const whyNotDeleteDocument = () =>
 
 /** Makes a change that adds a document, and shows that one. */
 function addAndOpen(edit: (file: EcadFile) => EcadFile) {
+  finish();
   const file = openFile();
   if (!file) return;
   const next = edit(file);
@@ -446,25 +464,6 @@ export const updateImports = (newer: Parameters<typeof edits.updateImports>[2]) 
 /** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
   change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
-
-/** Takes back older changes to a sketch, the last one first, and keeps what others did since. */
-export function takeBackInSketch(
-  id: string,
-  changes: { before: Sketch; after: Sketch }[],
-  others: Author[] = [],
-) {
-  const file = openFile();
-  const { apply } = useServer.getState();
-  if (!file) return;
-  for (const { before, after } of changes.toReversed()) {
-    apply({
-      before: edits.changeSketch(file, id, () => after),
-      after: edits.changeSketch(file, id, () => before),
-      note: `Undid changes to ${before.name}.`,
-      others,
-    });
-  }
-}
 
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));

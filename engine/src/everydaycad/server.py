@@ -284,7 +284,6 @@ class Server:
 
     def _show_next(self, page: Page, name: str, revision: str, data: bytes) -> None:
         """The same, but after the reply that is being made."""
-        page.preview = None  # It was for what was open before. A newer one may follow.
         asyncio.get_running_loop().call_soon(self._show, page, name, revision, data)
 
     def hear(self, news: News) -> None:
@@ -367,12 +366,14 @@ class Server:
         page.send(self.engine)
         self.pages.add(page)
         # What is asked about joints has a line of its own. So a drag never waits for
-        # anything else, such as a save.
+        # anything else, such as a save. Neither does the shape of what is changed next.
         questions = asyncio.Queue[PageMessage | None]()
         about_joints = asyncio.Queue[PageMessage | None]()
+        previews = asyncio.Queue[PageMessage | None]()
         delivery = asyncio.create_task(page.deliver())
         answering = asyncio.create_task(self._reply_to_all(page, questions))
         dragging = asyncio.create_task(self._reply_to_all(page, about_joints))
+        previewing = asyncio.create_task(self._reply_to_all(page, previews))
         try:
             async for message in socket:
                 if message.type is not WSMsgType.TEXT:
@@ -387,7 +388,10 @@ class Server:
                 is_drag = isinstance(
                     asked, LookJoints | MeetJoint | DriveJoint | HoldPart | PullPart
                 )
-                (about_joints if is_drag else questions).put_nowait(asked)
+                if isinstance(asked, Preview):
+                    previews.put_nowait(asked)
+                else:
+                    (about_joints if is_drag else questions).put_nowait(asked)
             # Whatever it sent before it went, such as its last save, still counts.
             questions.put_nowait(None)
             await answering
@@ -395,7 +399,7 @@ class Server:
             self.pages.discard(page)
             if not self.pages:
                 self._left = time.monotonic()
-            for task in (delivery, answering, dragging):
+            for task in (delivery, answering, dragging, previewing):
                 task.cancel()
         return socket
 
@@ -468,7 +472,9 @@ class Server:
                     return Previewed(kind="previewed", reply_to=message.id)
                 data = json.dumps(message.file).encode()
                 build = Build(message.name, "", data, folder=self.folder.path)
-                page.preview = worker.Preview(id(page), message.id, build)
+                page.preview = worker.Preview(
+                    id(page), message.id, build, message.first
+                )
                 self._worker.give(page.preview)
                 return None
             case Export():
@@ -536,6 +542,7 @@ class Server:
             if is_allowed(message.name):  # It may still come.
                 self._now_knows(page, message.name, None)
             opened, data = await asyncio.to_thread(self.folder.open, message)
+            page.preview = None  # It was for what was open before.
             self._follow(page, message.name, opened.name)
             self._now_knows(page, opened.name, opened.revision)
             self._show_next(page, opened.name, opened.revision, data)
@@ -600,6 +607,7 @@ class Server:
             if message.name != opened.name:
                 page.send(Renamed(kind="renamed", name=message.name, to=opened.name))
             page.draft = opened.name, opened.revision
+            page.preview = None
             data = drafts.find(opened.name).data
             self._show_next(page, opened.name, opened.revision, data)
             return opened

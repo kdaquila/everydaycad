@@ -5,26 +5,23 @@ import { NumberField, SelectField } from "@/pieces/fields";
 import { Outcome, PickedRow } from "@/pieces/picked";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { madeNow, useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
-import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 import { Said } from "@/pieces/Said";
 
-import { facesIn, hasFaces, sizeProblem } from "./choices";
+import { facesIn, hasFaces, sizeProblem, whyNotReady } from "./choices";
 import { solidsBefore, type Trouble, useLook } from "./look";
 import {
   addWall,
-  cancelShell,
   chooseFace,
   choosePart,
   chooseThickness,
   chooseWay,
-  finishShell,
+  closeShell,
   pickAgain,
   pickFor,
   removeFace,
   removeWall,
-  whyNotDone,
 } from "./mode";
 import { type Draft, type List, useShell } from "./state";
 
@@ -109,7 +106,7 @@ const NONE: Trouble[] = [];
 /** The panel of the shell that is being made or changed. */
 export function ShellTool() {
   const draft = useShell((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
   if (!draft || !document) return null;
@@ -121,12 +118,8 @@ export function ShellTool() {
     <ToolPanel
       key={draft.id ?? ""}
       title={name ?? "Shell"}
-      whyNotOk={whyNotDone(draft)}
-      onOk={finishShell}
-      onCancel={() => {
-        say("");
-        cancelShell();
-      }}
+      onClose={closeShell}
+      needs={whyNotReady(draft)}
       scrolls
       keepsFocus={!hasFaces(draft) || draft.replacing !== undefined}
     >
@@ -139,7 +132,10 @@ export function ShellTool() {
         troubles={troubles.filter((each) => each.list === "open")}
       />
       {draft.part && !draft.open.length && (
-        <p className="text-small text-muted">Without an open face, it is hollow and closed.</p>
+        <p className="text-small text-muted">
+          Without an open face, it is hollow and closed.
+          {!draft.id && !draft.isTouched && !madeNow() && " Press Enter to keep it like that."}
+        </p>
       )}
       <NumberField
         label="Thickness"

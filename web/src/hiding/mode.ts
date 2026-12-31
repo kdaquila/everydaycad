@@ -1,3 +1,4 @@
+import { isPanelOpen, mustWait } from "@/saving/panels";
 import { listed, namesOf } from "@/deleting/words";
 import { rememberClick, useLastClick } from "@/model/lastClick";
 import { hover, useSelection } from "@/model/selection";
@@ -52,10 +53,7 @@ export function whyNotHide(parts = chosen()) {
   const piece = parts.find((id) => used.has(id));
   if (piece !== undefined)
     return `${names([piece])} is a piece of ${names([wholeOf(document, piece)])} now. Hide or show that instead.`;
-  if (areHidden(parts)) return undefined;
-  const atWork = partsAtWork();
-  const busy = parts.filter((id) => atWork.has(id));
-  return busy.length ? `Finish what you are doing with ${names(busy)} first.` : undefined;
+  return undefined;
 }
 
 /** Hides these parts, or shows them if all of them are hidden. */
@@ -65,6 +63,9 @@ export function switchHidden(parts = chosen()) {
     say(problem);
     return;
   }
+  const atWork = partsAtWork();
+  const isBusy = !areHidden(parts) && parts.some((id) => atWork.has(id));
+  if (isBusy && isPanelOpen() && mustWait(() => switchHidden(parts))) return;
   const hidden = new Set(hiddenIds());
   if (areHidden(parts)) {
     for (const id of parts) hidden.delete(id);

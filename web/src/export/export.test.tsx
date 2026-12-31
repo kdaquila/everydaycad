@@ -84,7 +84,7 @@ afterEach(() => {
 const start = () => act(() => runCommand(commandOf("export")));
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (name: string) => fireEvent.click(button(name));
-const ok = () => act(async () => press("OK"));
+const ok = () => act(async () => press("Export"));
 const panel = () => screen.queryByRole("form", { name: "Export" });
 const key = (name: string) =>
   act(async () => onKeyDown(new KeyboardEvent("keydown", { key: name })));
@@ -115,12 +115,12 @@ test("the part that something is selected on goes by itself, under its own name"
 test("parts can still be selected while the panel is open", async () => {
   start();
   press("Selected");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   act(() => select({ kind: "part", part: "plate", name: "" }));
   act(() => select({ kind: "part", part: "arm", name: "" }, true));
   expect(panel()?.textContent).toContain("2 parts: Plate, Arm");
   act(() => select({ kind: "part", part: "idea", name: "" }));
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
 });
 
 test("STL asks how fine, and says its units", async () => {
@@ -198,13 +198,13 @@ test("nothing is saved once the panel is closed, and it can't be asked for twice
   useServer.setState({ stopExport });
   start();
   await ok();
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   await ok();
   expect(exportParts).toHaveBeenCalledTimes(1);
   press("Selected");
   expect(said()).toBe("It is being made. This can take a moment.");
   expect(button("Selected").ariaPressed).not.toBe("true");
-  press("Cancel");
+  press("Close");
   expect(stopExport).toHaveBeenCalledTimes(1);
   await act(async () => resolve?.({ data: new Uint8Array(1) }));
   expect(saved).toEqual([]);
@@ -220,10 +220,6 @@ test("Enter exports, Esc closes it, and so do another tool and another document"
   start();
   act(() => startPlacing("plane"));
   expect(isExporting()).toBe(false);
-  start(); // What is being made isn't in the file yet.
-  expect(isExporting()).toBe(false);
-  expect(said()).toBe("Finish the plane first.");
-  press("Cancel");
   start();
   act(() => renameDocument("hinge", "Door"));
   expect(isExporting()).toBe(true);
@@ -272,7 +268,7 @@ test("a mesh can't be in a STEP file, and the panel says why", async () => {
   press("STEP");
   const form = screen.getByRole("form", { name: "Export" });
   expect(form.textContent).toContain('"Scan" is a mesh. STEP only holds exact shapes.');
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   press("STL");
   expect(form.textContent).not.toContain("is a mesh");
   press("SVG");
@@ -291,7 +287,7 @@ test("a mesh can't be in a STEP file, and the panel says why", async () => {
 const drawn = { kind: "step", part: "", name: "drawn" } as const;
 const outlined = (size: [number, number]) => ({ data: new Uint8Array(3), size });
 
-test("a selected sketch goes in an SVG, and its size shows before OK", async () => {
+test("a selected sketch goes in an SVG, and its size shows before exporting", async () => {
   exportParts.mockResolvedValue(outlined([80, 50.5]));
   select(drawn);
   await act(async () => start());
@@ -313,7 +309,7 @@ test("a face can be picked while the panel is open, but only one", async () => {
   start();
   await act(async () => press("DXF"));
   expect(panel()?.textContent).toContain("Click a flat face in the view, or a sketch in the list.");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   expect(exportParts).not.toHaveBeenCalled();
   const top = { kind: "face", part: "arm", name: "arm-push/top" } as const;
   await act(async () => select(top));
@@ -321,7 +317,7 @@ test("a face can be picked while the panel is open, but only one", async () => {
   await act(async () => select(drawn, true));
   expect(panel()?.textContent).toContain("Select only one sketch or flat face.");
   await act(async () => select({ kind: "part", part: "arm", name: "" }));
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   await act(async () => select(top));
   await ok();
   expect(saved).toEqual(["Top of Push arm.dxf"]);
@@ -333,7 +329,7 @@ test("only the outline of what is selected now counts, and it follows the file",
   select(drawn);
   start();
   expect(panel()?.textContent).toContain("Working out the size…");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   act(() => renameDocument("hinge", "Door"));
   expect(answers).toHaveLength(2);
   await act(async () => answers[0]?.(outlined([1, 1])));
@@ -341,7 +337,7 @@ test("only the outline of what is selected now counts, and it follows the file",
   const problems = [{ where: "documents/hinge/steps/drawn", message: "A line has no length." }];
   await act(async () => answers[1]?.({ about: "Nothing was exported.", problems }));
   expect(panel()?.textContent).toContain("DrawnA line has no length.");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(button("Export").ariaDisabled).toBe("true");
   press("STEP");
   expect(panel()?.textContent).not.toContain("Nothing was exported.");
 });

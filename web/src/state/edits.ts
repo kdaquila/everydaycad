@@ -2071,15 +2071,25 @@ export function countMissing(file: EcadFile, name: string) {
 }
 
 /** How many sizes in the file, or in part of it, use a variable. */
-function countUses(data: unknown, name: string) {
-  let count = 0;
+const countUses = (data: object, name: string) => usedBy(data).get(name) ?? 0;
+
+/** Every name that sizes in here use, and how many do. */
+function countNames(data: object) {
+  const counts = new Map<string, number>();
   mapText(data, (text, field) => {
-    if (SIZES.has(field) && [...text.matchAll(FORMULA_PART)].some(([, used]) => used === name)) {
-      count++;
-    }
+    const names = SIZES.has(field) ? [...text.matchAll(FORMULA_PART)].map(([, used]) => used) : [];
+    for (const name of new Set(names)) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
     return text;
   });
-  return count;
+  return counts;
+}
+
+/** Going through a long file takes a while, and a change leaves nearly all of it as it was. */
+const counted = new WeakMap<object, ReturnType<typeof countNames>>();
+function usedBy(data: object) {
+  const known = counted.get(data) ?? countNames(data);
+  counted.set(data, known);
+  return known;
 }
 
 /** What uses a variable, by name: other variables, and the steps and joints of every document. */

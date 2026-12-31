@@ -1,50 +1,28 @@
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { whyNotBesideCombine } from "@/combining/state";
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
-import { whyNotBesideBlend } from "@/blend/state";
-import { whyNotBesideLoft } from "@/loft/state";
-import { whyNotBesideArray } from "@/array/state";
-import { whyNotBesideMirror } from "@/mirror/state";
-import { whyNotBesideShell } from "@/shell/state";
-import { whyNotBesideThread } from "@/thread/state";
-import { whyNotBesideExtrude } from "@/extrude/state";
-import { whyNotBesideHole } from "@/hole/state";
-import { whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { shownParts } from "@/model/open";
 import { wholeParts } from "@/section/shown";
-import { isSame } from "@/isSame";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { drawnPlanes, madePlanes } from "@/plane/bases";
-import { whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import type { Solid } from "@/server/shapes";
-import { type OpenClash, type ServerState, useServer } from "@/server/store";
-import type { EcadFile, Position, Sketch, Variable } from "@/format";
-import {
-  changeIds,
-  newIdOf,
-  oldDocumentId,
-  renameInFormulas,
-  withNewIds,
-  withNewItems,
-} from "@/state/edits";
+import { type ServerState, useServer } from "@/server/store";
+import type { Position, Sketch } from "@/format";
+import { newIdOf, oldDocumentId } from "@/state/edits";
+import { addPanel, mustWait } from "@/saving/panels";
 import * as files from "@/state/file";
-import { someone, whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
 import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
-import { afterAdding } from "./adding";
-import { BRING, cornersOf, useBringing } from "./bringing/state";
+import { afterAdding, isAdding } from "./adding";
+import { finishBringing } from "./bringing/bringing";
+import { BRING, cornersOf, isBringing, useBringing } from "./bringing/state";
 import { type Place, placeOf, solvedIn, useBuilt } from "./built";
 import { escapeBox, keepBox, useSizing } from "./dimensions/sizing";
 import { linesOf } from "./lines";
 import { ORIGIN_PLANES, type Plane, planeOf, toSketch, toSpace } from "./plane";
-import { isSameSketch } from "./sameSketch";
-import { holdsOthers, isUsed, sayWhatLost } from "./shown";
-import { type Open, openSketch, type Start, useSketch } from "./state";
+import { holdsOthers, isUsed } from "./shown";
+import { isSketching, openSketch, type Start, useSketch } from "./state";
 import { toolCalled } from "./tools";
 
 /* Starting a sketch, drawing in it, and leaving it. */
@@ -95,23 +73,7 @@ export function startOn(
   };
 }
 
-export const whyNotStart = () =>
-  files.whyNoDocument() ??
-  (get().open ? "Finish the sketch first." : undefined) ??
-  whyNotBesidePlacing() ??
-  whyNotBesideExtrude() ??
-  whyNotBesideBlend() ??
-  whyNotBesideShell() ??
-  whyNotBesideThread() ??
-  whyNotBesideArray() ??
-  whyNotBesideMirror() ??
-  whyNotBesideLoft() ??
-  whyNotBesideCombine() ??
-  whyNotBesideHole() ??
-  whyNotBesideQuick() ??
-  whyNotBesideJoint() ??
-  whyNotBesideDeleting() ??
-  whyNotBesideSection();
+export const whyNotStart = files.whyNoDocument;
 
 /**
  * Starts on the plane or face that is selected, or else asks for one. An imported drawing can go in
@@ -120,6 +82,7 @@ export const whyNotStart = () =>
 export function startSketch(withDrawing = false) {
   // A drawing that waits for a plane already goes in the sketch that this starts.
   if (get().isPicking && isForDrawing && !withDrawing) return;
+  if (mustWait(() => startSketch(withDrawing))) return;
   isForDrawing = withDrawing;
   const { selected } = useSelection.getState();
   const made = madePlanes().find(({ id }) => id === selectedStep());
@@ -155,7 +118,7 @@ export function sketchOn({ on, part, place }: Start) {
   stopPicking();
   const id = files.addSketch(on, part);
   if (!id) return;
-  enter({ id, place });
+  enter({ id, place, isNew: true });
   if (withDrawing) startTool(BRING);
 }
 
@@ -169,6 +132,8 @@ export function whyNotOpen(id: string | undefined) {
 }
 
 export function editSketch(id: string | undefined) {
+  if (id !== undefined && id === get().open?.id) return;
+  if (mustWait(() => editSketch(id))) return;
   const problem = whyNotOpen(id);
   const before = files.sketchIn(files.currentDocument(), id);
   const place = before && placeOf(before);
@@ -177,7 +142,7 @@ export function editSketch(id: string | undefined) {
     return;
   }
   stopPicking();
-  enter({ id: before.id, place, before });
+  enter({ id: before.id, place });
 }
 
 /** The step that is selected in the list. */
@@ -187,13 +152,11 @@ export function selectedStep() {
   return selected.length === 1 && only?.kind === "step" ? only.name : undefined;
 }
 
-function enter(sketch: { id: string; place: Place; before?: Sketch }) {
+function enter(sketch: { id: string; place: Place; isNew?: boolean }) {
   const { pose, facing } = heading();
   select(null);
   hover(null);
-  const nobody = { earlier: [], others: [] };
-  crossed = [];
-  set({ open: { ...sketch, ...nobody, view: { pose, facing } }, tool: undefined, mark: undefined });
+  set({ open: { ...sketch, view: { pose, facing } }, tool: undefined, mark: undefined });
   backToSketch();
 }
 
@@ -290,129 +253,55 @@ function leave() {
   flyTo(open.view.pose, open.view.facing);
 }
 
-/** The check mark. Everything is saved already, or about to be, so this only closes the sketch. */
-export function finishSketch() {
-  stopTool();
-  void keepBox();
-  const { open } = get();
-  afterAdding(() => {
-    const sketch = openSketch();
-    // What was typed can't be used, and the box says why.
-    if (useSizing.getState().box || !open || get().open?.id !== open.id) return;
-    leave();
-    if (sketch) select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
-  });
-}
-
-const stepIn = (file: EcadFile, id: string) =>
-  file.documents.flatMap(({ steps }) => steps).find((step) => step.id === id);
-
-interface Outcome {
-  /** The sketch it is about. Something else can clash in the same save. */
-  sketch: string;
-  /** What to say until it is known how it went. */
-  meanwhile: string;
-  /** What to say when all of it worked, or some of it clashed with what they did. */
-  done: () => string;
-  clashed: (who: string) => string;
-  /** What to say when it couldn't be saved, if the page doesn't show it as done either. */
-  failed?: string;
-}
-
-/** Says how it went once the server has answered, unless there is something newer to read by then. */
-function sayWhenSaved({ sketch, meanwhile, done, clashed, failed }: Outcome) {
-  const { clashes: known, notice: old } = useServer.getState();
-  let said = meanwhile;
-  const isAbout = ({ file, base }: OpenClash) => {
-    const [mine, theirs] = [file, base].map((each) => stepIn(each, sketch));
-    return !isSame(mine, theirs);
-  };
-  const change = (text: string) => {
-    said = text;
-    say(text);
-  };
-  say(meanwhile);
-  const stop = useServer.subscribe((now, was) => {
-    const isOther = now.name !== was.name && now.file !== was.file;
-    if (isOther || useWindow.getState().notice !== said) {
-      stop();
-      if (isOther && said === meanwhile && failed) say("");
-      return;
-    }
-    const problem = now.notice?.kind === "failed" && now.notice !== old ? now.notice : undefined;
-    if (problem && failed) change(failed);
-    if (problem && !problem.isRetried) stop();
-    if (problem || !now.saved) return;
-    stop();
-    const clashes = now.clashes.filter((clash) => !known.includes(clash) && isAbout(clash));
-    change(clashes.length ? clashed(whoMade(clashes.flatMap((clash) => clash.by))) : done());
-  });
-}
-
-/**
- * Puts everything back to how it was before the sketch was opened. Undo brings it back. What someone
- * else changed in it meanwhile stays.
- */
-export function cancelSketch() {
-  settleTool();
+/** Closes the sketch. All that was drawn stays, except for a new sketch with nothing in it. */
+function close() {
+  stopPicking();
   const { open } = get();
   const sketch = openSketch();
+  if (!open) return;
+  stopTool();
+  const { box } = useSizing.getState();
   leave();
-  if (!open || !sketch) return;
-  const { before, earlier, others } = open;
-  const who = whoMade(others);
-  if (before) {
-    if (isSame(sketch, before) && !earlier.length) return;
-    files.changeSketch(sketch.id, () => before);
-    files.takeBackInSketch(sketch.id, earlier, others);
-    const undid = others.length
-      ? `Undid your changes to ${sketch.name}, and nothing that ${who} did.`
-      : `Undid the changes to ${sketch.name}. Ctrl+Z brings them back.`;
-    const withLost = (text: string) =>
-      [text, sayWhatLost(sketch, files.currentDocument())].filter(Boolean).join(" ");
-    // Only the server can take back what was drawn before someone else's change.
-    const waits = earlier.length > 0 && {
-      meanwhile: `Undoing your changes to ${sketch.name}…`,
-      failed: `Couldn't undo all of your changes to ${sketch.name}.`,
-    };
-    sayWhenSaved({
-      sketch: sketch.id,
-      meanwhile: withLost(undid),
-      done: () => withLost(undid),
-      clashed: (them) =>
-        withLost(
-          `Undid your changes to ${sketch.name}, except where ${them} changed the same thing. Choose above which to keep.`,
-        ),
-      ...waits,
-    });
-  } else if (others.length) {
-    say(`Kept ${sketch.name}, because ${who} changed it too.`);
-  } else if ([isUsed, holdsOthers].some((check) => check(sketch.id, files.currentDocument()))) {
-    say(`Kept ${sketch.name}, because another step uses it.`);
-  } else {
-    files.removeStep(sketch.id);
-    if (isEmpty(sketch)) return;
-    const deleted = `Deleted ${sketch.name}. Ctrl+Z brings it back.`;
-    sayWhenSaved({
-      sketch: sketch.id,
-      meanwhile: deleted,
-      done: () => deleted,
-      clashed: (them) =>
-        `${sketch.name} is still there, because ${them} changed it too. Choose above which to keep.`,
-    });
-  }
+  if (box?.problem) say(`The last size wasn't kept. ${box.problem}`);
+  if (!sketch) return;
+  const isNeeded = [isUsed, holdsOthers].some((check) => check(sketch.id, files.currentDocument()));
+  if (open.isNew && isEmpty(sketch) && !isNeeded) files.removeStep(sketch.id);
+  else select({ kind: "step", part: sketch.part ?? "", name: sketch.id });
 }
 
-/** Enter: stops what is being drawn, and otherwise leaves. Gives back whether it was for this. */
-export function onEnter() {
-  const { isPicking, open } = get();
-  if (isPicking) say(PICK_ONE);
-  else if (open && !stopTool()) finishSketch();
-  return isPicking || Boolean(open);
+/** Whether something that was drawn or typed is still with the engine. Then this is done after that. */
+function waitsFor(then: () => void) {
+  if (!get().open) return false;
+  stopTool();
+  const { box } = useSizing.getState();
+  if (box && !box.problem) void keepBox();
+  if (!isAdding()) return false;
+  afterAdding(then);
+  return true;
+}
+
+export function closeSketch() {
+  if (!waitsFor(closeSketch)) close();
+}
+
+addPanel({
+  isOpen: isSketching,
+  close,
+  waitsFor,
+  enter: () => onEnter(),
+  escape: () => onEscape(),
+  hasRoom: true,
+});
+
+/** Enter: stops what is being drawn, and otherwise leaves. */
+function onEnter() {
+  if (isBringing()) finishBringing();
+  else if (get().isPicking) say(PICK_ONE);
+  else if (!stopTool()) closeSketch();
 }
 
 /** Esc: goes back one thing at a time, and never loses anything that was drawn. */
-export function onEscape() {
+function onEscape() {
   const { isPicking, open, tool } = get();
   if (isPicking) {
     stopPicking();
@@ -422,13 +311,10 @@ export function onEscape() {
     if (tool) {
       toolCalled(tool)?.leave?.();
       set({ tool: undefined });
-    } else if (!open.before && isEmpty(openSketch())) {
-      cancelSketch();
     } else {
-      say("Press Enter or ✓ to leave the sketch.");
+      closeSketch();
     }
   }
-  return isPicking || Boolean(open);
 }
 
 // Keeping up with the file
@@ -443,81 +329,12 @@ function follow() {
 }
 files.useFile.subscribe(follow);
 
-type Drawn = Pick<Open, "before" | "earlier" | "others">;
-
-/** The changes by others in the open sketch, with what ✗ had to go back to before and after each. */
-let crossed: { from: EcadFile; to: EcadFile; before: Drawn; after: Drawn }[] = [];
-
-/** What someone else changes in the open sketch isn't for ✗ to undo. */
-function followOthers(was: ServerState, now: ServerState) {
+/** Something else can have used the same id meanwhile. */
+function followId(was: ServerState, now: ServerState) {
   const { open } = get();
-  if (!open || !was.file || !now.file || now.file === was.file) return;
-  if (files.isMadeHere()) {
-    // Undoing what someone else did counts as well. Then ✗ doesn't bring it back.
-    const undone = crossed.find(({ from, to }) => from === now.file && to === was.file);
-    const redone = crossed.find(({ from, to }) => from === was.file && to === now.file);
-    const drawn = undone?.before ?? redone?.after;
-    if (drawn) set({ open: { ...open, ...drawn } });
-    return;
-  }
-  if (now.newIds && now.newIds !== was.newIds) {
-    const ids = now.newIds;
-    const old = oldDocumentId(ids, files.useFile.getState().currentId);
-    const document = was.file.documents.find((each) => each.id === old);
-    if (!document) return;
-    const id = newIdOf(ids, "documents", old, "steps", open.id);
-    const change = (sketch: Sketch) => ({
-      ...withNewIds(withNewItems(sketch, old, ids), document, ids),
-      id,
-    });
-    const changeAll = (drawn: Drawn): Drawn => ({
-      others: drawn.others,
-      before: drawn.before && change(drawn.before),
-      earlier: drawn.earlier.map(({ before, after }) => ({
-        before: change(before),
-        after: change(after),
-      })),
-    });
-    crossed = crossed.map(({ from, to, before, after }) => ({
-      from: changeIds(from, ids),
-      to: changeIds(to, ids),
-      before: changeAll(before),
-      after: changeAll(after),
-    }));
-    set({ open: { ...open, id, ...changeAll(open) } });
-    return;
-  }
-  const mine = stepIn(was.file, open.id);
-  const both = stepIn(now.file, open.id);
-  if (mine?.kind !== "sketch" || both?.kind !== "sketch" || isSameSketch(mine, both)) return;
-  const by = now.notice?.kind === "news" && now.notice !== was.notice ? someone(now.notice.by) : [];
-  const clashes = now.clashes.filter((clash) => !was.clashes.includes(clash));
-  // Without news, this is something that was asked for here, such as "Use mine".
-  const others = [...open.others, ...by, ...clashes.flatMap((clash) => someone(clash.by))];
-  const { before } = open;
-  const drawn = before && !isSame(before, mine) ? [{ before, after: mine }] : [];
-  const after = { others, earlier: [...open.earlier, ...drawn], before: before && both };
-  const { others: othersBefore, earlier } = open;
-  crossed.push({
-    from: was.file,
-    to: now.file,
-    before: { others: othersBefore, earlier, before },
-    after,
-  });
-  set({ open: { ...open, ...after } });
-}
-
-/** What ✗ goes back to has to use the names that the variables have by now. */
-function followNames(was: Variable[], now: Variable[]) {
-  if (was === now || was.length !== now.length) return;
-  const names = new Set(now.map(({ name }) => name));
-  was.forEach(({ name: old }, index) => {
-    const { open } = get();
-    const { name } = now[index]!;
-    if (!open?.before || name === old || old === "pi" || names.has(old)) return;
-    const { before, earlier } = renameInFormulas(open, old, name);
-    set({ open: { ...open, before, earlier } });
-  });
+  if (!open || !was.file || !now.newIds || now.newIds === was.newIds) return;
+  const old = oldDocumentId(now.newIds, files.useFile.getState().currentId);
+  set({ open: { ...open, id: newIdOf(now.newIds, "documents", old, "steps", open.id) } });
 }
 
 useServer.subscribe((now, was) => {
@@ -527,8 +344,7 @@ useServer.subscribe((now, was) => {
     stopPicking();
   }
   followed = now.newIds;
-  followOthers(was, now);
-  followNames(was.file?.variables ?? [], now.file?.variables ?? []);
+  followId(was, now);
   follow();
 });
 

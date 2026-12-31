@@ -1,18 +1,13 @@
-import { useAreas } from "@/area/state";
 import { TOO_LATE, TWINS } from "@/extrude/mode";
-import { holdPreview } from "@/extrude/look";
 import type { EcadFile } from "@/format";
-import { whyNotNow } from "@/inserting/mode";
 import { isSame } from "@/isSame";
 import { stepsIn } from "@/model/names";
-import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { hasParts } from "@/model/open";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isAfter, pickOf } from "@/plane/bases";
-import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
 import {
   type NewId,
   newIdOf,
@@ -21,6 +16,9 @@ import {
   renameInFormulas,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import {
   closure,
@@ -35,35 +33,34 @@ import {
 import { say, useWindow } from "@/state/window";
 
 import { ASK_WHAT, draftOf, isEmpty, START, whyNotReady } from "./choices";
-import { problemNow, want } from "./look";
+import { saving } from "./look";
 import { type Draft, isArraying, type Picking, type ShapeKind, useArray } from "./state";
 
 /*
- * Repeating steps of a part, or whole parts. Nothing is in the file until OK. What a click in the view
+ * Repeating steps of a part, or whole parts. What is chosen is saved right away. What a click in the view
  * is for changes along the way, and `picking` says so.
  */
 
 const { getState: get, setState: set } = useArray;
 
-const stepIn = (id: string | undefined) =>
-  files.currentDocument()?.steps.find((step) => step.id === id);
+const stepIn = (id: string | undefined) => baseDocument()?.steps.find((step) => step.id === id);
 
 // Starting
 
 export const whyNotArray = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's nothing to repeat yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's nothing to repeat yet.");
 
 function begin(draft: Draft) {
   cancelPickAgain();
   stopPicking();
   hover(null);
-  useWindow.setState({ draft: undefined });
   select(null);
   set({ draft });
 }
 
 /** Starts with what is selected: whole parts, or the steps that made the faces. */
 export function startArray() {
+  if (mustWait(() => startArray())) return;
   const problem = whyNotArray();
   if (problem) {
     say(problem);
@@ -73,7 +70,7 @@ export function startArray() {
   const isOfWhole = selected.some(({ kind }) => kind === "part");
   begin({
     ...START,
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     of: isOfWhole ? "parts" : "steps",
     repeats: [],
     parts: [],
@@ -86,11 +83,12 @@ export function startArray() {
 }
 
 export const whyNotEditArray = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.arrayIn(files.currentDocument(), id) ? undefined : "Select an array in the list first.");
+  files.whyNoDocument() ??
+  (files.arrayIn(baseDocument(), id) ? undefined : "Select an array in the list first.");
 
 export function editArray(id: string | undefined) {
-  const document = files.currentDocument();
+  if (mustWait(() => editArray(id))) return;
+  const document = baseDocument();
   const problem = whyNotEditArray(id);
   const step = files.arrayIn(document, id);
   if (problem || !step || !document) say(problem ?? "");
@@ -155,7 +153,7 @@ const nameOf = (id: string) => stepIn(id)?.name ?? id;
 /** A step that is clicked, in the view or in the list. A click on one that is in it takes it out. */
 export function toggleStep(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = stepIn(id);
   if (!draft || !document || !step) return;
   const { repeats, part } = draft;
@@ -196,7 +194,7 @@ export function toggleStep(id: string | undefined) {
 /** The same for a whole part. A copy that another array made stands for that array. */
 export function togglePart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document || id === undefined) return;
   if (!document.parts.some((it) => it.id === id)) return;
   const copy = document.steps.filter(isArrayCopy).find(({ part }) => part === id);
@@ -274,42 +272,27 @@ export function toggleCopy(copy: CopyNumber) {
 
 // Leaving
 
-export function cancelArray() {
+function clear() {
   if (!isArraying()) return;
+  set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
-  set({ draft: undefined });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useArray,
+  ...saving,
+  whyNotReady: (draft) => whyNotReady(draft),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.arrayIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-export function finishArray() {
-  const { draft } = get();
-  if (!draft) return;
-  const isIdle = draft.before !== undefined && !draft.isTouched;
-  const problem = isIdle ? undefined : whyNotDone(draft);
-  const done = isIdle || problem ? undefined : want();
-  if (problem || (!isIdle && !done?.step)) {
-    say(problem ?? "");
-    return;
-  }
-  const next = done && holdPreview(done.file);
-  cancelArray(); // First, or it would follow its own change.
-  if (next) files.saveExtrude(() => next);
-  const step = files.arrayIn(files.currentDocument(), done?.step ?? draft.id);
-  if (step) select({ kind: "step", part: step.part ?? "", name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeArray() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && !isEmpty(draft)) finishArray();
-  else cancelArray();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeArray = () => close();
 
 // Keeping up with the file
 
@@ -333,10 +316,10 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.arrayIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
-    cancelArray();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -406,7 +389,7 @@ const isOther = (now: { name: string | null; file: EcadFile | null }, was: typeo
 
 useServer.subscribe((now, was) => {
   // Another file can have a step with the same id.
-  if (isOther(now, was)) cancelArray();
+  if (isOther(now, was)) clear();
   else {
     if (now.newIds && now.newIds !== was.newIds) followIds(was.file, now.newIds);
     followed = now.newIds;
@@ -419,13 +402,3 @@ useServer.subscribe((now, was) => {
 files.useFile.subscribe((now, was) => {
   if (now.currentId !== was.currentId) follow();
 });
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelArray();
-};
-useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
-usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));

@@ -32,7 +32,7 @@ import {
   relationshipOf,
   withRelatedPick,
 } from "./relating";
-import type { Choice, Draft, Kind, Side, Way } from "./state";
+import type { Choice, Draft, Kind, Side, Way, Warning } from "./state";
 
 /* What is chosen in the panel, read from a joint in the file and written to it again. */
 
@@ -549,4 +549,16 @@ export function withoutPlace([one, two]: Choice["sides"], slot: Draft["slot"]): 
     return [one && { ...one, x: undefined }, two];
   }
   return slot === 2 ? [alone(one), two] : [one, alone(two)];
+}
+
+/** What to warn of, for all that was changed since the panel opened. */
+export function warningsOf(draft: Draft): Warning[] {
+  const now = {
+    formulas: isChanged(draft) && !isSettled(draft) && losesFormulas(draft),
+    moved: movesLimits(draft),
+    limits: losesLimits(draft),
+  };
+  return (["formulas", "moved", "limits"] as const).filter(
+    (each) => now[each] || draft.kept?.includes(each),
+  );
 }

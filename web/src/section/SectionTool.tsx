@@ -4,9 +4,8 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { nameOf } from "@/plane/bases";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 
-import { cancelSection, chooseBase, finishSection, flipSection, typeDistance } from "./mode";
+import { chooseBase, closeSection, flipSection, typeDistance } from "./mode";
 import { useSection } from "./state";
 
 /** The panel that says where the view is cut open. The view follows right away. */
@@ -16,15 +15,7 @@ export function SectionTool() {
   if (!isOpen || !section) return null;
   const { on, isGone, distance, problem, isFlipped } = section;
   return (
-    <ToolPanel
-      title="Section view"
-      whyNotOk={problem}
-      onOk={finishSection}
-      onCancel={() => {
-        say("");
-        cancelSection();
-      }}
-    >
+    <ToolPanel title="Section view" onClose={closeSection}>
       <div>
         <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
           <span className="text-muted">Cut along</span>

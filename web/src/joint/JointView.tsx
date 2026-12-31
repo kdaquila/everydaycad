@@ -53,6 +53,7 @@ function planeAt(
     slot: 0,
     picks: [at, z, x],
     reverse: reverse ?? false,
+    isTouched: false,
   })?.plane;
 }
 

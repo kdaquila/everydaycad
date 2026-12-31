@@ -37,7 +37,7 @@ export function afterAdding(then: () => void) {
 
 /**
  * Does something that has to ask the engine first, after whatever else is still being tried. Undo
- * and ✓ wait for it.
+ * and closing the sketch wait for it.
  */
 export function inLine<Result>(work: () => Promise<Result>): Promise<Result> {
   const mine = line.then(work);
@@ -46,7 +46,7 @@ export function inLine<Result>(work: () => Promise<Result>): Promise<Result> {
   return mine;
 }
 
-/** Undo and ✓ wait for this too, and so does what is asked for next. It doesn't wait itself. */
+/** Undo and closing wait for this too, and so does what is asked for next. It doesn't wait itself. */
 export function waitFor(work: Promise<unknown>) {
   waiting++;
   line = Promise.allSettled([line, work]).then(() => waiting--);

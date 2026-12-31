@@ -2,21 +2,19 @@ import { act, cleanup, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
 import { commands, runCommand } from "@/commands/commands";
-import { finishExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { Position, Sketch } from "@/format";
 import { tryRules } from "@/sketch/adding";
-import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
-import { cancelSketch } from "@/sketch/mode";
+import { closeSketch } from "@/sketch/mode";
+import { useWindow } from "@/state/window";
 import { useSketch } from "@/sketch/state";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { click, drag, openInPage, sketchNow, user } from "@/sketch/tools/editing/mouseForTest";
 import { usePiece } from "@/sketch/tools/editing/piece";
 import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
-import { canUndo, openFile } from "@/state/file";
-import { useWindow } from "@/state/window";
+import { canUndo } from "@/state/file";
 
 import { letGoOfTurn, startTurning, turnTo, useMoving } from "./state";
 
@@ -111,7 +109,7 @@ test("undo waits for a piece that is still being deleted, and takes that back", 
   expect(canUndo()).toBe(true); // The drag is still there.
 });
 
-test("✓ waits for a piece that is still being deleted", async () => {
+test("Enter waits for a piece that is still being deleted", async () => {
   await openInPage(sized);
   await click([46, 10]);
   const answer = holdBack("trim");
@@ -126,47 +124,17 @@ test("✓ waits for a piece that is still being deleted", async () => {
   expect(step && ids(step)).toEqual(["d2"]);
 });
 
-test("an extrude can't start while ✓ still waits, and undo right after OK takes only that back", async () => {
+test("an extrude that is started while something is still being deleted waits for that", async () => {
   await openInPage(sized);
   await click([46, 10]);
   const answer = holdBack("trim");
   await click([46, 10]);
-  await user.keyboard("{Delete}{Enter}");
+  await user.keyboard("{Delete}");
   run("extrude");
   expect(useExtrude.getState().draft).toBeUndefined();
-  expect(useWindow.getState().notice).toBe("Finish the sketch first.");
   await answer();
   expect(useSketch.getState().open).toBeUndefined();
-  const trimmed = openFile();
-
-  run("extrude");
   expect(useExtrude.getState().draft?.sketch).toBe(sized.id);
-  // The engine has to say what the areas are now, and nobody has to wait to type.
-  act(() => finishExtrude());
-  expect(useWindow.getState().notice).toMatch(/^Still building/);
-  expect(useExtrude.getState().draft).toBeDefined();
-  const solids: Solids = {
-    name: "test.ecad.json",
-    revision: "2",
-    parts: [],
-    problems: [],
-    sketches: [
-      {
-        id: sized.id,
-        plane: { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
-        outline: [],
-        points: {},
-        radii: {},
-        outside: {},
-        areas: [{ around: ["l1", "l2", "l3", "l4"], size: 800, outlines: [], is_in_whole: true }],
-      },
-    ],
-  };
-  act(() => useServer.setState({ saved: true, isBuilding: false, solids }));
-  act(() => finishExtrude());
-  expect(openFile()?.documents[0]?.steps.at(-1)?.kind).toBe("extrude");
-  undo();
-  expect(openFile()).toEqual(trimmed);
 });
 
 test("undo waits for a move that was typed", async () => {
@@ -225,7 +193,7 @@ test("undo waits for a drag that nothing has been heard of yet, and takes only t
   expect(canUndo()).toBe(true);
 });
 
-test("✓ and another tool don't lose a drag that nothing has been heard of yet", async () => {
+test("Enter and another tool don't lose a drag that nothing has been heard of yet", async () => {
   for (const key of ["{Enter}", "r"]) {
     // oxlint-disable-next-line no-await-in-loop -- One after the other.
     await openInPage(sized);
@@ -274,7 +242,7 @@ test("a piece is deleted whatever is clicked or pressed after Delete", async () 
   const answer = holdBack("trim");
   await click([46, 10]);
   await click([46, 10]);
-  await user.keyboard("{Delete}{Escape}");
+  await user.keyboard("{Delete}");
   await click([30, 30]);
   await answer();
   expect(ids(sketchNow())).toEqual(["d2"]);
@@ -309,15 +277,16 @@ test("moving a line lets go of the piece, and keeps the line selected", async ()
   expect(useEditing.getState().selected).toEqual(["l1"]);
 });
 
-test("✗ during a typed move only says what ✗ did", async () => {
+test("closing during a typed move keeps the move", async () => {
   await openInPage(sized);
   await drag([40, 0], [40, -5]);
   await click([25, 20]);
   const answer = holdBack("shift");
   await typeInX("5{Enter}");
-  act(() => cancelSketch());
+  act(() => closeSketch());
   await answer();
   expect(said()).not.toMatch(/changed meanwhile/);
+  expect(useSketch.getState().open).toBeUndefined();
 });
 
 test("a typed move that waited isn't done once ids mean something else", async () => {

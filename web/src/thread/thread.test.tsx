@@ -125,16 +125,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a click on a rod gives it the size that fits, and shows it before it is saved", async () => {
+test("a click on a rod gives it the size that fits, as soon as the view shows it", async () => {
   run("thread");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  expect(last()?.kind).not.toBe("thread");
   face(SIDE);
   await settle();
   expect(list("Size").value).toBe("M6");
-  expect(openFile()).toBe(base);
+  expect(last()).toMatchObject({ kind: "thread" });
   expect(usePreview.getState().preview?.step).toBe("thread-1");
 
-  click("OK");
+  click("Close");
   expect(last()).toEqual({
     id: "thread-1",
     name: "Thread 1",
@@ -210,7 +210,7 @@ test("one that is saved opens as it is, and keeps the rest of the step", async (
   click("Right-handed");
   click("All of it");
   fireEvent.change(list("Size"), { target: { value: "M6" } });
-  click("OK");
+  click("Close");
   expect(last()).toEqual({
     id: "screw",
     name: "Screw",
@@ -236,7 +236,7 @@ test("one that lost its face asks for another, and nothing is guessed", async ()
   answer = solidsWith([], "screw");
   face(SIDE);
   await settle();
-  click("OK");
+  click("Close");
   expect(last()).toEqual({ ...saved, face: SIDE });
 });
 
@@ -249,7 +249,8 @@ test("what the engine finds wrong is said at its field, and holds it up", async 
   type(/^Length/, "30");
   await settle();
   expect(box(/^Length/).getAttribute("aria-invalid")).toBe("true");
-  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
+  click("Close");
+  expect(last()).not.toHaveProperty("reach");
 });
 
 test("it keeps up with new names and ids, and closes when its step is gone", () => {

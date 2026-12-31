@@ -1,12 +1,12 @@
 import { create } from "zustand";
 
 import type { CommandId } from "@/commands/commands";
-import { TOOL_SECTIONS, type ToolLists } from "@/commands/toolPlaces";
+import { type ToolLists } from "@/commands/toolPlaces";
 import { defaultOf, keepTools, useTools } from "@/state/toolChoice";
 
 export type ListName = keyof ToolLists;
 
-/** Moving the tools of one section of the tools panel. Nothing is kept until OK. */
+/** Moving the tools of one section of the tools panel. Each place is kept as soon as a tool is there. */
 interface CustomizingState {
   /** The id of the section, while it is being customized. */
   section: string | undefined;
@@ -30,40 +30,29 @@ export const useCustomizing = create<CustomizingState>(() => ({
 }));
 const { getState: get, setState: set } = useCustomizing;
 
-const inPanel = new Set<string>(
-  TOOL_SECTIONS.flatMap(({ column, flapOut }) => [...column, ...flapOut]),
-);
-
-/** While a section is being customized, no tool of the panel runs, not even from a menu or a key. */
-export function whyNotWhileCustomizing(command: string) {
-  const { section } = get();
-  if (!section || !inPanel.has(command)) return undefined;
-  return `Finish customizing ${defaultOf(section).title} in the tools panel first.`;
-}
-
 export function startCustomizing(section: string) {
   const { column, flapOut } = useTools.getState().sections.find(({ id }) => id === section)!;
   const lists = { column, flapOut };
   set({ section, lists, held: undefined, active: undefined, endedByKeys: false });
 }
 
-const end = (byKeys: boolean) =>
+export function closeCustomizing(byKeys: boolean) {
+  putBack();
   set({ section: undefined, lists: nothing, held: undefined, endedByKeys: byKeys });
-
-export function finishCustomizing(byKeys: boolean) {
-  const { section, lists } = get();
-  if (section) keepTools(section, lists);
-  end(byKeys);
 }
 
-export const cancelCustomizing = end;
+/** Keeps the lists as they are shown. */
+function keep() {
+  const { section, lists } = get();
+  if (section) keepTools(section, lists);
+}
 
-/** Only for the lists that are shown. It still takes OK to keep it. */
 export function resetTools() {
   const { section } = get();
   if (!section) return;
   const { column, flapOut } = defaultOf(section);
   set({ lists: { column, flapOut }, held: undefined });
+  keep();
 }
 
 export const listOf = (tool: CommandId, { column }: ToolLists = get().lists): ListName =>
@@ -73,13 +62,18 @@ export const listOf = (tool: CommandId, { column }: ToolLists = get().lists): Li
 export function setActive(active: CommandId) {
   const { held } = get();
   const isLeft = held?.by === "keys" && held.tool !== active;
-  set({ active, ...(isLeft && { held: undefined }) });
+  if (isLeft) putDown();
+  set({ active });
 }
 
 export const pickUp = (tool: CommandId, by: "mouse" | "keys") =>
   set({ held: { tool, by, before: get().lists }, active: tool });
 
-export const putDown = () => set({ held: undefined });
+export function putDown() {
+  if (!get().held) return;
+  set({ held: undefined });
+  keep();
+}
 
 /** Lets go of the tool, and puts all of them where they were before it was picked up. */
 export function putBack() {

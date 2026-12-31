@@ -5,12 +5,12 @@ import { TextField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
-import { useCurrentDocument } from "@/state/file";
+import { baseFile, useBaseDocument } from "@/saving/made";
 import { Said } from "@/pieces/Said";
 
 import { manyProblem, type Source, sourcesFor } from "./choices";
 import { problemNow, useLook } from "./look";
-import { cancelInsert, choose, finishInsert, isLosing, whyNotReady } from "./mode";
+import { choose, closeInsert, isLosing, whyNotReady } from "./mode";
 import { type Draft, useInsert } from "./state";
 
 function Choice({ part, isOn, whyNot }: { part: Part; isOn: boolean; whyNot?: string }) {
@@ -65,7 +65,7 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
           <PartsOf key={source.document.id} source={source} draft={draft} />
         ))}
       </div>
-      {draft.step === undefined && (
+      {draft.id === undefined && (
         <TextField
           label="How many"
           inputMode="numeric"
@@ -84,7 +84,7 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
         {problem && <Said text={problem} />}
       </output>
       <p className="text-small text-muted">
-        {draft.step === undefined ? "Copies follow the original" : "It follows the original"} when
+        {draft.id === undefined ? "Copies follow the original" : "It follows the original"} when
         that changes.
       </p>
     </>
@@ -95,17 +95,16 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
 export function InsertTool() {
   const { draft } = useInsert();
   const file = useServer((state) => state.file);
-  const document = useCurrentDocument();
-  useLook(); // What the engine says can keep OK from working.
+  const document = useBaseDocument();
+  useLook(); // What the engine says can keep it from being saved.
   if (!draft || !file || !document) return null;
   return (
     <ToolPanel
-      title={draft.step === undefined ? "Insert part" : "Copy of"}
-      whyNotOk={whyNotReady(draft)}
-      onOk={finishInsert}
-      onCancel={cancelInsert}
+      title={draft.id === undefined ? "Insert part" : "Copy of"}
+      onClose={closeInsert}
+      needs={whyNotReady(draft)}
     >
-      <Panel draft={draft} sources={sourcesFor(file, document, draft.step)} />
+      <Panel draft={draft} sources={sourcesFor(baseFile() ?? file, document, draft.id)} />
     </ToolPanel>
   );
 }

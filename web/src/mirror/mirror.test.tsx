@@ -148,12 +148,12 @@ test("a selected part gets its other half, shown first, and it is one step to un
   expect(panel()).not.toBeNull();
   expect(button("Join").ariaPressed).toBe("true");
   expect(draft()?.picking).toBe("across");
-  expect(button("OK").ariaDisabled).toBe("true");
-  await click("YZ plane");
   expect(steps()).toHaveLength(7);
+  await click("YZ plane");
+  expect(steps()).toHaveLength(8);
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "mirror" });
 
-  await click("OK");
+  await click("Close");
   expect(panel()).toBeNull();
   const made = { id: "mirror-1", name: "Mirror 1", kind: "mirror", part: "plate", across: "YZ" };
   expect(last()).toEqual(made);
@@ -166,7 +166,7 @@ test("a selected flat face is what its part is mirrored across", async () => {
   await start();
   expect(draft()).toMatchObject({ of: "parts", part: "plate", across: "plate/top" });
   await click("New part");
-  await click("OK");
+  await click("Close");
   // The top is at 10, and the part 5 up from there.
   const [part] = currentDocument()!.parts.slice(-1);
   expect(part).toMatchObject({ id: "plate-2", name: "Plate 2" });
@@ -192,7 +192,7 @@ test("features always join, and say what can't be mirrored", async () => {
   expect(notice()).toMatch(/makes the part itself/);
   await does(() => chooseWhat({ kind: "face", part: "plate", name: "hole/o1" }));
   await does(() => chooseAcross("wall/plane"));
-  await click("OK");
+  await click("Close");
   expect(last()).toMatchObject({ repeats: ["peg", "hole"], part: "plate", across: "wall/plane" });
 
   // The other half of a whole part isn't a feature.
@@ -211,7 +211,7 @@ test("a mirror is changed from the list, and so is a part that is a mirror image
   expect(screen.queryByRole("button", { name: "Join" })).toBeNull();
   await click(/^Across/);
   await click("XZ plane");
-  await click("OK");
+  await click("Close");
   expect(last()).toEqual({ ...left, across: "XZ" });
   // As drawn, the two are the mirror image of each other. The original is 5 up from there.
   expect(currentDocument()!.parts.at(-1)?.place).toEqual({ moved: [0, 0, 5] });
@@ -231,7 +231,7 @@ test("what it went across is gone, so another can be picked", async () => {
   expect(screen.getAllByText("That face is gone.").length).toBeGreaterThan(0);
   problems = [];
   await click(/plate\/top/);
-  await click("OK");
+  await click("Close");
   expect(last()).toMatchObject({ across: "plate/top" });
 });
 

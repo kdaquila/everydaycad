@@ -197,7 +197,7 @@ afterEach(() => {
   cleanup();
 });
 
-test("a click on one line takes all that it is joined to, and OK saves that", async () => {
+test("a click on one line takes all that it is joined to, and that is saved", async () => {
   run("sweep");
   // The only sketch with something to fill is the outline.
   expect(draft()).toMatchObject({ sketch: "ring", isPickingPath: true, follows: "along" });
@@ -206,8 +206,7 @@ test("a click on one line takes all that it is joined to, and OK saves that", as
   clickAt(-30, 0, 10);
   expect(names()).toEqual(["s1 route/l1", "s2 route/l2", "s3 route/l3"]);
   await settle();
-  expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "sweep" });
-  expect(steps()).toHaveLength(4); // It is only shown so far.
+  expect(steps()).toHaveLength(5);
   pick("Sharp turns", "round");
   fireEvent.click(button("New part"));
   press("Enter");
@@ -224,7 +223,7 @@ test("a click on one line takes all that it is joined to, and OK saves that", as
       items: [1, 2, 3].map((n) => ({ id: `s${n}`, on: `route/l${n}` })),
     },
   });
-  act(() => void undo());
+  while (steps().length > 4) act(() => void undo());
   expect(openFile()).toEqual(base);
 });
 
@@ -236,13 +235,22 @@ test("a sweep in a draft can be undone, also once the draft is a file", async ()
   clickAt(-30, 0, 10);
   await settle();
   // Its preview is asked for as in a file.
-  expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "sweep" });
+  expect(looked[0]?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "sweep" });
   press("Enter");
   await settle();
   expect(last()).toMatchObject({ kind: "sweep", sketch: "ring" });
   act(() => useServer.setState({ name: "pipe.ecad.json" }));
   act(() => void undo());
   expect(last()).not.toMatchObject({ kind: "sweep" });
+});
+
+test("what is changed while lines are still picked is kept", () => {
+  edit(pipe);
+  expect(draft().corners).toBe("sharp");
+  act(() => useExtrude.setState({ draft: { ...draft(), isPickingPath: true } }));
+  pick("Sharp turns", "round");
+  press("Escape");
+  expect(last()).toMatchObject({ path: { corners: "round" } });
 });
 
 test("another click takes a line out, and an edge can go in", () => {
@@ -281,7 +289,7 @@ test("a helix, by turns or by height", () => {
   expect(last()).not.toHaveProperty("path.height");
 });
 
-test("one that is there opens as it is, and OK without a change leaves it so", () => {
+test("one that is there opens as it is, and closing it without a change leaves it so", () => {
   edit(spring);
   expect(draft()).toMatchObject({
     follows: "helix",

@@ -70,7 +70,8 @@ function placeAt({ exact, pixel }: Spot): Position | undefined {
 
 function Hint() {
   const ends = useBringing((state) => state.draft?.ends);
-  if (!ends) return "Check the size, and press ✓ or Enter to put it in the sketch. Esc cancels.";
+  if (!ends)
+    return "Check the size, and press Import or Enter to put it in the sketch. Esc cancels.";
   return ends.length < 2
     ? `Click ${ends.length ? "the other place" : "two places on it that you know the distance between"}.`
     : "Type how far apart those really are, and press Enter.";

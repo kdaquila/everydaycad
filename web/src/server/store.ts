@@ -222,8 +222,9 @@ export interface ServerState {
   /**
    * Build a version of the open file without saving it. Gives its solids, or why there are none in
    * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
+   * `first` is a step that someone waits for. The answer can end there, if the rest takes long.
    */
-  showPreview: (file: EcadFile) => Promise<Solids | string | null>;
+  showPreview: (file: EcadFile, first?: string) => Promise<Solids | string | null>;
   /** Make a file for other programs from the open one, as the page has it: of parts, or of one outline. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /** Say that nobody waits for that file any more. */
@@ -621,7 +622,7 @@ function serverState(
      * that was done since is saved there too, and not in the file from before.
      */
     function goOnInCopy({ to, revision, folder: id, called, path }: CopySaved, { file }: SaveCopy) {
-      const { file: shown, solids, notice, clashes } = get();
+      const { file: shown, solids, notice } = get();
       waiting = null;
       want(null);
       clearTimeout(saveAgain);
@@ -641,8 +642,7 @@ function serverState(
         solids: solids && { ...solids, name: to },
         saved: !unsent && !asides.length,
         stuck: false,
-        // Versions of the other file can't be looked at from here.
-        clashes: clashes.map(withoutCombined),
+        // The clashes stay the same objects, as undo looks for them.
         ...(notice?.kind === "news" && { notice: withoutCombined(notice) }),
         // That one is about two files of the folder from before.
         ...(notice?.kind === "kept-copy" && { notice: null }),
@@ -1136,9 +1136,10 @@ function serverState(
         return name ? ask("pictures", { kind: "show_version", name, version }) : null;
       },
 
-      async showPreview(file) {
+      async showPreview(file, first) {
         const { name } = get();
-        const reply = name ? await askAnything({ kind: "preview", name, file }) : null;
+        const question = { kind: "preview", name, file, ...(first && { first }) };
+        const reply = name ? await askAnything(question) : null;
         if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
         if (reply?.kind !== "previewed") return null;
         return reply.solids ?? reply.problem ?? null;

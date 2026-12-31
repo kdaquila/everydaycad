@@ -1,25 +1,10 @@
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, whyNotBesideArray } from "@/array/state";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
 import { whyResting } from "@/state/resting";
-import { whyNotBesideCombine } from "@/combining/state";
-import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
-import type { EcadFile, Joint } from "@/format";
+import type { EcadFile } from "@/format";
 import { listed } from "@/deleting/words";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { isSame } from "@/isSame";
-import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { isInFile, isLine, pickOf } from "@/plane/bases";
-import { afterEnter } from "@/pieces/refusal";
-import { isPlacing, whyNotBesidePlacing } from "@/plane/state";
 import type { Taken } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import {
@@ -31,11 +16,14 @@ import {
   withNewIds,
 } from "@/state/edits";
 import { groupsWith } from "@/state/bodies";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
 import {
   choiceOf,
+  warningsOf,
   type Field,
   FIELDS,
   ENDS,
@@ -43,7 +31,6 @@ import {
   hasTurn,
   holdsNothing,
   isAmong,
-  isChanged,
   isNamed,
   isOnSame,
   NEAREST,
@@ -53,79 +40,45 @@ import {
   withoutPlace,
   withPick,
 } from "./choice";
-import { FREE, type Free, freeIn, needsX, wayRound } from "./freeing";
-import { askWhen, isLooked, jointNow } from "./look";
-import {
-  askForRelated,
-  hasOffset,
-  isRelated,
-  isRelationship,
-  withoutPick,
-  withRelatedKind,
-} from "./relating";
+import { FREE, type Free, needsX } from "./freeing";
+import { askWhen, isLooked, want } from "./look";
+import { askForRelated, hasOffset, isRelated, withoutPick, withRelatedKind } from "./relating";
 import { isSliding } from "./slide";
 import {
   type Choice,
   type Draft,
   isJointing,
-  joinedPlaces,
   type Kind,
-  type Look,
   type Side,
   useJoint,
   type Way,
-  whyNotBesideJoint,
 } from "./state";
 
 /*
- * Making a joint between two parts, and changing one. The view shows where the parts go, and nothing
- * is in the file until OK.
+ * Making a joint between two parts, and changing one. It is saved as soon as the engine
+ * knows where the parts go.
  */
 
 const { getState: get, setState: set } = useJoint;
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (isJointing()) return "Finish this joint first.";
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (isDeleting()) return whyNotBesideDeleting();
-  return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
-}
-
 export const whyNotJoint = () =>
-  whyNotNow() ??
+  files.whyNoDocument() ??
   ((files.currentDocument()?.parts.length ?? 0) < 2
     ? "A joint is between two parts, so make another part first."
     : undefined);
 
 function begin(choice: Choice, more: Partial<Draft> = {}) {
-  // Only one thing at a time can be picked for.
-  cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   const documentId = files.currentDocument()?.id ?? "";
   set({
-    draft: { ...choice, slot: 0, documentId, ...more, start: choice },
+    draft: { ...choice, slot: 0, documentId, isTouched: false, ...more, start: choice },
     aimed: undefined,
     look: undefined,
     slid: undefined,
-    isFinishing: false,
   });
 }
 
@@ -134,6 +87,7 @@ let made: Picked | undefined;
 
 /** Starts a new one, on what is selected if that can be. */
 export function startJoint() {
+  if (mustWait(startJoint)) return;
   const { selected } = useSelection.getState();
   begin(FRESH);
   for (const thing of selected) {
@@ -158,8 +112,10 @@ const lostAt = (fields: string[], place: 1 | 2) =>
 
 /** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
 export function editJoint(id: string | undefined, lost: string[] = []) {
+  if (mustWait(() => editJoint(id, lost))) return;
   const joint = files.jointIn(files.currentDocument(), id);
-  const problem = whyNotNow() ?? (joint ? whyResting(joint) : "Select a joint in the list first.");
+  const problem =
+    files.whyNoDocument() ?? (joint ? whyResting(joint) : "Select a joint in the list first.");
   if (problem || !joint) {
     say(problem ?? "");
     return;
@@ -187,11 +143,11 @@ const waysOfIt = ({ kind, slides, turns, stays }: Draft) => [kind, slides, turns
 export function change(chosen: Partial<Draft>) {
   const { draft } = get();
   if (!draft) return;
-  const next = { ...draft, ...chosen };
+  const next = { ...draft, ...chosen, isTouched: true };
   // How far it was slid says nothing about another kind, or somewhere else.
   const isOther = !isSame(waysOfIt(next), waysOfIt(draft));
   if (isOther || !isOnSame({ ...next, start: draft })) next.to = chosen.to;
-  set({ draft: next, isFinishing: false });
+  set({ draft: next });
 }
 
 export function choose(pick: Taken | string) {
@@ -379,95 +335,63 @@ export function whyNotDone(draft: Draft) {
   );
 }
 
-/** Why going somewhere else can't finish it right now. By itself, OK waits for the engine. */
-export const whyNotYet = (draft: Draft) =>
-  whyNotDone(draft) ??
-  ((isLooked(get().look) && !isSliding()) || (draft.id && !isChanged(draft))
-    ? undefined
-    : "The engine is still working out where the parts go. Try again in a moment.");
+/** Whether only the engine is missing. */
+function isWaiting() {
+  const { draft, look } = get();
+  return Boolean(draft?.isTouched && !whyNotDone(draft) && (!isLooked(look) || isSliding()));
+}
 
 // Leaving
 
-export function cancelJoint() {
+function clear() {
   if (!isJointing()) return;
-  set({
-    draft: undefined,
-    aimed: undefined,
-    look: undefined,
-    slid: undefined,
-    isFinishing: false,
-  });
+  set({ draft: undefined, aimed: undefined, look: undefined, slid: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Leaves the panel, with the joint selected. */
-function leaveOn(id: string) {
-  cancelJoint();
-  if (!files.jointIn(files.currentDocument(), id)) return;
-  made = { kind: "joint", part: "", name: id };
-  select(made);
-}
-
-/** What says in the file which way round the engine put a joint. */
-function roundIn(joint: Joint, { flips = false, halves = false }: Look): Partial<Joint> {
-  if (isRelationship(joint)) return flips ? { reverse: true } : {};
-  const [first, second] = joint.places ?? [];
-  if (!first || !second) return {};
-  return { places: [first, wayRound(second, freeIn(joint).turns, flips, halves)] };
-}
-
-/** If the engine is still at it, it is done as soon as that has an answer. */
-export function finishJoint() {
-  const { draft, look } = get();
-  const file = files.openFile();
-  if (!draft || !file) return;
-  // Whatever was wrong with it before is still in the file, and leaving changes nothing about that.
-  if (draft.id && !isChanged(draft) && !draft.sides.some((side) => side && lostIn(side).length)) {
-    leaveOn(draft.id);
-    return;
-  }
-  const problem = whyNotDone(draft);
-  if (problem) {
-    set({ isFinishing: false });
-    say(problem);
-    return;
-  }
-  const joint = jointNow(draft, file);
-  if (!joint || !look || !isLooked(look) || isSliding()) {
-    set({ isFinishing: true });
-    return;
-  }
-  const [first, second] = look.sits ?? [];
-  const sits = first && { places: second ? [first, second] : [first] };
-  const flipped = draft.isNearest && (look.flips || look.halves) && roundIn(joint, look);
-  const places = joinedPlaces(get()) ?? {};
-  cancelJoint(); // First, or it would follow its own change.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
-  files.putJoint({ ...joint, ...sits, ...flipped } as Joint, places);
-  leaveOn(joint.id);
-  say(look.warnings.join(" "));
-}
-
-/**
- * Esc keeps what was done, like in every other tool. While there is something left to pick, it only
- * closes what has nothing filled in. Gives back whether it was for this.
- */
-export function escapeJoint() {
+/** Goes on from what is in the file now, as if it had just been opened. */
+function takeOver(id: string) {
   const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (askFor(draft) && !isChanged(draft)) cancelJoint();
-  else finishJoint();
-  return true;
+  const joint = files.jointIn(files.currentDocument(), id);
+  if (!draft || !joint) return;
+  // Two places that meet by now don't say that the parts were to stay.
+  const start = { ...choiceOf(joint, isLine), ...(draft.stays && { stays: true }) };
+  set({
+    draft: { ...draft, to: undefined, ...start, start, id, before: joint, isTouched: false },
+  });
 }
 
-useJoint.subscribe(({ look, slid, isFinishing }, before) => {
-  const isNew = look !== before.look || slid !== before.slid;
-  if (!isFinishing || !isNew || !isLooked(look) || isSliding()) return;
-  finishJoint();
-  afterEnter();
+const { close } = makeSaver({
+  useDraft: useJoint,
+  want,
+  isChecked: () => !isSliding(),
+  problem: () => undefined,
+  whyNotReady: whyNotDone,
+  isWaiting,
+  watch(check) {
+    useJoint.subscribe(({ look, slid }, was) => {
+      if (look !== was.look || slid !== was.slid) check();
+    });
+    useServer.subscribe(({ connection, engine }, was) => {
+      if (connection !== was.connection || engine !== was.engine) check();
+    });
+  },
+  clear,
+  // A new one goes on from where the parts were before it.
+  saved() {
+    const { draft } = get();
+    if (draft?.id) takeOver(draft.id);
+  },
+  settle: takeOver,
+  pick(id) {
+    made = { kind: "joint", part: "", name: id };
+    select(made);
+  },
 });
+
+/** Closes the panel. All that was done stays. */
+export const closeJoint = () => close();
 
 // Keeping up with the file
 
@@ -486,7 +410,7 @@ function findAgain() {
   ];
   const sides = found(draft.sides);
   if (!isSame(sides, draft.sides))
-    change({ sides, start: { ...draft.start, sides: found(draft.start.sides) } });
+    set({ draft: { ...draft, sides, start: { ...draft.start, sides: found(draft.start.sides) } } });
 }
 
 /** A place without the marks on what isn't among these any more. */
@@ -510,14 +434,15 @@ function follow() {
   const document = files.currentDocument();
   const joint = files.jointIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !joint)) {
-    cancelJoint();
+    clear();
     return;
   }
   if (joint && !isSame(joint, draft.before)) {
     const start = choiceOf(joint, isLine);
     // What was changed here stays, and the rest is as it is in the file now.
-    const now = isChanged(draft) ? {} : start;
-    change({ ...now, before: joint, start });
+    const now = draft.isTouched ? {} : { to: undefined, ...start };
+    const kept = draft.isTouched ? warningsOf(draft) : draft.kept;
+    set({ draft: { ...draft, ...now, before: joint, start, kept } });
     return;
   }
   const isThere = (side: Side | undefined) => document.parts.some(({ id }) => id === side?.part);
@@ -565,7 +490,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a joint with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelJoint();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -578,5 +503,5 @@ useServer.subscribe((now, before) => {
 });
 files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
-  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) cancelJoint();
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) clear();
 });

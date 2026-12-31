@@ -4,7 +4,7 @@ import type { EcadDocument } from "@/format";
 import { fitting } from "@/model/fits";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { useCurrentDocument } from "@/state/file";
+import { useBaseDocument } from "@/saving/made";
 import {
   closure,
   isRepeating,
@@ -41,7 +41,7 @@ function arraysBefore(
 
 /** The lines of the edges on copies that these stand for, without those of the edges themselves. */
 export function useOnCopies(names: string[], draft: Draft | undefined) {
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const saved = useServer((state) => state.solids);
   const base = useLook((state) => state.base?.solids);
   const solids = draft?.id ? base : saved;

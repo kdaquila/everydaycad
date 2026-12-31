@@ -6,10 +6,9 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { areOne, groundedIn, stayingIn } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
-import { say } from "@/state/window";
 
-import { cancelRigidGroup, finishRigidGroup, togglePart, whyNotDone } from "./mode";
-import { type Draft, isGroupChanged, useGrouping } from "./state";
+import { closeRigidGroup, togglePart, whyNotDone } from "./mode";
+import { type Draft, useGrouping } from "./state";
 
 /** What holding these together means for what is there already. */
 function meaningOf({ id, parts }: Draft, document: EcadDocument) {
@@ -83,12 +82,8 @@ export function GroupTool() {
     <ToolPanel
       key={draft.id ?? "new"}
       title={name ?? "New rigid group"}
-      whyNotOk={draft.id && !isGroupChanged(draft) ? undefined : whyNotDone(draft)}
-      onOk={finishRigidGroup}
-      onCancel={() => {
-        say("");
-        cancelRigidGroup();
-      }}
+      onClose={closeRigidGroup}
+      needs={draft.id && !draft.isTouched ? undefined : whyNotDone(draft)}
       // Clicking the parts comes first, and Enter works from the view too.
       keepsFocus
       scrolls

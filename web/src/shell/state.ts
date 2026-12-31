@@ -43,6 +43,3 @@ interface ShellState {
 export const useShell = create<ShellState>(() => ({}));
 
 export const isShelling = () => useShell.getState().draft !== undefined;
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideShell = () => (isShelling() ? "Finish the shell first." : undefined);

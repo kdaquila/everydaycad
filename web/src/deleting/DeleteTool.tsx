@@ -308,8 +308,8 @@ export function DeleteTool() {
   return (
     <ToolPanel
       title={`Delete ${whatGoes(deletion, document)}`}
-      onOk={finishDeleting}
-      onCancel={cancelDeleting}
+      action={{ name: "Delete", run: finishDeleting }}
+      onClose={cancelDeleting}
     >
       <Panel deletion={deletion} document={document} />
     </ToolPanel>

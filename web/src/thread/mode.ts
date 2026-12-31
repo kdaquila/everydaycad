@@ -1,73 +1,40 @@
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { useAreas } from "@/area/state";
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { holdPreview } from "@/extrude/look";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Thread, ThreadSize } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
-import { whyNotBesideJoint } from "@/joint/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { hasParts } from "@/model/open";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { whyNotWith } from "@/model/works";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import { awake } from "@/state/combining";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
-import { choicesOf, fileWith, PICK_ROUND, whyNotReady } from "./choices";
+import { choicesOf, PICK_ROUND, whyNotReady } from "./choices";
 import { endsOf, isRound } from "./ends";
-import { faceCalled, problemNow, solidOf } from "./look";
+import { faceCalled, saving, solidOf } from "./look";
 import { pitchOf, sizesFor } from "./sizes";
-import { type Draft, isThreading, useThread, whyNotBesideThread } from "./state";
+import { type Draft, isThreading, useThread } from "./state";
 
-/* Marking a round face as threaded, and changing that. Nothing is in the file until OK. */
+/* Marking a round face as threaded, and changing that. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useThread;
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  return (
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideLoft() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection()
-  );
-}
-
 export const whyNotThread = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's no part with a round face yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part with a round face yet.");
 
 /** Starts with the round face that is selected, if there is one. */
 export function startThread() {
+  if (mustWait(() => startThread())) return;
   const { selected } = useSelection.getState();
   begin({
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     pitch: "1",
     isWhole: true,
     distance: "",
@@ -84,19 +51,19 @@ function begin(draft: Draft) {
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft });
 }
 
 export const whyNotEditThread = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.threadIn(files.currentDocument(), id) ? undefined : "Select a thread in the list first.");
+  files.whyNoDocument() ??
+  (files.threadIn(baseDocument(), id) ? undefined : "Select a thread in the list first.");
 
 /** Opens a thread. If its face is lost, it asks for another one. */
 export function editThread(id: string | undefined) {
+  if (mustWait(() => editThread(id))) return;
   const problem = whyNotEditThread(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.threadIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -189,7 +156,7 @@ export function chooseRound(thing: Picked | null) {
     say("That face isn't at an end of the round one. Click one that touches it there.");
   else if (!isRound(face)) say(`That isn't a round face. ${PICK_ROUND}`);
   else if (draft.id && part !== draft.part) {
-    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is a face of another part. This thread is on ${own ?? "one part"}.`);
   } else {
     say("");
@@ -226,42 +193,27 @@ export function pickRoundAgain() {
 
 // Leaving
 
-export function cancelThread() {
+function clear() {
   if (!isThreading()) return;
   set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useThread,
+  ...saving,
+  whyNotReady: (draft) => whyNotReady(draft),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.threadIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+});
 
-export function finishThread() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelThread(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.threadIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeThread() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched && draft.face) finishThread();
-  else cancelThread();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeThread = () => close();
 
 // Keeping up with the file
 
@@ -280,10 +232,10 @@ const chosen = ({ face, size, pitch, isWhole, start, distance, isLeft }: Draft) 
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.threadIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
-    cancelThread();
+    clear();
     return;
   }
   if (step && !isSame(step, draft.before)) {
@@ -334,7 +286,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelThread();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -345,35 +297,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelThread();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelThread();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelThread();
-});
-useAreas.subscribe(({ picking }) => {
-  if (picking) cancelThread();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelThread();
-});
-useLoft.subscribe(() => {
-  if (isLofting()) cancelThread();
-});
-useArray.subscribe(() => {
-  if (isArraying()) cancelThread();
-});
-useMirroring.subscribe(() => {
-  if (isMirroring()) cancelThread();
-});
-useBlend.subscribe(() => {
-  if (isBlending()) cancelThread();
-});
-useShell.subscribe(() => {
-  if (isShelling()) cancelThread();
-});

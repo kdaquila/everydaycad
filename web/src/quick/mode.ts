@@ -1,28 +1,28 @@
-import { useAreas } from "@/area/state";
 import { madeBefore, usualReverse, whyNotOperation } from "@/extrude/choices";
-import { holdPreview } from "@/extrude/look";
 import type { EcadDocument, EcadFile, Extrude } from "@/format";
-import { spotClicked, whyNotNow } from "@/hole/mode";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { spotClicked } from "@/hole/mode";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { drawnPlanes, isInFile } from "@/plane/bases";
-import { isPlacing, usePlane } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { selectedStep } from "@/sketch/mode";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
-import { fileWith, homeIn, whyNotReady } from "./choices";
-import { problemNow } from "./look";
+import { homeIn, whyNotReady } from "./choices";
+import { saving } from "./look";
 import { type Draft, isQuick, type Kind, SIZES, type Sizes, type Spot, useQuick } from "./state";
 
 /*
  * Making a box, a cylinder, a sphere, a pipe or a coil. It is only a quick way to a sketch and an
- * extrude, a revolve or a sweep, which open in their own panels afterwards. Nothing is in the file
- * until OK.
+ * extrude, a revolve or a sweep, which open in their own panels afterwards. What is chosen is saved
+ * right away.
  */
 
 const { getState: get, setState: set } = useQuick;
@@ -42,12 +42,12 @@ const OWN: Partial<Record<Kind, Partial<Sizes>>> = { pipe: { diameter: "6" } };
 
 // Starting
 
-export const whyNotQuick = whyNotNow;
+export const whyNotQuick = files.whyNoDocument;
 
 /** A pipe needs something to go along. */
 export const whyNotPipe = () =>
-  whyNotNow() ??
-  (shownParts().length || files.currentDocument()?.steps.some(({ kind }) => kind === "sketch")
+  files.whyNoDocument() ??
+  (hasParts() || baseDocument()?.steps.some(({ kind }) => kind === "sketch")
     ? undefined
     : "Draw the path in a sketch first, such as a line.");
 
@@ -60,14 +60,14 @@ function chosenBefore(): Spot | undefined {
 }
 
 export function startQuick(kind: Kind) {
+  if (mustWait(() => startQuick(kind))) return;
   const spot = kind === "pipe" ? undefined : chosenBefore();
   // Only one thing at a time can be picked for.
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
-  const document = files.currentDocument();
+  const document = baseDocument();
   const draft: Draft = {
     ...START,
     ...OWN[kind],
@@ -102,7 +102,7 @@ export const isTurned = (draft: Draft) => draft.reverse !== usual(draft);
 
 /** What it does for a start, and to which part, when it is on this one. */
 function purposeOf(draft: Draft, home: string | undefined): Pick<Draft, "operation" | "part"> {
-  const own = madeBefore(files.currentDocument()).find(({ id }) => id === home);
+  const own = madeBefore(baseDocument()).find(({ id }) => id === home);
   // As with Extrude, what isn't on a part is most likely the next one.
   const operation = draft.isOperationChosen ? draft.operation : own ? "add" : "new";
   return { operation, part: own?.id ?? draft.part };
@@ -142,7 +142,7 @@ export function putAt(spot: Spot) {
 export function chooseOperation(operation: Extrude["operation"]) {
   const { draft } = get();
   if (!draft) return;
-  const problem = whyNotOperation(operation, { kind: "extrude" }, files.currentDocument());
+  const problem = whyNotOperation(operation, { kind: "extrude" }, baseDocument());
   if (problem) {
     say(problem);
     return;
@@ -154,42 +154,22 @@ export function chooseOperation(operation: Extrude["operation"]) {
 
 // Leaving
 
-export function cancelQuick() {
+function clear() {
   if (!isQuick()) return;
   set({ draft: undefined, aimed: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useQuick,
+  ...saving,
+  whyNotReady,
+  clear,
+});
 
-export function finishQuick() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelQuick(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.extrudeIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeQuick() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched) finishQuick();
-  else cancelQuick();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeQuick = () => close();
 
 // Keeping up with the file
 
@@ -199,9 +179,9 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (document?.id !== draft.documentId) {
-    cancelQuick();
+    clear();
     return;
   }
   followPath(document);
@@ -255,7 +235,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a part with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelQuick();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -266,13 +246,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelQuick();
-};
-useWindow.subscribe(stopFor(() => Boolean(useWindow.getState().draft)));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
-usePickAgain.subscribe(stopFor(() => Boolean(usePickAgain.getState().where)));

@@ -52,7 +52,7 @@ async function goBack({ id, time, called }: PastVersion) {
     return;
   }
   const { file, leftOut } = found;
-  showVersion(file, () => {
+  showVersion(() => {
     const isOther = goBackTo(file, `Went back to ${which}.`);
     if (isOther && leftOut) useServer.setState({ notice: { kind: "warning", text: leftOut } });
     say(isOther ? `This is ${which}. Ctrl+Z undoes that.` : `This is the same as ${which}.`);

@@ -1,6 +1,6 @@
 import { useServer } from "@/server/store";
-import { useBuilt } from "@/sketch/built";
-import { currentDocument, openFile } from "@/state/file";
+import { isBaseBuilt } from "@/saving/solidsBefore";
+import { currentDocument } from "@/state/file";
 
 /**
  * Why it isn't known where the parts are. Joints can have put them somewhere else than the file says,
@@ -12,7 +12,8 @@ export function whyNotPlaced() {
   if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
   if (engine === "failed")
     return "The engine isn't running, so it can't say where the joints have the parts.";
-  return useBuilt.getState().file === openFile()
-    ? undefined
-    : "The parts are still being built. Try again in a moment.";
+  return undefined;
 }
+
+/** Whether the engine still has to say it. */
+export const isUnbuilt = () => Boolean(currentDocument()?.joints.length) && !isBaseBuilt();

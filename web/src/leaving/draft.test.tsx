@@ -7,6 +7,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { putImport } from "@/importing/mode";
 import { DRAFT } from "@/server/drafts";
 import { useServer } from "@/server/store";
+import { useImport } from "@/importing/state";
 import { waitFor as waitForWork } from "@/sketch/adding";
 import { newFile } from "@/state/edits";
 import {
@@ -295,4 +296,20 @@ test("Save as waits for what was just drawn, which the engine still works on", a
   expect(copied).not.toHaveBeenCalled();
   await act(async () => finish());
   await waitFor(() => expect(copied).toHaveBeenCalledOnce());
+});
+
+test("Save as takes the file of an open import along, once that is read", async () => {
+  const copied = vi.fn<typeof saveCopy>(async () => undefined);
+  act(() => useServer.setState({ name: "box.ecad.json", saveCopy: copied }));
+  await user.keyboard(SAVE_AS);
+  act(() => useImport.setState({ draft: { called: "cube.stl", isReading: true, picks: {} } }));
+  await saveAs("box 2");
+  expect(copied).not.toHaveBeenCalled();
+  const found = { name: "cube-0ac3f565.stl", solids: [], warnings: [] };
+  act(() =>
+    useImport.setState({ draft: { called: "cube.stl", isReading: false, picks: {}, found } }),
+  );
+  await waitFor(() => expect(copied).toHaveBeenCalledOnce());
+  expect(copied.mock.lastCall?.[2]).toContain("cube-0ac3f565.stl");
+  act(() => useImport.setState({ draft: undefined }));
 });

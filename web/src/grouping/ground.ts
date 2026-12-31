@@ -1,6 +1,5 @@
 import { listed, namesOf } from "@/deleting/words";
 import { usedUp } from "@/state/combining";
-import { whyNotNow } from "@/inserting/mode";
 import { useSelection } from "@/model/selection";
 import { partsWith } from "@/move/mode";
 import { groundedIn, stayingIn } from "@/state/bodies";
@@ -22,7 +21,7 @@ function whyNotUsed(parts: string[]) {
 }
 
 export const whyNotGround = () =>
-  whyNotNow() ??
+  files.whyNoDocument() ??
   whyNotUsed(chosen()) ??
   (chosen().length ? undefined : "Select a part first.") ??
   whyNotPlaced();

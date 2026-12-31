@@ -7,7 +7,6 @@ import { onKeyDown } from "@/commands/shortcuts";
 import { startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, EcadFile, Extrude, Step } from "@/format";
-import { useLeaving } from "@/leaving/leaving";
 import { showDocument } from "@/leaving/moves";
 import { describe as say, describeEdge } from "@/model/names";
 import { shownParts } from "@/model/open";
@@ -117,10 +116,8 @@ const said = () => useWindow.getState().notice;
 test("copies come in beside each other, selected, and in one step to undo", async () => {
   await start();
   expect(within(panel()!).getAllByRole("radio")).toHaveLength(2); // Not the empty one.
-  expect(screen.getByRole("button", { name: "OK" }).ariaDisabled).toBe("true");
   await pick("Bar");
   await type("3");
-  // They are in the view before they are in the file.
   await vi.waitFor(() =>
     expect(shownParts().map(({ solid }) => solid.id)).toEqual(["bar-2", "bar-3", "bar-4"]),
   );
@@ -128,8 +125,7 @@ test("copies come in beside each other, selected, and in one step to undo", asyn
     look: lookOf(null, "steel"),
     place: { moved: [20, 0, 0] },
   });
-  expect(parts()).toEqual([]);
-  await press("OK");
+  await press("Close");
   expect(panel()).toBeNull();
   expect(parts()).toEqual([
     { id: "bar-2", name: "Bar" },
@@ -148,7 +144,8 @@ test("copies come in beside each other, selected, and in one step to undo", asyn
     "bar-3",
     "bar-4",
   ]);
-  expect(said()).toBe("Inserted Bar, Bar 2 and Bar 3. Select one and press M to move it.");
+  act(() => void undo());
+  expect(parts()).toHaveLength(1);
   act(() => void undo());
   expect(openFile()).toEqual(file);
 });
@@ -160,18 +157,19 @@ test("a row goes on past what is there", () => {
   expect(placesFor(undefined, [solid], 2)).toEqual([undefined, undefined]);
 });
 
-test("a number that can't be is said, and nothing is inserted", async () => {
+test("a number that can't be is said, and the last one that could stays", async () => {
   await start();
   await pick("Rod");
+  const one = openFile();
   for (const many of ["0", "1.5", "", "51", "x"]) {
     await type(many);
     expect(panel()?.textContent).toContain("Type a whole number from 1 to 50.");
     await key("Enter");
-    expect(parts()).toEqual([]);
+    expect(openFile()).toEqual(one);
   }
   await key("Escape");
   expect(panel()).toBeNull();
-  expect(usePreview.getState().preview).toBeUndefined();
+  expect(openFile()).toEqual(one);
 });
 
 test("the parts of this document come first, and one of them can be copied too", async () => {
@@ -181,7 +179,7 @@ test("the parts of this document come first, and one of them can be copied too",
   expect(here?.ariaLabel).toBe("Parts of this document");
   expect(there?.ariaLabel).toBe("Parts of Bars");
   await pick("Bar 2");
-  await press("OK");
+  await press("Close");
   expect(currentDocument()?.steps.at(-1)).toMatchObject({ id: "bar-4", original: "bar-3" });
   expect(parts().map(({ name }) => name)).toEqual(["Bar", "Bar 2", "Bar 3"]);
 });
@@ -191,7 +189,7 @@ test("documents can each have a part of the other", async () => {
   act(() => showDocument({ id: "bars", name: "Bars" }));
   await start();
   await pick("Bar 2");
-  await press("OK");
+  await press("Close");
   expect(currentDocument()?.steps.at(-1)).toMatchObject({ kind: "insert", original: "bar-3" });
   open({ ...file, documents: [file.documents[0]!] });
   expect(commandOf("insertPart").whyNot?.()).toContain("no part to copy yet");
@@ -266,17 +264,17 @@ test("a copy can become one of another part, also when its original is gone", as
   const bars = within(screen.getByRole("group", { name: "Parts of Bars" }));
   expect(bars.getByRole<HTMLInputElement>("radio", { name: "Bar" }).checked).toBe(true);
   await pick("Rod");
-  await press("OK");
+  await press("Close");
   expect(currentDocument()?.steps[1]).toMatchObject({ id: "bar-3", original: "rod" });
   expect(currentDocument()?.steps[0]).toMatchObject({ id: "bar-2", original: "bar" });
 });
 
-test("going to another document asks about what was picked", async () => {
+test("going to another document closes the panel, and the copies stay", async () => {
   await start();
   await pick("Rod");
   act(() => showDocument({ id: "bars", name: "Bars" }));
-  expect(useLeaving.getState().asking).toMatchObject({ what: "new copy" });
-  await act(async () => useLeaving.setState({ asking: undefined }));
+  expect(panel()).toBeNull();
+  expect(openFile()?.documents[0]?.parts).toMatchObject([{ name: "Rod" }]);
 });
 
 test("deleting an original names its copies, which go too or stay", async () => {
@@ -289,14 +287,14 @@ test("deleting an original names its copies, which go too or stay", async () => 
     "Bar in Machine",
     "Bar 2 in Machine",
   ]);
-  await press("OK");
+  await press("Delete");
   expect(openFile()?.documents.map((it) => it.parts.length)).toEqual([0, 2]);
   expect(said()).toContain("and 2 copies in other documents");
   act(() => void undo());
   expect(openFile()).toEqual(twice);
   await act(async () => startDeleting(bar));
   await pick(/^Keep the copies/);
-  await press("OK");
+  await press("Delete");
   expect(openFile()?.documents.map((it) => it.parts.length)).toEqual([2, 2]);
 });
 
@@ -308,7 +306,7 @@ test("copies in the same document go along with their original too", async () =>
   const copies = within(screen.getByRole("region", { name: "Copies" }));
   expect(copies.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Bar 3"]);
   expect([...useDeleting.getState().doomed]).toContain("bar-4");
-  await press("OK");
+  await press("Delete");
   expect(parts().map(({ id }) => id)).toEqual(["bar-3"]);
   expect(said()).toBe("Deleted Bar, with 1 step, and 1 copy. Ctrl+Z brings them back.");
   act(() => void undo());

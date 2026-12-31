@@ -8,7 +8,7 @@ import { useAreas } from "./state";
 export function AreaList() {
   const { picking, aimed } = useAreas();
   const areas = useAreasOf(picking?.sketch);
-  const isNew = useIsUpToDate();
+  const isNew = useIsUpToDate(picking?.sketch);
   const sketch = sketchIn(useCurrentDocument(), picking?.sketch);
   if (!picking) return null;
   const gone = countGone(picking, areas, isNew);

@@ -5,7 +5,7 @@ import type { Position, Sketch } from "@/format";
 import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { ORIGIN_PLANES, toPixel } from "@/sketch/plane";
-import { finishSketch } from "@/sketch/mode";
+import { closeSketch } from "@/sketch/mode";
 import { useSolving } from "@/sketch/solving";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import {
@@ -245,7 +245,7 @@ test("a turn is kept when the sketch is finished right after letting go", async 
     // The last answer isn't there yet.
     turnTo(61);
     void letGoOfTurn();
-    finishSketch();
+    closeSketch();
   });
   await act(settled);
   expect(offFrom(61)).toBeLessThan(1e-4);

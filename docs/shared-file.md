@@ -104,7 +104,7 @@ Save as (`save_copy`) makes another file of what the page shows, and the page go
 
 **New ids:** when something of yours gets a new id, the reply says so. The page then uses it everywhere: in what its edits are built on, in the versions to undo, in what is selected, and in the open sketch. Otherwise your next edit would land on the other side's thing.
 
-**An open sketch** stays open when an agent changes it. ✗ takes back only what you drew since you opened it. Each time an agent changes the sketch, the page starts a new stretch of your work, and ✗ takes back every stretch by itself. If that clashes with what the agent did, you are asked. The page waits for the server before it says how it went. A new sketch that an agent has changed too is kept.
+**An open sketch or panel** stays open when an agent changes what it is about, and shows that. The X only closes it, and Ctrl+Z takes back only your own changes.
 
 ## Clashes
 

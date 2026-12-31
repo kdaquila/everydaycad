@@ -331,3 +331,17 @@ test("what is told about two files of the old folder doesn't go along with a cop
   expect(tab.state().notice).toBeNull();
   expect(await onDisk(other, "knee.ecad.json")).toEqual(["wall 3", "gap 1"]);
 });
+
+test("a clash goes along with a copy as it is, as undo looks for that very one", async () => {
+  const [tab, old] = [await openFile("hip.ecad.json"), await openTab("hip.ecad.json")];
+  await until(() => expect(nameOf(old)).toBe("hip.ecad.json"));
+  put(tab, "wall", 90);
+  put(old, "wall", 91); // At the same moment.
+  const clashed = () => [tab, old].find((each) => each.state().clashes.length);
+  await until(() => expect(clashed()).toBeDefined());
+  const one = clashed()!;
+  await isSaved(one);
+  const [clash] = one.state().clashes;
+  expect(await one.state().saveCopy(other, "hip.ecad.json")).toBeUndefined();
+  expect(one.state().clashes[0]).toBe(clash);
+});

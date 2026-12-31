@@ -50,6 +50,8 @@ export function threadStart({ turns, triangles }: Solid, { start, triangles: cou
 /** What the engine made of one version of a file. */
 export interface Solids extends Omit<Shapes, "kind" | "parts"> {
   parts: Solid[];
+  /** A part as later steps had made it, while the engine has only got to the one that is changing. */
+  faded?: Solid;
 }
 
 /** The JSON that every binary message starts with, and where the rest of it begins. */

@@ -515,6 +515,21 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 - **Opening a file is as slow as it was.** Nothing is remembered on disk.
 - **The page** was blocked for about 200 ms per change with 190 parts, and is now blocked for less than 60 ms. It leaves parts alone that are the same as before.
 
+**The step you change first.** Since [issue 332](https://github.com/kdaquila/everydaycad/issues/332) a tool panel only waits for the step that it changes. This is how long the page waits after one change of a distance, measured on 2026-12-30 with the old and the new way taking turns:
+
+| File | Step | Whole file first | That step first |
+|---|---|---|---|
+| One part of 302 steps | the first | 23 s | 0.2 s |
+| | in the middle | 18–21 s | 0.4 s |
+| | the last | 1.6–1.8 s | 0.9 s |
+| 190 simple parts | one part | 0.4 s | 0.4–0.6 s |
+
+- **The first step was measured on another run**, so its two times didn't take turns.
+- **The rest catches up afterwards,** in as long as it took before: up to 25 s after a change to the first step of the long part. What is there from later steps is faded until then.
+- **A new shape doesn't wait for a save.** Every change is saved now, and saving a file with 760 steps takes 3.5 s. The server answered one thing after the other, so a second change showed only after 3.4 s. Shapes have a line of their own now, and it shows after 0.4–0.75 s.
+- **The page was blocked for up to 1 s at every save** of the file with 190 parts, as the Variables panel went through the whole file each time. It remembers what each step uses now, and the longest block is 0.2 s.
+- **Not better:** saving itself. Most of it is reading and checking the file several times over.
+
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 
 - **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.
@@ -749,7 +764,7 @@ Measured on 2026-12-28 for [issue 141](https://github.com/kdaquila/everydaycad/i
 | Building again after changing another part | 0.01 s |
 | `model.picture` of it, most of which is for its 42,000 short edge lines | 12 to 19 s |
 
-- **With 906 faces**, reading takes 6 s, and drawing 8 s after every change to that part, of which 7 s is one step of Open CASCADE that nothing can stop. So a build with an import gets 30 s before the CAD process is started again, where others get 5. Comparing it with a newer version of the file takes about 7 s, before OK can be pressed.
+- **With 906 faces**, reading takes 6 s, and drawing 8 s after every change to that part, of which 7 s is one step of Open CASCADE that nothing can stop. So a build with an import gets 30 s before the CAD process is started again, where others get 5. Comparing it with a newer version of the file takes about 7 s, before Update can be pressed.
 - **Big files hit the time limit.** A plate with 4,900 faces and a file of 20 MB would take 80 s, so it is stopped after 60 s. The next file is read as usual.
 
 ## Imported DXF and SVG drawings
@@ -759,7 +774,7 @@ Measured on 2026-12-28 for [issue 142](https://github.com/kdaquila/everydaycad/i
 | | Time |
 |---|---|
 | Picking the file, until the app asks for a plane | 0.3 to 3 s |
-| OK, until it is in the sketch | 0.1 to 0.5 s |
+| Import, until it is in the sketch | 0.1 to 0.5 s |
 | Dragging it by any line or point | 60 frames a second, 1 in 20 up to 0.07 s |
 | Dragging one corner after letting go of it | 60 frames a second, 1 in 20 up to 0.08 s, the slowest 0.4 s |
 | Building the file with it extruded | 2.5 s |

@@ -1,31 +1,9 @@
-import { whyNotBesideDeleting } from "@/deleting/state";
 import { create } from "zustand";
 
-import { whyNotBesideBlend } from "@/blend/state";
-import { whyNotBesideLoft } from "@/loft/state";
-import { whyNotBesideArray } from "@/array/state";
-import { whyNotBesideMirror } from "@/mirror/state";
-import { whyNotBesideShell } from "@/shell/state";
-import { whyNotBesideThread } from "@/thread/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { whyNotBesideExtrude } from "@/extrude/state";
-import { whyNotBesideHole } from "@/hole/state";
-import { whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
-
 import type { Variable } from "@/format";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 
-import { toSize, valueProblem } from "./edits";
-import {
-  addVariable,
-  deleteDocument,
-  deleteVariable,
-  nameProblem,
-  openFile,
-  whenRefused,
-} from "./file";
+import { deleteDocument, deleteVariable, openFile, whenRefused } from "./file";
 import { planCopies } from "./removing";
 
 /** What a panel can show. Each of these is in exactly one place. */
@@ -39,13 +17,6 @@ export type Side = (typeof SIDES)[number];
 /** Every place for panels. The one at the bottom has a tab for each of its panels. */
 export const PLACES = [...SIDES, "bottom"] as const;
 export type Place = (typeof PLACES)[number];
-
-/** What has been typed into the New variable panel so far. */
-export interface VariableDraft {
-  name: string;
-  value: string;
-  description: string;
-}
 
 /** In pixels: how large each place is when it opens for the first time, and at least. */
 export const PLACE_SIZES: Record<Place, { usual: number; least: number }> = {
@@ -83,7 +54,6 @@ interface WindowState extends Arrangement {
   renamingId: string | undefined;
   /** The combined version whose two sides are showing. */
   comparing: string | undefined;
-  draft: VariableDraft | undefined;
   /** Says what just happened, or why nothing did. */
   notice: string;
   /** A notice to show letter for letter, with the engine's names as they are. */
@@ -107,7 +77,6 @@ const start: WindowState = {
   fileDialog: undefined,
   renamingId: undefined,
   comparing: undefined,
-  draft: undefined,
   notice: "",
   hovered: "",
   showGrid: true,
@@ -126,7 +95,7 @@ const { getState: get, setState: set } = useWindow;
 /** What was being typed belongs to the file that was open. */
 useServer.subscribe((now, before) => {
   if (now.name !== before.name && now.file !== before.file) {
-    set({ draft: undefined, renamingId: undefined, comparing: undefined });
+    set({ renamingId: undefined, comparing: undefined });
   }
 });
 
@@ -206,63 +175,6 @@ export function removeDocument(id: string) {
   deleteDocument(id);
   const lost = homes.length ? ` Parts in ${homes.join(" and ")} were copies of its parts.` : "";
   say(`Deleted ${document.name}.${lost} Ctrl+Z brings it back.`);
-}
-
-export function startVariable() {
-  const problem =
-    whyNotBesideExtrude() ??
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideLoft() ??
-    whyNotBesideCombine() ??
-    whyNotBesideHole() ??
-    whyNotBesideQuick() ??
-    whyNotBesideJoint() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection();
-  if (problem) {
-    say(problem);
-    return;
-  }
-  set({ draft: get().draft ?? { name: "", value: "", description: "" } });
-}
-
-export const whyNotFinish = ({ name, value }: VariableDraft) =>
-  nameProblem(name) ?? valueProblem(value);
-
-/** Whether a tool panel holds something that would be lost. */
-export function hasDraft() {
-  const { draft } = get();
-  return Boolean(draft && (draft.name || draft.value || draft.description));
-}
-
-export const cancelTool = () => set({ draft: undefined });
-
-export function finishTool() {
-  const { draft } = get();
-  if (!draft) return;
-  const problem = whyNotFinish(draft);
-  if (problem) {
-    say(problem);
-    return;
-  }
-  addVariable({
-    name: draft.name.trim(),
-    value: toSize(draft.value),
-    description: draft.description.trim(),
-  });
-  set({ draft: undefined, notice: "" });
-  showPanel("variables");
-}
-
-/** Esc keeps what has been done. It only closes a tool panel that is finished or still empty. */
-export function escape() {
-  say("");
-  if (hasDraft()) finishTool();
-  else cancelTool();
 }
 
 export function removeVariable(variable: Variable) {

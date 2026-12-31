@@ -1,29 +1,15 @@
-import { useAreas } from "@/area/state";
 import { areasOf, keyOf } from "@/area/areas";
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
 import { madeBefore, whyNotOperation } from "@/extrude/choices";
-import { holdPreview } from "@/extrude/look";
 import { TOO_LATE } from "@/extrude/mode";
-import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Loft, LoftMatch, OutlinePlace } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
 import { isSame } from "@/isSame";
-import { whyNotBesideJoint } from "@/joint/state";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { isAfter, isInFile } from "@/plane/bases";
-import { type Base, isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideSection } from "@/section/state";
+import { type Base } from "@/plane/state";
 import type { AreaShape } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { whyNotBesideArray } from "@/array/state";
-import { whyNotBesideMirror } from "@/mirror/state";
-import { whyNotBesideShell } from "@/shell/state";
-import { whyNotBesideThread } from "@/thread/state";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import { wholeOf } from "@/state/combining";
 import {
   type LoftSection,
@@ -35,14 +21,17 @@ import {
   withNewDrawn,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
-import { areasIn, fileWith, isSamePlace, whyNotReady } from "./choices";
-import { meetingIn, problemNow } from "./look";
-import { type Active, type Draft, isLofting, useLoft, whyNotBesideLoft } from "./state";
+import { areasIn, isSamePlace, whyNotReady } from "./choices";
+import { meetingIn, saving } from "./look";
+import { type Active, type Draft, isLofting, useLoft } from "./state";
 
-/* Going from one outline to the next, and changing that. Nothing is in the file until OK. */
+/* Going from one outline to the next, and changing that. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useLoft;
 
@@ -51,38 +40,17 @@ export const MOST_SECTIONS = 50;
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  return (
-    whyNotBesideJoint() ??
-    whyNotBesideCombine() ??
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideLoft() ??
-    whyNotBesideDeleting() ??
-    whyNotBesideSection()
-  );
-}
-
 export const whyNotLoft = () =>
-  whyNotNow() ??
-  (files.currentDocument()?.steps.some(({ kind }) => kind === "sketch")
+  files.whyNoDocument() ??
+  (baseDocument()?.steps.some(({ kind }) => kind === "sketch")
     ? undefined
     : "Draw two outlines first, each in a sketch of its own.");
 
 /** Starts with the sketches that are selected, in the order that they were. */
 export function startLoft() {
+  if (mustWait(() => startLoft())) return;
   const { selected } = useSelection.getState();
-  const document = files.currentDocument();
+  const document = baseDocument();
   begin({
     kind: "loft",
     documentId: document?.id ?? "",
@@ -106,19 +74,19 @@ function begin(draft: Draft) {
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft });
 }
 
 export const whyNotEditLoft = (id: string | undefined) =>
-  whyNotNow() ??
-  (files.loftIn(files.currentDocument(), id) ? undefined : "Select a loft in the list first.");
+  files.whyNoDocument() ??
+  (files.loftIn(baseDocument(), id) ? undefined : "Select a loft in the list first.");
 
 /** Opens a loft. If the point that it ends in is lost, it asks for another one. */
 export function editLoft(id: string | undefined) {
+  if (mustWait(() => editLoft(id))) return;
   const problem = whyNotEditLoft(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.loftIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -169,7 +137,7 @@ export function pickFor(active: Active, replacing?: string) {
 
 export function chooseOperation(operation: Loft["operation"]) {
   const { draft } = get();
-  const problem = draft && whyNotOperation(operation, draft, files.currentDocument());
+  const problem = draft && whyNotOperation(operation, draft, baseDocument());
   if (problem) say(problem);
   else choose({ operation });
 }
@@ -178,7 +146,7 @@ export function chooseOperation(operation: Loft["operation"]) {
 function idFor({ before, sections }: Draft, isIt: (section: LoftSection) => boolean) {
   const was = before?.sections.find(isIt)?.id;
   if (was !== undefined && !sections.some(({ id }) => id === was)) return was;
-  const [file, document] = [files.openFile(), files.currentDocument()];
+  const [file, document] = [files.openFile(), baseDocument()];
   const taken = [...sections, ...(before?.sections ?? [])].map(({ id }) => id);
   return file && document ? newWidthId(file, document, taken, "s") : "s1";
 }
@@ -189,7 +157,7 @@ const outlineOf = ({ sections }: Draft, sketch: string) =>
 /** Goes on to another sketch: all of it, or only one area. A point at the end stays the end. */
 export function addOutline(sketch: string, around?: string[]) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const drawn = files.sketchIn(document, sketch);
   if (!draft || !drawn || outlineOf(draft, sketch)) return;
   if (isAfter({ on: `${sketch}/` }, draft.id)) {
@@ -219,7 +187,7 @@ export function addOutline(sketch: string, around?: string[]) {
 
 /** What it most likely does: a sketch that isn't on a part yet is for the next one. */
 function usualFor(part: string | undefined): Partial<Draft> {
-  const document = files.currentDocument();
+  const document = baseDocument();
   const made = madeBefore(document);
   const home = part && document ? wholeOf(document, part) : undefined;
   const own = made.find(({ id }) => id === home);
@@ -421,44 +389,31 @@ export function turnBy(from: string, to: string, by: 1 | -1) {
 
 // Leaving
 
-export function cancelLoft() {
+function clear() {
   if (!isLofting()) return;
   set({ draft: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) =>
-  whyNotReady(draft, files.currentDocument()) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useLoft,
+  ...saving,
+  whyNotReady: (draft) => whyNotReady(draft, baseDocument()),
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.loftIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
+  escape() {
+    if (get().draft?.active === "outlines") close();
+    else pickFor("outlines"); // It first lets go of what is being picked.
+  },
+});
 
-export function finishLoft() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelLoft(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.loftIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
-
-/** Esc first lets go of what is being picked. Then it keeps what was done, like in every other tool. */
-export function escapeLoft() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.active !== "outlines") pickFor("outlines");
-  else if (draft.isTouched && draft.sections.length) finishLoft();
-  else cancelLoft();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeLoft = () => close();
 
 // Keeping up with the file
 
@@ -468,10 +423,10 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.loftIn(document, draft.id);
   if (!document || document.id !== draft.documentId || (draft.id && !step)) {
-    cancelLoft();
+    clear();
     return;
   }
   if (step) {
@@ -547,7 +502,7 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelLoft();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -555,15 +510,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelLoft();
-};
-useWindow.subscribe(stopFor(() => useWindow.getState().draft !== undefined));
-useSketch.subscribe(stopFor(isSketching));
-usePlane.subscribe(stopFor(isPlacing));
-useAreas.subscribe(stopFor(() => useAreas.getState().picking !== undefined));
-usePickAgain.subscribe(stopFor(() => usePickAgain.getState().where !== undefined));
-useBlend.subscribe(stopFor(isBlending));
-useExtrude.subscribe(stopFor(isExtruding));

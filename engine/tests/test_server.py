@@ -1042,7 +1042,7 @@ def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
 
 # Building the solids, away from everything above
 
-CRASHES, NEVER_ENDS, STUCK, SLOW = 666, 777, 888, 999
+CRASHES, NEVER_ENDS, STUCK, SLOW, STOPPABLE = 666, 777, 888, 999, 85
 
 
 def strange_engine() -> None:
@@ -1065,7 +1065,8 @@ def strange_engine() -> None:
             time.sleep(0.05)
         if width == SLOW:
             time.sleep(1)
-        while width == NEVER_ENDS:
+        end = time.monotonic() + (0.6 if width == STOPPABLE else 0)
+        while width == NEVER_ENDS or time.monotonic() < end:
             if is_outdated():
                 raise module.Outdated
             sum(range(100_000))  # busy, as Open CASCADE would be
@@ -1660,6 +1661,48 @@ def test_a_preview_never_stops_a_slow_build(
     run(tmp_path, test, strange_engine)
 
 
+def test_a_build_steps_aside_for_the_step_that_is_being_changed(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        await page.widen(NEVER_ENDS)
+        await asyncio.sleep(0.1)
+        # The second takes a while, and the build doesn't stop it in return.
+        for id, width in ((300, 75), (301, STOPPABLE)):
+            file = with_width(page.file, width)
+            message = {"kind": "preview", "id": id, "name": page.name, "file": file}
+            await page.ws.send_json({**message, "first": "plate"})
+            head, _ = await shapes(page.ws)
+            assert (head["reply_to"], width_of(head)) == (id, width)
+        # It isn't given up for that, and saving something else still ends it.
+        await page.widen(77)
+        head = await page.shapes()
+        assert (width_of(head), any("took too long" in it for it in said(head))) == (
+            77,
+            False,
+        )
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_opening_the_same_file_again_does_not_stop_its_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 0.2)
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        await page.widen(STOPPABLE)
+        await asyncio.sleep(0.1)
+        other = await Showing.open(browser)
+        for each in (page, other):
+            assert width_of(await each.shapes()) == STOPPABLE
+        assert "takes too long" not in caplog.text
+
+    run(tmp_path, test, strange_engine)
+
+
 @pytest.mark.dormant  # Builds and exports that are stuck are given up in the same way.
 def test_a_stuck_preview_never_stops_the_next(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1725,11 +1768,42 @@ def test_a_preview_right_after_saving_counts(tmp_path: Path):
         look = {"kind": "preview", "id": 500, "file": with_width(page.file, 75)}
         await page.ws.send_json({**save, **named})
         await page.ws.send_json({**look, **named})
-        page.last_id = 499
-        assert (await page.reply())["kind"] == "saved"
+        # Whichever is built first.
         heads = [(await shapes(page.ws))[0] for _ in range(2)]
-        assert [width_of(head) for head in heads] == [70, 75]
-        assert heads[1]["reply_to"] == 500
+        assert {width_of(head): head.get("reply_to") for head in heads} == {
+            70: None,
+            75: 500,
+        }
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_preview_does_not_wait_for_a_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """What is changed next would look slow, as a long file takes seconds to save."""
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        is_free = threading.Event()
+
+        def busy_disk(_: int) -> None:
+            is_free.wait(5)
+
+        monkeypatch.setattr(os, "fsync", busy_disk)
+        file = with_width(page.file, 70)
+        save = {"kind": "save", "id": 499, "file": file, "base": page.file}
+        look = {"kind": "preview", "id": 500, "file": with_width(page.file, 75)}
+        await page.ws.send_json({**save, "name": page.name})
+        await page.ws.send_json({**look, "name": page.name})
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], width_of(head)) == (500, 75)
+        # The next one is still wanted once the save is done.
+        await page.ws.send_json({**look, "name": page.name, "id": 501})
+        is_free.set()
+        heads = [(await shapes(page.ws))[0] for _ in range(2)]
+        assert {head.get("reply_to") for head in heads} == {None, 501}
 
     run(tmp_path, test, strange_engine)
 

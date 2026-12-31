@@ -1,6 +1,6 @@
 import type { Position, Sketch } from "@/format";
 import { lengthOf, minus, NOTHING } from "@/sketch/handles";
-import { backToSketch, cancelSketch, startSketch, startTool } from "@/sketch/mode";
+import { backToSketch, closeSketch, startSketch, startTool } from "@/sketch/mode";
 import { drawnNow, openSketch, useSketch } from "@/sketch/state";
 import { selectItems } from "@/sketch/tools/editing/editing";
 import { changeSketch } from "@/state/file";
@@ -19,7 +19,7 @@ import { BRING, type Bringing, placingOf, useBringing } from "./state";
 
 /*
  * Bringing a drawing from a DXF or SVG file into the open sketch. It is shown where it would go, and
- * nothing is in the sketch before OK.
+ * nothing is in the sketch before Import is pressed.
  */
 
 const { getState: get, setState: set } = useBringing;
@@ -89,7 +89,7 @@ export function cancelBringing() {
   const { open, tool } = useSketch.getState();
   if (!open || tool !== BRING) return;
   useSketch.setState({ tool: undefined });
-  if (draft?.hasOwnSketch && isEmpty(openSketch())) cancelSketch();
+  if (draft?.hasOwnSketch && isEmpty(openSketch())) closeSketch();
 }
 
 /** Puts it in the sketch, as one step to undo. */

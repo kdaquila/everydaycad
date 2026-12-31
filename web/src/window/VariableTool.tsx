@@ -1,42 +1,43 @@
 import { NumberField, TextField } from "@/pieces/fields";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { usePlane } from "@/plane/state";
 import { useSketch } from "@/sketch/state";
-import { nameProblem } from "@/state/file";
 import {
-  cancelTool,
-  finishTool,
-  useWindow,
-  type VariableDraft,
-  whyNotFinish,
-} from "@/state/window";
+  closeVariable,
+  nameProblemIn,
+  type,
+  useNewVariable,
+  valueProblemIn,
+  whyNotMade,
+} from "@/variables/newVariable";
 
 export function VariableTool() {
-  const draft = useWindow((state) => state.draft);
-  const isPlane = usePlane((state) => state.draft !== undefined);
+  const { draft } = useNewVariable(); // All of it, as the engine's answer comes in later.
   const isSketch = useSketch(({ isPicking, open }) => isPicking || open !== undefined);
   if (!draft) return null;
-  const type = (typed: Partial<VariableDraft>) =>
-    useWindow.setState({ draft: { ...draft, ...typed } });
+  const { name, value, description, made } = draft;
   return (
     <ToolPanel
       title="New variable"
-      whyNotOk={whyNotFinish(draft)}
-      onOk={finishTool}
-      onCancel={cancelTool}
-      isSecond={isSketch || isPlane}
+      onClose={closeVariable}
+      needs={whyNotMade(draft)}
+      isSecond={isSketch}
     >
       <TextField
         label="Name"
-        value={draft.name}
-        problem={draft.name ? nameProblem(draft.name) : undefined}
-        onChange={(name) => type({ name })}
+        value={name}
+        problem={name || made !== undefined ? nameProblemIn(draft) : undefined}
+        onChange={(typed) => type({ name: typed })}
       />
-      <NumberField label="Value" value={draft.value} onChange={(value) => type({ value })} />
+      <NumberField
+        label="Value"
+        value={value}
+        problem={value || made !== undefined ? valueProblemIn(draft) : undefined}
+        onChange={(typed) => type({ value: typed })}
+      />
       <TextField
         label="Description"
-        value={draft.description}
-        onChange={(description) => type({ description })}
+        value={description}
+        onChange={(typed) => type({ description: typed })}
       />
     </ToolPanel>
   );

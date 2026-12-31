@@ -2,7 +2,9 @@ import { create } from "zustand";
 
 import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { afterAdding } from "@/sketch/adding";
+import { useImport } from "@/importing/state";
+import { isPanelWaiting } from "@/saving/panels";
+import { isAdding } from "@/sketch/adding";
 import { askToSave } from "@/state/askToSave";
 import { fileNameProblem, fullName, saveAs, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
@@ -136,6 +138,18 @@ export function whyNotCalled({ called = "", lines } = get()) {
   );
 }
 
+/** Whether something isn't in the file yet, as the server or the engine is still at it. */
+const isAtWork = () =>
+  isAdding() || isPanelWaiting() || useImport.getState().draft?.isReading === true;
+
+/** Going on in the copy connects anew, which would drop what is still on its way. So that comes first. */
+async function copyTo(path: string, name: string) {
+  while (isAtWork()) await new Promise((resolve) => setTimeout(resolve, 50));
+  // The panel for an import can be open, and its file is beside ours already.
+  const imported = useImport.getState().draft?.found?.name;
+  return saveAs(path, name, imported ? [imported] : []);
+}
+
 export async function saveHere() {
   const { listing, called = "", busy } = get();
   if (!listing || busy) return;
@@ -147,10 +161,7 @@ export async function saveHere() {
   const name = fullName(called);
   const isCopy = !isDraft(useServer.getState().name);
   const saving = isCopy
-    ? new Promise<string | undefined>((resolve) => {
-        // What was just drawn can still wait for the engine, and connecting anew would drop that.
-        afterAdding(() => resolve(saveAs(listing.path, name)));
-      })
+    ? copyTo(listing.path, name)
     : useServer.getState().saveDraft(listing.path, name);
   // The window closes as soon as the draft is a file. See `askToSave`.
   const whyNot = await wait(`Saving ${called}…`, () => saving);

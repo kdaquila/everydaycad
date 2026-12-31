@@ -1,36 +1,15 @@
-import { isBlending, useBlend } from "@/blend/state";
-import { isLofting, useLoft } from "@/loft/state";
-import { isArraying, useArray } from "@/array/state";
-import { isMirroring, useMirroring } from "@/mirror/state";
-import { isShelling, useShell } from "@/shell/state";
-import { isThreading, useThread } from "@/thread/state";
 import { awake } from "@/state/combining";
-import { isCombining, useCombine } from "@/combining/state";
-import { isDeleting, useDeleting } from "@/deleting/state";
 import { listed } from "@/deleting/words";
-import { useExport } from "@/export/state";
 import { holdPreview } from "@/extrude/look";
-import { isExtruding, useExtrude } from "@/extrude/state";
-import { isGrouping, useGrouping } from "@/grouping/state";
-import { isDrilling, useHole } from "@/hole/state";
-import { isImporting, useImport } from "@/importing/state";
-import { whyNotNow } from "@/inserting/mode";
-import { isInserting, useInsert } from "@/inserting/state";
 import { isSame } from "@/isSame";
-import { isJointing, useJoint } from "@/joint/state";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { hover, type Picked, useSelection } from "@/model/selection";
 import { numberFor, partsWith } from "@/move/mode";
-import { isMoving, useMove } from "@/move/state";
-import { isPlacing, usePlane } from "@/plane/state";
-import { isQuick, useQuick } from "@/quick/state";
-import { isSectioning, useSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
-import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, toSize } from "@/state/edits";
 import * as files from "@/state/file";
-import { say, useWindow } from "@/state/window";
+import { addPanel, mustWait } from "@/saving/panels";
+import { say } from "@/state/window";
 
 import { planFor, settledHome } from "./choices";
 import { builtNow, isWaiting, lookNow, want } from "./look";
@@ -38,7 +17,7 @@ import { AXES, type Axis, type Draft, type Far, isDuplicating, useDuplicate } fr
 
 /*
  * Copies of the selected parts, together with the joints between them. Parts can be picked while the
- * panel is open. Nothing is in the file until OK.
+ * panel is open. Nothing is in the file until someone presses Duplicate.
  */
 
 const { getState: get, setState: set } = useDuplicate;
@@ -46,7 +25,7 @@ const { getState: get, setState: set } = useDuplicate;
 // Starting
 
 export const whyNotDuplicate = () =>
-  whyNotNow() ??
+  files.whyNoDocument() ??
   (files.currentDocument()?.parts.length ? undefined : "There's no part to copy yet.");
 
 /** The parts of the document that something is selected on, in the order of the list. */
@@ -58,15 +37,14 @@ function chosenIn(selected: Picked[]) {
 }
 
 export function startDuplicating() {
+  if (mustWait(startDuplicating)) return;
   const problem = whyNotDuplicate();
   if (problem) {
     say(problem);
     return;
   }
-  cancelPickAgain();
   stopPicking();
   hover(null);
-  useWindow.setState({ draft: undefined });
   const parts = chosenIn(useSelection.getState().selected);
   const documentId = files.currentDocument()?.id ?? "";
   set({
@@ -76,7 +54,6 @@ export function startDuplicating() {
       outside: {},
       groups: {},
       hadParts: parts.length > 0,
-      isTouched: false,
     },
   });
 }
@@ -85,7 +62,7 @@ export function startDuplicating() {
 
 function change(chosen: Partial<Draft>) {
   const { draft } = get();
-  if (draft) set({ draft: { ...draft, ...chosen, isTouched: true } });
+  if (draft) set({ draft: { ...draft, ...chosen } });
 }
 
 /** Adds a part that is clicked in the view, or takes it out. Copies that are only shown aren't there yet. */
@@ -257,31 +234,4 @@ files.useFile.subscribe((now, was) => {
   if (now.currentId !== was.currentId && useServer.getState().newIds === followed) keepUp();
 });
 
-// One tool at a time.
-const stopFor = (isBusy: () => boolean) => () => {
-  if (isBusy()) cancelDuplicate();
-};
-useWindow.subscribe(stopFor(() => Boolean(useWindow.getState().draft)));
-useSketch.subscribe((now, before) => {
-  if (now.isPicking || now.open?.id !== before.open?.id) cancelDuplicate();
-});
-usePlane.subscribe(stopFor(isPlacing));
-useExtrude.subscribe(stopFor(isExtruding));
-useBlend.subscribe(stopFor(isBlending));
-useLoft.subscribe(stopFor(isLofting));
-useShell.subscribe(stopFor(isShelling));
-useThread.subscribe(stopFor(isThreading));
-useArray.subscribe(stopFor(isArraying));
-useMirroring.subscribe(stopFor(isMirroring));
-useCombine.subscribe(stopFor(isCombining));
-useHole.subscribe(stopFor(isDrilling));
-useQuick.subscribe(stopFor(isQuick));
-useJoint.subscribe(stopFor(isJointing));
-useGrouping.subscribe(stopFor(isGrouping));
-useDeleting.subscribe(stopFor(isDeleting));
-useSection.subscribe(stopFor(isSectioning));
-useExport.subscribe(stopFor(() => useExport.getState().draft !== undefined));
-useImport.subscribe(stopFor(isImporting));
-useInsert.subscribe(stopFor(isInserting));
-useMove.subscribe(stopFor(isMoving));
-usePickAgain.subscribe(stopFor(() => Boolean(usePickAgain.getState().where)));
+addPanel({ isOpen: isDuplicating, close: cancelDuplicate, enter: finishDuplicate });

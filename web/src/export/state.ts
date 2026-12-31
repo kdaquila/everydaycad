@@ -15,13 +15,13 @@ export type MeshFormat = Exclude<Format, "step" | FlatFormat>;
 export const isMesh = (format: Format): format is MeshFormat =>
   format !== "step" && !isFlat(format);
 
-/** An outline, which is made before OK, as only the engine can say how big it is. */
+/** An outline, which is made right away, as only the engine can say how big it is. */
 export interface Flat {
   of: Outlined;
   format: FlatFormat;
   /** The version of the file that it is from. */
   file: ServerState["file"];
-  /** The file, once it is there. OK only hands it out. */
+  /** The file, once it is there. Export only hands it out. */
   made?: ExportedFile;
   refusal?: Refusal;
 }

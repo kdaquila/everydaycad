@@ -284,6 +284,10 @@ export interface Preview {
   id: number;
   name: FileName;
   file: Content;
+  /**
+   * The id of a step that is needed right away. If all of it would take too long, the shapes end at that step, and say so in ends_at. Building what is saved steps aside for that, and goes on afterwards.
+   */
+  first?: string;
 }
 /**
  * Make a file for other programs of some parts, or of one outline. Nothing is written to disk: the reply is that file, as exported, or not_exported with the reasons. It may come after replies to later messages. Only the newest one of a page counts.
@@ -1022,6 +1026,10 @@ export interface Shapes {
    */
   reply_to?: number;
   revision: Revision;
+  /**
+   * The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+   */
+  ends_at?: string;
   parts: PartShape[];
   /**
    * Every sketch whose plane or face was found.

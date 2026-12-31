@@ -1,3 +1,5 @@
+import { baseDocument } from "@/saving/made";
+import { builtBefore } from "@/saving/solidsBefore";
 import { useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
@@ -178,9 +180,9 @@ export const places = (): PlaceOf =>
         useServer.getState().solids?.placed,
       );
 
-/** Where they are without the joint that is being made. */
+/** Where they are without what is being made, such as a joint. */
 export const savedPlaces = (): PlaceOf =>
-  placesIn(currentDocument(), undefined, useServer.getState().solids?.placed);
+  placesIn(baseDocument(), undefined, builtBefore()?.placed);
 
 // What there is to see
 
@@ -279,6 +281,12 @@ export function shownParts() {
   const parts = preview ? showPreview(preview, file, document, places()) : shownNow();
   return isAsDrawn() ? apart(parts, file, document, atWork(), hiddenNow()) : parts;
 }
+
+/**
+ * Whether there is a part for a tool to start with. While a panel has something in it that can't work,
+ * its preview can have none, but the file still does.
+ */
+export const hasParts = () => shownParts().length > 0 || shownNow().length > 0;
 
 /** Which of these solids can be clicked: not those of copies that are left out of the view now. */
 export function notInside(solids: Solid[]) {

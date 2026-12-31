@@ -24,7 +24,7 @@ import {
   choose,
   chooseKind,
   editJoint,
-  escapeJoint,
+  closeJoint,
   flipOver,
   type Special,
   whyNotDone,
@@ -95,6 +95,8 @@ function seatOf({ id, kind, sides, offset = 0, angle, reverse }: Relationship): 
   };
 }
 
+const rebuild = () =>
+  useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
 /** What the engine finds for relationships between flat faces. */
 function build({ documents }: EcadFile): Solids {
   const all = documents[0]!.joints.filter(isRelationship);
@@ -137,9 +139,14 @@ const isWaiting = () => {
 };
 const answered = () =>
   act(async () => {
-    useServer.setState({ solids: build(openFile()!), saved: true, isBuilding: false });
-    do await settled();
-    while (isWaiting());
+    rebuild();
+    await settled();
+    while (isWaiting() || !useServer.getState().saved) {
+      await new Promise((done) => setTimeout(done, 10));
+      // Each change that the panel saves is built too.
+      if (!useServer.getState().saved) rebuild();
+      await settled();
+    }
   });
 const press = async (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -174,7 +181,7 @@ test("an align from a file stays one while only its sizes change", async () => {
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Kind" }).value).toBe("align");
   screen.getByText("The two can still slide two ways and turn one way.");
   expect(screen.getByRole("button", { name: "Free x" }).getAttribute("aria-pressed")).toBe("true");
-  await press("OK");
+  await press("Close");
   expect(openFile()).toBe(made); // Only opened and closed.
   expect(undos()).toBe(0);
 
@@ -184,14 +191,14 @@ test("an align from a file stays one while only its sizes change", async () => {
     target: { value: "gap * 2" },
   });
   await answered();
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({ kind: "align", offset: "gap * 2", reverse: true });
   expect(lidAt()?.[2]).toBeCloseTo(18);
   act(() => editJoint("old"));
   await answered();
   act(flipOver);
   await answered();
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).not.toHaveProperty("reverse");
   expect(undos()).toBe(2);
 
@@ -220,7 +227,7 @@ test("a center from a file keeps its two faces on each part", async () => {
     sides: [{ between: ["base/left", "base/right"] }, { between: ["lid/left", "lid/right"] }],
   });
   screen.getByRole("button", { name: "Pick second to" });
-  act(() => void escapeJoint());
+  act(closeJoint);
   expect(openFile()).toBe(made);
   expect(useSelection.getState().selected).toMatchObject([{ kind: "joint", name: "old" }]);
 });
@@ -239,7 +246,7 @@ test("another kind keeps what fits it", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: /^Angle/ }), { target: { value: "30" } });
   await answered();
   screen.getByText("The two can still slide every way and turn two ways.");
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({ kind: "angle", angle: 30, name: "Joint 1" });
 });
 
@@ -281,7 +288,7 @@ test("a face that is gone can be picked again from the list", async () => {
   expect(screen.getAllByText("Pick again what is gone.")).not.toHaveLength(0);
   act(() => choose(face("lid/bottom")));
   await answered();
-  await press("OK");
+  await press("Close");
   expect(joints()[0]?.sides[1]).toEqual({ on: "lid/bottom" });
 });
 

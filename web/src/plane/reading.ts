@@ -304,6 +304,7 @@ export function picksIn(
 /** Whether two lists of picks mean the same, whatever has been typed. */
 export function isSamePicks(kind: Kind, a: Draft["picks"], b: Draft["picks"]) {
   const bare = (picks: Draft["picks"]) =>
-    placingOf({ ...EMPTY, kind, picks, slot: 0, documentId: "" }) ?? picks.filter(Boolean).length;
+    placingOf({ ...EMPTY, kind, picks, slot: 0, documentId: "", isTouched: false }) ??
+    picks.filter(Boolean).length;
   return isSame(bare(a), bare(b));
 }

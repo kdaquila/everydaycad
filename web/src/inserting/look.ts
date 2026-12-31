@@ -7,7 +7,9 @@ import { isSameShape } from "@/model/isSameShape";
 import { shownNow } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { useServer } from "@/server/store";
-import { currentDocument, openFile, useFile } from "@/state/file";
+import { baseDocument, baseFile, lastSaved, withMade } from "@/saving/made";
+import { builtBefore } from "@/saving/solidsBefore";
+import { useFile } from "@/state/file";
 
 import { fileWith } from "./choices";
 import { useInsert } from "./state";
@@ -16,22 +18,32 @@ import { useInsert } from "./state";
 
 interface LookState {
   /** The version that has to be shown. */
-  wanted?: NonNullable<ReturnType<typeof fileWith>>;
+  wanted?: { file: EcadFile; step: string };
   look?: { file: EcadFile; problem?: string; breaks: { name: string; message: string }[] };
 }
 
 export const useLook = create<LookState>(() => ({}));
 const { getState: get, setState: set } = useLook;
 
-/** The file with what is in the panel, if that is complete. */
-export function want(): LookState["wanted"] {
+/** The copies that the panel has made, or would make. */
+let copies: string[] = [];
+export const copiesMade = () => copies;
+
+/** The file with what is in the panel, or else as it was saved last. */
+function want(): LookState["wanted"] {
   const { draft } = useInsert.getState();
-  const [file, document] = [openFile(), currentDocument()];
+  const [file, document] = [baseFile(), baseDocument()];
   if (!draft || !file || document?.id !== draft.documentId) return undefined;
-  return fileWith(draft, file, document, {
-    solids: useServer.getState().solids?.parts ?? [],
-    there: shownNow().map(({ solid }) => solid),
+  const there = new Set(document.parts.map(({ id }) => id));
+  const made = fileWith(draft, file, document, {
+    solids: builtBefore()?.parts ?? [],
+    there: shownNow().flatMap(({ solid }) => (there.has(solid.id) ? [solid] : [])),
   });
+  if (!made) return lastSaved(draft.id);
+  const next = withMade(made);
+  const parts = next.file.documents.find(({ id }) => id === document.id)?.parts ?? [];
+  copies = draft.id ? made.parts : parts.flatMap(({ id }) => (there.has(id) ? [] : [id]));
+  return next;
 }
 
 const { ask, forget } = makeAsker(
@@ -68,6 +80,16 @@ function keepUp() {
 export function problemNow({ wanted, look }: LookState = get()) {
   return look && look.file === wanted?.file ? look.problem : undefined;
 }
+
+export const saving = {
+  want,
+  isChecked(file: EcadFile) {
+    const { wanted, look } = get();
+    return look !== undefined && look.file === wanted?.file && isSameShape(wanted.file, file);
+  },
+  problem: () => problemNow(),
+  watch: useLook.subscribe,
+};
 
 useInsert.subscribe(keepUp);
 useFile.subscribe(keepUp);

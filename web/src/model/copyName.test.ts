@@ -82,7 +82,7 @@ test("what is only counted has no name to copy, also among others", () => {
 test("what a tool only shows so far isn't copied", () => {
   choose(thing("face", "extrude-1/top"));
   expect(command.whyNot?.()).toBe(
-    "This face isn't in the file yet. Finish what you are making first.",
+    "This face isn't in the file yet, as the open tool only shows it so far.",
   );
 });
 

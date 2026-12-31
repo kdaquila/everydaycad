@@ -1,23 +1,12 @@
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, whyNotBesideArray } from "@/array/state";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { isDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Size } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
-import { whyNotBesideSection } from "@/section/state";
 import { useServer } from "@/server/store";
 import type { Plane } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import {
+  addMarker,
+  changeMarker,
   type Marker,
   type NewId,
   newIdOf,
@@ -27,8 +16,12 @@ import {
   valueProblem,
   withNewIds,
 } from "@/state/edits";
+import { makeLook } from "@/model/stepLook";
+import { baseDocument, baseFile, madeNow, withMade } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 import type { Vector3 } from "three";
 
 import {
@@ -66,41 +59,31 @@ import {
   type Taken,
   type Typed,
   usePlane,
-  whyNotBesidePlacing,
 } from "./state";
 
-/* Making a plane, axis, point or UCS, and changing one. Nothing is in the file until OK. */
+/* Making a plane, axis, point or UCS, and changing one. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = usePlane;
 
 const FIELDS = ["towardX", "towardY", "x", "y", "offset", "angle", "turn"] as const;
 
-export function whyNotPlace() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  if (isDeleting()) return whyNotBesideDeleting();
-  return useSketch.getState().open ? "Finish the sketch first." : whyNotBesideSection();
-}
+export const whyNotPlace = files.whyNoDocument;
 
 /** What was selected by itself after it was made or changed here. */
 let made: Picked | undefined;
 
 /** Starts a new one, measured from what someone selected if that can be. */
 export function startPlacing(kind: Kind) {
+  if (mustWait(() => startPlacing(kind))) return;
   const selected = useSelection.getState().selected.filter((thing) => thing !== made);
-  begin({ ...EMPTY, kind, documentId: files.currentDocument()?.id ?? "", picks: [], slot: 0 });
+  begin({
+    ...EMPTY,
+    kind,
+    documentId: files.currentDocument()?.id ?? "",
+    picks: [],
+    slot: 0,
+    isTouched: false,
+  });
   for (const thing of selected) {
     const pick = pickOf(kind, thing);
     // A sketch that is selected isn't something to pick, but its lines are.
@@ -114,7 +97,6 @@ function begin(draft: Draft) {
   const isSketch = Boolean(only && files.sketchIn(files.currentDocument(), only.name));
   if (only?.kind !== "step" || !isSketch) select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   // Only one thing at a time can be picked for.
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft, aimed: undefined });
@@ -128,6 +110,7 @@ export const whyNotEditPlaced = (id: string | undefined) =>
 
 /** Opens one. `lost` are the fields that name something the engine couldn't find, to pick again. */
 export function editPlaced(id: string | undefined, lost: string[] = []) {
+  if (mustWait(() => editPlaced(id, lost))) return;
   const problem = whyNotEditPlaced(id);
   const step = files.markerIn(files.currentDocument(), id);
   if (problem || !step) {
@@ -141,6 +124,7 @@ export function editPlaced(id: string | undefined, lost: string[] = []) {
     documentId: files.currentDocument()?.id ?? "",
     ...typedIn(step.place),
     ...picksOf(step, lost),
+    isTouched: false,
   });
 }
 
@@ -166,8 +150,11 @@ function picksOf({ kind, part, place }: Marker, lost: string[] = []) {
 
 export const type = (typed: Partial<Draft>) => {
   const { draft } = get();
-  if (draft) set({ draft: { ...draft, ...typed } });
+  if (draft) set({ draft: { ...draft, ...typed, isTouched: true } });
 };
+
+/** The step of this draft, also if it was only just made. */
+export const ownId = ({ id }: Pick<Draft, "id">) => id ?? madeNow()?.id;
 
 /** Whether something that was picked is gone. It comes back if that does. */
 export const isLost = (pick: Taken) => pick.isGone === true || !isInFile(pick);
@@ -183,7 +170,7 @@ export function choose(pick: Taken | string, at?: Position) {
     say(pick);
     return;
   }
-  if (isAfter(pick, draft.id)) {
+  if (isAfter(pick, ownId(draft))) {
     say(`That was made after this ${CALLED[draft.kind].word}. Pick something from before.`);
     return;
   }
@@ -386,17 +373,6 @@ function placed(draft: Draft, way: Way | undefined, bases: Base[]): Preview | un
   }
 }
 
-/** Whether anything in the panel is different from the file, or was filled in for a new one. */
-export function isChanged(draft: Draft) {
-  const { kind, before, picks, reverse } = draft;
-  const typed = before ? typedIn(before) : EMPTY;
-  return (
-    !isSamePicks(kind, picks, before ? picksInFile(kind, before) : []) ||
-    reverse !== typed.reverse ||
-    FIELDS.some((name) => draft[name].trim() !== typed[name].trim())
-  );
-}
-
 const picksInFile = (kind: Kind, place: Marker["place"]) => {
   const found = picksIn(kind, place, isLine);
   return kind === "ucs"
@@ -406,54 +382,80 @@ const picksInFile = (kind: Kind, place: Marker["place"]) => {
 
 // Leaving
 
-export function cancelPlacing() {
+function clear() {
   if (!isPlacing()) return;
   set({ draft: undefined, aimed: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-export function finishPlacing() {
+/** The file with it. */
+function want() {
   const { draft } = get();
-  if (!draft) return;
-  // Whatever was wrong with it before is still in the file, and leaving changes nothing about that.
-  if (draft.id && !isChanged(draft) && !draft.picks.some((pick) => pick && isLost(pick))) {
-    leaveOn(draft.id);
-    return;
-  }
-  const problem = whyNotPlaced(draft);
+  const [file, document] = [baseFile(), baseDocument()];
+  if (!draft || !file || document?.id !== draft.documentId || whyNotPlaced(draft)) return undefined;
   const placing = placingOf(draft);
-  if (problem || !placing) {
-    say(problem ?? PICK[draft.kind]);
-    return;
-  }
-  cancelPlacing(); // First, or it would follow its own change.
-  if (draft.id) files.changeMarker(draft.id, placing.place);
+  if (!placing) return undefined;
+  if (draft.id) return { file: changeMarker(file, draft.id, placing.place), step: draft.id };
+  const name = files.nextName(document, CALLED[draft.kind].name);
   const part = draft.picks.find((pick) => pick?.part !== undefined)?.part;
-  leaveOn(draft.id ?? files.addMarker(placing, CALLED[draft.kind].name, part));
+  const next = addMarker(file, document.id, { ...placing, name, part });
+  const step = next.documents.find(({ id }) => id === document.id)?.steps.at(-1)?.id;
+  return step === undefined ? undefined : withMade({ file: next, step });
 }
 
-/** Leaves the panel, with what was made selected. */
-function leaveOn(id: string | undefined) {
-  cancelPlacing();
-  const step = files.markerIn(files.currentDocument(), id);
-  if (!step) return;
-  made = { kind: "step", part: step.part ?? "", name: step.id };
-  select(made);
-}
+/** Plain numbers are worked out here, but only the engine knows what a formula comes to. */
+const look = makeLook<never>({
+  isOpen() {
+    const { draft } = get();
+    return draft !== undefined && !isPlain(draft);
+  },
+  want,
+  inSketch: () => undefined,
+  inStep: () => undefined,
+});
+/** What the engine found wrong with a formula. */
+export const { useLook, problemNow } = look;
+usePlane.subscribe((now, was) => {
+  if (now.draft !== was.draft) look.keepUp();
+});
 
-/**
- * Esc keeps what was done, like in every other tool. While there is something left to pick, it only
- * closes what has nothing filled in. Gives back whether it was for this.
- */
-export function escapePlacing() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (askFor(draft) && !isChanged(draft)) cancelPlacing();
-  else finishPlacing();
-  return true;
-}
+const { close } = makeSaver({
+  useDraft: usePlane,
+  want,
+  isChecked(file) {
+    const { draft } = get();
+    return Boolean(draft && isPlain(draft)) || look.saving.isChecked(file);
+  },
+  problem: () => problemNow(),
+  whyNotReady: whyNotPlaced,
+  watch: look.saving.watch,
+  clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.markerIn(files.currentDocument(), id);
+    if (draft && step)
+      set({
+        draft: {
+          ...draft,
+          id,
+          before: step.place,
+          ...typedIn(step.place),
+          ...picksOf(step),
+          isTouched: false,
+        },
+      });
+  },
+  pick(id) {
+    const step = files.markerIn(files.currentDocument(), id);
+    if (!step) return;
+    made = { kind: "step", part: step.part ?? "", name: step.id };
+    select(made);
+  },
+});
+
+/** Closes the panel. All that was done stays. */
+export const closePlacing = () => close();
 
 // Keeping up with the file
 
@@ -467,7 +469,7 @@ function follow() {
   const step = files.markerIn(document, draft.id);
   const isOther = step && step.kind !== draft.kind;
   if (document?.id !== draft.documentId || (draft.id && !step) || isOther) {
-    cancelPlacing();
+    clear();
     return;
   }
   if (step && !isSame(step.place, draft.before)) set({ draft: takeOver(draft, step) });
@@ -533,7 +535,7 @@ function followName(old: string, name: string) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelPlacing();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -543,7 +545,6 @@ useServer.subscribe((now, before) => {
 });
 files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
-  if (now.currentId !== before.currentId && useServer.getState().newIds === followed)
-    cancelPlacing();
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) clear();
   else follow();
 });

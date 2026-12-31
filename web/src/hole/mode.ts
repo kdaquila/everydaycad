@@ -1,28 +1,14 @@
-import { useAreas } from "@/area/state";
-import { whyNotBesideCombine } from "@/combining/state";
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, whyNotBesideArray } from "@/array/state";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { holdPreview } from "@/extrude/look";
-import { isExtruding, whyNotBesideExtrude } from "@/extrude/state";
+import { solidsBefore } from "@/saving/solidsBefore";
 import type { EcadFile, Position } from "@/format";
 import { isSame } from "@/isSame";
-import { whyNotBesideJoint } from "@/joint/state";
-import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { hasParts } from "@/model/open";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { useLastClick } from "@/model/lastClick";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
 import { useServer } from "@/server/store";
 import { toSketch } from "@/sketch/plane";
 import { tidy } from "@/sketch/snap";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import {
   type NewId,
   newIdOf,
@@ -31,14 +17,17 @@ import {
   toSize,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 import { halfHeight } from "@/view/orbit";
 import { useView } from "@/view/view";
 
-import { fileWith, whyNotReady } from "./choices";
+import { whyNotReady } from "./choices";
 import { landOn } from "./landing";
-import { placeOn, problemNow, savedSolids } from "./look";
+import { placeOn, saving } from "./look";
 import { screwsFor, sizesFor } from "./sizes";
 import {
   type Aimed,
@@ -48,12 +37,11 @@ import {
   type Kind,
   type Sizes,
   useHole,
-  whyNotBesideHole,
 } from "./state";
 
 /*
  * Making holes. It is only a quick way to a sketch with circles and a cut, which open in their own
- * panels afterwards. Nothing is in the file until OK.
+ * panels afterwards. What is chosen is saved right away.
  */
 
 const { getState: get, setState: set } = useHole;
@@ -62,26 +50,8 @@ const START = { kind: "plain", screw: "M6", fit: "normal" } as const;
 
 // Starting
 
-export function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isExtruding()) return whyNotBesideExtrude();
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  return whyNotBesideHole() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
-}
-
 export const whyNotHole = () =>
-  whyNotNow() ?? (shownParts().length ? undefined : "There's no part to make a hole in yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to make a hole in yet.");
 
 /** The spot that was clicked last, if its face is still selected. */
 export function spotClicked(): Aimed | undefined {
@@ -91,7 +61,7 @@ export function spotClicked(): Aimed | undefined {
   if (!thing || others.length || !clicked || !isSame(thing, clicked.spotted.thing))
     return undefined;
   const { part, name: on } = thing;
-  const start = savedSolids().includes(clicked.solid) ? placeOn({ on, part }) : undefined;
+  const start = solidsBefore().includes(clicked.solid) ? placeOn({ on, part }) : undefined;
   if (thing.kind !== "face" || !start) return undefined;
   // About how much a pixel is, as the view fills most of the window.
   const pixel = (2 * halfHeight(useView.getState().pose)) / window.innerHeight;
@@ -108,12 +78,12 @@ export function spotClicked(): Aimed | undefined {
 
 /** Starts with the spot that was just clicked, if there is one. */
 export function startHole() {
+  if (mustWait(startHole)) return;
   const first = spotClicked();
   // Only one thing at a time can be picked for.
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   const draft: Draft = {
     ...START,
@@ -122,7 +92,7 @@ export function startHole() {
     headDepth: "",
     angle: "90",
     ...sizesFor(START),
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     spots: [],
     goes: "all",
     distance: "10",
@@ -196,7 +166,7 @@ export function addSpot({ on, part, at }: Aimed) {
   // Without its face, there is nowhere to add to.
   const isOther = on !== draft.on || part !== draft.part;
   if (isOther && draft.spots.length && placeOn(draft)) {
-    say("All holes go into one face. Press OK, and start again for this one.");
+    say("All holes go into one face. Start Quick hole again for this one.");
     return;
   }
   const before = isOther ? [] : draft.spots;
@@ -211,41 +181,22 @@ export function removeSpot(place: number) {
 
 // Leaving
 
-export function cancelHole() {
+function clear() {
   if (!isDrilling()) return;
   set({ draft: undefined, aimed: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) => whyNotReady(draft) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useHole,
+  ...saving,
+  whyNotReady,
+  clear,
+});
 
-export function finishHole() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelHole(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  select({ kind: "step", part: draft.part ?? "", name: done.step });
-}
-
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeHole() {
-  const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.spots.length) finishHole();
-  else cancelHole();
-  return true;
-}
+/** Closes the panel. All that was done stays. */
+export const closeHole = () => close();
 
 // Keeping up with the file
 
@@ -255,8 +206,8 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
-  if (document?.id !== draft.documentId) cancelHole();
+  const document = baseDocument();
+  if (document?.id !== draft.documentId) clear();
   else if (draft.part && !document.parts.some(({ id }) => id === draft.part))
     set({ draft: { ...draft, on: undefined, part: undefined, spots: [] }, aimed: undefined });
 }
@@ -294,7 +245,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a part with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelHole();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -305,20 +256,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelHole();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelHole();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelHole();
-});
-useAreas.subscribe(({ picking }) => {
-  if (picking) cancelHole();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelHole();
-});

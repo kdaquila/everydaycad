@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { useRender } from "@/render/state";
-import { finishSection } from "@/section/mode";
+import { closeSection } from "@/section/mode";
 import { boxForTest } from "@/section/solidsForTest";
 import { useSection } from "@/section/state";
 import { useServer } from "@/server/store";
@@ -129,7 +129,7 @@ test("it closes for the panel of the section, and stays open for the rest of it"
   await user.click(within(await openOptions()).getByRole("checkbox", { name: "Section view" }));
   expect(useSection.getState().isOpen).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
-  act(finishSection);
+  act(closeSection);
 
   const options = await openOptions();
   const wasFlipped = useSection.getState().section?.isFlipped;

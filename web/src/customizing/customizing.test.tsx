@@ -10,14 +10,14 @@ import { defaultOf, keepTools, restoreTools, TOOLS } from "@/state/toolChoice";
 import { noteSqueezed, startingWindow, useWindow } from "@/state/window";
 import { ToolsPanel } from "@/window/ToolsPanel";
 
-import { cancelCustomizing, useCustomizing } from "./state";
+import { closeCustomizing, useCustomizing } from "./state";
 
 const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
   localStorage.clear();
   restoreTools();
-  cancelCustomizing(false);
+  closeCustomizing(false);
   useSketch.setState(useSketch.getInitialState(), true);
   openForTest();
   useWindow.setState(startingWindow(1366));
@@ -72,7 +72,7 @@ function drag(name: string, x: number, y: number) {
 }
 const letGo = () => fireEvent.pointerUp(window, mouse(0, 0));
 
-test("dragging moves a tool to the other list and changes the order, and OK keeps it", async () => {
+test("dragging moves a tool to the other list and changes the order, and that is kept", async () => {
   const box = await customize("More in Sketch");
   drag("Circle", 40, 100 + TOOL * 1.5);
   letGo();
@@ -86,19 +86,18 @@ test("dragging moves a tool to the other list and changes the order, and OK keep
   drag("Pen", 300, 100 + TOOL * 0.5);
   letGo();
   expect(namesIn(box).slice(0, 2)).toEqual(["Pen", "Arc"]);
-  expect(kept()).toEqual({});
-
-  await user.click(button("OK"));
-  expect(screen.queryByRole("dialog")).toBeNull();
   expect(kept().sketch.column).toEqual(["sketch", "circle", "rectangle"]);
   expect(kept().sketch.flapOut.slice(0, 2)).toEqual(["pen", "arc"]);
+
+  await user.click(button("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("dragging a tool out of Reference geometry makes it a section with a heading", async () => {
   await customize("Reference geometry");
   drag("Axis", 40, 300);
   letGo();
-  await user.click(button("OK"));
+  await user.click(button("Close"));
   expect(screen.getByRole("heading", { name: "Reference geometry" })).toBeDefined();
   expect(namesIn(section("Reference geometry"))).toEqual(["Axis", "More in Reference geometry"]);
 });
@@ -157,7 +156,7 @@ test("another tool that gets the focus puts down the one that the keyboard holds
   expect(document.activeElement).toBe(button("Point in space"));
 });
 
-test("Esc cancels from anywhere, and doesn't end the current tool", async () => {
+test("Esc closes it from anywhere, and doesn't end the current tool", async () => {
   act(() => {
     runCommand(commandOf("sketch"));
     startOnPlane("XY");
@@ -170,37 +169,28 @@ test("Esc cancels from anywhere, and doesn't end the current tool", async () => 
   expect(screen.getByRole("dialog")).toBeDefined();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(kept()).toEqual({});
+  expect(kept().sketch.column).toContain("circle");
   expect(useSketch.getState().tool).toBe("pen");
 });
 
-test("tools don't run meanwhile, and only one section is customized at a time", async () => {
+test("tools run meanwhile, and customizing another section just switches to that", async () => {
   await customize("More in Constraints");
-  const why = "Finish customizing Constraints in the tools panel first.";
   act(() => runCommand(commandOf("sketch")));
-  expect(useWindow.getState().notice).toBe(why);
-  expect(button("Extrude").getAttribute("aria-disabled")).toBe("true");
+  expect(useSketch.getState().isPicking).toBe(true);
 
-  await user.click(button("More in Solid"));
-  const item = await screen.findByRole("menuitem", { name: "Customize" });
-  expect(item.getAttribute("aria-disabled")).toBe("true");
+  await customize("More in Solid");
+  expect(useCustomizing.getState().section).toBe("solid");
 });
 
-test("Reset to default only counts after OK", async () => {
+test("Reset to default counts at once", async () => {
   await customize("Reference geometry");
   expect(button("Reset to default").getAttribute("aria-disabled")).toBe("true");
   drag("UCS", 40, 110);
   letGo();
-  await user.click(button("OK"));
-
-  await customize("More in Reference geometry");
-  await user.click(button("Reset to default"));
-  await user.click(button("Cancel"));
   expect(kept().reference.column).toEqual(["ucs"]);
-  await customize("More in Reference geometry");
   await user.click(button("Reset to default"));
-  await user.click(button("OK"));
   expect(kept()).toEqual({});
+  await user.click(button("Close"));
   expect(screen.queryByRole("heading", { name: "Reference geometry" })).toBeNull();
 });
 

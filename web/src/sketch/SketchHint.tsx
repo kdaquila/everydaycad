@@ -58,6 +58,6 @@ function NextHint() {
   if (pieceHint) return pieceHint;
   if (hasSelection) return "Drag it to move it, or Alt-drag to copy it. The round handle turns it.";
   return sketch?.shapes.length
-    ? "Drag points and lines to move them. Press ✓ or Enter to finish."
-    : "Pick a tool to draw with, or press ✓ or Enter to finish.";
+    ? "Drag points and lines to move them. Enter closes the sketch."
+    : "Pick a tool to draw with, or press Enter to close the sketch.";
 }

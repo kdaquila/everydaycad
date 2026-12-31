@@ -532,6 +532,31 @@ function Ghost({ solid, place }: { solid: Solid; place: PartPlace }) {
   );
 }
 
+/** What later steps had made of a part, while the engine is still busy with the one that is changing. */
+function Faded() {
+  const solid = usePreview((state) => state.preview?.solids.faded);
+  const faces = useMemo(() => solid && makeFaces(solid), [solid]);
+  useEffect(() => () => faces?.dispose(), [faces]);
+  const document = useCurrentDocument();
+  const hidden = useHidden();
+  const index = document?.parts.findIndex(({ id }) => id === solid?.id) ?? -1;
+  if (!solid || !faces || index < 0 || hidden.has(solid.id)) return null;
+  return (
+    <mesh geometry={faces} renderOrder={1}>
+      <meshLambertMaterial
+        color={themeColor("light")}
+        side={DoubleSide}
+        transparent
+        opacity={0.22}
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={2}
+        polygonOffsetUnits={2}
+      />
+    </mesh>
+  );
+}
+
 function Ghosts() {
   const solids = useServer((state) => state.solids);
   const document = useCurrentDocument();
@@ -570,6 +595,7 @@ export function Parts() {
         <Part key={part.solid.id} {...part} />
       ))}
       <Ghosts />
+      <Faded />
       {hovered && !isIn(selected, hovered) && <Mark thing={hovered} isSelected={false} />}
       {selected.map((thing) => (
         <Mark key={`${thing.kind} ${thing.part} ${thing.name}`} thing={thing} isSelected />

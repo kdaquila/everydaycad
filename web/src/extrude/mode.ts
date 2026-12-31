@@ -1,36 +1,26 @@
-import { whyNotBesideDeleting } from "@/deleting/state";
-import { whyNotBesideCombine } from "@/combining/state";
 import { Vector3 } from "three";
 
 import { hideAreas, isChosen, showAreas } from "@/area/mode";
 import { areasOf } from "@/area/areas";
 import { useAreas } from "@/area/state";
-import { isBlending, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, whyNotBesideArray } from "@/array/state";
-import { isMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, whyNotBesideShell } from "@/shell/state";
-import { isThreading, whyNotBesideThread } from "@/thread/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
-import { isDrilling, whyNotBesideHole } from "@/hole/state";
-import { isQuick, whyNotBesideQuick } from "@/quick/state";
-import { whyNotBesideJoint } from "@/joint/state";
 import { isSame } from "@/isSame";
 import { fits } from "@/model/fits";
 import { shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
+import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
-import { whyNotBesideSection } from "@/section/state";
 import type { AreaShape } from "@/server/messages";
+import { baseDocument, madeNow } from "@/saving/made";
+import { mustWait } from "@/saving/panels";
+import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
 import { liesIn } from "@/revolve/plane";
 import { placeOf } from "@/sketch/built";
 import { selectedStep } from "@/sketch/mode";
 import { planeOf, toSpace } from "@/sketch/plane";
 import { isUsed } from "@/sketch/shown";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import {
   type FromSketch,
   type NewId,
@@ -41,10 +31,9 @@ import {
 } from "@/state/edits";
 import { wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 
 import {
-  fileWith,
   hasTarget,
   pieceAt,
   madeBefore,
@@ -54,18 +43,11 @@ import {
   whyNotOperation,
   whyNotReady,
 } from "./choices";
-import { holdPreview, problemNow } from "./look";
-import {
-  type Draft,
-  type Goes,
-  goesRound,
-  isExtruding,
-  useExtrude,
-  whyNotBesideExtrude,
-} from "./state";
+import { isChecked, problemNow, useLook, wantSaved } from "./look";
+import { type Draft, type Goes, goesRound, isExtruding, useExtrude } from "./state";
 import { typedWidths } from "./tapering";
 
-/* Making an extrude, a revolve, a sweep or a cut, and changing one. Nothing is in the file until OK. */
+/* Making an extrude, a revolve, a sweep or a cut, and changing one. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useExtrude;
 
@@ -75,33 +57,16 @@ const HELIX = { pitch: "5", coils: "5", height: "25" };
 
 // Starting
 
-function whyNotNow() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (isBlending()) return whyNotBesideBlend();
-  if (isLofting()) return whyNotBesideLoft();
-  if (isShelling()) return whyNotBesideShell();
-  if (isThreading()) return whyNotBesideThread();
-  if (isArraying()) return whyNotBesideArray();
-  if (isMirroring()) return whyNotBesideMirror();
-  if (whyNotBesideCombine()) return whyNotBesideCombine();
-  if (isDrilling()) return whyNotBesideHole();
-  if (isQuick()) return whyNotBesideQuick();
-  if (whyNotBesideJoint()) return whyNotBesideJoint();
-  return whyNotBesideExtrude() ?? whyNotBesideDeleting() ?? whyNotBesideSection();
-}
-
-const sketches = () =>
-  files.currentDocument()?.steps.filter((step) => step.kind === "sketch") ?? [];
+const sketches = () => baseDocument()?.steps.filter((step) => step.kind === "sketch") ?? [];
 
 export const whyNotExtrude = () =>
-  whyNotNow() ?? (sketches().length ? undefined : "Draw a closed shape in a sketch first.");
+  files.whyNoDocument() ??
+  (sketches().length ? undefined : "Draw a closed shape in a sketch first.");
 
 /** Starts with the sketch that is selected, or else with the only one that nothing uses yet. */
 const start = (kind: Draft["kind"]) => () => {
-  const document = files.currentDocument();
+  if (mustWait(start(kind))) return;
+  const document = baseDocument();
   const selected = files.sketchIn(document, selectedStep());
   const canBe = ({ id }: Sketch) => kind !== "sweep" || areasOf(id).length > 0;
   const [unused, ...others] = sketches().filter(
@@ -139,23 +104,23 @@ function begin(draft: Draft) {
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft });
 }
 
 /** Without a kind, either will do. */
 export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) {
-  const step = files.extrudeIn(files.currentDocument(), id);
+  const step = files.extrudeIn(baseDocument(), id);
   const isRight = step && (!kind || step.kind === kind);
   const what = kind === "revolve" || kind === "sweep" ? `a ${kind}` : "an extrude";
-  return whyNotNow() ?? (isRight ? undefined : `Select ${what} in the list first.`);
+  return files.whyNoDocument() ?? (isRight ? undefined : `Select ${what} in the list first.`);
 }
 
 /** Opens an extrude, a revolve, a sweep or a cut. If what it needs is lost, it asks for another one. */
 export function editExtrude(id: string | undefined) {
+  if (mustWait(() => editExtrude(id))) return;
   const problem = whyNotEditExtrude(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.extrudeIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -286,7 +251,7 @@ function axisFor({ target, sketch: before }: Draft, sketch: Sketch) {
 /** Takes another sketch, whole or only one area of it. */
 export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
@@ -323,7 +288,7 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
 
 export function chooseOperation(operation: Extrude["operation"]) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft) return;
   const problem = whyNotOperation(operation, draft, document);
   if (problem) {
@@ -351,7 +316,7 @@ export function chooseGoes(goes: Goes) {
 export function chooseFollows(follows: Draft["follows"]) {
   const { draft } = get();
   if (!draft || draft.follows === follows) return;
-  const sketch = files.sketchIn(files.currentDocument(), draft.sketch);
+  const sketch = files.sketchIn(baseDocument(), draft.sketch);
   const isHelix = follows === "helix";
   const target = isHelix && sketch ? (draft.target ?? axisFor(draft, sketch)) : draft.target;
   choose({
@@ -373,7 +338,7 @@ function turnToFace() {
 /** Whether a face is on the side that the sketch faces, or on neither. */
 function sideOf(name: string) {
   const { draft } = get();
-  const sketch = files.sketchIn(files.currentDocument(), draft?.sketch);
+  const sketch = files.sketchIn(baseDocument(), draft?.sketch);
   const place = sketch && placeOf(sketch);
   if (!place) return 0;
   const { plane } = place;
@@ -440,7 +405,7 @@ export function chooseShown(thing: Picked | null) {
 
 // Leaving
 
-export function cancelExtrude() {
+function clear() {
   if (!isExtruding()) return;
   set({ draft: undefined });
   hideAreas();
@@ -448,36 +413,45 @@ export function cancelExtrude() {
   useWindow.setState({ hovered: "" });
 }
 
-/** Why it can't be done yet. What the engine hasn't looked at yet doesn't hold it up. */
-export const whyNotDone = (draft: Draft) =>
-  whyNotReady(draft, files.currentDocument()) ?? problemNow();
+const { close } = makeSaver({
+  useDraft: useExtrude,
+  want: wantSaved,
+  isChecked,
+  problem: problemNow,
+  whyNotReady: (draft) => whyNotReady(draft, baseDocument()),
+  watch: (check) => useLook.subscribe(check),
+  remember() {
+    const { picking } = useAreas.getState();
+    return () => useAreas.setState({ picking, aimed: undefined });
+  },
+  clear,
+  /** From then on the areas are those in the file, so that someone else can change them too. */
+  saved() {
+    const { picking } = useAreas.getState();
+    const id = get().draft?.id ?? madeNow()?.id;
+    const step = files.extrudeIn(files.currentDocument(), id);
+    if (step && picking?.isChanged)
+      useAreas.setState({ picking: { ...picking, chosen: listed(step), isChanged: false } });
+  },
+  settle(id) {
+    const { draft } = get();
+    const step = files.extrudeIn(baseDocument(), id);
+    if (!draft || !step) return;
+    // As if it had been opened from the list, with what was chosen here since.
+    set({ draft: { ...draftOf(step, draft.documentId), isTouched: false } });
+    showAreas(step.sketch, listed(step));
+  },
+});
 
-export function finishExtrude() {
-  const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
-  if (!draft || !file || !document) return;
-  const problem = whyNotDone(draft);
-  const done = problem ? undefined : fileWith(draft, file, document);
-  if (!done) {
-    say(problem ?? "");
-    return;
-  }
-  const next = holdPreview(done.file);
-  cancelExtrude(); // First, or it would follow its own change.
-  files.saveExtrude(() => next);
-  const step = files.extrudeIn(files.currentDocument(), done.step);
-  if (step) select({ kind: "step", part: step.part, name: step.id });
-}
+/** Closes the panel. All that was done stays. */
+export const closeExtrude = () => close();
 
-/** Esc keeps what was done, like in every other tool. Gives back whether it was for this. */
-export function escapeExtrude() {
+// An area that is picked or left out is a change like any other.
+useAreas.subscribe(({ picking }, { picking: before }) => {
   const { draft } = get();
-  if (!draft) return false;
-  say("");
-  if (draft.isTouched || useAreas.getState().picking?.isChanged) finishExtrude();
-  else cancelExtrude();
-  return true;
-}
+  if (!draft || draft.isTouched || !picking?.isChanged || picking === before) return;
+  set({ draft: { ...draft, isTouched: true } });
+});
 
 // Keeping up with the file
 
@@ -487,10 +461,10 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.extrudeIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
-    cancelExtrude();
+    clear();
     return;
   }
   if (draft.sketch && !files.sketchIn(document, draft.sketch) && !step) {
@@ -521,7 +495,7 @@ function follow() {
 function findAgain() {
   const { draft } = get();
   const { solids, isBuilding } = useServer.getState();
-  const step = files.extrudeIn(files.currentDocument(), draft?.id);
+  const step = files.extrudeIn(baseDocument(), draft?.id);
   if (!draft?.lost || draft.target || !solids || isBuilding || !step) return;
   const at = `documents/${draft.documentId}/steps/${step.id}`;
   const isWrong = solids.problems.some(({ where }) => `${where}/`.startsWith(`${at}/`));
@@ -619,7 +593,7 @@ function followNames(was: EcadFile | null, now: EcadFile | null) {
 
 useServer.subscribe((now, before) => {
   // Another file can have a step with the same id.
-  if (now.name !== before.name && now.file !== before.file) cancelExtrude();
+  if (now.name !== before.name && now.file !== before.file) clear();
   else {
     if (now.newIds && now.newIds !== before.newIds) followIds(before.file, now.newIds);
     followed = now.newIds;
@@ -631,17 +605,3 @@ useServer.subscribe((now, before) => {
   }
 });
 files.useFile.subscribe(follow);
-
-// One tool at a time. They ask first, but nothing may be left half open.
-useWindow.subscribe(({ draft }) => {
-  if (draft) cancelExtrude();
-});
-useSketch.subscribe(() => {
-  if (isSketching()) cancelExtrude();
-});
-usePlane.subscribe(() => {
-  if (isPlacing()) cancelExtrude();
-});
-usePickAgain.subscribe(({ where }) => {
-  if (where) cancelExtrude();
-});
