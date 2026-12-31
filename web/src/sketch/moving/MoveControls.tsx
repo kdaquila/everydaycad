@@ -53,10 +53,10 @@ const STEM = 44; // from the shape to the round handle
 const ROW = 40; // how high the box is, for each row in it
 /** How wide the box is, with only X and Y, and what the others add to that. */
 const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [320, 134, 108];
-/** In a view with no room for that, the box has X and Y in one row, and each of the others under it. */
+/** In a view with no room even for X and Y with the button. The button may then have a row of its own. */
 const NARROW = 234;
-/** There the hint along the bottom takes several lines, and the box stays above it. */
-const HINT = 120;
+/** What the hint takes along the bottom where the box has more rows. In a narrow view it has more too. */
+const [HINT, NARROW_HINT] = [84, 120];
 const HANDLE = 24; // how big the round handle is
 const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
@@ -66,11 +66,16 @@ const NOTHING: Fields = { x: "", y: "", turn: "", rho: "" };
 const ABOUT_RHO =
   "How far the curve goes towards its corner. Less than 0.5 is part of an ellipse, 0.5 a parabola, and more a hyperbola. A variable or formula works too.";
 
-/** How big the box is, with what is in it. */
+/** How big the box is, with what is in it, and how much it leaves free along the bottom of the view. */
 function sizeOf(hasTurn: boolean, hasRho: boolean, view: Lens) {
   const width = WIDTH + (hasTurn ? TURN_WIDTH : 0) + (hasRho ? RHO_WIDTH : 0);
-  if (width + 2 * EDGE <= view.width) return { width, height: ROW, isNarrow: false };
-  return { width: NARROW, height: ROW * (hasTurn && hasRho ? 3 : 2), isNarrow: true };
+  const isRoomFor = (wanted: number) => wanted + 2 * EDGE <= view.width;
+  if (isRoomFor(width)) return { size: { width, height: ROW }, hint: 0, isNarrow: false };
+  // X and Y first, and the others under them.
+  if (isRoomFor(WIDTH))
+    return { size: { width: WIDTH, height: 2 * ROW }, hint: HINT, isNarrow: false };
+  const height = ROW * (hasTurn && hasRho ? 3 : 2);
+  return { size: { width: NARROW, height }, hint: NARROW_HINT, isNarrow: true };
 }
 
 /** The rho of a conic curve, if it is the only thing here. One that is projected goes by its edge. */
@@ -155,8 +160,8 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
   const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
   const rho = rhoOfOnly(sketch, items);
-  const { isNarrow, ...size } = sizeOf(hasTurn, rho !== undefined, lens);
-  const view = { width: lens.width, height: lens.height - (isNarrow ? HINT : 0) };
+  const { size, hint, isNarrow } = sizeOf(hasTurn, rho !== undefined, lens);
+  const view = { width: lens.width, height: lens.height - hint };
   const box = keepClear(placeBeside(bounds, size, view, ASIDE), size, panel, view, labels);
   return (
     <>
