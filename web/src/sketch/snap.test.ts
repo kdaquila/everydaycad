@@ -33,10 +33,10 @@ const outline = corners.map((corner, index) => ({ points: [corner, corners[(inde
 const targets = targetsOf(sketch, { plane: ORIGIN_PLANES.XY!, outline });
 
 /** Ten pixels for each millimeter. */
-const land = (at: Position, { isOn = true, shows = true, on = targets } = {}) =>
+const land = (at: Position, { isOn = true, shows = true, on = targets, usual = 10 } = {}) =>
   snap(at, on, {
     isOn,
-    step: { size: 10, shows },
+    step: { size: 10, usual, shows },
     toPixel: ([x, y]) => ({ x: x * 10, y: y * 10 }),
   });
 
@@ -80,6 +80,8 @@ test("elsewhere it lands on half squares, or nearly anywhere without a grid or s
   expect(land([11.2, 13.4])).toEqual({ at: [10, 15] });
   expect(land([11.2, 13.4], { shows: false })).toEqual({ at: [11.2, 13.4] });
   expect(land([20.8, 20.6], { isOn: false })).toEqual({ at: [20.8, 20.6] });
+  // Free goes by the zoom, however large the squares are that someone chose.
+  expect(land([20.83, 20.61], { isOn: false, usual: 1 })).toEqual({ at: [20.83, 20.61] });
 });
 
 test("what is being drawn isn't something to land on", () => {

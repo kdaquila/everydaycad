@@ -54,8 +54,32 @@ const SQUARES = [
 ] as const;
 const FOOT = 12;
 
+const powers = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => Number(`1e${from + index}`));
+/** Round sizes for the strong lines of a grid that someone chose, in the unit of the file. */
+const TENS = powers(-3, 8);
+const IN_FRACTIONS = [1 / 4, 1, ...powers(0, 6).map((ten) => ten * FOOT)];
+/** The most squares from one strong line to the next. */
+const MOST_SQUARES = 16;
+/** What the menu offers, in the unit of the file. */
+const CHOICES = {
+  mm: [0.1, 0.5, 1, 2, 5, 10, 20, 50, 100],
+  fractions: [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 6, 12],
+  decimals: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 10],
+};
+/** In mm. Smaller ones can't be drawn or shown, and larger ones are never in sight. */
+const [SMALLEST_SQUARE, LARGEST_SQUARE] = [0.01, 100_000];
+export const isGridSize = (mm: unknown): mm is number =>
+  typeof mm === "number" && mm >= SMALLEST_SQUARE && mm <= LARGEST_SQUARE;
+
 /** The power of ten nearest to this, going by how many times as big it is. */
 const nearestTen = (size: number) => 10 ** Math.round(Math.log10(size));
+
+/** How often `small` fits in `large`, or nothing if it leaves a rest. */
+function times(large: number, small: number) {
+  const count = Math.round(large / small);
+  return Math.abs(large / small - count) < 1e-6 * count ? count : undefined;
+}
 
 /** Without rounding error. A 64th of an inch has six decimals in mm. */
 const exact = (mm: number) => Number(mm.toFixed(6)) + 0;
@@ -74,6 +98,8 @@ function make(unit: LengthUnit, hasFractions: boolean) {
   }
   const step = isInches ? (hasFractions ? 1 / 16 : 0.05) * INCH : 1;
   const fineStep = isInches ? 0.001 * INCH : 0.01;
+  const isFractions = isInches && hasFractions;
+  const marks = (isFractions ? IN_FRACTIONS : TENS).map((mark) => mark * factor);
 
   return {
     unit,
@@ -123,6 +149,38 @@ function make(unit: LengthUnit, hasFractions: boolean) {
         off(each[0]) < off(best[0]) ? each : best,
       );
       return { step: square * INCH, strong };
+    },
+    /**
+     * The squares to draw for a size in mm that someone chose. Far away they are larger, or they
+     * would run together, but each of their lines is one of the chosen grid.
+     */
+    gridOf: (chosen: number, distance: number): { square: number; strong: number } => {
+      // Six pixels or more in most windows. Someone who chose a size wants to see it, so that is
+      // closer together than the lines ever get when the size follows the zoom.
+      const finest = distance / 200;
+      let square = chosen;
+      if (chosen < finest) {
+        const round = marks.find((mark) => mark >= finest && times(mark, chosen));
+        square =
+          round && round <= finest * MOST_SQUARES
+            ? round
+            : chosen * 10 ** Math.ceil(Math.log10(finest / chosen));
+      }
+      const counts = marks.map((mark) => times(mark, square) ?? 0);
+      const strong = counts.findLast((count) => count > 1 && count <= MOST_SQUARES);
+      return { square, strong: strong ?? 10 };
+    },
+    /** Common sizes for the grid, in mm. */
+    gridChoices: CHOICES[isInches ? (hasFractions ? "fractions" : "decimals") : "mm"].map((each) =>
+      exact(each * factor),
+    ),
+    /** What is wrong with a size for the grid, in mm. */
+    whyNotGrid: (mm: number) => {
+      if (mm <= 0) return "This has to be more than 0.";
+      if (isGridSize(mm)) return undefined;
+      const isSmall = mm < SMALLEST_SQUARE;
+      const limit = isSmall ? SMALLEST_SQUARE : LARGEST_SQUARE;
+      return `This can be ${isSmall ? "no less" : "no more"} than ${size(limit, true)} ${unit}.`;
     },
   };
 }

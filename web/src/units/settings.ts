@@ -4,11 +4,12 @@ import { makeFilesIn } from "@/state/file";
 import { isObject, read, write } from "@/state/kept";
 import { say } from "@/state/window";
 
-import type { LengthUnit } from "./lengths";
+import { isGridSize, type LengthUnit } from "./lengths";
 
 /**
- * What someone chose in the Settings window. It belongs to the person and the computer, and is never
- * in a file. The unit that a file is in is saved in that file, and this one is only for new ones.
+ * What someone chose in the Settings window, and the grid size of the view menu. It belongs to the
+ * person and the computer, and is never in a file. The unit that a file is in is saved in that file,
+ * and this one is only for new ones.
  */
 export const SETTINGS = "everydaycad.settings";
 
@@ -17,11 +18,20 @@ interface Settings {
   unit: LengthUnit;
   /** Whether inches are shown as fractions, such as 23/32, where one fits. */
   hasFractions: boolean;
+  /** How big the squares of the grid are, in mm, for files in each unit. Without one it follows the zoom. */
+  grids: Partial<Record<LengthUnit, number>>;
+}
+
+function gridsFrom(kept: unknown): Settings["grids"] {
+  if (!isObject(kept)) return {};
+  const { mm, in: inches } = kept;
+  return { ...(isGridSize(mm) && { mm }), ...(isGridSize(inches) && { in: inches }) };
 }
 
 const settingsFrom = (kept: unknown): Settings => ({
   unit: isObject(kept) && kept.unit === "in" ? "in" : "mm",
   hasFractions: !isObject(kept) || kept.hasFractions !== false,
+  grids: gridsFrom(isObject(kept) && kept.grids),
 });
 
 export const useSettings = create<Settings>(() => settingsFrom(read(SETTINGS)));

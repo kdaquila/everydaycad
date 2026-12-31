@@ -6,7 +6,7 @@ import { openSketch, useSketch } from "@/sketch/state";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
-import { gridStep } from "@/units/now";
+import { gridNow } from "@/units/now";
 import { useView } from "@/view/view";
 
 import { copyable, withCopy } from "./pieces";
@@ -78,7 +78,10 @@ export async function paste() {
   const [source, target] = [copied, openSketch()];
   if (!source || !target) return;
   const count = pastes.get(target.id) ?? 0;
-  const aside = count * gridStep(useView.getState().pose.distance);
+  const { distance } = useView.getState().pose;
+  const { square, usual } = gridNow(distance);
+  // By a square, unless someone chose such large ones that the copy could be out of sight.
+  const aside = count * (square > distance / 7 ? usual : square);
   const by: Position = [aside, -aside];
   const items = copyable(
     source,

@@ -81,6 +81,12 @@ export function selectRow({ key, things }: Pick<Row, "key" | "things">, isAdding
   set({ cursor: key });
 }
 
+/** Shows the menu of a row at a place in the window. That selects it, unless it already is, also with others. */
+export function showMenu({ key, things }: Pick<Row, "key" | "things">, x: number, y: number) {
+  if (!isWhole(things, selectedNow())) selectRow({ key, things });
+  set({ cursor: key, menu: { key, x, y } });
+}
+
 const KEYS = new Set(["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown"]);
 
 /**

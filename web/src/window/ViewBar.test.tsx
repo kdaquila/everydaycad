@@ -11,6 +11,9 @@ import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
+import { gridNow } from "@/units/now";
+import { restoreSettings } from "@/units/settings";
+import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
 
 import { ViewBar } from "./ViewBar";
@@ -18,11 +21,13 @@ import { ViewBar } from "./ViewBar";
 const user = userEvent.setup({ delay: null });
 
 beforeEach(() => {
+  localStorage.clear();
+  restoreSettings();
   openForTest();
   useSection.setState(useSection.getInitialState(), true);
   useRender.setState(useRender.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
-  useView.setState({ shading: "edges", light: "studio", edgeOpacity: 1, xray: false });
+  useView.setState({ pose: HOME, shading: "edges", light: "studio", edgeOpacity: 1, xray: false });
   render(<ViewBar />);
 });
 afterEach(cleanup);
@@ -66,11 +71,12 @@ test("the options work with only the keyboard, stay open and never change the mo
   const wasOrthographic = isOrthographic(useView.getState());
   const seen: (string | null | undefined)[] = [];
   options.querySelector("button")?.focus();
-  while (seen.at(-1) !== "SELECT" && seen.length < 20) {
+  while (seen.at(-1) !== "Light" && seen.length < 20) {
     if (seen.length) await user.tab();
     const now = document.activeElement;
-    seen.push(now?.getAttribute("aria-label") ?? now?.tagName);
-    if (["Orthographic", "Grid", "Axes"].includes(seen.at(-1) ?? "")) await user.keyboard(" ");
+    const { name } = now instanceof HTMLSelectElement ? { name: now.labels[0]?.firstChild } : {};
+    seen.push(name?.textContent ?? now?.getAttribute("aria-label"));
+    if (["Orthographic", "Axes"].includes(seen.at(-1) ?? "")) await user.keyboard(" ");
   }
   expect(seen).toEqual([
     "Reset view",
@@ -80,14 +86,14 @@ test("the options work with only the keyboard, stay open and never change the mo
     "Edit section",
     "Flip section",
     "Grid",
+    "Grid size",
     "Axes",
     "Edge opacity",
-    "SELECT",
+    "Light",
   ]);
   await user.selectOptions(within(options).getByRole("combobox", { name: "Light" }), "Workshop");
 
   expect(isOrthographic(useView.getState())).toBe(!wasOrthographic);
-  expect(useWindow.getState().showGrid).toBe(false);
   expect(areAxesShown()).toBe(false);
   expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
   expect(options.isConnected).toBe(true);
@@ -117,7 +123,7 @@ test("a render locks the view, and the settings with it", async () => {
   const options = within(await openOptions());
   expect(options.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
   expect(options.getByRole("slider", { name: "Edge opacity" })).toHaveProperty("disabled", true);
-  expect(options.getAllByText("Close the render first.")).toHaveLength(10);
+  expect(options.getAllByText("Close the render first.")).toHaveLength(11);
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });
 
@@ -163,3 +169,81 @@ test.each(["edges", "wireframe"] as const)(
     expect(useView.getState()).toMatchObject({ shading, edgeOpacity: 0.3 });
   },
 );
+
+const gridSize = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Grid size" });
+const otherSize = () => screen.queryByRole<HTMLInputElement>("textbox", { name: /^Other size/ });
+
+test("the grid size is Auto, a common one or any other, and the menu stays open", async () => {
+  const options = await openOptions();
+  expect(gridSize().selectedOptions[0]?.textContent).toBe("Auto (10 mm)");
+  act(() => useView.setState({ pose: { ...HOME, distance: 20 } }));
+  expect(gridSize().selectedOptions[0]?.textContent).toBe("Auto (1 mm)");
+  await user.selectOptions(gridSize(), "5 mm");
+  expect(gridNow(20).size).toBe(5);
+  expect(otherSize()).toBeNull();
+
+  // It starts with the one that shows, ready to type over.
+  await user.selectOptions(gridSize(), "Other");
+  expect(document.activeElement).toBe(otherSize());
+  await user.keyboard("7{Enter}");
+  expect(gridNow(20).size).toBe(7);
+  expect(document.activeElement).toBe(otherSize());
+  for (const [typed, problem] of [
+    ["0", "This has to be more than 0."],
+    ["-3", "This has to be more than 0."],
+    ["abc", "Type a plain number."],
+  ] as const) {
+    await user.keyboard(`${typed}{Enter}`);
+    expect(screen.getByText(problem)).toBeTruthy();
+    expect(gridNow(20).size).toBe(7);
+  }
+  await user.clear(otherSize()!);
+  await user.tab();
+  expect(otherSize()?.value).toBe("7");
+  expect(options.isConnected).toBe(true);
+
+  await user.keyboard("{Escape}");
+  await openOptions();
+  expect(gridSize().value).toBe("other");
+  await user.selectOptions(gridSize(), "Auto (1 mm)");
+  expect(otherSize()).toBeNull();
+  expect(gridNow(20).size).toBe(1);
+});
+
+test("in a file in inches the grid size is in inches, and remembered on its own", async () => {
+  openForTest({ ...newFile("Shelf"), unit: "in" });
+  await openOptions();
+  await user.selectOptions(gridSize(), "1/8 in");
+  expect(gridNow(20).size).toBe(3.175);
+  await user.selectOptions(gridSize(), "Other");
+  await user.keyboard("3/32{Enter}");
+  expect(gridNow(20).size).toBeCloseTo(2.38125);
+  // What it is turned into is selected as well, to type over.
+  await user.keyboard("3 mm{Enter}");
+  expect(otherSize()?.value).toBe("0.1181");
+  await user.keyboard("3/8{Enter}");
+  expect(gridNow(20).size).toBeCloseTo(9.525);
+
+  // The field stays for a size that is in the list, also after the menu was closed.
+  await user.keyboard("{Escape}");
+  await openOptions();
+  await user.click(otherSize()!);
+  await user.keyboard("1/4{Enter}");
+  expect(gridNow(20).size).toBe(6.35);
+  expect(document.activeElement).toBe(otherSize());
+  act(() => openForTest());
+  expect(gridSize().value).toBe("auto");
+});
+
+test("without the grid, its size is grey and says why", async () => {
+  const options = within(await openOptions());
+  await user.selectOptions(gridSize(), "Other");
+  await user.click(options.getByRole("checkbox", { name: "Grid" }));
+  expect(gridSize().disabled).toBe(true);
+  expect(otherSize()?.disabled).toBe(true);
+  expect(options.getByText("Turn on Grid first.")).toBeTruthy();
+  // The field comes back, and leaves the keyboard where it is.
+  await user.keyboard(" ");
+  expect(otherSize()?.disabled).toBe(false);
+  expect(document.activeElement).toBe(options.getByRole("checkbox", { name: "Grid" }));
+});

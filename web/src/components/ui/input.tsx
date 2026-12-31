@@ -6,7 +6,7 @@ export function Input({ className, ...props }: InputPrimitive.Props) {
     <InputPrimitive
       autoComplete="off"
       className={cn(
-        "h-control w-full min-w-0 rounded-control border border-border bg-input px-2 text-text placeholder:text-unavailable aria-invalid:border-error",
+        "h-control w-full min-w-0 rounded-control border border-border bg-input px-2 text-text placeholder:text-unavailable disabled:text-unavailable aria-invalid:border-error",
         className,
       )}
       {...props}
