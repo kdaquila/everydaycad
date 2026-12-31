@@ -1,42 +1,95 @@
 import { useEffect } from "react";
-import { RepeatWrapping, SRGBColorSpace, type Texture as Picture, TextureLoader } from "three";
+import {
+  RepeatWrapping,
+  SRGBColorSpace,
+  type Texture as Picture,
+  TextureLoader,
+  Vector2,
+} from "three";
 import { create } from "zustand";
 
-import type { Texture } from "@/state/materials";
+import type { Surface } from "@/state/materials";
 
 import numbers from "../../../engine/src/everydaycad/looks.json";
 
 /*
- * The patterns that materials have on their surface in Realistic. They are small gray pictures in the engine, which
- * pictures from Python and glTF files use too, so all of them look the same. `unrolling.py` says where every point of a
- * part is on them, in mm.
+ * What materials have on their surface in Realistic: which way it leans at each spot, how rough it is there, and the
+ * color of wood and the like. They are small pictures in the engine, which pictures from Python and glTF files use too.
+ * Each has a size of its own, so that two that lie on each other hardly ever repeat together. `unrolling.py` says where
+ * every point of a part is on them, in mm.
  */
 
-const addresses = import.meta.glob<string>("../../../engine/src/everydaycad/textures/*.png", {
+const addresses = import.meta.glob<string>("../../../engine/src/everydaycad/surfaces/*", {
   eager: true,
   query: "?url",
   import: "default",
 });
 
-/** Those that are there by now. */
-const useLoaded = create<Partial<Record<Texture, Picture>>>(() => ({}));
-const asked = new Map<Texture, Promise<Picture | undefined>>();
+/** The pictures of a surface, by the names that three.js has for them. */
+export interface Maps {
+  map?: Picture;
+  normalMap?: Picture;
+  normalScale?: Vector2;
+  roughnessMap?: Picture;
+  anisotropy?: number;
+  anisotropyRotation?: number;
+}
 
-/** The texture, ready to go on a surface with a `uv` in mm. Nothing if it can't be loaded, as looks can do without. */
-export function loadTexture(name: Texture) {
+interface Layer {
+  picture: string;
+  /** How many mm of a part it covers, before it starts again. */
+  size: number;
+  /** For the way it leans: 1 is as it was drawn. */
+  strength?: number;
+}
+const surfaces: Record<
+  Surface,
+  {
+    color?: Layer;
+    normal?: Layer;
+    roughness?: Layer;
+    /** How much fine lines from left to right stretch what is mirrored, up and down. Unlike the lines, that can also
+     * be seen from far away. */
+    stretch?: number;
+  }
+> = numbers.surfaces;
+
+async function loadLayer({ picture, size }: Layer) {
+  const address = addresses[`../../../engine/src/everydaycad/surfaces/${picture}`];
+  const texture = await new TextureLoader().loadAsync(address ?? "");
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.flipY = false; // Down is down in the engine's numbers.
+  texture.anisotropy = 8;
+  texture.repeat.setScalar(1 / size);
+  return texture;
+}
+
+async function loadMaps(name: Surface): Promise<Maps> {
+  const { color, normal, roughness, stretch } = surfaces[name];
+  const [map, normalMap, roughnessMap] = await Promise.all(
+    [color, normal, roughness].map((layer) => layer && loadLayer(layer)),
+  );
+  if (map) map.colorSpace = SRGBColorSpace;
+  return {
+    ...(map && { map }),
+    ...(normalMap && { normalMap, normalScale: new Vector2().setScalar(normal?.strength ?? 1) }),
+    ...(roughnessMap && { roughnessMap }),
+    ...(stretch && { anisotropy: stretch, anisotropyRotation: Math.PI / 2 }),
+  };
+}
+
+/** Those that are there by now. */
+const useLoaded = create<Partial<Record<Surface, Maps>>>(() => ({}));
+const asked = new Map<Surface, Promise<Maps | undefined>>();
+
+/** What goes on a surface with a `uv` in mm. Nothing if it can't be loaded, as looks can do without. */
+export function loadSurface(name: Surface) {
   const before = asked.get(name);
   if (before) return before;
-  const { picture, size } = numbers.textures[name];
-  const address = addresses[`../../../engine/src/everydaycad/textures/${picture}`];
-  const loading = new TextureLoader().loadAsync(address ?? "").then(
-    (texture) => {
-      texture.colorSpace = SRGBColorSpace;
-      texture.wrapS = texture.wrapT = RepeatWrapping;
-      texture.flipY = false; // Down is down in the engine's numbers.
-      texture.anisotropy = 8;
-      texture.repeat.setScalar(1 / size);
-      useLoaded.setState({ [name]: texture });
-      return texture;
+  const loading = loadMaps(name).then(
+    (maps) => {
+      useLoaded.setState({ [name]: maps });
+      return maps;
     },
     () => {
       asked.delete(name);
@@ -98,10 +151,10 @@ export function useThreadPictures(isNeeded: boolean) {
   return useThreadLoaded(({ pictures }) => (isNeeded ? pictures : undefined));
 }
 
-/** The texture once it is there. Until then, the surface has an even color. */
-export function useTexture(name: Texture | undefined) {
+/** What is on a surface, once it is there. Until then, the surface is even. */
+export function useSurface(name: Surface | undefined) {
   useEffect(() => {
-    if (name) void loadTexture(name);
+    if (name) void loadSurface(name);
   }, [name]);
   return useLoaded((loaded) => (name ? loaded[name] : undefined));
 }

@@ -15,7 +15,7 @@ import { create } from "zustand";
 import type { Look } from "@/state/materials";
 
 import { makeRoom, realMaterial, sunOf } from "./realMaterial";
-import { loadTexture } from "./textures";
+import { loadSurface } from "./textures";
 
 /* Pictures of balls, one for each look. Each is drawn once, and kept until the page closes. */
 
@@ -73,10 +73,10 @@ function makeStudio() {
   scene.add(lamp);
   return {
     async draw(look: Look) {
-      const map = look.texture ? await loadTexture(look.texture) : undefined;
+      const maps = look.surface && (await loadSurface(look.surface));
       // As clear as acrylic really is, there would be almost nothing to see on its own.
       const opacity = look.opacity < 1 ? 0.35 + 0.65 * look.opacity : 1;
-      const material = realMaterial({ ...look, opacity }, { map: map ?? null });
+      const material = realMaterial({ ...look, opacity }, maps || {});
       const mesh = new Mesh(ball, material);
       scene.add(mesh);
       renderer.render(scene, camera);

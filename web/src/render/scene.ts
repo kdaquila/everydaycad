@@ -16,6 +16,7 @@ import {
   RGBAFormat,
   Scene,
   type Texture as Picture,
+  Vector2,
   Vector3,
 } from "three";
 
@@ -26,7 +27,7 @@ import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
-import { loadTexture, loadThread } from "@/view/textures";
+import { loadSurface, loadThread, type Maps } from "@/view/textures";
 
 import { lightFor, opacityFor, pictureOfRoom } from "./room";
 
@@ -50,16 +51,19 @@ export interface Subject {
  */
 function surfaceOf(
   look: Look,
-  texture?: Picture,
+  maps?: Maps,
   /** Which way a thread seems to lean, for what has one. */
   thread?: Picture,
 ) {
   const { color, roughness, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
     color: linear(color),
-    map: texture ?? null,
-    normalMap: thread ?? null,
-    clearcoatNormalMap: thread ?? null,
+    ...maps,
+    ...(thread && {
+      normalMap: thread,
+      normalScale: new Vector2(1, 1),
+      clearcoatNormalMap: thread,
+    }),
     roughness,
     metalness,
     ...layersOf(look),
@@ -74,6 +78,7 @@ const shapeOf = ({ positions, normals, uvs, triangles }: Solid) =>
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
     .setAttribute("uv", new BufferAttribute(uvs, 2))
+    .setAttribute("tangent", new BufferAttribute(tangentsOf(positions, normals, uvs, triangles), 4))
     // A copy, as the tracer sorts the triangles, and the 3D view goes by their order.
     .setIndex(new BufferAttribute(triangles.slice(), 1));
 
@@ -101,12 +106,12 @@ function shapesOf(solid: Solid): { smooth?: BufferGeometry; threaded?: BufferGeo
   return { ...(rows.smooth.length && { smooth: shape.setIndex(rows.smooth) }), threaded };
 }
 
-/** Which way the turns go up at each point, along the surface. The tracer can't work that out itself. */
+/** Which way a picture goes right at each point, along the surface. The tracer can't work that out itself. */
 function tangentsOf(
   positions: Float32Array,
   normals: Float32Array,
-  turns: Float32Array,
-  triangles: number[],
+  places: Float32Array,
+  triangles: ArrayLike<number>,
 ) {
   const found = new Float32Array((positions.length / 3) * 4);
   const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
@@ -115,21 +120,21 @@ function tangentsOf(
     a.fromArray(positions, i * 3);
     b.fromArray(positions, j * 3).sub(a);
     c.fromArray(positions, k * 3).sub(a);
-    const [u1, v1] = [turns[j * 2]! - turns[i * 2]!, turns[j * 2 + 1]! - turns[i * 2 + 1]!];
-    const [u2, v2] = [turns[k * 2]! - turns[i * 2]!, turns[k * 2 + 1]! - turns[i * 2 + 1]!];
+    const [u1, v1] = [places[j * 2]! - places[i * 2]!, places[j * 2 + 1]! - places[i * 2 + 1]!];
+    const [u2, v2] = [places[k * 2]! - places[i * 2]!, places[k * 2 + 1]! - places[i * 2 + 1]!];
     const size = u1 * v2 - u2 * v1;
     if (!size) continue;
     b.multiplyScalar(v2).addScaledVector(c, -v1).multiplyScalar(Math.sign(size));
     for (const corner of [i, j, k])
       for (let axis = 0; axis < 3; axis++) found[corner * 4 + axis]! += b.getComponent(axis);
   }
-  for (const corner of new Set(triangles)) {
+  for (const corner of new Set(Array.from(triangles))) {
     a.fromArray(normals, corner * 3);
     b.fromArray(found, corner * 4);
     b.addScaledVector(a, -a.dot(b))
       .normalize()
       .toArray(found, corner * 4);
-    found[corner * 4 + 3] = 1; // The picture only leans along the turns, so the other way is all the same.
+    found[corner * 4 + 3] = -1; // Down in the picture is down on the part, seen from outside.
   }
   return found;
 }
@@ -150,9 +155,9 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
 
 /** Those of all parts, loaded. The 3D view has most of them already. */
 export async function texturesFor({ parts }: Subject) {
-  const names = new Set(parts.flatMap(({ look }) => look.texture ?? []));
+  const names = new Set(parts.flatMap(({ look }) => look.surface ?? []));
   const loaded = await Promise.all(
-    [...names].map(async (name) => [name, await loadTexture(name)] as const),
+    [...names].map(async (name) => [name, await loadSurface(name)] as const),
   );
   return new Map(loaded);
 }
@@ -189,9 +194,9 @@ export function makeScene(
     const opacity = look.opacity < 1 ? opacityFor(look.opacity, lit, behind) : 1;
     const { smooth, threaded } = shapesOf(solid);
     const seen = { ...look, opacity };
-    const texture = look.texture && textures.get(look.texture);
-    if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen, texture)));
-    if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, texture, thread)));
+    const maps = look.surface && textures.get(look.surface);
+    if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen, maps || undefined)));
+    if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, maps || undefined, thread)));
   }
 
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the

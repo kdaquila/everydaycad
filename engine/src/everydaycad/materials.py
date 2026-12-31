@@ -58,6 +58,7 @@ class Look:
     opacity: float
     shaded: str
     """The color for Shaded."""
+    surface: str | None = None
     texture: str | None = None
     """For Realistic, by its name in `looks.json`. It is in `texturing.py`."""
     coat: Coat = NO_COAT
