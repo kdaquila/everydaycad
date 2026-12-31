@@ -3,16 +3,15 @@
 It is a picture of one turn of a thread, repeated: a crest, a slanted side, a root, and
 the other side. `across` below is where in a turn a place is. The picture says which way
 the surface seems to lean there (`thread-normal.png`), and how little light gets to it
-(`thread-shade.png`). Both are in `patterns`, and `tools/textures.py` draws them from
-`lean_at` and `light_at`. The page, renders and glTF files use the pictures, and
+(`thread-shade.png`). Both are in `patterns`, and `tools/thread_pictures.py` draws them
+from `lean_at` and `light_at`. The page, renders and glTF files use the pictures, and
 `picture.py` the same numbers.
 
-Each point of a threaded face gets two more numbers, u and v, beside those for the
-texture of the material. u counts the turns of the thread, so it follows the real pitch,
-and it grows by one from each crest to the next. v is square to that, at the same scale.
-Points without a thread have 0 for both, and u is never under 1 on a thread, so u says
-where one is. As in glTF, v grows to the bottom of the picture if u grows to the right,
-seen from outside.
+Each point of a threaded face gets two more numbers, u and v. u counts the turns of the
+thread, so it follows the real pitch, and it grows by one from each crest to the next. v
+is square to that, at the same scale. Points without a thread have 0 for both, and u is
+never under 1 on a thread, so u says where one is. As in glTF, v grows to the bottom of
+the picture if u grows to the right, seen from outside.
 
 A thread can end in the middle of a face. The triangles are cut there.
 """

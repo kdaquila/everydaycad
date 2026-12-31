@@ -243,7 +243,7 @@ class StepAt(BaseModel):
 
 class ShowAfter(BaseModel):
     """
-    Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+    Get a part of the open file as it is right after one of its steps, without the later ones. For a sketch, that is all parts of its document, as they are where it is made. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
     """
 
     model_config = ConfigDict(
@@ -2452,7 +2452,7 @@ class PartShape(BaseModel):
 
 class Shapes(BaseModel):
     """
-    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
+    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
     """
 
     model_config = ConfigDict(
@@ -2467,7 +2467,7 @@ class Shapes(BaseModel):
     revision: Revision
     ends_at: str | None = None
     """
-    The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+    The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, or all parts for a sketch with show_after, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
     """
     parts: list[PartShape]
     sketches: list[SketchShape]

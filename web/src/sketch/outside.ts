@@ -11,6 +11,7 @@ import { currentDocument } from "@/state/file";
 import { placeOf, useBuilt } from "./built";
 import { readMarker, seenAsMarker } from "./markers";
 import { alongIn, drawnCalled, isBefore, kindCalled } from "./others";
+import { partsBefore } from "./partBefore";
 import { type Plane, planeOf } from "./plane";
 import { IN_PIECES, readSide, sideCalled, type Stretch } from "./sides";
 import { tidySpot } from "./snap";
@@ -363,7 +364,10 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
     if (!stretches || (isWhole && stretches.length > 1)) return undefined;
     return seenAsSide(place.plane, stretches);
   }
-  for (const part of useServer.getState().solids?.parts ?? []) {
+  // What is projected is as it was where the sketch is made.
+  const before = partsBefore(sketch.id);
+  const parts = isWhole ? before : [...(useServer.getState().solids?.parts ?? []), ...before];
+  for (const part of parts) {
     const edge = part.edges.find((each) => each.name === plain);
     if (edge && !isWhole) return seenFrom(place.plane, edge);
     if (edge) {
@@ -405,8 +409,9 @@ export function whyNotWhole(sketch: Sketch, name: string) {
     if (!stretches) return "That can't be found.";
     return stretches.length > 1 ? IN_PIECES : undefined;
   }
-  const parts = useServer.getState().solids?.parts ?? [];
-  const edge = parts.flatMap(({ edges }) => edges).find((each) => each.name === name);
+  const edge = partsBefore(sketch.id)
+    .flatMap(({ edges }) => edges)
+    .find((each) => each.name === name);
   if (!place || !edge) return "That can't be found.";
   const whole = wholeFrom(place.plane, edge);
   return typeof whole === "string" ? whole : undefined;

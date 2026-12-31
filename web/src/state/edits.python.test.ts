@@ -625,7 +625,8 @@ const changed = (start: EcadFile, ...changes: ((file: EcadFile) => EcadFile)[]) 
 /** What is in a file from another program, and in a newer version of it. */
 const redSteel = {
   name: "Red steel",
-  realistic: { color: "#ff0000", roughness: 0.32, metallic: 1, opacity: 1 },
+  finish: "steel" as const,
+  color: "#ff0000",
 };
 const kit: edits.FoundSolid[] = [
   { name: "Motor", solid: "Motor", material: null, made: redSteel },
@@ -654,10 +655,9 @@ const update = (solids: edits.FoundSolid[], newer: edits.FoundSolid[], picks = {
 /** Without files, as reading those is the server's work in the app. */
 const importing = (files: Record<string, edits.FoundSolid[]>) => `
 from types import SimpleNamespace
-from everydaycad.format_types import RealisticLook
 from everydaycad.materials import Found
 def read(material, made, **solid):
-    found = made and Found(None, made["name"], RealisticLook(**made["realistic"]))
+    found = made and Found(None, **made)
     return SimpleNamespace(**solid, material=found or Found(material))
 files = {
     file: SimpleNamespace(
@@ -1415,63 +1415,42 @@ model.documents["two-plates"].duplicate()`,
 model.parts["base"].material = "cast iron"
 model.parts["arm"].material = "plain"`,
   ],
-  "materials of your own, made by changing a color": [
+  "materials of your own": [
     changed(
       plates,
-      (file) => materials.putMaterial(file, ["base", "arm"], "cast iron"),
-      (file) => materials.adjustMaterial(file, ["base", "arm"], { color: "#c0392b" }),
-      (file) => materials.shadeMaterial(file, ["base"], "#ff0000"),
-      (file) => materials.separateMaterial(file, ["arm"], "cast-iron-2")[0],
-      (file) => materials.shadeMaterial(file, ["arm"], undefined),
-      (file) => materials.renameMaterial(file, "cast-iron-2", "Ärmel ß"),
-      (file) => materials.separateMaterial(file, [], "cast-iron-2")[0],
+      (file) => materials.customMaterial(file, ["base", "arm"])[0],
+      (file) => materials.colorMaterial(file, "custom-material", "#c0392b"),
+      (file) => materials.shadeMaterial(file, "custom-material", "#ff0000"),
+      (file) => materials.finishMaterial(file, "custom-material", "varnished oak"),
+      (file) => materials.separateMaterial(file, ["arm"], "custom-material")[0],
+      (file) => materials.shadeMaterial(file, "custom-material-2", undefined),
+      (file) => materials.renameMaterial(file, "custom-material", "Ärmel ß"),
+      (file) => materials.separateMaterial(file, [], "custom-material")[0],
     ),
     `
-own = model.materials["cast iron"].copy()
+own = model.add_material("Custom material")
 for part in model.parts.values():
     part.material = own
 own.color = "#c0392b"
 own.shaded_color = "#ff0000"
+own.finish = "varnished oak"
 other = own.copy()
 model.parts["arm"].material = other
 other.shaded_color = None
 own.rename("Ärmel ß")
 own.copy()`,
   ],
-  "roughness, metallic, opacity, a coat and a sheen": [
-    changed(
-      plates,
-      (file) => materials.adjustMaterial(file, ["base"], { roughness: 0.6, metallic: 0.25 }),
-      (file) => materials.adjustMaterial(file, ["base"], { opacity: 0.5, coat: { amount: 0.8 } }),
-      (file) => materials.adjustMaterial(file, ["base"], { coat: { roughness: 0.3 } }),
-      (file) => materials.separateMaterial(file, ["arm"], "plain-2")[0],
-      // One without a coat remembers how rough it was, and one that is as good as none is left out.
-      (file) => materials.adjustMaterial(file, ["base"], { coat: { amount: 0 } }),
-      (file) => materials.adjustMaterial(file, ["arm"], { coat: { amount: 0, roughness: 0.1 } }),
-      (file) =>
-        materials.adjustMaterial(file, ["arm"], { sheen: { amount: 0.4, color: "#ffeedd" } }),
-    ),
-    `
-own = model.materials["plain"].copy()
-model.parts["base"].material = own
-own.roughness, own.metallic, own.opacity = 0.6, 0.25, 0.5
-own.coat, own.coat_roughness = 0.8, 0.3
-other = own.copy()
-model.parts["arm"].material = other
-own.coat = 0
-other.coat, other.coat_roughness = 0, 0.1
-other.sheen, other.sheen_color = 0.4, "#ffeedd"`,
-  ],
   "materials that are deleted": [
     changed(
       plates,
-      (file) => materials.adjustMaterial(file, ["base"], { color: "#c0392b" }),
-      (file) => materials.adjustMaterial(file, ["arm"], { color: "#2980b9" }),
-      (file) => materials.removeMaterial(file, "plain-2"),
+      (file) => materials.customMaterial(file, ["base"])[0],
+      (file) => materials.customMaterial(file, ["arm"])[0],
+      (file) => materials.colorMaterial(file, "custom-material-2", "#2980b9"),
+      (file) => materials.removeMaterial(file, "custom-material"),
     ),
     `
-red, blue = (model.materials["plain"].copy() for _ in range(2))
-red.color, blue.color = "#c0392b", "#2980b9"
+red = model.add_material("Custom material")
+blue = model.add_material("Custom material 2", color="#2980b9")
 model.parts["base"].material, model.parts["arm"].material = red, blue
 red.remove()`,
   ],

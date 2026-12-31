@@ -1,14 +1,12 @@
-import { cn } from "cn";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { EcadDocument, Material, Part } from "@/format";
+import type { EcadDocument, EcadFile, Material, OwnMaterial, Part } from "@/format";
 import { type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { LabelledRow } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
-import { SliderField } from "@/pieces/SliderField";
 import { useServer } from "@/server/store";
 import {
   changeMaterial,
@@ -18,7 +16,8 @@ import {
   useCurrentDocument,
 } from "@/state/file";
 import {
-  adjustMaterial,
+  colorMaterial,
+  finishMaterial,
   isBuiltIn,
   lookOf,
   materialName,
@@ -26,13 +25,13 @@ import {
   ownMaterial,
   partsAlong,
   partsWith,
-  type Settings as SettingsOf,
   shadeMaterial,
 } from "@/state/materials";
 import { isShown, useWindow } from "@/state/window";
 
 import { type Chosen, shared } from "./chosen";
 import { MaterialField } from "./MaterialField";
+import { FinishField } from "./MaterialPicker";
 import { keepTried, stopTrying, tryOut, useTrying } from "./trying";
 
 /** The parts that have something selected on them. With only one part, there is nothing to pick. */
@@ -44,18 +43,15 @@ function chosenParts(document: EcadDocument | undefined, selected: Picked[]): Pa
 }
 
 function ColorField({
-  name,
+  label,
   saved,
   tried,
-  whyNot,
   onTry,
 }: {
-  name: string;
+  label: "Shaded" | "Realistic";
   saved: string;
   /** The one that is being picked. */
   tried: string | undefined;
-  /** Why it does nothing right now. */
-  whyNot?: string;
   onTry: (color: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -70,180 +66,55 @@ function ColorField({
     return () => field?.removeEventListener("change", keep);
   }, []);
   return (
-    <div title={whyNot}>
-      <LabelledRow label="Color">
-        <input
-          ref={input}
-          type="color"
-          aria-label={name}
-          className="h-control w-full cursor-pointer rounded-control border border-border bg-input p-1 disabled:cursor-default disabled:opacity-40"
-          value={tried ?? saved}
-          disabled={Boolean(whyNot)}
-          onChange={({ target }) => {
-            // Esc in the color window puts back what was there.
-            if (target.value === saved) stopTrying();
-            else onTry(target.value);
-          }}
-          onBlur={keepTried} // A click beside the window comes here first.
-        />
-      </LabelledRow>
-    </div>
+    <LabelledRow label={label}>
+      <input
+        ref={input}
+        type="color"
+        aria-label={`${label} color`}
+        className="h-control w-full cursor-pointer rounded-control border border-border bg-input p-1"
+        value={tried ?? saved}
+        onChange={({ target }) => {
+          // Esc in the color window puts back what was there.
+          if (target.value === saved) stopTrying();
+          else onTry(target.value);
+        }}
+        onBlur={keepTried} // A click beside the window comes here first.
+      />
+    </LabelledRow>
   );
 }
 
-function SectionOf({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="flex flex-col gap-1">
-      <h3 className="text-small text-muted">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** Settings that few materials need. It opens by itself for one that has them. */
-function Fold({
-  title,
-  isUsed,
-  children,
-}: {
-  title: string;
-  isUsed: boolean;
-  children: ReactNode;
-}) {
-  const [isOpen, setIsOpen] = useState(isUsed);
-  const [wasUsed, setWasUsed] = useState(isUsed);
-  if (isUsed !== wasUsed) {
-    setWasUsed(isUsed);
-    if (isUsed) setIsOpen(true); // And it never closes under the mouse.
-  }
-  return (
-    <section aria-label={title} className="flex flex-col gap-1">
-      <button
-        type="button"
-        aria-expanded={isOpen}
-        className="-mx-1 flex h-control items-center gap-1 self-start rounded-control px-1 text-muted hover:text-text"
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <span className={cn("[&_svg]:size-3.5", !isOpen && "-rotate-90")}>
-          <Icon name="down" />
-        </span>
-        {title}
-      </button>
-      {isOpen && children}
-    </section>
-  );
-}
-
-const NO_COAT = "There is no coat yet. Give it an amount first.";
-const NO_SHEEN = "There is no sheen yet. Give it an amount first.";
-
-/** The two sections of a material. What is being changed shows at once, and is saved when it is done. */
-function Settings({ file, parts, material }: Omit<Chosen, "document"> & { material: Material }) {
-  const saved = lookOf(file, material);
+/** One for each way to show parts. What is being picked shows at once, and is saved when it is done. */
+function Colors({ file, own }: { file: EcadFile; own: OwnMaterial }) {
+  const { id } = own;
+  const saved = lookOf(file, id);
   const tried = useTrying(({ look }) => look);
-  const look = tried ?? saved;
-  const { coat, sheen } = look;
-  const ids = parts.map(({ id }) => id);
   useEffect(() => stopTrying, []);
-  const adjust = (settings: SettingsOf) =>
-    tryOut(file, ids, (now) => adjustMaterial(now, ids, settings));
-  /** Back where it was, there is nothing to save. */
-  const slide = (value: number, was: number, settings: SettingsOf) =>
-    value === was ? stopTrying() : adjust(settings);
   return (
-    <>
-      <SectionOf title="Shaded">
-        <ColorField
-          name="Shaded color"
-          saved={saved.shaded}
-          tried={tried?.shaded}
-          onTry={(color) => tryOut(file, ids, (now) => shadeMaterial(now, ids, color))}
-        />
-        {ownMaterial(file, material)?.shaded && (
-          <Button
-            variant="link"
-            className="justify-start px-0"
-            onClick={() => changeMaterial((now) => shadeMaterial(now, ids, undefined))}
-          >
-            Same as Realistic
-          </Button>
-        )}
-      </SectionOf>
-      <SectionOf title="Realistic">
-        <ColorField
-          name="Realistic color"
-          saved={saved.color}
-          tried={tried?.color}
-          onTry={(color) => adjust({ color })}
-        />
-        <SliderField
-          subject={material}
-          label="Roughness"
-          value={look.roughness}
-          onTry={(roughness) => slide(roughness, saved.roughness, { roughness })}
-          onDone={keepTried}
-        />
-        <SliderField
-          subject={material}
-          label="Metallic"
-          value={look.metalness}
-          onTry={(metallic) => slide(metallic, saved.metalness, { metallic })}
-          onDone={keepTried}
-        />
-        <SliderField
-          subject={material}
-          label="Opacity"
-          value={look.opacity}
-          onTry={(opacity) => slide(opacity, saved.opacity, { opacity })}
-          onDone={keepTried}
-        />
-        <Fold title="Coat" isUsed={saved.coat.amount > 0}>
-          <SliderField
-            subject={material}
-            label="Amount"
-            name="Coat amount"
-            value={coat.amount}
-            onTry={(amount) => slide(amount, saved.coat.amount, { coat: { amount } })}
-            onDone={keepTried}
-          />
-          <SliderField
-            subject={material}
-            label="Roughness"
-            name="Coat roughness"
-            value={coat.roughness}
-            whyNot={coat.amount > 0 ? undefined : NO_COAT}
-            onTry={(roughness) => slide(roughness, saved.coat.roughness, { coat: { roughness } })}
-            onDone={keepTried}
-          />
-        </Fold>
-        <Fold title="Sheen" isUsed={saved.sheen.amount > 0}>
-          <SliderField
-            subject={material}
-            label="Amount"
-            name="Sheen amount"
-            value={sheen.amount}
-            onTry={(amount) => slide(amount, saved.sheen.amount, { sheen: { amount } })}
-            onDone={keepTried}
-          />
-          <SliderField
-            subject={material}
-            label="Roughness"
-            name="Sheen roughness"
-            value={sheen.roughness}
-            whyNot={sheen.amount > 0 ? undefined : NO_SHEEN}
-            onTry={(roughness) => slide(roughness, saved.sheen.roughness, { sheen: { roughness } })}
-            onDone={keepTried}
-          />
-          <ColorField
-            name="Sheen color"
-            saved={saved.sheen.color}
-            tried={tried?.sheen.color}
-            whyNot={sheen.amount > 0 ? undefined : NO_SHEEN}
-            onTry={(color) => adjust({ sheen: { color } })}
-          />
-        </Fold>
-      </SectionOf>
-    </>
+    <section aria-label="Colors" className="flex flex-col gap-1">
+      <h3 className="text-small text-muted">Colors</h3>
+      <ColorField
+        label="Shaded"
+        saved={saved.shaded}
+        tried={tried?.shaded}
+        onTry={(color) => tryOut(file, id, (now) => shadeMaterial(now, id, color))}
+      />
+      <ColorField
+        label="Realistic"
+        saved={saved.color}
+        tried={tried?.color}
+        onTry={(color) => tryOut(file, id, (now) => colorMaterial(now, id, color))}
+      />
+      {own.shaded_color && (
+        <Button
+          variant="link"
+          className="self-start px-0"
+          onClick={() => changeMaterial((now) => shadeMaterial(now, id, undefined))}
+        >
+          Same color for Shaded
+        </Button>
+      )}
+    </section>
   );
 }
 
@@ -274,51 +145,60 @@ function NameField({ material, name }: { material: Material; name: string }) {
 
 const count = (number: number) => `${number} ${number === 1 ? "part" : "parts"}`;
 
-/** The one material that all of these parts have, and what can be changed about it. */
+/** All that can be changed about a material that someone made. */
+function OwnOne({
+  own,
+  file,
+  parts,
+  onDelete,
+}: Chosen & { own: OwnMaterial; onDelete: (material: Material) => void }) {
+  const { id } = own;
+  const ids = parts.map((part) => part.id);
+  const users = partsWith(file, id);
+  // Copies that go by these parts would only come along to a separate one.
+  const isShared = users.length > partsAlong(file, ids).length;
+  return (
+    <>
+      <NameField material={id} name={own.name} />
+      <FinishField
+        file={file}
+        finish={own.finish}
+        onPick={(finish) => {
+          if (finish !== own.finish) changeMaterial((now) => finishMaterial(now, id, finish));
+        }}
+      />
+      <Colors file={file} own={own} />
+      <div className="flex flex-col items-start">
+        <p className="text-small text-muted">Used by {count(users.length)}</p>
+        {isShared && (
+          <Button variant="link" className="px-0" onClick={() => separateMaterial(ids, id)}>
+            Make a separate copy
+          </Button>
+        )}
+        <Button variant="link" className="px-0" onClick={() => onDelete(id)}>
+          Delete material
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** What there is to say about the one material that all of these parts have. */
 function OneMaterial({
   material,
   onDelete,
   ...chosen
 }: Chosen & { material: Material; onDelete: (material: Material) => void }) {
-  const { file, parts } = chosen;
-  const own = ownMaterial(file, material);
-  const name = materialName(file, material);
-  const ids = parts.map(({ id }) => id);
-  const users = own ? partsWith(file, material) : [];
-  const isLost = !own && !isBuiltIn(material);
-  const along = partsAlong(file, ids);
-  // Copies that go by these parts would only come along to a separate one.
-  const isShared = users.length > along.length;
-  return (
-    <>
-      {isLost ? (
-        <p className="text-small text-error-text">
-          The material “{material}” isn’t in this file. Pick another one.
-        </p>
-      ) : (
-        own && <NameField material={material} name={name} />
-      )}
-      <Settings {...{ file, parts, material }} />
-      {own ? (
-        <div className="flex flex-col items-start">
-          <p className="text-small text-muted">Used by {count(users.length)}</p>
-          {isShared && (
-            <Button variant="link" className="px-0" onClick={() => separateMaterial(ids, material)}>
-              Make a separate copy
-            </Button>
-          )}
-          <Button variant="link" className="px-0" onClick={() => onDelete(material)}>
-            Delete material
-          </Button>
-        </div>
-      ) : (
-        <p className="text-small text-muted">
-          Any change here makes a material of your own for{" "}
-          {parts.length === 1 ? "this part" : "these parts"}
-          {along.length > parts.length && " and the copies that follow"}.
-        </p>
-      )}
-    </>
+  const own = ownMaterial(chosen.file, material);
+  if (own) return <OwnOne key={own.id} {...chosen} own={own} onDelete={onDelete} />;
+  return isBuiltIn(material) ? (
+    <p className="text-small text-muted">
+      This one can’t be changed. For another color, pick “Custom material” in the list.
+    </p>
+  ) : (
+    <p className="text-small text-error-text">
+      The material “{material}” isn’t in this file. Pick another one.
+    </p>
   );
 }
 
@@ -402,7 +282,6 @@ function Choices(chosen: Chosen) {
         />
       )}
       {material && (
-        // The same one goes on when a change makes a material of your own, so that a slider keeps the keyboard.
         <OneMaterial
           key={parts.map(({ id }) => id).join(" ")}
           {...chosen}
