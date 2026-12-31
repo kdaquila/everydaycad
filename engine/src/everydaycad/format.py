@@ -2591,15 +2591,14 @@ def _check_sketch(
         elif key in {"items", "about"} and "/" in text:
             id, _, item = text.removesuffix(WHOLE).partition("/")
             other = earlier.get(id)
-            if isinstance(other, (*MARKERS, Insert)) or item in CALLED:
-                if wrong := _wrong_marker(other, item):
-                    yield Problem(where, wrong)
-                elif isinstance(other, MARKERS):
-                    # Where an axis goes through the sketch, it is a point.
-                    kinds[text] = {"plane": "l", "axis": ""}.get(other.kind, "p")
-                continue
             if is_corner(text):
                 kinds[text] = "p"
+            if wrong := _wrong_marker(other, item):
+                yield Problem(where, wrong)
+                continue
+            if isinstance(other, MARKERS):
+                # Where an axis goes through the sketch, it is a point.
+                kinds[text] = {"plane": "l", "axis": ""}.get(other.kind, "p")
             if not isinstance(other, Sketch):
                 continue
             there = [it.id for it in (*other.points, *other.shapes)]
@@ -2658,8 +2657,11 @@ def _wrong_marker(step: Step | None, item: str) -> str | None:
             return None
         message = "Planes, axes, points and coordinate systems don't come along with"
         return f"{message} a copy of a part. Pick something on it."
-    # One that isn't there is said where the names of steps are checked.
-    return f'"{step.id}" isn\'t {_a(CALLED[item])}. Pick another.' if step else None
+    if step is None or item not in CALLED:
+        return (
+            None  # One that isn't there is said where the names of steps are checked.
+        )
+    return f'"{step.id}" isn\'t {_a(CALLED[item])}. Pick another.'
 
 
 def _check_polygon(
@@ -2710,7 +2712,10 @@ def _check_items(
     if not any(_fits(order, option) for order in orders for option in options):
         wanted = ", or ".join(" and ".join(NAMES[x] for x in o) for o in options)
         yield Problem(f"{here}/items", f'"{rule.kind}" needs {wanted}.')
-    if isinstance(rule, SymmetryConstraint) and kinds.get(rule.about, "l") != "l":
+    if isinstance(rule, SymmetryConstraint) and kinds.get(rule.about, "l") not in {
+        "l",
+        "",
+    }:
         yield Problem(f"{here}/about", "This has to be a line.")
     if message := _wrong_axis(rule):
         yield Problem(f"{here}/items", message)

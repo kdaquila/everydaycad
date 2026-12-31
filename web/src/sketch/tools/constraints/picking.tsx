@@ -14,7 +14,6 @@ import { axisNear } from "@/sketch/axes";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
-import { isEndlessLine } from "@/sketch/markers";
 import { cornersOf, squareAt, squareOf } from "@/sketch/originPlanes";
 import {
   edgeCalled,
@@ -62,7 +61,7 @@ function middleOf(sketch: Sketch, id: string): Position | undefined {
   const line = sketch.shapes.find((shape) => shape.id === id);
   const { points } = solvedIn(sketch);
   const outside = isOutside(id) ? edgeCalled(sketch, id) : undefined;
-  if (outside && isEndlessLine(id, outside)) return undefined;
+  if (outside?.endless) return undefined;
   const [a, b] =
     line?.kind === "line"
       ? [points.get(line.start), points.get(line.end)]
@@ -359,9 +358,9 @@ function outsideUnder(sketch: Sketch, { event }: Spot, hasCorners = false) {
 }
 
 /** Where to draw something outside. What goes on forever is as long as an axis is drawn. */
-function asDrawn(id: string, shape: OutsideShape, distance: number): Position[] {
+function asDrawn(shape: OutsideShape, distance: number): Position[] {
   const [a, b] = shape.points;
-  if (!b || !isEndlessLine(id, shape)) return shape.points;
+  if (!b || !shape.endless) return shape.points;
   const line = { at: new Vector3(...halfway(a, b), 0), way: new Vector3(...minus(b, a), 0) };
   line.way.normalize();
   return axisEnds(line, distance).map(({ x, y }): Position => [x, y]);
@@ -379,7 +378,7 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
   return all.map(({ pick, color }) => {
     const middle = pick.isMiddle && middleOf(sketch, pick.id);
     const shape = isOutside(pick.id) ? edgeCalled(sketch, pick.id) : undefined;
-    const [at, end] = (shape && asDrawn(pick.id, shape, distance)) ?? [];
+    const [at, end] = (shape && asDrawn(shape, distance)) ?? [];
     const lines = at && end ? (piecesOf(sketch, pick.id) ?? [[at, end]]) : [];
     return (
       <group key={`${pick.id} ${color}`}>

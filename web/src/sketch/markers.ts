@@ -41,10 +41,6 @@ export function readMarker(name: string): { id: string; kind: Kind } | undefined
 /** What to call it, such as "plane Wall". */
 export const markerInWords = (kind: Kind, name: string) => `${WORDS[kind]} ${name}`;
 
-/** Whether this is a line without ends, if it is a line at all. An axis can also be a point. */
-export const isEndlessLine = (name: string, { points }: Pick<OutsideShape, "points">) =>
-  points.length === 2 && readMarker(name) !== undefined;
-
 const spotOn = (plane: Plane, at: Vector3): Position => {
   const way = at.clone().sub(plane.at);
   return [way.dot(plane.x), way.dot(plane.y)];
@@ -56,7 +52,7 @@ function endless(plane: Plane, at: Vector3, way: Vector3): OutsideShape {
   const [across, up] = [b![0] - a![0], b![1] - a![1]];
   // To the right, or straight up, as an angle needs to know which way it goes.
   const isUpright = Math.abs(across) <= LEVEL * Math.abs(up);
-  return { points: (isUpright ? up : across) < 0 ? [b!, a!] : [a!, b!] };
+  return { points: (isUpright ? up : across) < 0 ? [b!, a!] : [a!, b!], endless: true };
 }
 
 /** The line that a plane is if it stands straight up from this one, or why it isn't one. */

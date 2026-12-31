@@ -175,7 +175,7 @@ def test_an_upright_plane_is_a_line(plate: Plate):
     [({"offset": 3}, "same way"), ({"toward_x": 30}, "leans"), ({"toward_x": 180}, "")],
 )
 def test_other_planes_say_why_not(plate: Plate, words: dict[str, float], why: str):
-    plate.part.add_plane("Other", "XY", **words)
+    plate.part.add_plane("Other", "XY", **words)  # pyrefly: ignore
     sketch, center = plate.dot(23, 8)
     with pytest.raises(SketchError, match=why or "same way"):
         sketch.coincident(center, "other/plane")
@@ -267,3 +267,46 @@ def test_it_goes_along_when_the_plane_gets_another_name(plate: Plate):
     wall.rename("Fence")
     assert plate.model.problems == []
     assert sketch.places[center][0] == near(30)
+
+
+def test_mirroring_goes_across_own_planes_and_axes(plate: Plate):
+    plate.part.add_plane("Wall", "YZ", offset="wide / 2")
+    plate.part.add_axis("Edge", "plate/l3 & plate/top")
+    plate.part.add_axis("Pin", "plate/p3")
+    sketch, center = plate.dot(23, 8)
+    sketch.circle(2, at=(50, 50))
+    other = sketch.data.points[-1].id
+    sketch.data.dimensions.clear()
+    sketch.data.constraints.clear()
+    rule = sketch.symmetric(center, other, "wall/plane")
+    assert sum(sketch.places[id][0] for id in (center, other)) == near(40)
+    sketch.remove_items(rule)
+    sketch.symmetric(center, other, "edge/axis")
+    plate.change(deep=30)
+    assert plate.model.problems == []
+    assert sum(sketch.places[id][1] for id in (center, other)) == near(60)
+    # It goes straight through the sketch, so it isn't a line there.
+    with pytest.raises(SketchError):
+        sketch.symmetric(center, other, "pin/axis")
+
+
+def test_what_is_refused_does_not_shape_the_sketch(plate: Plate):
+    """Also when something else in the sketch goes by the same plane."""
+    plate.part.add_plane("Wall", "YZ", offset=30)
+    sketch, _ = plate.dot(23, 27)
+    line = sketch.path([(50, 0), (53, 9)]).shapes[0]
+    start = sketch.data.points[-2].id
+    sketch.dimension(start, "wall/plane")
+    with pytest.raises(SketchError, match="as long"):
+        sketch.equal(line, "wall/plane")
+    sketch.parallel(line, "wall/plane")
+    # As if someone wrote it by hand.
+    rule = sketch.data.constraints[-1]
+    sketch.data.constraints[-1] = type(rule).model_validate(
+        {**rule.model_dump(), "kind": "equal"}
+    )
+    before = {it.id: it.at for it in sketch.data.points}
+    [problem] = plate.model.problems
+    assert "as long" in problem.message
+    for id, at in before.items():
+        assert sketch.places[id] == near(at)

@@ -1602,6 +1602,10 @@
           "minItems": 2,
           "maxItems": 2,
           "description": "Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count."
+        },
+        "endless": {
+          "type": "boolean",
+          "description": "Whether it is a line that goes on forever, as a plane or an axis does. Then the two points are just places on it."
         }
       }
     },

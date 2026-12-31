@@ -5,7 +5,6 @@ import { solvedIn } from "./built";
 import { conicAt, endsOf, rhoOf } from "./conic";
 import { handleAt } from "./handles";
 import { linesOf } from "./lines";
-import { isEndlessLine } from "./markers";
 import { edgeCalled, isOutside } from "./outside";
 
 /** Where something is that a constraint or dimension holds. */
@@ -42,8 +41,7 @@ export function finder(sketch: Sketch): Find {
       const [a, b] = edge?.points ?? [];
       if (!edge || !a) return undefined;
       if (!b) return { at: a, radius: edge.radius };
-      const isEndless = isEndlessLine(id, edge);
-      return { at: middle(a, b), ends: [a, b], ...(isEndless && { isEndless }) };
+      return { at: middle(a, b), ends: [a, b], ...(edge.endless && { isEndless: true }) };
     }
     const point = points.get(id);
     if (point) return { at: point };

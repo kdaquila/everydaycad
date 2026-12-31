@@ -9,7 +9,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from everydaycad.format import WHOLE, goes_outside
-from everydaycad.format_types import Circle, Conic, Line, Point, Sketch
+from everydaycad.format_types import (
+    Circle,
+    Conic,
+    Constraint,
+    Dimension,
+    Line,
+    Point,
+    Sketch,
+)
 from everydaycad.placing import Triple
 from everydaycad.relations import Spot, toward
 from everydaycad.told import said_way
@@ -58,11 +66,27 @@ type Outside = Mapping[str, Fixed]
 """By the name that the sketch's constraints and dimensions use."""
 
 
+def why_not_endless(rule: Constraint | Dimension, outside: Outside) -> str | None:
+    """Why this can't be about a plane or an axis that is a line, if it can't."""
+    for name in goes_outside(rule):
+        if name not in outside or not outside[name].endless:
+            continue
+        called = f"{name} goes on forever, so"
+        if rule.kind == "equal":
+            return f"{called} nothing can be as long."
+        if rule.kind == "midpoint" and rule.items[1] == name:
+            return f"{called} it has no middle."
+        if rule.kind == "symmetric" and name in rule.items:
+            return f"{called} it can only be the line to mirror across."
+    return None
+
+
 def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
     """The sketch with those things in it, ready to solve.
 
     A constraint or dimension on anything that isn't in `outside` is left out. So when
-    what it was tied to is gone, everything stays where it was drawn.
+    what it was tied to is gone, everything stays where it was drawn. One that can't be
+    about something endless is left out too, as its two points mean nothing.
     """
     if not outside and not any(
         map(goes_outside, (*sketch.constraints, *sketch.dimensions))
@@ -122,7 +146,10 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
         "points": points,
         "shapes": shapes,
         "constraints": [
-            rule for rule in sketch.constraints if outside.keys() >= goes_outside(rule)
+            rule
+            for rule in sketch.constraints
+            if outside.keys() >= goes_outside(rule)
+            and not why_not_endless(rule, outside)
         ],
         "dimensions": [
             rule for rule in sketch.dimensions if outside.keys() >= goes_outside(rule)

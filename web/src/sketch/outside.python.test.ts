@@ -142,7 +142,7 @@ fits = [{kind: fitting(kind, it) for kind in ("faces", "edges", "corners")} for 
 def plain(fixed):
     if isinstance(fixed, str):
         return fixed
-    return fixed and {"points": fixed.points, "radius": fixed.radius, "rho": fixed.rho}
+    return fixed and {"points": fixed.points, "radius": fixed.radius, "rho": fixed.rho, "endless": fixed.endless or None}
 
 # A sketch with one of each, on planes that lie, lean and stand. It is taken as it was solved.
 tied = ecad.new("Tied")
@@ -333,6 +333,7 @@ type Answered = OutsideShape | string | null | undefined;
 function isExact(ours: Answered, theirs: Answered) {
   if (typeof ours === "string" || typeof theirs === "string") return ours === theirs;
   if (!ours || !theirs) return !ours && !theirs;
+  if (Boolean(ours.endless) !== Boolean(theirs.endless)) return false;
   const others = numbersOf(theirs);
   return numbersOf(ours).every((value, index) => Math.abs(value - others[index]!) < 1e-6);
 }

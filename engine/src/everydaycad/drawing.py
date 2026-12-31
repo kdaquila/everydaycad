@@ -269,7 +269,10 @@ def draw_sketch(
         areas=_areas(result) if result else None,
         outside={
             name: mt.OutsideShape(
-                points=list(fixed.points), radius=fixed.radius, rho=fixed.rho
+                points=list(fixed.points),
+                radius=fixed.radius,
+                rho=fixed.rho,
+                endless=fixed.endless or None,
             )
             for name, fixed in place.outside.items()
         },

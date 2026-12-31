@@ -106,10 +106,8 @@ from everydaycad.format_types import (
     CircleArray,
     Combine,
     Conic,
-    Constraint,
     Curve,
     CurveArray,
-    Dimension,
     DistanceExtent,
     EcadDocument,
     EcadFile,
@@ -196,7 +194,7 @@ from everydaycad.naming import (
     has_loose_piece,
 )
 from everydaycad.order import Order
-from everydaycad.outside import Fixed, Outside, with_outside
+from everydaycad.outside import Fixed, Outside, why_not_endless, with_outside
 from everydaycad.places import (
     AXES,
     PLANES,
@@ -1363,7 +1361,7 @@ class _Builder:
                 except StepError as error:
                     self._result.problems.append(Problem(where, str(error)))
                     continue
-                if seen.endless and (wrong := _why_not_endless(rule, name)):
+                if wrong := why_not_endless(rule, {name: seen}):
                     self._result.problems.append(Problem(where, wrong))
                     continue
                 if rule.kind == "projected":
@@ -3665,7 +3663,7 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 
 def _spots(fixed: Fixed) -> Plain:
-    return fixed.radius, fixed.rho, tuple(fixed.points)
+    return fixed.radius, fixed.rho, fixed.endless, tuple(fixed.points)
 
 
 def _why_not_whole(step: Marker) -> str:
@@ -3675,18 +3673,6 @@ def _why_not_whole(step: Marker) -> str:
         return f"{name} is a point. {NOT_A_POINT}"
     message = f"{name} has no ends, so it can't be projected. A constraint or a"
     return f"{message} dimension can use it."
-
-
-def _why_not_endless(rule: Constraint | Dimension, name: str) -> str | None:
-    """Why this can't be about a plane or an axis that is a line, if it can't."""
-    called = f"{name} goes on forever, so"
-    if rule.kind == "equal":
-        return f"{called} nothing can be as long."
-    if rule.kind == "midpoint" and rule.items[1] == name:
-        return f"{called} it has no middle."
-    if rule.kind == "symmetric" and name in rule.items:
-        return f"{called} it can only be the line to mirror across."
-    return None
 
 
 def _axes(plane: Plane) -> tuple[Triple, Triple]:

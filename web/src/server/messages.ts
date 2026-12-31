@@ -445,6 +445,10 @@ export interface OutsideShape {
    * @maxItems 2
    */
   axes?: [Place, Place];
+  /**
+   * Whether it is a line that goes on forever, as a plane or an axis does. Then the two points are just places on it.
+   */
+  endless?: boolean;
 }
 /**
  * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.

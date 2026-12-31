@@ -9381,6 +9381,7 @@ class Sketch(Step[ft.Sketch]):
     ) -> str:
         """Add a constraint or dimension, unless it is refused."""
         from everydaycad.motion import says_nothing_new, try_new
+        from everydaycad.outside import why_not_endless
         from everydaycad.relations import SketchError
 
         self._check_here()
@@ -9388,7 +9389,8 @@ class Sketch(Step[ft.Sketch]):
         rules.append(rule)
         try:
             outside = self._outside()
-            if format.goes_outside(rule) - outside.keys():
+            is_lost = format.goes_outside(rule) - outside.keys()
+            if is_lost or why_not_endless(rule, outside):
                 kind = "dimensions" if rules is self.data.dimensions else "constraints"
                 where = f"steps/{self.id}/{kind}/{rule.id}"
                 found = [p.message for p in self._model.problems if where in p.where]

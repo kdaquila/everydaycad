@@ -123,6 +123,7 @@ test("constraints take corners, planes, axes, points and coordinate systems", as
     ["parallel", [LINE, BEAM], ["parallel", "l1", "beam/axis"]],
     ["perpendicular", [LINE, WALL], ["perpendicular", "l1", "wall/plane"]],
     ["tangent", [[35, -30], BEAM], ["tangent", "o1", "beam/axis"]],
+    ["symmetric", [FREE, [-40, 35], BEAM], ["symmetric", "p4", "p1"]],
   ] satisfies [string, Position[], string[]][]) {
     await start(tool);
     for (const place of places) await click(place);
