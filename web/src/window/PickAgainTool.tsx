@@ -1,12 +1,6 @@
+import { usePickAgain } from "@/model/again";
 import { describe, isKnown } from "@/model/names";
-import {
-  cancelPickAgain,
-  choose,
-  hoverChoice,
-  sketchAt,
-  useChoices,
-  usePickAgain,
-} from "@/model/pickAgain";
+import { cancelPickAgain, choose, hoverChoice, sketchAt, useChoices } from "@/model/pickAgain";
 import { nameOf } from "@/plane/bases";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";

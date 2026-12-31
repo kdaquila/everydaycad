@@ -1,6 +1,6 @@
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
-import { shownParts } from "@/model/open";
+import { partsAtEnd } from "@/model/open";
 import { partsAround } from "@/section/shown";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { drawnPlanes, madePlanes } from "@/plane/bases";
@@ -56,7 +56,7 @@ function drawnOutline({ edges }: Solid, face: number, plane: Plane) {
 /** The face as something to start on, or why it can't be. A sketch goes where the part was drawn. */
 export function startOn(
   thing: Picked,
-  solids = shownParts().map(({ drawn }) => drawn),
+  solids = partsAtEnd().map(({ drawn }) => drawn),
 ): Start | string {
   const solid = solids.find(({ id }) => id === thing.part);
   const index = solid?.faces.findIndex(({ name }) => name === thing.name) ?? -1;

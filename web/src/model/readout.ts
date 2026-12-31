@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useEarlierNow } from "@/hiding/leftOut";
 import type { Measured, Thing } from "@/server/messages";
 import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -101,20 +102,33 @@ export function factsOf(selected: Picked[], solids: Solid[] | undefined, gap?: M
 /** Asks the engine how far apart two selected things are. */
 export function useGap(selected: Picked[]) {
   const solids = useServer((state) => state.solids);
-  const [gap, setGap] = useState<{ selected: Picked[]; solids: Solids; measured: Measured }>();
+  const earlier = useEarlierNow();
+  const [gap, setGap] = useState<{
+    selected: Picked[];
+    solids: Solids;
+    earlier: typeof earlier;
+    measured: Measured;
+  }>();
   useEffect(() => {
     const pair = pairOf(selected);
     if (!pair || !solids) return undefined;
+    const parts = pair.flatMap(({ part }) => earlier.get(part) ?? []);
+    // Nothing is left of one of them.
+    if (parts.some(({ solid }) => !solid)) return undefined;
     let isWanted = true;
     void useServer
       .getState()
-      .measure(pair)
+      .measure(
+        pair,
+        parts.flatMap(({ at }) => at ?? []),
+      )
       .then((measured) => {
-        if (isWanted && measured) setGap({ selected, solids, measured });
+        if (isWanted && measured) setGap({ selected, solids, earlier, measured });
       });
     return () => {
       isWanted = false;
     };
-  }, [selected, solids]);
-  return gap && gap.selected === selected && gap.solids === solids ? gap.measured : undefined;
+  }, [selected, solids, earlier]);
+  const isNow = gap?.selected === selected && gap.solids === solids && gap.earlier === earlier;
+  return isNow ? gap.measured : undefined;
 }

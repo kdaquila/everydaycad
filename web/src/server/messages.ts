@@ -19,6 +19,7 @@ export type PageMessage =
   | SaveDraft
   | SaveCopy
   | Measure
+  | ShowAfter
   | Preview
   | Export
   | StopExport
@@ -261,6 +262,10 @@ export interface Measure {
    * @maxItems 2
    */
   items: [Thing, Thing];
+  /**
+   * Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after.
+   */
+  after?: StepAt[];
 }
 /**
  * A part, or a face, edge or corner of one. A spot is a point on a mesh.
@@ -275,6 +280,26 @@ export interface Thing {
    * Empty for the part itself. For a spot, its x, y and z where the part was drawn, in mm, with a space in between.
    */
   name: string;
+}
+/**
+ * A step, as two documents can have steps with the same id.
+ */
+export interface StepAt {
+  document: string;
+  step: string;
+}
+/**
+ * Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+ */
+export interface ShowAfter {
+  kind: "show_after";
+  id: number;
+  name: FileName;
+  /**
+   * The one that came with the shapes.
+   */
+  revision: Revision;
+  at: StepAt;
 }
 /**
  * Build a version of the open file that isn't saved, to look at it first. The reply is shapes with reply_to, or previewed when there are none. It may come after replies to later messages. Only the newest one of a page counts, and only until it saves or opens something.
@@ -1022,12 +1047,12 @@ export interface Shapes {
   kind: "shapes";
   name: FileName;
   /**
-   * The preview that these are for. Then the revision is empty. Left out for what is saved.
+   * The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved.
    */
   reply_to?: number;
   revision: Revision;
   /**
-   * The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+   * The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
    */
   ends_at?: string;
   parts: PartShape[];

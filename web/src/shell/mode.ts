@@ -1,6 +1,6 @@
 import type { EcadFile, Shell } from "@/format";
 import { isSame } from "@/isSame";
-import { hasParts, shownParts } from "@/model/open";
+import { hasParts, partsAtEnd } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -34,7 +34,7 @@ export function startShell() {
   if (mustWait(() => startShell())) return;
   const { selected } = useSelection.getState();
   const document = baseDocument();
-  const parts = shownParts().map(({ solid }) => solid.id);
+  const parts = partsAtEnd().map(({ solid }) => solid.id);
   const [one, ...others] = new Set(selected.map(({ part }) => part).filter(Boolean));
   const picked = others.length ? undefined : one;
   const part = parts.length === 1 ? parts[0] : parts.find((id) => id === picked);
