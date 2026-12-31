@@ -623,6 +623,12 @@ def _as_it_is(track: Track, spots: dict[str, Spot]) -> _Curve:
     return _Curve(track, track.poles(get, lambda _: None))
 
 
+def along(track: Track, spots: dict[str, Spot], count: int) -> list[complex]:
+    """Places along a curve, from its start to its end."""
+    shape = _as_it_is(track, spots).shape
+    return [shape.at(n / count) for n in range(count + 1)]
+
+
 def middle_of(track: Track, spots: dict[str, Spot]) -> Spot:
     """A place halfway along a curve."""
     at = _as_it_is(track, spots).shape.at(0.5)

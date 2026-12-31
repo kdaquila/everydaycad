@@ -1249,7 +1249,8 @@ class _Builder:
                 # A constraint on something that is gone is left out, so this also has
                 # to say which of them were found.
                 tied = [(it, _spots(fixed)) for it, fixed in outside.items()]
-                if any(size.side for size in step.dimensions):
+                rules = (*step.dimensions, *step.constraints)
+                if any(getattr(rule, "side", None) for rule in rules):
                     tied.append(("axes", tuple(_axes(place.plane))))
                 key = key_of(self._text(step), *tied)
                 flat = self._solve(step, outside, key)

@@ -20,6 +20,7 @@ from everydaycad.format_types import (
     Curve,
     Dimension,
     Line,
+    PairConstraint,
     PolygonConstraint,
     Shape,
     Sketch,
@@ -60,8 +61,8 @@ def is_fixed(id: str) -> bool:
 
 
 def toward(id: str) -> str:
-    """What the way that this dimension goes from what is outside is called. It is a
-    point, as seen from the origin. `outside.py` puts it in."""
+    """What the way that this dimension or tangent goes from what is outside is called.
+    It is a point, as seen from the origin. `outside.py` puts it in."""
     return f"{id}/toward"
 
 
@@ -504,6 +505,8 @@ class _Reader:
             yield from self._regular(rule)
             return
         items = list(rule.items)
+        if isinstance(rule, PairConstraint):
+            self._check_touch(rule)
         if rule.kind == "projected":
             yield from self._project(rule)
             return
@@ -566,9 +569,9 @@ class _Reader:
                 else:
                     yield Turned(a, b, math.pi / 2, either_way=True)
             case "tangent", [], [line], [circle]:
-                yield self._line_touches(lines[0], line, circle)
+                yield self._line_touches(rule, lines[0], line, circle)
             case "tangent", [], [], [a, b]:
-                yield self._circles_touch(a, b)
+                yield self._circles_touch(rule, a, b)
             case _:
                 raise _not_yet(rule)
 
@@ -751,25 +754,63 @@ class _Reader:
         shared = self._on.get(a, {}).keys() & self._on.get(b, {}).keys()
         return self._on[a][min(shared)] if shared else None
 
-    def _line_touches(self, id: str, line: Segment, circle: str) -> Relation:
+    def _check_touch(self, rule: PairConstraint) -> None:
+        """Only a tangent to something outside says how it touches that."""
+        if rule.side is None and rule.touches is None:
+            return
+        is_out = sum("/" in it for it in rule.items) == 1
+        is_ours = any(not is_fixed(it) for it in rule.items)
+        if rule.kind != "tangent" or not is_out or not is_ours:
+            message = "Only a tangent to something outside the sketch can say its side."
+            raise SketchError(f"{rule.id}: {message}", [rule.id], plain=message)
+        if rule.touches and not self._centers.keys() >= {*rule.items}:
+            message = (
+                "Only two circles or arcs can touch from the outside or the inside."
+            )
+            raise SketchError(f"{rule.id}: {message}", [rule.id], plain=message)
+
+    def _is_left(self, rule: Constraint, line: Segment, center: str) -> bool:
+        """Whether the center of what a line touches is on the line's left."""
+        (cx, cy), (ax, ay), (bx, by) = (
+            self._place.points[id] for id in (center, *line)
+        )
+        if way := self._place.points.get(toward(rule.id)):
+            up = ((bx - ax) * way[1] - (by - ay) * way[0]) / (
+                math.dist((ax, ay), (bx, by)) or 1
+            )
+            if abs(up) <= HARDLY:
+                raise _turned_away(rule)
+            # It goes from the one outside.
+            return (up > 0) == is_fixed(line[0])
+        return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0
+
+    def _line_touches(
+        self, rule: Constraint, id: str, line: Segment, circle: str
+    ) -> Relation:
         center = self._centers[circle]
+        is_left = self._is_left(rule, line, center)
         if point := self._meeting(id, circle):
             # Where they meet, the line is square to the radius. Asking for the right
             # distance instead says nothing about small moves, so solving gets stuck.
             radius = center, point
-            across, _ = self._cross_and_dot(radius, line)
-            return Turned(radius, line, math.pi / 2 if across >= 0 else -math.pi / 2)
-        (cx, cy), (ax, ay), (bx, by) = (
-            self._place.points[id] for id in (center, line[0], line[1])
-        )
-        left = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) >= 0
-        return LineTouches(circle, line, 1 if left else -1)
+            if toward(rule.id) not in self._place.points:
+                across, _ = self._cross_and_dot(radius, line)
+                is_left = across >= 0
+            return Turned(radius, line, math.pi / 2 if is_left else -math.pi / 2)
+        return LineTouches(circle, line, 1 if is_left else -1)
 
-    def _circles_touch(self, a: str, b: str) -> Relation:
+    def _circles_touch(self, rule: Constraint, a: str, b: str) -> Relation:
         ca, cb = self._centers[a], self._centers[b]
+        touches = rule.touches if isinstance(rule, PairConstraint) else None
         if point := self._meeting(a, b):
             _, along = self._cross_and_dot((ca, point), (cb, point))
-            return Turned((ca, point), (cb, point), 0 if along >= 0 else math.pi)
+            is_within = touches != "outside" if touches else along >= 0
+            return Turned((ca, point), (cb, point), 0 if is_within else math.pi)
+        if touches == "outside":
+            return CirclesTouch(a, b, (1, 1))
+        if touches:
+            is_first_around = (touches == "around") != is_fixed(a)
+            return CirclesTouch(a, b, (1, -1) if is_first_around else (-1, 1))
         ra, rb = self._place.radii[a], self._place.radii[b]
         apart = math.dist(self._place.points[ca], self._place.points[cb])
         if abs(apart - (ra + rb)) <= abs(apart - abs(ra - rb)):
@@ -904,10 +945,18 @@ class _Reader:
         return size
 
 
-def _turned_away(rule: Dimension) -> SketchError:
+def _turned_away(rule: Constraint | Dimension) -> SketchError:
+    if rule.kind == "tangent":
+        message = (
+            f"What {rule.id} touches runs another way now, so its side "
+            f'"{getattr(rule, "side", None)}" doesn\'t say where to go. '
+            "Make it tangent again."
+        )
+        plain = "What this touches runs another way now. Make it tangent again."
+        return SketchError(message, [rule.id], plain=plain)
     message = (
         f"What {rule.id} measures to runs another way now, so its side "
-        f'"{rule.side}" doesn\'t say where to go. Measure it again.'
+        f'"{getattr(rule, "side", None)}" doesn\'t say where to go. Measure it again.'
     )
     plain = "What this measures to runs another way now. Measure it again."
     return SketchError(message, [rule.id], plain=plain)

@@ -9,6 +9,7 @@ import { isOutside, outsideOf } from "@/sketch/outside";
 import { whatLostBy } from "@/sketch/shown";
 import { aboutSketch } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
+import { withOldSides } from "@/sketch/whichSide";
 import { areasFrom, goesByMiddle, itemIds, leansOn } from "@/state/edits";
 import { currentDocument, openFile, putTrimmed } from "@/state/file";
 import { say } from "@/state/window";
@@ -107,7 +108,8 @@ async function find(current: () => Piece | undefined): Promise<Found | undefined
     const newId = itemIds(file, sketch);
     // oxlint-disable-next-line no-await-in-loop -- Every try needs the file as it is by then.
     const reply = await useServer.getState().askSketch("trim", {
-      ...aboutSketch(sketch),
+      // What the engine gives back is put in as it is, so an older file gets its sides here.
+      ...aboutSketch(withOldSides(sketch, sketch)),
       item: piece.id,
       at: piece.at,
       new_ids: {

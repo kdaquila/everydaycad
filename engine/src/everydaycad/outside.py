@@ -15,12 +15,16 @@ from everydaycad.format_types import (
     Constraint,
     Dimension,
     Line,
+    PairConstraint,
     Point,
     Sketch,
 )
 from everydaycad.placing import Triple
 from everydaycad.relations import Spot, toward
 from everydaycad.told import said_way
+
+ABOUT = 0.866
+"""The cosine of 30 degrees. The words for a way are at most 28 degrees from it."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,16 @@ def why_not_endless(rule: Constraint | Dimension, outside: Outside) -> str | Non
     return None
 
 
+def exact_way(rule: Dimension | PairConstraint) -> Triple:
+    """The way that a side goes. The words only say it roughly, so if `toward` is still
+    about the same side, that counts."""
+    words = said_way(rule.side or "x")
+    exact = rule.toward if isinstance(rule, PairConstraint) else None
+    if exact and sum(a * b for a, b in zip(exact, words, strict=True)) > ABOUT:
+        return exact
+    return words
+
+
 def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
     """The sketch with those things in it, ready to solve.
 
@@ -118,13 +132,15 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
                 id=name, kind="circle", center=ids[0], radius=fixed.radius
             )
         )
-    # Which side a dimension is on, as a point that is that way from the origin.
-    for rule in sketch.dimensions:
+    # Which side a dimension or tangent is on, as a point that is that way from the
+    # origin.
+    tangents = [it for it in sketch.constraints if it.kind == "tangent"]
+    for rule in (*sketch.dimensions, *tangents):
         if rule.side is None or not outside.keys() >= goes_outside(rule):
             continue
         for name in goes_outside(rule):
             if axes := outside[name].axes:
-                way = said_way(rule.side)
+                way = exact_way(rule)
                 x, y = (sum(a * b for a, b in zip(way, it, strict=True)) for it in axes)
                 id = toward(rule.id)
                 points.append(Point.model_construct(id=id, at=(x, y)))
