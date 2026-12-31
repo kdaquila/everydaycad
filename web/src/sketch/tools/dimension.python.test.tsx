@@ -264,7 +264,7 @@ test("a distance to a construction line can be a diameter", async () => {
 
   selectItems([]);
   fireEvent.contextMenu(label("⌀ 60"));
-  await choose(/Diameter/);
+  await choose(/^Diameter/);
   expect(sizes()).toEqual([{ kind: "distance", items: ["p5", "l3"], value: 30 }]);
 });
 
@@ -382,8 +382,7 @@ test("a dimension that lost its edge says so, and can be tied to another", async
     dimensions: [{ id: "d1", kind: "distance", items: ["p5", "plate/l9 & plate/top"], value: 15 }],
   });
   fireEvent.contextMenu(label("15"));
-  await user.keyboard("{Escape}");
-  act(() => pickRuleAgain("d1"));
+  await choose(/^Pick again/);
   expect(screen.getByText(/Click what .* should go to now/)).toBeTruthy();
   await click([7, 0]);
   expect(sizes()).toEqual([{ kind: "distance", items: ["p5", FRONT], value: 15 }]);

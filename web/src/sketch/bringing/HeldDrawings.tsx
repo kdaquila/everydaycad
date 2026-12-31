@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import type { Sketch } from "@/format";
 import { Tip } from "@/pieces/Tip";
 import { selectItems } from "@/sketch/tools/editing/editing";
-import { letGoOf } from "@/sketch/tools/editing/Menus";
+import { letGoOf } from "@/sketch/tools/editing/changes";
 import { drawingsIn } from "@/state/linework";
 
 /** Says that its lines can be changed one by one after this. */

@@ -21,7 +21,7 @@ import { isSame } from "@/isSame";
 import { ApplyButton } from "@/pieces/ApplyButton";
 import { EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Tip } from "@/pieces/Tip";
-import { keepClear, usePanelIn } from "@/sketch/clear";
+import { keepClear, usePanelsIn } from "@/sketch/clear";
 import { meet, type Plane } from "@/sketch/plane";
 import { lensOf, pixelIn } from "@/view/lens";
 import { axes } from "@/view/orbit";
@@ -142,7 +142,7 @@ function Beside({ part, parts, element }: BesideProps) {
   const joined = useJoints((state) => state.isLoose);
   useView(); // The view moving is what moves these.
   const drag = useMove((state) => state.drag);
-  const panel = usePanelIn(element);
+  const panels = usePanelsIn(element);
   const { drawn, place } = part;
   const lens = lensOf(element);
   const middle = pointIn(placingOf(place), middleOf(drawn));
@@ -172,7 +172,7 @@ function Beside({ part, parts, element }: BesideProps) {
   const isOff =
     beside.y >= whole.bottom || beside.x >= whole.right || beside.x + size.width <= whole.left;
   const spot = isOff ? beside : placeBeside(boundsOf(own), size, view, ASIDE);
-  const box = keepClear(spot, size, panel, view);
+  const box = keepClear(spot, size, panels, view);
   return (
     <>
       {drag?.handle.kind !== "part" && <Handles {...{ part, element, lens, middle }} />}

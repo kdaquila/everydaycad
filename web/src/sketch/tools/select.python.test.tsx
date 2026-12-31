@@ -12,7 +12,7 @@ import { canUndo, currentDocument, openFile, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { useBox } from "@/view/box";
 
-import { useEditing } from "./editing/editing";
+import { selectItems, useEditing } from "./editing/editing";
 import {
   choose,
   click,
@@ -21,6 +21,7 @@ import {
   hold,
   move,
   openInPage,
+  panel,
   rightClick,
   sketchNow,
   user,
@@ -112,7 +113,7 @@ test("a click only selects, and dragging back to the start changes nothing", asy
   await openInPage(box);
   await click([40, 30]);
   expect(selected()).toEqual(["p3"]);
-  expect(await screen.findByRole("button", { name: "Point type" })).toBeDefined();
+  expect(panel().getByText("Point")).toBeDefined();
   await drag([40, 30], [50, 40], [40, 30]);
   expect(canUndo()).toBe(false);
 
@@ -234,11 +235,9 @@ test("circles and arcs can be moved and resized", async () => {
   ]);
 });
 
-test("the list beside a point changes its type, and its handles can be dragged", async () => {
+test("the panel of a point changes its type, and its handles can be dragged", async () => {
   await openInPage(box);
   await click([40, 30]);
-  (await screen.findByRole("button", { name: "Point type" })).focus();
-  await user.keyboard("{Enter}");
   await choose(/^Symmetric/);
   expect(shapeOf("l2")?.kind).toBe("curve");
   const shape = shapeOf("l3");
@@ -250,19 +249,24 @@ test("the list beside a point changes its type, and its handles can be dragged",
   expect(shapeOf("l2")).toMatchObject({ end_handle: [10, -10] });
 });
 
-test("the menu of a line adds a point, bends it, and makes it a guide", async () => {
+test("the panel of a line adds a point where it is clicked, bends it, and makes it a guide", async () => {
   await openInPage(box);
   await rightClick([25, 10]);
   await choose(/^Add a point/);
+  expect(canUndo()).toBe(false);
+  // Beside the line, it goes on waiting.
+  await click([25, 20]);
+  expect(selected()).toEqual(["l1"]);
+  await click([30, 10]);
   expect(sketchNow().shapes).toHaveLength(5);
-  expect(selected()).toHaveLength(1);
+  expect(selected().map(placeOf)).toEqual([[30, 10]]);
 
   await rightClick([25, 30]);
   await choose(/^Make it a curve/);
   expect(shapeOf("l3")?.kind).toBe("curve");
 
   await rightClick([10, 20]);
-  await user.click(await screen.findByText("Construction"));
+  await choose(/^Construction/);
   expect(shapeOf("l4")).toMatchObject({ construction: true });
 });
 
@@ -279,14 +283,15 @@ test("Delete leaves a gap, and Shift+Delete closes it", async () => {
   expect(sketchNow().points).toHaveLength(3);
 });
 
-test("pointing at Delete in the menu shows what else would go", async () => {
+test("pointing at Delete in the panel shows what else would go", async () => {
   await openInPage({
     ...box,
     dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 20 }],
   });
   await rightClick([40, 20]);
-  await user.hover(await screen.findByRole("menuitem", { name: /^Delete/ }));
+  await user.hover(panel().getByRole("button", { name: "Delete" }));
   expect(useEditing.getState().doomed).toEqual(["l2", "d1"]);
+  // The panel goes away under the mouse.
   await user.keyboard("{Escape}");
   expect(useEditing.getState().doomed).toEqual([]);
   expect(sketchNow().shapes).toHaveLength(4);
@@ -334,4 +339,81 @@ test("selecting doesn't keep the page busy", async () => {
   await move([40, 30]);
   stop();
   expect(count).toBe(0);
+});
+
+/** The buttons in the panel, but for the one that takes the selection back. */
+const names = () =>
+  panel()
+    .getAllByRole("button")
+    .map((button) => button.ariaLabel ?? button.textContent)
+    .slice(1);
+
+test("the panel has what fits the selection, and keeps out of the way of the keyboard", async () => {
+  await openInPage({
+    ...box,
+    dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 20 }],
+  });
+  await click([25, 10]);
+  expect(names()).toEqual(["Construction", "Add a point", "Make it a curve", "Apply", "Delete"]);
+  expect(document.activeElement).toBe(document.body);
+  await click([10, 20], { shiftKey: true });
+  expect(panel().getByText("2 things")).toBeDefined();
+  expect(names()).toEqual(["Construction", "Apply", "Delete"]);
+
+  await click([40, 30]);
+  const types = ["Corner", "Automatic", "Symmetric", "Smooth", "Free"];
+  const deletes = ["Delete, leave a gap", "Delete, close the gap"];
+  expect(names()).toEqual([...types, "Draw from here", "Apply", ...deletes]);
+
+  act(() => selectItems(["d1"]));
+  expect(names()).toEqual(["Change the size", "Delete"]);
+  await user.keyboard("p");
+  expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+});
+
+test("typing in the panel is no shortcut", async () => {
+  await openInPage(box);
+  await click([25, 10]);
+  act(() =>
+    panel()
+      .getByLabelText(/^Move along X/)
+      .focus(),
+  );
+  await user.keyboard("qp{Delete}");
+  expect(useSketch.getState().tool).toBeUndefined();
+  expect(canUndo()).toBe(false);
+});
+
+test("Esc stops waiting for the place of a point, and then takes the selection back", async () => {
+  await openInPage(box);
+  await click([25, 10]);
+  await choose(/^Add a point/);
+  expect(screen.getByText(/^Click on the line where the point should go/)).toBeDefined();
+  await user.keyboard("{Escape}");
+  expect(selected()).toEqual(["l1"]);
+  await click([30, 10]);
+  expect(canUndo()).toBe(false);
+  await user.keyboard("{Escape}{Escape}");
+  expect(selected()).toEqual([]);
+});
+
+test("a right click keeps what is selected already, and otherwise takes what is there", async () => {
+  await openInPage(box);
+  await click([25, 10]);
+  await click([10, 20], { shiftKey: true });
+  await rightClick([25, 10]);
+  expect(selected()).toEqual(["l1", "l4"]);
+  await rightClick([25, 30]);
+  expect(selected()).toEqual(["l3"]);
+  await rightClick([80, 80]);
+  expect(selected()).toEqual(["l3"]);
+});
+
+test("the panel says how far a drag has gone", async () => {
+  await openInPage(box);
+  await hold([40, 30], [50, 40], () => {
+    expect(panel().getByLabelText(/^Move along X/)).toHaveProperty("value", "10");
+    expect(panel().getByLabelText(/^Move along Y/)).toHaveProperty("value", "10");
+  });
+  expect(panel().getByLabelText(/^Move along X/)).toHaveProperty("value", "");
 });

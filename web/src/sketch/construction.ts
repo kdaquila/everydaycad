@@ -4,7 +4,7 @@ import { afterAdding } from "./adding";
 import { settleTool } from "./mode";
 import { openSketch, useSketch } from "./state";
 import { useEditing } from "./tools/editing/editing";
-import { change } from "./tools/editing/Menus";
+import { change } from "./tools/editing/changes";
 import { dropPiece } from "./tools/editing/piece";
 import { switchConstruction } from "./tools/editing/reshape";
 

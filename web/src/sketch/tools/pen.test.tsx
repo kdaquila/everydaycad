@@ -253,7 +253,9 @@ test("joining an automatic point leaves its curves as they are", async () => {
   await click([70, 10]);
   await user.keyboard("{Escape}");
   await rightClick([40, 40]);
+  expect(useSketch.getState().tool).toBeUndefined();
   await choose(/^Automatic/);
+  await user.keyboard("p");
   const before = drawn();
   await click([40, 80]);
   await doubleClick([40, 40]);

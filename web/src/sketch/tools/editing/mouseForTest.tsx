@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vite-plus/test";
 
@@ -108,5 +108,11 @@ export async function rightClick(at: Position) {
   await nextFrame();
 }
 
-export const choose = async (name: RegExp) =>
-  user.click(await screen.findByRole("menuitem", { name }));
+/** The panel of what is selected. */
+export const panel = () => within(screen.getByRole("region", { name: "Selection" }));
+
+/** Clicks something in that panel. Not with a real press, as nothing has a place in this page. */
+export async function choose(name: RegExp) {
+  fireEvent.click(panel().getByRole("button", { name }));
+  await act(settled);
+}
