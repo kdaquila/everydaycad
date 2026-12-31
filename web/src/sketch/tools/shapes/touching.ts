@@ -63,18 +63,81 @@ export function nearestOn(at: Position, thing: Touchable): Position {
 }
 
 const CLOSE = 1e-9;
+const SAME = 1e-6;
 const FARTHEST = 1e6;
 
-/** The circle that touches both, on the sides where `at` is, with its center as near to that as it goes. */
-export function touchingTwo(one: Touchable, other: Touchable, at: Position): Round | undefined {
+/** How far a circle is from touching the things where they were clicked. */
+const missedBy = (round: Round, things: Touchable[], clicked: Position[]) =>
+  things.reduce((far, thing, index) => {
+    const { way } = off(round.center, thing);
+    // One that is all around a circle touches it on its far side.
+    const isAround =
+      "center" in thing && length(minus(round.center, thing.center)) + CLOSE < round.radius;
+    const at = isAround
+      ? minus(thing.center, scaled(way, thing.radius))
+      : nearestOn(round.center, thing);
+    return far + length(minus(at, clicked[index]!));
+  }, 0);
+
+/** Right on top of a circle or arc isn't touching it, and could move in no way of its own. */
+const isOnTop = ({ center, radius }: Round, things: Touchable[]) =>
+  things.some(
+    (thing) =>
+      "center" in thing &&
+      length(minus(center, thing.center)) < SAME &&
+      Math.abs(radius - thing.radius) < SAME,
+  );
+
+/** The one that touches closest to where the things were clicked. */
+function closest(rounds: Round[], things: Touchable[], clicked: Position[]): Round | undefined {
+  let best: { round: Round; far: number } | undefined;
+  for (const round of rounds) {
+    if (isOnTop(round, things)) continue;
+    const far = missedBy(round, things, clicked);
+    if (!best || far < best.far - CLOSE) best = { round, far };
+  }
+  return best?.round;
+}
+
+/**
+ * The circle that touches both, with its center as near to `at` as it goes. It is on the same side of
+ * a line as that. Of several, it is the one that touches closest to where both were clicked.
+ */
+export function touchingTwo(
+  things: [Touchable, Touchable],
+  at: Position,
+  clicked: [Position, Position],
+): Round | undefined {
+  const [one, other] = things;
+  const rounds = sizesFrom(one, at).flatMap((a) =>
+    sizesFrom(other, at).flatMap((b) => between([one, a], [other, b], at) ?? []),
+  );
+  return closest(rounds, things, clicked);
+}
+
+/** What the radius is with the center at a place: `times` how far it is off, plus `more`. */
+interface Size {
+  times: 1 | -1;
+  more: number;
+}
+/** On the side where a place is, or all around a circle. */
+const sizesFrom = (thing: Touchable, at: Position): Size[] => [
+  { times: off(at, thing).by < 0 ? -1 : 1, more: 0 },
+  ...("a" in thing ? [] : [{ times: 1 as const, more: 2 * thing.radius }]),
+];
+
+/** Straight from a place to where both sizes are the same. */
+function between(
+  [one, a]: [Touchable, Size],
+  [other, b]: [Touchable, Size],
+  at: Position,
+): Round | undefined {
   let center = at;
-  const sides = [one, other].map((thing) => (off(at, thing).by < 0 ? -1 : 1));
   for (let step = 0; step < 50; step++) {
-    const [a, b] = [off(center, one), off(center, other)];
-    const [p, q] = [a.by * sides[0]!, b.by * sides[1]!];
+    const [from, to] = [off(center, one), off(center, other)];
+    const [p, q] = [from.by * a.times + a.more, to.by * b.times + b.more];
     if (Math.abs(p - q) < CLOSE) return p > 0 ? { center, radius: p } : undefined;
-    // Straight towards where both are as far away.
-    const slope = minus(scaled(a.way, sides[0]!), scaled(b.way, sides[1]!));
+    const slope = minus(scaled(from.way, a.times), scaled(to.way, b.times));
     const steep = slope[0] ** 2 + slope[1] ** 2;
     if (steep < CLOSE) return undefined;
     center = minus(center, scaled(slope, (p - q) / steep));
@@ -149,19 +212,14 @@ export function touchingThree(things: Three<Touchable>, at: Three<Position>): Ro
     throughThree(...at),
     { center: middle, radius: length(minus(at[0], middle)) },
   ].filter((start) => start !== undefined);
-  let best: { round: Round; far: number } | undefined;
-  for (const a of waysOf(things[0]))
-    for (const b of waysOf(things[1]))
-      for (const c of waysOf(things[2]))
-        for (const start of starts) {
-          const round = follow(things, [a, b, c], start);
-          if (!round) continue;
-          const missed = (index: 0 | 1 | 2) =>
-            length(minus(nearestOn(round.center, things[index]), at[index]));
-          const far = missed(0) + missed(1) + missed(2);
-          if (!best || far < best.far - CLOSE) best = { round, far };
-        }
-  return best?.round;
+  const rounds = waysOf(things[0]).flatMap((a) =>
+    waysOf(things[1]).flatMap((b) =>
+      waysOf(things[2]).flatMap((c) =>
+        starts.flatMap((start) => follow(things, [a, b, c], start) ?? []),
+      ),
+    ),
+  );
+  return closest(rounds, things, at);
 }
 
 /** The lines and arcs that end at a point, and the way each would go on from there. */

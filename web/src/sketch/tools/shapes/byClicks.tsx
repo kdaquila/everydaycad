@@ -247,8 +247,11 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
       return;
     }
     forget();
-    // From the middle between two lines, a circle that touches one of them touches the other too.
-    if (touches && places.at(-1)?.id) void inLine(() => drawWithoutRepeat(open.id, places));
+    // From the middle between two lines, a circle that touches one of them touches the other too. And
+    // three corners can have a right angle already.
+    const [last, ...others] = places.toReversed();
+    if (last?.id && (touches || others.every((each) => each.id)))
+      void inLine(() => drawWithoutRepeat(open.id, places));
     else draw(open.id, places);
   }
 

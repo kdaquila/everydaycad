@@ -101,7 +101,8 @@ export function addThreeRectangle(draft: Draft, [a, b, third]: [Corner, Corner, 
   const [c, d] = [corner(b), corner(a)];
   const points = [a, b, c, d].map((each) => draft.point(each));
   const lines = points.map((point, index) => draft.line(point, points[(index + 1) % 4]!));
-  for (const index of [1, 2, 3]) draft.tie("perpendicular", lines[index - 1]!, lines[index]!);
+  // The corner that was clicked comes last. It can be a right angle already.
+  for (const index of [2, 3, 1]) draft.tie("perpendicular", lines[index - 1]!, lines[index]!);
   // A point that isn't at the corner is still one that this side goes through.
   if (third.id && c !== third && d !== third) draft.tie("coincident", third.id, lines[2]!);
   return true;
@@ -140,7 +141,7 @@ export function addThreeCircle(draft: Draft, places: [Corner, Corner, Corner]) {
 
 /** Touching two things. The third place says how big, as the center goes as near to it as it can. */
 export function addTouchTwoCircle(draft: Draft, [a, b, near]: [Corner, Corner, Corner]) {
-  const round = a.on && b.on && touchingTwo(a.on.shape, b.on.shape, near.at);
+  const round = a.on && b.on && touchingTwo([a.on.shape, b.on.shape], near.at, [a.at, b.at]);
   if (!round || round.radius < NOTHING) return false;
   // On a point only if that is exactly where the center goes.
   const center = apart(round.center, near.at) < NOTHING ? near : { at: round.center };

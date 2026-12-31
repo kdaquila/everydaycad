@@ -329,3 +329,11 @@ test("between two sides of a rectangle, from its center, a second tangent says n
   // The tool asks the same, and leaves it out.
   expect((await look(sketch, [sketch.constraints.at(-1)!.id])).adds_nothing).toBe(true);
 });
+
+test("on three corners of a rectangle, another right angle says nothing new", async () => {
+  const start = drawnOn(EMPTY, (draft) => shapes.addRectangle(draft, [at(0, 0), at(30, 10)]));
+  const corners = [on(start, "p1"), on(start, "p2"), on(start, "p3")] as const;
+  const sketch = drawnOn(start, (draft) => shapes.addThreeRectangle(draft, [...corners]));
+  const { id } = sketch.constraints.at(-1)!;
+  expect((await look(sketch, [id])).adds_nothing).toBe(true);
+});
