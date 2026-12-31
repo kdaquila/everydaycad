@@ -460,6 +460,12 @@ test("the rows that hold others have an eye for all that is in them", () => {
   expect(closed(thing("wall"), originThing("Z"))).toEqual(["wall", "Z"]);
   fireEvent.click(eye("Show Origin")!);
   expect(closed(thing("wall"), ...ORIGIN_NAMES.map(originThing))).toEqual(["wall"]);
+  // Those that were hidden already only showed because they were selected.
+  fireEvent.click(screen.getByRole("button", { name: "Origin" }));
+  run("showAll");
+  run("hidePart");
+  expect(selected()).toEqual([]);
+  expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
   // An extrude goes by its part.
   expect(eye("Hide Disk")).toBeNull();
 });

@@ -90,7 +90,9 @@ const KEYS = new Set(["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown"
 export function onListKey(key: string, isInList: boolean) {
   const rows = rowsNow();
   const { folded, cursor } = get();
-  const at = cursorIn(rows, selectedNow(), cursor);
+  // What was just hidden isn't selected any more, but the keyboard is still there.
+  const left = selectedNow().length ? undefined : rows.find((row) => row.key === cursor);
+  const at = cursorIn(rows, selectedNow(), cursor) ?? (isInList ? left : undefined);
   if (!at && !isInList) return false;
   const shown = shownRows(rows, folded);
   const index = shown.findIndex((row) => row.key === at?.key);

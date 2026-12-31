@@ -6,6 +6,7 @@ import { onKeyDown } from "@/commands/shortcuts";
 import { whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadFile, Step } from "@/format";
+import { switchHidden } from "@/hiding/mode";
 import { select, useSelection } from "@/model/selection";
 import { closePlacing, startPlacing } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
@@ -564,6 +565,13 @@ test("the keyboard can give a tool something from the list too", () => {
 
 test("one that is selected is where a new sketch goes", () => {
   unfoldOrigin();
+  // The keyboard stays where it is once something is hidden.
+  row("Z axis").focus();
+  fireEvent.click(row("Z axis"));
+  act(() => switchHidden());
+  expect(chosen()).toEqual([]);
+  press("ArrowDown");
+  expect(chosen()).toEqual(["XY"]);
   fireEvent.click(row("YZ plane"));
   act(() => startSketch());
   expect(currentDocument()?.steps.at(-1)).toMatchObject({ kind: "sketch", on: "YZ" });

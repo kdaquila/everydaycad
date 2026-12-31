@@ -115,23 +115,26 @@ class Change {
     );
   }
 
-  keep() {
+  /** `asked` is what someone wants gone, also if some of it was hidden and only showed as it is selected. */
+  keep(asked: Picked[] = []) {
     const was = eyesNow();
     useHiding.setState({ hidden: this.hidden, eyes: this.eyes });
     // The mouse can still be on the row, and would keep it in the view.
     pointAt(undefined);
-    letGo(was, eyesNow());
+    letGo(was, eyesNow(), asked);
   }
 }
 
 /** What is selected and can't be seen any more would only get in the way of the next tool. */
-function letGo(was: Eyes, now: Eyes) {
+function letGo(was: Eyes, now: Eyes, asked: Picked[]) {
   const steps = new Map(stepsNow().map((step) => [step.id, step]));
   const isGone = (thing: Picked) => {
     const { kind, part, name } = thing;
     const isOwn = isOrigin(thing) || (kind === "step" && hasEye(steps.get(name)));
     const isHome = part !== "" && now.hidden.has(part) && !was.hidden.has(part);
-    return isOwn ? isOff(thing, now) && (isHome || !isOff(thing, was)) : isHome;
+    return isOwn
+      ? isOff(thing, now) && (isHome || !isOff(thing, was) || isIn(asked, thing))
+      : isHome;
   };
   const { selected, hovered } = useSelection.getState();
   const left = selected.filter((thing) => !isGone(thing));
@@ -189,7 +192,7 @@ export function switchHidden(asked = chosen()) {
     (a, b) => Number(b.kind === "part") - Number(a.kind === "part"),
   ))
     change.turn(thing, isOn);
-  change.keep();
+  change.keep(isOn ? [] : things);
   const one = things.length === 1;
   say(
     isOn
