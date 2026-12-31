@@ -11,6 +11,7 @@ import { currentDocument } from "@/state/file";
 import { placeOf, useBuilt } from "./built";
 import { alongIn, drawnCalled, isBefore, kindCalled } from "./others";
 import { type Plane, planeOf } from "./plane";
+import { IN_PIECES, readSide, sideCalled, type Stretch } from "./sides";
 import { tidySpot } from "./snap";
 
 /*
@@ -272,6 +273,26 @@ export function seenAsFace(
   return pointing(spot(Math.min(...reach)), spot(Math.max(...reach)));
 }
 
+/** A side line, from where it starts to where it ends. All of its pieces are on that one line. */
+function seenAsSide(plane: Plane, stretches: Stretch[]): OutsideShape {
+  const spot = spotOn(plane, { points: [] });
+  return pointing(spot(stretches[0]![0]), spot(stretches.at(-1)![1]));
+}
+
+function sideNow(sketch: Sketch, name: string) {
+  const side = readSide(name);
+  const plane = side && placeOf(sketch)?.plane;
+  const parts = useServer.getState().solids?.parts ?? [];
+  return plane && sideCalled(plane, parts, side);
+}
+
+/** The pieces of a side line, for the sketch to show only what there is of it. */
+export function piecesOf(sketch: Sketch, name: string): Position[][] | undefined {
+  const plane = placeOf(sketch)?.plane;
+  const spot = plane && spotOn(plane, { points: [] });
+  return spot && sideNow(sketch, name)?.map((stretch) => stretch.map(spot));
+}
+
 /** Why a sketch can't be tied to something, by when that is made, or nothing. */
 export function whyNotTie(document: EcadDocument | undefined, sketch: Sketch, name: string) {
   if (isOnlyCounted(name)) return "Several things have this name, so it wouldn't be found again.";
@@ -318,6 +339,11 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
     const whole = wholeAlong(place.plane, along);
     return typeof whole === "string" ? undefined : whole;
   }
+  if (readSide(plain)) {
+    const stretches = sideNow(sketch, plain);
+    if (!stretches || (isWhole && stretches.length > 1)) return undefined;
+    return seenAsSide(place.plane, stretches);
+  }
   for (const part of useServer.getState().solids?.parts ?? []) {
     const edge = part.edges.find((each) => each.name === plain);
     if (edge && !isWhole) return seenFrom(place.plane, edge);
@@ -351,6 +377,11 @@ export function whyNotWhole(sketch: Sketch, name: string) {
   if (place && along) {
     const seen = wholeAlong(place.plane, along);
     return typeof seen === "string" ? seen : undefined;
+  }
+  if (readSide(name)) {
+    const stretches = sideNow(sketch, name);
+    if (!stretches) return "That can't be found.";
+    return stretches.length > 1 ? IN_PIECES : undefined;
   }
   const parts = useServer.getState().solids?.parts ?? [];
   const edge = parts.flatMap(({ edges }) => edges).find((each) => each.name === name);

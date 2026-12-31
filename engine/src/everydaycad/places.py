@@ -1,6 +1,7 @@
 """Where sketches and planes lie. The rules are in the file's schema: under `on` for
 sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
@@ -20,6 +21,7 @@ from nanocct.TopAbs import TopAbs_Orientation
 
 from everydaycad.format import LEAST_RHO
 from everydaycad.outside import Fixed
+from everydaycad.sides import Stretch
 
 PLANES = {"XY": Plane.XY, "XZ": Plane.XZ, "YZ": Plane.YZ}
 AXES = {"X": Axis.X, "Y": Axis.Y, "Z": Axis.Z}
@@ -449,6 +451,16 @@ def seen_as_face(plane: Plane, face: Face) -> Fixed | None:
         (_exact(a.dot(plane.x_dir)), _exact(a.dot(plane.y_dir))),
         (_exact(b.dot(plane.x_dir)), _exact(b.dot(plane.y_dir))),
     )
+
+
+def seen_as_side(plane: Plane, stretches: Sequence[Stretch]) -> Fixed:
+    """A side line, from where it starts to where it ends. All of its pieces are on that
+    one line."""
+    ends = (stretches[0][0] - plane.origin, stretches[-1][1] - plane.origin)
+    a, b = (
+        (_exact(way.dot(plane.x_dir)), _exact(way.dot(plane.y_dir))) for way in ends
+    )
+    return _pointing(a, b)
 
 
 def _pointing(a: Spot, b: Spot) -> Fixed:

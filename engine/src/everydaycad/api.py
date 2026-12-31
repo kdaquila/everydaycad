@@ -6997,8 +6997,12 @@ class Loft(_Solid[ft.Loft]):
 type Edged = "Edge | str"
 
 
-def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]:
+def _edges(
+    home: ft.EcadDocument, edges: "Edged | Iterable[Edged]", *, with_sides: bool = False
+) -> list[str]:
+    """`with_sides` takes side lines of round faces as well, which only a sketch can."""
     from everydaycad.measure import Edge
+    from everydaycad.told import read_side
 
     # A script can pass anything.
     is_one = isinstance(edges, str | Edge) or not isinstance(edges, Iterable)
@@ -7011,7 +7015,10 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
             message = f"Pass edges, or their names, not {type(each).__name__}"
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
-        if format.is_plane(name) or format.kind_of(home, name) == "face":
+        is_side = with_sides and read_side(name)
+        if format.is_plane(name) or (
+            not is_side and format.kind_of(home, name) == "face"
+        ):
             message = f'"{name}" isn\'t an edge. An edge goes by the two faces beside'
             raise ValueError(
                 f'{message} it, such as "plate/l1 & plate/top". For all around a '
@@ -8399,6 +8406,29 @@ class Sketch(Step[ft.Sketch]):
             raise NotFound(f"{message} {instead(point, points)}")
         return f"{self.id}/{point}"
 
+    def side_lines(self, face: "Faced") -> list[str]:
+        """The names of the lines where a cylinder or cone curves out of sight, as seen
+        straight onto this sketch, such as `head/o1[side x]` and `head/o1[side -x]`.
+        There is no edge there, but constraints, dimensions and `project` take them like
+        one, and they follow the part.
+
+        The word after `side` is which way from the axis it is, by the axes of the
+        document. Empty if the sketch looks along the axis, or if that side was cut
+        away."""
+        from everydaycad.shapes import NameLost, find_face
+        from everydaycad.sides import side_names
+
+        self._check_here()
+        name = format.with_ids(self._home, _name(self._home, face))
+        built = self._model.rebuild()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        try:
+            found = find_face(name, built.parts.values())
+        except NameLost as error:
+            raise NotFound(str(error)) from error
+        return side_names(built.places[self.id].plane, found, name)
+
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
         lost, the problem's `choices` are the names there are to pick from."""
@@ -9558,13 +9588,15 @@ class Sketch(Step[ft.Sketch]):
     @overload
     def project(self, edges: "Iterable[Edged]") -> list[str]: ...
     def project(self, edges: "Edged | Iterable[Edged]") -> str | list[str]:
-        """Add edges of earlier parts as shapes of this sketch, or lines of earlier
-        sketches by their `line_name`. They are as seen straight from above it, and
-        follow the part or the other sketch when it changes. Gives back their ids.
+        """Add edges of earlier parts as shapes of this sketch, lines of earlier
+        sketches by their `line_name`, or sides of round faces by their `side_lines`.
+        They are as seen straight from above it, and follow the part or the other sketch
+        when it changes. Gives back their ids.
 
-        A straight one becomes a line, a round one that lies flat a circle or an arc,
-        and one along a curve of a sketch a curve. One along a conic of a sketch, or
-        that looks like less than half of an ellipse from there, becomes a conic. Raises
+        A straight one becomes a line, and so does a side and a round one that stands
+        straight up. A round one that lies flat becomes a circle or an arc, and one
+        along a curve of a sketch a curve. One along a conic of a sketch, or that looks
+        like less than half of an ellipse from there, becomes a conic. Raises
         `SketchError` for anything else, and then nothing changes. A `projected`
         constraint holds each of them. If that is taken out, it is a shape by itself.
         """
@@ -9573,7 +9605,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.relations import SketchError
 
         self._check_here()
-        names = _edges(self._home, edges)
+        names = _edges(self._home, edges, with_sides=True)
         there = {
             _faces_of(rule.items[1])
             for rule in self.data.constraints

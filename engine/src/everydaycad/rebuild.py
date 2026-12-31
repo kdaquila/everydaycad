@@ -220,6 +220,7 @@ from everydaycad.places import (
     round_axis,
     seen_as_face,
     seen_as_point,
+    seen_as_side,
     seen_from,
     square_plane,
     touching_plane,
@@ -278,6 +279,7 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.shell import NotHollowed, Walls, hollow
+from everydaycad.sides import IN_PIECES, NoSide, side_line
 from everydaycad.solver import SketchError, SolvedSketch, solve
 from everydaycad.sweep import (
     PLACES,
@@ -309,6 +311,7 @@ from everydaycad.threads import (
     sizes_for,
     turned_round,
 )
+from everydaycad.told import read_side
 
 SOON = 0.15
 """Seconds. What takes longer than this is worth ending early for someone who waits."""
@@ -1420,8 +1423,14 @@ class _Builder:
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
         is_whole = name.endswith(WHOLE)
         name = name.removesuffix(WHOLE)
+        side = read_side(name)
         is_face = kind_of(self._document, name) == "face"
         try:
+            if side:
+                stretches = side_line(plane, find_face(side.face, solids), side)
+                if is_whole and len(stretches) > 1:
+                    raise StepError(f"{IN_PIECES} Delete this, and use one of those.")
+                return seen_as_side(plane, stretches)
             if is_face and is_whole:
                 raise StepError("Only an edge can be projected, and this is a face.")
             if is_whole:
@@ -1433,6 +1442,9 @@ class _Builder:
                 fixed = seen_as_face(plane, find_face(name, solids))
             else:
                 fixed = seen_from(plane, find_edge(name, solids)[0])
+        except NoSide as error:
+            message = f"{error} Remove this, or tie it to something else."
+            raise StepError(message) from error
         except NameLost as error:
             if step := self._broken_maker(name):
                 message = f'Step "{step}" has a problem. Fix that first.'

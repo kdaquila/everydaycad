@@ -1160,6 +1160,10 @@ export interface FaceShape {
    */
   hollow?: boolean;
   /**
+   * Only a cone has one.
+   */
+  cone?: FaceCone;
+  /**
    * The steps that made the threads on it. On a copy, that is the step on the original. Left out if there are none.
    */
   threads?: string[];
@@ -1167,6 +1171,21 @@ export interface FaceShape {
    * The faces next to it.
    */
   beside: FacePlaces;
+}
+export interface FaceCone {
+  /**
+   * On its axis, halfway along the face.
+   */
+  at: Place;
+  axis: Place;
+  /**
+   * How wide it is there.
+   */
+  radius: number;
+  /**
+   * How much its radius grows for each mm along the axis. Less than 0 if it gets narrower.
+   */
+  slope: number;
 }
 export interface EdgeShape {
   name: ShapeName;
