@@ -1,29 +1,14 @@
 import { Vector3 } from "three";
-import { isCombining, useCombine, whyNotBesideCombine } from "@/combining/state";
 
-import { isBlending, useBlend, whyNotBesideBlend } from "@/blend/state";
-import { isLofting, useLoft, whyNotBesideLoft } from "@/loft/state";
-import { isArraying, useArray, whyNotBesideArray } from "@/array/state";
-import { isMirroring, useMirroring, whyNotBesideMirror } from "@/mirror/state";
-import { isShelling, useShell, whyNotBesideShell } from "@/shell/state";
-import { isThreading, useThread, whyNotBesideThread } from "@/thread/state";
-import { isDeleting, useDeleting, whyNotBesideDeleting } from "@/deleting/state";
-import { isExtruding, useExtrude, whyNotBesideExtrude } from "@/extrude/state";
 import type { EcadFile } from "@/format";
-import { isDrilling, useHole, whyNotBesideHole } from "@/hole/state";
-import { isQuick, useQuick, whyNotBesideQuick } from "@/quick/state";
-import { isJointing, useJoint, whyNotBesideJoint } from "@/joint/state";
-import { isGrouping, useGrouping } from "@/grouping/state";
 import { onAsDrawn, shownParts } from "@/model/open";
-import { cancelPickAgain, usePickAgain } from "@/model/pickAgain";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
 import { frameOf, madePlanes } from "@/plane/bases";
-import { isPlacing, usePlane, whyNotBesidePlacing } from "@/plane/state";
 import { useServer } from "@/server/store";
 import { ORIGIN_PLANES, type Plane } from "@/sketch/plane";
-import { isSketching, useSketch } from "@/sketch/state";
+import { useSketch } from "@/sketch/state";
 import {
   type NewId,
   newIdOf,
@@ -33,13 +18,14 @@ import {
   valueProblem,
   withNewIds,
 } from "@/state/edits";
+import { addPanel, mustWait } from "@/saving/panels";
 import * as files from "@/state/file";
-import { hasDraft, say, useWindow } from "@/state/window";
+import { say, useWindow } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
 import { axes } from "@/view/orbit";
 import { boxOfParts, useView } from "@/view/view";
 
-import { isSectioning, type Section, useSection, whyNotBesideSection } from "./state";
+import { isSectioning, type Section, useSection } from "./state";
 
 /* Cutting the view open to look inside. Nothing here ever changes the file. */
 
@@ -52,29 +38,8 @@ const TWINS =
 // On and off
 
 /** Why its panel can't open. */
-function whyNotOpen() {
-  if (files.whyNoDocument()) return files.whyNoDocument();
-  if (!shownParts().length) return "There's no part to cut open yet.";
-  if (isSectioning()) return whyNotBesideSection();
-  if (useSketch.getState().open) return "Finish the sketch first.";
-  if (isPlacing()) return whyNotBesidePlacing();
-  if (isDeleting()) return whyNotBesideDeleting();
-  if (hasDraft()) return "Finish the new variable first.";
-  if (usePickAgain.getState().chosen) return "Finish picking the face first.";
-  return (
-    whyNotBesideExtrude() ??
-    whyNotBesideBlend() ??
-    whyNotBesideShell() ??
-    whyNotBesideThread() ??
-    whyNotBesideArray() ??
-    whyNotBesideMirror() ??
-    whyNotBesideLoft() ??
-    whyNotBesideCombine() ??
-    whyNotBesideHole() ??
-    whyNotBesideQuick() ??
-    whyNotBesideJoint()
-  );
-}
+const whyNotOpen = () =>
+  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part to cut open yet.");
 
 /** Turning it off is always possible, and so is going back to the last one. */
 export function whyNotSection() {
@@ -86,8 +51,8 @@ export function whyNotSection() {
 export function switchSection() {
   const { isOn, section } = get();
   if (isOn) {
-    close();
-    set({ isOn: false, before: undefined });
+    closeSection();
+    set({ isOn: false });
   } else if (section) set({ isOn: true });
   else openSection();
 }
@@ -98,27 +63,30 @@ export const whyNotEditSection = () => whyNotOn() ?? whyNotOpen();
 
 /** Opens the panel, with the section that there is or a new one. */
 export function openSection() {
+  if (isSectioning() || mustWait(openSection)) return;
   const problem = whyNotOpen();
   if (problem) {
     say(problem);
     return;
   }
-  const { section, isOn } = get();
+  const { section } = get();
   const [selected, ...others] = useSelection.getState().selected;
-  cancelPickAgain();
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
-  set({ isOpen: true, isOn: true, before: { section, isOn } });
+  set({ isOpen: true, isOn: true });
   const picked = others.length || !selected ? undefined : nameOfFlat(selected);
   if (section) return;
   if (picked === undefined || !chooseBase(picked)) chooseBase(facingPlane());
 }
 
-function close() {
+/** Closes the panel. The cut stays, at the last distance that could be worked out. */
+export function closeSection() {
   if (!isSectioning()) return;
+  const { section } = get();
+  if (section?.problem) change({ distance: section.kept, problem: undefined });
   set({ isOpen: false, aimed: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
+  if (section?.problem) say(`The section stays where it was. ${section.problem}`);
 }
 
 // Choosing
@@ -166,6 +134,7 @@ export function chooseBase(on: string) {
       base,
       isGone: false,
       distance: String(length),
+      kept: String(length),
       length,
       isFlipped: base.out.dot(back) < -1e-6,
     },
@@ -199,7 +168,7 @@ export const flipSection = () => change({ isFlipped: !get().section?.isFlipped }
 export function typeDistance(distance: string) {
   const size = toSize(distance);
   if (typeof size === "number") {
-    change({ distance, length: size, problem: undefined });
+    change({ distance, kept: distance, length: size, problem: undefined });
     return;
   }
   change({ distance, problem: valueProblem(distance) });
@@ -225,7 +194,7 @@ async function workOut() {
   // A plain number, such as 2 * 3, is fine too.
   const isLength = !angle && (length === 0 || length === 1);
   if (value !== undefined && isLength) {
-    change({ length: value, problem: undefined });
+    change({ kept: distance, length: value, problem: undefined });
     return;
   }
   change({ problem });
@@ -233,39 +202,7 @@ async function workOut() {
   if (!isSectioning() && get().isOn) say(`The section stays where it was. ${problem}`);
 }
 
-// Leaving the panel
-
-export const whyNotDone = () => get().section?.problem;
-
-/** Keeps the cut, and gives the mouse back. */
-export function finishSection() {
-  if (!isSectioning()) return;
-  const problem = whyNotDone();
-  if (problem) {
-    say(problem);
-    return;
-  }
-  close();
-  set({ before: undefined });
-}
-
-/** Goes back to how the view was before. */
-export function cancelSection() {
-  if (!isSectioning()) return;
-  const { before } = get();
-  close();
-  set({ section: before?.section, isOn: before?.isOn ?? false, before: undefined });
-  refresh();
-  void workOut(); // A variable can have changed since.
-}
-
-/** Esc keeps the cut, like in every other tool. Gives back whether it was for this. */
-export function escapeSection() {
-  if (!isSectioning()) return false;
-  say("");
-  finishSection();
-  return true;
-}
+addPanel({ isOpen: isSectioning, close: closeSection });
 
 // Keeping up with the file
 
@@ -284,23 +221,20 @@ function refresh() {
 }
 
 const forget = () => {
-  close();
-  set({ section: undefined, isOn: false, before: undefined });
+  closeSection();
+  set({ section: undefined, isOn: false });
 };
 
 /** Something else can have used the same ids meanwhile. Then the ones from here get other ids. */
 function followIds(was: EcadFile | null, ids: NewId[]) {
-  const { section, before } = get();
+  const { section } = get();
   const follow = (old: Section | undefined) => {
     const home = old && was?.documents.find(({ id }) => id === old.documentId);
     if (!home) return old;
     const documentId = newIdOf(ids, "documents", home.id);
     return { ...old, documentId, ...withNewIds({ on: old.on }, home, ids) };
   };
-  set({
-    section: follow(section),
-    before: before && { ...before, section: follow(before.section) },
-  });
+  set({ section: follow(section) });
 }
 
 let followed = useServer.getState().newIds;
@@ -322,13 +256,11 @@ useServer.subscribe((now, before) => {
   }
   if (now.file !== before.file && before.file && now.file) {
     for (const [old, name] of renamedVariables(before.file, now.file, files.isMadeHere())) {
-      const { section, before: kept } = get();
-      const renamed = (it: Section | undefined) =>
-        it && { ...it, ...renameInFormulas({ distance: it.distance }, old, name) };
-      set({
-        section: renamed(section),
-        before: kept && { ...kept, section: renamed(kept.section) },
-      });
+      const { section } = get();
+      if (section) {
+        const { distance, kept } = section;
+        change(renameInFormulas({ distance, kept }, old, name));
+      }
     }
     if (now.file.variables !== before.file.variables) void workOut();
   }
@@ -345,26 +277,3 @@ files.useFile.subscribe((now, before) => {
   // A document that only gets another id is still the same one.
   if (now.currentId !== before.currentId && useServer.getState().newIds === followed) forget();
 });
-
-// One tool at a time. They ask first, but nothing may be left half open.
-const closeFor = (isBusy: () => boolean) => () => {
-  if (!isSectioning() || !isBusy()) return;
-  close();
-  set({ before: undefined });
-};
-useWindow.subscribe(closeFor(() => Boolean(useWindow.getState().draft)));
-useSketch.subscribe(closeFor(isSketching));
-usePlane.subscribe(closeFor(isPlacing));
-useExtrude.subscribe(closeFor(isExtruding));
-useBlend.subscribe(closeFor(isBlending));
-useLoft.subscribe(closeFor(isLofting));
-useShell.subscribe(closeFor(isShelling));
-useThread.subscribe(closeFor(isThreading));
-useArray.subscribe(closeFor(isArraying));
-useMirroring.subscribe(closeFor(isMirroring));
-useCombine.subscribe(closeFor(isCombining));
-useHole.subscribe(closeFor(isDrilling));
-useQuick.subscribe(closeFor(isQuick));
-useJoint.subscribe(closeFor(isJointing));
-useGrouping.subscribe(closeFor(isGrouping));
-useDeleting.subscribe(closeFor(isDeleting));
