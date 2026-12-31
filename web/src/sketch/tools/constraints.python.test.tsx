@@ -61,8 +61,11 @@ test("Coincident is decided by what is clicked", async () => {
   await start("coincident");
   await click([-10, 8]);
   await click([10, 10]);
-  expect(rules()).toEqual([{ kind: "coincident", items: ["p2", "p3"] }]);
-  expect(at("p2")[0]).toBeCloseTo(at("p3")[0], 5);
+  // Two ends become one point, and that takes no constraint.
+  expect(rules()).toEqual([]);
+  expect(sketchNow().points.map(({ id }) => id)).toEqual(["p1", "p2", "p4", "p5", "p6"]);
+  expect(sketchNow().shapes[1]).toMatchObject({ start: "p2", end: "p4" });
+  expect(message()).toBe("The two ends are one point now. Ctrl+Z brings back two.");
   undo();
   await act(settled);
 
@@ -249,6 +252,52 @@ test("says how much is loose, and Rattle shows it without saving anything", asyn
   await rightClick([20, 0]);
 });
 
+const play = () =>
+  act(async () => {
+    await startRattle();
+    await settled();
+  });
+
+test("Rattle moves the center of a half circle, and says what only looks loose", async () => {
+  const ends = sketchForTest(
+    { p1: [10, 0], p2: [-10, 0], p3: [0, 0] },
+    [{ id: "a1", kind: "arc", center: "p3", start: "p1", end: "p2" }],
+    {
+      constraints: [
+        { id: "c1", kind: "horizontal", items: ["origin", "p1"] },
+        { id: "c2", kind: "horizontal", items: ["origin", "p2"] },
+      ],
+      dimensions: [
+        { id: "d1", kind: "horizontal", items: ["origin", "p1"], value: 10 },
+        { id: "d2", kind: "horizontal", items: ["origin", "p2"], value: 10 },
+      ],
+    },
+  );
+  await openInPage(ends);
+  await play();
+  expect(useRattle.getState().freedoms).toEqual([["p3", "a1"]]);
+  expect(useRattle.getState().moves).toContain("a1");
+  await user.keyboard("{Escape}");
+  cleanup();
+
+  const lever = sketchForTest(
+    { p1: [10, 0], p2: [-10, 0], p3: [0, 0] },
+    [line("l1", "p1", "p3"), line("l2", "p3", "p2")],
+    {
+      constraints: ends.constraints,
+      dimensions: [
+        ...ends.dimensions,
+        { id: "d3", kind: "distance", items: ["l1"], value: 10 },
+        { id: "d4", kind: "distance", items: ["l2"], value: 10 },
+      ],
+    },
+  );
+  await openInPage(lever);
+  await play();
+  expect(useRattle.getState().freedoms).toBeUndefined();
+  expect(useWindow.getState().notice).toMatch(/^Nothing can really move/);
+});
+
 test("the origin wins over a line that runs across it", async () => {
   await openInPage(
     sketchForTest({ p1: [-30, 0], p2: [10, 0], p3: [-20, 25] }, [line("l1", "p1", "p2")]),
@@ -286,7 +335,9 @@ test("one that can't be is refused without ids that nobody has seen", async () =
   await click([-40, 5]);
   await click([-10, 8]);
   expect(rules()).toEqual([]);
-  expect(message()).toBe("These can't be held that way. Nothing was changed.");
+  expect(message()).toBe(
+    "These are the two ends of one line, so they can't be one point. Nothing was changed.",
+  );
 });
 
 test("a constraint isn't added when ids changed while it was tried", async () => {

@@ -342,6 +342,11 @@ print(spike.volume)  # 13500.0
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
   - Areas that extrudes take are followed through `split` and `close_gap`, and so are the paths of sweeps and the outlines of lofts.
+- `sketch.join("p1", "p5")` makes one point of two ends of lines, arcs, curves or conics. It's what Coincident does with two ends in the app. They come together as with `coincident`, or if they can't, it raises `SketchError` and nothing changes.
+  - `point` of what it gives back is the one that stays, and the other id is gone. That is the first one, unless later steps only go by the other, as in the edge `plate/p5`. If they go by both, all of them follow, also on copies of the part.
+  - Constraints and dimensions go on with the point that stays. What then says something twice goes, and is in `lost`. A dimension with a formula always stays.
+  - Two curves that didn't go on smoothly from each other meet in a corner, and keep their shape. `set_point_type` makes it smooth.
+- `sketch.separate("p1")` gives every shape that shares a point an end of its own, in the same spot, so that `move` can take each away. The one that comes first in `sketch.data.shapes` keeps the point, with all its constraints and dimensions and the names that later steps have for it. The others are in `shapes` of what it gives back. A `regular` shape isn't held regular any more then. In a drawing that is held as one piece, let go of that first.
 - `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`. A formula is worked out once, and the handle doesn't follow when a variable changes. The points of a `conic` do.
 - `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
@@ -905,7 +910,7 @@ except ecad.SketchError as error:
 sketch.remove_constraint(level)
 ```
 
-- `coincident(a, b)` holds two points together, a point on a line, circle, arc, curve or conic, or two lines in line. With two circles or arcs it is their centers. On a curve or conic, a point never goes past the ends.
+- `coincident(a, b)` holds two points together, a point on a line, circle, arc, curve or conic, or two lines in line. With two circles or arcs it is their centers. On a curve or conic, a point never goes past the ends. Two ends stay two points with it, in the same spot. For a corner like those of a `path`, use `join`, which needs no constraint.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
   - `tangent` also lets a line, circle or arc touch a curve or conic somewhere along its length, wherever that is nearest.
   - Where a conic meets another conic, a line or an arc at an end, `tangent` makes them go on smoothly from each other. The end of a curve does that with `set_point_type(point, "smooth")`, and `tangent` says so.
@@ -1089,7 +1094,7 @@ print(model.problems)  # []
 A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:
 
 - `sketch.loose` lists the points and shapes that can still move or change size.
-- `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when everything is fixed.
+- `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when nothing can move. `loose` can still have something then that only seems to, such as the point between two arms that are pulled straight between held ends.
 - `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. A pull of many times the size of the sketch may stop part of the way. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
 - `at=(x, y)` in `drag` says where to take hold of a line, circle or arc. A circle pulled by its edge changes size, or moves if its size is fixed.
 - `sketch.held_by("p2")` lists the constraints and dimensions that together keep something from moving at all. It is empty if it can move.

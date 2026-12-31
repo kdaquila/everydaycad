@@ -4,6 +4,7 @@
 constraints hold, and nothing turns over: a line can't be pulled through its own ends.
 """
 
+import heapq
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -13,11 +14,13 @@ import numpy as np
 
 from everydaycad.body import Body
 from everydaycad.equations import (
+    Equations,
     Layout,
     Numbers,
     Places,
     make,
     one_thread,
+    solve_square,
 )
 from everydaycad.format import check, outside_fields
 from everydaycad.format_types import (
@@ -36,7 +39,17 @@ from everydaycad.format_types import (
 )
 from everydaycad.formulas import Formulas
 from everydaycad.outside import Outside, with_outside
-from everydaycad.paths import REACH, STILL, THERE, TINY, Path, Spans, null, spot
+from everydaycad.paths import (
+    REACH,
+    STILL,
+    THERE,
+    TINY,
+    Path,
+    Spans,
+    null,
+    spot,
+    unknowns_of,
+)
 from everydaycad.relations import (
     AXES,
     AXIS_ENDS,
@@ -59,6 +72,11 @@ from everydaycad.solver import CLOSE_ENOUGH, solve
 from everydaycad.tracks import track_of
 
 FITS = math.cos(math.radians(45)) - 1e-6  # how well a freedom has to follow a pull
+OTHER_WAY = math.cos(math.radians(15))  # how far a pull turns to be another one
+NUDGE = 1e-3  # how far a way is tried, next to the size of the sketch
+STARTS = 8  # how often in a row it looks for more movements that cross
+STEPS_EACH = 30  # for each of those
+OFF = 1e-10  # how far off that may leave anything, next to the size of the sketch
 
 
 @dataclass(frozen=True)
@@ -75,6 +93,9 @@ class Sway:
 class _Freedom:
     moves: list[str]
     way: Numbers
+    sway: Sway | None = None
+    """Only if its first small step doesn't show all that it moves, or where two ways
+    to move cross. Then it was played to see whether it is real."""
 
 
 @dataclass(frozen=True)
@@ -347,6 +368,7 @@ class Motion:
         self.coordinates = self.equations.coordinates(self.unknowns)
         self.items = {id: at for id, at in layout.items.items() if not is_fixed(id)}
         """The coordinates of every point, circle and arc."""
+        self._middles = np.array([self._middle(id) for id in self.items])
         self._firsts = [at[0] for at in layout.items.values()]
         # Where each coordinate is: at its point, or at the center of its circle.
         self._spots = np.full((layout.count, 2), layout.zero)
@@ -357,6 +379,7 @@ class Motion:
         self.slopes = self.equations.both(self.unknowns)[1]
         self.islands = self._find_islands()
         self._freedoms: list[_Freedom] | None = None
+        self._stuck: list[list[str]] = []
 
     @property
     def size(self) -> float:
@@ -531,7 +554,10 @@ class Motion:
         moved = False
         for _ in range(4):
             way = ways @ dice.normal(size=ways.shape[1])
-            for frame in Path(self, self.moved(way[:, None])).follow(way)[1::4]:
+            frames = Path(self, self.moved(way[:, None])).follow(way)
+            if not frames:  # Something else may have to come along: see `_real`.
+                frames = Path(self, self.members(self.islands)).follow(way)
+            for frame in frames[1::4]:
                 moved = True
                 if not are_met(frame):
                     return False
@@ -545,23 +571,38 @@ class Motion:
         return [freedom.moves for freedom in self._each_freedom()]
 
     @one_thread
+    def list_stuck(self) -> list[list[str]]:
+        """What only seems to move. An arm that is straight between two held ends could
+        go sideways by the slopes of its equations, but not by any real distance."""
+        self._each_freedom()
+        return self._stuck
+
+    @one_thread
     def sway(self, number: int) -> Sway:
         """Play one of the freedoms in `list_freedoms`, by its place in that list."""
-        way = self._each_freedom()[number].way
-        path = Path(self, self.moved(way[:, None]))
+        freedom = self._each_freedom()[number]
+        return freedom.sway or self._play(self.moved(freedom.way[:, None]), freedom.way)
+
+    def _play(
+        self, moves: list[str], way: Numbers, *, is_special: bool = False
+    ) -> Sway:
+        path = Path(self, moves)
+        if is_special:
+            path.look_ahead(way)
         there, back = path.follow(way), path.follow(-way)
         frames = [path.place(at) for at in [*back[::-1], path.start, *there]]
         return Sway(frames, len(back))
 
     def _each_freedom(self) -> list[_Freedom]:
         if self._freedoms is None:
-            self._freedoms = [
-                freedom for island in self.islands for freedom in self._split(island)
-            ]
+            split = [self._split(island) for island in self.islands]
+            self._stuck = [freedom.moves for _, stuck in split for freedom in stuck]
+            self._freedoms = [freedom for real, _ in split for freedom in real]
         return self._freedoms
 
-    def _split(self, island: _Island) -> list[_Freedom]:
-        """Freedoms that each move as few things as possible, close to each other."""
+    def _split(self, island: _Island) -> tuple[list[_Freedom], list[_Freedom]]:
+        """Freedoms that each move as few things as possible, close to each other. Then
+        those that can't really move."""
         found: list[_Freedom] = []
         # All of a drawing goes by the same unknowns, and one of those will do.
         unknown = self.equations.unknown
@@ -575,22 +616,194 @@ class Motion:
             for way in (ways @ np.linalg.pinv(handle @ ways, rcond=1e-3)).T:
                 if (length := float(np.linalg.norm(way))) > STILL:
                     found.append(_Freedom(self.moved(way[:, None]), way / length))
-        found.sort(key=lambda freedom: len(freedom.moves))
 
         chosen: list[_Freedom] = []
+        stuck: list[_Freedom] = []
         count = island.ways.shape[1]
         covered = np.zeros((count, 0))
-        for freedom in found:
-            if len(chosen) == count:
-                break
+
+        def new_in(freedom: _Freedom) -> Numbers | None:
+            """What it adds to the ones that were chosen, if that is enough."""
             part = island.ways.T @ freedom.way
             new = part - covered @ (covered.T @ part)
-            if (length := float(np.linalg.norm(new))) > 0.05:
-                covered = np.column_stack([covered, new / length])
-                chosen.append(freedom)
+            length = float(np.linalg.norm(new))
+            return new / length if length > 0.05 else None
+
+        # The one that moves the least comes first. How much one really moves is only
+        # looked into when it is its turn, and then it may have to wait for others.
+        waiting = [(len(it.moves), n, it, False) for n, it in enumerate(found)]
+        heapq.heapify(waiting)
+        while waiting and len(chosen) < count:
+            _, n, freedom, is_real = heapq.heappop(waiting)
+            if (new := new_in(freedom)) is None:
+                continue
+            if not is_real:
+                real = self._real(island, freedom)
+                if real is None:
+                    stuck.append(freedom)
+                    continue
+                if len(real.moves) > len(freedom.moves):
+                    heapq.heappush(waiting, (len(real.moves), n, real, True))
+                    continue
+                freedom = real
+            covered = np.column_stack([covered, new])
+            chosen.append(freedom)
+
+        # Some that are stuck can still be real together, where movements cross.
+        if stuck and len(chosen) < count:
+            for freedom in self._crossing(island, stuck, chosen[:]):
+                if (new := new_in(freedom)) is not None:
+                    covered = np.column_stack([covered, new])
+                    chosen.append(freedom)
+                    if len(chosen) == count:
+                        break
+        left: list[_Freedom] = []
+        for freedom in stuck:
+            if (new := new_in(freedom)) is not None:
+                covered = np.column_stack([covered, new])
+                left.append(freedom)
         for way in (island.ways @ null(covered.T)).T:  # Whatever those left out.
-            chosen.append(_Freedom(self.moved(way[:, None]), way))
-        return chosen
+            freedom = _Freedom(self.moved(way[:, None]), way)
+            real = self._real(island, freedom)
+            (left if real is None else chosen).append(real or freedom)
+        return chosen, left
+
+    # Whether a freedom is real
+
+    def _real(
+        self, island: _Island, freedom: _Freedom, *, is_crossing: bool = False
+    ) -> _Freedom | None:
+        """The same freedom, with whatever only starts to move after the first small
+        step. At exactly half a circle, a center can go up without a change to the
+        radius, but not far. None if it can't really move."""
+        way = freedom.way
+        if not is_crossing and self._is_plain(freedom):
+            return freedom
+        bend = self._bend(way)
+        if not is_crossing and self._can_meet(bend, freedom.moves):
+            return freedom
+        members = self.members([island])
+        if not self._can_meet(bend, members):
+            return None
+        moves = self._with_more(bend, freedom.moves, members)
+        for each in (moves, members):
+            sway = self._play(each, way, is_special=True)
+            if len(sway.frames) > 1:
+                return _Freedom(each, way, sway)
+        return None
+
+    def _is_plain(self, freedom: _Freedom) -> bool:
+        """Whether it is quick to see that a freedom is real, as for nearly all."""
+        moving = unknowns_of(self, freedom.moves)
+        some = self.equations.only(self.unknowns, moving)
+        bend = some.errors(self._nudge(freedom.way, some))
+        slopes = self.slopes[self.equations.about(moving)][:, moving]
+        return can_meet(slopes, bend, OFF * self.size)
+
+    def _nudge(self, way: Numbers, equations: Equations) -> Numbers:
+        """A little of a way, as a change of these unknowns."""
+        step = np.zeros(equations.count + 1)
+        step[equations.unknown] = way
+        return step[:-1] * NUDGE * self.size / max(float(np.abs(way).max()), TINY)
+
+    def _bend(self, way: Numbers) -> Numbers:
+        """How far each equation gets off when everything goes straight on this way, for
+        a little. That is what has to be made up for by a curve."""
+        step = self._nudge(way, self.equations)
+        ahead, behind = (
+            self.equations.errors(self.unknowns + side * step) for side in (1, -1)
+        )
+        return (ahead + behind) / 2
+
+    def _can_meet(self, bend: Numbers, moves: Sequence[str]) -> bool:
+        slopes = self.slopes[:, unknowns_of(self, moves)]
+        return can_meet(slopes, bend, OFF * self.size)
+
+    def _with_more(
+        self, bend: Numbers, moves: list[str], members: Sequence[str]
+    ) -> list[str]:
+        """These, and as few others as it takes, near them."""
+        places = np.array([self._middle(id) for id in moves])
+        away = {
+            id: float(np.hypot(*(places - self._middle(id)).T).min())
+            for id in members
+            if id not in moves
+        }
+        others = sorted(away, key=away.__getitem__)
+        many = 8
+        while many < len(others) and not self._can_meet(bend, moves + others[:many]):
+            many *= 2
+        more = others[:many]
+        groups = [more]
+        while groups:
+            group = groups.pop()
+            fewer = [id for id in more if id not in group]
+            if self._can_meet(bend, moves + fewer):
+                more = fewer
+            elif len(group) > 1:
+                half = len(group) // 2
+                groups += [group[:half], group[half:]]  # The farthest go first.
+        chosen = {*moves, *more}
+        return [id for id in self.items if id in chosen]
+
+    def _crossing(
+        self, island: _Island, stuck: Sequence[_Freedom], chosen: Sequence[_Freedom]
+    ) -> Iterator[_Freedom]:
+        """The mixes of stuck freedoms, and of others if it takes those, that are real.
+        A flat parallelogram can go on as one, or fold, but neither of its corners can
+        move alone."""
+        clashes = self._clashes(island).T
+        if not clashes.size:
+            return
+        for some in (stuck, [*stuck, *chosen]):
+            ways = _apart([freedom.way for freedom in some])
+            if len(ways) < 2:
+                continue
+            for mix in _crossings(self._squares(clashes, ways)):
+                way = np.column_stack(ways) @ mix
+                way /= float(np.linalg.norm(way))
+                freedom = _Freedom(self.moved(way[:, None]), way)
+                if (real := self._real(island, freedom, is_crossing=True)) is not None:
+                    yield real
+
+    def _squares(self, clashes: Numbers, ways: Sequence[Numbers]) -> Numbers:
+        """What no curve can make up for, when these ways are mixed. For the mix c that
+        is c @ each of these @ c."""
+
+        def off(way: Numbers) -> Numbers:
+            # Each is tried just as far, however long it is.
+            return clashes @ self._bend(way) * float(np.abs(way).max()) ** 2
+
+        alone = [off(way) for way in ways]
+        found = np.zeros((len(clashes), len(ways), len(ways)))
+        for n, a in enumerate(ways):
+            found[:, n, n] = alone[n]
+            for m in range(n):
+                both = (off(a + ways[m]) - alone[n] - alone[m]) / 2
+                found[:, n, m] = found[:, m, n] = both
+        return found
+
+    def _clashes(self, island: _Island) -> Numbers:
+        """The mixes of equations that say nothing about the first small step. Each is a
+        column. Without any, every freedom is real."""
+        about = self.equations.about(np.array(island.unknowns, dtype=np.intp))
+        found = null(self.slopes[about][:, island.unknowns].T)
+        clashes = np.zeros((len(about), found.shape[1]))
+        clashes[about] = found
+        return clashes
+
+    def special(
+        self, islands: Sequence[_Island], *, only_crossing: bool
+    ) -> list[_Freedom]:
+        """The freedoms that their first small step doesn't show right. It is quicker to
+        ask for just those of islands where movements could cross."""
+        return [
+            freedom
+            for island in islands
+            if not only_crossing or self._clashes(island).size
+            for freedom in self._split(island)[0]
+            if freedom.sway
+        ]
 
     # Choosing what a pull moves
 
@@ -607,8 +820,7 @@ class Motion:
             if many >= len(hold.order):
                 return ways
             many *= 2
-        middles = np.array([self._middle(id) for id in self.items])
-        away = np.hypot(*(middles - self._middle(hold.near)).T).tolist()
+        away = np.hypot(*(self._middles - self._middle(hold.near)).T).tolist()
         items = dict(zip(self.items, away, strict=True))
         groups = [sorted(self.moved(ways), key=lambda id: -items[id])]
         while groups:
@@ -890,6 +1102,8 @@ class Drag:
         self._others = others
         self._handle = handle
         self._path: Path | None = None
+        self._way: Numbers | None = None
+        self._crossed: list[_Freedom] | None = None
         self.at = spot(handle @ motion.coordinates)
         """Where the held place is now."""
         self.place = motion.start
@@ -897,8 +1111,33 @@ class Drag:
 
     @property
     def can_move(self) -> bool:
+        return self._starts_off or bool(self._later)
+
+    @property
+    def _starts_off(self) -> bool:
+        """Whether the first small step already moves it."""
         islands = self._motion.islands
         return any(fit(self._handle @ island.ways, None) > 0 for island in islands)
+
+    @property
+    def _later(self) -> list[_Freedom]:
+        """The freedoms that move it, but don't show right in their first small step.
+        The slider of a crank that is straight only starts to move after that."""
+        if self._crossed is None:
+            motion = self._motion
+            held = {*np.flatnonzero(np.abs(self._handle).max(axis=0)).tolist()}
+            unknown = motion.equations.unknown
+            islands = [
+                island
+                for island in motion.islands
+                if {*unknown[[*held]].tolist()} & {*island.unknowns}
+            ]
+            self._crossed = [
+                freedom
+                for freedom in motion.special(islands, only_crossing=self._starts_off)
+                if any(held & {*motion.items[id]} for id in freedom.moves)
+            ]
+        return self._crossed
 
     @property
     def held_by(self) -> list[str]:
@@ -913,18 +1152,32 @@ class Drag:
             raise SketchError("A pull needs a place to go to.")
         target = np.array(to)
         way = target - self._handle @ self._motion.coordinates
-        if self._path is None:
-            length = float(np.hypot(*way))
-            if not self.can_move or length < THERE:
+        length = float(np.hypot(*way))
+        # As long as nothing moved, another direction gets another choice.
+        is_new = self._way is None or (
+            self.place is self._motion.start
+            and length > THERE
+            and float(self._way @ way) < OTHER_WAY * length
+        )
+        if self._path is None or is_new:
+            if length < THERE or not self.can_move:
                 return Place({}, {})
+            self._way = way / length
             self._path = self._choose(way / length, target)
+            if self._path is None:
+                return Place({}, {})
         coordinates = self._path.pull(target)
         self.at = spot(self._handle @ coordinates)
-        self.place = self._motion.layout.place(coordinates)
+        is_back = np.array_equal(coordinates, self._motion.coordinates)
+        self.place = (
+            self._motion.start if is_back else self._motion.layout.place(coordinates)
+        )
         return self._path.place(coordinates)
 
-    def _choose(self, pull: Numbers, target: Numbers) -> "Path":
+    def _choose(self, pull: Numbers, target: Numbers) -> "Path | None":
         motion = self._motion
+        if not self._starts_off:
+            return self._cross(pull * min(1, float(np.hypot(*(target - self.at)))))
         ways, kept, slides = motion.choose(self._handle, self._item, pull, self._others)
         if slides:
             return Path(motion, motion.moved(ways), self._handle, slide=ways)
@@ -942,7 +1195,110 @@ class Drag:
             wider = Path(motion, motion.members(touched), self._handle)
             if np.hypot(*(self._handle @ wider.pull(near) - before)) > np.hypot(*moved):
                 return wider
+            crossed = self._cross(near - before)
+            if crossed is not None:
+                return crossed
         return path
+
+    def _cross(self, way: Numbers) -> "Path | None":
+        """The freedom to follow if the first small step doesn't show the right one, as
+        where two movements cross. It can start off on either side."""
+        motion = self._motion
+        # What only starts later starts slowly: each pull lets it go a little further.
+        least = 0.05 if self._starts_off else THERE
+        best, most = None, least * float(np.hypot(*way))
+        target = self._handle @ motion.coordinates + way
+        before = self._handle @ motion.coordinates
+        for freedom in self._later:
+            ahead = float(way @ self._handle @ freedom.way)
+            for side in (1, -1) if abs(ahead) < STILL else (math.copysign(1, ahead),):
+                path = Path(motion, freedom.moves, self._handle)
+                path.look_ahead(freedom.way * side, go=True)
+                moved = float((self._handle @ path.pull(target) - before) @ way)
+                if (moved := moved / float(np.hypot(*way))) > most * 1.001:
+                    best, most = path, moved
+        return best
+
+
+def _apart(ways: Sequence[Numbers]) -> list[Numbers]:
+    """Without those that are only a mix of the ones before."""
+    kept: list[Numbers] = []
+    basis = np.zeros((len(ways[0]), 0))
+    for way in ways:
+        new = way - basis @ (basis.T @ way)
+        if (length := float(np.linalg.norm(new))) > 0.05:
+            basis = np.column_stack([basis, new / length])
+            kept.append(way)
+    return kept
+
+
+def _crossings(squares: Numbers) -> Iterator[Numbers]:
+    """Mixes that make all of these squares 0, of as few as possible each."""
+    count = squares.shape[1]
+    squares = np.linalg.qr(squares.reshape(len(squares), -1), mode="r")
+    squares = squares.reshape(-1, count, count)
+    size = float(np.abs(squares).max(initial=0))
+    if not size:
+        return
+    squares = squares / size
+
+    def near(mix: Numbers, uses: Places) -> Numbers | None:
+        """The nearest of them that only mixes these."""
+        some = squares[:, uses[:, None], uses]
+        mix = mix[uses]
+        for _ in range(STEPS_EACH):
+            if (length := float(np.linalg.norm(mix))) < STILL:
+                return None
+            mix = mix / length
+            slopes = some @ mix
+            off = slopes @ mix
+            if np.abs(off).max() < TINY:
+                found = np.zeros(count)
+                found[uses] = mix
+                return found
+            mix = mix - np.linalg.lstsq(2 * slopes, off, rcond=STILL)[0]
+        return None
+
+    dice = np.random.default_rng(1)
+    every = np.arange(count)
+    found_so_far: list[Numbers] = []
+    in_vain = 0
+    start = np.ones(count)
+    while in_vain < STARTS and len(found_so_far) < count:
+        mix = near(start, every)
+        start = dice.normal(size=count)
+        if mix is None:
+            in_vain += 1
+            continue
+        for n in np.argsort(np.abs(mix)).tolist():
+            fewer = np.flatnonzero((np.abs(mix) > STILL) & (every != n))
+            if len(fewer) and (found := near(mix, fewer)) is not None:
+                mix = found
+        mix = np.where(np.abs(mix) > STILL, mix, 0)
+        if len(_apart([*found_so_far, mix])) > len(found_so_far):
+            found_so_far.append(mix)
+            in_vain = 0
+            yield mix
+        else:
+            in_vain += 1
+
+
+def can_meet(slopes: Numbers, bend: Numbers, enough: float) -> bool:
+    """Whether what has these slopes can curve so that every equation is met again."""
+    if np.abs(bend).max(initial=0) < enough:
+        return True
+    used = (np.abs(slopes) > 0).any(axis=1)
+    if np.abs(bend[~used]).max(initial=0) > enough:
+        return False
+    slopes, bend = slopes[used], bend[used]
+    # This is quick, but not exact enough to say no.
+    square = slopes @ slopes.T
+    square.flat[:: len(square) + 1] += 1e-13 * max(1, square.max())
+    found = slopes.T @ solve_square(square, bend[:, None])[:, 0]
+    if np.abs(bend - slopes @ found).max() < enough:
+        return True
+    found = np.linalg.lstsq(slopes, bend, rcond=STILL)[0]
+    return bool(np.abs(bend - slopes @ found).max() < enough)
 
 
 def still(ways: Numbers, coordinates: Sequence[int]) -> Numbers:
