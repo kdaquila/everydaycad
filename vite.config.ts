@@ -44,7 +44,7 @@ export default defineConfig({
       },
       "part:engine": {
         command: "node --version",
-        dependsOn: ["engine:test:1", "engine:test:2", "engine:test:3", "web:test:sketch"],
+        dependsOn: ["engine:test:1", "engine:test:2", "engine:test:3", "web:test:tools"],
       },
       // All that isn't a test. GitHub runs `npm run check:package` on this machine too.
       "part:package": {
@@ -82,17 +82,17 @@ export default defineConfig({
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      // Those that compare the page with the engine. The ones in `sketch` run beside the tests
+      // Those that compare the page with the engine. The ones of the sketch tools run beside the tests
       // of the engine, and the others beside those of the server, as there is room for them.
       "web:test:python": {
         command:
-          'vp test run --maxWorkers=2 .python.test "--exclude=src/sketch/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
+          'vp test run --maxWorkers=2 .python.test "--exclude=src/sketch/tools/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      "web:test:sketch": {
+      "web:test:tools": {
         command:
-          "vp test run --maxWorkers=2 --dir=src/sketch .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-sketch-tests.xml",
+          "vp test run --maxWorkers=2 --dir=src/sketch/tools .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tools-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
