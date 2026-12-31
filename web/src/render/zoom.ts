@@ -14,10 +14,8 @@ const FEWEST_ROWS = 48;
 const between = (least: number, value: number, most: number) =>
   Math.min(Math.max(value, least), most);
 
-/** The place in the picture for the middle of the view, so that nothing empty shows needlessly. */
-const inside = (middle: number, length: number) =>
-  // `length` is how many times as long as the view the picture is.
-  length <= 1 ? 0.5 : between(0.5 / length, middle, 1 - 0.5 / length);
+/** Zoomed in, the picture always covers the place that it has as a whole, so it can't get lost. */
+const inside = (middle: number, scale: number) => between(0.5 / scale, middle, 1 - 0.5 / scale);
 
 type Seen = Pick<View, "frame" | "aspect" | "pose">;
 
@@ -31,15 +29,12 @@ function wholeOf(view: Seen, size: Size | undefined) {
 
 /** The nearest zoom to this one that the picture and the view allow. */
 export function allowed(zoom: Zoom, view: Seen, size: Size | undefined): Zoom {
-  const { ratio, height } = wholeOf(view, size);
+  const { height } = wholeOf(view, size);
   const most = size ? Math.max(1, size.height / FEWEST_ROWS / height) : 1;
-  const scale = between(1, zoom.scale, most);
-  const high = height * scale;
-  return {
-    scale,
-    x: inside(zoom.x, (high * ratio) / view.aspect),
-    y: inside(zoom.y, high),
-  };
+  const wanted = between(1, zoom.scale, most);
+  // Zooming in and out again leaves a tiny rest.
+  const scale = wanted < 1 + 1e-6 ? 1 : wanted;
+  return { scale, x: inside(zoom.x, scale), y: inside(zoom.y, scale) };
 }
 
 /** How the picture shows now. Without one, the 3D view does, and that isn't zoomed. */

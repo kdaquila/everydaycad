@@ -368,6 +368,9 @@ test("scrolling zooms the picture towards the mouse, and never past the whole of
   for (let i = 0; i < 100; i++) scroll(120, 900, 100);
   expect(placed()).toEqual(WHOLE_PLACE);
   expect(useView.getState().pose).toEqual(pose);
+  // No tiny rest is left either, in steps of another size.
+  for (const step of [-100, 100]) for (let i = 0; i < 5; i++) scroll(step, 300, 200);
+  expect(screen.queryByTestId("zoom")).toBeNull();
 });
 
 test("what slides the view moves the picture, a plain drag too, and what turns it does nothing", async () => {
@@ -432,13 +435,24 @@ test("the zoom stays when a render goes on or is made again, but not in another 
   expect(useRender.getState().zoom.scale).toBe(1);
 });
 
+/** Which part of a picture of 9:16, 409 pixels wide at first, is 700 pixels from the left. */
+const under = () => {
+  const { scale, x } = useRender.getState().zoom;
+  return x + (700 - 600) / (((800 / 1.1) * 9 * scale) / 16);
+};
+
 test("the edge of a camera's picture stays around it when it is zoomed", async () => {
   await renderFrom();
   const tell = startTracing.mock.calls[0]![2];
   act(() => tell.onPicture(large(735, 1306), 64));
   const whole = edge();
   expect(parseFloat(whole.height)).toBeCloseTo(100 / 1.1);
-  for (let i = 0; i < 6; i++) scroll(-120, 700, 200);
+  // What is under the mouse stays there from the start.
+  const first = under();
+  for (let i = 0; i < 6; i++) {
+    scroll(-120, 700, 200);
+    expect(under()).toBeCloseTo(first);
+  }
   expect(parseFloat(edge().height)).toBeGreaterThan(150);
   expect(box().style).toMatchObject(edge());
   // Or the browser could scroll the whole view sideways.
