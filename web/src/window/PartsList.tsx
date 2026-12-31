@@ -26,6 +26,7 @@ import {
   openerOf,
   renameGroup,
   selectRow,
+  showMenu,
   stopRename,
 } from "@/list/actions";
 import { RowMenu } from "@/list/RowMenu";
@@ -194,16 +195,14 @@ function byOwner(problems: Problem[]) {
   return found;
 }
 
-/** Selects the row, unless it is selected with others already, and shows its menu. */
+/** Shows the menu of a row at the mouse, or under what was used to ask for it. */
 function openMenu(event: MouseEvent, key: string, things: Picked[]) {
   event.preventDefault();
-  if (!isWhole(things, useSelection.getState().selected)) selectRow({ key, things });
-  else useList.setState({ cursor: key });
   // The menu key and the button have no place of their own.
   const box = event.currentTarget.getBoundingClientRect();
   const isAtMouse = event.type === "contextmenu" && event.clientX + event.clientY > 0;
   const [x, y] = isAtMouse ? [event.clientX, event.clientY] : [box.left, box.bottom];
-  useList.setState({ menu: { key, x, y } });
+  showMenu({ key, things }, x, y);
 }
 
 /**

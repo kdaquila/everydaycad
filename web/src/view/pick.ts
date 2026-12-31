@@ -1,8 +1,10 @@
 import { type Camera, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 
+import type { Position } from "@/format";
 import type { Thing } from "@/server/messages";
 import { isMadeByCut } from "@/section/cut";
 import type { Solid } from "@/server/shapes";
+import type { Plane } from "@/sketch/plane";
 
 /** How near the mouse has to be, in pixels. Edges reach less far, or thin sides couldn't be hit. */
 export const CORNER_REACH = 7;
@@ -182,6 +184,107 @@ export function screenOf({ camera, width, height }: Lens) {
     return [a > 0 ? toScreen(from) : crossing(), b > 0 ? toScreen(to) : crossing()] as const;
   };
   return { nearest, toScreen, cut };
+}
+
+/** How far something is from the mouse, in pixels, and how deep it lies there. Lower is nearer. */
+interface Off {
+  off: number;
+  depth: number;
+}
+
+/** What is around something on a plane, in the plane's own x and y. */
+export interface FlatBox {
+  low: Position;
+  high: Position;
+}
+
+/**
+ * How far things on a plane are from a pixel, if that is less than `limit`. Plain numbers and nothing to
+ * remember, as an imported drawing has tens of thousands of lines, and this runs for every mouse move.
+ */
+export function flatScreenOf({ camera, width, height }: Lens, { at, x: across, y: up }: Plane) {
+  const matrix = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
+  const nearest = camera instanceof PerspectiveCamera ? camera.near : 0;
+  /** What a row of the matrix makes of x, of y and of the plane's own place. */
+  const rowOf = (row: 0 | 1 | 2 | 3) => {
+    const [a, b, c, d] = [matrix[row], matrix[row + 4]!, matrix[row + 8]!, matrix[row + 12]!];
+    const along = ({ x, y, z }: Vector3) => a * x + b * y + c * z;
+    return [along(across), along(up), along(at) + d] as const;
+  };
+  const [[xa, xb, xc], [ya, yb, yc], [za, zb, zc], [wa, wb, wc]] = [
+    rowOf(0),
+    rowOf(1),
+    rowOf(2),
+    rowOf(3),
+  ];
+
+  /**
+   * Whether something in a box on the plane can be within `limit` of a pixel. Asking this first leaves
+   * only a few things to look at.
+   */
+  const canBeNear = (x: number, y: number, { low, high }: FlatBox, limit: number) => {
+    let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let corner = 0; corner < 4; corner++) {
+      const u = corner & 1 ? high[0] : low[0];
+      const v = corner & 2 ? high[1] : low[1];
+      const w = wa * u + wb * v + wc;
+      // Some of it is behind the camera, so its corners say nothing.
+      if (w <= nearest) return true;
+      const along = (((xa * u + xb * v + xc) / w + 1) / 2) * width;
+      const down = ((1 - (ya * u + yb * v + yc) / w) / 2) * height;
+      left = Math.min(left, along);
+      right = Math.max(right, along);
+      top = Math.min(top, down);
+      bottom = Math.max(bottom, down);
+    }
+    return x > left - limit && x < right + limit && y > top - limit && y < bottom + limit;
+  };
+
+  const offPoint = (x: number, y: number, [u, v]: Position, limit: number): Off | undefined => {
+    const w = wa * u + wb * v + wc;
+    if (w <= nearest) return undefined;
+    const right = (((xa * u + xb * v + xc) / w + 1) / 2) * width;
+    const down = ((1 - (ya * u + yb * v + yc) / w) / 2) * height;
+    const off = Math.hypot(right - x, down - y);
+    return off < limit ? { off, depth: (za * u + zb * v + zc) / w } : undefined;
+  };
+
+  /** The same for the line between two points, as far as that is in front of the camera. */
+  const offLine = (
+    x: number,
+    y: number,
+    from: Position,
+    to: Position,
+    limit: number,
+  ): Off | undefined => {
+    let u1 = from[0];
+    let v1 = from[1];
+    let u2 = to[0];
+    let v2 = to[1];
+    let w1 = wa * u1 + wb * v1 + wc;
+    let w2 = wa * u2 + wb * v2 + wc;
+    if (w1 <= nearest && w2 <= nearest) return undefined;
+    if (w1 <= nearest || w2 <= nearest) {
+      const part = (nearest - w1) / (w2 - w1);
+      const [u, v] = [u1 + part * (u2 - u1), v1 + part * (v2 - v1)];
+      // A little in front of that, as nothing can be divided by zero.
+      if (w1 <= nearest) [u1, v1, w1] = [u, v, nearest + 1e-9];
+      else [u2, v2, w2] = [u, v, nearest + 1e-9];
+    }
+    const ax = (((xa * u1 + xb * v1 + xc) / w1 + 1) / 2) * width;
+    const ay = ((1 - (ya * u1 + yb * v1 + yc) / w1) / 2) * height;
+    const bx = (((xa * u2 + xb * v2 + xc) / w2 + 1) / 2) * width;
+    const by = ((1 - (ya * u2 + yb * v2 + yc) / w2) / 2) * height;
+    const [dx, dy] = [bx - ax, by - ay];
+    const along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1);
+    const part = Math.min(Math.max(along, 0), 1);
+    const off = Math.hypot(ax + dx * part - x, ay + dy * part - y);
+    if (off >= limit) return undefined;
+    // On screen, depth goes evenly from one end to the other.
+    const [near, far] = [(za * u1 + zb * v1 + zc) / w1, (za * u2 + zb * v2 + zc) / w2];
+    return { off, depth: near + part * (far - near) };
+  };
+  return { canBeNear, offPoint, offLine };
 }
 
 /** Corners and edges close to the mouse, whether or not something is in front of them. */
