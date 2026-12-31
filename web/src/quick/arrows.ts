@@ -6,7 +6,7 @@ import { valueOf } from "@/model/worth";
 import { type Plane, toSpace } from "@/sketch/plane";
 import { plainSize } from "@/units/formula";
 
-import { planeOn } from "./choices";
+import { askFor, planeOn } from "./choices";
 import { choose } from "./mode";
 import { startOfPath } from "./pipe";
 import { type Draft, type Sizes, useQuick } from "./state";
@@ -29,7 +29,7 @@ const tidyTurns = (count: number) => Math.round(count * 100) / 100;
 export function quickArrows(far: number): Arrow[] {
   const { draft } = useQuick.getState();
   const base = draft && baseOf(draft);
-  if (!draft || !base) return [];
+  if (!draft || !base || askFor(draft)) return [];
   const { plane, at } = base;
   const from = toSpace(plane, at);
   const arrow = (name: keyof Sizes, out: Vector3, part: number, drag: Arrow["drag"]): Arrow[] => {

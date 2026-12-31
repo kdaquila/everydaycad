@@ -7,7 +7,8 @@ import { useWorth, valueOf } from "@/model/worth";
 import { useMadePlanes } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { around } from "@/sketch/lines";
-import { flat, OnPlane, Planes } from "@/sketch/Planes";
+import { planeSquares } from "@/sketch/originPlanes";
+import { flat, OnPlane, Planes, Square } from "@/sketch/Planes";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
@@ -15,8 +16,8 @@ import { WideLine } from "@/view/WideLine";
 import { PathView } from "@/sweep/PathView";
 
 import { baseOf, quickArrows } from "./arrows";
-import { planeOn } from "./choices";
-import { type Draft, type Spot, useQuick } from "./state";
+import { askFor, asksForBase, isFromBefore, linesAround, planeOn, planesBefore } from "./choices";
+import { type Base, type Draft, type Spot, useQuick } from "./state";
 
 const sizeOf = (typed: string) => Math.max(valueOf(typed) ?? 0, 0);
 
@@ -80,17 +81,38 @@ function NextMiddle({ spot }: { spot: Spot }) {
   );
 }
 
-/** The planes to pick from, then the outline of the solid and the arrows that size it. */
+/**
+ * What was chosen, while a place on it is: the square of a plane, or the lines around a face. They show
+ * through what is in front, and also for a plane that is hidden.
+ */
+function Chosen({ base }: { base: Base }) {
+  const pose = useView((view) => view.pose);
+  const square = planeSquares(pose, planesBefore()).find(({ on }) => on === base.on);
+  if (square) return <Square square={square} look="faint" />;
+  const plane = planeOn(base);
+  if (!plane) return null;
+  return (
+    <OnPlane plane={plane}>
+      {linesAround(base).map((points) => (
+        <WideLine key={String(points)} points={flat(points)} color="plane-edge" width={2} onTop />
+      ))}
+    </OnPlane>
+  );
+}
+
+/** The planes to pick from, then the outline that follows the mouse, then the arrows that size it. */
 export function QuickView() {
   const { draft, aimed } = useQuick();
   const far = useView((view) => view.pose.distance);
   // Where the face is changes with these.
   useServer((state) => state.solids);
   useWorth(); // And how big a formula makes it.
-  const made = useMadePlanes();
+  const all = useMadePlanes();
   const isAtArrow = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   if (!draft) return null;
-  const { spot } = draft;
+  const { spot, base } = draft;
+  const made = all.filter(isFromBefore);
+  const next = aimed?.at && { ...aimed, at: aimed.at };
   if (draft.kind === "pipe")
     return (
       <>
@@ -99,17 +121,19 @@ export function QuickView() {
         <Arrows far={far} />
       </>
     );
-  if (!spot || !planeOn(spot))
+  if (asksForBase(draft)) return <Planes aimed={aimed?.on} made={made} />;
+  if (base && askFor(draft))
     return (
       <>
-        <Planes aimed={aimed?.on} made={made} />
-        {aimed && <Outline draft={draft} spot={aimed} color="hovered" />}
+        <Chosen base={base} />
+        {next && <Outline draft={draft} spot={next} color="hovered" />}
       </>
     );
+  if (!spot) return null;
   return (
     <>
       <Outline draft={draft} spot={spot} color="selected" />
-      {aimed && !isAtArrow && <NextMiddle spot={aimed} />}
+      {next && !isAtArrow && <NextMiddle spot={next} />}
       <Arrows far={far} />
     </>
   );

@@ -17,7 +17,7 @@ import { PICK_EDGES } from "@/blend/choices";
 import { goesRound, useExtrude } from "@/extrude/state";
 import { PICK_SPOT } from "@/hole/choices";
 import { useHole } from "@/hole/state";
-import { PICK_START } from "@/quick/choices";
+import { askFor as askForQuick } from "@/quick/choices";
 import { useQuick } from "@/quick/state";
 import { askFor as askForPlace } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
@@ -128,9 +128,9 @@ function Message() {
       ? "Click lines, curves or edges to go along, or one of them to take it out."
       : "Drag the arrow to change the diameter. Enter closes the panel.";
   if (quick)
-    return quick.spot
-      ? "Drag an arrow to change a size, or click somewhere else to move it."
-      : PICK_START;
+    return (
+      askForQuick(quick) ?? "Drag an arrow to change a size, or click somewhere else to move it."
+    );
   if (jointing) return askForPlace(jointing) ?? "Enter closes the panel.";
   if (grouping)
     return grouping.parts.length < 2
