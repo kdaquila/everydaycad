@@ -6,6 +6,7 @@ tell: where Open CASCADE says it went wrong, and how clean the new corners are.
 
 import importlib.util
 import sys
+from itertools import pairwise
 from math import degrees, radians, sin
 from pathlib import Path
 from time import perf_counter
@@ -35,6 +36,8 @@ STEP = 0.02
 
 
 def answer(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
+    if job["kind"] == "check":
+        return {"is_sound": is_sound(app._read(data))}, b""
     start = perf_counter()
     try:
         reply, result = app.carry_out(job, data)
@@ -60,6 +63,15 @@ def answer(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
         "corners": reply.get("corners"),
         "became": reply["edges"],
     }, BinTools.Write_s(result)
+
+
+def is_sound(shape: TopoDS_Shape) -> bool:
+    faces = [*app.each(app.number(shape, app.FACE))]
+    try:
+        app._check(shape, faces, faces)
+    except Exception:  # `Failed`, or any of Open CASCADE's
+        return False
+    return True
 
 
 def told(job: dict[str, Any], data: bytes) -> dict[str, Any]:
@@ -197,7 +209,7 @@ def _length(edge: TopoDS_Shape) -> float:
     curve = BRepAdaptor_Curve(TopoDS.Edge(edge))
     start, end = curve.FirstParameter(), curve.LastParameter()
     places = [curve.Value(start + (end - start) * at / 8) for at in range(9)]
-    return sum(a.Distance(b) for a, b in zip(places, places[1:], strict=False))
+    return sum(a.Distance(b) for a, b in pairwise(places))
 
 
 def _way(edge: TopoDS_Shape, is_first: bool) -> tuple[gp_Vec, gp_Pnt]:

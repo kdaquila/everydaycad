@@ -10,10 +10,8 @@ from build123d import (
     Box,
     BuildLine,
     BuildSketch,
-    Circle,
     Cone,
     Cylinder,
-    Line,
     Plane,
     Polygon,
     Polyline,
@@ -54,7 +52,7 @@ def disc(random: Random) -> Solid:
 def soft_plate(random: Random) -> Solid:
     """With corners that are round already in the sketch."""
     long, wide = near(random, 20, 80), near(random, 15, 60)
-    corner = near(random, 1, wide / 2 - 1)
+    corner = near(random, 1, min(long, wide) / 2 - 1)
     return extrude(RectangleRounded(long, wide, corner), near(random, 3, 20)).solid()
 
 

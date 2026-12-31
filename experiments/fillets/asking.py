@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
+from threading import local
 from typing import Any
 
 from build123d import Compound, Edge, Face, Solid, Vertex
@@ -18,7 +19,32 @@ SECONDS = 8  # of work, as in the app
 type Shape = Solid | Compound
 type Groups = Sequence[tuple[float, Sequence[Edge]]]
 
-helper = Helper(str(Path(__file__).with_name("worker.py")), "tries fillets")
+_own = local()
+_all: list[Helper] = []
+
+
+def _helper() -> Helper:
+    """Each thread has one, so two parts can be tried at the same time."""
+    if not hasattr(_own, "helper"):
+        worker = Path(__file__).with_name("worker.py")
+        _own.helper = Helper(str(worker), "tries fillets")
+        _all.append(_own.helper)
+    return _own.helper
+
+
+def stop() -> None:
+    for helper in _all:
+        helper.stop()
+
+
+def is_sound(shape: Shape) -> bool:
+    """Whether it passes the checks itself. Some parts are broken before any fillet."""
+    job = {"kind": "check", "seconds": 4 * SECONDS}
+    try:
+        reply, _ = _helper().ask(job, BinTools.Write_s(shape.wrapped))
+    except (TookTooLong, EOFError):
+        return False
+    return reply["is_sound"]
 
 
 @dataclass
@@ -64,7 +90,7 @@ def attempt(kind: str, shape: Shape, groups: Groups, **more: Any) -> Found:
         **more,
     }
     try:
-        reply, data = helper.ask(job, BinTools.Write_s(shape.wrapped))
+        reply, data = _helper().ask(job, BinTools.Write_s(shape.wrapped))
     except TookTooLong as error:
         return Found("busy" if error.was_busy else "slow", SECONDS * 1000)
     except EOFError:

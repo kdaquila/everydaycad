@@ -1,6 +1,6 @@
 """What can be told about an edge before anything is tried."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from math import inf, pi, radians, sin, tan
@@ -9,11 +9,14 @@ from typing import Any
 import numpy as np
 from asking import Shape, corners_of, edges_of, faces_of
 from build123d import Edge, Face, GeomType, Vector, Vertex
+from nanocct.BRep import BRep_Tool
 from nanocct.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
+from nanocct.gp import gp_Pnt
 
-SMOOTH = (
-    0.6  # degrees. Open CASCADE takes less than that as running on into each other.
-)
+type Limit = tuple[float, str]
+
+SMOOTH = 5.7296  # degrees, or 0.1 rad. Below that, Open CASCADE sees no edge.
 KINDS = {
     GeomType.PLANE: "flat",
     GeomType.CYLINDER: "cylinder",
@@ -61,16 +64,24 @@ class Run:
     angles: tuple[float, float]
     line: str
     ends: list[End]
-    room: float
-    """How far the faces go, from the edge to the next one, in mm."""
-    bend: float
-    """How tightly the edge is bent towards one of its faces, in mm."""
     length: float
+    ball: float
+    """The largest ball that touches both faces, all along the edge."""
+    ball_by: str
+    """What is in its way: another edge that is "sharp", "smooth" or a "seam", the other
+    side of the same run ("itself"), or how tightly that is bent ("bend")."""
+    bevel: float
+    """How far the faces go, from the edge to the next one."""
+    bevel_by: str
+    has_seam: bool
+    """Whether the seam of a round face comes out at this run."""
 
     def most(self, kind: str) -> float:
-        """The largest size that the geometry should allow."""
-        far = min(self.room, self.bend)
-        return far * (tan(radians(self.angle) / 2) if kind == "fillet" else 1)
+        """The largest size that the geometry should allow, in mm."""
+        return self.ball if kind == "fillet" else self.bevel
+
+    def limit(self, kind: str) -> str:
+        return self.ball_by if kind == "fillet" else self.bevel_by
 
     def takes(self, kind: str, size: float) -> float:
         """About how much volume goes away, or comes in if it isn't an outer edge."""
@@ -168,7 +179,7 @@ class Look:
         angles = [self.angle(it, t) for it in edges for t in (0.1, 0.5, 0.9)]
         middle = self.angle_at[at] or 180.0
         kinds = sorted(self._kind(it) for it in self.around[at])
-        room, bend = self._room(edges)
+        (ball, ball_by), (bevel, bevel_by) = self._room(edges)
         inside = middle if middle < 180 else 360 - middle
         return Run(
             edges,
@@ -179,9 +190,16 @@ class Look:
             (min(angles), max(angles)),
             self.edges[at].geom_type.name.lower(),
             [] if is_closed else self._ends(edges, is_outer=middle < 180),
-            room,
-            bend,
             sum(self.edges[it].length for it in edges),
+            ball,
+            ball_by,
+            bevel,
+            bevel_by,
+            any(
+                len(self.around[at]) == 1 and self.edges[at].length > 1e-6
+                for corner in self._corners(edges)
+                for at in self.at_corner[corner]
+            ),
         )
 
     def _kind(self, face: int) -> str:
@@ -212,27 +230,101 @@ class Look:
             found.append(End(len(others) + 1, len(smooth), word, face))
         return found
 
-    def _room(self, run: list[int]) -> tuple[float, float]:
-        """How far a fillet can go on both faces, and how tightly the edge is bent."""
-        ends = {
+    def _corners(self, run: list[int]) -> set[int]:
+        return {
             self._corner(vertex)
             for at in run
             for vertex in corners_of(self.edges[at])  # type: ignore[arg-type]
         }
-        room = bend = inf
+
+    def _room(self, run: list[int]) -> tuple[Limit, Limit]:
+        """The most for a fillet and for a chamfer, and what is in the way."""
+        ends = self._corners(run)
+        ball: Limit = inf, "nothing"
+        bevel: Limit = inf, "nothing"
         for at in run:
             edge = self.edges[at]
             for along in (0.03, 0.15, 0.3, 0.5, 0.7, 0.85, 0.97):
                 place, way = edge.position_at(along), edge.tangent_at(along)
-                for side in self.sides(at, along):
-                    room = min(room, self._width(side, place, way, run, ends))
-                    bend = min(bend, _bend(edge, along, side.into))
-        return room, bend
+                sides = self.sides(at, along)
+                half = radians(sides[0].into.get_angle(sides[1].into)) / 2
+                fars: list[Limit] = []
+                for side in sides:
+                    bend = _bend(edge, along, side.into)
+                    ball = min(ball, (bend * tan(half), "bend"))
+                    bevel = min(bevel, (bend, "bend"))
+                    ahead = self._ahead(side, place, way, run, ends)
+                    fars.append(min(ahead, default=(inf, "nothing")))
+                bevel = min(bevel, *fars)
+                if all(self._is_flat(side) for side in sides):
+                    ball = min(ball, *((far * tan(half), by) for far, by in fars))
+                else:
+                    ball = min(ball, self._ball(sides, place, half, fars))
+        return ball, bevel
 
-    def _width(
+    def _is_flat(self, side: Side) -> bool:
+        return self.faces[side.face].geom_type == GeomType.PLANE
+
+    def _ball(
+        self,
+        sides: list[Side],
+        place: Vector,
+        half: float,
+        fars: list[Limit],
+    ) -> Limit:
+        """The ball that touches both faces beside this place, no farther away than
+        these. It gets larger until one of them is reached."""
+        surfaces = [BRep_Tool.Surface_s(self.faces[it.face].wrapped) for it in sides]
+        to_middle = (sides[0].into + sides[1].into).normalized()
+
+        def touched(size: float) -> list[float] | None:
+            """How far away a ball of this size touches each of the two."""
+            middle = place + to_middle * (size / sin(half))
+            for _ in range(30):
+                found = [
+                    GeomAPI_ProjectPointOnSurf(gp_Pnt(*middle), it) for it in surfaces
+                ]
+                if not all(it.NbPoints() for it in found):
+                    return None
+                at = [Vector(it.NearestPoint()) for it in found]
+                off = [size - it.LowerDistance() for it in found]
+                if max(map(abs, off)) < 1e-6 * size:
+                    for side, it in zip(sides, at, strict=True):
+                        out = self.faces[side.face].normal_at(it)
+                        if out.dot(middle - it) * side.out.dot(to_middle) <= 0:
+                            return None  # It touches this one from behind.
+                    return [(it - place).length for it in at]
+                away = [(middle - it).normalized() for it in at]
+                cos = away[0].dot(away[1])
+                if abs(cos) > 1 - 1e-9:
+                    return None
+                one = (off[0] - cos * off[1]) / (1 - cos**2)
+                two = (off[1] - cos * off[0]) / (1 - cos**2)
+                middle += away[0] * one + away[1] * two
+            return None
+
+        nearest = min(fars)
+        if nearest[0] == inf:
+            return nearest
+        low, high, by = 0.0, 4 * nearest[0] * tan(half), nearest[1]
+        for _ in range(16):
+            size = (low + high) / 2
+            reach = touched(size)
+            over = [
+                name
+                for far, (most, name) in zip(reach or [], fars, strict=False)
+                if far > most
+            ]
+            if reach and not over:
+                low = size
+            else:
+                high, by = size, over[0] if over else by
+        return low, by
+
+    def _ahead(
         self, side: Side, place: Vector, way: Vector, run: list[int], ends: set[int]
-    ) -> float:
-        width = inf
+    ) -> Iterator[Limit]:
+        """Where the face ends, straight ahead of this place on the edge."""
         p, t, d = (np.array(tuple(it)) for it in (place, way, side.into))
         for edge, points in self._borders[side.face]:
             if points is None:
@@ -246,19 +338,26 @@ class Look:
             if edge in run:
                 near &= deep > 1e-3 + 3 * np.abs(along)
                 if near.any():
-                    width = min(width, deep[near].min() / 2)
+                    yield float(deep[near].min()) / 2, "itself"
                 continue
-            own = {self._corner(it) for it in corners_of(self.edges[edge])}  # type: ignore[arg-type]
-            if own & ends:
+            by = (
+                "seam"
+                if len(self.around[edge]) == 1
+                else "sharp"
+                if self.is_sharp(edge)
+                else "smooth"
+            )
+            own = self._corners([edge])
+            seams = [it for corner in own - ends for it in self.at_corner[corner]]
+            if any(len(self.around[it]) == 1 for it in seams):
+                by = "seam"
+            if not own & ends:
+                if near.any():
+                    yield float(deep[near].min()), by
+            elif len(own) == 2 and ahead.any() and by == "sharp":
                 # It ends the fillet, and isn't in its way. But the fillet can't go on
                 # past the far end of it.
-                if len(own) == 2 and len(self.around[edge]) == 2 and ahead.any():
-                    if not self.is_sharp(edge):
-                        continue
-                    width = min(width, deep[ahead].max())
-            elif near.any():
-                width = min(width, deep[near].min())
-        return width
+                yield float(deep[ahead].max()), by
 
     @cached_property
     def _borders(self) -> list[list[tuple[int, Any]]]:
