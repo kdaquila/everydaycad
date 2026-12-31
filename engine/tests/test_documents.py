@@ -159,7 +159,7 @@ def test_an_extrude_can_be_changed_into_a_cut_and_back():
         cut.put_in(box().parts["box"])
 
 
-def test_a_sketch_that_is_in_no_part_goes_along_with_what_it_makes():
+def test_a_sketch_that_is_in_no_part_goes_along_with_the_only_part_made_from_it():
     model = ecad.new("Two")
     sketch = model.add_sketch("Outline")
     sketch.rectangle(10, 10)
@@ -168,7 +168,7 @@ def test_a_sketch_that_is_in_no_part_goes_along_with_what_it_makes():
     assert sketch.part
     assert sketch.part.id == "first"
     second.revolve(sketch, "X", 90)
-    assert sketch.part.id == "first"
+    assert sketch.part is None
 
 
 def test_a_joint_can_be_found_again():
