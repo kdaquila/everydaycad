@@ -425,6 +425,11 @@ function tiltedCalled(sketch: Sketch, name: string): { plane: Plane; ring: Ring 
   return ring && wholeRing(plane, ring) === TILTED ? { plane, ring } : undefined;
 }
 
+const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
+
+/** Whether two names say the same edge, whichever of its faces comes first. */
+export const isSameEdge = (a: string, b: string) => facesOf(a) === facesOf(b);
+
 /** A quarter of a tilted circle, as `quarter` in the engine has it. */
 function quarterCalled(sketch: Sketch, name: string): OutsideShape | undefined {
   const { edge, toward } = readQuarter(name)!;
@@ -437,7 +442,7 @@ function quarterCalled(sketch: Sketch, name: string): OutsideShape | undefined {
     if (kind !== "projected") continue;
     if (items[1] === name) break;
     const other = readQuarter(items[1]);
-    if (!found || other?.edge !== edge) continue;
+    if (!found || !other || !isSameEdge(other.edge, edge)) continue;
     const isMine = sketch.constraints.some((it) => it.kind === kind && it.items[1] === name);
     if (isMine && whichQuarter(quarters, other.toward) === found) return undefined;
   }

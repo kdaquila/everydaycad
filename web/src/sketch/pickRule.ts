@@ -5,7 +5,7 @@ import type { Sketch } from "@/format";
 import { type Dimension, spanOf } from "./dimensions/geometry";
 import { useSizing } from "./dimensions/sizing";
 import { lostIn } from "./lost";
-import { quartersCalled } from "./outside";
+import { isSameEdge, quartersCalled } from "./outside";
 import { pairQuarters, readQuarter } from "./quarters";
 import { type Rule, rulesOf } from "./rules";
 import { openSketch, useSketch } from "./state";
@@ -40,7 +40,7 @@ export function quartersWith(sketch: Sketch, rule: Rule | undefined) {
   const mine = rule?.kind === "projected" ? readQuarter(rule.items[1]) : undefined;
   if (!mine) return undefined;
   return sketch.constraints.flatMap((each) =>
-    each.kind === "projected" && readQuarter(each.items[1])?.edge === mine.edge
+    each.kind === "projected" && isSameEdge(readQuarter(each.items[1])?.edge ?? "", mine.edge)
       ? [{ id: each.id, shape: each.items[0], name: each.items[1] }]
       : [],
   );

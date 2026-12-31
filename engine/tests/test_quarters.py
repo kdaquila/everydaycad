@@ -195,6 +195,9 @@ def test_a_second_name_for_the_same_quarter_is_flagged(peg: Peg):
     # Those that fit one of the four say that it is there, and no other comes in.
     assert any("in this sketch already" in it for it in twice)
     assert len(twice) == len(others)
+    swapped = names[0].replace(RIM, "peg/top & peg/o1")
+    with pytest.raises(SketchError, match="in this sketch already"):
+        peg.over.project(swapped)
     # In a file by hand, two names can still say the same one.
     same = next(o for o, e in zip(others, twice, strict=True) if "already" in e)
     rules = [it for it in peg.over.data.constraints if it.kind == "projected"]

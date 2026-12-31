@@ -4,7 +4,7 @@ import { itemIds } from "@/state/edits";
 
 import { LEAST, MOST } from "./conic";
 import { minus } from "./handles";
-import { edgeCalled, WHOLE } from "./outside";
+import { edgeCalled, isSameEdge, WHOLE } from "./outside";
 import { readQuarter } from "./quarters";
 import { isSameSide } from "./sides";
 import { tidySpot } from "./tools/editing/reshape";
@@ -52,22 +52,18 @@ const SAME = 1e-6;
 /** Whether two names mean the same quarter of a tilted circle. The words can change when that turns a bit. */
 function isSameQuarter(sketch: Sketch, a: string, b: string) {
   const [one, other] = [readQuarter(a), readQuarter(b)];
-  if (!one || !other || facesOf(one.edge) !== facesOf(other.edge)) return false;
+  if (!one || !other || !isSameEdge(one.edge, other.edge)) return false;
   if (one.toward === other.toward) return true;
   const [here, there] = [a, b].map((name) => edgeCalled(sketch, name + WHOLE)?.points[1]);
   return here && there ? Math.hypot(...minus(here, there)) < SAME : false;
 }
-
-const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
 
 /** Whether a shape of this sketch, other than `but`, is projected from this edge. */
 export const isProjected = (sketch: Sketch, edge: string, but?: string) =>
   [...projectedIn(sketch)].some(
     ([id, each]) =>
       id !== but &&
-      (facesOf(each) === facesOf(edge) ||
-        isSameSide(each, edge) ||
-        isSameQuarter(sketch, each, edge)),
+      (isSameEdge(each, edge) || isSameSide(each, edge) || isSameQuarter(sketch, each, edge)),
   );
 
 /** The sketch with all of these, or nothing if one of them can't be found. */

@@ -64,6 +64,11 @@ class OnQuarter:
     toward: str
     """From the middle to it, by the axes of the document, such as `x and -y`."""
 
+    @property
+    def faces(self) -> frozenset[str]:
+        """The same for an edge whichever of its two faces is named first."""
+        return frozenset(self.edge.split(" & "))
+
     def __str__(self) -> str:
         return f"{self.edge}[quarter {self.toward}]"
 

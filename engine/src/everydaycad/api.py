@@ -9614,13 +9614,13 @@ class Sketch(Step[ft.Sketch]):
         seen = self._all_of(names)
         # A quarter can go by other words since the circle turned a bit.
         parts = {
-            (part.edge, tuple(seen[each].points))
+            (part.faces, tuple(seen[each].points))
             for each in there
             if each not in names and each in seen and (part := read_quarter(each))
         }
         for name in names:
             if part := read_quarter(name):
-                if (place := (part.edge, tuple(seen[name].points))) in parts:
+                if (place := (part.faces, tuple(seen[name].points))) in parts:
                     raise SketchError(f"{name} is in this sketch already.")
                 parts.add(place)
         new_id = format.item_ids(self._model.file, self.data)
@@ -9671,10 +9671,10 @@ class Sketch(Step[ft.Sketch]):
                     there.setdefault(at, []).append(toward)
         names = list[str]()
         for at, edge in enumerate(around):
-            exact = find_edge(edge.name, built.parts.values())[0]
-            if all_of(plane, exact) != TILTED:
+            if all_of(plane, edge.shape) != TILTED:
                 names += [] if at in there else [edge.name]
                 continue
+            exact = find_edge(edge.name, built.parts.values())[0]
             parts = quarters(plane, exact)
             known = {which_quarter(parts, it) for it in there.get(at, []) if it}
             four = quarter_names(plane, exact, edge.name)

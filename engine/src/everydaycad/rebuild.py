@@ -1357,7 +1357,7 @@ class _Builder:
         here = f"documents/{self._document.id}/steps/{sketch.id}"
         rules = [("constraints", rule) for rule in sketch.constraints]
         rules += [("dimensions", rule) for rule in sketch.dimensions]
-        quarters: dict[tuple[str, tuple[tuple[float, float], ...]], str] = {}
+        quarters: dict[tuple[frozenset[str], tuple[Spot, ...]], str] = {}
         for kind, rule in rules:
             where = f"{here}/{kind}/{rule.id}"
             for name in sorted(goes_outside(rule)):
@@ -1374,7 +1374,7 @@ class _Builder:
                     continue
                 if part := read_quarter(name.removesuffix(WHOLE)):
                     # Two names of one circle can end up at the same quarter of it.
-                    place = part.edge, tuple(seen.points)
+                    place = part.faces, tuple(seen.points)
                     if rule.kind == "projected" and (
                         quarters.setdefault(place, name) != name
                     ):
