@@ -89,6 +89,27 @@ def test_a_part_leaves_what_other_parts_use():
     assert [*model.steps] == ["arm-outline", "arm-block", "shared", "shared-hole"]
 
 
+def test_a_sketch_that_only_one_part_uses_belongs_to_it():
+    """As in the list of the app. The file never says so."""
+    model = two_parts()
+    base, arm = model.parts["base"], model.parts["arm"]
+    slot = model.add_sketch("Slot")
+    slot.circle(3)
+    assert slot.part is None
+    first = base.cut(slot, 4, name="Base slot")
+    assert slot.part and slot.part.id == "base"
+    assert "slot" in [*base.steps]
+    assert slot.data.part is None
+    second = arm.cut(slot, 40, name="Arm slot")
+    assert slot.part is None
+    second.remove()
+    first.remove()
+    assert slot.part is None
+    base.cut(slot, 4, name="Base slot")
+    gone = base.remove(dependents="remove")
+    assert "slot" in gone.steps
+
+
 def test_what_only_goes_along_is_not_left_behind():
     """The arm needs the base, so nothing that stays uses the sketch they share."""
     model = two_parts()

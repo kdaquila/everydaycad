@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { onKeyDown } from "@/commands/shortcuts";
 import { whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
-import type { EcadFile, Step } from "@/format";
+import type { EcadFile, Extrude, Step } from "@/format";
 import { switchHidden } from "@/hiding/mode";
 import { select, useSelection } from "@/model/selection";
 import { closePlacing, startPlacing } from "@/plane/mode";
@@ -34,7 +34,7 @@ const sketch = (id: string, name: string, part: string | undefined, on: string):
   constraints: [],
   dimensions: [],
 });
-const extrude = (id: string, name: string, part: string, from: string): Step => ({
+const extrude = (id: string, name: string, part: string, from: string): Extrude => ({
   id,
   name,
   kind: "extrude",
@@ -129,6 +129,65 @@ test("a sketch or plane says which other parts use it, and those steps light up"
       name: "Doodle",
     }),
   ).toBeTruthy();
+});
+
+/** The names in a section of the list, from the top. */
+const namesIn = (section: string) =>
+  within(screen.getByRole("region", { name: section }))
+    .queryAllByRole("button", { name: /^[A-Z]/ })
+    .map((each) => each.textContent)
+    .filter((name) =>
+      /^(?:Doodle|Slot|Rib|Guide|Slab|Outline|Lid|Spare|Holes|Arm|Lever)/.test(name),
+    );
+const cut = (id: string, name: string, part: string, from: string, group?: string): Step => ({
+  ...extrude(id, name, part, from),
+  operation: "cut",
+  ...(group && { group }),
+});
+const withSteps = (...more: Step[]): EcadFile => {
+  const [home] = file.documents;
+  return { ...file, documents: [{ ...home!, steps: [...home!.steps, ...more] }] };
+};
+
+test("a sketch that one part uses is in that part, and one that several use is not", () => {
+  act(() => openForTest(withSteps(cut("slot", "Slot", "base", "doodle"))));
+  expect(namesIn("Base")).toEqual(
+    ["Outline", "Slab", "Lid", "Spare", "Doodle", "Slot"].map((it) =>
+      it === "Lid" ? "LidAlso used by Arm" : it,
+    ),
+  );
+  // Without any there is no row for them, and nothing in the file says where it is.
+  expect(screen.queryByRole("region", { name: "Sketches" })).toBeNull();
+  expect(currentDocument()?.steps.find(({ id }) => id === "doodle")?.part).toBeUndefined();
+  act(() =>
+    openForTest(
+      withSteps(cut("slot", "Slot", "base", "doodle"), cut("rib", "Rib", "arm", "doodle")),
+    ),
+  );
+  expect(namesIn("Sketches")).toEqual(["DoodleUsed by Base, Arm"]);
+  // Those are in the reference geometry, and fold with it.
+  const reference = screen.getByRole("region", { name: "Reference geometry" });
+  expect(within(reference).getByRole("region", { name: "Sketches" })).toBeTruthy();
+  row("Doodle").focus();
+  fireEvent.click(row("Doodle"));
+  press("ArrowLeft");
+  press("ArrowLeft");
+  press("ArrowLeft");
+  press("ArrowLeft");
+  expect(screen.queryByRole("region", { name: "Sketches" })).toBeNull();
+});
+
+test("a sketch comes before the group of the step that uses it, and goes back once nothing does", async () => {
+  const rib = cut("rib", "Rib", "base", "spare", "Holes");
+  act(() => openForTest(withSteps(rib, cut("slot", "Slot", "base", "doodle", "Holes"))));
+  expect(namesIn("Base").slice(-4)).toEqual(["Doodle", "Holes", "Rib", "Slot"]);
+  // It can go in a group with the steps of that part.
+  select({ kind: "step", part: "base", name: "slab" });
+  select({ kind: "step", part: "", name: "doodle" }, true);
+  expect(whyNotGroup()).toBeUndefined();
+  act(() => select({ kind: "step", part: "base", name: "slot" }));
+  press("Delete");
+  await waitFor(() => expect(namesIn("Sketches")).toEqual(["Doodle"]));
 });
 
 test("the arrow keys go through the list, fold it and reach its ends", () => {

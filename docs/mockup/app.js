@@ -401,8 +401,11 @@ function pick(x, y, only) { // points beat edges, edges beat the faces behind th
 /* ---------- origin planes ---------- */
 let planeHot = null, listHot = null; // the plane under the mouse in the view, and what of the origin is under it in the list
 const ORIGIN = [['origin', 'Origin point', 'center'], ['x', 'X axis', 'line'], ['y', 'Y axis', 'line'], ['z', 'Z axis', 'line'], ['xy', 'XY plane', 'rect'], ['xz', 'XZ plane', 'rect'], ['yz', 'YZ plane', 'rect']];
-const atFirst = k => 'xyz'.includes(k) && k.length === 1; // the axes show at first, the planes and the point don't
+const atFirst = k => 'xyz'.includes(k) && k.length === 1 || feat(k)?.type === 'sketch' && !doc().feats.some(o => o.sketch === k); // the axes and unused sketches show at first, the planes and the point don't
 const shows = (k, first = atFirst(k)) => S.eyes[k] ?? first, lit = k => listHot === k || sel.some(s => s.t === 'origin' && s.id === k);
+// A sketch on a face is in the part of that, and any other one in the only part that uses it, if there is one.
+const homeOf = f => { if (f.type !== 'sketch' || f.host) return f.part; const by = new Set(doc().feats.filter(o => o.sketch === f.id).map(o => o.part)); return by.size === 1 ? [...by][0] : null; };
+const looseOnes = () => doc().feats.filter(f => homeOf(f) === null);
 const flipEyes = ks => { const on = !ks.some(k => shows(k)); ks.forEach(k => { S.eyes[k] = on; }); }, axesOn = () => ['x', 'y', 'z'].some(k => shows(k));
 function flipAxes() { flipEyes(['x', 'y', 'z']); all(); }
 const PLANES = [['xy', null], ['xz', { base: 'xz' }], ['yz', { base: 'yz' }]].map(([k, h]) => ({ k, n: k.toUpperCase() + ' plane', M: Model.frame(h) }));
@@ -917,20 +920,20 @@ document.addEventListener('contextmenu', e => {
 const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate' };
 function drawModel() {
   const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
-  const row = f => { const i = d.feats.indexOf(f); return `<div class="row ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) ? 'off' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const row = (f, deep = '') => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) ? 'off' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
   const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
-  const names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
+  const loose = looseOnes(), names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
   const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
-  const top = head('foldR', 'Reference geometry', S.foldR, names) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin));
+  const top = head('foldR', 'Reference geometry', S.foldR, [...names, ...loose.map(f => f.id)]) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin) + (loose.length ? head('foldS', 'Sketches', S.foldS, loose.map(f => f.id), true) + (S.foldS ? '' : loose.map(f => row(f, 'deep')).join('')) : ''));
   const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
   P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.map(p => {
-    const fs = d.feats.filter(f => f.part === p.id); return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''}" data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${p.id === 'mates' ? '' : `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>`}</div>` + (p.shut ? '' : fs.map(row).join('') || '<p class="none">No steps yet</p>');
+    const fs = d.feats.filter(f => homeOf(f) === p.id); return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''}" data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${p.id === 'mates' ? '' : `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>`}</div>` + (p.shut ? '' : fs.map(f => row(f)).join('') || '<p class="none">No steps yet</p>');
   }).join('');
 }
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
   if (t.closest('#docbtn')) return docMenu(); if (b = t.closest('[data-open]')) return open(b.dataset.open);
-  if (b = t.closest('[data-looks]')) { flipEyes(ORIGIN.map(o => o[0])); return all(); }
+  if (b = t.closest('[data-looks]')) { const k = b.dataset.looks; flipEyes([...(k === 'foldS' ? [] : ORIGIN.map(o => o[0])), ...(k === 'foldO' ? [] : looseOnes().map(f => f.id))]); return all(); }
   if (b = t.closest('[data-look]')) { const k = b.dataset.look, f = feat(k); S.eyes[k] = !shows(k, f ? !d.feats.some(o => o.sketch === k) : undefined); listHot = null; sel = sel.filter(s => s.id !== k); return all(); }
   if (b = t.closest('[data-fold]')) { S[b.dataset.fold] = !S[b.dataset.fold]; return drawModel(); }
   if (b = t.closest('[data-o]')) { const k = b.dataset.o; if (want?.planes) { if (k.length !== 2) return say('Pick a plane or a flat face.'); const w = want; want = planeHot = listHot = null; return w.plane(k); } sel = [{ t: 'origin', id: k, label: ORIGIN.find(o => o[0] === k)[1] }]; msg = ''; return all(); }

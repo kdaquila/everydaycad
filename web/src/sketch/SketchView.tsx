@@ -12,6 +12,7 @@ import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { placedPlane, useMadePlanes } from "@/plane/bases";
 import { useBaseDocument } from "@/saving/made";
+import { homeOf } from "@/state/belonging";
 import { useBox } from "@/view/box";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -293,7 +294,7 @@ function OtherSketches() {
     const own = chosen.has(step.id) ? "selected" : isAimed ? "hovered" : "held";
     const look = doomed.has(step.id) ? "error" : own;
     return (
-      <OnPlane key={step.id} plane={placedPlane(place.plane, partAt(step.part))}>
+      <OnPlane key={step.id} plane={placedPlane(place.plane, partAt(homeOf(step, document)))}>
         <Closed sketch={step} built={built} look={look} isAimed={isAimed} />
       </OnPlane>
     );

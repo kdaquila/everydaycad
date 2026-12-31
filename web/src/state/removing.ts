@@ -3,6 +3,7 @@ import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
 import { withCopies } from "./copies";
+import { homeOf } from "./belonging";
 import { makersOf, wrapped } from "./brought";
 import { bringBack, combinedIn, usedUp } from "./combining";
 import {
@@ -163,7 +164,7 @@ function withArrayCopies(document: EcadDocument, { steps = [], parts = [] }: Ask
  * it, so all parts of that copy go. */
 export function planRemoval(document: EcadDocument, asked: Asked): Removal {
   const parts = withArrayCopies(document, asked);
-  const inside = document.steps.filter(({ part }) => part !== undefined && parts.has(part));
+  const inside = document.steps.filter((step) => parts.has(homeOf(step, document) ?? ""));
   const first = inside.filter(builds).map(({ id }) => id);
   const going = needing(document, [...(asked.steps ?? []), ...first], parts);
   // What is left in those parts goes too, unless something that stays needs it.

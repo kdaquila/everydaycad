@@ -41,6 +41,7 @@ from pydantic import BaseModel, ValidationError
 
 from everydaycad import (
     apart,
+    belonging,
     bending,
     disk,
     duplicating,
@@ -2307,7 +2308,12 @@ class Model(_Repeats["Part | Array"]):
         removal = removing.plan(home, steps, parts)
         copies = removing.copies(self.file, parts, home, steps)
         if dependents == "refuse":
-            inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
+            belongs = belonging.belonging_in(home)
+            inside = [
+                f'step "{s.id}"'
+                for s in home.steps
+                if (s.part or belongs.get(s.id)) in parts
+            ]
             others = [it for it in removing.named(home, removal) if it not in inside]
             named = removing.named_copies(copies, home)
             _refuse_if_used(what, [*inside, *others, *named])
@@ -3737,8 +3743,14 @@ class Part(_Repeats["AnyStep"]):
 
     @property
     def steps(self) -> Lookup["AnyStep"]:
-        """The steps that are in it, in the order in which they are built."""
-        steps = (step for step in self._home.steps if step.part == self.id)
+        """The steps that are in it, in the order in which they are built. Sketches that
+        only this part uses are among them."""
+        belongs = belonging.belonging_in(self._home)
+        steps = (
+            step
+            for step in self._home.steps
+            if (step.part or belongs.get(step.id)) == self.id
+        )
         return _steps(self._model, self._home, steps)
 
     @property
@@ -5541,8 +5553,10 @@ class Step[T: ft.Step]:
 
     @property
     def part(self) -> Part | None:
-        """The part it is in, if any."""
-        return None if self.data.part is None else self._model.parts[self.data.part]
+        """The part it is in, if any. A sketch that was made in none belongs to the part
+        that uses it, while no other part does."""
+        home = belonging.home_of(self._home, self.data)
+        return None if home is None else self._model.parts[home]
 
     @property
     def group(self) -> str | None:

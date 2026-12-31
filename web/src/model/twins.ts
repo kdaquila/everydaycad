@@ -16,6 +16,7 @@ import { useQuick } from "@/quick/state";
 import { useShell } from "@/shell/state";
 import { useThread } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
+import { homeOf } from "@/state/belonging";
 import { homesOf, insertOf } from "@/state/copies";
 import { PARTS, STEPS, stepsNamedIn, textsIn } from "@/state/edits";
 import { builds, isArrayCopy } from "@/state/repeating";
@@ -112,7 +113,8 @@ export function useAtWork() {
 }
 
 /** The parts that those have to do with, also by way of a sketch that is on one. */
-export function partsAt({ steps }: EcadDocument, work: string) {
+export function partsAt(document: EcadDocument, work: string) {
+  const { steps } = document;
   const ids = new Set(work.split("\n"));
   const parts = new Set(
     [...ids].flatMap((id) => (id.startsWith("part ") ? [id.slice("part ".length)] : [])),
@@ -123,8 +125,11 @@ export function partsAt({ steps }: EcadDocument, work: string) {
       textsIn(step).flatMap(({ text }) => (text.includes("/") ? stepsNamedIn(text) : [])),
     ),
   );
-  for (const { id, part } of steps)
-    if (part !== undefined && (ids.has(`step ${id}`) || named.has(id))) parts.add(part);
+  for (const step of steps) {
+    const isIt = ids.has(`step ${step.id}`) || named.has(step.id);
+    const part = isIt ? homeOf(step, document) : undefined;
+    if (part !== undefined) parts.add(part);
+  }
   return parts;
 }
 
