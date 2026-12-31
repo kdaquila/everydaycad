@@ -253,7 +253,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 **Deleting** is in `web/src/deleting/`, and `state/removing.ts` works out what goes along, by the same rules as `removing.py`.
 
-- `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. If something is, or the engine can't say, `DeleteTool` names it first.
+- `startDeleting` also lets the engine try it, because some things only show then, such as an extrude that goes up to whatever comes next. If nothing else is affected, it is deleted right away. It doesn't ask the engine if nothing comes after what goes, as with the last step, and the file has no joints, copies, mirrors or arrays. If something is affected, or the engine can't say, `DeleteTool` names it first.
 - Joints go along with their parts. A joint that only loses its place stays, and is named under "Won't work any more".
 - What is in `doomed` lights up in the list and in the view. Anything new that a step can draw in the view should look at that too.
 - `model/effects.ts` compares two builds: what moved, what changed shape and what is broken. `sketch/afterwards.ts` uses it once a change is built, to say what else it moved. Call `watchOthers` right before a change that can do that, to the lines of a sketch for example. Deleting does it when someone doesn't wait for the engine.

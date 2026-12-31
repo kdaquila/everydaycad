@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { expect, test } from "vite-plus/test";
 
 import { rodForTest } from "@/thread/rodForTest";

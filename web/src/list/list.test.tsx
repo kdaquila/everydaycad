@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
-import { whyNotDelete } from "@/deleting/mode";
+import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadFile, Extrude, Step } from "@/format";
 import { switchHidden } from "@/hiding/mode";
@@ -389,6 +389,50 @@ test("a problem that only the engine finds is told first too", async () => {
   expect(screen.getByRole("region", { name: "Won't work any more" }).textContent).toMatch(
     /Nothing to reach/,
   );
+});
+
+const remove = (name: string) => {
+  fireEvent.click(row(name));
+  press("Delete");
+};
+const waits = (id: string) => {
+  expect(useDeleting.getState().deletion).toBeDefined();
+  expect(steps()).toContain(id);
+};
+
+test("what nothing comes after is deleted without asking the engine", () => {
+  const [home] = file.documents;
+  const six = home!.steps.slice(0, 6);
+  const open = (some: Partial<EcadFile["documents"][number]>) =>
+    act(() => openForTest({ ...file, documents: [{ ...home!, steps: six, joints: [], ...some }] }));
+  open({});
+  remove("Lever");
+  expect(steps()).not.toContain("lever");
+  expect(useWindow.getState().notice).toBe("Deleted Lever. Ctrl+Z brings it back.");
+  expect(showPreview).not.toHaveBeenCalled();
+
+  // Something comes after it, or goes by the whole part.
+  const copy: Step = { id: "copy", name: "Copy", kind: "insert", part: "copy", original: "arm" };
+  const parts = [...home!.parts, { id: "copy", name: "Copy" }];
+  const lever = extrude("lever-2", "Lever 2", "arm", "arm-outline");
+  open({ steps: home!.steps });
+  remove("Lever");
+  waits("lever");
+  open({ joints: home!.joints });
+  remove("Lever");
+  waits("lever");
+  open({ parts, steps: [copy, ...six, { ...lever, operation: "add" }] });
+  remove("Lever 2");
+  waits("lever-2");
+
+  // The copy goes along, and something comes after that in its own document.
+  const pole = extrude("pole", "Pole", "mast", "ring");
+  const other = { id: "e", name: "E", parts: [parts[2]!], steps: [copy, pole], joints: [] };
+  act(() => openForTest({ ...file, documents: [{ ...home!, steps: six, joints: [] }, other] }));
+  showPreview.mockClear();
+  act(() => startDeleting([{ kind: "part", part: "arm", name: "" }]));
+  expect(useDeleting.getState().deletion?.copies).toHaveLength(1);
+  expect(useDeleting.getState().deletion?.effects).toBeUndefined();
 });
 
 test("without an answer from the engine it says so, and doesn't delete by itself", async () => {

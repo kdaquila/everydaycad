@@ -153,9 +153,15 @@ def place_on(face: Face) -> SketchPlace | None:
 
 
 def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
-    def spot(point: Vector) -> Spot:
-        there = point - plane.origin
-        return _tidy(there.dot(plane.x_dir)), _tidy(there.dot(plane.y_dir))
+    # A sketch on a part with many holes needs thousands of points here, so these are
+    # plain numbers. Vectors take far longer.
+    ox, oy, oz = plane.origin
+    ax, ay, az = plane.x_dir
+    bx, by, bz = plane.y_dir
+
+    def spot(point: gp_Pnt) -> Spot:
+        x, y, z = point.X() - ox, point.Y() - oy, point.Z() - oz
+        return _tidy(x * ax + y * ay + z * az), _tidy(x * bx + y * by + z * bz)
 
     if edge.geom_type == GeomType.CIRCLE:
         # The same as below, but much quicker, and a part can have many holes.
@@ -165,12 +171,12 @@ def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
             ends = ends[1], ends[0]
         step = (ends[1] - ends[0]) / PIECES
         points = [
-            spot(Vector(curve.Value(ends[0] + piece * step)))
-            for piece in range(PIECES + 1)
+            spot(curve.Value(ends[0] + piece * step)) for piece in range(PIECES + 1)
         ]
-        return OutlineEdge(points, spot(edge.arc_center))
+        return OutlineEdge(points, spot(edge.arc_center.to_pnt()))
     pieces = 1 if edge.geom_type == GeomType.LINE else PIECES
-    return OutlineEdge([spot(edge @ (it / pieces)) for it in range(pieces + 1)], None)
+    points = [spot((edge @ (it / pieces)).to_pnt()) for it in range(pieces + 1)]
+    return OutlineEdge(points, None)
 
 
 def seen_as_point(plane: Plane, at: Vector) -> Fixed:

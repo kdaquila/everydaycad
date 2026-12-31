@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
 import type { Position, Sketch } from "@/format";

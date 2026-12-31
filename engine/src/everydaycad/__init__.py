@@ -4,6 +4,8 @@ AI agents: read the guide first. `python -m everydaycad` prints it, and it is th
 guide.md in this folder.
 """
 
+import sys
+
 from everydaycad.api import (
     Area,
     BuildError,
@@ -29,6 +31,7 @@ from everydaycad.formulas import FormulaError
 from everydaycad.guard import ArgumentError
 from everydaycad.relations import SketchError
 from everydaycad.screws import Screw, screw
+from everydaycad.system_libraries import explain_missing
 from everydaycad.versions import (
     ConflictError,
     MissingVersion,
@@ -38,6 +41,9 @@ from everydaycad.versions import (
     compare,
     history,
 )
+
+if sys.platform == "linux":
+    explain_missing()
 
 __all__ = [
     "Area",

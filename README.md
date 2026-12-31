@@ -22,7 +22,7 @@ winget install --exact --id OpenJS.NodeJS.LTS
 winget install --exact --id astral-sh.uv
 ```
 
-On Linux without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
+On Linux without a desktop, such as on a server or in a container, the CAD libraries also need `sudo apt update && sudo apt install libgl1 libx11-6 libexpat1` on Debian and Ubuntu, or `sudo dnf install mesa-libGL libX11 expat` on Fedora.
 
 Then:
 
@@ -140,7 +140,7 @@ More: the [Python API](docs/python-api.md), and [scripts to start from](examples
 - [Guide for agents](engine/src/everydaycad/guide.md), what an AI agent reads first to build and change parts
 - [Python API](docs/python-api.md), with [example scripts](examples/scripts/)
 - [Blender and glTF](docs/blender-and-gltf.md), for good-looking pictures, and what the exported file has for other programs
-- [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints.
+- [Interactive mockup](docs/mockup/), a throwaway prototype of the interface. Its geometry is faked. To try it, serve the folder (for example `python -m http.server --directory docs/mockup`) and open the address it prints. [fillets.html](docs/mockup/fillets.html) there is what the panel says when a fillet or chamfer fails.
 
 ## License
 
