@@ -70,6 +70,7 @@ from everydaycad.relations import (
 )
 from everydaycad.solver import CLOSE_ENOUGH, solve
 from everydaycad.tracks import track_of
+from everydaycad.whichside import let_go
 
 FITS = math.cos(math.radians(45)) - 1e-6  # how well a freedom has to follow a pull
 OTHER_WAY = math.cos(math.radians(15))  # how far a pull turns to be another one
@@ -155,7 +156,46 @@ def try_new(
     """The same as `look_at`, when these constraints or dimensions are new, or have
     another size. What they are about moves
     into place, and keeps its size if it can: a circle rolls up to a line instead of
-    growing until it touches. Raises `SketchError` if they clash with the others."""
+    growing until it touches. Raises `SketchError` if they clash with the others.
+
+    Something that touches a circle outside can roll all around it then."""
+    try:
+        return _try_new(sketch, new, variables, outside)
+    except SketchError:
+        loose = _rolling(sketch, new, variables, outside)
+        if loose is None:
+            raise
+        return _try_new(loose, new, variables, outside)
+
+
+def _rolling(
+    sketch: Sketch,
+    new: Sequence[str],
+    variables: Sequence[Variable],
+    outside: Outside | None,
+) -> Sketch | None:
+    """The sketch where it is without what is new, with tangents that can go to another
+    side of something round from there. None if that makes no difference."""
+    loose = let_go(sketch)
+    if loose is None:
+        return None
+    rest = {
+        "constraints": [it for it in sketch.constraints if it.id not in new],
+        "dimensions": [it for it in sketch.dimensions if it.id not in new],
+    }
+    try:
+        place = look_at(sketch.model_copy(update=rest), variables, outside).start
+    except SketchError:
+        return None
+    return written_down(loose, inside(place))
+
+
+def _try_new(
+    sketch: Sketch,
+    new: Sequence[str],
+    variables: Sequence[Variable],
+    outside: Outside | None,
+) -> "Motion":
     added = [it for it in sketch.constraints if it.id in new]
     about = {item for it in added for item in it.items}
     # A size of one thing is there to change that. Between two, each keeps its own.

@@ -480,6 +480,14 @@ export interface PairConstraint {
    * @maxItems 2
    */
   items: [SketchReference, SketchReference];
+  /**
+   * Only for a tangent to something outside the sketch, such as an edge: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. From a line it is the way to the center of what is round, or to where a curve bends, and from something round it is the way from its center to the line, to the place where a curve touches it, or to the center of the other round one. So it stays on that side when what is outside moves or grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+   */
+  side?: string;
+  /**
+   * Only for a tangent between a circle or arc of the sketch and something round outside it: whether the one in the sketch touches that from the outside, lies inside it, or goes around it. So it stays that way when one of them grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+   */
+  touches?: "outside" | "inside" | "around";
 }
 /**
  * Mirrors two things across a line.

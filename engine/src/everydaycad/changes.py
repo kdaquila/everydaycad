@@ -821,6 +821,13 @@ class _Words:
             if b is None:
                 return f"{_capital(thing)} no longer says which side it is on."
             return f'{_capital(thing)} is now on the side "{b}" of what it measures to.'
+        if field in {"side", "touches"} and path[-2] == "constraints":
+            if b is None:
+                return f"{_capital(thing)} no longer says how it touches."
+            if field == "side":
+                return f'{_capital(thing)} is now on the side "{b}" of what it touches.'
+            how = {"outside": "from the outside", "inside": "from the inside"}
+            return f"{_capital(thing)} now touches {how.get(b, 'all around')}."
         if field == "reverse" and path[-2] == "joints":
             way = "the opposite way" if b else "the usual way"
             return f"{_capital(thing)} now holds its parts {way} round."

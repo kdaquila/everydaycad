@@ -76,6 +76,7 @@ TRUE = 0.001  # mm, how well what is said about a drawing has to fit it already
 BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 NEAR_BY = 0.5  # mm, how far things can go in one step of a drag without a second look
 LEVER = 4  # or how many times as far as the curve itself
+OVER = 3  # times that a drawing is brought over to another side, before giving up
 HALVINGS = 3  # of the way, to find out whether something jumps
 FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
 
@@ -139,8 +140,13 @@ def _solve_near(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketc
             raise
         # What is next to what in the drawing still goes by how it was drawn.
         rules = relations(sketch, formulas, start)
-        with suppress(SketchError):
-            return _solve_from(sketch, formulas, near, rules)
+        for _ in range(OVER):
+            with suppress(SketchError):
+                return _solve_from(sketch, formulas, near, rules)
+            # What it touches can be past it in two ways, as with a corner.
+            near = brought_over(sketch, near)
+            if near is None:
+                break
         raise
 
 

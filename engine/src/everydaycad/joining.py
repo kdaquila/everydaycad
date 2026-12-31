@@ -333,6 +333,8 @@ def _said(rule: Rule) -> object:
     items = tuple(rule.items) if is_ordered else frozenset(rule.items)
     if isinstance(rule, Dimension):
         return rule.kind, items, rule.value, rule.reverse, rule.side
+    if isinstance(rule, PairConstraint):
+        return rule.kind, items, rule.side, rule.touches
     return rule.kind, items, getattr(rule, "about", None)
 
 

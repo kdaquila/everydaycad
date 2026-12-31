@@ -118,8 +118,10 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
                 id=name, kind="circle", center=ids[0], radius=fixed.radius
             )
         )
-    # Which side a dimension is on, as a point that is that way from the origin.
-    for rule in sketch.dimensions:
+    # Which side a dimension or tangent is on, as a point that is that way from the
+    # origin.
+    tangents = [it for it in sketch.constraints if it.kind == "tangent"]
+    for rule in (*sketch.dimensions, *tangents):
         if rule.side is None or not outside.keys() >= goes_outside(rule):
             continue
         for name in goes_outside(rule):
