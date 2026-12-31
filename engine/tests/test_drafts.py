@@ -243,9 +243,10 @@ def test_a_sweep_in_a_draft(tmp_path: Path):
     wire.rectangle(2, 2)
     route = model.add_sketch("Route", on="XZ")
     route.path([(0, 0), (0, 20), (30, 20)])
-    without = json.loads(to_text(model.file))
+    without = as_opened(to_text(model.file))
     model.add_part("Pipe").sweep(wire, route, name="Pipe")
-    with_it = json.loads(to_text(model.file))
+    saved = to_text(model.file)
+    with_it = as_opened(saved)
 
     async def test(browser: Browser) -> None:
         page = await Showing.open(browser, ANY)
@@ -277,7 +278,7 @@ def test_a_sweep_in_a_draft(tmp_path: Path):
         to = "pipe.ecad.json"
         reply = await say(kind="save_draft", path=str(tmp_path), to=to)
         assert reply["kind"] == "draft_saved"
-        assert json.loads((tmp_path / to).read_text("utf-8")) == with_it
+        assert (tmp_path / to).read_text("utf-8") == saved
         page.name = to
         assert (await say(kind="open"))["file"] == with_it
         assert await save(without) == []
