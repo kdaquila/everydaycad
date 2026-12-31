@@ -186,16 +186,32 @@ Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The p
 
 Tried for [issue 369](https://github.com/kdaquila/everydaycad/issues/369) on 2026-12-30 and 31, with Open CASCADE 8.0.2, build123d 0.15.0 and the app's own checks. The scripts are in [experiments/fillets](../experiments/fillets/). The parts are random ones: a base, with up to three things on it or in it, and often a fillet from before. **So these are not the rates on real parts.** They show which cases are harder than others.
 
-**Room** here is what the geometry allows: the largest ball that touches both faces all along the edge, before it gets to the next edge. For a chamfer it is how far both faces go.
+**Room** here is what the geometry allows: the largest ball that touches both faces all along the edge, before it gets to the next edge. For a chamfer it is how far both faces go. It is a careful guess and not a hard limit, as Open CASCADE often gets past it.
 
 #### What to know first
 
-- **Up to the room it mostly works, and past it mostly not.** Of 1,387 single edges, 97% could be rounded with 0.05 of the room, 91% with 0.8 of it, 88% with 0.95, and 37% with 1.05. Between two flat faces those were 98%, 94%, 92% and 33%.
+- **Up to the room it mostly works.** Of 1,387 single edges, 97% could be rounded with 0.05 of the room, 91% with 0.8 of it, and 88% with 0.95. Between two flat faces those were 98%, 94% and 92%.
+- **Past the room it often still works.** The largest size was within 5% of the room for 52% of the edges, but larger for 37%, and more than twice the room for 21%. For 497 chamfers those were 61%, 23% and 9%. So the room must not be used to refuse a size. See [the largest size](#the-largest-size).
 - **In all, 94% of 6,935 fillets that there was room for worked,** and 91% of 2,485 chamfers.
 - **A corner should not be left half rounded.** That did the most harm of all, see [the order](#in-which-order).
-- **A smaller size often doesn't help.** Of 409 fillets that failed though there was room, 129 worked with at least half the size, 80 more with a quarter or a tenth of it, and 200 with none that was tried.
-- **The angle makes no difference.** Between two flat faces from 10 to 340 degrees, all worked up to 0.95 of the room, and none at 1.05 (8 parts for each of 27 angles). Only from about 174.3 to 185.7 degrees there is nothing to round, as Open CASCADE takes that for smooth.
-- **The other ways that the app tries hardly ever help on these parts:** 2 of the 6,935 fillets, and 7 of the 2,485 chamfers. They are for special parts, such as [the blade](#edges-that-only-work-another-way).
+- **A smaller size often doesn't help.** Of 407 fillets that failed though there was room, 127 worked with at least half the size, 80 more with a quarter or a tenth of it, and 200 with none that was tried.
+- **The angle alone makes no difference.** On plain wedges with two flat faces, from 10 to 340 degrees, all worked up to 0.95 of the room, and none at 1.05 (8 parts for each of 27 angles). From about 174.3 to 185.7 degrees there is nothing to round, as Open CASCADE takes that for smooth. On the random parts it was a little harder with an angle under 75 degrees: 255 of 285 fillets worked, and 104 of 140 chamfers. Other things may play a part there.
+- **The other ways that the app tries hardly ever help on these parts:** 2 of the 6,935 fillets, and 2 of the 2,485 chamfers. They are for special parts, such as [the blade](#edges-that-only-work-another-way).
+
+#### The largest size
+
+For each edge, the largest size that works was looked for to about 2%, by going up from the largest one that worked until one failed. An even larger one could still work after that.
+
+| What the room ends at | Fillets: edges | Largest is under 0.95 of the room | About the room | Over 1.05 times | Over twice |
+|---|---|---|---|---|---|
+| The far end of the edge where the fillet ends | 874 | 9% | 57% | 33% | 19% |
+| A bend tighter than the ball | 200 | 15% | 26% | 60% | 37% |
+| Another sharp edge | 167 | 12% | 60% | 27% | 15% |
+| The seam of a round face | 92 | 6% | 46% | 48% | 21% |
+| An edge behind the faces | 33 | 18% | 42% | 39% | 21% |
+| All, with the few others | 1,387 | 11% | 52% | 37% | 21% |
+
+Seen by eye on eight of those that went past it: the fillet swallows a short edge or a whole narrow face beside it, or goes on over the next face. That is valid, and mostly what a person would expect. Many are also poor: 37% of those that worked at 1.05.
 
 #### By what the edge is like
 
@@ -208,20 +224,28 @@ Each edge counts in the first row that fits. "All sizes" are 0.05, 0.2, 0.4, 0.6
 | Ends where four or more edges meet | 5 | 4 of 5 | 1 of 5 | 0 | | | Too few to say. See [tips](#where-many-edges-meet) |
 | Open rim of a cylinder or cone, up to a round face, such as a hole through the rim | 65 | 63% | 12% | 15 | 53% | 13% | For fillets, the edges beside it in the same step, 35 of 81 times. Or a smaller size, 44 of 81 |
 | Inner edge, and at its end one inner and one outer edge | 97 | 88% | 1% | 30 | 77% | 7% | A smaller size: 20 of 25 fillets, 15 of 22 chamfers |
-| Outer edge, and at its end one inner and one outer edge | 222 | 90% | 1% | 80 | 82% | 5% | A smaller size: 46 of 52 fillets, 21 of 44 chamfers |
-| Beside a free curve | 86 | 85% | 0% | 37 | 70% | 5% | A smaller size: 26 of 27 fillets, 5 of 21 chamfers |
+| Outer edge, and at its end one inner and one outer edge | 222 | 91% | 1% | 80 | 82% | 5% | A smaller size: 45 of 51 fillets, 21 of 44 chamfers |
+| Beside a free curve | 86 | 85% | 0% | 37 | 70% | 8% | A smaller size: 25 of 26 fillets, 5 of 25 chamfers |
 | Closed loop, such as the rim of a hole | 157 | 99% | 0% | 60 | 85% | 0% | A smaller size |
 | All other inner edges | 92 | 95% | 0% | 18 | 89% | 0% | A smaller size |
-| All other outer edges | 630 | 95% | 1% | 237 | 97% | 1% | A smaller size: 54 of 85 fillets, 8 of 19 chamfers |
+| All other outer edges | 630 | 95% | 1% | 237 | 97% | 1% | A smaller size: 54 of 85 fillets, 8 of 20 chamfers |
 
 The first rows are few edges, so take those shares as rough. "What helps" counts tries and not edges.
 
-- **A chamfer isn't easier than a fillet.** In place of the 409 fillets that failed, a chamfer of the same size worked 48 times.
+- **A chamfer isn't easier than a fillet.** In place of the 407 fillets that failed, a chamfer of the same size worked 46 times.
 - **Something behind the face is in the way too.** A corner of a plate can be rounded until it gets to the pocket behind it. That can be worked out before, and is part of the room here. A flat look at the two faces misses it.
 - **The invisible seam of a round face can be in the way,** as the line where a cylinder closes on itself is an edge for Open CASCADE. For 92 of the 1,387 fillets, that line was the nearest one. On a blade, 0.95 of the room up to its seam worked, and 1.05 didn't.
-- **A cone's seam can spoil its rim.** With a hole through the rim of a cone, 19 to 23% of 26 rims failed at each size up to 0.4 of the room if the seam was anywhere else. With the seam inside the hole, none of 14 did up to 0.2. On one cone, turning the seam made the difference between no size and all three that were tried. A cylinder doesn't have that.
+- **A cone's seam can spoil its rim.** With a hole through the rim of a cone, 19 to 23% of 26 rims failed at each size up to 0.4 of the room if the seam was anywhere else. With the seam inside the hole, none of 14 did up to 0.2. On one cone, turning the seam made the difference between no size and all three that were tried. On cylinders 0 to 7% failed, wherever the seam was.
 - **Such a hole through the rim takes away room.** At 0.8 of it, 14 to 65% worked on cylinders and cones.
-- **A size that works doesn't always mean that smaller ones do:** on 13 of 1,387 edges for fillets, and 17 of 497 for chamfers. So looking for the largest size by halving can miss some, but seldom.
+- **A size that works doesn't always mean that smaller ones do:** on 12 of 1,387 edges for fillets, and 16 of 497 for chamfers. So looking for the largest size by halving can miss some, but seldom.
+
+**The plainest parts that still fail.** The first failure of each edge, up to 0.8 of the room, was tried again on parts with less on them. Of 210, 28 still failed on the bare base, and 131 with one thing on it. 147 needed no fillet from before. What came up most:
+
+- One of the curved or straight edges at the ends of a bare blade or flat rod, where a flat side cuts the round one: 8.
+- An edge along the wavy side of a bare plate: 5.
+- A plate or disc with a round boss that sticks out over its edge, and the edge that runs into the boss: 17.
+- A cone with a hole or a pocket through it: 10.
+- An edge that runs out beside an earlier fillet: 30. All of these need that fillet.
 
 #### In which order
 
@@ -235,14 +259,14 @@ The plainest case is a block on a plate, with two edges at its foot and the upri
 | **One of the foot, then the upright one** | **6** |
 | One of the foot, then the other two in one step | 0 |
 
-The end of the first fillet leaves a curve that the upright edge runs on into, and mostly that is where Open CASCADE gives up. The other direction and a chamfer didn't help either, in 144 tries each on two such blocks. What does is to take the first one back.
+The end of the first fillet leaves a curve that the upright edge runs on into, and mostly that is where Open CASCADE gives up. The other direction and a chamfer didn't help either, in 144 tries each on two such blocks, and a chamfer in none of the 234 that failed here. What does is to take the first one back.
 
 Two to four edges of the random parts that share a corner or a face, 592 sets, each at once and one after the other in up to six orders:
 
 | Fillets | Tries | Clean | Poor | Fails |
 |---|---|---|---|---|
 | All outer or all inner, one size: at once | 204 | 95% | 0.5% | 4% |
-| The same, one after the other | 924 | 76% | 7% | 17% |
+| The same, one after the other | 924 | 76% | 6% | 17% |
 | All outer or all inner, several sizes: at once | 146 | 91% | 8% | 1% |
 | The same, largest first | 129 | 81% | 9% | 11% |
 | The same, smallest first | 129 | 74% | 1% | 25% |
@@ -251,7 +275,7 @@ Two to four edges of the random parts that share a corner or a face, 592 sets, e
 | The same, all the outer ones first | 123 | 36% | 2% | 62% |
 | The same, mixed up | 138 | 17% | 2% | 81% |
 
-- **At once is best for fillets.** Of 448 sets that worked at once, 30 worked in no order at all. Of the 25 that didn't work at once, 10 did in some order.
+- **At once is best for fillets.** Of 448 sets that worked at once, 30 worked in no order at all. Of the 25 that didn't work at once, 9 did in some order.
 - **Chamfers are different.** At once, 14% of 119 sets failed, and mostly those with inner and outer edges: 11 of 27. With the best order, 4% did. So for chamfers it is worth trying one after the other. With several sizes, the largest should come first: 76% clean, and 35% with the smallest first.
 
 #### Poor corners
@@ -261,34 +285,43 @@ These pass all of the app's checks, but look bad: valid and closed, with a tiny 
 - **A sliver:** a new edge shorter than a tenth of the size.
 - **A step:** a short new piece in the border of an old face, less than half the size long, that turns off by 8 to 60 degrees and ends more than a fiftieth of the size off the line.
 
+Between two faces that are nearly flush, the width of the new face counts in place of the size, if it is less.
+
 What is left of an old edge doesn't count. The first known case was a round bar with both sides cut flat. Its four upright edges and one long top edge were rounded by 0.5 mm in one step, and the curved ends of the top in the next. That left edges as short as 0.014 mm and steps of 0.045 mm.
 
 80 random parts with upright edges and a top were rounded in five ways, each with five sizes for the top:
 
 | Steps | Tries | Clean | Poor | Fails |
 |---|---|---|---|---|
-| All at once | 400 | 83% | 15% | 2% |
+| All at once | 400 | 85% | 13% | 2% |
 | Upright edges, then all of the top | 400 | 84% | 8% | 8% |
 | All of the top, then the upright ones | 400 | 54% | 1% | 45% |
-| **Upright ones and part of the top, then the rest** | 400 | **27%** | **30%** | **43%** |
+| **Upright ones and part of the top, then the rest** | 400 | **25%** | **32%** | **43%** |
 
 The fifth way, the upright ones, part of the top and then the rest, came out just like the second. Once the upright edges are round, the top is one run, and Open CASCADE takes all of it anyway.
 
 - **It is the same rule again:** what makes poor corners is a corner that is done in part.
-- **One of the first two ways was clean for 378 of the 400.**
+- **One of the first two ways was clean for 384 of the 400.**
+- **One order crashes Open CASCADE.** With the top 1.1 times as large as the upright edges, doing those and part of the top first, and then the rest, crashed it on 17 of 80 parts. Each was tried twice. The app survives that, as it asks another process.
 - **The top a little larger than the upright edges is bad in one step.** With 1.1 times the size, 65% of 80 were poor, and none with the same size or half of it. The edges are tiny, 0.04 to 0.1 of the size, and hard to see. Upright edges first, then the top, was clean for 90% there.
 - **On slanted sides, the upright edges first leave a notch.** That is easy to see. Of 55 tries on such parts 24 were poor, nearly all with that notch, and no other part had it. In one step, only those with a slightly larger top were poor.
-- **Single edges are seldom poor:** 1.4% of the fillets that worked, up to 0.8 of the room. At 0.95 it is 12%, as only a narrow strip is left beside the fillet.
+- **Single edges are seldom poor:** 1.0% of the fillets that worked, up to 0.8 of the room. At 0.95 it is 12%, as only a narrow strip is left beside the fillet.
 - **It can be told from the finished shape.** The two measures above need nothing else than the shape before and after, and which faces came from which. Seen by eye in close-ups: the blade in both orders, two tapered blocks, a blade and a rod with a slightly larger top, and tips with five and six edges.
-- **At a tip of six or eight edges the measure is too strict.** One rounded edge cuts its neighbors short there, which is right.
+- **At a tip of five or more edges the measure is too strict.** One rounded edge cuts its neighbors short there, which is right.
 
 #### Where many edges meet
 
-The reference for [`Build`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx#L290-L306) names two cases that it can't do: a fillet that ends in a corner of four or more edges, and one that isn't fully inside the face it ends at. The first is mostly out of date. On 25 pyramids each with 3, 4, 5, 6 and 8 edges at the tip:
+The reference for [`Build`](https://github.com/Open-Cascade-SAS/OCCT/blob/V8_0_2/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx#L290-L306) names two cases that it can't do: a fillet that ends in a corner of four or more edges, and one that isn't fully inside the face it ends at. The first is only partly true. Tried on tips where all sides are alike, and on uneven ones, where each side has its own direction and slant. One edge up to the tip nearly always worked, up to 0.8 of the room: 1 of 130 uneven ones failed at 0.8, and none of the 200 even ones. Several of them at once, with a tenth of the room, failed this often:
 
-- One edge up to the tip worked every time, up to 0.95 of the room.
-- All of them together worked every time, but for 2 of 25 with four edges.
-- Two of them together failed 4 of 25 times with four edges, 3 of 25 with five, and never with the others.
+| Edges at the tip | Even: tips | Two of them | All of them | Uneven: tips | Two of them | All of them |
+|---|---|---|---|---|---|---|
+| 3 | 40 | 0% | 0% | 40 | 0% | 0% |
+| 4 | 40 | 10% | 0% | 38 | 8% | 3% |
+| 5 | 40 | 8% | 0% | 33 | 33% | 36% |
+| 6 | 40 | 0% | 0% | 15 | 40% | 33% |
+| 8 | 40 | 0% | 0% | 4 | 3 of 4 | 3 of 4 |
+
+So with five or more uneven edges, about a third fail. Even tips are the lucky case.
 
 #### Why Open CASCADE gives up
 
@@ -313,19 +346,19 @@ Read in its code, at the tag `V8_0_2`. It rounds each run of edges by itself, th
 
 **It can say where it stopped, and the app doesn't ask.** After a fillet that failed, `NbFaultyContours`, `StripeStatus` and `NbFaultyVertices` give the runs and corners that went wrong. For all 154 single fillets that it gave up on, that named the place: a corner 111 times, and somewhere along the edge 43 times. A chamfer has nothing like it.
 
-**But most failures aren't its own.** Of the 409, the other 255 came from the app's checks: Open CASCADE said it was done, and the solid was broken (89), had gaps (38), left something out (25) or couldn't be saved (16). For 85 the app didn't even ask, as the edge runs out between two faces that touch. 2 were crashes.
+**But most failures aren't its own.** Of the 407, the other 253 came from the app's checks: Open CASCADE said it was done, and the solid was broken (89), had gaps (38), left something out (25) or couldn't be saved (16). For 85 the app didn't even ask, as the edge runs out between two faces that touch.
 
 #### How long it takes to find out
 
-On the small parts here, with nothing else going on, for 30 of them:
+On 40 of the small parts here, with one process (`trials.py times`):
 
 | | Half of them | 95% of them |
 |---|---|---|
-| One try, with all checks | 18 ms | 44 ms |
-| The largest size, by halving 7 times | 145 ms | 536 ms |
-| Working out the room, and how each edge ends, in Python | 108 ms | 437 ms |
+| One try, with all checks | 18 ms | 52 ms |
+| The largest size, by halving 7 times | 126 ms | 520 ms |
+| Working out the room, and how each edge ends, in Python | 107 ms | 443 ms |
 
-A try that fails takes no longer than one that works. Trying several edges at once took 41 ms for half of the sets and 190 ms for 95%, with a second process at work.
+A try that fails takes no longer than one that works. Trying several edges at once took 36 ms for half of the sets and 165 ms for 95%, with a second process at work.
 
 #### What this can't tell
 

@@ -268,7 +268,8 @@ def wedge(random: Random, angle: float) -> tuple[Solid, tuple[float, float, floa
         points = [(0, 0), (side, 0), (side, -40), (-40, -40), (-40, side * sin(a))]
         points += [(side * cos(a), side * sin(a))]
     high = near(random, 10, 30)
-    return extrude(Polygon(*points, align=None), high).solid(), (0, 0, high / 2)
+    shape = extrude(Polygon(*points, align=None), high, dir=(0, 0, 1))
+    return shape.solid(), (0, 0, high / 2)
 
 
 def pyramid(random: Random, count: int) -> tuple[Solid, tuple[float, float, float]]:
