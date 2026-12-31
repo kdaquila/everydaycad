@@ -949,6 +949,7 @@ print(model.rebuild().problems)  # []
 - Without a `value` it holds the size that it has now.
 - Of the angles between two lines it takes the one inside their corner, or else the smaller one. With an axis it is always the smaller one, as that has no end to make a corner. `beside=True` takes the other.
 - Edges and faces of earlier parts work by their names. A face has to stand straight up from the sketch.
+- So do the points, lines, circles and arcs of earlier sketches, as `line_name` and `point_name` give them. See [below](#tying-a-sketch-to-another-one).
 - One that clashes is refused with a `SketchError`, and so is one that says nothing new. Then nothing changes.
 - `label=(x, y)` says where to draw it, from the middle of what it measures. Without it, the app finds a place.
 
@@ -1002,12 +1003,12 @@ print(len(sketch.areas))  # 1
 sketch.drag(half.points[1], (50, 5))  # The other side goes along.
 ```
 
-- `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part. It gives back the same as it was given, with the ids of the image.
+- `mirror(things, about)` takes a line of the sketch, `"x-axis"`, `"y-axis"` or the name of a straight edge of an earlier part or a line of an earlier sketch. It gives back the same as it was given, with the ids of the image.
 - Points on the line are in both halves, so an open outline that ends there gets closed. What is its own mirror image stays as it is, and so does what has its image there already.
 - `symmetric` constraints hold the image. Drag either side and the other one follows, handles of curves, the `rho` of conics and types of points too. Dimensions aren't copied, as the image has the same sizes already.
 - Only what moves goes along. Bending a line, or adding a point to one, is only on that side, and so is trimming or removing something. A mirrored curve that is trimmed stops following, and it has to be in one piece to be mirrored, so take its constraint out before you add a point to it. Take the constraints out and the image is a shape by itself.
 
-`project` brings edges of earlier parts into a sketch:
+`project` brings edges of earlier parts, and lines of earlier sketches, into a sketch:
 
 ```python
 import everydaycad as ecad
@@ -1026,9 +1027,9 @@ print(len(lid.areas))  # 1
 outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 ```
 
-- It takes the name of an edge, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
-- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for an edge that is made after the sketch, as that would go round in a circle.
-- A `projected` constraint holds each shape to its edge, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
+- It takes the name of an edge or of a line in another sketch, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for a point, and for an edge or line that is made after the sketch, as that would go round in a circle.
+- A `projected` constraint holds each shape to its edge or line, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
 
 `trace` puts a picture behind a sketch, to draw over in the app:
@@ -1039,6 +1040,39 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 - `sketch.place_picture(at=..., width=..., turn=..., fade=...)` changes only what you give it, and `sketch.picture` has what it is now.
 - `sketch.remove_picture()` takes it away, and leaves the file in `pictures`, as older versions may need it.
 - `sketch.picture_is_missing` says whether it isn't in that folder. Everything else still works then, and `trace` puts one there again.
+
+### Tying a sketch to another one
+
+Every constraint and dimension can use the points, lines, circles and arcs of an earlier sketch. Here a square goes round a circle on another plane, and a loft goes from one to the other:
+
+```python
+import everydaycad as ecad
+
+model = ecad.new("Hood")
+part = model.add_part("Hood")
+round_top = part.add_sketch("Round top", on=part.add_plane("Top", offset=30))
+ring = round_top.circle(40, at=(5, 3))
+
+square = part.add_sketch("Square")
+sides = square.path([(-20, -20), (30, -20), (30, 30), (-20, 30)], closed=True)
+bottom, right, top, left = sides.shapes
+square.horizontal(bottom)
+square.horizontal(top)
+square.vertical(right)
+square.vertical(left)
+for side in sides.shapes:
+    square.tangent(side, round_top.line_name(ring.circle_id))
+print(square.loose)  # []
+hood = part.loft([square, round_top])
+
+round_top.set_dimension(ring.diameter_id, 60)  # The square and the loft get as big.
+print(model.problems)  # []
+```
+
+- `line_name` and `point_name` of the other sketch give the names, such as `round-top/o1` and `round-top/p1`.
+- They are seen from straight above this sketch, as edges are. A line has to run along the sketch or go through it, and a circle or an arc has to lie flat in it. Curves and conics can only be projected.
+- Only a sketch that comes before this one can be used, as anything else would go round in a circle. Then it raises `SketchError`, and nothing changes.
+- The other sketch never moves because of it. If the line is deleted, that is in `model.problems`.
 
 ## What is loose in a sketch
 
@@ -1053,7 +1087,7 @@ A sketch with nothing loose keeps its shape when a size changes. These say what 
 
 If constraints or dimensions can't all be true at once, these raise `SketchError`. Its message names them, and its `clashing` has the ids.
 
-Everything between points, lines, arcs and circles can be solved, and so can points, lines, arcs and circles on a curve or conic. A distance between two lines also makes them parallel. So can ties to edges outside the sketch, which never move themselves. A curve or conic can't have dimensions of its own, so give those to its points. It can mirror another one, or follow a projected edge.
+Everything between points, lines, arcs and circles can be solved, and so can points, lines, arcs and circles on a curve or conic. A distance between two lines also makes them parallel. So can ties to edges and other sketches, which never move themselves. A curve or conic can't have dimensions of its own, so give those to its points. It can mirror another one, or follow a projected edge.
 
 ## Faces
 

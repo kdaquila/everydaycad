@@ -110,6 +110,18 @@ const HOW_TO_WRITE = /\b(?:such as|write) "/;
 
 const GONE = /There is no (face|edge|corner) "([^"]+\/[^"]+)" at this point\./;
 
+/** What the engine says about a tie to a line or point that was deleted. It lists the ids there are. */
+const GONE_FROM = /Sketch "([^"]+)" has no point or shape "[^"]+"\.(?: There is: [^.]*\.)?/;
+
+/** The same in the words of the panels, if every document has that sketch by the same name. */
+function goneFrom(message: string, documents: EcadDocument[]) {
+  const id = GONE_FROM.exec(message)?.[1];
+  const names = documents.map(({ steps }) => steps.find((step) => step.id === id)?.name);
+  const [name] = names;
+  if (id === undefined || !name || names.some((each) => each !== name)) return message;
+  return message.replace(GONE_FROM, () => `What this was tied to in ${name} isn't there any more.`);
+}
+
 /** What the panels call this, or nothing if it isn't all known in this document. */
 function called(name: string, before: string, document: EcadDocument, file: EcadFile | null) {
   const steps = stepsIn(name).map((id) => document.steps.find((step) => step.id === id));
@@ -143,10 +155,11 @@ interface Found {
  * With more documents, a name that means something else in each of them stays as well.
  */
 export function inPanelWords(
-  message: string,
+  engineSaid: string,
   documents: EcadDocument[],
   file = useServer.getState().file,
 ): Said[] {
+  const message = goneFrom(engineSaid, documents);
   if (!message.includes("/") || HOW_TO_WRITE.test(message)) return [{ text: message }];
   const calledIn = (name: string, before: string) => {
     const [first, ...others] = documents.flatMap((each) => called(name, before, each, file) ?? []);

@@ -171,7 +171,12 @@ def some_areas(dice: random.Random, sketch: Data, variables: list[Data]) -> Any:
 
 
 def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> None:
-    """Hold a sketch to an edge or side of an earlier step, by a rule or a size."""
+    """Hold a sketch to an edge or side of an earlier step, or to something in an
+    earlier sketch, by a rule or a size."""
+    drawn = [step for step in steps if step["kind"] == "sketch"]
+    if drawn and dice.random() < 0.4:
+        tie_to_sketch(dice, dice.choice(drawn[-3:]), sketch, number)
+        return
     every = [step["id"] for step in steps if step["kind"] in SOLID]
     lines = [it["id"] for it in sketch["shapes"] if it["kind"] == "line"]
     if not every:
@@ -195,6 +200,25 @@ def tie(dice: random.Random, steps: list[Data], sketch: Data, number: int) -> No
     if kind != "coincident":  # Otherwise it is level already.
         sketch["constraints"].clear()
     rule = {"id": f"c{number}", "kind": kind, "items": [item, edge]}
+    sketch["constraints"].append(rule)
+
+
+def tie_to_sketch(dice: random.Random, other: Data, sketch: Data, number: int) -> None:
+    """To a point, or a shape of the same kind as one of its own if there is any."""
+    rule: Data = {"id": f"c{number}", "kind": "coincident"}
+    if dice.random() < 0.3:
+        point = dice.choice(other["points"])["id"]
+        rule["items"] = ["p1", f"{other['id']}/{point}"]
+    else:
+        own = dice.choice(sketch["shapes"])
+        alike = [it for it in other["shapes"] if it["kind"] == own["kind"]]
+        theirs = dice.choice(alike or other["shapes"])
+        kinds = ["projected", "projected", "tangent", "parallel", "equal"]
+        rule |= {"kind": dice.choice(kinds)}
+        rule["items"] = [own["id"], f"{other['id']}/{theirs['id']}"]
+    if dice.random() < 0.7:  # Otherwise it can clash.
+        sketch["constraints"].clear()
+        sketch["dimensions"].clear()
     sketch["constraints"].append(rule)
 
 
@@ -1022,6 +1046,25 @@ def test_a_sweep_is_built_again_when_its_path_changes(counter: Counter):
     assert counter.build(model)[1] == ["rail"]
     model.set_variable("post", 7)  # what a line of the path goes by
     assert counter.build(model)[1] == ["post", "pin", "rail"]
+
+
+def test_a_tie_to_a_sketch_only_goes_by_what_it_is_tied_to(counter: Counter):
+    model = two_parts()
+    guide = model.add_sketch("Guide", on="XY")
+    ring = guide.circle(6, at=(12, 12))
+    other = guide.circle(3, at=(60, 60))
+    traced = model.add_sketch("Traced", on=model.extrudes["base"].top)
+    traced.project(guide.line_name(ring.circle_id))
+    model.parts["base"].extrude(traced, 2, name="Boss")
+    counter.build(model)
+
+    guide.set_dimension(other.diameter_id, 5)  # beside what it is tied to
+    assert counter.build(model)[1] == []
+    guide.set_dimension(ring.diameter_id, 8)
+    built, done = counter.build(model)
+    assert (built.problems, done) == ([], ["boss"])
+    guide.set_dimension(ring.diameter_id, 6)
+    assert counter.build(model)[1] == []
 
 
 def test_a_fillet_is_built_again_when_its_edges_or_sizes_change(counter: Counter):

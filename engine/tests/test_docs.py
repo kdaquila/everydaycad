@@ -30,7 +30,7 @@ def test_the_python_api_examples(
     documents, *others = others
     copying, repeating, flipping, duplicating, *others = others
     holding, sizes, *others = others
-    moving, mirroring, projecting, checking, *others = others
+    moving, mirroring, projecting, tying, checking, *others = others
     combining, *others = others
     rounding, hollowing, threading, planes, markers, importing, *others = others
     updating, meshing, drawing, exporting = others
@@ -73,6 +73,7 @@ def test_the_python_api_examples(
     run(holding)
     run(sizes)
     run(moving)
+    run(tying)
     run(mirroring)
     run(projecting)
     run(exporting)

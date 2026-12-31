@@ -28,7 +28,7 @@ export interface Label {
   drawing?: Drawing;
 }
 
-export const LABEL_HEIGHT = 24;
+export const LABEL_HEIGHT = 22;
 const widthOf = (text: string) => text.length * 7.6 + 14;
 
 type PixelOf = (at: Position) => Pixel;

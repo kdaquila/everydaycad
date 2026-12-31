@@ -251,7 +251,8 @@ function OtherSketches() {
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
     if (step.kind !== "sketch" || step.id === openId) return null;
-    if (!doomed.has(step.id) && !isShown(step, document, selected, kept, hidden)) return null;
+    if (!doomed.has(step.id) && !isShown(step, document, selected, kept, hidden, openId))
+      return null;
     const place = placeOf(step, built);
     if (!place) return null;
     return (

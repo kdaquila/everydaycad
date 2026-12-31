@@ -2311,6 +2311,7 @@
     "items: tangent sk": "0.1",
     "items: tangent ss": "0.1",
     "items: vertical l": "0.1",
-    "items: vertical pp": "0.1"
+    "items: vertical pp": "0.1",
+    "names: something in another sketch, in a constraint or dimension": "0.2"
   }
 }

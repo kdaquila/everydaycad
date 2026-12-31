@@ -56,12 +56,13 @@ from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_af
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.doubting import WrongResult
-from everydaycad.faces import make_face
+from everydaycad.faces import edge_in_space, make_face
 from everydaycad.flat import lined_up, read_shapes
 from everydaycad.format import (
     CALLED,
     GEOMETRY,
     MARKERS,
+    NOT_A_POINT,
     SLIDES,
     TURNED_ROUND,
     TURNS,
@@ -102,6 +103,8 @@ from everydaycad.format_types import (
     Circle,
     CircleArray,
     Combine,
+    Conic,
+    Curve,
     CurveArray,
     DistanceExtent,
     EcadDocument,
@@ -216,6 +219,7 @@ from everydaycad.places import (
     plane_through,
     round_axis,
     seen_as_face,
+    seen_as_point,
     seen_from,
     square_plane,
     touching_plane,
@@ -1344,11 +1348,54 @@ class _Builder:
         return found
 
     def _seen_from(self, plane: Plane, name: str) -> Fixed:
+        id, _, item = name.removesuffix(WHOLE).partition("/")
+        if isinstance(source := self._steps.get(id), Sketch):
+            self._solved(id)  # Its key is only from this build if it was solved in it.
+            key = key_of(name, plane_key(plane), self._bench.sketch_keys[id])
+            seen = self._memory.outside.get(key)
+            if seen is None:
+                is_whole = name.endswith(WHOLE)
+                seen = self._drawn_as(plane, source.id, item, is_whole)
+                self._memory.outside.put(key, seen)
+            return seen
         return self._look_up(
             self._memory.outside,
             name,
             plane_key(plane),
             lambda solids: self._find_outside(plane, name, solids),
+        )
+
+    def _drawn_as(self, plane: Plane, id: str, item: str, is_whole: bool) -> Fixed:
+        """What a point or shape of an earlier sketch is to one on this plane. The
+        same as an edge that is just as long, so it goes by one."""
+        sketch = self._solved(id)
+        name = f"{id}/{item}"
+        if at := sketch.solved.points.get(item):
+            if is_whole:
+                raise StepError(f"{name} is a point. {NOT_A_POINT}")
+            return seen_as_point(plane, lifted(sketch.plane, at, 0))
+        source = sketch.flat.source
+        shape = next(it for it in source.shapes if it.id == item)  # as `check` said
+        alone = source.model_copy(update={"shapes": [shape]})
+        try:
+            flat = read_shapes(alone, sketch.solved, guides=True)[item]
+        except SketchError as error:
+            message = f'In sketch "{id}": {error} Fix that first.'
+            raise StepError(message) from error
+        edge = edge_in_space(flat, sketch.plane)
+        if is_whole:
+            seen = all_of(plane, edge)
+            if isinstance(seen, str):
+                raise StepError(f"{seen} Delete this, or project something else.")
+            return seen
+        if fixed := seen_from(plane, edge):
+            return fixed
+        if isinstance(shape, Curve | Conic):
+            message = f"{name} is a curve, and those can only be projected. Project "
+            raise StepError(f"{message}it, and use what that gives.")
+        raise StepError(
+            "A sketch can be tied to a straight line of another one that runs along "
+            "it or goes through it, or to a circle or arc that lies flat in it."
         )
 
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:

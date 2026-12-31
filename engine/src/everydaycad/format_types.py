@@ -28,7 +28,7 @@ type SketchReference = Annotated[
     Field(pattern="^([a-z]+[0-9]+|origin|x-axis|y-axis|[a-z0-9]+(-[a-z0-9]+)*/.+)$"),
 ]
 """
-What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, or a face or edge outside the sketch.
+What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, a face or edge outside the sketch, or a point or shape of an earlier sketch, such as sketch-1/p2 or sketch-1/l1.
 """
 
 
@@ -559,7 +559,7 @@ class LevelConstraint(BaseModel):
 
 class PairConstraint(BaseModel):
     """
-    Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made. The shape is where that edge is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.
+    Ties two things together. Coincident also covers a point on a line, and two lines in line. Midpoint takes the point first, then the line. Projected takes a line, arc, circle or curve first, then an edge that an earlier step made, or a shape of an earlier sketch. The shape is where that is, seen straight from above the sketch, ends and all. A line or curve goes the way it is drawn.
     """
 
     model_config = ConfigDict(
@@ -614,7 +614,7 @@ class PolygonConstraint(BaseModel):
 
 class Dimension(BaseModel):
     """
-    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end. A straight edge or flat face outside the sketch points to the right, or straight up, and so do x-axis and y-axis. With a diameter between a point and a line, or two lines, the last line is the middle, so it is twice the distance.
+    A size given to one thing, or between two. An angle goes counter-clockwise from the first line to the second, each pointing from its start to its end. A straight edge, flat face or line outside the sketch points to the right, or straight up, and so do x-axis and y-axis. With a diameter between a point and a line, or two lines, the last line is the middle, so it is twice the distance.
     """
 
     model_config = ConfigDict(

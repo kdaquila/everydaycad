@@ -357,13 +357,13 @@ export interface Look {
   new?: string[];
 }
 /**
- * What the sketch is tied to outside it, by the names that its constraints and dimensions use. An edge that is projected has |whole after its name. One that is tied to anything else out there is left out.
+ * What the sketch is tied to outside it, by the names that its constraints and dimensions use. An edge or line that is projected has |whole after its name. One that is tied to anything else out there is left out.
  */
 export interface Outside {
   [k: string]: OutsideShape;
 }
 /**
- * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of a projected edge, it is all of it: the ends of a line, the ends of a curve with its two handles in between, the start, corner and end of a conic, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
+ * Something outside a sketch that it is tied to, as seen in the sketch: a point, a line between two points, or a circle around one point. Of an edge or line that is projected, it is all of it: the ends of a line, the ends of a curve with its two handles in between, the start, corner and end of a conic, or for part of a circle its center, start and end, going counter-clockwise. Nothing can move it.
  */
 export interface OutsideShape {
   /**

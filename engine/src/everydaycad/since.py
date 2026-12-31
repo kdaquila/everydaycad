@@ -29,13 +29,31 @@ from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
 from everydaycad import format_types
-from everydaycad.format_types import EcadFile
+from everydaycad.format_types import EcadFile, Sketch
 
 KEPT = Path(__file__).with_name("since.json")
 FIRST = "0.1"
 """Files that need no more than this don't say what they need."""
 
-BY_HAND: dict[str, Callable[[EcadFile], bool]] = {}
+
+def _ties_sketches(file: EcadFile) -> bool:
+    """Whether a sketch is tied to a point or line of another one."""
+    from everydaycad.format import goes_outside
+
+    return any(
+        name.partition("/")[0] in sketches
+        for document in file.documents
+        if (sketches := {it.id for it in document.steps if isinstance(it, Sketch)})
+        for sketch in document.steps
+        if isinstance(sketch, Sketch)
+        for rule in (*sketch.constraints, *sketch.dimensions)
+        for name in goes_outside(rule)
+    )
+
+
+BY_HAND: dict[str, Callable[[EcadFile], bool]] = {
+    "names: something in another sketch, in a constraint or dimension": _ties_sketches,
+}
 """What can't be seen from which fields and kinds a file has, such as a limit that went
 up, or a new function for formulas. Each says whether a file uses it."""
 

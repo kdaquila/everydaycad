@@ -558,9 +558,9 @@ const list = [
   }),
   drawing({
     id: "project",
-    name: "Project edges",
+    name: "Project",
     icon: "project",
-    help: "Brings edges of earlier parts into the sketch, as lines, arcs and curves that follow the part.",
+    help: "Brings edges of earlier parts, and lines of earlier sketches, into this one. They follow what they came from.",
   }),
   drawing({
     id: "trace",
@@ -834,7 +834,7 @@ const list = [
     id: "coincident",
     name: "Coincident",
     icon: "coincident",
-    help: "Holds a point on another point, a line, its middle, a circle, a curve, or an edge of a part. Two circles share a center, and two lines end up in line.",
+    help: "Holds a point on another point, a line, its middle, a circle, a curve, an edge of a part, or something in an earlier sketch. Two circles share a center, and two lines end up in line.",
   }),
   constraint({
     id: "level",
