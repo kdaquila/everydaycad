@@ -8629,6 +8629,7 @@ class Sketch(Step[ft.Sketch]):
         """Make all shapes of a drawing loose, so that each can be changed and moved by
         itself."""
         self._check_here()
+        self._keep_sides()
         shapes = self.drawings[drawing]
         for shape in self.data.shapes:
             if shape.id in shapes:
@@ -8650,6 +8651,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.relations import SketchError
 
         self._check_here()
+        self._keep_sides()
         shapes = self.drawings[drawing]
         now = math.dist(a, b)
         if now < 1e-6 or not distance > 0:
@@ -8706,6 +8708,7 @@ class Sketch(Step[ft.Sketch]):
         """Name a line or circle, and the side it makes. None takes the name away. The
         id stays, so nothing else changes."""
         self._check_here()
+        self._keep_sides()
         shape = self.shape(id)
         if name is not None and (wrong := format.shape_name_problem(name)):
             raise ValueError(wrong)
@@ -8772,6 +8775,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.trim import NewIds, as_areas, trim
 
         self._check_here()
+        self._keep_sides()
         old = self.shape(shape)
 
         letters = {"line": "l", "arc": "a", "circle": "a", "curve": "s", "conic": "k"}
@@ -8980,6 +8984,7 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
         self._check_own(shape.id)
         _check_rho(rho, self._model)
+        self._keep_sides()
         new = bending.with_shape(
             self.data,
             shape.model_copy(
@@ -8999,6 +9004,7 @@ class Sketch(Step[ft.Sketch]):
         with `construction=False`. Such a one never becomes part of a solid."""
         _yes(construction)
         ids = [self.shape(shape).id for shape in shapes]
+        self._keep_sides()
         new = self.data.model_copy(deep=True)
         for shape in new.shapes:
             if shape.id in ids:
@@ -9117,6 +9123,7 @@ class Sketch(Step[ft.Sketch]):
         """Put the label of a dimension somewhere else in the drawing, or let the app
         find a place with None. `at` is from the middle of what it measures."""
         dimension = self._dimension_called(id)
+        self._keep_sides()
         spot = None if at is None else self._spot(at)
         dimension.label = spot and (_tidy(spot[0]), _tidy(spot[1]))
 
@@ -9620,14 +9627,17 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.measure import Edge
         from everydaycad.projecting import add_projected
         from everydaycad.relations import SketchError
+        from everydaycad.told import is_same_side
+
+        def is_same_edge(a: str, b: str) -> bool:
+            return _faces_of(a) == _faces_of(b) or is_same_side(a, b)
 
         self._check_here()
+        self._keep_sides()
         names = _edges(self._home, edges, with_sides=True)
-        there = {
-            _faces_of(rule.items[1])
-            for rule in self.data.constraints
-            if rule.kind == "projected"
-        }
+        there = [
+            rule.items[1] for rule in self.data.constraints if rule.kind == "projected"
+        ]
         steps = [step.id for step in self._home.steps]
         for name in names:
             if "/" not in name:
@@ -9643,9 +9653,9 @@ class Sketch(Step[ft.Sketch]):
                 if steps.index(step) > steps.index(self.id):
                     message = f'"{name}" is made after this sketch.'
                     raise SketchError(f"{message} Project one that was made before it.")
-            if _faces_of(name) in there:
+            if any(is_same_edge(name, each) for each in there):
                 raise SketchError(f"{name} is in this sketch already.")
-            there.add(_faces_of(name))
+            there.append(name)
         seen = self._all_of(names)
         new_id = format.item_ids(self._model.file, self.data)
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]

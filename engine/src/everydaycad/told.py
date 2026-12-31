@@ -64,6 +64,16 @@ def read_side(name: str) -> OnSide | None:
     return OnSide(*found.groups()) if found else None
 
 
+def is_same_side(a: str, b: str) -> bool:
+    """Whether two names say the same side line. The words change where the direction is
+    halfway between two."""
+    one, other = read_side(a), read_side(b)
+    if not one or not other or one.face != other.face:
+        return False
+    ways = said_way(one.toward), said_way(other.toward)
+    return sum(x * y for x, y in zip(*ways, strict=True)) > 0
+
+
 def _is_way(words: str, way: Triple) -> bool:
     return sum(a * b for a, b in zip(said_way(words), way, strict=True)) > WITHIN
 

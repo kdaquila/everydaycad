@@ -237,6 +237,10 @@ def test_a_file_without_sides_only_gets_them_when_the_sketch_changes(tmp_path: P
         lambda it: it.circle(3, at=(90, 90)),
         lambda it: it.set_dimension(size, 3),
         lambda it: it.move(box, (0, 4)),
+        lambda it: it.project("plate/l1 & plate/top"),
+        lambda it: it.set_construction(box.top_line),
+        lambda it: it.rename_shape(box.top_line, "Lid"),
+        lambda it: it.set_label(size, (1, 1)),
     ]
     for change in changes:
         path.write_text(old, encoding="utf-8")

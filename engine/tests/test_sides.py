@@ -363,3 +363,16 @@ def test_a_file_that_uses_one_needs_a_newer_release(head: Head):
     assert needed_by(head.model.file, {fact: "9.9"}) == "9.9"
     head.side.remove_items(head.side.data.shapes[0].id)
     assert needed_by(head.model.file, {fact: "9.9"}) is None
+
+
+def test_the_same_side_in_other_words_is_projected_only_once():
+    model = ecad.new("Pin")
+    pin = model.add_part("Pin")
+    outline = pin.add_sketch("Outline")
+    outline.circle(20)
+    pin.extrude(outline, 12, name="Head")
+    side = pin.add_sketch("Side", on="XZ")
+    side.project("head/o1[side x]")
+    with pytest.raises(SketchError, match="already"):
+        side.project("head/o1[side x and y]")
+    side.project("head/o1[side -x]")
