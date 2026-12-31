@@ -7,11 +7,11 @@ the surface seems to lean there (`thread-normal.png`), and how little light gets
 from `lean_at` and `light_at`. The page, renders and glTF files use the pictures, and
 `picture.py` the same numbers.
 
-Each point of a threaded face gets two more numbers, u and v. u counts the turns of the thread, so it follows the real pitch,
-and it grows by one from each crest to the next. v is square to that, at the same scale.
-Points without a thread have 0 for both, and u is never under 1 on a thread, so u says
-where one is. As in glTF, v grows to the bottom of the picture if u grows to the right,
-seen from outside.
+Each point of a threaded face gets two more numbers, u and v. u counts the turns of the
+thread, so it follows the real pitch, and it grows by one from each crest to the next. v
+is square to that, at the same scale. Points without a thread have 0 for both, and u is
+never under 1 on a thread, so u says where one is. As in glTF, v grows to the bottom of
+the picture if u grows to the right, seen from outside.
 
 A thread can end in the middle of a face. The triangles are cut there.
 """

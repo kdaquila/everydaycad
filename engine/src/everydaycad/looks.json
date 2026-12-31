@@ -23,7 +23,7 @@
     "steel": {
       "group": "Metal",
       "words": "metal satin stainless iron",
-      "look": { "color": "#a9adb2", "roughness": 0.34, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#9da1a7", "roughness": 0.36, "metalness": 1, "opacity": 1 }
     },
     "polished steel": {
       "group": "Metal",
@@ -33,17 +33,17 @@
     "brushed steel": {
       "group": "Metal",
       "words": "metal satin stainless lines",
-      "look": { "color": "#b4b7ba", "roughness": 0.38, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#b9bcbf", "roughness": 0.45, "metalness": 1, "opacity": 1 }
     },
     "blackened steel": {
       "group": "Metal",
       "words": "metal dark black oxide burnished gun",
-      "look": { "color": "#2b2c30", "roughness": 0.42, "metalness": 0.85, "opacity": 1 }
+      "look": { "color": "#3b3c42", "roughness": 0.46, "metalness": 0.85, "opacity": 1 }
     },
     "galvanized steel": {
       "group": "Metal",
       "words": "metal zinc spangle dull gray",
-      "look": { "color": "#b3babf", "roughness": 0.5, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#a3acb2", "roughness": 0.62, "metalness": 0.9, "opacity": 1 }
     },
     "aluminum": {
       "group": "Metal",
@@ -53,7 +53,7 @@
     "brushed aluminum": {
       "group": "Metal",
       "words": "aluminium metal satin lines",
-      "look": { "color": "#dcdee0", "roughness": 0.42, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#dcdee0", "roughness": 0.5, "metalness": 1, "opacity": 1 }
     },
     "anodized aluminum": {
       "group": "Metal",
@@ -68,7 +68,7 @@
     "aged brass": {
       "group": "Metal",
       "words": "metal antique old patina dull",
-      "look": { "color": "#8f7340", "roughness": 0.5, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#86703f", "roughness": 0.56, "metalness": 1, "opacity": 1 }
     },
     "copper": {
       "group": "Metal",
@@ -78,7 +78,7 @@
     "aged copper": {
       "group": "Metal",
       "words": "metal antique old patina dull brown",
-      "look": { "color": "#7d4a35", "roughness": 0.5, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#7a4a33", "roughness": 0.56, "metalness": 1, "opacity": 1 }
     },
     "bronze": {
       "group": "Metal",
@@ -88,7 +88,7 @@
     "cast iron": {
       "group": "Metal",
       "words": "metal rough dark sand",
-      "look": { "color": "#54575b", "roughness": 0.6, "metalness": 0.75, "opacity": 1 }
+      "look": { "color": "#4c4f53", "roughness": 0.72, "metalness": 0.6, "opacity": 1 }
     },
     "nickel": {
       "group": "Metal",
@@ -103,7 +103,7 @@
     "gold": {
       "group": "Metal",
       "words": "metal shiny smooth yellow",
-      "look": { "color": "#f0c050", "roughness": 0.14, "metalness": 1, "opacity": 1 }
+      "look": { "color": "#ffcb45", "roughness": 0.12, "metalness": 1, "opacity": 1 }
     },
     "spruce": {
       "group": "Wood",
@@ -163,7 +163,7 @@
     "matte plastic": {
       "group": "Plastic",
       "words": "rough dull nylon print",
-      "look": { "color": "#5b6068", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#5b6068", "roughness": 0.72, "metalness": 0, "opacity": 1 }
     },
     "plastic": {
       "group": "Plastic",
@@ -178,7 +178,7 @@
     "carbon fiber": {
       "group": "Plastic",
       "words": "fibre weave woven black shiny composite",
-      "look": { "color": "#3a3c41", "roughness": 0.42, "metalness": 0.7, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 } }
+      "look": { "color": "#26272b", "roughness": 0.45, "metalness": 0.5, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 } }
     },
     "acrylic": {
       "group": "Acrylic and glass",
@@ -223,7 +223,7 @@
     "leather": {
       "group": "Cloth and leather",
       "words": "hide skin brown",
-      "look": { "color": "#7d4a2a", "roughness": 0.55, "metalness": 0, "opacity": 1 }
+      "look": { "color": "#74432a", "roughness": 0.62, "metalness": 0, "opacity": 1 }
     },
     "rubber": {
       "group": "Rubber, stone and ceramic",

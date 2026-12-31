@@ -334,7 +334,7 @@ def test_what_a_color_from_another_program_becomes():
     assert from_color(None, "Steel").material == "steel"
     assert from_color(None, "1.4301").material == PLAIN
     assert from_color(None, "Wood").material == "oak"
-    assert from_color("#a9adb3", "steel").material == "steel"  # nearly its own
+    assert from_color("#9da1a8", "steel").material == "steel"  # nearly its own
     red = from_color("#c0392b", "plastic")
     assert (red.material, red.name) == (None, "Red plastic")
     assert red.made == {
