@@ -1,0 +1,312 @@
+"""Tries fillets and chamfers on random parts. See `README.md`.
+
+    uv run --project engine python experiments/fillets/trials.py single 0 200 out.jsonl
+
+Each line of the file is one trial, written as soon as it is done. A trial with the same
+seed is always the same, and those already in the file are left out.
+"""
+
+import json
+import sys
+from collections.abc import Iterator
+from itertools import permutations
+from pathlib import Path
+from random import Random
+from time import monotonic, sleep
+from typing import Any
+
+import psutil
+from asking import Found, Groups, Shape, attempt, helper
+from looking import Look, Run, picked_apart
+from parts import mixed, pyramid, wedge
+
+PARTS_OF_MOST = (0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1.05, 1.3)
+"""Sizes to try, as parts of what the geometry should allow."""
+LITTLE_LESS = (0.99, 0.95, 0.9, 0.75, 0.5, 0.25, 0.1)
+ENOUGH, SCARCE = 3e9, 2e9  # bytes of free memory
+MOST = 200  # mm
+
+type Row = dict[str, Any]
+
+
+def as_app(
+    kind: str, shape: Shape, groups: Groups, thought: float = 0
+) -> tuple[Found, Row]:
+    """What the app would come to: the first way, and if that fails the other ones.
+
+    `thought` is about how much volume should go away."""
+    first = attempt(kind, shape, groups)
+    row: Row = {"first": first.why, "ms": round(first.ms)}
+    if first.is_done:
+        return first, row | {"by": "first", **quality(first, thought)}
+    row["told"] = first.more.get("told")
+    for by in ("soft", "otherwise"):
+        if by == "soft" and not first.more.get("soft"):
+            continue
+        if first.why in {"smooth", "clash", "twice", "touching", "slow", "busy"}:
+            continue
+        other = attempt(kind, shape, groups, **{f"is_{by}": True})
+        row["ms"] += round(other.ms)
+        if other.is_done:
+            return other, row | {"by": by, **quality(other, thought)}
+    return first, row | {"by": None}
+
+
+def quality(found: Found, thought: float) -> Row:
+    more = found.more
+    gone = more["was"] - more["is"]
+    return {
+        "poor": bool(more["slivers"] or more["steps"]),
+        "slivers": more["slivers"][:4],
+        "steps": more["steps"][:4],
+        "volume": round(gone / thought, 3) if thought else None,
+    }
+
+
+# One run of edges, in many sizes
+
+
+def single(seed: int) -> Iterator[Row]:
+    random = Random(seed)
+    name, part = mixed(seed)
+    part, before = blended(random, part)
+    look = Look(part)
+    for number, at in enumerate(random.sample(look.sharp, min(2, len(look.sharp)))):
+        kind = "fillet" if random.random() < 0.75 else "chamfer"
+        yield {
+            "seed": seed,
+            "number": number,
+            "part": name,
+            "before": before,
+            "kind": kind,
+            **sizes(kind, look, at),
+        }
+
+
+def blended(random: Random, part: Shape) -> tuple[Shape, list[Row]]:
+    """Some parts have fillets or chamfers from steps before."""
+    done: list[Row] = []
+    for _ in range(random.choice((0, 0, 1, 2))):
+        look = Look(part)
+        if not look.sharp:
+            break
+        run = look.run(random.choice(look.sharp))
+        kind = "fillet" if random.random() < 0.8 else "chamfer"
+        if not run or not 0.05 < run.most(kind) < MOST:
+            continue
+        size = round(run.most(kind) * random.uniform(0.05, 0.5), 2)
+        if size:
+            found = attempt(kind, part, [(size, [look.edges[run.edges[0]]])])
+            if found.shape and len(found.shape.solids()) == 1:
+                part = found.shape
+                done.append({"kind": kind, "size": size})
+    return part, done
+
+
+def sizes(kind: str, look: Look, at: int) -> Row:
+    run = look.run(at)
+    if not run:
+        return {"skipped": "nothing to round"}
+    most = run.most(kind)
+    row: Row = {"at": at, "run": run.told(), "most": round(most, 4)}
+    if not 0.02 < most < MOST:
+        return row | {"skipped": "no limit" if most > 1 else "no room"}
+    edge = look.edges[at]
+    tries: dict[str, Row] = {}
+    for part in PARTS_OF_MOST:
+        found, tried = as_app(
+            kind, look.shape, [(part * most, [edge])], run.takes(kind, part * most)
+        )
+        tries[str(part)] = tried
+        if not found.is_done and part <= 0.8 and found.why != "smooth":
+            tried["helps"] = remedies(kind, look, at, part * most)
+    return row | {"tries": tries}
+
+
+def remedies(kind: str, look: Look, at: int, size: float) -> Row:
+    edge = look.edges[at]
+    row: Row = {}
+    for less in LITTLE_LESS:
+        found, _ = as_app(kind, look.shape, [(size * less, [edge])])
+        if found.is_done:
+            row["less"] = less
+            break
+    if kind == "fillet":
+        row["chamfer"] = as_app("chamfer", look.shape, [(size, [edge])])[0].is_done
+    return row
+
+
+# Several runs that meet, in one step or in several
+
+
+def several(seed: int) -> Iterator[Row]:
+    random = Random(seed)
+    name, part = mixed(seed)
+    look = Look(part)
+    if not look.sharp:
+        return
+    way = random.choice(("corner", "corner", "two at a corner", "around a face"))
+    if way == "around a face":
+        face = random.randrange(len(look.faces))
+        picks = [at for at in look.sharp if face in look.around[at]]
+    else:
+        corner = random.randrange(len(look.corners))
+        picks = [at for at in look.at_corner[corner] if look.is_sharp(at)]
+        if way == "two at a corner":
+            picks = random.sample(picks, min(2, len(picks)))
+    runs = picked_apart(look, picks)
+    if not 2 <= len(runs) <= 4:
+        return
+    kind = "fillet" if random.random() < 0.8 else "chamfer"
+    most = min(run.most(kind) for run in runs)
+    if not 0.05 < most < MOST:
+        return
+    is_even = random.random() < 0.6
+    # Half of what is there, as those on both sides of a face share it.
+    given = [
+        random.uniform(0.05, 0.4) * most if number == 0 or not is_even else 0.0
+        for number in range(len(runs))
+    ]
+    if is_even:
+        given = [given[0]] * len(runs)
+    row: Row = {
+        "seed": seed,
+        "part": name,
+        "way": way,
+        "kind": kind,
+        "is_even": is_even,
+        "sizes": [round(it, 4) for it in given],
+        "most": round(most, 4),
+        "runs": [run.told() for run in runs],
+    }
+    edges = [look.edges[run.edges[0]] for run in runs]
+    groups = [(size, [edge]) for size, edge in zip(given, edges, strict=True)]
+    if is_even:
+        groups = [(given[0], edges)]
+    thought = sum(it.takes(kind, size) for it, size in zip(runs, given, strict=True))
+    _, row["at once"] = as_app(kind, part, groups, thought)
+    row["orders"] = {}
+    orders = list(permutations(range(len(runs))))
+    for order in orders if len(orders) <= 6 else random.sample(orders, 6):
+        row["orders"]["".join(map(str, order))] = in_turn(
+            kind, part, runs, given, order
+        )
+    yield row
+
+
+def in_turn(
+    kind: str,
+    part: Shape,
+    runs: list[Run],
+    given: list[float],
+    order: tuple[int, ...],
+) -> Row:
+    """Each as a step of its own, on what the one before left of it."""
+    first = Look(part)
+    middles = [first.edges[run.edges[0]].position_at(0.5) for run in runs]
+    ms, poor, shape = 0, False, part
+    for place, number in enumerate(order):
+        look = Look(shape)
+        close = [(look.edges[at].distance_to(middles[number]), at) for at in look.sharp]
+        away, at = min(close, default=(1.0, 0))
+        if away > 1e-4:
+            # An earlier one ran on along it.
+            if place:
+                continue
+            return {"why": "lost", "step": place, "ms": ms}
+        found, row = as_app(kind, shape, [(given[number], [look.edges[at]])])
+        ms += row["ms"]
+        if not found.shape:
+            return {"why": found.why, "step": place, "ms": ms, "told": row.get("told")}
+        shape = found.shape
+        # What counts is the last shape, but a later step can hide what was poor.
+        poor |= row["poor"]
+    return {"why": None, "poor": poor, "ms": ms}
+
+
+# One question each
+
+
+def angles(seed: int) -> Iterator[Row]:
+    random = Random(seed)
+    for angle in (
+        10,
+        20,
+        30,
+        45,
+        60,
+        90,
+        120,
+        135,
+        150,
+        160,
+        165,
+        170,
+        172,
+        174,
+        176,
+        178,
+    ):
+        for turned in (angle, 360 - angle):
+            if turned > 340:
+                continue
+            part, place = wedge(random, turned)
+            yield {"seed": seed, "angle": turned, **at_place(part, place)}
+
+
+def tips(seed: int) -> Iterator[Row]:
+    random = Random(seed)
+    for count in (3, 4, 5, 6, 8):
+        part, place = pyramid(random, count)
+        look = Look(part)
+        yield {"seed": seed, "count": count, **at_place(part, place)}
+        size = 0.1 * min(run.most("fillet") for run in picked_apart(look, look.sharp))
+        tip = max(range(len(look.corners)), key=lambda at: look.corners[at].Z)
+        edges = [look.edges[at] for at in look.at_corner[tip]]
+        for much in (2, len(edges)):
+            _, row = as_app("fillet", part, [(size, edges[:much])])
+            yield {"seed": seed, "count": count, "together": much, "row": row}
+
+
+def at_place(part: Shape, place: tuple[float, float, float]) -> Row:
+    look = Look(part)
+    at = min(look.sharp, key=lambda it: look.edges[it].distance_to(place))
+    return sizes("fillet", look, at)
+
+
+KINDS = {"single": single, "several": several, "angles": angles, "tips": tips}
+
+
+def wait_for_memory() -> None:
+    free = psutil.virtual_memory().available
+    if free < SCARCE:
+        helper.stop()
+        while psutil.virtual_memory().available < ENOUGH:
+            sleep(10)
+
+
+def main() -> None:
+    what, first, count, out = sys.argv[1:5]
+    path = Path(out)
+    done = set()
+    if path.exists():
+        done = {json.loads(line)["seed"] for line in path.open(encoding="utf-8")}
+    start = monotonic()
+    with path.open("a", encoding="utf-8", newline="\n") as file:
+        for seed in range(int(first), int(first) + int(count)):
+            if seed in done:
+                continue
+            wait_for_memory()
+            try:
+                rows = list(KINDS[what](seed))
+            except Exception as error:  # A part that can't even be looked at
+                rows = [{"seed": seed, "skipped": f"{type(error).__name__}: {error}"}]
+            for row in rows or [{"seed": seed, "skipped": "no such edges"}]:
+                file.write(json.dumps(row) + "\n")
+            file.flush()
+    helper.stop()
+    print(f"{what}: {monotonic() - start:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
