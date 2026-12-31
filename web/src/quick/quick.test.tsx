@@ -386,6 +386,16 @@ test("another plane or face can be chosen, and until it has a place there, it st
   expect(pushed()).toMatchObject({ operation: "add", part: "plate" });
 });
 
+test("a cut still goes into the next face after going back to choose it", () => {
+  start("quickBox");
+  act(() => chooseBase(top));
+  fireEvent.click(button("Cut"));
+  expect(draft().reverse).toBe(true);
+  press("Escape");
+  act(() => chooseBase(top));
+  expect(draft()).toMatchObject({ operation: "cut", reverse: true });
+});
+
 test("a plane that a coil made for itself isn't one to put it on", async () => {
   act(() => open(empty, []));
   start("quickCoil");
