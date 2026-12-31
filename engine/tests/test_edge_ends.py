@@ -7,7 +7,6 @@ from math import cos, radians, sin
 
 import pytest
 from build123d import Axis, Edge, Face, Plane, Vector, Vertex, Wire
-from dormant import only_awake
 
 import everydaycad as ecad
 from everydaycad import since
@@ -325,10 +324,10 @@ def session(seed: int, tally: Counter[str]) -> None:
                 tally[f"{what}: found"] += 1
 
 
-@pytest.mark.parametrize("seeds", only_awake((0,), range(4)))
-def test_no_name_is_ever_on_the_other_side(seeds: int):
+def test_no_name_is_ever_on_the_other_side():
+    """`python tests/test_edge_ends.py 0 300` is a longer run by hand."""
     tally = Counter[str]()
-    for seed in range(10 * seeds, 10 * seeds + 10):
+    for seed in range(10):
         session(seed, tally)
     assert tally["random_blade, sizes: found"] + tally["random_bar, sizes: found"] > 30
 
