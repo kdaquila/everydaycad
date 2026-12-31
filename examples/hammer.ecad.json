@@ -40,7 +40,7 @@
         { "id": "flange", "name": "Flange", "material": "flange-wood" },
         { "id": "center-pin", "name": "Center pin", "material": "steel" },
         { "id": "shank", "name": "Shank", "material": "shank-wood" },
-        { "id": "knuckle", "name": "Knuckle", "material": "leather" },
+        { "id": "knuckle", "name": "Knuckle", "material": "knuckle-leather" },
         { "id": "moulding", "name": "Moulding", "material": "moulding-wood" },
         { "id": "underfelt", "name": "Underfelt", "material": "red-felt" },
         { "id": "felt", "name": "Felt", "material": "white-felt" },

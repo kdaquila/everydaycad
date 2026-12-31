@@ -466,3 +466,19 @@ def test_removing_the_last_one_on_one_side_takes_it_out():
     ours.documents[0].parts[0].material = PLAIN
     both, conflicts = merge(base, ours, theirs)
     assert both and not conflicts and both.materials is None
+
+
+def test_wood_in_a_script_means_oak_and_not_wool():
+    part = ecad.new("Desk").add_part("Leg")
+    with pytest.raises(LookupError, match='Did you mean "oak"'):
+        part.material = "wood"
+    with pytest.raises(ValueError, match='Did you mean "oak"'):
+        part._model.add_material("Leg wood", finish="wood")  # type: ignore[arg-type]
+
+
+def test_the_examples_use_all_of_their_materials():
+    for path in (Path(__file__).parents[2] / "examples").glob("*.ecad.json"):
+        model = ecad.open(path)
+        own = {it.id for it in model.file.materials or []}
+        used = {it.material for home in model.file.documents for it in home.parts}
+        assert own <= used, path.name
