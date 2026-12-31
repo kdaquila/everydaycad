@@ -42,7 +42,11 @@ h2{margin:0 0 2px;font-size:19px;font-weight:600}
 </style>
 </head>
 <body>
-<!-- What helps only shows if the engine tried it on this part and it worked. The same goes for every size. -->
+<!-- What helps only shows if the engine tried it on this part and it worked. The same goes for every size.
+If an earlier fillet is in the way, adding the edge there comes first, and a smaller size only if that fails.
+That only goes for two steps of the same kind, as a fillet can't take the edge of a chamfer.
+The app's other messages stay as they are, such as those about time, smooth edges and uneven bevels.
+The cone in 1 is 40 mm wide at the foot, 23.2 degrees slanted and 14 high. A 10 mm hole goes up through its rim, at 0, -20. -->
 
 <section id="messages">
   <article id="none">
