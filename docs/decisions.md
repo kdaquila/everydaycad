@@ -85,7 +85,19 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
-- Dragging turns the view around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
+- **The mouse works as in Blender,** with and without a middle button. Both ways always work, everywhere in the view, and while a tool is open too.
+
+  | | Without a middle button | With one |
+  |---|---|---|
+  | Select | left click | left click |
+  | Draw a box | left drag | left drag |
+  | Turn the view | `Alt` + left drag | middle drag |
+  | Slide the view | `Alt+Shift` + left drag | `Shift` + middle drag |
+  | Zoom | scroll | scroll |
+
+  A right drag slides the view too, and a right click opens the menu. Where no box can be drawn, a left drag does nothing.
+- **A box selects all that is in it.** In a sketch that is points, lines and other shapes, but not constraints and dimensions. In the 3D view it is whole parts, also those behind others, but not hidden ones. From left to right it takes only what is completely inside, and its edge is solid. From right to left it also takes what it touches, and its edge is dashed. Shift adds to the selection, and Esc gives the box up. There is no box while a tool asks for something in the view. A drag that starts on something that can be dragged moves that instead.
+- Turning the view goes around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.
@@ -128,7 +140,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 
 - No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
 - Crossing lines split a sketch into areas, and Extrude takes the areas you click.
-- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies.
+- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies what is selected already. Anywhere else it turns the view.
 - Dragging something constrained follows one freedom at a time, whichever best fits the pull. It moves as little as possible, close to what you grabbed, and stays where you leave it.
 - If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
 

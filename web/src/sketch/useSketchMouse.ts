@@ -11,6 +11,7 @@ import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { gridStep, halfHeight } from "@/view/orbit";
 import { castRay, rayAt } from "@/view/pick";
+import { isForTools } from "@/view/mouse";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
@@ -50,8 +51,16 @@ function letGo(spot = lastSpot) {
   if (tool && spot && open && toolCalled(id) === tool) tool.release?.(spot);
 }
 
-/** Whether the drag under way draws, instead of turning the view. */
+/** Whether the drag under way draws, instead of moving the view. */
 export const isPressTaken = () => holder !== undefined;
+
+/** Whether no tool is in use, and the press under way isn't on anything that can be dragged. */
+let isOnNothing = false;
+/** Whether the press under way can draw a box around things in the open sketch. */
+export const canBoxItems = () => {
+  const { open, tool } = useSketch.getState();
+  return isOnNothing && open !== undefined && tool === undefined;
+};
 
 type Mouse = PointerEvent | MouseEvent;
 
@@ -127,6 +136,8 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     let wasDragged = false;
     /** Whether a tool had the last press, so that its click isn't for anything else. */
     let wasTaken = false;
+    /** Whether the last press moves the view if it is dragged, and is a click for the tool if not. */
+    let isHeldBack = false;
     let frame = 0;
     let startedAt = -Infinity;
     useSketch.setState({ element });
@@ -172,13 +183,8 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
       mouse = event;
       look();
     };
-    const onDown = (event: PointerEvent) => {
-      pressed = { x: event.x, y: event.y };
-      wasDragged = false;
-      wasTaken = false;
-      letGo();
-      mouse = event;
-      if (event.button !== 0 || isStarting(event)) return;
+    /** Lets the tool have a press of the left button. */
+    const press = (event: Mouse) => {
       if (useSizing.getState().box) {
         // This only uses what was typed in the box.
         wasTaken = true;
@@ -196,7 +202,21 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
         const met = castRay(visibleSolids(), rayAt(lensOf(element), x, y));
         const whyNot = whyNotWith(met?.thing.part, "project");
         if (whyNot) say(whyNot);
-      }
+      } else isOnNothing = true;
+    };
+    const onDown = (event: PointerEvent) => {
+      pressed = { x: event.x, y: event.y };
+      wasDragged = false;
+      wasTaken = false;
+      isHeldBack = false;
+      isOnNothing = false;
+      letGo();
+      mouse = event;
+      if (event.button !== 0 || isStarting(event)) return;
+      const spot = isForTools(event) ? undefined : current(event);
+      isHeldBack = Boolean(spot && !toolCalled(useSketch.getState().tool)?.takesAlt?.(spot));
+      if (isHeldBack) return;
+      press(event);
       look();
     };
     const onUp = (event: PointerEvent) => {
@@ -213,6 +233,11 @@ export function useSketchMouse(ref: RefObject<HTMLElement | null>) {
     const onClick = (event: MouseEvent) => {
       if (wasDragged) return;
       if (!useSketch.getState().isPicking) {
+        if (isHeldBack) {
+          isHeldBack = false;
+          press(event);
+          letGo();
+        }
         const spot = wasTaken || isStarting(event) ? undefined : current(event);
         if (spot) toolCalled(useSketch.getState().tool)?.click?.(spot);
         return;

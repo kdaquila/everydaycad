@@ -29,5 +29,5 @@ export function usePieceHint() {
   const after = lost ? ` Then ${lost}` : "";
   return isPiece
     ? `Delete takes out this piece${along}.${after} Esc goes back to the whole line.`
-    : "Drag it to move it, or Alt-drag to copy it. Click it again for just the piece between crossings.";
+    : "Drag it to move it, or Alt-drag it to copy it. Click it again for just the piece between crossings.";
 }

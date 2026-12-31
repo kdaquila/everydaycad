@@ -62,7 +62,7 @@ npm start ../my-parts
 **4. Round the corners.**
 
 - Click the small arrow at the right end of the toolbar above the view, and then **Zoom to fit**.
-- Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: drag an empty spot to turn the view, and click it too. Scroll to zoom, and drag the panel by its title if it's in the way.
+- Click **Fillet / Chamfer**. Click the short upright edge at three of the corners. The fourth is at the back: hold Alt and drag to turn the view, and click it too. The middle button turns it as well. Scroll to zoom, and drag the panel by its title if it's in the way.
 - Click the number at **Radius**, type `5` and press Enter.
 
 **5. Save it.** Click **Save** at the top, type `Key tag` and press Enter. From now on, it saves by itself.

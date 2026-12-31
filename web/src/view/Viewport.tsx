@@ -35,17 +35,19 @@ import { useSketch } from "@/sketch/state";
 import { isPressTaken, useSketchMouse } from "@/sketch/useSketchMouse";
 import { useWindow } from "@/state/window";
 
+import { BoxView } from "./BoxView";
 import { Camera } from "./Camera";
 import { Grid } from "./Grid";
 import { Axes } from "./Axes";
 import { Parts } from "./Parts";
 import { PivotDot } from "./PivotDot";
+import { useBoxSelect } from "./useBoxSelect";
 import { useMouse } from "./useMouse";
 import { usePicking } from "./usePicking";
 
 const hasWebGL = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
-/** Whether the drag under way is for a tool, instead of turning the view. */
+/** Whether the drag under way is for a tool, instead of moving the view. */
 const isTaken = () => isPressTaken() || isArrowHeld() || isPartHeld();
 
 /** The 3D view. It draws a new picture only when something in it changes. */
@@ -59,6 +61,7 @@ export function Viewport() {
   usePartMouse(ref);
   useMouse(ref, isTaken);
   usePicking(ref);
+  useBoxSelect(ref);
   const isOverPart = useSelection((state) => state.hovered !== null);
   const isOverStart = useSketch((state) => state.aimed !== undefined);
   const isOverBase = usePlane((state) => state.aimed !== undefined);
@@ -131,6 +134,7 @@ export function Viewport() {
           acceleration in its settings, or try another browser.
         </p>
       )}
+      <BoxView />
     </section>
   );
 }

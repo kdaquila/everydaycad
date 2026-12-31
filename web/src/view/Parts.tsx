@@ -30,6 +30,7 @@ import { useSketch } from "@/sketch/state";
 import { useCurrentDocument } from "@/state/file";
 
 import { Around } from "./Around";
+import { useBox } from "./box";
 import { edgePieces } from "./edgePieces";
 import { BEHIND, Edges, ON_LINES } from "./Edges";
 import type { Look } from "@/state/materials";
@@ -218,6 +219,8 @@ function stateOf(
   part: string,
   selected: Picked[],
   hovered: Picked | null,
+  /** Whether a box that is being drawn takes the part. */
+  isBoxed: boolean,
   doomed: ReadonlySet<string>,
   /** Whether a thread that is selected lights up its face. */
   lightsThreads: boolean,
@@ -235,8 +238,9 @@ function stateOf(
   );
   if (isSelected) return SELECTED;
   const isHovered =
-    hovered?.part === part &&
-    (hovered.kind === "part" || (hovered.kind === "face" && hovered.name === face.name));
+    isBoxed ||
+    (hovered?.part === part &&
+      (hovered.kind === "part" || (hovered.kind === "face" && hovered.name === face.name)));
   return isHovered ? HOVERED : PLAIN;
 }
 
@@ -321,6 +325,7 @@ const Body = memo(function Body(part: BodyProps) {
   const isXray = useView((view) => view.xray);
   const selected = useLit();
   const hovered = useSelection((state) => state.hovered);
+  const isBoxed = useBox((state) => state.parts.has(solid.id));
   const step = usePreview((state) => state.preview?.step);
   const doomed = useDeleting((state) => state.doomed);
   const invalidate = useThree((state) => state.invalidate);
@@ -379,7 +384,7 @@ const Body = memo(function Body(part: BodyProps) {
     const isGoing = drawn.faces.every((face) => isDoomed(face, doomed));
     const cut = isGoing ? CUT_DOOMED : isWhole && !isOutlined ? CUT_SELECTED : CUT;
     const states = solid.faces.map((face) => {
-      const state = stateOf(face, solid.id, things, hovered, doomed, !isReal, step);
+      const state = stateOf(face, solid.id, things, hovered, isBoxed, doomed, !isReal, step);
       return state === CUT ? cut : state;
     });
     applyStates(faces, solid, states, thread !== undefined);
@@ -390,6 +395,7 @@ const Body = memo(function Body(part: BodyProps) {
     faces,
     selected,
     hovered,
+    isBoxed,
     isWhole,
     isOutlined,
     isReal,
