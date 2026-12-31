@@ -137,7 +137,9 @@ function makeMaterials(
         normalMap: thread.normal,
         clearcoatNormalMap: thread.normal,
         map: thread.shade,
-        clearcoatMap: thread.shade, // Or lacquer would shine in the root too.
+        // Or lacquer and black plastic would shine in the root too.
+        clearcoatMap: thread.shade,
+        specularColorMap: thread.shade,
       }),
     };
     return [

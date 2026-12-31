@@ -677,6 +677,40 @@ def test_a_coat_follows_the_thread(tmp_path: Path):
     assert coats["Lacquer thread"]["clearcoatTexture"]["texCoord"] == 1
 
 
+def test_the_root_is_dark_in_plastic_too(tmp_path: Path):
+    """There the color hardly shows, only what it mirrors."""
+    model, part = rod()
+    part.thread(ROD, "M6")
+    part.material = "plastic"
+    file = model.export(tmp_path / "rod.glb").read_bytes()
+    size = int.from_bytes(file[12:16], "little")
+    about = json.loads(file[20 : 20 + size])
+    [thread] = [it for it in about["materials"] if it["name"] == "plastic thread"]
+    [specular] = thread["extensions"].values()
+    shade = thread["pbrMetallicRoughness"]["baseColorTexture"]
+    assert specular == {"specularColorTexture": shade}
+    assert about["extensionsUsed"] == ["KHR_materials_specular"]
+
+
+@pytest.mark.parametrize(("per_turn", "shows"), [(6, True), (1.85, False)])
+def test_no_stripes_from_far_away(tmp_path: Path, per_turn: float, shows: bool):
+    model, part = rod(high=60)
+    part.thread(ROD, "M6")
+    part.material = "brass"
+    wide = 120
+    model.picture(
+        tmp_path / "it.png",
+        "front",
+        (wide, wide),
+        light="studio",
+        close_up=(0, 0, 30),
+        across=wide / per_turn,
+    )
+    shot = pixels((tmp_path / "it.png").read_bytes())
+    down = shot[wide // 4 : -wide // 4, wide // 2].astype(int)
+    assert (np.ptp(down, axis=0).max() > 60) == shows
+
+
 def test_a_mesh_has_no_round_faces(tmp_path: Path):
     model, _part = rod()
     file = model.export(tmp_path / "rod.stl")

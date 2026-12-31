@@ -59,6 +59,7 @@ function surfaceOf(
     color: linear(color),
     map: thread?.shade ?? null,
     clearcoatMap: thread?.shade ?? null,
+    specularColorMap: thread?.shade ?? null,
     normalMap: thread?.normal ?? null,
     clearcoatNormalMap: thread?.normal ?? null,
     roughness: (thread ? onThread(look) : look).roughness,

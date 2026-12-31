@@ -269,7 +269,11 @@ test.each([false, true])("a thread leans along its turns (left-handed: %s)", (is
   const [smooth, threaded] = meshes(makeScene(subject({ parts }), pictures));
   expect(surface(smooth)).toMatchObject({ map: null, normalMap: null });
   expect(surface(threaded).normalMap).toBe(pictures.normal);
-  expect(surface(threaded)).toMatchObject({ map: pictures.shade, clearcoatMap: pictures.shade });
+  expect(surface(threaded)).toMatchObject({
+    map: pictures.shade,
+    clearcoatMap: pictures.shade,
+    specularColorMap: pictures.shade,
+  });
   // A thread that mirrors the room looks like wire.
   expect(surface(smooth).roughness).toBeLessThan(0.3);
   expect(surface(threaded).roughness).toBe(0.3);

@@ -800,8 +800,9 @@ def _threaded(lens: _Flat, shades: Array) -> Array:
     each = shades[:, :-3].reshape(len(shades), len(LEANS), 3)
     at = np.floor(turn % 1 * len(_ACROSS)).astype(np.int64) % len(_ACROSS)
     seen = _SHARES[at] * light_at(_ACROSS)[at, None]
-    # Where a pixel covers a good part of a turn, the turns run together.
-    far = np.clip((step * dense - 0.25) / 0.35, 0, 1)[:, None]
+    # The turns run together before one is under two pixels of the finished picture, or
+    # there would be stripes that no thread has.
+    far = np.clip((step * dense * FINER - 0.25) / 0.25, 0, 1)[:, None]
     shares = np.where(
         turn[:, None] > 0.5, seen * (1 - far) + _USUAL * far, 1 / len(LEANS)
     )
