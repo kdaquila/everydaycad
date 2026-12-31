@@ -36,6 +36,7 @@ from nanocct.NCollection import NCollection_List
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
+from everydaycad.format import is_of_axis
 from everydaycad.helper import Budget, Helper, TookTooLong
 from everydaycad.naming import NamedSolid, carry_out, pass_on
 
@@ -284,10 +285,15 @@ class Namer:
         and `walls` which faces it is the other side of. One that comes from something
         without a name gets none either."""
         for made, edges in sides:
-            self._add(names, made, "side", [self._called(edge) for edge in edges])
+            called = [self._called(edge) for edge in edges]
+            self._add(names, made, "side", called)
+            for others in product(*map(self._all_called, edges)):
+                self._add(names, made, "side", list(others))
         for made, vertex in corners:
             around = [self._oldest(face) for face in self._around.get(vertex, [])]
             self._add(names, made, "corner", around)
+            for others in product(*map(self._all_of, self._around.get(vertex, []))):
+                self._add(names, made, "corner", list(others))
         for made, faces in walls:
             for face in faces:
                 # All of them, as any can be used for the first side too.
@@ -318,6 +324,25 @@ class Namer:
         if len(named) != 2:
             return None
         return "+".join(sorted(named, key=self._solid.age))
+
+    def _all_called(self, edge: Edge) -> list[str]:
+        """The same, with all that it is called after a revolve of a full cross section.
+        Where both sides of that are one, they can come apart later, and then the new
+        face goes by either."""
+        if own := self._solid.raw_edges.get(edge):
+            return own
+        if len(self._beside[edge]) != 2:
+            return []
+        pairs = product(*map(self._all_of, self._beside[edge]))
+        return ["+".join(sorted(pair, key=self._solid.age)) for pair in pairs]
+
+    def _all_of(self, face: Face) -> list[str]:
+        first = self._oldest(face)
+        if first is None:
+            return []
+        step = first.rpartition("/")[0]
+        every = self._solid.raw_names[face]
+        return [first, *(it for it in every if it != first and is_of_axis(it, step))]
 
     def _oldest(self, face: Face) -> str | None:
         return min(self._solid.raw_names[face], key=self._solid.age, default=None)

@@ -1199,6 +1199,13 @@ type Age = tuple[int, bool, str, bool, str]
 OF_SIDE = re.compile(rf"\((?:{'|'.join(SIDES)})\)")
 
 
+def is_of_axis(name: str, step: str) -> bool:
+    """Whether a face is called this by a step, after a line of its sketch, or after the
+    side of an axis that it has of one."""
+    plain = re.escape(step) + rf"/[a-z]+[0-9]+(?:{OF_SIDE.pattern})?"
+    return re.fullmatch(plain, name) is not None
+
+
 def age(name: str, steps: Sequence[str]) -> Age:
     """Sorts the names of faces and edges by the step that made them, given all steps in
     order, and those with an id before those that people gave. The longest name that an

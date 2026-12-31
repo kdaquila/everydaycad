@@ -319,6 +319,25 @@ def test_a_fillet_holds():
     assert size(part) != near(before)
 
 
+@pytest.mark.parametrize("edge", ["knob/p3", "knob/p4"])
+def test_what_a_fillet_made_keeps_its_name(edge: str):
+    """Whichever side it was on before the two sides became one, and after that."""
+    _, part, _, step = knob(BLOCK, 120)
+    name = part.fillet(edge, 0.3).side(edge)
+    for angle in (120, 180, 90):
+        step.resize(angle)
+        assert part.face(name)
+
+
+def test_a_wall_goes_by_both_sides_too():
+    _, part, _, _ = knob(BLOCK, 180)
+    part.shell(1, "knob/l3", name="Hollow")
+    for name in ("p1", "p2"):
+        assert part.edge(f"hollow/inside(knob/{name})")
+    for name in ("l1(start)", "l1(end)", "l2", "l4"):
+        assert part.face(f"hollow/inside(knob/{name})")
+
+
 def test_the_checks_know_the_names():
     model, _, _, step = knob(BLOCK, 90)
     [document] = model.file.documents
