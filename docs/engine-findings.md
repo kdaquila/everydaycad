@@ -836,7 +836,7 @@ Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everyda
 | Removing the grain, after 8 samples and at the end | 3.4 s and 3.3 s | 3.4 s and 3.3 s |
 | All of it, with some waiting in between | 38 s | 39 s |
 
-- **Only fewer pixels or samples would make it faster.** 3 or 4 bounces of light take as long as 8, and so do more or less work at a time (0.41 to 0.46 s for each sample).
+- **Only fewer pixels or samples would make it faster.** 3, 4, 8 or 32 bounces of light take equally long, and so do more or less work at a time (0.41 to 0.46 s for each sample).
 - **A render nearly stood still when its page was covered.** A browser then gives a page one frame a second, or none, and there was one step per frame: 29 samples took 91 s. Now `pace.ts` goes on as soon as the graphics chip is done, and those times above are from a page like that. A page that was in view the whole time was not measured, nor one in a background tab of Chrome.
 
 ### The sun and the ground
@@ -847,6 +847,20 @@ Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everyda
   - The ground is nearly clear for light (`opacity`), and `opacityNode` makes it solid for a ray that comes straight from the camera.
   - Two things that seem simpler don't work. With an `opacity` of 0, the tracer leaves the ground out, with the shadow. With `visibleToShadowRays` off, it counts the light from below twice.
   - Nodes that need a function, such as `positionView`, fail with three-gpu-pathtracer 0.0.31 and three.js 0.188: "unresolved call target". So `scene.ts` uses names from inside the tracer. **Try a render after each update of one of the two.**
+
+### Does it match Realistic?
+
+Yes, on every surface in the open. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in all three lights.
+
+| Most that red, green or blue differs, of 255 | Studio | Workshop | Outdoors |
+|---|---|---|---|
+| On top | 7 | 8 | 4 |
+| Upright sides | 11 | 13 | 10 |
+| In the hole | 125 | 123 | 118 |
+
+- **Holes can't match.** In Realistic, a spot in a hole is lit as if the part around it weren't there. In a render, light bounces from wall to wall, and metal keeps some of it each time: brass keeps a good part of the red and hardly any blue, so its holes turn dark red. That isn't the ground: without any, they come out the same.
+- **32 bounces of light** instead of 8 took away black spots in the hole in chrome. The other holes stayed as they were.
+- **Parts that are close mirror and shade each other,** which Realistic doesn't show either.
 
 ### Curves
 

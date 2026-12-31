@@ -18,8 +18,11 @@ import { nextPicture } from "./steps";
 const WEIGHTS = "/rt_hdr_alb_nrm.tza";
 /** How long the graphics chip may work before the rest of the page gets a turn, in milliseconds. */
 const TURN = 30;
-/** How often light goes on from one surface to the next. More can hardly be seen. */
-const BOUNCES = 8;
+/**
+ * How often light goes on from one surface to the next. It takes no longer than 8, which leaves black
+ * spots in a deep hole in chrome.
+ */
+const BOUNCES = 32;
 /** With grain, there is a new picture this often, in milliseconds. */
 const EVERY = 500;
 
