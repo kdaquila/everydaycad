@@ -2,12 +2,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
-import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
 import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { addInsert, newFile } from "@/state/edits";
-import { openFile, setMaterial, undo } from "@/state/file";
+import { openFile, undo } from "@/state/file";
 import { BUILT_IN, lookOf, materialOn } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { showPanel } from "@/state/window";
@@ -15,6 +14,7 @@ import { isDark } from "@/view/looks";
 import { isAllOf } from "@/view/Parts";
 import { useView } from "@/view/view";
 
+import { isFound } from "./finding";
 import { MaterialPanel } from "./MaterialPanel";
 import { useTrying } from "./trying";
 
@@ -32,7 +32,8 @@ const leg: Part = { id: "leg", name: "Leg", material: "red" };
 const red: OwnMaterial = {
   id: "red",
   name: "Red plastic",
-  realistic: { color: "#c0392b", roughness: 0.38, metallic: 0, opacity: 1 },
+  finish: "plastic",
+  color: "#c0392b",
 };
 
 const renderPanel = () => render(<MaterialPanel />);
@@ -40,13 +41,28 @@ const parts = () => openFile()?.documents[0]?.parts;
 const own = () => openFile()?.materials;
 const button = (name: string) => screen.getByRole("button", { name });
 const field = () => screen.getByRole("button", { name: /^Material: / });
-const grid = () => screen.queryByRole("group", { name: "Materials" });
-/** Opens the grid, if it isn't, and finds a ball in it. */
+const grid = () => screen.queryByRole("dialog", { name: "Materials" });
+/** Opens the picker, if it isn't, and finds a ball in it. */
 function ball(name: string) {
   if (!grid()) fireEvent.click(field());
   return within(grid()!).getByRole("button", { name });
 }
+const search = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Search materials" });
+const type = (value: string) => fireEvent.change(search(), { target: { value } });
+/** The names of all balls in the picker, by the heading above them. */
+const listed = () =>
+  Object.fromEntries(
+    within(grid()!)
+      .getAllByRole("region")
+      .map((group) => [
+        group.ariaLabel,
+        within(group)
+          .getAllByRole("button")
+          .map((it) => it.textContent),
+      ]),
+  );
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+const nameField = () => screen.getByLabelText<HTMLInputElement>("Name");
 const colorOf = (section: string) => screen.getByLabelText<HTMLInputElement>(`${section} color`);
 const pick = (part: string, add = false) =>
   act(() => select({ kind: "part", part, name: "" }, add));
@@ -93,30 +109,91 @@ test("a material goes on every selected part in one step", () => {
   expect(parts()?.map(({ material }) => material)).toEqual(["red", "red", "red"]);
 });
 
-test("Plain is the first in the list, and None isn't in it", () => {
+test("the materials are in groups, and the custom ones come first", () => {
   renderPanel();
   pick("base");
-  expect(ball("Plain")).toBeDefined();
-  const [first] = within(grid()!).getAllByRole("button");
-  expect(first?.textContent).toBe("Plain");
-  expect(first?.ariaPressed).toBe("true");
+  expect(ball("Plain").ariaPressed).toBe("true");
+  expect(Object.keys(listed())).toEqual([
+    "Custom",
+    "Painted",
+    "Metal",
+    "Wood",
+    "Plastic",
+    "Acrylic and glass",
+    "Cloth and leather",
+    "Rubber, stone and ceramic",
+  ]);
+  expect(listed()).toMatchObject({
+    Custom: ["Red plastic"],
+    Painted: ["Plain", "Matte paint", "Glossy paint", "Metallic paint"],
+  });
+  expect(Object.values(listed()).flat()).toHaveLength(BUILT_IN.length + 1);
   expect(screen.queryByRole("button", { name: "None" })).toBeNull();
 });
 
-test("the grid opens on the material, goes by the arrow keys, and Esc changes nothing", async () => {
+test("a search finds materials by name, kind and look, and Enter picks the first", async () => {
+  renderPanel();
+  pick("base");
+  fireEvent.click(field());
+  await waitFor(() => expect(document.activeElement).toBe(search()));
+  type("oak");
+  expect(listed()).toEqual({ Wood: ["Oak", "Oiled oak", "Varnished oak"] });
+  type("varnish");
+  expect(listed()).toEqual({
+    Wood: ["Varnished spruce", "Varnished maple", "Varnished oak", "Varnished walnut"],
+  });
+  type("  Shiny METAL ");
+  expect(Object.keys(listed())).toEqual(["Painted", "Metal"]);
+  expect(listed()["Painted"]).toEqual(["Metallic paint"]);
+  expect(listed()["Metal"]).toContain("Chrome");
+  expect(listed()["Metal"]).not.toContain("Cast iron");
+  type("red"); // One of your own, by its name.
+  expect(listed()).toMatchObject({ Custom: ["Red plastic"] });
+  type("nothing like it");
+  expect(screen.getByText("No material fits that.")).toBeDefined();
+  press("Enter");
+  expect(parts()?.[0]?.material).toBe("plain");
+  type("walnut");
+  press("Enter");
+  expect(parts()?.[0]?.material).toBe("walnut");
+  expect(grid()).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+  fireEvent.click(field()); // It starts afresh.
+  expect(search().value).toBe("");
+});
+
+test("every built-in material is found by its own name", () => {
+  const file = withParts([]);
+  for (const material of BUILT_IN) expect(isFound(file, material, material)).toBe(true);
+});
+
+test("the arrow keys go through the groups, and Esc changes nothing", async () => {
   renderPanel();
   pick("arm");
   const before = openFile();
-  expect(ball("Red plastic").ariaPressed).toBe("true");
-  await waitFor(() => expect(document.activeElement).toBe(ball("Red plastic")));
-  press("ArrowUp");
-  expect(document.activeElement).toBe(ball("Wood"));
-  press("ArrowLeft");
+  fireEvent.click(field());
+  await waitFor(() => expect(document.activeElement).toBe(search()));
+  press("ArrowDown"); // To the one that the part has.
+  expect(document.activeElement).toBe(ball("Red plastic"));
+  press("ArrowDown");
+  expect(document.activeElement).toBe(ball("Plain"));
+  press("ArrowRight");
+  press("ArrowRight");
+  press("ArrowRight");
+  expect(document.activeElement).toBe(ball("Metallic paint"));
+  press("ArrowRight");
+  expect(document.activeElement).toBe(ball("Steel"));
+  press("ArrowDown");
   expect(document.activeElement).toBe(ball("Aluminum"));
   press("ArrowUp");
-  expect(document.activeElement).toBe(ball("Plain"));
-  press("ArrowUp"); // There is nothing above it.
-  expect(document.activeElement).toBe(ball("Plain"));
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(document.activeElement).toBe(ball("Red plastic"));
+  press("ArrowUp"); // Above all of them is the search.
+  expect(document.activeElement).toBe(search());
+  press("ArrowDown");
+  press("s"); // A letter goes on searching.
+  expect(document.activeElement).toBe(search());
   press("Escape");
   await waitFor(() => expect(grid()).toBeNull());
   expect(openFile()).toBe(before);
@@ -142,30 +219,67 @@ test("picking the one that a part has is nothing to undo", () => {
   expect(openFile()).toBe(before);
 });
 
-test("another color for one that is built in makes a material of your own", () => {
+test("one that is built in shows its name and nothing to change", () => {
   renderPanel();
   pick("base");
-  fireEvent.click(ball("Plastic"));
-  give("Realistic", "#aa0000");
-  const made = {
-    id: "plastic-2",
-    name: "Plastic 2",
-    realistic: { color: "#aa0000", roughness: 0.38, metallic: 0, opacity: 1, texture: "plastic" },
-  };
-  expect(own()).toEqual([red, made]);
-  expect(parts()?.[0]?.material).toBe("plastic-2");
-  expect(colorOf("Shaded").value).toBe("#aa0000"); // It is the same until it is set.
+  expect(field().textContent).toBe("Plain");
+  expect(screen.getByText(/This one can’t be changed/)).toBeDefined();
+  for (const role of ["slider", "textbox"]) expect(screen.queryByRole(role)).toBeNull();
+  expect(screen.queryByLabelText("Realistic color")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Finish/ })).toBeNull();
+});
 
-  give("Shaded", "#00aa00");
-  expect(own()?.[1]).toEqual({ ...made, shaded: { color: "#00aa00" } });
-  expect(colorOf("Realistic").value).toBe("#aa0000");
-  fireEvent.click(button("Same as Realistic"));
-  expect(own()?.[1]).toEqual(made);
-  act(() => void undo());
-  act(() => void undo());
+test("Custom material makes one for the selected parts, and shows it", () => {
+  renderPanel();
+  pick("base");
+  pick("arm", true);
+  fireEvent.click(field());
+  fireEvent.click(button("Custom material"));
+  expect(grid()).toBeNull();
+  const made = { id: "custom-material", name: "Custom material", finish: "plain" };
+  const { color } = lookOf(null, "plain");
+  expect(own()).toEqual([red, { ...made, color }]);
+  expect(parts()?.map(({ material }) => material)).toEqual([made.id, made.id, "red"]);
+  expect(nameField().value).toBe("Custom material");
+  expect(finishField().textContent).toBe("Plain");
+  expect(screen.getByText("Used by 2 parts")).toBeDefined();
+  act(() => void undo()); // All of it is one step.
+  expect(own()).toEqual([red]);
+  expect(parts()).toEqual([base, arm, leg]);
+});
+
+const finishField = () => screen.getByRole("button", { name: /^Finish: / });
+
+test("another finish changes every part that has it, and keeps the colors", () => {
+  renderPanel();
+  pick("arm");
+  expect(finishField().textContent).toBe("Plastic");
+  fireEvent.click(finishField());
+  const picker = within(screen.getByRole("dialog", { name: "Finishes" }));
+  // Only those that are built in can be one.
+  expect(picker.queryByRole("button", { name: "Red plastic" })).toBeNull();
+  expect(picker.queryByRole("button", { name: "Custom material" })).toBeNull();
+  expect(picker.getByRole("button", { name: "Plastic" }).ariaPressed).toBe("true");
+  fireEvent.click(picker.getByRole("button", { name: "Varnished spruce" }));
+  expect(own()).toEqual([{ ...red, finish: "varnished spruce" }]);
+  expect(parts()).toEqual([base, arm, leg]);
+  const { color, coat } = lookOf(openFile(), "red");
+  expect(color).toBe("#c0392b");
+  expect(coat.amount).toBe(1);
   act(() => void undo());
   expect(own()).toEqual([red]);
-  expect(parts()?.[0]?.material).toBe("plastic");
+});
+
+test("the color for Shaded is that of Realistic until it is set", () => {
+  renderPanel();
+  pick("arm");
+  give("Realistic", "#aa0000");
+  expect(colorOf("Shaded").value).toBe("#aa0000");
+  give("Shaded", "#00aa00");
+  expect(own()).toEqual([{ ...red, color: "#aa0000", shaded_color: "#00aa00" }]);
+  expect(colorOf("Realistic").value).toBe("#aa0000");
+  fireEvent.click(button("Same color for Shaded"));
+  expect(own()).toEqual([{ ...red, color: "#aa0000" }]);
 });
 
 test("a color shows on every part that has it while it is picked, and is saved once", () => {
@@ -184,178 +298,10 @@ test("a color shows on every part that has it while it is picked, and is saved o
   expect(openFile()).toBe(before);
 
   act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
-  expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, color: "#bb0000" });
+  expect(own()).toEqual([{ ...red, color: "#bb0000" }]);
   expect(useTrying.getState().edit).toBeUndefined();
   act(() => void undo());
   expect(own()).toEqual([red]);
-});
-
-const slider = (name: string) => screen.getByRole<HTMLInputElement>("slider", { name });
-const number = (name: string) => screen.getByRole<HTMLInputElement>("textbox", { name });
-const slide = (name: string, value: number) =>
-  fireEvent.input(slider(name), { target: { value: String(value) } });
-const typeIn = (name: string, value: string) => {
-  fireEvent.change(number(name), { target: { value } });
-  fireEvent.blur(number(name));
-};
-
-test("dragging a slider shows at once, and is saved once", () => {
-  renderPanel();
-  pick("arm");
-  const before = openFile();
-  expect(slider("Roughness").value).toBe("0.38");
-  slide("Roughness", 0.5);
-  slide("Roughness", 0.7);
-  expect(number("Roughness").value).toBe("0.7");
-  expect(useTrying.getState()).toMatchObject({ shown: ["arm", "leg"], look: { roughness: 0.7 } });
-  expect(openFile()).toBe(before);
-  fireEvent.pointerUp(slider("Roughness"));
-  expect(own()?.[0]?.realistic).toEqual({ ...red.realistic, roughness: 0.7 });
-  expect(useTrying.getState().edit).toBeUndefined();
-  act(() => void undo());
-  expect(openFile()).toEqual(before);
-
-  slide("Metallic", 0.5);
-  slide("Metallic", 0); // Back where it was, there is nothing to undo.
-  fireEvent.pointerUp(slider("Metallic"));
-  expect(openFile()).toEqual(before);
-});
-
-test("a key that is let go doesn't end a drag", () => {
-  renderPanel();
-  pick("arm");
-  const before = openFile();
-  fireEvent.pointerDown(slider("Roughness"));
-  slide("Roughness", 0.5);
-  fireEvent.keyUp(slider("Roughness"), { key: "Shift" });
-  expect(openFile()).toBe(before);
-  slide("Roughness", 0.7);
-  fireEvent.pointerUp(slider("Roughness"));
-  expect(own()?.[0]?.realistic.roughness).toBe(0.7);
-  act(() => void undo());
-  expect(openFile()).toEqual(before);
-});
-
-test("the slider keeps the keyboard when it makes a material of your own", () => {
-  renderPanel();
-  pick("base");
-  const it = slider("Opacity");
-  it.focus();
-  slide("Opacity", 0.99);
-  slide("Opacity", 0.98);
-  fireEvent.keyUp(it, { key: "ArrowLeft" });
-  expect(own()?.[1]).toMatchObject({ id: "plain-2", realistic: { opacity: 0.98 } });
-  expect(document.activeElement).toBe(it);
-  expect(slider("Opacity")).toBe(it);
-});
-
-test("a number can be typed, but only from 0 to 1", () => {
-  renderPanel();
-  pick("arm");
-  typeIn("Metallic", "0.255");
-  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
-  typeIn("Metallic", "2");
-  expect(screen.getByText("Type a number from 0 to 1.")).toBeDefined();
-  expect(number("Metallic").ariaInvalid).toBe("true");
-  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
-  number("Metallic").focus();
-  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
-  expect(number("Metallic").value).toBe("0.255");
-  number("Metallic").focus();
-  fireEvent.change(number("Metallic"), { target: { value: "0.5" } });
-  fireEvent.keyDown(number("Metallic"), { key: "Escape" });
-  expect(own()?.[0]?.realistic.metallic).toBe(0.255);
-});
-
-test("a wrong number goes when the parts get another material", () => {
-  renderPanel();
-  pick("arm");
-  typeIn("Roughness", "5");
-  expect(number("Roughness").ariaInvalid).toBe("true");
-  act(() => setMaterial(["arm"], "brass"));
-  expect(number("Roughness").value).toBe("0.22");
-  expect(number("Roughness").ariaInvalid).toBe("false");
-});
-
-test("Tab reaches the settings that an amount turns on", () => {
-  renderPanel();
-  pick("arm");
-  fireEvent.click(button("Coat"));
-  number("Coat amount").focus();
-  fireEvent.change(number("Coat amount"), { target: { value: "0.7" } });
-  fireEvent.keyDown(number("Coat amount"), { key: "Tab" });
-  expect(slider("Coat roughness").disabled).toBe(false); // Before the browser looks for it.
-  fireEvent.blur(number("Coat amount"));
-  expect(own()?.[0]?.realistic.coat).toEqual({ amount: 0.7, roughness: 0.1 });
-});
-
-test("Ctrl+Z on a slider undoes, and its arrows stay its own", () => {
-  renderPanel();
-  pick("arm");
-  const before = openFile();
-  const it = slider("Roughness");
-  it.focus();
-  slide("Roughness", 0.5);
-  fireEvent.keyUp(it, { key: "ArrowRight" });
-  const isTaken = (init: KeyboardEventInit) => {
-    const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
-    Object.defineProperty(event, "target", { value: it });
-    act(() => onKeyDown(event));
-    return event.defaultPrevented;
-  };
-  expect(isTaken({ key: "ArrowRight" })).toBe(false);
-  expect(isTaken({ key: "Home" })).toBe(false);
-  expect(isTaken({ key: "z", ctrlKey: true })).toBe(true);
-  expect(openFile()).toEqual(before);
-});
-
-test("a built-in material keeps its texture when it gets a coat", () => {
-  renderPanel();
-  act(() => setMaterial(["base"], "wood"));
-  pick("base");
-  fireEvent.click(button("Coat"));
-  slide("Coat amount", 0.8);
-  expect(useTrying.getState().look?.texture).toBe("wood");
-  fireEvent.pointerUp(slider("Coat amount"));
-  const made = { texture: "wood", coat: { amount: 0.8, roughness: 0.1 } };
-  expect(own()?.[1]?.realistic).toMatchObject(made);
-  typeIn("Roughness", "0.4");
-  expect(own()?.[1]?.realistic).toMatchObject({ ...made, roughness: 0.4 });
-});
-
-test("coat and sheen are folded until a material has them", () => {
-  renderPanel();
-  pick("arm");
-  for (const title of ["Coat", "Sheen"]) expect(button(title).ariaExpanded).toBe("false");
-  expect(screen.queryByRole("slider", { name: "Coat amount" })).toBeNull();
-
-  fireEvent.click(button("Coat"));
-  expect(slider("Coat roughness").disabled).toBe(true);
-  slide("Coat amount", 0.8);
-  expect(slider("Coat roughness").disabled).toBe(false);
-  fireEvent.pointerUp(slider("Coat amount"));
-  typeIn("Coat roughness", "0.3");
-  expect(own()?.[0]?.realistic).toEqual({
-    ...red.realistic,
-    coat: { amount: 0.8, roughness: 0.3 },
-  });
-  // Without a coat it is still open, and knows how rough it was.
-  slide("Coat amount", 0);
-  fireEvent.pointerUp(slider("Coat amount"));
-  expect(slider("Coat roughness").value).toBe("0.3");
-  expect(slider("Coat roughness").disabled).toBe(true);
-  typeIn("Coat amount", "0.5");
-
-  fireEvent.click(button("Sheen"));
-  expect(screen.getByLabelText<HTMLInputElement>("Sheen color").disabled).toBe(true);
-  typeIn("Sheen amount", "1");
-  give("Sheen", "#ff8800");
-  expect(own()?.[0]?.realistic.sheen).toEqual({ amount: 1, roughness: 0.5, color: "#ff8800" });
-
-  pick("base");
-  expect(button("Coat").ariaExpanded).toBe("false");
-  pick("leg");
-  expect(button("Coat").ariaExpanded).toBe("true");
 });
 
 test("a click beside the color window keeps the color", () => {
@@ -366,7 +312,7 @@ test("a click beside the color window keeps the color", () => {
   // The order that Chrome has them in.
   fireEvent.blur(input);
   act(() => void input.dispatchEvent(new Event("change", { bubbles: true })));
-  expect(own()).toEqual([{ ...red, shaded: { color: "#aa0000" } }]);
+  expect(own()).toEqual([{ ...red, shaded_color: "#aa0000" }]);
   act(() => void undo());
   expect(own()).toEqual([red]);
 });
@@ -393,21 +339,19 @@ test("a separate copy is for the selected part only", () => {
   expect(screen.queryByRole("button", { name: "Make a separate copy" })).toBeNull();
 });
 
-const nameField = () => screen.getByLabelText<HTMLInputElement>("Name");
-
 test("one of your own can get another name, but not an empty one", () => {
   renderPanel();
   pick("arm");
-  const type = (value: string) => {
+  const call = (value: string) => {
     fireEvent.change(nameField(), { target: { value } });
     fireEvent.blur(nameField());
   };
-  type("  ");
+  call("  ");
   expect(nameField().value).toBe("Red plastic");
   expect(own()).toEqual([red]);
-  type(" Rubber ");
+  call(" Rubber ");
   expect(own()).toEqual([{ ...red, name: "Rubber" }]);
-  expect(ball("Rubber").ariaPressed).toBe("true");
+  expect(field().textContent).toBe("Rubber");
 });
 
 test("deleting one names its parts, and puts them on the plain one", () => {
@@ -478,9 +422,9 @@ test("copies of parts with different materials go back to their originals togeth
   pick("arm-copy", true);
   expect(field().textContent).toBe("Different materials");
   expect(ball("As original").ariaPressed).toBe("false");
-  await waitFor(() => expect(document.activeElement?.role).toBe("dialog"));
-  press("ArrowDown");
-  expect(document.activeElement).toBe(ball("Plain"));
+  await waitFor(() => expect(document.activeElement).toBe(search()));
+  press("ArrowDown"); // None is marked, so to the first.
+  expect(document.activeElement).toBe(ball("As original"));
   fireEvent.click(ball("Brass"));
   expect(ball("Brass").ariaPressed).toBe("true");
   fireEvent.click(ball("As original"));
@@ -503,11 +447,6 @@ test("copies that follow the selected part count as part of it", () => {
   );
   openForTest(inserted);
   renderPanel();
-  pick("base");
-  expect(screen.getByText(/for this part and the copies that follow\./)).toBeDefined();
-  fireEvent.input(colorOf("Realistic"), { target: { value: "#00aa00" } });
-  expect(useTrying.getState().shown).toEqual(["base", "base-copy"]);
-
   // A separate one would take the copy along, so nothing would be separate.
   pick("arm");
   expect(screen.getByText("Used by 2 parts")).toBeDefined();
@@ -547,7 +486,16 @@ test("a part and a copy that follows another one have the same material", () => 
 });
 
 test("dark parts are known", () => {
-  expect(BUILT_IN.filter((material) => isDark(lookOf(null, material).shaded))).toEqual(["plastic"]);
+  const DARK = [
+    "blackened steel",
+    "oiled walnut",
+    "varnished walnut",
+    "plastic",
+    "carbon fiber",
+    "velvet",
+    "rubber",
+  ];
+  expect(BUILT_IN.filter((material) => isDark(lookOf(null, material).shaded))).toEqual(DARK);
 });
 
 test("a step that made all of a part counts as the part, so its material can be seen", () => {

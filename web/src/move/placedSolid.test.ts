@@ -39,7 +39,6 @@ const solid: Solid = {
   edges: [edge],
   positions: new Float32Array(),
   normals: new Float32Array(),
-  uvs: new Float32Array(),
   triangles: new Uint32Array(),
 };
 

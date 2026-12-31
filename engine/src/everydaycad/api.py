@@ -21,7 +21,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from copy import deepcopy
-from dataclasses import KW_ONLY, asdict, dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from functools import wraps
 from itertools import chain, count, pairwise
 from pathlib import Path
@@ -764,53 +764,25 @@ class Model(_Repeats["Part | Array"]):
         self,
         name: str,
         *,
-        like: "Material | str" = "plain",
+        finish: ft.BuiltInMaterial = "plain",
         color: str | None = None,
         shaded_color: str | None = None,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        opacity: float | None = None,
-        texture: ft.Texture | None = None,
-        coat: float | None = None,
-        coat_roughness: float | None = None,
-        sheen: float | None = None,
-        sheen_roughness: float | None = None,
-        sheen_color: str | None = None,
     ) -> "Material":
         """Make a material of your own, which any part in the file can have.
 
-        It starts as a copy of the one that it is `like`, with what you give here
-        instead: `add_material("Red plastic", like="plastic", color="#c0392b")`. See
-        `Material` for what each of these is."""
-        look = self._material(like)._look
-        shaded = look.shaded if color is None else color
-        if shaded_color is not None:
-            shaded = shaded_color
-        given: dict[str, float | str | None] = dict(
-            color=color,
-            roughness=roughness,
-            metallic=metallic,
-            opacity=opacity,
-            texture=texture,
-            coat=coat,
-            coat_roughness=coat_roughness,
-            sheen=sheen,
-            sheen_roughness=sheen_roughness,
-            sheen_color=sheen_color,
-        )
-        given = {name: it for name, it in given.items() if it is not None}
-        realistic = _realistic(look, given)
-        return self._add_material(name, realistic, _shaded(shaded, realistic))
-
-    def _add_material(
-        self,
-        name: str,
-        realistic: ft.RealisticLook,
-        shaded: ft.ShadedLook | None = None,
-    ) -> "Material":
+        `finish` is the built-in material that it is like in all but its color:
+        `add_material("Red felt", finish="felt", color="#c0392b")`. Without a color it
+        has that of its finish. See `Material` for what each of these is."""
+        if color is None:
+            color = looks.KNOWN[finish].look.color
         id = format.new_id(self.file, "material", name)
         own = _make(
-            ft.OwnMaterial, id=id, name=name, shaded=shaded, realistic=realistic
+            ft.OwnMaterial,
+            id=id,
+            name=name,
+            finish=finish,
+            color=color,
+            shaded_color=None if shaded_color == color else shaded_color,
         )
         self.file.materials = [*(self.file.materials or []), own]
         return Material(self, id)
@@ -1197,12 +1169,12 @@ class Model(_Repeats["Part | Array"]):
 
     def _found_material(self, found: "looks.Found") -> str:
         """The id of the material that an imported solid has, which can be a new one."""
-        if found.realistic is None:
+        if found.color is None:
             return found.material or looks.PLAIN
-        if same := looks.same_as(self.file, found.name, found.realistic):
+        if same := looks.same_as(self.file, found):
             return same.id
         name = self._free_material_name(found.name)
-        return self._add_material(name, found.realistic).id
+        return self.add_material(name, finish=found.finish, color=found.color).id
 
     def _free_material_name(self, name: str) -> str:
         own = {it.name for it in self.file.materials or []}
@@ -3302,16 +3274,12 @@ class Document:
 class Material:
     """What parts have, and all that decides how they look.
 
-    One that is built in can't be changed. Make one of your own from it with
+    One that is built in can't be changed. Make one of your own with its finish, with
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
-    `color` is for Realistic, which renders and `.glb` files show too, and so are
-    `roughness`, `metallic`, `opacity` and `texture`. `shaded_color` is for the shaded
-    views, plain pictures and STEP files.
-
-    `coat` is a clear, shiny layer on top, and `sheen` a soft glow at the edges. Both
-    are 0 at first, and show in the app and in `.glb` files, but not in pictures from
-    `Model.picture`.
+    `finish` is the built-in material that it is like in all but its color. `color` is
+    for Realistic, which renders and `.glb` files show too. `shaded_color` is for the
+    shaded views, plain pictures and STEP files.
     """
 
     def __init__(self, model: Model, id: str) -> None:
@@ -3337,9 +3305,19 @@ class Material:
 
     def rename(self, name: str) -> None:
         """Change the name. The id stays, so its parts keep it."""
-        own = self._changing()
-        _make(ft.OwnMaterial, id=own.id, name=name, realistic=own.realistic)
-        own.name = name
+        self._change(name=name)
+
+    @property
+    def finish(self) -> ft.BuiltInMaterial:
+        """The built-in material that it is like in all but its color, such as "felt" or
+        "glossy plastic". One that is built in is its own."""
+        if self._own is None:
+            return cast(ft.BuiltInMaterial, self._id)
+        return self._own.finish
+
+    @finish.setter
+    def finish(self, finish: ft.BuiltInMaterial) -> None:
+        self._change(finish=finish)
 
     @property
     def color(self) -> str:
@@ -3353,95 +3331,11 @@ class Material:
     @property
     def shaded_color(self) -> str | None:
         """Its color in the shaded views, or None if that is the same as `color`."""
-        own = self._own
-        return own.shaded.color if own is not None and own.shaded else None
+        return None if self._own is None else self._own.shaded_color
 
     @shaded_color.setter
     def shaded_color(self, color: str | None) -> None:
-        own = self._changing()
-        own.shaded = None if color is None else _make(ft.ShadedLook, color=color)
-
-    @property
-    def roughness(self) -> float:
-        """From 0 for a mirror to 1 for felt."""
-        return self._look.roughness
-
-    @roughness.setter
-    def roughness(self, roughness: float) -> None:
-        self._change(roughness=roughness)
-
-    @property
-    def metallic(self) -> float:
-        """1 for metal, and 0 for everything else."""
-        return self._look.metalness
-
-    @metallic.setter
-    def metallic(self, metallic: float) -> None:
-        self._change(metallic=metallic)
-
-    @property
-    def opacity(self) -> float:
-        """From 0 for nothing to see to 1 for nothing that shows through."""
-        return self._look.opacity
-
-    @opacity.setter
-    def opacity(self, opacity: float) -> None:
-        self._change(opacity=opacity)
-
-    @property
-    def texture(self) -> str | None:
-        """The pattern on its surface, called after the built-in material that has it,
-        such as "wood". None for an even color."""
-        return self._look.texture
-
-    @texture.setter
-    def texture(self, texture: ft.Texture | None) -> None:
-        self._change(texture=texture)
-
-    @property
-    def coat(self) -> float:
-        """How much of a clear, shiny layer is on top, such as varnish. From 0 to 1."""
-        return self._look.coat.amount
-
-    @coat.setter
-    def coat(self, coat: float) -> None:
-        self._change(coat=coat)
-
-    @property
-    def coat_roughness(self) -> float:
-        """That of the coat alone, from 0 for a mirror to 1 for felt."""
-        return self._look.coat.roughness
-
-    @coat_roughness.setter
-    def coat_roughness(self, coat_roughness: float) -> None:
-        self._change(coat_roughness=coat_roughness)
-
-    @property
-    def sheen(self) -> float:
-        """How much of a soft glow there is at the edges, as on velvet. From 0 to 1."""
-        return self._look.sheen.amount
-
-    @sheen.setter
-    def sheen(self, sheen: float) -> None:
-        self._change(sheen=sheen)
-
-    @property
-    def sheen_roughness(self) -> float:
-        """From 0 for a glow only at the very edge to 1 for one all over."""
-        return self._look.sheen.roughness
-
-    @sheen_roughness.setter
-    def sheen_roughness(self, sheen_roughness: float) -> None:
-        self._change(sheen_roughness=sheen_roughness)
-
-    @property
-    def sheen_color(self) -> str:
-        """The color of the sheen, such as "#ffffff"."""
-        return self._look.sheen.color
-
-    @sheen_color.setter
-    def sheen_color(self, sheen_color: str) -> None:
-        self._change(sheen_color=sheen_color)
+        self._change(shaded_color=color)
 
     @property
     def parts(self) -> "list[Part]":
@@ -3455,7 +3349,9 @@ class Material:
         if name is None:
             name = self._model._free_material_name(format.split_name(self.name)[0])
             name = name[:1].upper() + name[1:]
-        return self._model.add_material(name, like=self, shaded_color=self.shaded_color)
+        return self._model.add_material(
+            name, finish=self.finish, color=self.color, shaded_color=self.shaded_color
+        )
 
     def remove(self) -> "list[Part]":
         """Take it out of the file. Its parts get the plain one, and this gives back
@@ -3475,9 +3371,11 @@ class Material:
         own = self._own
         return looks.KNOWN[self._id].look if own is None else looks.look_of(own)
 
-    def _change(self, **values: float | str | None) -> None:
+    def _change(self, **values: str | None) -> None:
         own = self._changing()
-        own.realistic = _realistic(self._look, values)
+        _make(ft.OwnMaterial, **{**dict(own), **values})
+        for field, value in values.items():
+            setattr(own, field, value)
 
     def _changing(self) -> ft.OwnMaterial:
         """The data of it, unless it can't be changed."""
@@ -3485,7 +3383,7 @@ class Material:
         if self._own is None:
             message = f'"{self._id}" is built in, so it can\'t be changed. Make one of '
             message += f'your own from it: model.add_material("My {self._id}", '
-            raise ValueError(f'{message}like="{self._id}").')
+            raise ValueError(f'{message}finish="{self._id}").')
         return self._own
 
     def _check_here(self) -> None:
@@ -3493,40 +3391,6 @@ class Material:
             it is self._own for it in self._model.file.materials or []
         ):
             raise ValueError(f'Material "{self.id}" isn\'t in this model any more.')
-
-
-def _realistic(
-    look: "looks.Look", values: Mapping[str, float | str | None]
-) -> ft.RealisticLook:
-    """This look with some settings changed, by their names here."""
-    new = dict(values)
-
-    def layer[T: BaseModel](
-        model: type[T], name: str, now: looks.Coat | looks.Sheen
-    ) -> T:
-        names = {"amount": name, "roughness": f"{name}_roughness"}
-        names |= {"color": f"{name}_color"}
-        fields = {key: new.pop(names[key], was) for key, was in asdict(now).items()}
-        try:
-            return _make(model, **fields)
-        except ValueError as error:
-            # It has the name in the file, which here is that of another setting.
-            field, rest = str(error).split(" ", 1)
-            raise ValueError(f"{names.get(field, field)} {rest}") from None
-
-    coat = layer(ft.Coat, "coat", look.coat)
-    sheen = layer(ft.Sheen, "sheen", look.sheen)
-    changed = replace(
-        look,
-        coat=looks.Coat(**coat.model_dump()),
-        sheen=looks.Sheen(**sheen.model_dump()),
-    )
-    return _make(ft.RealisticLook, **{**dict(looks.realistic_of(changed)), **new})
-
-
-def _shaded(color: str, realistic: ft.RealisticLook) -> ft.ShadedLook | None:
-    """Left out if it is the same as in Realistic."""
-    return None if color == realistic.color else _make(ft.ShadedLook, color=color)
 
 
 @works.only_where_it_works
@@ -3568,10 +3432,10 @@ class Part(_Repeats["AnyStep"]):
     @property
     def material(self) -> str:
         """The id of its material, which alone decides how it looks, and changes no
-        shape. A new part has "plain", which says nothing about what it is made of. The
-        others that are built in are "steel", "cast iron", "brass", "aluminum", "wood",
-        "felt", "plastic" and "acrylic". For another color, make a material of your own
-        with `Model.add_material`.
+        shape. A new part has "plain", which says nothing about what it is made of. Many
+        others are built in, such as "steel", "varnished oak" and "felt", and
+        `Model.materials` has all of them. For another color, make a material of your
+        own with `Model.add_material`.
 
         Set it to an id, a name or a `Material`. A copy has that of its original until
         you give it another one, and again once you set it to None."""

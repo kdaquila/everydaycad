@@ -227,10 +227,8 @@ PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or f
 EXAMPLES = {
     "Area": '{"around": ["o1"]}',
     "PathItem": '{"id": "s1", "on": "route/l1"}',
-    "OwnMaterial": '{"id": "red", "name": "Red", "realistic": {"color": "#c0392b", '
-    '"roughness": 0.45, "metallic": 0, "opacity": 1}}',
-    "RealisticLook": '{"color": "#c0392b", "roughness": 0.45, "metallic": 0, '
-    '"opacity": 1}',
+    "OwnMaterial": '{"id": "red-felt", "name": "Red felt", "finish": "felt", '
+    '"color": "#c0392b"}',
     "LoftSection": '{"id": "s1", "kind": "outline", "sketch": "foot"}',
     "OutlinePlace": '{"section": "s1", "item": "p1"}',
     "Variable": '{"name": "width", "value": 60}',

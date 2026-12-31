@@ -324,16 +324,16 @@ test("deleting a document says that others have copies of its parts", async () =
 
 test("a copy looks like its original until it has a look of its own", () => {
   open(twice);
-  const [steel, wood] = [lookOf(null, "steel"), lookOf(null, "wood")];
+  const [steel, oak] = [lookOf(null, "steel"), lookOf(null, "oak")];
   expect(shownParts().map(({ look }) => look)).toEqual([steel, steel]);
   open({
     ...twice,
     documents: twice.documents.map((it) => ({
       ...it,
-      parts: it.parts.map((part) => (part.id === "bar-3" ? { ...part, material: "wood" } : part)),
+      parts: it.parts.map((part) => (part.id === "bar-3" ? { ...part, material: "oak" } : part)),
     })),
   });
-  expect(shownParts().map(({ look }) => look)).toEqual([steel, wood]);
+  expect(shownParts().map(({ look }) => look)).toEqual([steel, oak]);
   act(() => select({ kind: "part", part: "bar-2", name: "" }));
   act(() => runCommand(commandOf("material")));
   fireEvent.click(screen.getByRole("button", { name: "Material: Steel (as original)" }));

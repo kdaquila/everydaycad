@@ -282,6 +282,7 @@ def _read_text(text: str | bytes) -> EcadFile:
     data = upgrade(data)
     _take_out(data)
     _describe(data)
+    materials.without_settings(data)
     file = _fit_schema(data)
     materials.fill_in(file)
     file.needs = None  # Only for opening it. `to_text` works it out again.

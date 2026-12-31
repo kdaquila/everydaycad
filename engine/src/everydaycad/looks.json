@@ -1,28 +1,259 @@
 {
   "materials": {
-    "plain": { "color": "#a9bccd", "roughness": 0.45, "metalness": 0, "opacity": 1 },
-    "steel": { "color": "#a9adb2", "roughness": 0.32, "metalness": 1, "opacity": 1, "texture": "steel" },
-    "cast iron": { "color": "#54575b", "roughness": 0.5, "metalness": 0.75, "opacity": 1, "texture": "cast iron" },
-    "brass": { "color": "#d6a24a", "roughness": 0.22, "metalness": 1, "opacity": 1, "texture": "brass" },
-    "aluminum": { "color": "#d3d6d9", "roughness": 0.4, "metalness": 1, "opacity": 1, "texture": "aluminum" },
-    "wood": { "color": "#d9a566", "roughness": 0.52, "metalness": 0, "opacity": 1, "texture": "wood" },
-    "felt": { "color": "#e6e1d3", "roughness": 1, "metalness": 0, "opacity": 1, "texture": "felt" },
-    "plastic": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1, "texture": "plastic" },
-    "acrylic": { "color": "#dfeef2", "roughness": 0.06, "metalness": 0, "opacity": 0.25, "texture": "acrylic" }
-  },
-  "textures": {
-    "steel": { "picture": "steel.png", "size": 50 },
-    "cast iron": { "picture": "cast-iron.png", "size": 40 },
-    "brass": { "picture": "brass.png", "size": 70 },
-    "aluminum": { "picture": "aluminum.png", "size": 35 },
-    "wood": { "picture": "wood.png", "size": 110 },
-    "felt": { "picture": "felt.png", "size": 35 },
-    "plastic": { "picture": "plastic.png", "size": 30 },
-    "acrylic": { "picture": "acrylic.png", "size": 80 }
+    "plain": {
+      "group": "Painted",
+      "words": "paint painted satin smooth default",
+      "look": { "color": "#a9bccd", "roughness": 0.45, "metalness": 0, "opacity": 1 }
+    },
+    "matte paint": {
+      "group": "Painted",
+      "words": "painted flat dull rough",
+      "look": { "color": "#7f9a7a", "roughness": 1, "metalness": 0, "opacity": 1 }
+    },
+    "glossy paint": {
+      "group": "Painted",
+      "words": "painted shiny lacquer enamel smooth",
+      "look": { "color": "#b3261e", "roughness": 0.45, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 } }
+    },
+    "metallic paint": {
+      "group": "Painted",
+      "words": "painted shiny car flakes sparkle",
+      "look": { "color": "#2f5f9e", "roughness": 0.42, "metalness": 0.75, "opacity": 1, "coat": { "amount": 1, "roughness": 0.05 } }
+    },
+    "steel": {
+      "group": "Metal",
+      "words": "metal satin stainless iron",
+      "look": { "color": "#9da1a7", "roughness": 0.36, "metalness": 1, "opacity": 1 }
+    },
+    "polished steel": {
+      "group": "Metal",
+      "words": "metal shiny smooth stainless mirror",
+      "look": { "color": "#9a9fa6", "roughness": 0.13, "metalness": 1, "opacity": 1 }
+    },
+    "brushed steel": {
+      "group": "Metal",
+      "words": "metal satin stainless lines",
+      "look": { "color": "#b9bcbf", "roughness": 0.45, "metalness": 1, "opacity": 1 }
+    },
+    "blackened steel": {
+      "group": "Metal",
+      "words": "metal dark black oxide burnished gun",
+      "look": { "color": "#3b3c42", "roughness": 0.46, "metalness": 0.85, "opacity": 1 }
+    },
+    "galvanized steel": {
+      "group": "Metal",
+      "words": "metal zinc spangle dull gray",
+      "look": { "color": "#a3acb2", "roughness": 0.62, "metalness": 0.9, "opacity": 1 }
+    },
+    "aluminum": {
+      "group": "Metal",
+      "words": "aluminium metal smooth shiny satin",
+      "look": { "color": "#d9dbde", "roughness": 0.25, "metalness": 1, "opacity": 1 }
+    },
+    "brushed aluminum": {
+      "group": "Metal",
+      "words": "aluminium metal satin lines",
+      "look": { "color": "#dcdee0", "roughness": 0.5, "metalness": 1, "opacity": 1 }
+    },
+    "anodized aluminum": {
+      "group": "Metal",
+      "words": "aluminium metal satin dyed colored matte",
+      "look": { "color": "#23727d", "roughness": 0.42, "metalness": 1, "opacity": 1 }
+    },
+    "brass": {
+      "group": "Metal",
+      "words": "metal shiny smooth yellow",
+      "look": { "color": "#d6a24a", "roughness": 0.2, "metalness": 1, "opacity": 1 }
+    },
+    "aged brass": {
+      "group": "Metal",
+      "words": "metal antique old patina dull",
+      "look": { "color": "#86703f", "roughness": 0.56, "metalness": 1, "opacity": 1 }
+    },
+    "copper": {
+      "group": "Metal",
+      "words": "metal shiny smooth red",
+      "look": { "color": "#d98a63", "roughness": 0.2, "metalness": 1, "opacity": 1 }
+    },
+    "aged copper": {
+      "group": "Metal",
+      "words": "metal antique old patina dull brown",
+      "look": { "color": "#7a4a33", "roughness": 0.56, "metalness": 1, "opacity": 1 }
+    },
+    "bronze": {
+      "group": "Metal",
+      "words": "metal satin brown",
+      "look": { "color": "#9a6b3a", "roughness": 0.32, "metalness": 1, "opacity": 1 }
+    },
+    "cast iron": {
+      "group": "Metal",
+      "words": "metal rough dark sand",
+      "look": { "color": "#4c4f53", "roughness": 0.72, "metalness": 0.6, "opacity": 1 }
+    },
+    "nickel": {
+      "group": "Metal",
+      "words": "metal shiny smooth warm plated",
+      "look": { "color": "#c8bda8", "roughness": 0.13, "metalness": 1, "opacity": 1 }
+    },
+    "chrome": {
+      "group": "Metal",
+      "words": "metal shiny smooth mirror",
+      "look": { "color": "#f0f3f6", "roughness": 0.02, "metalness": 1, "opacity": 1 }
+    },
+    "gold": {
+      "group": "Metal",
+      "words": "metal shiny smooth yellow",
+      "look": { "color": "#ffcb45", "roughness": 0.12, "metalness": 1, "opacity": 1 }
+    },
+    "spruce": {
+      "group": "Wood",
+      "words": "wood wooden bare matte rough light pale yellow pine fir softwood piano soundboard",
+      "look": { "color": "#ecd6a4", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+    },
+    "varnished spruce": {
+      "group": "Wood",
+      "words": "wood wooden varnish lacquer shiny glossy smooth light yellow pine fir softwood piano soundboard",
+      "look": { "color": "#dfae5c", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+    },
+    "maple": {
+      "group": "Wood",
+      "words": "wood wooden bare matte rough light pale beech birch",
+      "look": { "color": "#e6c79c", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+    },
+    "oiled maple": {
+      "group": "Wood",
+      "words": "wood wooden satin oil light pale beech birch",
+      "look": { "color": "#d2a058", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+    },
+    "varnished maple": {
+      "group": "Wood",
+      "words": "wood wooden varnish lacquer shiny glossy smooth light pale beech birch",
+      "look": { "color": "#cc8a3e", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+    },
+    "oak": {
+      "group": "Wood",
+      "words": "wood wooden bare matte rough medium brown ash",
+      "look": { "color": "#c0925a", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+    },
+    "oiled oak": {
+      "group": "Wood",
+      "words": "wood wooden satin oil medium brown ash",
+      "look": { "color": "#aa7437", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+    },
+    "varnished oak": {
+      "group": "Wood",
+      "words": "wood wooden varnish lacquer shiny glossy smooth medium brown ash",
+      "look": { "color": "#9f6427", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+    },
+    "walnut": {
+      "group": "Wood",
+      "words": "wood wooden bare matte rough dark brown",
+      "look": { "color": "#6d4a32", "roughness": 0.85, "metalness": 0, "opacity": 1 }
+    },
+    "oiled walnut": {
+      "group": "Wood",
+      "words": "wood wooden satin oil dark brown",
+      "look": { "color": "#543420", "roughness": 0.5, "metalness": 0, "opacity": 1 }
+    },
+    "varnished walnut": {
+      "group": "Wood",
+      "words": "wood wooden varnish lacquer shiny glossy smooth dark brown",
+      "look": { "color": "#472716", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
+    },
+    "matte plastic": {
+      "group": "Plastic",
+      "words": "rough dull nylon print",
+      "look": { "color": "#5b6068", "roughness": 0.72, "metalness": 0, "opacity": 1 }
+    },
+    "plastic": {
+      "group": "Plastic",
+      "words": "satin smooth abs",
+      "look": { "color": "#17181a", "roughness": 0.38, "metalness": 0, "opacity": 1 }
+    },
+    "glossy plastic": {
+      "group": "Plastic",
+      "words": "shiny smooth abs",
+      "look": { "color": "#e9b51f", "roughness": 0.12, "metalness": 0, "opacity": 1 }
+    },
+    "carbon fiber": {
+      "group": "Plastic",
+      "words": "fibre weave woven black shiny composite",
+      "look": { "color": "#26272b", "roughness": 0.45, "metalness": 0.5, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 } }
+    },
+    "acrylic": {
+      "group": "Acrylic and glass",
+      "words": "clear transparent see-through plastic shiny plexiglass",
+      "look": { "color": "#dfeef2", "roughness": 0.05, "metalness": 0, "opacity": 0.25 }
+    },
+    "frosted acrylic": {
+      "group": "Acrylic and glass",
+      "words": "matte satin translucent see-through plastic plexiglass milky",
+      "look": { "color": "#eef3f5", "roughness": 0.75, "metalness": 0, "opacity": 0.6 }
+    },
+    "tinted acrylic": {
+      "group": "Acrylic and glass",
+      "words": "clear transparent see-through plastic shiny colored plexiglass orange",
+      "look": { "color": "#d9661f", "roughness": 0.05, "metalness": 0, "opacity": 0.5 }
+    },
+    "solid acrylic": {
+      "group": "Acrylic and glass",
+      "words": "shiny glossy opaque plastic plexiglass",
+      "look": { "color": "#1d4f8c", "roughness": 0.05, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0 } }
+    },
+    "glass": {
+      "group": "Acrylic and glass",
+      "words": "clear transparent see-through shiny window",
+      "look": { "color": "#8fb8a6", "roughness": 0, "metalness": 0, "opacity": 0.35 }
+    },
+    "felt": {
+      "group": "Cloth and leather",
+      "words": "cloth fabric soft wool matte",
+      "look": { "color": "#e6e1d3", "roughness": 1, "metalness": 0, "opacity": 1, "sheen": { "amount": 0.3, "roughness": 0.8 } }
+    },
+    "wool": {
+      "group": "Cloth and leather",
+      "words": "cloth fabric soft woven matte cotton canvas",
+      "look": { "color": "#6f7f93", "roughness": 1, "metalness": 0, "opacity": 1, "sheen": { "amount": 0.4, "roughness": 0.6 } }
+    },
+    "velvet": {
+      "group": "Cloth and leather",
+      "words": "cloth fabric soft plush",
+      "look": { "color": "#5e1230", "roughness": 1, "metalness": 0, "opacity": 1, "sheen": { "amount": 1, "roughness": 0.35 } }
+    },
+    "leather": {
+      "group": "Cloth and leather",
+      "words": "hide skin brown",
+      "look": { "color": "#74432a", "roughness": 0.62, "metalness": 0, "opacity": 1 }
+    },
+    "rubber": {
+      "group": "Rubber, stone and ceramic",
+      "words": "matte black soft tire",
+      "look": { "color": "#26282a", "roughness": 0.95, "metalness": 0, "opacity": 1 }
+    },
+    "concrete": {
+      "group": "Rubber, stone and ceramic",
+      "words": "stone cement gray rough matte",
+      "look": { "color": "#a3a19b", "roughness": 0.95, "metalness": 0, "opacity": 1 }
+    },
+    "marble": {
+      "group": "Rubber, stone and ceramic",
+      "words": "stone polished shiny white smooth",
+      "look": { "color": "#ecebe7", "roughness": 0.3, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.08 } }
+    },
+    "ceramic": {
+      "group": "Rubber, stone and ceramic",
+      "words": "porcelain glazed shiny glossy white smooth",
+      "look": { "color": "#f3f1ea", "roughness": 0.35, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.02 } }
+    },
+    "terracotta": {
+      "group": "Rubber, stone and ceramic",
+      "words": "clay ceramic pottery rough matte brick",
+      "look": { "color": "#b9653f", "roughness": 0.95, "metalness": 0, "opacity": 1 }
+    }
   },
   "without": {
     "coat": { "amount": 0, "roughness": 0.1 },
-    "sheen": { "amount": 0, "roughness": 0.5, "color": "#ffffff" }
+    "sheen": { "amount": 0, "roughness": 0.5 }
   },
   "exposure": 0.85,
   "lights": {

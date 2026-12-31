@@ -36,10 +36,9 @@ from everydaycad.sides import turned
 from everydaycad.solver import SketchError
 from everydaycad.thread_pattern import lay_threads
 from everydaycad.threads import Mark, threads_on
-from everydaycad.unrolling import Unroller
 
 type Floats = NDArray[np.float32]
-type Mesh = tuple[Floats, Floats, Floats, NDArray[np.uint32], Floats | None]
+type Mesh = tuple[Floats, Floats, NDArray[np.uint32], Floats | None]
 
 FLATNESS = 1 / 2000  # how far a flat piece may be off a curve, for the part's size
 SMOOTHNESS = 0.25  # radians of a curve that one flat piece may cover
@@ -98,7 +97,7 @@ class MeshDrawing:
 def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     """All of it is one face to the page, that has no plane, axis or center."""
     mesh = made.mesh
-    points, normals, uvs, triangles = mesh.laid_out
+    points, normals, triangles = mesh.smooth
     face = mt.FaceShape(
         name=made.name,
         names=[made.name],
@@ -120,7 +119,6 @@ def draw_mesh(id: str, made: PartMesh) -> MeshDrawing:
     numbers = [
         points.astype(np.float32),
         normals.astype(np.float32),
-        uvs.astype(np.float32),
         triangles.astype(np.uint32),
         mesh.lines.astype(np.float32),
     ]
@@ -142,11 +140,10 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     shapes = measured.shapes
     places = {face.shape: place for place, face in enumerate(shapes.faces)}
     size = solid.shape.bounding_box().diagonal
-    unroller = Unroller(solid.shape)
     BRepMesh_IncrementalMesh(
         solid.shape.wrapped, size * FLATNESS, False, SMOOTHNESS, True
     )
-    meshes = {face.exact: _mesh(face.exact, unroller, marks) for face in measured.faces}
+    meshes = {face.exact: _mesh(face.exact, marks) for face in measured.faces}
     # An edge takes its points from a face beside it, so that the two always line up.
     lines: dict[object, Floats] = {}
     for face, (points, *_) in meshes.items():
@@ -166,7 +163,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     before = np.cumsum([0, *(len(points) for points, *_ in meshes.values())])
     triangles = [
         triangles + np.uint32(start)
-        for (_, _, _, triangles, _), start in zip(
+        for (_, _, triangles, _), start in zip(
             meshes.values(), before[:-1], strict=True
         )
     ]
@@ -180,7 +177,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
             mt.FaceShape(
                 name=face.name,
                 names=face.names,
-                triangles=len(mesh[3]),
+                triangles=len(mesh[2]),
                 area=face.area,
                 radius=face.radius,
                 plane=_plane(plane) if (plane := face_plane(face.exact)) else None,
@@ -236,8 +233,8 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
             for corner, found in zip(measured.corners, shapes.corners, strict=True)
         ],
     )
-    points, normals, places, _, patterns = zip(*meshes.values(), strict=True)
-    numbers = [*points, *normals, *places, *triangles, *along_edges]
+    points, normals, _, patterns = zip(*meshes.values(), strict=True)
+    numbers = [*points, *normals, *triangles, *along_edges]
     if any(it is not None for it in patterns):
         part.threaded = True
         numbers += [
@@ -370,24 +367,22 @@ def _one_line(pieces: list[Floats]) -> Floats:
     return line
 
 
-def _mesh(face: Face, unroller: Unroller, marks: tuple[Mark, ...]) -> Mesh:
-    """Its points, which way the surface faces at each, where each is on a texture, its
-    triangles, and where each point is on the pattern of a thread, if it has one."""
+def _mesh(face: Face, marks: tuple[Mark, ...]) -> Mesh:
+    """Its points, which way the surface faces at each, its triangles, and
+    where each point is on the pattern of a thread, if it has one."""
     mesh = read_mesh(face)
     if not mesh:  # Open CASCADE couldn't. The rest of the part can still be drawn.
         nothing = np.zeros((0, 3), np.float32)
-        return nothing, nothing, nothing[:, :2], np.zeros((0, 3), np.uint32), None
-    laid_out = unroller.lay_out(face, mesh)
-    values = np.hstack((mesh.points, mesh.normals, laid_out))
+        return nothing, nothing, np.zeros((0, 3), np.uint32), None
+    values = np.hstack((mesh.points, mesh.normals))
     pattern = lay_threads(face, mesh, values, marks) if marks else None
     if pattern:
         values = pattern.values
         values[:, 3:6] /= np.linalg.norm(values[:, 3:6], axis=1, keepdims=True)
-    points, normals, uvs = np.split(values.astype(np.float32), (3, 6), axis=1)
+    points, normals = np.split(values.astype(np.float32), 2, axis=1)
     return (
         points,
         normals,
-        uvs,
         (pattern.triangles if pattern else mesh.triangles).astype(np.uint32),
         pattern.places.astype(np.float32) if pattern else None,
     )
