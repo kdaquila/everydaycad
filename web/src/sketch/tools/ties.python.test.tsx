@@ -329,14 +329,14 @@ test("sides go by the axes of the document", async () => {
     sized(["p4", "origin"]),
     sized(["p4", "p1"]),
   ];
-  // Only those to a line have one.
-  const none = Array.from({ length: 6 }, () => undefined);
+  // Not a plain one to a point, as that can go anywhere around it.
+  const none = Array.from({ length: 4 }, () => undefined);
   const sidesOn = (on: string) => {
     const sketch: Sketch = { ...mine, on, dimensions };
     const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
     const sides = sidesIn(sketch, places);
     return dimensions.map(({ id }) => sides.get(id));
   };
-  expect(sidesOn("XY")).toEqual(["-y", ...none]);
-  expect(sidesOn("XZ")).toEqual(["-z", ...none]);
+  expect(sidesOn("XY")).toEqual(["-y", "-x", "y", ...none]);
+  expect(sidesOn("XZ")).toEqual(["-z", "-x", "z", ...none]);
 });

@@ -21,6 +21,22 @@ export interface Mark {
   pixel: { x: number; y: number };
 }
 
+/** The tools that can tie the sketch to planes, axes, points and coordinate systems, which then show. */
+const TYING = new Set([
+  "coincident",
+  "level",
+  "tangent",
+  "equal",
+  "parallel",
+  "perpendicular",
+  "symmetric",
+  "dimension",
+  "mirror",
+  "pickAgain",
+]);
+
+export const canTie = (tool: string | undefined) => tool !== undefined && TYING.has(tool);
+
 /** The sketch that is open for drawing. */
 export interface Open {
   id: string;

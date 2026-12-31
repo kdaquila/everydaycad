@@ -315,7 +315,9 @@ def _read(
             wrong = f'"{called}" is not something outside that can be used.'
             raise SketchError(wrong)
     outside = {
-        name: Fixed(shape.points, shape.radius, shape.rho, shape.axes)
+        name: Fixed(
+            shape.points, shape.radius, shape.rho, shape.axes, bool(shape.endless)
+        )
         for name, shape in (message.outside or {}).items()
     }
     return sketch, variables, outside

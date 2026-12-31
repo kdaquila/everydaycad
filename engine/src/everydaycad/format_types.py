@@ -28,7 +28,7 @@ type SketchReference = Annotated[
     Field(pattern="^([a-z]+[0-9]+|origin|x-axis|y-axis|[a-z0-9]+(-[a-z0-9]+)*/.+)$"),
 ]
 """
-What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, a face or edge outside the sketch, or a point or shape of an earlier sketch, such as sketch-1/p2 or sketch-1/l1.
+What a constraint or dimension is tied to: an item in the same sketch, the document's origin, one of the sketch's own axes, a face, edge or corner outside the sketch, a plane, axis, point or UCS that an earlier step made, such as hinge/axis, or a point or shape of an earlier sketch, such as sketch-1/p2 or sketch-1/l1.
 """
 
 
@@ -647,7 +647,7 @@ class Dimension(BaseModel):
         str | None, Field(pattern="^(-?x( and -?y)?( and -?z)?|-?y( and -?z)?|-?z)$")
     ] = None
     """
-    Only for a distance to a line outside the sketch, such as an edge: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. So it stays on that side when the line moves, and is a problem if it can't. Left out, it is the side where the sketch is drawn.
+    Only for a distance to a line outside the sketch, such as an edge, or a horizontal or vertical one to a point there, such as a corner: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. So it stays on that side when the line or point moves, and is a problem if it can't. Left out, it is the side where the sketch is drawn.
     """
     label: Position | None = None
     """

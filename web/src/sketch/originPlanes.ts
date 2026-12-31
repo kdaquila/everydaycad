@@ -37,6 +37,15 @@ export const squareOf = ({ on, plane }: OnMade, distance: number): PlaneSquare =
   far: [MADE * distance, MADE * distance],
 });
 
+/** All the way around a square, back to where it starts. */
+export const cornersOf = ({ near: [a, b], far: [c, d] }: PlaneSquare): Position[] => [
+  [a, b],
+  [c, b],
+  [c, d],
+  [a, d],
+  [a, b],
+];
+
 const side = (value: number) => (value < -1e-9 ? -1 : 1);
 const isBetween = (value: number, a: number, b: number) =>
   value >= Math.min(a, b) && value <= Math.max(a, b);

@@ -29,15 +29,20 @@ type Rule = Pick<Sketch["constraints"][number], "kind"> & { items: string[]; abo
 
 export const BOTH_FIXED = "Nothing can move either of these. Pick something in the sketch too.";
 
-/** Why a constraint can't be about an axis, or nothing. The engine has the same rules, in format.py. */
-export function whyNotAxis({ kind, items }: Rule) {
-  if (!items.some(isAxis)) return undefined;
-  if (kind === "equal") return "An axis goes on forever, so nothing can be as long.";
-  if (kind === "midpoint") return "An axis goes on forever, so it has no middle.";
+/**
+ * Why a constraint can't be about an axis or a plane, or nothing. The engine has the same rules, in
+ * format.py and rebuild.py. `isEndless` says which things are such lines.
+ */
+export function whyNotAxis({ kind, items }: Rule, isEndless: (id: string) => boolean = isAxis) {
+  const found = items.find(isEndless);
+  if (found === undefined) return undefined;
+  const it = found.endsWith("/plane") ? "A plane" : "An axis";
+  if (kind === "equal") return `${it} goes on forever, so nothing can be as long.`;
+  if (kind === "midpoint") return `${it} goes on forever, so it has no middle.`;
   if (kind === "horizontal" || kind === "vertical")
-    return `An axis can't turn. Pick a ${items.length > 1 ? "point" : "line"}.`;
+    return `${it} can't turn. Pick a ${items.length > 1 ? "point" : "line"}.`;
   if (kind === "symmetric")
-    return "An axis can only be the line to mirror across. Pick the two things first.";
-  if (kind === "polygon") return "An axis can't be the side of a shape.";
+    return `${it} can only be the line to mirror across. Pick the two things first.`;
+  if (kind === "polygon") return `${it} can't be the side of a shape.`;
   return items.length > 1 && items.every(isFixed) ? BOTH_FIXED : undefined;
 }

@@ -12,7 +12,7 @@ export interface Where {
   at: Position;
   /** For something straight. */
   ends?: [Position, Position];
-  /** Whether it goes on forever, as an axis does. Then `ends` are just two places on it. */
+  /** Whether it goes on forever, as an axis or a plane does. Then `ends` are just two places on it. */
   isEndless?: boolean;
   radius?: number;
   /** The id of the point it is around, if that has one. */
@@ -39,7 +39,9 @@ export function finder(sketch: Sketch): Find {
     if (isOutside(id)) {
       const edge = edgeCalled(sketch, id);
       const [a, b] = edge?.points ?? [];
-      return a && (b ? { at: middle(a, b), ends: [a, b] } : { at: a, radius: edge?.radius });
+      if (!edge || !a) return undefined;
+      if (!b) return { at: a, radius: edge.radius };
+      return { at: middle(a, b), ends: [a, b], ...(edge.endless && { isEndless: true }) };
     }
     const point = points.get(id);
     if (point) return { at: point };

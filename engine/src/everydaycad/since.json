@@ -2360,6 +2360,7 @@
     "items: tangent ss": "0.1",
     "items: vertical l": "0.1",
     "items: vertical pp": "0.1",
+    "names: a corner, plane, axis, point or UCS, in a constraint or dimension": "0.2",
     "names: an edge by where it starts and ends": "0.2",
     "names: something in another sketch, in a constraint or dimension": "0.2",
     "names: the side of a round face": "0.2"

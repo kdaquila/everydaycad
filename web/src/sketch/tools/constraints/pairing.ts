@@ -1,6 +1,7 @@
 import type { EcadFile, Position, Sketch } from "@/format";
 import { BOTH_FIXED, isAxis, isFixed, whyNotAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
+import { readMarker } from "@/sketch/markers";
 import { edgeCalled, isOutside } from "@/sketch/outside";
 import { partnerOf, typeOf } from "@/sketch/handles";
 import type { Constraint } from "@/sketch/rules";
@@ -250,11 +251,13 @@ const PICKY: Partial<Record<ToolId, Constraint["kind"]>> = {
   equal: "equal",
 };
 
-/** Why this tool can't take one more pick, if that is an axis. */
-export function whyNotPick(tool: ToolId, picks: Pick[], { id }: Pick) {
+/** Why this tool can't take one more pick, if that is an axis or a plane. */
+export function whyNotPick(tool: ToolId, picks: Pick[], { id, kind: seenAs }: Pick) {
   if (tool === "symmetric" && picks.length > 1) return undefined;
   const kind = PICKY[tool];
-  return kind ? whyNotAxis({ kind, items: [id] }) : undefined;
+  // An axis of a step can also go through the sketch, and then it is a point.
+  const isEndless = () => isAxis(id) || (seenAs === "line" && readMarker(id) !== undefined);
+  return kind ? whyNotAxis({ kind, items: [id] }, isEndless) : undefined;
 }
 
 /** The constraints that these picks make. */

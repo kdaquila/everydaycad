@@ -15,7 +15,9 @@ import { squareOf } from "@/sketch/originPlanes";
 import { type Plane, toSpace } from "@/sketch/plane";
 import { linesOf } from "@/sketch/lines";
 import { AXIS_COLORS, Planes, Square } from "@/sketch/Planes";
-import { useSketch } from "@/sketch/state";
+import { rulesOf } from "@/sketch/rules";
+import { canTie, useOpenSketch, useSketch } from "@/sketch/state";
+import { itemsOf } from "@/sketch/tools/editing/reshape";
 import { hiddenAtFirst } from "@/sketch/shown";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
@@ -34,7 +36,7 @@ import {
   outlineOf,
   spotOf,
 } from "./bases";
-import { ends } from "./looks";
+import { ends, UCS } from "./looks";
 import type { Line } from "./maths";
 import { isPlain, numberOf, ownId, previewOf, wayOf } from "./mode";
 import { directionOf, pickNext, spotIn } from "./reading";
@@ -42,8 +44,6 @@ import { type Draft, type Taken, usePlane } from "./state";
 
 /** How long the lines of a preview are, as a part of the distance from the camera. */
 const REACH = 0.13;
-/** The same for the three directions of a UCS that is there already. */
-const SMALL = 0.07;
 
 const line = (plane: Plane, ...at: Position[]) =>
   at.flatMap((end) => toSpace(plane, end).toArray());
@@ -234,6 +234,11 @@ function Made() {
   const aimedByMirror = useAimedPlane((state) => state.aimed);
   const aimed = usePlane((state) => state.aimed) ?? aimedByMirror;
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
+  // Those of the open sketch that a click can take are lit up there.
+  const isTying = useSketch(({ open, tool }) => open !== undefined && canTie(tool));
+  const sketch = useOpenSketch();
+  /** What the open sketch is tied to already, for its dimensions to end somewhere. */
+  const tied = useMemo(() => new Set(sketch && rulesOf(sketch).flatMap(itemsOf)), [sketch]);
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
@@ -245,14 +250,17 @@ function Made() {
     if (draft && id === ownId(draft) && (isPlain(draft) || !wayOf(draft))) return undefined;
     if (doomed.has(id)) return "doomed";
     if (pointed?.kind === "step" && pointed.name === id) return "aimed";
-    if (isSketching) return undefined;
-    const isAsking = draft !== undefined || isMirrorAsking;
+    const isInReach = isTying || tied.has(on);
+    if (isSketching && !isInReach) return undefined;
+    const isAsking = isInReach || draft !== undefined || isMirrorAsking;
     const isSelected = selected.some(({ kind, name }) => kind === "step" && name === id);
     const eye = eyes.get(id);
     const isAway = switched.has(id) || eye === "hidden" || (hidden.has(part) && eye !== "alone");
     // What the tool is making always shows.
     const isOut = isAway && !(draft && id === ownId(draft));
     if (isOut && (isAsking || !isSelected)) return undefined;
+    // They are only in reach while sketching, and not what someone looks at.
+    if (isInReach) return "faint";
     if (isAsking) return aimed?.on === on ? "aimed" : "plain";
     if (isSelected) return "selected";
     return eye === undefined && document && hiddenAtFirst(document).has(id) ? undefined : "faint";
@@ -264,8 +272,10 @@ function Made() {
         if (!look) return null;
         return (
           <group key={plane.id}>
-            <Square square={squareOf(plane, distance)} look={look} />
-            {plane.on.endsWith("/ucs") && <Directions plane={plane.plane} reach={SMALL} />}
+            {!(isSketching && plane.on.endsWith("/ucs")) && (
+              <Square square={squareOf(plane, distance)} look={look} />
+            )}
+            {plane.on.endsWith("/ucs") && <Directions plane={plane.plane} reach={UCS} />}
           </group>
         );
       })}
@@ -285,7 +295,7 @@ function Made() {
 function ReadyMade({ draft, aimed }: { draft: Draft; aimed: Taken }) {
   const { picks } = pickNext(draft, aimed, () => false);
   const plane = previewOf({ ...draft, picks })?.plane;
-  return plane && <Directions plane={plane} reach={SMALL} />;
+  return plane && <Directions plane={plane} reach={UCS} />;
 }
 
 /** Everything about planes, axes, points and coordinate systems in the 3D view. */

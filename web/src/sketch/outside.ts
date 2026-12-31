@@ -9,14 +9,15 @@ import { useServer } from "@/server/store";
 import { currentDocument } from "@/state/file";
 
 import { placeOf, useBuilt } from "./built";
+import { readMarker, seenAsMarker } from "./markers";
 import { alongIn, drawnCalled, isBefore, kindCalled } from "./others";
 import { type Plane, planeOf } from "./plane";
 import { IN_PIECES, readSide, sideCalled, type Stretch } from "./sides";
 import { tidySpot } from "./snap";
 
 /*
- * What a sketch can be tied to outside itself: the edges and faces of parts that earlier steps made,
- * and the points and shapes of earlier sketches.
+ * What a sketch can be tied to outside itself: the edges, faces and corners of parts that earlier steps
+ * made, their planes, axes, points and coordinate systems, and the points and shapes of earlier sketches.
  */
 
 /** Whether a constraint or dimension means something outside its sketch by this name. */
@@ -305,12 +306,26 @@ export function whyNotTie(document: EcadDocument | undefined, sketch: Sketch, na
     : "That is made after this sketch. Only what is made before it can hold it.";
 }
 
-/** The parts with only those edges that this sketch can be tied to. */
+/**
+ * Whether this is the name of a corner, by the faces that meet there. Where only two do, it is the name of
+ * the edge between them, and so that is what it means to a sketch. As `is_corner` in the engine.
+ */
+export const isCorner = (name: string) => name.split("[")[0]!.split(" & ").length > 2;
+
+const NO_CORNER =
+  "Only two faces meet in that corner, so it has the same name as their edge. Put a point of your own there with Point, and use that.";
+
+/** Why a sketch can't be tied to this corner of a part, or nothing. */
+export const whyNotCorner = (document: EcadDocument | undefined, sketch: Sketch, name: string) =>
+  whyNotTie(document, sketch, name) ?? (isCorner(name) ? undefined : NO_CORNER);
+
+/** The parts with only those edges and corners that this sketch can be tied to. */
 export function partsToTie(parts: Solid[], sketch: Sketch): Solid[] {
   const document = currentDocument();
   return parts.map((part) => ({
     ...part,
     edges: part.edges.filter(({ name }) => !whyNotTie(document, sketch, name)),
+    corners: part.corners.filter(({ name }) => !whyNotCorner(document, sketch, name)),
   }));
 }
 
@@ -322,8 +337,8 @@ function drawnBefore(sketch: Sketch, name: string) {
 }
 
 /**
- * An edge or face of a part, or something in an earlier sketch, as the sketch sees it. With `WHOLE`
- * after its name it is all of an edge or line.
+ * An edge, face or corner of a part, something in an earlier sketch, or a plane, axis, point or UCS, as
+ * the sketch sees it. With `WHOLE` after its name it is all of an edge or line.
  */
 export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefined {
   const built = useBuilt.getState().sketches.get(sketch.id)?.outside[name];
@@ -339,6 +354,10 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
     const whole = wholeAlong(place.plane, along);
     return typeof whole === "string" ? undefined : whole;
   }
+  if (readMarker(plain)) {
+    const seen = isWhole ? undefined : seenAsMarker(place.plane, plain);
+    return typeof seen === "string" ? undefined : seen;
+  }
   if (readSide(plain)) {
     const stretches = sideNow(sketch, plain);
     if (!stretches || (isWhole && stretches.length > 1)) return undefined;
@@ -353,6 +372,9 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
     }
     const face = part.faces.find((each) => each.name === name);
     if (face) return seenAsFace(place.plane, part, face);
+    const corner = isCorner(name) && part.corners.find((each) => each.name === name);
+    if (corner)
+      return seenAlong(place.plane, { points: [new Vector3(...corner.at)], isExact: true });
   }
   return undefined;
 }
@@ -388,6 +410,13 @@ export function whyNotWhole(sketch: Sketch, name: string) {
   if (!place || !edge) return "That can't be found.";
   const whole = wholeFrom(place.plane, edge);
   return typeof whole === "string" ? whole : undefined;
+}
+
+/** Why a plane isn't a line here, or nothing. */
+export function whyNotMarker(sketch: Sketch, name: string) {
+  const plane = placeOf(sketch)?.plane;
+  const seen = plane && seenAsMarker(plane, name);
+  return typeof seen === "string" ? seen : undefined;
 }
 
 type Rule = Sketch["constraints"][number] | Sketch["dimensions"][number];

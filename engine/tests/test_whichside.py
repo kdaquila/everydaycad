@@ -175,7 +175,7 @@ def test_a_sketch_that_looks_from_behind_says_the_same():
     assert sketch.places[box.corners[0]][0] == near(52 * x)
 
 
-def test_only_a_line_outside_gives_a_side():
+def test_a_plain_distance_to_a_point_has_no_side():
     plate = Plate()
     marks = plate.part.add_sketch("Marks")
     marks.circle(4, at=("wide", 5))
@@ -187,11 +187,11 @@ def test_only_a_line_outside_gives_a_side():
     sketch.vertical(line)
     sketch.dimension(line, middle, value=3)
     end = sketch.data.points[2].id
-    level = sketch.dimension(end, middle, value=3, kind="horizontal")
-    sketch.dimension(end, middle, value=16)
-    assert sides(sketch) == [None, None, None]
+    sketch.dimension(end, middle, value=3, kind="horizontal")
+    around = sketch.dimension(end, middle, value=16)
+    assert sides(sketch) == [None, "-x", None]
     with pytest.raises(ValueError, match="has no side"):
-        sketch.set_dimension(level, 3, side="x")
+        sketch.set_dimension(around, 16, side="x")
     assert plate.model.problems == []
     # As if someone wrote it by hand.
     sketch.data.dimensions[0].side = "x"

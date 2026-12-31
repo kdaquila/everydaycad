@@ -950,6 +950,10 @@ class OutsideShape(BaseModel):
     """
     Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count.
     """
+    endless: bool | None = None
+    """
+    Whether it is a line that goes on forever, as a plane or an axis does. Then the two points are just places on it.
+    """
 
 
 type Outside = dict[str, OutsideShape]

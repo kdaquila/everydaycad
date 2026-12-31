@@ -155,7 +155,8 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Construction lines only, with no separate centerline. Dimensioning to one offers the diameter.
 - Mirror, copy and paste, project outside edges, and trace a picture.
 - Constraints, dimensions and Project can use the points and lines of an earlier sketch, as they can with edges of parts. Only an earlier one, so nothing goes round in a circle.
-- A distance to a line outside the sketch, such as an edge, stays on its side of that when the part changes. If that can't be, it is flagged, and it never jumps over.
+- Constraints and dimensions can also use corners of parts, and planes, axes, points and coordinate systems made before the sketch. A plane has to stand straight up from it, and is a line there. A coordinate system is only its point. These show while a tool can use them, and one that can't be used says why.
+- A distance to a line outside the sketch, such as an edge, or a horizontal or vertical one to a point there, stays on its side of that when the part changes. If that can't be, it is flagged, and it never jumps over.
 - Pictures to trace stay beside the file, in a folder called `pictures`. The file only has their name and place, so it stays small. Whoever moves the file has to take that folder along.
 
 ### Trimming and moving

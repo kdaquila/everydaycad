@@ -1,12 +1,12 @@
-"""Which side of a line outside a sketch a distance is on.
+"""Which side of something outside a sketch a distance is on.
 
-That line can grow or move past the place where the sketch was drawn. So a
+A line or a point there can grow or move past the place where the sketch was drawn. So a
 distance to it says which way it goes from there, by the axes of the document, in the
 words that `told.py` has. `outside.py` puts that into the sketch, and `relations.py`
 goes by it. `whichSide.ts` says it the same way in the page.
 
-As it is a way and not left or right, it could also say where something is next to a
-point or a circle. Nothing does that yet.
+To a point, only a horizontal or vertical distance has a side. A plain one can go
+anywhere around it, as a lever does, so there is no wrong side to be on.
 """
 
 import math
@@ -27,6 +27,9 @@ from everydaycad.relations import (
 )
 from everydaycad.told import along
 
+STRAIGHT = {"horizontal", "vertical"}
+SIDED = {"distance", "diameter", *STRAIGHT}
+"""The dimensions that go one way or the other from something outside a sketch."""
 NEAR = 1e-5
 """Closer than this, in mm, it is on neither side."""
 
@@ -87,6 +90,9 @@ def _astray(sketch: Sketch, place: Place) -> Collection[tuple[Dimension, Spot]]:
         size = math.hypot(*said)
         off = (said[0] * way[0] + said[1] * way[1]) / (size or 1)
         if off < -NEAR:
+            if rule.kind in STRAIGHT:
+                found.append((rule, (-2 * way[0], -2 * way[1])))
+                continue
             # As far away as it was, and right where it says.
             far = math.hypot(*way) / size
             by = said[0] * far - way[0], said[1] * far - way[1]
@@ -96,16 +102,27 @@ def _astray(sketch: Sketch, place: Place) -> Collection[tuple[Dimension, Spot]]:
 
 def _way(sketch: Sketch, place: Place, rule: Dimension) -> Spot | None:
     """The shortest way from a line outside to what is in the sketch, as long as it is
-    far. None if it isn't between those, or if there is nothing between them."""
-    if rule.kind not in {"distance", "diameter"} or len(rule.items) != 2:
+    far, or how far along x or y it is from a point there. None if it isn't between
+    those, or if there is nothing between them."""
+    if rule.kind not in SIDED or len(rule.items) != 2:
         return None
     if is_fixed(rule.items[0]) == is_fixed(rule.items[1]):
         return None
     own, other = sorted(rule.items, key=is_fixed)
     lines, at = segments(sketch), place.points
-    if "/" not in other or other not in lines:
+    if "/" not in other:
         return None  # The origin and the axes never move.
-    spot = at.get(lines[own][0] if own in lines else centers(sketch).get(own, own))
+    rounds = centers(sketch)
+    spot = at.get(lines[own][0] if own in lines else rounds.get(own, own))
+    if rule.kind in STRAIGHT:
+        there = at.get(rounds.get(other, other))
+        if not spot or not there:
+            return None
+        x, y = spot[0] - there[0], spot[1] - there[1]
+        way = (x, 0.0) if rule.kind == "horizontal" else (0.0, y)
+        return way if math.hypot(*way) > NEAR else None
+    if other not in lines:
+        return None
     way = _from_line(at, lines[other], spot) if spot else (0.0, 0.0)
     return way if math.hypot(*way) > NEAR else None
 
