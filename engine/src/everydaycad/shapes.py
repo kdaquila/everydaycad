@@ -43,7 +43,7 @@ from nanocct.gp import gp_Pnt
 from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound, untagged
 from everydaycad.naming import NamedSolid
-from everydaycad.placing import DRAWN, Placing
+from everydaycad.placing import DRAWN, Placing, Triple
 from everydaycad.runs import Run, Runs, Told, along, read
 
 AND = " & "
@@ -255,7 +255,7 @@ class _Namer:
         self._touching: dict[Face, set[str]] = {}
         self._as_piece: dict[Face, set[str]] = {}
         self._known_around: dict[Face | Edge | Vertex, set[str]] = {}
-        self._known_ends: dict[str, Counter[tuple[str, str]]] = {}
+        self._known_ends: dict[str, dict[tuple[str, str], list[Triple]]] = {}
 
     def name[T: (Face, Edge, Vertex)](
         self, things: list[_Unnamed[T]]
@@ -328,23 +328,28 @@ class _Namer:
         having: Mapping[str, Set[int]],
     ) -> Told | None:
         """Where it starts and ends, if no other edge between the same faces has the
-        same start and end."""
+        same start and end. One that goes back between them has to go another way as
+        well. Otherwise it would fit as soon as the two change places."""
         if "?" in meeting.split(AND) or not (run := self._run_as(thing, meeting)):
             return None
         if meeting not in self._known_ends:  # A coil has hundreds that are alike.
             alike = set.intersection(*(set(having[it]) for it in meeting.split(AND)))
-            self._known_ends[meeting] = Counter(
-                pair
-                for index in alike
-                if (its := self._run_as(things[index], meeting))
-                for pair in product(*its.ends(self._names))
-            )
-        count = self._known_ends[meeting]
+            known: dict[tuple[str, str], list[Triple]] = {}
+            for index in alike:
+                if its := self._run_as(things[index], meeting):
+                    for pair in product(*its.ends(self._names)):
+                        known.setdefault(pair, []).append(its.way)
+            self._known_ends[meeting] = known
+        known = self._known_ends[meeting]
         starts, ends = (sorted(it, key=self._age) for it in run.ends(self._names))
         for start, end in product(starts, ends):
             told = Told(meeting, start, end, along(run.way))
+            if len(known[start, end]) > 1:
+                continue
+            if any(told.is_way(way) for way in known.get((end, start), [])):
+                continue
             # An imported face can have a name that would be read in another way.
-            if count[start, end] == 1 and read(str(told)) == told:
+            if read(str(told)) == told:
                 return told
         return None
 

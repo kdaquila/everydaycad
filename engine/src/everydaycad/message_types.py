@@ -1819,7 +1819,7 @@ class FaceShape(BaseModel):
 
 class EdgeRun(BaseModel):
     """
-    Where an edge starts and ends, with the first of its faces on the left. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed.
+    Where an edge starts and ends, with the first of its faces on the left. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.
     """
 
     model_config = ConfigDict(

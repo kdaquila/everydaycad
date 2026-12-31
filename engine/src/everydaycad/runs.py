@@ -11,6 +11,8 @@ their names are `bar/o1 & bar/top[from cut/l1, to cut/l5, along y]`, and the sam
   the document. If it is slanted, that is `along x and -y`. It has to be within 60
   degrees of that. On a copy of a part, it is as on the original.
 
+Only edges with a round or curved face beside them have such a name.
+
 Both have to be true. Turn the sketch of the bar over, and the start and end swap, so on
 their own they would mean the other edge. But then the way no longer fits. After half a
 turn it doesn't either. `fits.ts` in the page follows the same rule.
@@ -21,7 +23,7 @@ from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
 from math import hypot
 
-from build123d import Edge, Face, Vertex
+from build123d import Edge, Face, GeomType, Vertex
 from nanocct import TopoDS
 from nanocct.TopAbs import TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp, TopExp_Explorer
@@ -123,10 +125,14 @@ class Runs:
         self._around = around
         self._place = place
         self._ways: dict[Face, dict[Edge, TopoDS.TopoDS_Edge]] = {}
+        self._flat: dict[Face, bool] = {}
 
     def find(self, pieces: Sequence[Edge], faces: Sequence[Face]) -> Run | None:
         """For an edge in one or more pieces, with the first of these faces on the left.
-        None if it is closed, or if that isn't certain."""
+        None if it is closed, or if that isn't certain. Two flat faces only meet in one
+        straight line. All pieces of that go the same way, so it tells nothing."""
+        if all(map(self._is_flat, faces)):
+            return None
         left = self._ways_round(faces[0])
         starts: list[Vertex] = []
         ends: list[Vertex] = []
@@ -151,6 +157,11 @@ class Runs:
             (way.X, way.Y, way.Z),
         )
         return run.before(self._place)
+
+    def _is_flat(self, face: Face) -> bool:
+        if face not in self._flat:
+            self._flat[face] = face.geom_type == GeomType.PLANE
+        return self._flat[face]
 
     def _ways_round(self, face: Face) -> dict[Edge, TopoDS.TopoDS_Edge]:
         """The edges of a face, each the way that has the face on its left. Open CASCADE

@@ -140,6 +140,27 @@ def test_what_had_a_name_keeps_it():
             assert "[from" not in edge.name
 
 
+def test_pieces_of_a_straight_edge_are_not_told_apart_by_that():
+    """They go the same way, so nothing would notice if their ends changed places."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(60, 20)
+    part.extrude(outline, 6, name="Plate")
+    # Three slots across it, by the same two lines each.
+    slot = part.add_sketch("Slot", on="plate/top")
+    slot.rectangle(5, 40, at=(10, -10))
+    cut = part.cut(slot, 3, name="Slot")
+    part.array_line(cut, "X", 15, count=3, name="Row")
+    assert not any("[from" in it.name for it in part.edges)
+    assert all(it.run is None for it in find_shapes(part_solid(model)).edges)
+
+
+def part_solid(model: Model) -> NamedSolid:
+    [solid] = model.rebuild().parts.values()
+    return solid
+
+
 def test_a_copy_of_a_part_has_the_same_names_wherever_it_is():
     model, part = blade()
     names = [it.name for it in alike(part, RIM)]
