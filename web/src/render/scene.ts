@@ -18,6 +18,7 @@ import {
   type Texture as Picture,
   Vector3,
 } from "three";
+import { ExpressionNode, MeshPhysicalNodeMaterial } from "three/webgpu";
 
 import { type Solid, threadStart } from "@/server/shapes";
 import { place } from "@/view/Camera";
@@ -130,6 +131,34 @@ function tangentsOf(
   return found;
 }
 
+/**
+ * The ground, which only the camera sees, also through clear parts. A part would mirror it, and shiny
+ * metal shows little else, so its upright sides would come out nearly black. They mirror the room
+ * instead, as in the 3D view. Light passes through it from below, for the same reason.
+ */
+function groundOf(color: Color, camera: PerspectiveCamera | OrthographicCamera, pose: Pose) {
+  const surface = new MeshPhysicalNodeMaterial({
+    color,
+    roughness: 1,
+    metalness: 0,
+    specularIntensity: 0,
+    // Light goes by this, so for that it is hardly there. With 0 the tracer would leave it out.
+    // What a ray sees goes by `opacityNode`.
+    transparent: true,
+    opacity: 1e-3,
+  });
+  // Where a ray hits, and back along it. three.js has nodes for that, but the tracer 0.0.31 loses the
+  // functions behind them with three.js 0.188. So these are the names that it uses itself.
+  const hit = "graphVertexData.position.xyz";
+  const [toward, from] = [axes(pose).back, camera.position].map(
+    ({ x, y, z }) => `vec3f(${[x, y, z].map((part) => part.toExponential()).join(", ")})`,
+  );
+  const toCamera = camera instanceof OrthographicCamera ? toward : `normalize(${from} - ${hit})`;
+  const isSeen = `select(0.0, 1.0, distance(graphView, ${toCamera}) < 1e-3)`;
+  Object.assign(surface, { opacityNode: new ExpressionNode(isSeen, "float") });
+  return new Mesh(new PlaneGeometry(), surface);
+}
+
 function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
   const camera = isOrthographic ? new OrthographicCamera() : new PerspectiveCamera();
   place(camera, pose, width / height);
@@ -184,15 +213,8 @@ export function makeScene(subject: Subject, thread?: Picture) {
     : camera.position.z > floor;
   if (isFromAbove) {
     const { r, g, b } = behind.clone().multiplyScalar(Math.PI);
-    const ground = new Mesh(
-      new PlaneGeometry(),
-      new MeshPhysicalMaterial({
-        color: new Color(r / onGround.r, g / onGround.g, b / onGround.b),
-        roughness: 1,
-        metalness: 0,
-        specularIntensity: 0,
-      }),
-    );
+    const color = new Color(r / onGround.r, g / onGround.g, b / onGround.b);
+    const ground = groundOf(color, camera, subject.pose);
     ground.position.set(around.center.x, around.center.y, floor);
     ground.scale.setScalar(around.radius * 400);
     scene.add(ground);

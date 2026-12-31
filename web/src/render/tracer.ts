@@ -8,6 +8,7 @@ import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 import { exposure } from "@/view/looks";
 
 import { Denoiser } from "./guides";
+import { keepGoing } from "./pace";
 import { makeScene, type Subject, threadFor } from "./scene";
 import { nextPicture } from "./steps";
 
@@ -69,12 +70,20 @@ async function makeRenderer({ width, height }: Subject) {
   return renderer;
 }
 
+function queueOf(renderer: WebGPURenderer) {
+  // The types leave it out.
+  const device: unknown = Reflect.get(renderer.backend, "device");
+  if (!(device instanceof GPUDevice)) throw new Error("There is no graphics chip.");
+  return device.queue;
+}
+
 export async function startTracing(
   subject: Subject,
   first: Wanted,
   { onProgress, onPicture, onNoPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
   const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
+  const queue = queueOf(renderer);
   const tracer = new WebGPUPathTracer(renderer);
   const denoiser = new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
@@ -86,7 +95,7 @@ export async function startTracing(
   let isRunning = false;
   let isOver = false;
   let hasScene = false;
-  let frame = 0;
+  let stopSteps: (() => void) | undefined;
   /** Samples that every pixel has. */
   let have = 0;
   let shownAt = 0;
@@ -127,20 +136,21 @@ export async function startTracing(
   function halt() {
     turn += 1;
     isRunning = false;
-    cancelAnimationFrame(frame);
+    stopSteps?.();
   }
   function run() {
     if (isRunning || isOver) return;
     isRunning = true;
-    const step = () => {
-      frame = requestAnimationFrame(step);
-      try {
-        tracer.renderSample();
-      } catch (problem) {
-        fail(problem);
-      }
-    };
-    frame = requestAnimationFrame(step);
+    stopSteps = keepGoing(
+      () => {
+        try {
+          tracer.renderSample();
+        } catch (problem) {
+          fail(problem);
+        }
+      },
+      () => queue.onSubmittedWorkDone(),
+    );
   }
   function show(samples: number) {
     isGrainy = !wanted.denoise;

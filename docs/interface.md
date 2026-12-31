@@ -158,6 +158,8 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `tracer.ts` has the two big libraries, `three-gpu-pathtracer` and `oidn-webgpu`, which removes the grain. Only `mode.ts` loads it, for the first render. What the second one goes by is in `web/public`: `rt_hdr_alb_nrm.tza`, from [Intel's Open Image Denoise](https://github.com/RenderKit/oidn-weights), with its license in `denoiser-license.txt`. So nothing comes from the internet.
   - `scene.ts` makes a scene of its own from `visibleParts()`, so what is cut off or hidden isn't in it. `room.ts` makes the light. Both read the same looks and numbers as Realistic.
   - **What a look can do later has to show in a render too.** It goes from `Look` in `state/materials.ts` into `surfaceOf` in `scene.ts`: `layersOf` in `view/realMaterial.ts` gives coat and sheen to both. Threads are there as `normalMap`, on a mesh of their own.
+  - The ground in `scene.ts` is only there for the camera, so that metal doesn't mirror it. [Why, and what breaks easily](engine-findings.md#the-sun-and-the-ground).
+  - `pace.ts` keeps it going while the page is covered.
   - Only Chrome on Windows was tried, with Intel graphics.
   - `guides.ts` draws what helps the denoiser with clear parts. What changes the plain color of a surface has to be in there as well.
   - The picture is a plain canvas over the 3D view, and only whole pictures are copied into it. So with Denoise on, nobody sees grain.

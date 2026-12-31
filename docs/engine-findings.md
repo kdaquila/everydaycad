@@ -827,10 +827,26 @@ Until a whole picture without grain is there, counted from opening the page:
 - 8 samples without grain are already a good picture. More of them mostly make soft shadows and reflections cleaner.
 - The page stays usable. The longest it stood still was 0.26 s.
 
+Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everydaycad/issues/393), in the app, with the same graphics chip. The view had 1066 × 856 pixels, the render 64 samples, and the programs for the graphics chip were already there from an earlier render. Other programs were running too, but little else used the graphics chip.
+
+| What | 13,140 triangles | 64,548 triangles |
+|---|---|---|
+| Getting ready | 1.7 s | 2.1 s |
+| 64 samples | 29.4 s, so 0.46 s each | 29.7 s, so 0.46 s each |
+| Removing the grain, after 8 samples and at the end | 3.4 s and 3.3 s | 3.4 s and 3.3 s |
+| All of it, with some waiting in between | 38 s | 39 s |
+
+- **Only fewer pixels or samples would make it faster.** 3 or 4 bounces of light take as long as 8, and so do more or less work at a time (0.41 to 0.46 s for each sample).
+- **A render nearly stood still when its page was covered.** A browser then gives a page one frame a second, or none, and there was one step per frame: 29 samples took 91 s. Now `pace.ts` goes on as soon as the graphics chip is done, and those times above are from a page like that. A page that was in view the whole time was not measured, nor one in a background tab of Chrome.
+
 ### The sun and the ground
 
 - **The sun is a small bright disk in the picture of the room**, 3° across, and not a lamp of three.js. It has the same strength, and its shadow gets softer farther from the part, as a real one does. A lamp works too, but its shadow is sharp everywhere.
 - **The ground is as bright as the background of the view.** The tracer can't draw only a shadow, so there is a real ground. Its color is worked out from the light that falls on it, so that it comes out as the color of the view. That was exact to 1 in 255 at the edges of four pictures. So there is no horizon, only the shadow.
+- **Only the camera sees the ground.** Metal shows little but what it mirrors, and seen from above, upright sides mirror the ground. So brass came out nearly black, as `rgb(42, 27, 6)`, where the 3D view has `rgb(147, 106, 40)`. Now a ray from a part goes through the ground and finds the room, as in the 3D view, and the two come out alike. What a part gives up for that is a mirror image of its own shadow.
+  - The ground is nearly clear for light (`opacity`), and `opacityNode` makes it solid for a ray that comes straight from the camera.
+  - Two things that seem simpler don't work. With an `opacity` of 0, the tracer leaves the ground out, with the shadow. With `visibleToShadowRays` off, it counts the light from below twice.
+  - Nodes that need a function, such as `positionView`, fail with three-gpu-pathtracer 0.0.31 and three.js 0.188: "unresolved call target". So `scene.ts` uses names from inside the tracer. **Try a render after each update of one of the two.**
 
 ### Curves
 

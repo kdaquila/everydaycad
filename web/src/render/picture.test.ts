@@ -1,4 +1,5 @@
 import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Texture, Vector2, Vector3 } from "three";
+import { MeshPhysicalNodeMaterial } from "three/webgpu";
 import { expect, test } from "vite-plus/test";
 
 import { boxForTest } from "@/section/solidsForTest";
@@ -29,6 +30,11 @@ const meshes = ({ scene }: ReturnType<typeof makeScene>) =>
 const surface = (mesh?: Mesh) => {
   if (!(mesh?.material instanceof MeshPhysicalMaterial)) throw new Error("It has no surface.");
   return mesh.material;
+};
+const groundOf = (made: ReturnType<typeof makeScene>) => {
+  for (const mesh of meshes(made))
+    if (mesh.material instanceof MeshPhysicalNodeMaterial) return mesh.material;
+  throw new Error("There is no ground.");
 };
 /** How many of 255 steps of a screen two colors are apart. */
 const apart = (one: Color, two: Color) =>
@@ -82,12 +88,45 @@ test.each<Light>(["studio", "workshop", "outdoors"])(
   "in %s, the empty ground can't be told from the background",
   (light) => {
     const made = makeScene(subject({ light }));
-    const { color } = surface(meshes(made)[1]);
+    const { color } = groundOf(made);
     const lit = color
       .clone()
       .multiply(pictureOfRoom(light).onGround)
       .multiplyScalar(1 / Math.PI);
     expect(apart(toneMapped(lit), linear("#3b4045"))).toBeLessThan(1);
+  },
+);
+
+const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
+
+/** The light of the room from one way, as a part mirrors it. */
+function roomToward(light: Light, toward: Vector3) {
+  const { picture, width, height } = pictureOfRoom(light);
+  const row = Math.floor((Math.asin(toward.y) / Math.PI + 0.5) * height);
+  const column = Math.floor((Math.atan2(toward.z, toward.x) / (2 * Math.PI) + 0.5) * width);
+  return new Color().fromArray(picture, (row * width + (column % width)) * 4);
+}
+
+test.each<Light>(["studio", "workshop", "outdoors"])(
+  "in %s, an upright side of brass mirrors the room below and not the dark ground",
+  (light) => {
+    // Only what the camera looks at itself can be the ground. This can't be tried without a graphics
+    // chip, so here is only that it is set.
+    for (const isOrthographic of [true, false]) {
+      const ground = groundOf(makeScene(subject({ light, isOrthographic })));
+      expect(ground.opacityNode).toBeTruthy();
+      expect(ground.transparent).toBe(true);
+      expect(ground.opacity).toBeGreaterThan(0); // It would be left out, with its shadow.
+      expect(ground.opacity).toBeLessThan(0.01);
+    }
+
+    const { color } = lookOf(null, "brass");
+    for (const down of [0.2, 0.5, 0.8])
+      for (let turn = 0; turn < 6; turn++) {
+        const toward = new Vector3(Math.cos(turn), Math.sin(turn), -down).normalize();
+        const seen = screen(roomToward(light, toward).multiply(linear(color)));
+        expect(255 * seen.r).toBeGreaterThan(100);
+      }
   },
 );
 
@@ -114,8 +153,6 @@ test("clear parts are see-through, and light goes straight on in them", () => {
     opacity: 1,
   });
 });
-
-const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
 
 test("a clear surface comes out as when the colors are mixed on the screen", () => {
   for (const gray of [0.02, 0.6]) {
@@ -184,7 +221,9 @@ test("a coat and a sheen are in a render, and only where a look has them", () =>
   const coat = { amount: 0.8, roughness: 0.2 };
   const sheen = { amount: 0.6, roughness: 0.4 };
   const parts = [plain, { ...plain, coat, sheen }].map((look) => ({ solid: box, look }));
-  const [without, layered] = meshes(makeScene(subject({ parts }))).map(surface);
+  const [without, layered] = meshes(makeScene(subject({ parts })))
+    .slice(0, 2)
+    .map(surface);
   expect(without).toMatchObject({ clearcoat: 0, sheen: 0 });
   expect(layered).toMatchObject({ clearcoat: 0.8, clearcoatRoughness: 0.2 });
   expect(layered).toMatchObject({ sheen: 0.6, sheenRoughness: 0.4 });
