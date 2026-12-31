@@ -257,8 +257,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
-  const on = homeOf(sketch, document);
-  const home = on !== undefined && document ? wholeOf(document, on) : undefined;
+  const its = homeOf(sketch, document);
+  const home = its !== undefined && document ? wholeOf(document, its) : undefined;
   const own = made.find((part) => part.id === home);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
