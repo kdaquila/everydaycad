@@ -8,6 +8,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from everydaycad import format
+from everydaycad.belonging import belonging_in
 from everydaycad.brought import leaning_on, let_names_follow
 from everydaycad.format_types import (
     Array,
@@ -126,7 +127,12 @@ def plan(
     """What goes when these steps and parts are taken out. To take out a copy that an
     array makes is to skip it, so all parts of that copy go."""
     parts = _with_copies(document, steps, parts)
-    inside = {step.id: step for step in document.steps if step.part in parts}
+    belonging = belonging_in(document)
+    inside = {
+        step.id: step
+        for step in document.steps
+        if (step.part or belonging.get(step.id)) in parts
+    }
     first = {id for id, step in inside.items() if format.builds(step)}
     going = needing(document, {*steps, *first}, parts)
     # What is left in those parts goes too, unless something that stays needs it.

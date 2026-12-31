@@ -19,6 +19,7 @@ import { meet, toSpace } from "@/sketch/plane";
 import { isShown } from "@/sketch/shown";
 import { baseDocument } from "@/saving/made";
 import { useSketch } from "@/sketch/state";
+import { homeOf } from "@/state/belonging";
 import { currentDocument } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
@@ -109,7 +110,7 @@ function dotUnder(
     .map(({ on, part, at }) => ({ thing: pickMade(kind, on, part), off: off(at) }));
   const drawn = shownSketches().flatMap(({ sketch, plane }) =>
     [...solvedIn(sketch).points].flatMap(([id, at]) => {
-      const thing = pickInSketch(kind, `${sketch.id}/${id}`, sketch.part);
+      const thing = pickInSketch(kind, `${sketch.id}/${id}`, homeOf(sketch, baseDocument()));
       return thing ? [{ thing, off: off(toSpace(plane, at)) }] : [];
     }),
   );
@@ -140,7 +141,7 @@ export function lineUnder(
   const drawn = shownSketches().flatMap(({ sketch, plane }) =>
     linesOf(sketch).flatMap(({ id, points }) => {
       const on = `${sketch.id}/${id}`;
-      const thing = fits(on) ? pickInSketch(kind, on, sketch.part) : undefined;
+      const thing = fits(on) ? pickInSketch(kind, on, homeOf(sketch, baseDocument())) : undefined;
       if (!thing) return [];
       const pixels = points.map((at) => pixelOf(toSpace(plane, at), lens));
       return pixels

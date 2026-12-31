@@ -19,6 +19,7 @@ import { editSketch } from "@/sketch/mode";
 import { editImport } from "@/importing/mode";
 import { editInsert } from "@/inserting/mode";
 import { editMirror } from "@/mirror/mode";
+import { homeOf } from "@/state/belonging";
 import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
 import { isMirrorImage } from "@/state/repeating";
@@ -250,8 +251,11 @@ function selectedSteps() {
   return files.currentDocument()?.steps.filter(({ id }) => ids.has(id)) ?? [];
 }
 
-const homeOf = ({ part }: Step, document: EcadDocument) =>
-  document.parts.some(({ id }) => id === part) ? part! : "";
+/** The part that a step is listed in. */
+function listedIn(step: Step, document: EcadDocument) {
+  const home = homeOf(step, document);
+  return document.parts.some(({ id }) => id === home) ? home! : "";
+}
 
 export function whyNotGroup() {
   const steps = selectedSteps();
@@ -259,7 +263,7 @@ export function whyNotGroup() {
   if (whyNotNow()) return whyNotNow();
   if (selectedNow().some(isOrigin)) return whyBuiltIn(selectedNow(), "grouped");
   if (!document || !steps.length) return "Select steps in the list first. Shift+click adds more.";
-  const homes = new Set(steps.map((step) => homeOf(step, document)));
+  const homes = new Set(steps.map((step) => listedIn(step, document)));
   if (homes.size > 1) return "A group holds steps of one part.";
   const [first] = steps;
   return first?.group !== undefined && steps.every(({ group }) => group === first.group)
@@ -272,11 +276,11 @@ export function groupSelected() {
   const document = files.currentDocument();
   const steps = selectedSteps();
   if (!document || !steps[0] || whyNotGroup()) return;
-  const part = homeOf(steps[0], document);
+  const part = listedIn(steps[0], document);
   const groups = new Set(steps.flatMap(({ group }) => group ?? []));
   const [there] = groups;
   const taken = new Set(
-    document.steps.flatMap((step) => (homeOf(step, document) === part ? (step.group ?? []) : [])),
+    document.steps.flatMap((step) => (listedIn(step, document) === part ? (step.group ?? []) : [])),
   );
   let number = 1;
   while (taken.has(`Group ${number}`)) number++;

@@ -14,8 +14,8 @@ import { Said } from "@/pieces/Said";
 
 import { Icon, type IconName } from "./Icon";
 
-const INDENT = ["", "pl-4", "pl-9"];
-const UNDER_NAME = ["ml-7", "ml-7", "ml-7"];
+const INDENT = ["", "pl-4", "pl-9", "pl-14"];
+const UNDER_NAME = ["ml-7", "ml-7", "ml-7", "ml-7"];
 
 /** Shows what something is when you hover over it. Without a description there is no card at all. */
 function Described({
@@ -85,7 +85,7 @@ export function ListRow({
   /** For the first row of a group. */
   isHeading?: boolean;
   /** How many rows this one is inside. */
-  depth?: 0 | 1 | 2;
+  depth?: 0 | 1 | 2 | 3;
   /** For a row that can hide the ones inside it. */
   fold?: { isFolded: boolean; onFold: () => void };
   isSelected?: boolean;

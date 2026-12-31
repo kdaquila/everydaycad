@@ -12,6 +12,8 @@ import type { Solid, Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { ORIGIN_PLANES, type Plane, planeOf, toSpace } from "@/sketch/plane";
+import { baseDocument } from "@/saving/made";
+import { homeOf } from "@/state/belonging";
 import { isMarker } from "@/state/edits";
 import { currentDocument, sketchIn, useCurrentDocument } from "@/state/file";
 
@@ -132,7 +134,7 @@ export function itemIn(on: string, document = currentDocument()) {
 /** The plane of a sketch where the view has it, which is along with its part. */
 export function shownPlane(sketch: Sketch): Plane | undefined {
   const place = placeOf(sketch);
-  return place && placedPlane(place.plane, places()(sketch.part));
+  return place && placedPlane(place.plane, places()(homeOf(sketch, baseDocument())));
 }
 
 /** Where a line such as row/l1 is: the plane of its sketch, and its ends in there. */

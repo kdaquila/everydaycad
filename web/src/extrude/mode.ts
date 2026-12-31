@@ -29,6 +29,7 @@ import {
   renameInFormulas,
   withNewIds,
 } from "@/state/edits";
+import { homeOf } from "@/state/belonging";
 import { wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
@@ -256,7 +257,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
-  const home = sketch.part && document ? wholeOf(document, sketch.part) : undefined;
+  const its = homeOf(sketch, document);
+  const home = its !== undefined && document ? wholeOf(document, its) : undefined;
   const own = made.find((part) => part.id === home);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";

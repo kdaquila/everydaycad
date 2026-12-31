@@ -1251,7 +1251,7 @@ export function addHoles(file: EcadFile, documentId: string, holes: Holes): Ecad
 /** `Omit` for each kind on its own. */
 type Without<Each, Name extends string> = Each extends unknown ? Omit<Each, Name> : never;
 
-/** Adds a part with the step that makes it. A sketch that isn't in a part yet goes along. */
+/** Adds a part with the step that makes it. Its sketch stays as it is, as `belonging.ts` says where that goes. */
 export function extrudePart(
   file: EcadFile,
   documentId: string,
@@ -1269,10 +1269,7 @@ export function extrudePart(
         : document,
     ),
   };
-  const joined = changeSketch(added, push.sketch, (sketch) =>
-    sketch.part ? sketch : { ...sketch, part },
-  );
-  return addExtrude(joined, documentId, { ...push, part, operation: "new" });
+  return addExtrude(added, documentId, { ...push, part, operation: "new" });
 }
 
 /** Changes everything that was chosen about an extrude, a revolve, a sweep or a cut. */
@@ -1360,7 +1357,7 @@ export const addLoft = (
   { name, ...lofted }: { name: string } & Lofted,
 ): EcadFile => addStep(file, documentId, loftFrom({ id: newId(file, "step", name), name }, lofted));
 
-/** Adds a part with the loft that makes it. Sketches that aren't in a part yet go along. */
+/** Adds a part with the loft that makes it. Its sketches stay as they are, as with `extrudePart`. */
 export function loftPart(
   file: EcadFile,
   documentId: string,
@@ -1375,12 +1372,7 @@ export function loftPart(
         : document,
     ),
   };
-  const joined = outlinesOf(lofted).reduce(
-    (before, { sketch: id }) =>
-      changeSketch(before, id, (sketch) => (sketch.part ? sketch : { ...sketch, part })),
-    added,
-  );
-  return addLoft(joined, documentId, { ...lofted, part, operation: "new" });
+  return addLoft(added, documentId, { ...lofted, part, operation: "new" });
 }
 
 /** Changes everything that was chosen about a loft. */

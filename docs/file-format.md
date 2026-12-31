@@ -102,6 +102,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **A `description`** can go on variables, parts, steps and joints, also on relationships and rigid groups. It is text for people, and can have several lines. It changes nothing that is built. Names in it are only words, so renaming a variable or a part leaves it as it is.
 - **Every part has a `material`**, which alone decides how it looks. It changes no shape. See [materials](#materials).
   - The light in the view isn't in the file.
+- **A sketch can be in no part**, which is one without `part`. While only one part uses it, the app and Python treat it as that part's own: it is listed there, and goes along when the part is hidden or deleted. That is worked out from the steps, so nobody has to write it in the file.
 - **A part can be somewhere else than where it was drawn.** `place` says where: `"place": { "moved": [40, 0, 0], "turned": { "angle": 90, "around": [0, 0, 1] } }`. It is only there for such parts, and either half can be left out.
   - First the part is turned around a line through 0, 0, 0 of the document, and then moved. `angle` is in degrees. `around` is the direction of that line. When it points at you, the part turns counter-clockwise.
   - These are always plain numbers, never formulas.
