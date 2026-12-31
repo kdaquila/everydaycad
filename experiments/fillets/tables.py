@@ -109,7 +109,8 @@ def failures(rows: list[Row]) -> None:
     helps = [it["helps"] for _, it in failed if "helps" in it]
     print(
         f"   less: {Counter(it.get('less') for it in helps)}  "
-        f"chamfer instead: {sum(bool(it.get('chamfer')) for it in helps)}"
+        f"chamfer instead: {sum(bool(it.get('chamfer')) for it in helps)}  "
+        f"with those beside it: {_yes(helps, 'with those beside it')}"
     )
     gaps = [row for row in rows if _has_gap(row)]
     print(f"   a smaller size fails and a larger one works: {len(gaps)} edges")
@@ -121,6 +122,11 @@ def failures(rows: list[Row]) -> None:
         if len(some) > 1:
             high = quantiles(some, n=20)[-1]
             print(f"   ms if it {name}: {median(some)}, one in 20 over {high:.0f}")
+
+
+def _yes(rows: list[Row], what: str) -> str:
+    some = [row[what] for row in rows if what in row]
+    return f"{sum(some)} of {len(some)}"
 
 
 def _has_gap(row: Row) -> bool:
@@ -158,6 +164,60 @@ def several(rows: list[Row]) -> None:
             print(f"{name:52} {len(some):4}  at once {_told(once)}")
             print(f"{'':58} any order {_told(turns)}")
             print(f"{'':58} best order {_told(best)}")
+    for name, some in group(rows, lambda it: it["kind"]).items():
+        pairs = Counter(
+            (result(row["at once"]), result(it))
+            for row in some
+            for it in row["orders"].values()
+        )
+        print(f"\n{name}, at once and in turn:", dict(pairs))
+        turns = [it for row in some for it in row["orders"].values()]
+        print("   why not in turn:", Counter(it["why"] for it in turns if it["why"]))
+        once = [row["at once"] for row in some if not row["at once"]["by"]]
+        print("   why not at once:", Counter(it["first"] for it in once))
+
+
+def rims(rows: list[Row]) -> None:
+    for name, some in group(rows, lambda it: it["shape"]).items():
+        print(name)
+        _sizes([row for row in some if "tries" in row])
+
+
+def tops(rows: list[Row]) -> None:
+    rows = [row for row in rows if "ratio" in row]
+    print(len({row["seed"] for row in rows}), "parts")
+    for name, some in group(rows, lambda it: it["way"]).items():
+        print(f"{name:45} {len(some):5}  {_told(Counter(map(result, some)))}")
+        for ratio, few in group(some, lambda it: f"{it['ratio']:3}").items():
+            told = _told(Counter(map(result, few)))
+            print(f"     top is {ratio} of the upright {len(few):17}  {told}")
+    print("part")
+    for name, some in group(rows, lambda it: it["part"]).items():
+        print(f"{name:45} {len(some):5}  {_told(Counter(map(result, some)))}")
+
+
+def angles(rows: list[Row]) -> None:
+    rows = [row for row in rows if "angle" in row]
+    for angle, some in group(rows, lambda it: f"{it['angle']:03}").items():
+        print(angle, Counter(row["skipped"] for row in some if "skipped" in row))
+        _sizes([row for row in some if "tries" in row])
+
+
+def tips(rows: list[Row]) -> None:
+    rows = [row for row in rows if "count" in row]
+    for count, some in group(rows, lambda it: str(it["count"])).items():
+        print(count, "edges at the tip")
+        _sizes([row for row in some if "tries" in row])
+        both = [row for row in some if "together" in row]
+        for much, few in group(both, lambda it: str(it["together"])).items():
+            told = _told(Counter(result(it["row"]) for it in few))
+            print(f"   {much} together: {len(few)}  {told}")
+
+
+def _sizes(rows: list[Row]) -> None:
+    for at in rows[0]["tries"] if rows else ():
+        told = _told(Counter(result(row["tries"][at]) for row in rows))
+        print(f"   {at:5} {len(rows):4}  {told}")
 
 
 def _told(found: Counter[str]) -> str:
@@ -170,7 +230,15 @@ def _told(found: Counter[str]) -> str:
 def main() -> None:
     what, path = sys.argv[1:3]
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    {"single": single, "several": several}[what]([json.loads(it) for it in lines])
+    tables = {
+        "single": single,
+        "several": several,
+        "tops": tops,
+        "angles": angles,
+        "tips": tips,
+        "rims": rims,
+    }
+    tables[what]([json.loads(it) for it in lines])
 
 
 if __name__ == "__main__":

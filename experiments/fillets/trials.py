@@ -17,9 +17,10 @@ from time import monotonic, sleep
 from typing import Any
 
 import psutil
+from build123d import Cone, Cylinder, Pos, Rot
 from asking import Found, Groups, Shape, attempt, is_sound, stop
 from looking import Look, Run, picked_apart
-from parts import BASES, mixed, pyramid, wedge
+from parts import BASES, DOWN, FAR, mixed, pyramid, wedge
 
 PARTS_OF_MOST = (0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1.05, 1.3)
 """Sizes to try, as parts of what the geometry should allow."""
@@ -139,6 +140,10 @@ def remedies(kind: str, look: Look, at: int, size: float) -> Row:
             break
     if kind == "fillet":
         row["chamfer"] = as_app("chamfer", look.shape, [(size, [edge])])[0].is_done
+    beside = [look.edges[it] for it in look.beside(at)]
+    if beside:
+        found, _ = as_app(kind, look.shape, [(size, [edge, *beside])])
+        row["with those beside it"] = found.is_done
     return row
 
 
@@ -274,6 +279,29 @@ def tips(seed: int) -> Iterator[Row]:
             yield {"seed": seed, "count": count, "together": much, "row": row}
 
 
+def rims(seed: int) -> Iterator[Row]:
+    """The rim of a round part, where a hole breaks through it."""
+    random = Random(seed)
+    radius, high = random.uniform(8, 25), random.uniform(5, 30)
+    drill = random.uniform(0.1, 0.4) * radius
+    off = radius + drill * random.uniform(-0.8, 0.8)
+    turn = random.choice((0, random.uniform(0, 360)))
+    for shape in ("cylinder", "cone"):
+        if shape == "cylinder":
+            base = Cylinder(radius, high, align=DOWN)
+        else:
+            base = Cone(radius, radius * random.uniform(0.4, 1.6), high, align=DOWN)
+        part = Rot(0, 0, turn) * base
+        part = part - Pos(off, 0, 0) * Cylinder(drill, 4 * FAR)
+        seam = "in the hole" if turn == 0 else "elsewhere"
+        for kind in ("fillet", "chamfer"):
+            yield {
+                "seed": seed,
+                "shape": f"{kind} on a {shape}, seam {seam}",
+                **at_place(part.solid(), (-radius, 0, 0), kind),
+            }
+
+
 def tops(seed: int) -> Iterator[Row]:
     """The upright edges and all those around the top, in one step or in several."""
     random = Random(seed)
@@ -305,7 +333,6 @@ def tops(seed: int) -> Iterator[Row]:
         "top, then upright": [top, up],
         "upright and part of the top, then the rest": [up + first, rest],
         "upright, part of the top, the rest": [up, first, rest],
-        "upright, then the top one by one": [up, *([at] for at in top)],
     }
     for ratio in (0.5, 0.9, 1.0, 1.1, 2.0):
         given = {**dict.fromkeys(up, size), **dict.fromkeys(top, size * ratio)}
@@ -359,10 +386,12 @@ def step_by_step(
     }
 
 
-def at_place(part: Shape, place: tuple[float, float, float]) -> Row:
+def at_place(
+    part: Shape, place: tuple[float, float, float], kind: str = "fillet"
+) -> Row:
     look = Look(part)
     at = min(look.sharp, key=lambda it: look.edges[it].distance_to(place))
-    return sizes("fillet", look, at)
+    return sizes(kind, look, at)
 
 
 KINDS = {
@@ -371,6 +400,7 @@ KINDS = {
     "angles": angles,
     "tips": tips,
     "tops": tops,
+    "rims": rims,
 }
 
 

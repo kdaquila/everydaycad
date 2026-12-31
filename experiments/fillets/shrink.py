@@ -7,6 +7,7 @@ Leaves out what is on the part, as long as the same edge still fails with the sa
 
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import combinations
 from pathlib import Path
 from random import Random
@@ -16,7 +17,7 @@ from asking import Shape, stop
 from looking import Look
 from parts import mixed
 from tables import FITS
-from trials import as_app, blended, wait_for_memory
+from trials import HELPERS, as_app, blended, wait_for_memory
 
 type Row = dict[str, Any]
 
@@ -57,17 +58,27 @@ def simplest(row: Row) -> Row | None:
     return {"seed": seed, "number": row["number"], "kind": kind, "at": at, **found}
 
 
+def _simplest(row: Row) -> Row | None:
+    wait_for_memory()
+    return simplest(row)
+
+
 def main() -> None:
     source, out = map(Path, sys.argv[1:3])
     rows = [json.loads(it) for it in source.read_text(encoding="utf-8").splitlines()]
     known = out.read_text(encoding="utf-8").splitlines() if out.exists() else []
     done = {(it["seed"], it["number"]) for it in map(json.loads, known)}
-    with out.open("a", encoding="utf-8", newline="\n") as file:
-        for row in rows:
-            if "tries" not in row or (row["seed"], row["number"]) in done:
-                continue
-            wait_for_memory()
-            if simple := simplest(row):
+    left = [
+        row
+        for row in rows
+        if "tries" in row and (row["seed"], row["number"]) not in done
+    ]
+    with (
+        out.open("a", encoding="utf-8", newline="\n") as file,
+        ThreadPoolExecutor(HELPERS) as pool,
+    ):
+        for work in as_completed([pool.submit(_simplest, row) for row in left]):
+            if simple := work.result():
                 file.write(json.dumps(simple) + "\n")
                 file.flush()
     stop()
