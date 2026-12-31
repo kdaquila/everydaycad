@@ -246,6 +246,21 @@ async function check() {
   const app = path.join(inNpx, readdirSync(inNpx)[0] ?? "", "node_modules", "everydaycad");
   const launcher = path.join(app, "dist", "everydaycad.mjs");
 
+  // Before anything is installed.
+  const asked = start(process.execPath, [launcher, "--help"]);
+  assert.equal(await ended(asked), 0, asked.output());
+  assert.match(asked.output(), /npx everydaycad python /);
+  const version = start(process.execPath, [launcher, "--version"]);
+  assert.equal(await ended(version), 0, version.output());
+  assert.match(version.output(), /^EverydayCAD \d+\.\d+\.\d+\n$/);
+  const fake = 'Object.defineProperty(process.versions, "node", { value: "18.20.8" })';
+  const preload = `data:text/javascript,${encodeURIComponent(fake)}`;
+  const old = start(process.execPath, ["--import", preload, launcher, files]);
+  assert.equal(await ended(old), 1, old.output());
+  assert.match(old.output(), /^EverydayCAD needs Node \d+ or newer, and this is Node 18\.20\.8\./);
+  assert.deepEqual(readdirSync(installs), ["my-project"]);
+  done("answered --help and --version, and said that Node is too old");
+
   // Cut an install off halfway, as closing the terminal or a crash would.
   const cutOff = start(process.execPath, [launcher, files]);
   const partOf = (id: string) =>
@@ -327,8 +342,8 @@ async function check() {
   // The way that people do it in a clone, where npm starts it in the repo.
   const inClone = path.join(files, "in a clone.py");
   writeFileSync(inClone, "import sys\nimport everydaycad\nprint(sys.argv[1:])\nsys.exit(3)\n");
-  const [node, asked] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
-  const fromClone = start(node, [...asked, inClone, "--size", "5"]);
+  const [node, inRepo] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
+  const fromClone = start(node, [...inRepo, inClone, "--size", "5"]);
   assert.equal(await ended(fromClone), 3, fromClone.output());
   assert.match(fromClone.output(), /\['--size', '5'\]/);
   done("ran a script with `npm run python`");
