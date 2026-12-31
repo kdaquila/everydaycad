@@ -408,7 +408,6 @@ test("a line that is gone after it was picked is said, and the tool starts again
 
 test("a circle in the middle between two lines gets only the tangent that it needs", async () => {
   const looked = { kind: "looked", reply_to: 1, loose: [], clashing: [], adds_nothing: true };
-  type Ask = ReturnType<typeof useServer.getState>["askSketch"];
   const askSketch = vi
     .spyOn(useServer.getState(), "askSketch")
     .mockImplementation(() => Promise.resolve(looked));
