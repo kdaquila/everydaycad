@@ -137,6 +137,12 @@ def _seen_in(plane: Plane, edge: Edge) -> OutlineEdge:
     return OutlineEdge([spot(edge @ (it / pieces)) for it in range(pieces + 1)], None)
 
 
+def seen_as_point(plane: Plane, at: Vector) -> Fixed:
+    """A point, seen from straight above this plane."""
+    way = at - plane.origin
+    return Fixed([(_exact(way.dot(plane.x_dir)), _exact(way.dot(plane.y_dir)))])
+
+
 def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     """What an edge is to a sketch on this plane. A straight one is a line if it runs
     along the plane, or the point where it goes through it. A circle, or part
@@ -327,7 +333,7 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
         if flat is None and (leaning := _as_conic(plane, edge)):
             return leaning
         if flat is None:
-            return "Seen from this sketch, that round edge isn't round."
+            return "Seen from this sketch, that isn't round."
         if edge.is_closed:
             return flat
         ((x, y),) = flat.points
@@ -340,7 +346,7 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
     along = [spot(edge @ (part / 8)) for part in range(9)]
     size = max(dist(along[0], at) for at in along)
     if size < SEEN_LEAST:
-        return "That edge stands straight up from this sketch, so it is only a point."
+        return "That stands straight up from this sketch, so it is only a point."
     across, up = along[-1][0] - along[0][0], along[-1][1] - along[0][1]
     off = [abs(across * (y - along[0][1]) - up * (x - along[0][0])) for x, y in along]
     if hypot(across, up) > SEEN_LEAST and max(off) <= LEVEL * hypot(across, up) * size:
@@ -349,7 +355,7 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
         return bow
     if poles := cubic(edge):
         return Fixed([spot(pole) for pole in poles])
-    return "That edge is a kind of curve that a sketch can't have."
+    return "That is a kind of curve that a sketch can't have."
 
 
 def seen_as_face(plane: Plane, face: Face) -> Fixed | None:

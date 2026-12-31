@@ -15,6 +15,7 @@ import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, toSpace } from "@/sketch/plane";
 import { isShown } from "@/sketch/shown";
+import { useSketch } from "@/sketch/state";
 import { currentDocument } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
@@ -69,6 +70,7 @@ type Seeker = Pick<Draft, "id" | "kind" | "picks">;
 export function shownSketches() {
   const document = currentDocument();
   const { selected } = useSelection.getState();
+  const open = useSketch.getState().open?.id;
   const kept =
     keptSketches(useExtrude.getState()) ??
     keptByLoft(useLoft.getState()) ??
@@ -77,7 +79,9 @@ export function shownSketches() {
   const hidden = hiddenNow();
   return (document?.steps ?? []).flatMap((step) => {
     const plane =
-      step.kind === "sketch" && isShown(step, document!, selected, kept, hidden)
+      step.kind === "sketch" &&
+      step.id !== open &&
+      isShown(step, document!, selected, kept, hidden, open)
         ? shownPlane(step)
         : undefined;
     return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];

@@ -20,7 +20,7 @@ function useConicHint() {
   const shape = sketch?.shapes.find(({ id }) => id === selected[0]);
   if (isPiece || selected.length !== 1 || !sketch || shape?.kind !== "conic") return undefined;
   if (followingEdges(sketch).has(shape.id))
-    return "This curve follows an edge of a part, so it can't be pulled. Change that part instead.";
+    return "This curve follows something outside the sketch, so it can't be pulled. Change that instead.";
   const rho = rhoOf(shape, solvedIn(sketch));
   const what =
     Math.abs(rho - 0.5) < 0.0005 ? "a parabola" : rho < 0.5 ? "part of an ellipse" : "a hyperbola";

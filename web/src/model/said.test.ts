@@ -163,3 +163,11 @@ test.each([
   expect(said(text)).toBe(text);
   expect(things(text)).toEqual([]);
 });
+
+test("a tie to a line that was deleted is told by the name of its sketch", () => {
+  expect(said('Sketch "drawn" has no point or shape "o1". There is: p1, l1.')).toBe(
+    "What this was tied to in Drawn isn't there any more.",
+  );
+  const unknown = 'Sketch "other" has no point or shape "o1".';
+  expect(said(unknown)).toBe(unknown);
+});

@@ -401,7 +401,7 @@ test("an edge outside is projected, and tied to another once it is lost", async 
   expect(added).toMatchObject({ kind: "line" });
   expect(sketchNow().constraints).toMatchObject([{ kind: "projected", items: [added!.id, FRONT] }]);
   await click([7, 0]);
-  expect(useWindow.getState().notice).toBe("That edge is in the sketch already.");
+  expect(useWindow.getState().notice).toBe("That is in the sketch already.");
   expect(sketchNow().constraints).toHaveLength(1);
 
   // Every point of it is held.

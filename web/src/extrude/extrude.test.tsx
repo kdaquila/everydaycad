@@ -936,10 +936,12 @@ test("cancelling a sketch also names what was made from a point, or from what is
   const kept: Sketch = { ...sketch("row", "Row", "XY") };
   const was = { ...kept, points: [...kept.points, { id: "p2", at: [1, 1] as Position }] };
   const tied = sketch("next", "Next", "XY");
-  tied.constraints = [{ id: "c1", kind: "coincident", items: ["p1", "push/p2"] }];
-  expect(sayWhatLost(was, { ...now, steps: [kept, push({ sketch: "row" }), tied] })).toBe(
-    "Next needs something that this took away. Pick it again.",
-  );
+  for (const gone of ["push/p2", "row/p2"]) {
+    tied.constraints = [{ id: "c1", kind: "coincident", items: ["p1", gone] }];
+    expect(sayWhatLost(was, { ...now, steps: [kept, push({ sketch: "row" }), tied] })).toBe(
+      "Next needs something that this took away. Pick it again.",
+    );
+  }
 });
 
 test("from a coordinate system, a cut goes the way it faces, as from a plane", () => {

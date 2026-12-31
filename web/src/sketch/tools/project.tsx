@@ -9,7 +9,7 @@ import { say } from "@/state/window";
 
 import { edgeUnder, LitEdge } from "./constraints/picking";
 
-/* Projects edges of parts into the open sketch, one click for each. */
+/* Projects edges of parts and lines of other sketches into the open sketch, one click for each. */
 
 const useProject = create<{ hovered?: string }>(() => ({}));
 const { getState: get, setState: set } = useProject;
@@ -61,7 +61,8 @@ export const tools: DrawingTool[] = [
   {
     id: "project",
     isPicking: true,
-    Hint: () => "Click the edges of parts to have in this sketch. They follow the part. Esc stops.",
+    Hint: () =>
+      "Click edges of parts, or lines of other sketches, to have in this one. They follow those. Esc stops.",
     Preview,
     press,
     move(spot) {

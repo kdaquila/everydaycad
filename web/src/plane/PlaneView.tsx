@@ -217,7 +217,10 @@ function usersIn(document: EcadDocument | undefined) {
   return users;
 }
 
-/** Planes, axes, points and coordinate systems that nothing uses yet, and those that are selected. */
+/**
+ * Planes, axes, points and coordinate systems. One inside a part only shows while nothing uses it yet,
+ * or while it is selected.
+ */
 function Made() {
   const document = useCurrentDocument();
   const saved = useServer((state) => state.solids);
@@ -253,6 +256,7 @@ function Made() {
     if (hidden.has(part) && (isAsking || !isSelected)) return undefined;
     if (isAsking) return aimed?.on === on ? "aimed" : "plain";
     if (isSelected) return "selected";
+    if (!part) return "faint";
     const isUsed = [...(users.get(on) ?? [])].some((user) => user !== id);
     return isUsed ? undefined : "faint";
   };

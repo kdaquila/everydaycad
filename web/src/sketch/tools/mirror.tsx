@@ -11,7 +11,7 @@ import { openFile } from "@/state/file";
 import { say } from "@/state/window";
 
 import type { Pick } from "./constraints/pairing";
-import { Lit, pickUnder } from "./constraints/picking";
+import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
 import {
   clearEditing,
   hoverItem,
@@ -66,7 +66,10 @@ function press(spot: Spot) {
   if (isPlacing()) {
     const line = lineUnder(spot);
     if (line) void mirrorAcross(line.id);
-    return line !== undefined;
+    const sketch = openSketch();
+    const why = line || !sketch ? undefined : whyNotUnder(sketch, spot);
+    if (why) say(why);
+    return line !== undefined || why !== undefined;
   }
   // Undo took away what was picked, so this starts over.
   set({ isReady: false });

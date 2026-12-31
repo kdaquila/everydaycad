@@ -245,5 +245,11 @@ def curve_in_space(
             return curve, lambda t: t
 
 
+def edge_in_space(shape: Flat, plane: Plane) -> Edge:
+    """All of a shape in a plane, exactly."""
+    curve, along = curve_in_space(shape, plane)
+    return Edge(BRepBuilderAPI_MakeEdge(curve, along(0), along(1)).Edge())
+
+
 def _point(at: Vector) -> gp_Pnt:
     return gp_Pnt(at.X, at.Y, at.Z)
