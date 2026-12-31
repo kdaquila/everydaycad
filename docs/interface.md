@@ -235,6 +235,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - A pick that doesn't go with the others takes the place of the last one. In a coordinate system, each pick fills a slot: where it is, then z, then x. Only the first is needed.
 - While making a coordinate system, the ready-made one of what is under the mouse shows before you click. Joints can use the same.
 
+- One that is in no part always shows, faintly. One inside a part is hidden once something uses it, and shows while it is selected. While a sketch is open they are all hidden.
 - If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too. It also follows new ids, like an open sketch does. If what the plane is measured from goes away and comes back, the panel goes on with it.
 - `maths.ts` and `lean.ts` work out where one would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
 - Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there while one can be picked, for a sketch or something new to place. Otherwise the view only has the axes (`view/Axes.tsx`).
@@ -249,6 +250,9 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 5. `remove` gets Delete and Shift+Delete. While drawing, only take back what the tool drew itself, as the pen does. A click can land on something that was there before. That stays, and looks as it did before the click. `usePixel` says where to put a control that goes beside a point.
 6. Put tests beside it. `tools/editing/mouseForTest.tsx` opens a sketch in the whole page, and presses and moves the mouse over it.
 7. A shape that takes a few clicks is one entry in `sketch/tools/shapes.ts`. `byClicks` does the clicking, dragging, preview and stopping, so the shape only has to say what it adds to the sketch. The tool stays in use after a shape, until Esc or another tool.
+8. While `isConstruction` in `state.ts` is on, all that a tool adds are construction lines. `drawnNow` does that to what is new in a sketch, and `WideLine` draws the preview dashed with `isDashed`.
+
+**Construction**, on `Q`, is in `sketch/construction.ts`. With something selected and no tool in use, it switches that. Otherwise it switches `isConstruction`, also while a tool is in use, and that goes off when the sketch closes. The hint says so in front of what it says otherwise. What is copied or pasted stays as it was. It is selected afterwards, so `Q` can switch it then.
 
 **Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
 

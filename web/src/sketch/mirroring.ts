@@ -83,13 +83,15 @@ const isInLine = (type: PointType | undefined) => type === "smooth" || type === 
 /**
  * Adds the mirror image of these points and shapes, and holds it there. Points on the line are in
  * both, so what is open there gets closed. What is its own mirror image, such as a circle around a
- * point on the line, stays as it is, and so does what has its image there already. Gives back the new id for each old one, or why not.
+ * point on the line, stays as it is, and so does what has its image there already. With `isConstruction`,
+ * all of the image is construction lines. Gives back the new id for each old one, or why not.
  */
 export function withMirrored(
   file: EcadFile,
   before: Sketch,
   items: string[],
   about: string,
+  isConstruction = false,
 ): { sketch: Sketch; ids: ReadonlyMap<string, string> } | string {
   const solved = solvedIn(before);
   const written = writeDown(before, solved, tiedTo(before, [...items, about]));
@@ -110,7 +112,9 @@ export function withMirrored(
   for (const shape of chosen) {
     // Its own image comes before one that lies on top of it.
     for (const other of [shape, ...sketch.shapes]) {
-      if (Boolean(shape.construction) !== Boolean(other.construction)) continue;
+      const isAlike = Boolean(shape.construction) === Boolean(other.construction);
+      // A construction line on top of what is there would say nothing new.
+      if (!isAlike && !isConstruction) continue;
       const pairs = pairsWith(sketch, places, mirror, shape, other);
       if (!pairs) continue;
       thereAlready.set(shape.id, other.id);
@@ -140,7 +144,8 @@ export function withMirrored(
   const shapes = copied.map((shape) => {
     const id = newId(shape.id.replace(/\d+$/, ""));
     ids.set(shape.id, id);
-    return imageOf(shape, id, twin, mirror);
+    const image = imageOf(shape, id, twin, mirror);
+    return isConstruction ? { ...image, construction: true } : image;
   });
 
   const constraints: Constraint[] = [];

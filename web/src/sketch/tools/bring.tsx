@@ -79,6 +79,7 @@ function Hint() {
 
 function Preview() {
   const draft = useBringing((state) => state.draft);
+  const isConstruction = useSketch((state) => state.isConstruction);
   const lines = draft?.lines;
   const pieces = useMemo(() => lines && piecesOf(lines), [lines]);
   if (!draft || !pieces) return null;
@@ -88,7 +89,7 @@ function Preview() {
   return (
     <>
       <group position={[x, y, 0]} scale={draft.scale / pieces.by}>
-        <WideSegments points={pieces.points} color="hovered" width={2} />
+        <WideSegments points={pieces.points} color="hovered" width={2} isDashed={isConstruction} />
       </group>
       {ends.length > 1 && (
         <WideLine points={ends.flatMap((at) => [...at, 0])} color="selected" width={2} onTop />

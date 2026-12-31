@@ -86,7 +86,8 @@ async function mirrorAcross(about: string) {
   const { selected: items } = useEditing.getState();
   const [file, sketch] = [openFile(), openSketch()];
   if (!file || !sketch) return;
-  const trial = withMirrored(file, sketch, items, about);
+  const { isConstruction } = useSketch.getState();
+  const trial = withMirrored(file, sketch, items, about, isConstruction);
   if (typeof trial === "string") {
     say(trial);
     return;
@@ -95,7 +96,7 @@ async function mirrorAcross(about: string) {
   set({ isBusy: true, line: undefined });
   const isDone = await tryAdding(
     (now, saved) => {
-      const next = withMirrored(saved, now, items, about);
+      const next = withMirrored(saved, now, items, about, isConstruction);
       if (typeof next === "string") return now;
       images = items.map((id) => next.ids.get(id) ?? id);
       return next.sketch;

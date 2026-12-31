@@ -110,6 +110,7 @@ function Preview() {
   const sketch = useOpenSketch();
   const pen = usePen();
   const isOverView = useSketch((state) => state.mark !== undefined);
+  const isConstruction = useSketch((state) => state.isConstruction);
   const { lines, handles } = useMemo(() => {
     const none = { lines: [], handles: [] };
     const file = openFile();
@@ -120,7 +121,7 @@ function Preview() {
     const start = from && points.get(from.id);
     const out = start && from.out ? [{ from: start, to: plus(start, from.out) }] : [];
     if (!landing) return { lines: [], handles: out };
-    const placed = place(file, sketch, points, from, landing);
+    const placed = place(file, sketch, points, from, landing, isConstruction);
     const { pull, at, id } = landing;
     // A pull on the point it goes on from starts a new curve there, and leaves the old one alone.
     const isAgain = from !== undefined && from.id === id;
@@ -135,7 +136,7 @@ function Preview() {
     const added = linesOf(placed.sketch).filter((line) => line.id === placed.added);
     const isLanded = placed.added && !pull ? handlesShown(placed.sketch, [placed.added]) : [];
     return { lines: added, handles: [...(isAgain && pull ? [] : out), ...pulled, ...isLanded] };
-  }, [sketch, pen, isOverView]);
+  }, [sketch, pen, isOverView, isConstruction]);
   return (
     <>
       {lines.map(({ id, points }) => (
@@ -145,6 +146,7 @@ function Preview() {
           color="moving"
           width={2.5}
           onTop
+          isDashed={isConstruction}
         />
       ))}
       <HandleLines handles={handles} />

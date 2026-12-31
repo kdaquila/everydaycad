@@ -198,7 +198,7 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
 }
 
 /** The same for all of an edge or line, as it would be projected. */
-export function LitEdge({ name }: { name: string }) {
+export function LitEdge({ name, isDashed }: { name: string; isDashed?: boolean }) {
   const sketch = useOpenSketch();
   const seen = sketch && edgeCalled(sketch, name + WHOLE);
   const file = openFile();
@@ -208,7 +208,14 @@ export function LitEdge({ name }: { name: string }) {
   const places = new Map(points.map(({ id, at }) => [id, at]));
   const drawn = linesOf({ ...empty, points, shapes }, { points: places, radii: new Map() });
   return drawn.map((line) => (
-    <WideLine key={line.id} points={flat(line.points)} color="hovered" width={3} onTop />
+    <WideLine
+      key={line.id}
+      points={flat(line.points)}
+      color="hovered"
+      width={3}
+      onTop
+      isDashed={isDashed}
+    />
   ));
 }
 

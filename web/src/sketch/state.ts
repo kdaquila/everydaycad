@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-import type { Position } from "@/format";
+import type { Position, Sketch } from "@/format";
 import { useCurrentDocument, currentDocument, sketchIn } from "@/state/file";
 import type { Pose } from "@/view/orbit";
 
@@ -41,12 +41,18 @@ interface SketchState {
   /** The drawing tool that is in use. */
   tool?: string;
   isSnapping: boolean;
+  /** Whether everything new is drawn as construction lines. */
+  isConstruction: boolean;
   mark?: Mark;
   /** The 3D view on the page. */
   element?: HTMLElement;
 }
 
-export const useSketch = create<SketchState>(() => ({ isPicking: false, isSnapping: true }));
+export const useSketch = create<SketchState>(() => ({
+  isPicking: false,
+  isSnapping: true,
+  isConstruction: false,
+}));
 
 /** The sketch that is open, as it is in the file now. */
 export const openSketch = () => sketchIn(currentDocument(), useSketch.getState().open?.id);
@@ -54,6 +60,23 @@ export const openSketch = () => sketchIn(currentDocument(), useSketch.getState()
 export function useOpenSketch() {
   const id = useSketch((state) => state.open?.id);
   return sketchIn(useCurrentDocument(), id);
+}
+
+/**
+ * Makes construction lines of the shapes that weren't there before, while that is switched on. What
+ * waits for the engine says itself whether it was, as it can be switched meanwhile.
+ */
+export function drawnNow(
+  before: Sketch,
+  after: Sketch,
+  isConstruction = useSketch.getState().isConstruction,
+): Sketch {
+  if (!isConstruction) return after;
+  const old = new Set(before.shapes.map(({ id }) => id));
+  const shapes = after.shapes.map((each) =>
+    old.has(each.id) ? each : { ...each, construction: true },
+  );
+  return { ...after, shapes };
 }
 
 /** Whether the mouse is needed for sketching, so that it doesn't select parts. */

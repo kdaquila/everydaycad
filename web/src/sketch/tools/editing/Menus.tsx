@@ -171,7 +171,7 @@ export function deleteItems(
 }
 
 /** Changes the open sketch, and says so if a constraint can't stay. */
-function change(
+export function change(
   edit: Parameters<typeof changeLines>[1],
   follow: Follow = asIs,
   remade?: Parameters<typeof changeLines>[3],
@@ -407,7 +407,8 @@ function ShapeMenu({ sketch, menu: { id, along } }: { sketch: Sketch; menu: Menu
       )}
       <MenuAction
         icon="construction"
-        name="Construction line"
+        name="Construction"
+        shortcut="Q"
         help="Only guides other shapes. It never becomes part of a solid."
         isOn={shape.construction === true}
         onClick={() => change((now) => switchConstruction(now, [id]))}

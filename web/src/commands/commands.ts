@@ -97,6 +97,7 @@ import { isMirroring } from "@/mirror/state";
 import { isShelling } from "@/shell/state";
 import { isThreading } from "@/thread/state";
 import { useSketch } from "@/sketch/state";
+import { runConstruction, whyNotConstruction } from "@/sketch/construction";
 import { constrainSelected } from "@/sketch/tools/constraints";
 import { startMirror as startSketchMirror } from "@/sketch/tools/mirror";
 import type { ToolId } from "@/sketch/tools/constraints/pairing";
@@ -556,6 +557,18 @@ const list = [
     icon: "point",
     help: "Adds a point to build on.",
   }),
+  {
+    id: "construction",
+    name: "Construction",
+    menu: "Create",
+    icon: "construction",
+    keys: ["Q"],
+    also: "guide helper line dashed reference",
+    help: "Makes construction lines of what is selected, or turns them back. With nothing selected, new lines are drawn that way until you switch it off. They only guide other shapes, and never become part of a solid.",
+    isOn: () => useSketch.getState().isConstruction,
+    whyNot: whyNotConstruction,
+    run: runConstruction,
+  },
   drawing({
     id: "project",
     name: "Project",
