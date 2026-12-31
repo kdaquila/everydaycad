@@ -10,6 +10,8 @@ import { openInPage, sketchNow, user } from "@/sketch/tools/editing/mouseForTest
 import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
 import { changeSketch, currentDocument, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
+import { changeSettings } from "@/units/settings";
+import { useView } from "@/view/view";
 
 import { forgetCopied } from "./clipboard";
 
@@ -41,6 +43,26 @@ const press = async (keys: string) => {
 const said = () => useWindow.getState().notice;
 const all = () => act(() => selectItems(["l1", "l2", "l3"]));
 const pointAt = (sketch: Sketch, id: string) => sketch.points.find((each) => each.id === id)?.at;
+
+/** How far aside a copy lands, with a grid of this size. */
+const asideWith = async (mm: number) => {
+  changeSettings({ grids: { mm } });
+  all();
+  await press("{Control>}c{/Control}{Control>}v{/Control}");
+  const [x] = pointAt(sketchNow(), "p4")!;
+  act(() => void undo());
+  await act(settled);
+  forgetCopied();
+  return x;
+};
+
+test("a copy lands a grid square aside, or nearer if those are very large", async () => {
+  await openInPage(triangle);
+  const { distance } = useView.getState().pose;
+  expect(await asideWith(3)).toBe(3);
+  expect(await asideWith(5000)).toBeLessThan(distance / 5);
+  changeSettings({ grids: {} });
+});
 
 test("a copy lands aside, with what is inside it, and is undone in one go", async () => {
   await openInPage(triangle);

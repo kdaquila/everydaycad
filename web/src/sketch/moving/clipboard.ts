@@ -78,7 +78,10 @@ export async function paste() {
   const [source, target] = [copied, openSketch()];
   if (!source || !target) return;
   const count = pastes.get(target.id) ?? 0;
-  const aside = count * gridNow(useView.getState().pose.distance).square;
+  const { distance } = useView.getState().pose;
+  const { square, usual } = gridNow(distance);
+  // By a square, unless someone chose such large ones that the copy could be out of sight.
+  const aside = count * (square > distance / 7 ? usual : square);
   const by: Position = [aside, -aside];
   const items = copyable(
     source,

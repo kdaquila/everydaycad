@@ -218,6 +218,19 @@ test("in a file in inches the grid size is in inches, and remembered on its own"
   await user.selectOptions(gridSize(), "Other");
   await user.keyboard("3/32{Enter}");
   expect(gridNow(20).size).toBeCloseTo(2.38125);
+  // What it is turned into is selected as well, to type over.
+  await user.keyboard("3 mm{Enter}");
+  expect(otherSize()?.value).toBe("0.1181");
+  await user.keyboard("3/8{Enter}");
+  expect(gridNow(20).size).toBeCloseTo(9.525);
+
+  // The field stays for a size that is in the list, also after the menu was closed.
+  await user.keyboard("{Escape}");
+  await openOptions();
+  await user.click(otherSize()!);
+  await user.keyboard("1/4{Enter}");
+  expect(gridNow(20).size).toBe(6.35);
+  expect(document.activeElement).toBe(otherSize());
   act(() => openForTest());
   expect(gridSize().value).toBe("auto");
 });

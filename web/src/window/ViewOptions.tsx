@@ -207,7 +207,8 @@ function GridSize() {
             onSubmit={(event) => {
               event.preventDefault();
               // The number counts once the field is left. The keyboard stays there for the next one.
-              event.currentTarget.querySelector("input")?.blur();
+              const field = event.currentTarget.querySelector("input");
+              flushSync(() => field?.blur());
               startTyping();
             }}
           >
@@ -216,7 +217,11 @@ function GridSize() {
               unit="mm"
               value={chosen}
               problemWith={lengths.whyNotGrid}
-              onDone={choose}
+              onDone={(size) => {
+                // The field stays, also for a size that is in the list.
+                setIsOther(true);
+                choose(size);
+              }}
               isDisabled={Boolean(whyNot)}
             />
           </form>
