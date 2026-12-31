@@ -339,6 +339,8 @@ class _Blend(Namer):
         self._keep_going = keep_going
         self.was_slow = False
         """Whether anything was stopped for taking too long."""
+        self._can_be_otherwise = True
+        """Until that crashed or was stopped, as it would for each size after that."""
         self._kind: Kind = kind
 
     def attempt(self, groups: Sequence[Group]) -> NamedSolid | _No:
@@ -379,11 +381,15 @@ class _Blend(Namer):
         if isinstance(joined, Yes) and (done := self._put_back(joined)):
             return done
         # Only now, so that nothing that works without it has to wait for it.
-        if found.why in MAYBE_OTHERWISE:
+        if found.why in MAYBE_OTHERWISE and self._can_be_otherwise:
             other = self._ask(solid.raw, raw_groups, otherwise=True)
             if isinstance(other, Yes):
                 return self.named(other)
-        if isinstance(joined, _No) and joined.why in MAYBE_OTHERWISE:
+        if (
+            isinstance(joined, _No)
+            and joined.why in MAYBE_OTHERWISE
+            and self._can_be_otherwise
+        ):
             other = self._ask(solid.shape, groups, otherwise=True)
             if isinstance(other, Yes) and (done := self._put_back(other)):
                 return done
@@ -402,6 +408,8 @@ class _Blend(Namer):
         self._keep_going()
         found = _ask(self._kind, shape, groups, otherwise=otherwise)
         self.was_slow |= isinstance(found, _No) and found.why in STOPPED
+        if otherwise and isinstance(found, _No) and found.why in {*STOPPED, "crashed"}:
+            self._can_be_otherwise = False
         return found
 
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:

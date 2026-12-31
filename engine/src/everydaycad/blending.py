@@ -405,8 +405,9 @@ def _runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[_Run]:
 
 
 def _apart_from_each_other(solid: TopoDS_Shape, runs: list[_Run]) -> list[list[_Run]]:
-    """Those that share a corner stay together. The others can't change each other, so
-    it makes no difference which is done first."""
+    """Those that share a corner stay together. The others only change each other if
+    there is hardly any room between them, and `_as_one` refuses that. So it makes no
+    difference which is done first."""
     edges, corners = number(solid, EDGE), number(solid, VERTEX)
     sets: list[tuple[list[_Run], set[int]]] = []
     for run in runs:
@@ -490,6 +491,8 @@ def _blend_runs(
     reply["corners"] = [
         corners.FindIndex(corner) - 1 for corner in each(number(solid, VERTEX))
     ]
+    news = number(result, FACE)
+    reply["left_alone"] = [news.Contains(face) for face in each(number(solid, FACE))]
     return reply, result
 
 
@@ -578,6 +581,8 @@ def _credit_as_usual(
                     own = {
                         which for which, it in feet if it.Distance(corner) > CUT_BACK
                     }
+                if not own:
+                    raise Failed("failed")
                 for which in own:
                     said = stretch[min(which, len(stretch) - 2)]
                     usual.setdefault(said, set()).add(new)
@@ -614,9 +619,9 @@ def _as_one(first: Reply, second: Reply) -> Reply:
         return [(was[at], made) for at, made in second[what]]
 
     def both(what: str, olds: list[list[int]]) -> list[tuple[int, list[int]]]:
+        if not all(second["left_alone"][it] for _, news in first[what] for it in news):
+            raise Failed("crosses")  # Then it matters which one was first.
         made = [(at, through(news, second["faces"])) for at, news in first[what]]
-        if not all(news for _, news in made):
-            raise Failed("swallows")
         return sorted(made + before(what, olds))
 
     corners = [[at] if at >= 0 else [] for at in first["corners"]]
@@ -627,6 +632,10 @@ def _as_one(first: Reply, second: Reply) -> Reply:
         "by_corner": both("by_corner", corners),
         "corners": [
             second["corners"][at] if at >= 0 else -1 for at in first["corners"]
+        ],
+        "left_alone": [
+            is_same and all(second["left_alone"][it] for it in news)
+            for is_same, news in zip(first["left_alone"], first["faces"], strict=True)
         ],
     }
 
