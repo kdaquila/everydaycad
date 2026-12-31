@@ -1945,7 +1945,7 @@ class Extrude(BaseModel):
 
 class Revolve(BaseModel):
     """
-    Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis, but not cross it.
+    Turns areas of a sketch around an axis that lies in the plane of the sketch. An area can touch the axis. It can cross it too, if it turns by 180 degrees at most: then each side of the axis sweeps its own side.
     """
 
     model_config = ConfigDict(

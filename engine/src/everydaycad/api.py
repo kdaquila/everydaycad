@@ -3928,7 +3928,9 @@ class Part(_Repeats["AnyStep"]):
 
         `around` is anything straight that lies in the plane of the sketch: a line of
         the sketch, such as `sketch.line_name("l1")`, an edge, an axis, or "X", "Y" or
-        "Z". The sketch can touch it, but not cross it.
+        "Z". The sketch can touch it. It can also cross it if it turns by 180 degrees
+        at most, so a full cross section works. Then each side of the axis sweeps its
+        own side, and at 180 degrees the two close up. See `Revolve.side`.
 
         The first step of a part makes it, and later ones add to it, or cut it with
         `cut=True`. It turns by the right-hand rule around the axis. `reverse` turns it
@@ -6382,8 +6384,22 @@ class Extrude(_Turnable[ft.Extrude]):
         self.data.extent = extent or ft.OpenExtent(kind="all")
 
 
+type AxisSide = Literal["start", "middle", "end", "left", "right", "above", "below"]
+
+
 class Revolve(_Turnable[ft.Revolve]):
     """Something turned around an axis, and the names of the faces it made."""
+
+    @override
+    def side(self, shape: str, at: AxisSide | None = None) -> str:
+        """The side that a line, arc, circle or curve of its sketch made, by the id or
+        name of that. One that crosses the axis makes a side on each side of it: `at`
+        says whether it is the one where the line has its "start" or its "end", or
+        between two crossings, in the "middle". For a whole circle, it is where that
+        half is in the sketch: "left" or "right" of an axis that goes up, and "above" or
+        "below" one that lies flat."""
+        side = super().side(shape)
+        return side if at is None else format.tagged(side, at)
 
     @property
     def start(self) -> str:
@@ -6934,24 +6950,34 @@ def _point_between(home: ft.EcadDocument, sides: Sequence[str]) -> str | None:
     parts = [side.partition("/") for side in sides]
     if len(parts) != 2 or parts[0][0] != parts[1][0]:
         return None
-    # Both have to be on the same width, if they are on one.
-    items, tags = zip(*(format.untagged(part[2]) for part in parts), strict=True)
     step = next((it for it in home.steps if it.id == parts[0][0]), None)
-    if not isinstance(step, format.MAKES_SOLID) or tags[0] != tags[1]:
+    if not isinstance(step, format.MAKES_SOLID):
+        return None
+    named = [format.untagged(part[2]) for part in parts]
+    tag = named[0][1]
+    is_turned = isinstance(step, ft.Revolve)
+    # Both have to be on the same width, if they are on one.
+    if not is_turned and tag != named[1][1]:
         return None
     drawn = format.drawn_in(step, parts[0][2])
     for sketch in home.steps:
         if isinstance(sketch, ft.Sketch) and sketch.id == drawn:
+            shapes = {shape.id: shape for shape in sketch.shapes}
             ends = [
-                {getattr(shape, "start", None), getattr(shape, "end", None)} - {None}
-                for shape in sketch.shapes
-                if shape.id in items
+                # What a revolve has in brackets is the end that it has of the line.
+                {
+                    getattr(shapes.get(item), end, None)
+                    for end in ("start", "end")
+                    if not is_turned or its in ("", end)
+                }
+                - {None}
+                for item, its in named
             ]
-            shared = ends[0] & ends[1] if len(ends) == 2 else set()
-            if len(shared) != 1:
+            shared = ends[0] & ends[1]
+            if len(shared) != 1 or named[0][0] == named[1][0]:
                 return None
             [point] = map(str, shared)
-            return f"{step.id}/{format.tagged(point, tags[0])}"
+            return f"{step.id}/{point if is_turned else format.tagged(point, tag)}"
     return None
 
 

@@ -18,8 +18,11 @@ export const stepsIn = (name: string) =>
 export const isKnown = (name: string, document: EcadDocument | undefined) =>
   stepsIn(name).every((step) => document?.steps.some(({ id }) => id === step));
 
-/** Which width of an extrude it is on, as in `hole/o1(w1)`, or which piece of a path. */
-const TAG = /\((?:[a-z]+\d+(?:-[a-z]+\d+)?|back)\)$/;
+/**
+ * Which width of an extrude it is on, as in `hole/o1(w1)`, or which piece of a path. Or which side of
+ * the axis of a revolve.
+ */
+const TAG = /\((?:[a-z]+\d+(?:-[a-z]+\d+)?|back|start|middle|end|left|right|above|below)\)$/;
 
 /** What the engine calls the faces of an imported part, such as `motor/flat z 4`. */
 const SURFACES: [RegExp, string][] = [
