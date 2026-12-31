@@ -144,12 +144,17 @@ test("far away, a chosen grid has fewer lines, and all of them are on it", () =>
       const { square, strong } = lengths.gridOf(chosen, far);
       return `${lengths.size(square)} x ${strong}`;
     });
-  expect(drawn(metric, 1, [5, 79, 80, 800])).toEqual(["1 x 10", "1 x 10", "10 x 10", "100 x 10"]);
-  expect(drawn(metric, 2, [20, 300])).toEqual(["2 x 5", "10 x 10"]);
-  expect(drawn(metric, 25, [20, 3000])).toEqual(["25 x 4", "100 x 10"]);
+  expect(drawn(metric, 1, [5, 199, 201, 2100])).toEqual([
+    "1 x 10",
+    "1 x 10",
+    "10 x 10",
+    "100 x 10",
+  ]);
+  expect(drawn(metric, 2, [20, 500])).toEqual(["2 x 5", "10 x 10"]);
+  expect(drawn(metric, 25, [20, 6000])).toEqual(["25 x 4", "100 x 10"]);
   // No round number is a multiple of these, or not soon enough.
-  expect(drawn(metric, 0.3, [20, 270])).toEqual(["0.3 x 10", "30 x 10"]);
-  expect(drawn(fractions, inches(1 / 16), [30, 200, 2000, 9000])).toEqual([
+  expect(drawn(metric, 0.3, [20, 700])).toEqual(["0.3 x 10", "30 x 10"]);
+  expect(drawn(fractions, inches(1 / 16), [300, 400, 2000, 9000])).toEqual([
     "1/16 x 16",
     "1/4 x 4",
     "1 x 12",
@@ -168,8 +173,8 @@ test("far away, a chosen grid has fewer lines, and all of them are on it", () =>
         const { square } = lengths.gridOf(chosen, far);
         expect(square / chosen).toBeCloseTo(Math.round(square / chosen), 2);
         // Neither a gray area with a small patch of grid, nor nearly nothing.
-        expect(square).toBeGreaterThanOrEqual((far / 80) * 0.98);
-        expect(square).toBeLessThan(Math.max(far / 4.9, chosen * 1.01));
+        expect(square).toBeGreaterThanOrEqual((far / 200) * 0.999);
+        expect(square).toBeLessThan(Math.max(far / 12, chosen * 1.01));
       }
 });
 
@@ -188,7 +193,7 @@ test("a chosen grid is kept for each unit, and without one it follows the zoom",
   openForTest();
   expect(gridNow(270)).toEqual({ size: 10, usual: 10, square: 10, strong: 10 });
   changeSettings({ grids: { mm: 2 } });
-  expect(gridNow(270)).toEqual({ size: 2, usual: 10, square: 10, strong: 10 });
+  expect(gridNow(270)).toEqual({ size: 2, usual: 10, square: 2, strong: 5 });
   expect(gridStep(20)).toEqual({ size: 2, usual: 1 });
   openForTest({ ...newFile("Shelf"), unit: "in" });
   expect(gridStep(200).size).toBe(6.35);

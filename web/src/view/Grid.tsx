@@ -15,26 +15,30 @@ import { gridNow } from "@/units/now";
 import { themeColor } from "./themeColor";
 import { useView } from "./view";
 
-/** Grid squares from the middle to the edge. */
-const REACH = 100;
-const PIECE = 10;
+/** Grid squares from the middle to the edge, and more of them for a small size that someone chose. */
+const [REACH, FAR_REACH] = [100, 250];
+/** How far the grid has to go, as a part of the distance, or it would be a small patch. */
+const LEAST_REACH = 1.1;
+/** How many pieces there are to a line. */
+const PIECES = 20;
 
 /** Lines in short pieces that fade with their distance from the middle, so no edge shows. */
-function fadingGrid(strongEach: number) {
+function fadingGrid(strongEach: number, reach: number) {
+  const piece = (2 * reach) / PIECES;
   const [fine, strong] = [new Color(themeColor("grid")), new Color(themeColor("grid-strong"))];
   const points: number[] = [];
   const colors: number[] = [];
   const add = (x: number, y: number, { r, g, b }: Color) => {
     points.push(x, y, 0);
-    colors.push(r, g, b, Math.max(0, 1 - Math.hypot(x, y) / REACH));
+    colors.push(r, g, b, Math.max(0, 1 - Math.hypot(x, y) / reach));
   };
-  for (let line = -REACH; line <= REACH; line++) {
+  for (let line = -reach; line <= reach; line++) {
     const color = line % strongEach ? fine : strong;
-    for (let start = -REACH; start < REACH; start += PIECE) {
+    for (let start = -reach; start < reach; start += piece) {
       add(line, start, color);
-      add(line, start + PIECE, color);
+      add(line, start + piece, color);
       add(start, line, color);
-      add(start + PIECE, line, color);
+      add(start + piece, line, color);
     }
   }
   return new BufferGeometry()
@@ -42,11 +46,12 @@ function fadingGrid(strongEach: number) {
     .setAttribute("color", new Float32BufferAttribute(colors, 4));
 }
 
-/** One for each number of squares between strong lines. It is ten, and other numbers with inches. */
-const grids = new Map<number, BufferGeometry>();
-function gridWith(strongEach: number) {
-  const grid = grids.get(strongEach) ?? fadingGrid(strongEach);
-  grids.set(strongEach, grid);
+/** One for each number of squares between strong lines, which is ten for most sizes, and each reach. */
+const grids = new Map<string, BufferGeometry>();
+function gridWith(strongEach: number, reach: number) {
+  const key = `${strongEach} ${reach}`;
+  const grid = grids.get(key) ?? fadingGrid(strongEach, reach);
+  grids.set(key, grid);
   return grid;
 }
 
@@ -64,7 +69,8 @@ export function Grid() {
     const { target, distance } = useView.getState().pose;
     const { square, usual, strong } = gridNow(distance);
     const snap = (value: number) => Math.round(value / square / strong) * square * strong;
-    if (lines.current) lines.current.geometry = gridWith(strong);
+    const reach = square * REACH < distance * LEAST_REACH ? FAR_REACH : REACH;
+    if (lines.current) lines.current.geometry = gridWith(strong, reach);
     group.current?.scale.setScalar(square);
     const [x, y] = toSketch(plane, target);
     const middle = toSpace(plane, [snap(x), snap(y)]);
@@ -74,7 +80,7 @@ export function Grid() {
 
   return (
     <group ref={group} quaternion={turnOnto(plane)}>
-      <lineSegments ref={lines} geometry={gridWith(10)} renderOrder={-1} dispose={null}>
+      <lineSegments ref={lines} geometry={gridWith(10, REACH)} renderOrder={-1} dispose={null}>
         <lineBasicMaterial vertexColors transparent depthWrite={false} depthTest={!sketch} />
       </lineSegments>
     </group>

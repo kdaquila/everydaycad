@@ -155,8 +155,9 @@ function make(unit: LengthUnit, hasFractions: boolean) {
      * would run together, but each of their lines is one of the chosen grid.
      */
     gridOf: (chosen: number, distance: number): { square: number; strong: number } => {
-      // As close together as the lines ever get when the size follows the zoom.
-      const finest = distance / 25 / Math.sqrt(10);
+      // Six pixels or more in most windows. Someone who chose a size wants to see it, so that is
+      // closer together than the lines ever get when the size follows the zoom.
+      const finest = distance / 200;
       let square = chosen;
       if (chosen < finest) {
         const round = marks.find((mark) => mark >= finest && times(mark, chosen));
