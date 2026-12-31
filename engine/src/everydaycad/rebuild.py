@@ -2115,7 +2115,7 @@ class _Builder:
                 return put(solid.as_copy(step.id, given), flip)
             if place is None:
                 return solid.as_copy(step.id, given)
-            return solid.as_copy(step.id, given, location_of(place))
+            return solid.as_copy(step.id, given, location_of(place), place)
 
         there = flip or place or DRAWN
         marks = [

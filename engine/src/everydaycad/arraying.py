@@ -30,6 +30,7 @@ from everydaycad.format_types import (
     Revolve,
     Sweep,
 )
+from everydaycad.frames import Frame, Frames
 from everydaycad.naming import (
     NamedSolid,
     adds_up,
@@ -83,6 +84,13 @@ class Item:
             name = on_repeat(it.array, it.copy, name)
         return name
 
+    @property
+    def frames(self) -> Frames:
+        """For a solid that is only this."""
+        [start, _] = self.called("|").split("|")
+        within = tuple(f"{it.array}/{it.copy}" for it in reversed(self.within))
+        return Frames(by_start={start: Frame(self.placing, within)})
+
 
 @dataclass(frozen=True)
 class Tool:
@@ -122,13 +130,16 @@ class Laid:
 
 
 def edges_on_copy(
-    finder: EdgeFinder, original: str, copy: str, array: Laid | None
+    finder: EdgeFinder,
+    original: str,
+    copy: str,
+    array: Laid | None,
 ) -> list[Edge]:
     """The edges on a copy, by the name that they should have. On the other side of a
     mirror, a step can meet another face than it does here: a peg on the left end is on
     the right end there. So then it goes by where that is. `array` is what made the
     copy, if that is all that did."""
-    found = finder.on_copy(copy)
+    found = finder.on_copy(copy, original)
     if not found and array and array.flip:
         found = finder.across(original, copy, array.flip.undone)
     return found
@@ -267,6 +278,7 @@ class Making:
             raw_names=names(solid.raw_names),
             raw_edges=names(solid.raw_edges),
             steps=(self.laid.id,),
+            frames=item.frames,
         )
 
     def _loose(self, changed: NamedSolid) -> str:
@@ -361,6 +373,9 @@ def other_half(
         raw_names=names(image.raw_names),
         raw_edges=names(image.raw_edges),
         steps=(id,),
+        frames=image.frames.renamed(
+            f"{id}/{MIRRORED}", lambda it: f"{id}/{MIRRORED}({it}"
+        ),
     )
     keep_going()
     try:

@@ -1,4 +1,4 @@
-import { describe } from "@/model/names";
+import { describe, shortName } from "@/model/names";
 import { useCurrentDocument } from "@/state/file";
 import type { Picked } from "@/model/selection";
 
@@ -10,7 +10,7 @@ export function ThingName({ thing }: { thing: Picked }) {
   return (
     <>
       <span className="text-text">{describe(thing, document)}</span>
-      {isNamed && <span className="ml-2 text-muted">{thing.name}</span>}
+      {isNamed && <span className="ml-2 text-muted">{shortName(thing.name)}</span>}
     </>
   );
 }

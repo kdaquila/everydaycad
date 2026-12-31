@@ -59,8 +59,10 @@ def put(solid: NamedSolid, place: Placing) -> NamedSolid:
     where = transformation_of(place)
     work = BRepBuilderAPI_Transform(solid.raw.wrapped, where, True)
     if place.flipped:
-        return _to_fit(solid, work)
-    return _changed(solid, work.Shape(), work.ModifiedShape)
+        moved = _to_fit(solid, work)
+    else:
+        moved = _changed(solid, work.Shape(), work.ModifiedShape)
+    return replace(moved, frames=solid.frames.moved(place))
 
 
 def ready_to_mirror(solid: NamedSolid) -> NamedSolid:
@@ -100,6 +102,7 @@ def _changed(
         solid.steps,
         {edge(old): [*names] for old, names in solid.raw_edges.items()},
         tuple(map(edge, solid.kept)),
+        solid.frames,
     )
 
 
@@ -113,11 +116,13 @@ def called_from(solid: NamedSolid, step: str, left_out: Collection[str]) -> Name
             for thing, own in things.items()
         }
 
+    frames = solid.frames.by_step(solid.steps)
     return replace(
         solid,
         raw_names=names(solid.raw_names),
         raw_edges=names(solid.raw_edges),
         steps=(step,),
+        frames=frames.renamed(step, lambda it: f"{step}/from({it}"),
     )
 
 
@@ -176,6 +181,7 @@ def _use(
     """`first` is the part before any of them. What another one did already isn't
     nothing."""
     solid = put(other.solid, other.place)
+    solid = replace(solid, frames=solid.frames.by_step(solid.steps))
     changed = combine(
         operation, part, [solid], keep_lines=keep_lines and operation == "join"
     )

@@ -1,3 +1,4 @@
+import type { EdgeRun } from "@/server/messages";
 import type { Face } from "@/server/shapes";
 
 /** What names are checked against. The numbers are places in the part's list of faces. */
@@ -10,6 +11,63 @@ interface Named {
   beside: number[];
   /** The same for each piece of an edge that a seam splits. */
   pieces?: number[][];
+  /** Where an edge starts and ends, with the first of its faces on the left. */
+  run?: EdgeRun;
+}
+
+/** What `bar/o1 & bar/top[from cut/l1, to cut/l5, along y]` says about where an edge goes. */
+interface Told {
+  base: string;
+  start: string;
+  end: string;
+  along: string;
+}
+
+const TOLD = /^(.+?)\[from ([^,[\]]+), to ([^,[\]]+), along (-?[xyz](?: and -?[xyz])*)\]$/;
+
+function read(name: string): Told | undefined {
+  const [, base, start, end, along] = TOLD.exec(name) ?? [];
+  return base && start && end && along ? { base, start, end, along } : undefined;
+}
+
+const isOnly = (name: string, on: string[], off: string[]) =>
+  on.includes(name) && !off.includes(name);
+
+/** The names at the start and end of an edge, with the first face of the base on the left. */
+function endsOf({ base }: Told, { run, faces: own = [] }: Named, faces: Face[]) {
+  const [first, second, ...others] = base.split(" & ");
+  const [a, b] = own.map((place) => faces[place]?.names ?? []);
+  if (!run || !first || !second || others.length || !a || !b) return undefined;
+  const isTurned = isOnly(first, b, a) && isOnly(second, a, b);
+  if (!isTurned && !(isOnly(first, a, b) && isOnly(second, b, a))) return undefined;
+  const namesOf = (places: number[]) => new Set(places.flatMap((at) => faces[at]?.names ?? []));
+  const [start, end] = [namesOf(run.start), namesOf(run.end)];
+  const way = isTurned ? run.way.map((size) => -size) : run.way;
+  return isTurned ? { start: end, end: start, way } : { start, end, way };
+}
+
+/** Whether a face is only at this end. One that is at both says nothing about which way it goes. */
+const isOnlyIn = (name: string, here: Set<string>, there: Set<string>) =>
+  here.has(name) && !there.has(name);
+
+/** Whether it goes within 60 degrees of what the name says, as in `told.py`. */
+function isWay({ along }: Told, way: number[]) {
+  const said = [0, 0, 0];
+  for (const each of along.split(" and "))
+    said["xyz".indexOf(each.at(-1)!)] = each.startsWith("-") ? -1 : 1;
+  const dot = said.reduce((sum, size, at) => sum + size * way[at]!, 0);
+  return dot > 0.5 * Math.hypot(...said);
+}
+
+/** `runs.py` follows the same rule. */
+function goes(told: Told, thing: Named, faces: Face[]) {
+  const ends = endsOf(told, thing, faces);
+  return (
+    ends !== undefined &&
+    isOnlyIn(told.start, ends.start, ends.end) &&
+    isOnlyIn(told.end, ends.end, ends.start) &&
+    isWay(told, ends.way)
+  );
 }
 
 /** `plate/top[near plate/l4]` is `plate/top`, near `plate/l4`, which can be a piece in the same way. */
@@ -22,6 +80,7 @@ function split(name: string) {
 /** The things on a copy that a name on the original stands for. `on_copy` in `shapes.py` follows the same
  * rule: something can split them there, or what tells them apart can be missing. */
 export function fitting<Thing extends Named>(name: string, things: Thing[], faces: Face[]) {
+  if (read(name)) return things.filter((each) => fits(name, each, faces));
   const found = things.filter((each) => fits(name, each, faces));
   const { base, near } = split(name);
   if (found.length || !near.length) return found;
@@ -34,6 +93,8 @@ export function fitting<Thing extends Named>(name: string, things: Thing[], face
  * follows the same rule for scripts.
  */
 export function fits(name: string, thing: Named, faces: Face[]) {
+  const told = read(name);
+  if (told) return goes(told, thing, faces);
   const { base, near } = split(name);
   const namesOf = (place: number) => faces[place]?.names ?? [];
   /** Itself, if it is a face. */
@@ -62,4 +123,32 @@ export function fits(name: string, thing: Named, faces: Face[]) {
     meeting.every((each) => sides.some((names) => names.includes(each))) &&
     sides.every((names) => meeting.some((each) => names.includes(each)))
   );
+}
+
+/**
+ * The things on a copy that a name on it stands for, given what that is on the original. `_going` in
+ * `shapes.py` follows the same rule: something can split an edge there, or it can end at another face.
+ */
+export function fittingOnCopy<Thing extends Named>(
+  name: string,
+  original: string,
+  things: Thing[],
+  faces: Face[],
+) {
+  const [told, was] = [read(name), read(original)];
+  if (!told || !was) return fitting(name, things, faces);
+  const going = things.flatMap((thing) => {
+    const ends = endsOf(told, thing, faces);
+    if (!ends || !isWay(told, ends.way)) return [];
+    const isFrom = isOnlyIn(told.start, ends.start, ends.end);
+    const isTo = isOnlyIn(told.end, ends.end, ends.start);
+    return [{ thing, count: Number(isFrom) + Number(isTo) }];
+  });
+  const having = (least: number) =>
+    going.flatMap(({ thing, count }) => (count === least ? [thing] : []));
+  const only = (found: Thing[]) => (found.length === 1 ? found : []);
+  if (having(2).length) return only(having(2));
+  if (having(1).length) return having(1);
+  // A face that isn't copied can be another one there, but not one that is.
+  return told.start === was.start && told.end === was.end ? only(having(0)) : [];
 }

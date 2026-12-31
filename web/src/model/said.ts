@@ -72,7 +72,8 @@ function endOfFace(text: string, start: number, lines: string[]) {
 function endOfName(text: string, start: number, lines: string[]) {
   let end = endOfFace(text, start, lines);
   while (end !== undefined && text.startsWith(" & ", end)) end = endOfFace(text, end + 3, lines);
-  if (end !== undefined && text.startsWith("[near ", end)) end = closing(text, end);
+  if (end !== undefined && /^\[(?:near|from) /.test(text.slice(end, end + 6)))
+    end = closing(text, end);
   if (end === undefined) return undefined;
   end += matchAt(COUNTED, text, end)?.length ?? 0;
   // More of it means that this is something else, such as a place in a folder.

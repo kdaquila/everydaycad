@@ -74,7 +74,14 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
     - Only one piece deep: `[near a[near b]]`, and never a third one inside.
     - When the housing gets so small, or moves so far to one side, that the halves become one, so do the edges, and both names fit that one.
     - Between two housings, the piece is only known by the other one: `[near plate/top[near post/o1]]` is the edge that faces the post. If one change moves the post to the other side of the housing, that is the other edge, and nothing is flagged.
-    - Edges that touch all the same pieces are only counted, as in `(1 of 2)`, and can't be used. That goes for the two long edges of a round bar that lies on a plate and ends within it.
+  - Some edges touch all the same things, such as the curved edges at the two ends of a blade, which is a round bar with both sides cut flat. Those say where they start and end, and which way they go: `bar/o1 & bar/top[from cut/l1, to cut/l5, along y]`. That needs release 0.2. To read or write one by hand:
+    - Look at the part from outside, and follow the edge so that **the first face of the name is on its left**. Here that is `bar/o1`. With the two faces the other way round, `from` and `to` change places as well, and so do the signs behind `along`.
+    - `from` and `to` are faces that it touches only at its start and only at its end.
+    - `along` is the direction from its start straight to its end, by the axes of the document. It is `x`, `y` or `z`, with a minus for the other way, or halfway between two or three of them, as in `along x and -y`: whichever is closest.
+    - All of it has to be true. The direction can be up to 60 degrees off, so sizes can change, and the part can be turned by 30 degrees. If a sketch is turned over, the ends change places and the direction doesn't, so the name is refused. Only if it is turned over and also by more than 90 degrees, all in one change, does the name mean the other edge.
+    - On every copy, also a mirrored one, left and `along` are as on the original. So only the names of the faces change: `row/2(bar/o1) & row/2(bar/top)[from row/2(cut/l1), to row/2(cut/l5), along y]`. An edge where a copy meets the rest goes by the copy, and one between two copies has no such name.
+    - Only edges with a round or curved face beside them have such a name, and only if nothing else tells them apart.
+  - Edges that nothing tells apart are only counted, as in `(1 of 2)`, and can't be used.
   - A step whose name no longer fits exactly one face is a problem to fix, and isn't built. It never moves to another face by itself.
 - **A line, arc, circle or curve can have a name** too, such as `"name": "felt seat"`, and the side it makes shares it. Going by names is only for looking things up: the file itself always uses the id.
   - So `plate/l1` stays right when the name changes, and `"on": "plate/felt seat"` is a problem that says to write `plate/l1`.
