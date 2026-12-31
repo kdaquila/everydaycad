@@ -530,6 +530,10 @@ export interface Dimension {
    */
   reverse?: boolean;
   /**
+   * Only for a distance to something outside the sketch: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. So it stays on that side when what is outside grows or moves, and is a problem if it can't. Left out, it is the side where the sketch is drawn. A distance of 0 needs none.
+   */
+  side?: string;
+  /**
    * Where its label was put, from the middle of what it measures: halfway along a distance, the center of a circle, or where the two lines of an angle meet. It only says how to draw it. Left out, the app finds a place.
    */
   label?: Position;

@@ -65,11 +65,17 @@ def read_side(name: str) -> OnSide | None:
 
 
 def _is_way(words: str, way: Triple) -> bool:
+    return sum(a * b for a, b in zip(said_way(words), way, strict=True)) > WITHIN
+
+
+def said_way(words: str) -> Triple:
+    """The way that words such as `x and -y` say, 1 long."""
     said = [0.0, 0.0, 0.0]
     for each in words.split(" and "):
         said["xyz".index(each[-1])] = -1 if each[0] == "-" else 1
-    dot = sum(a * b for a, b in zip(said, way, strict=True))
-    return dot > WITHIN * hypot(*said)
+    x, y, z = said
+    size = hypot(x, y, z)
+    return x / size, y / size, z / size
 
 
 def read(name: str) -> Told | None:

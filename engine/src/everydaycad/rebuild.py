@@ -225,7 +225,7 @@ from everydaycad.places import (
     square_plane,
     touching_plane,
 )
-from everydaycad.placing import DRAWN, Placing, in_wholes, mirroring
+from everydaycad.placing import DRAWN, Placing, Triple, in_wholes, mirroring
 from everydaycad.projecting import NOT_ALIKE, fits, seen_as
 from everydaycad.reach import (
     MISSES,
@@ -1231,6 +1231,8 @@ class _Builder:
                 # A constraint on something that is gone is left out, so this also has
                 # to say which of them were found.
                 tied = [(it, _spots(fixed)) for it, fixed in outside.items()]
+                if any(size.side for size in step.dimensions):
+                    tied.append(("axes", tuple(_axes(place.plane))))
                 key = key_of(self._text(step), *tied)
                 flat = self._solve(step, outside, key)
                 self._result.sketches[step.id] = SketchResult(place.plane, flat, step)
@@ -1364,8 +1366,11 @@ class _Builder:
                     # Once a piece is trimmed off, it is only on the line of the edge.
                     with suppress(StepError):
                         plain = name.removesuffix(WHOLE)
-                        found.setdefault(plain, self._seen_from(plane, plain))
-                found[name] = seen
+                        along = replace(
+                            self._seen_from(plane, plain), axes=_axes(plane)
+                        )
+                        found.setdefault(plain, along)
+                found[name] = replace(seen, axes=_axes(plane))
         return found
 
     def _seen_from(self, plane: Plane, name: str) -> Fixed:
@@ -3626,6 +3631,11 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, fixed.rho, tuple(fixed.points)
+
+
+def _axes(plane: Plane) -> tuple[Triple, Triple]:
+    x, y = plane.x_dir, plane.y_dir
+    return (x.X, x.Y, x.Z), (y.X, y.Y, y.Z)
 
 
 def _raise_if_too_deep(error: Exception) -> None:

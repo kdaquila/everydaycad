@@ -1595,6 +1595,13 @@
         "rho": {
           "type": "number",
           "description": "Of a conic."
+        },
+        "axes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Place" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count."
         }
       }
     },

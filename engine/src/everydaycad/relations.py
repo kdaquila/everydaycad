@@ -42,6 +42,9 @@ FAR = 1000.0
 an angle to it counts for as much as the line is long."""
 AXIS_ENDS: dict[str, Spot] = {"x-axis|end": (FAR, 0.0), "y-axis|end": (0.0, FAR)}
 """An axis goes from the origin through one of these. No id in a file has a |."""
+HARDLY = 0.1
+"""How much of the way that a side goes has to be left, seen along the shortest way to
+a line. Less than that is within 6 degrees of running along it."""
 AXES: dict[str, Segment] = {
     axis: (ORIGIN, f"{axis}|end") for axis in sorted(SKETCH_AXES)
 }
@@ -54,6 +57,12 @@ def is_fixed(id: str) -> bool:
     """Whether nothing can move this: the origin and the axes, and whatever is outside
     the sketch."""
     return id == ORIGIN or id in AXES or id in AXIS_ENDS or "/" in id
+
+
+def toward(id: str) -> str:
+    """What the way that this dimension goes from what is outside is called. It is a
+    point, as seen from the origin. `outside.py` puts it in."""
+    return f"{id}/toward"
 
 
 class SketchError(ValueError):
@@ -797,7 +806,7 @@ class _Reader:
                     "other side, move the point's `at` there, and use a plus size."
                 )
                 raise SketchError(message)
-            yield self._along(0 if kind == "horizontal" else 1, pair, size)
+            yield self._along(0 if kind == "horizontal" else 1, pair, size, dimension)
             return
         if kind == "angle" and len(ends) == 2:
             angle = self._formulas.angle(dimension.value)
@@ -810,7 +819,9 @@ class _Reader:
             # On a level line this also says which way it goes, so it can't flip over.
             axis = self._level.get(frozenset(pair))
             yield (
-                Apart(*pair, size) if axis is None else self._along(axis, pair, size)
+                Apart(*pair, size)
+                if axis is None
+                else self._along(axis, pair, size, dimension)
             )
             return
         if kind in {"radius", "diameter"} and len(rounds) == 1:
@@ -825,20 +836,40 @@ class _Reader:
             if others:  # The distance between lines needs them to be parallel.
                 yield self._parallel(others[0], line)
             point = points[0] if points else others[0][0]
-            yield _beside(point, line, size * self._side(point, line))
+            yield _beside(point, line, size * self._side(point, line, dimension))
             return
         raise _not_yet(dimension)
 
-    def _side(self, point: str, line: Segment) -> Literal[-1, 1]:
+    def _side(self, point: str, line: Segment, rule: Dimension) -> Literal[-1, 1]:
+        way = self._place.points.get(toward(rule.id))
+        if way and is_fixed(point) != is_fixed(line[0]):
+            (ax, ay), (bx, by) = (self._place.points[id] for id in line)
+            up = ((bx - ax) * way[1] - (by - ay) * way[0]) / (
+                math.dist((ax, ay), (bx, by)) or 1
+            )
+            if abs(up) > HARDLY:
+                # It goes from what is outside, and that can be the point.
+                return 1 if (up > 0) != is_fixed(point) else -1
+            if is_fixed(line[0]):
+                raise _turned_away(rule)
         (x, y), (ax, ay), (bx, by) = (
             self._place.points[id] for id in (point, line[0], line[1])
         )
         return 1 if (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 else -1
 
-    def _along(self, axis: Literal[0, 1], pair: Segment, size: float) -> Gap:
-        """Hold two points apart along x or y, on the sides where they are drawn."""
+    def _along(
+        self, axis: Literal[0, 1], pair: Segment, size: float, rule: Dimension
+    ) -> Gap:
+        """Hold two points apart along x or y, on the side that the file says, or else
+        where they are drawn."""
         a, b = pair
-        if self._place.points[b][axis] < self._place.points[a][axis]:
+        way = self._place.points.get(toward(rule.id))
+        if way and size and is_fixed(a) != is_fixed(b):
+            if abs(way[axis]) <= HARDLY:
+                raise _turned_away(rule)
+            if is_fixed(a) != (way[axis] > 0):
+                a, b = b, a
+        elif self._place.points[b][axis] < self._place.points[a][axis]:
             a, b = b, a
         return Gap(axis, a, b, size)
 
@@ -847,6 +878,15 @@ class _Reader:
         if size <= 0:
             raise SketchError(f"{dimension.id} has to be more than 0.")
         return size
+
+
+def _turned_away(rule: Dimension) -> SketchError:
+    message = (
+        f"What {rule.id} measures to runs another way now, so its side "
+        f'"{rule.side}" doesn\'t say where to go. Measure it again.'
+    )
+    plain = "What this measures to runs another way now. Measure it again."
+    return SketchError(message, [rule.id], plain=plain)
 
 
 def _axis_first(*lines: Segment) -> list[Segment]:

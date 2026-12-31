@@ -115,6 +115,8 @@ HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
 
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
+SIDED = {"horizontal", "vertical", "distance", "diameter"}
+"""The dimensions that go one way or the other from something outside a sketch."""
 
 
 class BuildError(ValueError):
@@ -8373,6 +8375,7 @@ def _many_ids[**P, R](draw: Callable[P, R]) -> Callable[P, R]:
         sketch = args[0]
         assert isinstance(sketch, Sketch)
         sketch._check_here()
+        sketch._keep_sides()
         sketch._ids = format.item_ids(sketch._model.file, sketch.data)
         try:
             return draw(*args, **kwargs)
@@ -9090,13 +9093,25 @@ class Sketch(Step[ft.Sketch]):
             elif gone in there:
                 items[there[gone]].on = kept
 
-    def set_dimension(self, id: str, value: Size) -> None:
-        """Change a dimension."""
+    def set_dimension(self, id: str, value: Size, side: str | None = None) -> None:
+        """Change a dimension.
+
+        A distance to something outside the sketch stays on its side of that. `side`
+        puts it on another one: which way to go from there, by the axes of the document,
+        such as "-x", or "x and z"."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
+        if side is not None and not (
+            format.goes_outside(dimension) and dimension.kind in SIDED
+        ):
+            message = f"{id} isn't a distance to something outside the sketch, so it "
+            raise ValueError(f"{message}has no side.")
         fields = {**dimension.model_dump(warnings=False), "value": value}
+        fields |= {"side": side} if side is not None else {}
         _make(ft.Dimension, **fields)  # refuses what can't be in a file
+        self._keep_sides()
         dimension.value = value
+        dimension.side = side or dimension.side
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app
@@ -9143,6 +9158,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.outside import with_outside
         from everydaycad.relations import centers
         from everydaycad.sizes import size_of
+        from everydaycad.whichside import sides_in
 
         self._check_here()
         names = [self._outside_by_id(item) for item in items]
@@ -9176,6 +9192,7 @@ class Sketch(Step[ft.Sketch]):
             rule.reverse = size.reverse
             rule.value = _tidy(size.value) if value is None else value
             self._check_size(rule.kind, "This", rule.value)
+            rule.side = sides_in(self.data, outside, place).get(rule.id)
 
         return self._hold(rule, self.data.dimensions, finish)
 
@@ -9738,6 +9755,7 @@ class Sketch(Step[ft.Sketch]):
     def _put(self, place: "Place", *, follow: bool = True) -> None:
         """Write down where everything is. What didn't move stays as it was written.
         Curves that mirror others go along if they `follow`."""
+        self._say_sides(self.data.dimensions, place)
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -9750,6 +9768,31 @@ class Sketch(Step[ft.Sketch]):
         if follow:
             alike = keep_mirrored(self.data, _complex(place))
             self.data.points, self.data.shapes = alike.points, alike.shapes
+
+    def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
+        """Let these say which side of something outside they are on, when everything is
+        at these places."""
+        from everydaycad.whichside import sides_in
+
+        sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]
+        if sizes:
+            sides = sides_in(self.data, self._outside(), place)
+            for size in sizes:
+                size.side = sides.get(size.id, size.side)
+
+    def _keep_sides(self) -> None:
+        """Before the sketch changes, let each dimension that doesn't say its side yet
+        say where it is now. An older file has those."""
+        sizes = [
+            it
+            for it in self.data.dimensions
+            if it.side is None
+            and it.value != 0
+            and it.kind in SIDED
+            and format.goes_outside(it)
+        ]
+        if sizes and (result := self._model.rebuild().sketches.get(self.id)):
+            self._say_sides(sizes, result.solved)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()
@@ -10117,6 +10160,7 @@ class Sketch(Step[ft.Sketch]):
     def _new_id(self, prefix: str) -> str:
         if self._ids:
             return self._ids(prefix)
+        self._keep_sides()
         return self._new_id_in(self.data, prefix)
 
     def _new_id_in(self, sketch: ft.Sketch, prefix: str) -> str:

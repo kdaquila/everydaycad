@@ -5,6 +5,7 @@ Dragging is in `motion`, because planegcs is too slow for that on big sketches.
 
 import math
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -56,6 +57,7 @@ from everydaycad.relations import (
     segments,
     settled,
 )
+from everydaycad.whichside import brought_over, on_wrong_side
 
 __all__ = [
     "CLOSE_ENOUGH",
@@ -103,7 +105,7 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
     start = replace(drawn(sketch), rhos=rhos_of(sketch, formulas))
     _check_drawings(sketch, formulas, start)
     try:
-        return _solve_from(sketch, formulas, start)
+        return _solve_near(sketch, formulas, start)
     except SketchError as error:
         # Two lines at exactly a right angle are as far from parallel whichever way they
         # turn, so nothing says where to go. So one of them starts where it should end.
@@ -124,6 +126,22 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
                 raise error from None
             message = f"These can't all be true at once: {', '.join(ids)}."
             raise SketchError(message, ids) from None
+
+
+def _solve_near(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketch:
+    """What is outside can have moved past what is measured to it. If that is in the
+    way, the whole drawing starts on the other side of it."""
+    try:
+        return _solve_from(sketch, formulas, start)
+    except SketchError:
+        near = brought_over(sketch, start)
+        if near is None:
+            raise
+        # What is next to what in the drawing still goes by how it was drawn.
+        rules = relations(sketch, formulas, start)
+        with suppress(SketchError):
+            return _solve_from(sketch, formulas, near, rules)
+        raise
 
 
 def _check_drawings(sketch: Sketch, formulas: Formulas, start: Place) -> None:
@@ -226,9 +244,12 @@ def _turn(rules: Rules, start: Place, clashing: Sequence[str]) -> Place | None:
     return None if points == start.points else replace(start, points=points)
 
 
-def _solve_from(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketch:
-    rules = relations(sketch, formulas, start)
-    if solved := _touch_up(sketch, rules, start):
+def _solve_from(
+    sketch: Sketch, formulas: Formulas, start: Place, rules: Rules | None = None
+) -> SolvedSketch:
+    rules = rules or relations(sketch, formulas, start)
+    solved = _touch_up(sketch, rules, start)
+    if solved and not on_wrong_side(sketch, solved):
         return solved
     flipped: SketchError | None = None
     clash: SketchError | None = None
@@ -522,7 +543,7 @@ def _find_flips(sketch: Sketch, start: Place, solved: Place) -> SketchError | No
             was, now = _sweep(arc, start), _sweep(arc, solved)
             if abs(now - was) > math.pi:  # From hardly any to nearly all of a circle.
                 return SketchError(f"Arc {arc.id} would turn inside out. {nearer}")
-    return None
+    return on_wrong_side(sketch, solved)
 
 
 def _ends(place: Place, a: str, b: str) -> tuple[Spot, Spot]:

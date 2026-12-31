@@ -946,6 +946,10 @@ class OutsideShape(BaseModel):
     """
     Of a conic.
     """
+    axes: tuple[Place, Place] | None = None
+    """
+    Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count.
+    """
 
 
 type Outside = dict[str, OutsideShape]
