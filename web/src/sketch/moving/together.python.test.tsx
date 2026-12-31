@@ -88,8 +88,8 @@ test("a length that goes with a piece lights up before Delete, and the others st
   await click([46, 10]);
   await click([46, 10]);
   expect(usePiece.getState().piece?.cut).toBeDefined();
-  expect(label("40").className).toContain("bg-size-wrong");
-  expect(label("20").className).not.toContain("bg-size-wrong");
+  expect(label("40").className).toContain("bg-hold-wrong");
+  expect(label("20").className).not.toContain("bg-hold-wrong");
   await user.keyboard("{Delete}");
   expect(ids(sketchNow())).toEqual(["d2"]);
   undo();
@@ -197,7 +197,7 @@ test("a size that blocks a turn lights up, and Let it turn takes only that away"
   await openInPage(placed);
   await click([25, 20]);
   await user.click(screen.getByRole("button", { name: "Turn" }));
-  expect(label("50").className).toContain("bg-size-selected");
+  expect(label("50").className).toContain("bg-hold-selected");
   await user.click(screen.getByRole("button", { name: "Let it turn" }));
   await act(settled);
   const left = ids(sketchNow());
@@ -334,4 +334,28 @@ test("a typed move that waited isn't done once ids mean something else", async (
   await answer();
   expect(place("p1")).toEqual([10, 10]);
   expect(said()).toMatch(/changed meanwhile/);
+});
+
+test("icons of constraints and labels of dimensions look the same, whatever happens to them", async () => {
+  await openInPage({
+    ...sized,
+    constraints: [{ id: "c1", kind: "horizontal", items: ["l1"] }],
+  });
+  const both = [label("40"), screen.getByRole("button", { name: "Horizontal, line" })];
+  const looks = () =>
+    both.map(({ className }) => className.split(" ").filter((name) => name.includes("-hold")));
+  expect(looks()).toEqual([
+    ["bg-hold", "border-hold-edge"],
+    ["bg-hold", "border-hold-edge"],
+  ]);
+  act(() => useEditing.setState({ selected: ["d1", "c1"] }));
+  expect(looks()).toEqual([["bg-hold-selected"], ["bg-hold-selected"]]);
+  act(() => useEditing.setState({ selected: [], doomed: ["d1", "c1"] }));
+  expect(looks()).toEqual([["bg-hold-wrong"], ["bg-hold-wrong"]]);
+  act(() => useEditing.setState({ doomed: [] }));
+  for (const each of both) {
+    await user.hover(each);
+    expect(each.className).toContain("bg-hold-hovered");
+    await user.unhover(each);
+  }
 });
