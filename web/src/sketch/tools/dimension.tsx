@@ -13,7 +13,6 @@ import { say } from "@/state/window";
 import { type Kind, pickOf } from "./constraints/pairing";
 import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
 import { clearEditing, hoverItem, selectItems, useEditing } from "./editing/editing";
-import { ItemMenu } from "./editing/Menus";
 
 /*
  * One tool for every kind of size. What is clicked, and then where the label goes, says which one it
@@ -177,7 +176,6 @@ export const tools: DrawingTool[] = [
     isPicking: true,
     Hint,
     Preview,
-    Controls: ItemMenu, // Of the labels.
     press: onPress,
     release: onRelease,
     move(spot) {

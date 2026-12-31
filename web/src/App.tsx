@@ -35,6 +35,7 @@ import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
 import { useSizing } from "@/sketch/dimensions/sizing";
+import { SelectionPanel } from "@/sketch/selected/SelectionPanel";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
 import { hasUnsavedDraft } from "@/state/file";
@@ -135,6 +136,7 @@ export function App() {
       </div>
       <PanelContents />
       <SketchPanel />
+      <SelectionPanel />
       <PlaneTool />
       <VariableTool />
       <PickAgainTool />

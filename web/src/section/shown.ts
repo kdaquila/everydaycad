@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { hiddenNow, useHidden } from "@/hiding/look";
+import { hiddenByEye, hiddenNow, useHidden, useHiddenByEye } from "@/hiding/look";
 import { notInside, type ShownPart, shownParts, useShownParts } from "@/model/open";
 import type { Solid } from "@/server/shapes";
 
@@ -38,12 +38,24 @@ function open(solid: Solid, cut: Cut) {
 const seen = (parts: ShownPart[], hidden: ReadonlySet<string>) =>
   hidden.size ? parts.filter(({ solid }) => !hidden.has(solid.id)) : parts;
 
-/** The parts that aren't hidden, and all of each: what there is to look at, to light and to zoom to. */
+/** The parts that aren't hidden, and all of each: what there is to look at and to light. */
 export const wholeParts = () => seen(shownParts(), hiddenNow());
 
 export function useWholeParts() {
   const parts = useShownParts();
   const hidden = useHidden();
+  return useMemo(() => seen(parts, hidden), [parts, hidden]);
+}
+
+/**
+ * The same, also while all bodies are switched off. Where they are is where the sketches and planes are too,
+ * so the camera and the frame of a section go by these.
+ */
+export const partsAround = () => seen(shownParts(), hiddenByEye());
+
+export function usePartsAround() {
+  const parts = useShownParts();
+  const hidden = useHiddenByEye();
   return useMemo(() => seen(parts, hidden), [parts, hidden]);
 }
 

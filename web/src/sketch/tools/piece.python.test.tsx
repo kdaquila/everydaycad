@@ -137,7 +137,7 @@ test("only a line that is all that's selected gives a piece", async () => {
   expect(selected()).toEqual(["p2"]);
 });
 
-test("a double click still takes the whole shape, and a right click the whole line", async () => {
+test("a double click still takes the whole shape, and Delete in the panel only the piece", async () => {
   await openInPage(crossed);
   await doubleClick([30, 0]);
   await act(settled);
@@ -145,9 +145,13 @@ test("a double click still takes the whole shape, and a right click the whole li
   expect(selected()).toEqual(["l1"]);
   await click([30, 0]);
   expect(pieceNow()?.cut).toBeDefined();
+  // It is selected already, so a right click changes nothing.
   await rightClick([30, 0]);
-  expect(pieceNow()).toBeUndefined();
-  await choose(/^Delete/);
+  expect(pieceNow()?.cut).toBeDefined();
+  await choose(/^Delete this piece/);
+  expect(sketchNow().shapes).toHaveLength(4);
+  await click([10, 0]);
+  await choose(/^Delete$/);
   expect(shapeOf("l1")).toBeUndefined();
 });
 

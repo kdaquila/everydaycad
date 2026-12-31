@@ -21,7 +21,7 @@ import {
   withRules,
 } from "./constraints/pairing";
 import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
-import { changeType } from "./editing/Menus";
+import { changeType } from "./editing/changes";
 import { clearEditing, hoverItem, onNewItemIds, selectItems, useEditing } from "./editing/editing";
 
 /** What was picked so far, and what a click would pick. Each constraint has its own tool, and they share this. */

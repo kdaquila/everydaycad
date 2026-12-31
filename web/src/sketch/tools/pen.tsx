@@ -10,9 +10,9 @@ import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 import { WideLine } from "@/view/WideLine";
 
-import { clearEditing, handlesShown, openMenu, useEditing } from "./editing/editing";
+import { clearEditing, handlesShown, itemUnder } from "./editing/editing";
 import { HandleLines } from "./editing/HandleLines";
-import { deleteItems, ItemMenu } from "./editing/Menus";
+import { deleteItems } from "./editing/changes";
 import {
   clickedIn,
   clicksIn,
@@ -102,7 +102,7 @@ function Hint() {
   const pen = usePen();
   if (sketch && clickedIn(sketch, pen).length)
     return "Click for a corner, or drag for a curve. Ctrl+Z takes back one point.";
-  return "Click to start a line, or drag to start a curve. Right-click a point for more.";
+  return "Click to start a line, or drag to start a curve. Right-click a point to stop and select it.";
 }
 
 /** What the next click would add, and the handles being pulled out. */
@@ -159,8 +159,7 @@ function CursorHint() {
   const sketch = useOpenSketch();
   const pen = usePen();
   const mark = useSketch((state) => state.mark);
-  const isMenuOpen = useEditing((state) => state.menu !== undefined);
-  if (!sketch || !mark || isMenuOpen || pen.pressed) return null;
+  if (!sketch || !mark || pen.pressed) return null;
   const clicked = clickedIn(sketch, pen);
   if (!clicked.length) return null;
   const { x, y } = mark.pixel;
@@ -177,21 +176,12 @@ function CursorHint() {
   );
 }
 
-function Controls() {
-  return (
-    <>
-      <CursorHint />
-      <ItemMenu />
-    </>
-  );
-}
-
 export const tools: DrawingTool[] = [
   {
     id: "pen",
     Hint,
     Preview,
-    Controls,
+    Controls: CursorHint,
     press(spot) {
       pressedAt = spot.exact;
       const landing = landingAt(spot);
@@ -206,7 +196,11 @@ export const tools: DrawingTool[] = [
       if (landing) finishClick(landing);
     },
     move: (spot) => usePen.setState({ aim: landingAt(spot) }),
-    menu: (spot) => void openMenu(spot),
+    rightClick(spot) {
+      const sketch = openSketch();
+      const hit = sketch && itemUnder(sketch, spot);
+      return hit && [hit.id];
+    },
     stop,
     remove: removeLast,
     leave() {

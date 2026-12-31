@@ -90,6 +90,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - **A click in the Outline counts** wherever a tool asks for a plane, an axis or a point. What the tool can't use is greyed out there.
 - **Parts, sketches, planes, axes, points and coordinate systems can be hidden** in the 3D view with an eye: one, all others, or none. The rows Origin, Reference geometry and Sketches have an eye for all that is in them. Like the section view and where you look from, that is only in the window, not in the file. So it makes no version, scripts and agents never see it, and it is gone after a reload. Exports have all parts, a render only what shows. What is hidden is greyed out in the Outline, and can't be clicked in the view.
 - At first the planes and the point of the origin are hidden, and its axes are shown. A sketch that something was made from is hidden too. The eye changes that for each, so a used sketch can be brought back. **Show all** brings everything back to how it is at first. The open sketch always shows, and so does what a tool needs.
+- **Bodies, Sketches and Reference geometry each have one switch** in the view options, next to Grid and Axes, and in the View menu. Bodies are the shapes of all parts. A switch is on top of the eyes and changes none of them, so turned on again, everything is as it was. Without bodies, the sketches and planes inside the parts still show. In the Outline, what a switch hides is greyed out with its eye, which says which switch it is. Axes is only for the three axes of the origin, and is grey while Reference geometry is off. Show all turns on all of these too. They are only in the window as well.
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
@@ -103,7 +104,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
   | Slide the view | `Alt+Shift` + left drag | `Shift` + middle drag |
   | Zoom | scroll | scroll |
 
-  A right drag slides the view too, and a right click opens the menu. Where no box can be drawn, a left drag does nothing.
+  A right drag slides the view too, and a right click opens the menu. In an open sketch it selects instead, as all that can be done is in a panel. Where no box can be drawn, a left drag does nothing.
 - **A box selects all that is in it.** In a sketch that is points, lines and other shapes, but not constraints and dimensions. In the 3D view it is whole parts, also those behind others, but not hidden ones. From left to right it takes only what is completely inside, and its edge is solid. From right to left it also takes what it touches, and its edge is dashed. Shift adds to the selection, and Esc gives the box up. There is no box while a tool asks for something in the view. A drag that starts on something that can be dragged moves that instead.
 - Turning the view goes around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
@@ -133,8 +134,14 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - One pen draws lines and curves. Click for a corner, click and drag for a curve.
 - Every point is real once clicked. Enter, Esc and double-click all stop drawing and keep everything. Clicking the first point closes the shape. Ctrl+Z takes back one point at a time, even while drawing. A hint by the cursor says how to finish.
 - Point types: Corner, Automatic, Symmetric, Smooth (in line, each with its own length) and Free. Each point remembers its type, so there are no keys to hold.
-- Selecting a whole shape shows its handles. Clicking a single point also shows a small dropdown for its type.
-- Right-click a point: draw from here, delete and leave a gap (Del), dissolve with no gap (Shift+Del), point type. Right-click a line or curve: add a point, straight or curved, construction line, delete. Hovering over a delete choice lights up the dimensions that would go too.
+- Selecting a whole shape shows its handles.
+- What can be done with what is selected is in one panel, under the sketch's own. It shows as soon as something is selected, and has only what fits that. There is no right-click menu in a sketch, and no controls beside the shape apart from the handle that turns it.
+  - For a point: its type, draw from here, move by, delete and leave a gap (Del), and dissolve with no gap (Shift+Del).
+  - For a line or curve: construction line (Q), add a point, straight or curved, move by, turn, and delete.
+  - For a dimension or constraint: its size and label, what it is tied to, and delete.
+  - For several things: what works for all of them.
+  - Hovering over a delete choice lights up all that would go too.
+- Construction is in that panel and not among the tools. With nothing selected, Q makes the lines that are drawn next construction lines.
 
 ### Other shapes
 
@@ -151,7 +158,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 
 - No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
 - Crossing lines split a sketch into areas, and Extrude takes the areas you click.
-- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies what is selected already. Anywhere else it turns the view.
+- No Move tool. Drag the filled middle or a full selection, or type an exact distance in the panel of what is selected. A round handle turns the shape. Alt-drag copies what is selected already. Anywhere else it turns the view.
 - Dragging something constrained follows one freedom at a time, whichever best fits the pull. It moves as little as possible, close to what you grabbed, and stays where you leave it.
 - If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
 

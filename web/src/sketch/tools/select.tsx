@@ -6,9 +6,9 @@ import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
 import { middleAt } from "@/sketch/moving/closed";
 import { Middles } from "@/sketch/moving/Middles";
-import { MoveControls } from "@/sketch/moving/MoveControls";
 import { copyable, movable } from "@/sketch/moving/pieces";
 import { aimAtMiddle, isTurnLanding, landTurn } from "@/sketch/moving/state";
+import { TurnControls } from "@/sketch/moving/TurnControls";
 import { stopRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
@@ -18,7 +18,9 @@ import type { DrawingTool, Spot } from "@/sketch/tools";
 import { changeSketch, isMadeHere } from "@/state/file";
 import { capital, whoMade } from "@/state/who";
 import { say, useWindow } from "@/state/window";
+import { Dot } from "@/view/Parts";
 
+import { addPointAt, aimPoint, stopAddingPoint, useAddPoint } from "./editing/addPoint";
 import {
   bulgesShown,
   bulgeUnder,
@@ -27,17 +29,16 @@ import {
   handleUnder,
   hoverItem,
   itemUnder,
-  openMenu,
   selectItems,
   touching,
   useEditing,
   wholeShape,
 } from "./editing/editing";
 import { BulgeLines, HandleLines } from "./editing/HandleLines";
-import { deleteItems, ItemMenu, TypeList } from "./editing/Menus";
+import { deleteItems } from "./editing/changes";
 import { type Drag, type Hold, type Refusal, startDrag, withAllPlaces } from "./editing/move";
 import { deletePiece, dropPiece, pickPiece } from "./editing/piece";
-import { hasType, pointsOf } from "./editing/reshape";
+import { pointsOf } from "./editing/reshape";
 import { PieceLine } from "../PieceView";
 
 /** Moving less than this while the button is down, in pixels, is still a click. */
@@ -96,6 +97,7 @@ function onPress(spot: Spot) {
   dim();
   const sketch = openSketch();
   if (!sketch) return false;
+  if (addPointAt(sketch, spot)) return true;
   const { selected } = useEditing.getState();
   const { exact } = spot;
   const handle = handleUnder(sketch, selected, spot);
@@ -332,6 +334,7 @@ function Preview() {
   const saved = useOpenSketch();
   const moving = useEditing((state) => state.moving);
   const selected = useEditing((state) => state.selected);
+  const pointAt = useAddPoint(({ at }) => at);
   const sketch = moving ?? saved;
   return (
     sketch && (
@@ -340,6 +343,7 @@ function Preview() {
         <HandleLines handles={handlesShown(sketch, selected)} />
         <BulgeLines bulges={bulgesShown(sketch, selected)} />
         {!moving && <PieceLine />}
+        {pointAt && <Dot at={[...pointAt, 0]} color="moving" />}
       </>
     )
   );
@@ -347,19 +351,9 @@ function Preview() {
 
 function Controls() {
   const sketch = useOpenSketch();
-  const { selected, moving, menu } = useEditing();
-  const [only] = selected;
-  const isPoint = selected.length === 1 && sketch?.points.some(({ id }) => id === only);
-  const items = sketch && !(isPoint && only && hasType(sketch, only)) && movable(sketch, selected);
-  return (
-    <>
-      {sketch && only && isPoint && !moving && !menu && <TypeList sketch={sketch} id={only} />}
-      {sketch && items && items.length > 0 && !menu && (
-        <MoveControls sketch={sketch} items={items} />
-      )}
-      <ItemMenu />
-    </>
-  );
+  const selected = useEditing((state) => state.selected);
+  const items = sketch ? movable(sketch, selected) : [];
+  return sketch && items.length > 0 && <TurnControls sketch={sketch} items={items} />;
 }
 
 /** What the mouse does when no tool is in use, for every kind of shape. */
@@ -375,7 +369,13 @@ export const tools: DrawingTool[] = [
     move(spot) {
       const sketch = openSketch();
       if (landing) return;
-      if (!sketch || useEditing.getState().menu) return;
+      if (!sketch) return;
+      if (aimPoint(sketch, spot)) {
+        hoverItem(undefined);
+        aimAtMiddle(undefined);
+        cursor("crosshair");
+        return;
+      }
       const { selected } = useEditing.getState();
       const handle = handleUnder(sketch, selected, spot) ?? bulgeUnder(sketch, selected, spot);
       const hit = handle ? undefined : itemUnder(sketch, spot);
@@ -391,19 +391,20 @@ export const tools: DrawingTool[] = [
       dropPiece();
       if (sketch && hit?.kind === "shape") selectItems(wholeShape(sketch, hit.id));
     },
-    menu(spot) {
-      dropPiece();
-      const hit = openMenu(spot);
-      if (hit) selectItems([hit.id]);
+    rightClick(spot) {
+      const sketch = openSketch();
+      if (!sketch) return undefined;
+      const hit = itemUnder(sketch, spot);
+      return hit ? [hit.id] : middleAt(sketch, spot.exact);
     },
-    stop: () => onRelease() || stopRattle(),
+    stop: () => onRelease() || stopRattle() || stopAddingPoint(),
     escape() {
       if (stopRattle()) return true;
       if (press?.isDragging) {
         letGo();
         return true;
       }
-      if (dropPiece()) return true;
+      if (stopAddingPoint() || dropPiece()) return true;
       const hasAny = useEditing.getState().selected.length > 0;
       selectItems([]);
       return hasAny;

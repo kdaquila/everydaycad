@@ -16,6 +16,7 @@ import { holdLook } from "./holds";
 import { type Anchor, placeIcons } from "./iconPlaces";
 import { toPixel } from "./plane";
 import { useRattle } from "./rattle";
+import { selectByRightClick } from "./rightClick";
 import { useLost } from "./lost";
 import { passWheel } from "./overlay";
 import { type Constraint, KINDS, ruleName } from "./rules";
@@ -253,9 +254,7 @@ const RuleIcon = memo(function RuleIcon(props: {
         onClick={({ shiftKey }) => onClick(id, shiftKey)}
         onContextMenu={(event) => {
           event.preventDefault();
-          selectItems([id]);
-          const { clientX, clientY } = event;
-          useEditing.setState({ menu: { x: clientX, y: clientY, id, along: 0 } });
+          selectByRightClick([id]);
         }}
         onPointerEnter={() => hoverItem(id)}
         onPointerLeave={() => hoverItem(undefined)}

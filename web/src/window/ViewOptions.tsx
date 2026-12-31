@@ -258,6 +258,9 @@ export function ViewOptions() {
           <Option id="showGrid" />
           <GridSize />
           <Option id="showAxes" />
+          <Option id="showBodies" />
+          <Option id="showSketches" />
+          <Option id="showReference" />
         </Section>
         <Section title="Shaded with edges">
           <EdgeOpacity />

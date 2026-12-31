@@ -4,7 +4,7 @@ import { NumberInput } from "@/pieces/NumberInput";
 import { Tip } from "@/pieces/Tip";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import { useShown } from "@/sketch/SketchView";
-import { keepClear, usePanelIn } from "@/sketch/clear";
+import { keepClear, usePanelsIn } from "@/sketch/clear";
 import { useBuilt } from "@/sketch/built";
 import { toPixel } from "@/sketch/plane";
 import type { Sketch } from "@/format";
@@ -50,7 +50,7 @@ function useSpot(saved: Sketch, box: Box) {
   const sketch = useShown(saved);
   const place = useSketch((state) => state.open?.place);
   const element = useSketch((state) => state.element);
-  const panel = usePanelIn(element);
+  const panels = usePanelsIn(element);
   if (!place || !element) return undefined;
   const lens = lensOf(element);
   const id = box.id ?? "new";
@@ -63,7 +63,7 @@ function useSpot(saved: Sketch, box: Box) {
     x: clamp(pixel.x, WIDTH / 2 + 8, lens.width - WIDTH / 2 - 40) - WIDTH / 2,
     y: clamp(pixel.y, 24, lens.height - HEIGHT) - UP,
   };
-  return keepClear(corner, { width: WIDTH, height: HEIGHT }, panel, lens);
+  return keepClear(corner, { width: WIDTH, height: HEIGHT }, panels, lens);
 }
 
 function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
