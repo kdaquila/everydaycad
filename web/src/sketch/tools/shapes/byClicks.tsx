@@ -13,8 +13,9 @@ import { solvedIn } from "../../built";
 import { linesOf } from "../../lines";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "../../state";
 import type { DrawingTool, Spot } from "../../tools";
-import { onNewItemIds } from "../editing/editing";
+import { itemUnder, onNewItemIds } from "../editing/editing";
 import { type Corner, Draft } from "./draft";
+import { endingAt, nearestOn, touchableIn, touchableUnder } from "./touching";
 
 /** A shape that is drawn by clicking a few places. */
 interface ByClicks<Places extends Corner[]> {
@@ -30,6 +31,12 @@ interface ByClicks<Places extends Corner[]> {
   whyNot?: (places: Corner[]) => string | undefined;
   /** Lines that only help, for the places so far. */
   guides?: (places: Corner[]) => Position[][];
+  /** The first clicks, as many as this, pick a line, arc or circle that the shape touches. */
+  touches?: number;
+  /** The first click has to be on the end of a line or arc, for a shape that goes on from it. */
+  goesOn?: boolean;
+  /** The last place is somewhere around the first one, and it matters which way the mouse went. */
+  turns?: boolean;
   Options?: ComponentType;
 }
 
@@ -42,12 +49,15 @@ interface Drawing {
 
 const useDrawing = create<Drawing>(() => ({ placed: [] }));
 const forget = () => useDrawing.setState({ placed: [], next: undefined });
-const follow = ({ at, id, exact }: Spot) => useDrawing.setState({ next: { at, id, exact } });
 
 /** The shape stays on your own points, also when someone else added one with the same id. */
 onNewItemIds((change) => {
   const { placed, next } = useDrawing.getState();
-  const move = (place: Corner) => (place.id ? { ...place, id: change(place.id) } : place);
+  const move = ({ id, on, ...place }: Corner): Corner => ({
+    ...place,
+    ...(id && { id: change(id) }),
+    ...(on && { on: { ...on, id: change(on.id) } }),
+  });
   useDrawing.setState({ placed: placed.map(move), next: next && move(next) });
 });
 
@@ -80,8 +90,12 @@ const isSame = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]
 function placesIn(sketch: Sketch, places: Corner[]): Corner[] {
   const { points } = solvedIn(sketch);
   return places.map((place) => {
+    if (place.on) {
+      const shape = touchableIn(sketch, place.on.id);
+      return { ...place, on: shape && { ...place.on, shape } };
+    }
     const at = place.id && points.get(place.id);
-    if (at) return { ...place, at };
+    if (at) return { ...place, at, ...(place.goesOn && { goesOn: endingAt(sketch, place.id!) }) };
     const [id] = [...points].find(([, point]) => isSame(point, place.at)) ?? [];
     return { ...place, id };
   });
@@ -104,33 +118,84 @@ export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, plac
   const isComplete = (each: Corner[]): each is Places => each.length === shape.hints.length;
   const sketch = isComplete(places) ? drawnAlone(shape, places) : undefined;
   const guides = shape.guides?.(places) ?? [];
+  // What it touches says little about the shape until all of them are there.
+  if (!sketch && shape.touches) return { points: [], lines: [], dashed: [] };
   if (!sketch) {
     const points = places.slice(0, guides.length ? undefined : 2).map(({ at }) => at);
-    return { points, lines: guides.length ? guides : points.length > 1 ? [points] : [] };
+    const lines = guides.length ? guides : points.length > 1 ? [points] : [];
+    return { points, lines, dashed: [] };
   }
   const points = new Map(sketch.points.map(({ id, at }) => [id, at]));
-  const lines = joined(linesOf(sketch, { points, radii: new Map() }));
-  return { points: [...points.values()], lines: [...lines, ...guides] };
+  const drawn = linesOf(sketch, { points, radii: new Map() });
+  const lines = joined(drawn.filter((line) => !line.isConstruction));
+  const dashed = drawn.filter((line) => line.isConstruction).map((line) => line.points);
+  return { points: [...points.values()], lines: [...lines, ...guides], dashed };
+}
+
+const CIRCLE = 2 * Math.PI;
+
+/** How far around the center it is by now, less than a whole circle. Without a before, the short way. */
+function turnedTo(center: Position, from: Position, to: Position, before = 0) {
+  const angle = (at: Position) => Math.atan2(at[1] - center[1], at[0] - center[0]);
+  const step = angle(to) - angle(from) - before;
+  const turned = before + step - CIRCLE * Math.round(step / CIRCLE);
+  return turned % CIRCLE;
 }
 
 /** Makes the tool that draws a shape. Clicking each place works, and so does dragging to the second. */
 export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): DrawingTool {
-  const { id, hints, add, tooSmall, whyNot, Options } = shape;
+  const { id, hints, add, tooSmall, whyNot, touches = 0, goesOn, turns, Options } = shape;
   const isComplete = (each: Corner[]): each is Places => each.length === hints.length;
   /** Whether the press under way is one of the clicks. Stopping gives it up. */
   let isHeld = false;
   /** Where the press was that placed the first point, which can also be a drag to the second. */
   let start: { x: number; y: number } | undefined;
 
-  function place({ at, id: on, exact }: Spot) {
+  /** The place under the mouse, or why it isn't one. */
+  function placeUnder(sketch: Sketch, spot: Spot): Corner | string {
+    const { at, id: point, exact } = spot;
+    const { placed, next } = useDrawing.getState();
+    if (placed.length < touches) {
+      const on = touchableUnder(sketch, spot);
+      const touched = on && touchableIn(sketch, on);
+      if (!on || !touched) return "Click a line, arc or circle of this sketch.";
+      if (placed.some((each) => each.on?.id === on)) return "That one is picked already.";
+      return { at: nearestOn(exact, touched), exact, on: { id: on, shape: touched } };
+    }
+    if (goesOn && !placed.length) {
+      const hit = itemUnder(sketch, spot);
+      const ends = hit?.kind === "point" ? endingAt(sketch, hit.id) : [];
+      const end = solvedIn(sketch).points.get(hit?.id ?? "");
+      if (!hit || !end || !ends.length) return "Click the end of a line or arc.";
+      return { at: end, id: hit.id, exact, goesOn: ends };
+    }
+    const [center, from] = placed;
+    if (turns && center && from)
+      return { at, id: point, exact, turned: turnedTo(center.at, from.at, at, next?.turned) };
+    return { at, id: point, exact };
+  }
+
+  function follow(spot: Spot) {
+    const sketch = openSketch();
+    const next = sketch && placeUnder(sketch, spot);
+    useDrawing.setState({ next: typeof next === "string" ? undefined : next });
+  }
+
+  function place(spot: Spot) {
     const { open } = useSketch.getState();
     const drawnOn = openSketch();
     if (!open || !drawnOn) return;
-    const places = placesIn(drawnOn, [...useDrawing.getState().placed, { at, id: on, exact }]);
+    const { placed } = useDrawing.getState();
+    const corner = placeUnder(drawnOn, spot);
+    if (typeof corner === "string") {
+      say(corner);
+      return;
+    }
+    const places = placesIn(drawnOn, [...placed, corner]);
     if (!isComplete(places)) {
       const [last, now] = places.slice(-2);
       // Twice in the same place, such as a double click, is once.
-      if (now && last && isSame(now.at, last.at)) return;
+      if (now && last && !now.on && isSame(now.at, last.at)) return;
       const problem = whyNot?.(places);
       if (problem) say(problem);
       else useDrawing.setState({ placed: places, next: undefined });
@@ -166,11 +231,28 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
       const { placed, next } = useDrawing();
       const sketch = useOpenSketch();
       const isConstruction = useSketch((state) => state.isConstruction);
-      if (!placed.length || !sketch) return null;
+      // What would be picked lights up before the first click too.
+      if (!sketch || (!placed.length && !(touches && next))) return null;
       const places = placesIn(sketch, next ? [...placed, next] : placed);
-      const { points, lines } = previewOf(shape, places);
+      const { points, lines, dashed } = previewOf(shape, places);
+      const touched = new Set(places.map(({ on }) => on?.id));
       return (
         <>
+          {touches > 0 &&
+            linesOf(sketch)
+              .filter((line) => touched.has(line.id))
+              .map((line) => (
+                <WideLine
+                  key={line.id}
+                  points={flat(line.points)}
+                  color="selected"
+                  width={3}
+                  onTop
+                />
+              ))}
+          {dashed.map((line, index) => (
+            <WideLine key={index} points={flat(line)} color="moving" width={2} onTop isDashed />
+          ))}
           {lines.map((line, index) => (
             <WideLine
               key={index}

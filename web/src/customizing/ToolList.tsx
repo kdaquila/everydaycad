@@ -1,10 +1,12 @@
 import { cn } from "cn";
-import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
+import { Fragment, type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { type CommandId, commandOf } from "@/commands/commands";
+import { inGroups } from "@/commands/toolPlaces";
 import { Icon } from "@/pieces/Icon";
 import { toolRow } from "@/pieces/ToolButton";
+import { defaultOf } from "@/state/toolChoice";
 
 import { focusTool, listMark, startDrag, useCarried } from "./drag";
 import {
@@ -107,7 +109,10 @@ function ToolToMove({
 export function ToolList({ list }: { list: ListName }) {
   const tools = useCustomizing((state) => state.lists[list]);
   const active = useCustomizing((state) => state.active);
+  const section = useCustomizing((state) => state.section);
   const first = tools.find((tool) => tool === active) ?? tools[0];
+  const hasGroups = list === "flapOut" && section !== undefined;
+  const groups = inGroups(tools, hasGroups ? defaultOf(section).groups : undefined);
   return (
     <div
       {...listMark(list)}
@@ -116,8 +121,13 @@ export function ToolList({ list }: { list: ListName }) {
         list === "column" ? "divide-y divide-surface" : "min-h-0 overflow-y-auto",
       )}
     >
-      {tools.map((tool) => (
-        <ToolToMove key={tool} tool={tool} list={list} isFirst={tool === first} />
+      {groups.map(({ label, tools: own }) => (
+        <Fragment key={label ?? ""}>
+          {label && <h5 className="px-2 py-1 text-small text-muted">{label}</h5>}
+          {own.map((tool) => (
+            <ToolToMove key={tool} tool={tool} list={list} isFirst={tool === first} />
+          ))}
+        </Fragment>
       ))}
       {tools.length === 0 && (
         <p className="m-1 rounded-control border border-dashed border-border p-2 text-small text-muted">

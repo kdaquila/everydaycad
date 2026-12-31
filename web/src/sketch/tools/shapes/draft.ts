@@ -1,6 +1,7 @@
 import type { LevelConstraint, PairConstraint, Position, Shape, Sketch } from "@/format";
 
 import { tidy, tidySpot } from "../../snap";
+import type { Touchable } from "./touching";
 
 /** Where a click landed. With an id it is on that point of the sketch, and uses it. */
 export interface Corner {
@@ -8,6 +9,12 @@ export interface Corner {
   id?: string;
   /** Where the mouse really was, for what doesn't go by the grid. */
   exact?: Position;
+  /** The line, arc or circle that was clicked, for a shape that touches it. */
+  on?: { id: string; shape: Touchable };
+  /** The lines and arcs that end here, and which way they would go on, for an arc that does. */
+  goesOn?: { id: string; way: Position }[];
+  /** How far the mouse went around the first place, counter-clockwise from the second, in radians. */
+  turned?: number;
 }
 
 /** A sketch that a shape is being added to. Nothing in the sketch it starts from changes. */
@@ -46,6 +53,11 @@ export class Draft {
 
   line(start: string, end: string) {
     return this.#add({ id: this.#newId("l"), kind: "line", start, end });
+  }
+
+  /** A line that only guides others. */
+  guide(start: string, end: string) {
+    return this.#add({ id: this.#newId("l"), kind: "line", start, end, construction: true });
   }
 
   /** Counter-clockwise from start to end. */

@@ -197,7 +197,7 @@ function nearest<Thing>(things: Thing[], reach: number, offBy: (thing: Thing) =>
   return best?.thing;
 }
 
-interface Aim {
+export interface Aim {
   exact: Position;
   pixel: number;
 }

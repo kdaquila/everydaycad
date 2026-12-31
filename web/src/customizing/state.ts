@@ -1,8 +1,8 @@
 import { create } from "zustand";
 
 import type { CommandId } from "@/commands/commands";
-import { type ToolLists } from "@/commands/toolPlaces";
-import { defaultOf, keepTools, useTools } from "@/state/toolChoice";
+import { sortedInGroups, type ToolLists } from "@/commands/toolPlaces";
+import { defaultOf, isSameLists, keepTools, useTools } from "@/state/toolChoice";
 
 export type ListName = keyof ToolLists;
 
@@ -83,15 +83,18 @@ export function putBack() {
 
 /** Moves the tool that is held to a place in one of the lists. */
 export function moveHeld(to: ListName, index: number) {
-  const { held, lists } = get();
-  if (!held) return;
+  const { held, lists, section } = get();
+  if (!held || !section) return;
   const { tool } = held;
   if (listOf(tool) === to && lists[to].indexOf(tool) === index) return;
   const without = {
     column: lists.column.filter((each) => each !== tool),
     flapOut: lists.flapOut.filter((each) => each !== tool),
   };
-  set({ lists: { ...without, [to]: without[to].toSpliced(index, 0, tool) } });
+  const moved = { ...without, [to]: without[to].toSpliced(index, 0, tool) };
+  // Under a heading, a tool can only go among those that belong there.
+  moved.flapOut = sortedInGroups(moved.flapOut, defaultOf(section).groups);
+  if (!isSameLists(moved, lists)) set({ lists: moved });
 }
 
 export const otherList = (name: ListName): ListName => (name === "column" ? "flapOut" : "column");

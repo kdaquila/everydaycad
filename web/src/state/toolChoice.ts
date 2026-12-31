@@ -1,7 +1,12 @@
 import { create } from "zustand";
 
 import type { CommandId } from "@/commands/commands";
-import { TOOL_SECTIONS, type ToolLists, type ToolSection } from "@/commands/toolPlaces";
+import {
+  sortedInGroups,
+  TOOL_SECTIONS,
+  type ToolLists,
+  type ToolSection,
+} from "@/commands/toolPlaces";
 
 import { isObject, read, write } from "./kept";
 import { say } from "./window";
@@ -29,7 +34,10 @@ function addTool(list: CommandId[], usual: CommandId[], tool: CommandId) {
  * What was chosen for a section, as far as it makes sense. Tools that are gone, or in another section
  * by now, are left out. Those that the choice doesn't know are new, and get their default place.
  */
-export function listsFrom(kept: unknown, usual: ToolLists): ToolLists {
+export function listsFrom(
+  kept: unknown,
+  usual: ToolLists & Pick<ToolSection, "groups">,
+): ToolLists {
   if (!isObject(kept) || !Array.isArray(kept.column) || !Array.isArray(kept.flapOut)) return usual;
   let left = [...usual.column, ...usual.flapOut];
   const take = (wanted: unknown) => {
@@ -43,7 +51,7 @@ export function listsFrom(kept: unknown, usual: ToolLists): ToolLists {
     if (usual.column.includes(tool)) addTool(column, usual.column, tool);
     else addTool(flapOut, usual.flapOut, tool);
   }
-  return { column, flapOut };
+  return { column, flapOut: sortedInGroups(flapOut, usual.groups) };
 }
 
 const keptFrom = (anything: unknown) => (isObject(anything) ? { ...anything } : {});

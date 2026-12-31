@@ -64,6 +64,101 @@ const drawings = {
       <circle {...f} cx="10" cy="3" r="1.5" />
     </>
   ),
+  midLine: (
+    <>
+      <path d="M3 17L17 3" />
+      <circle {...f} cx="10" cy="10" r="1.8" />
+    </>
+  ),
+  centerRectangle: (
+    <>
+      <path d="M3 4.5h14v11H3z" />
+      <path d="M3 4.5l14 11M17 4.5l-14 11" strokeDasharray="1.5 1.8" strokeWidth="1" />
+      <circle {...f} cx="10" cy="10" r="1.5" />
+    </>
+  ),
+  threeRectangle: (
+    <>
+      <path d="M2.5 11.5L12 4l5.5 5L8 16.5z" />
+      <circle {...f} cx="2.5" cy="11.5" r="1.5" />
+      <circle {...f} cx="12" cy="4" r="1.5" />
+      <circle {...f} cx="17.5" cy="9" r="1.5" />
+    </>
+  ),
+  twoCircle: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <path d="M3 10h14" strokeDasharray="1.5 1.8" strokeWidth="1" />
+      <circle {...f} cx="3" cy="10" r="1.5" />
+      <circle {...f} cx="17" cy="10" r="1.5" />
+    </>
+  ),
+  threeCircle: (
+    <>
+      <circle cx="10" cy="10" r="7" />
+      <circle {...f} cx="10" cy="3" r="1.5" />
+      <circle {...f} cx="3.94" cy="13.5" r="1.5" />
+      <circle {...f} cx="16.06" cy="13.5" r="1.5" />
+    </>
+  ),
+  touchTwoCircle: (
+    <>
+      <path d="M3 2v15h15" />
+      <circle {...f} cx="9" cy="11" r="6" />
+    </>
+  ),
+  touchThreeCircle: (
+    <>
+      <path d="M10 1.5L1.5 17h17z" />
+      <circle {...f} cx="10" cy="12.1" r="4.9" />
+    </>
+  ),
+  centerArc: (
+    <>
+      <path d="M15.5 14.5A11 11 0 004.5 3.5" />
+      <path d="M4.5 3.5v11h11" strokeDasharray="1.5 1.8" strokeWidth="1" />
+      <circle {...f} cx="4.5" cy="14.5" r="1.5" />
+    </>
+  ),
+  tangentArc: (
+    <>
+      <path d="M2.5 16H8" />
+      <path className="stroke-icon-line" d="M8 16a8.5 8.5 0 008.5-8.5V4" />
+      <circle {...f} cx="8" cy="16" r="1.5" />
+    </>
+  ),
+  centerSlot: (
+    <>
+      <path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z" />
+      <circle {...f} cx="10" cy="10" r="1.6" />
+    </>
+  ),
+  endSlot: (
+    <>
+      <path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z" />
+      <circle {...f} cx="2.5" cy="10" r="1.6" />
+      <circle {...f} cx="17.5" cy="10" r="1.6" />
+    </>
+  ),
+  arcSlot: (
+    <>
+      <path d="M2 14a8 8 0 0116 0 2.4 2.4 0 01-4.8 0 3.2 3.2 0 00-6.4 0A2.4 2.4 0 012 14z" />
+    </>
+  ),
+  midSidePolygon: (
+    <>
+      <path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z" />
+      <circle {...f} cx="10" cy="10" r="1.4" />
+      <circle {...f} cx="16.5" cy="10" r="1.4" />
+    </>
+  ),
+  edgePolygon: (
+    <>
+      <path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z" />
+      <circle {...f} cx="16.5" cy="6.75" r="1.5" />
+      <circle {...f} cx="16.5" cy="13.25" r="1.5" />
+    </>
+  ),
   move: (
     <path d="M10 2.5v15M2.5 10h15M8 4.5l2-2 2 2M8 15.5l2 2 2-2M4.5 8l-2 2 2 2M15.5 8l2 2-2 2" />
   ),

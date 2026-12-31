@@ -50,11 +50,9 @@ function listAt(x: number, y: number): ListName {
 function indexAt(y: number, name: ListName, tool: CommandId) {
   const rows = [...(listElement(name)?.querySelectorAll("[data-tool]") ?? [])];
   const others = useCustomizing.getState().lists[name].filter((each) => each !== tool).length;
-  const [first, last] = [rows[0], rows.at(-1)];
-  if (!first || !last) return 0;
-  const { top } = first.getBoundingClientRect();
-  const height = (last.getBoundingClientRect().bottom - top) / rows.length;
-  return Math.max(0, Math.min(Math.floor((y - top) / height), others));
+  // There can be headings between them.
+  const above = rows.filter((row) => row.getBoundingClientRect().bottom <= y).length;
+  return Math.min(above, others);
 }
 
 /**

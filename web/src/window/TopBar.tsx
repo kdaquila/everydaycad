@@ -1,8 +1,10 @@
 import { Fragment } from "react";
 
-import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenuSeparator, DropdownSubmenu } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { commands, MENUS } from "@/commands/commands";
+import { type Command, commandOf, commands, MENUS } from "@/commands/commands";
+import { SHAPE_TOOLS } from "@/commands/toolPlaces";
+import { Icon } from "@/pieces/Icon";
 import { useRender } from "@/render/state";
 import logo from "@/logo.svg?no-inline";
 
@@ -11,6 +13,30 @@ import { CommandMenuItem } from "./CommandMenuItem";
 import { FileMenu } from "./FileMenu";
 import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
+
+/** A command in its menu. The first way to draw a shape opens all of them, and the others are in there. */
+function MenuLine({ command }: { command: Command }) {
+  const shape = SHAPE_TOOLS.find(({ tools }) => tools.some((id) => id === command.id));
+  if (!shape) return <CommandMenuItem command={command} />;
+  if (shape.tools[0] !== command.id) return null;
+  return (
+    <DropdownSubmenu
+      name={
+        <>
+          <Icon name={shape.label === "Line" ? "line" : command.icon} />
+          <span className="flex-1">{shape.label}</span>
+          <span className="-mr-1.5">
+            <Icon name="aside" />
+          </span>
+        </>
+      }
+    >
+      {shape.tools.map((id) => (
+        <CommandMenuItem key={id} command={commandOf(id)} />
+      ))}
+    </DropdownSubmenu>
+  );
+}
 
 function Menus() {
   // The only thing that some browsers can't do. It is found out right after the start.
@@ -26,7 +52,7 @@ function Menus() {
               .map((command) => (
                 <Fragment key={command.id}>
                   {command.startsGroup && <DropdownMenuSeparator />}
-                  <CommandMenuItem command={command} />
+                  <MenuLine command={command} />
                 </Fragment>
               ))}
           </MenubarContent>

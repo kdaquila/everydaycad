@@ -1,8 +1,9 @@
+import { cn } from "cn";
 import { useRef } from "react";
 
 import { commandOf, whyNotRun } from "@/commands/commands";
-import type { ToolSection } from "@/commands/toolPlaces";
-import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { inGroups, type ToolSection } from "@/commands/toolPlaces";
+import { DropdownMenuGroup, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { CustomizeBox } from "@/customizing/CustomizeBox";
 import { firstTool } from "@/customizing/drag";
 import { startCustomizing, useCustomizing } from "@/customizing/state";
@@ -17,6 +18,9 @@ import { isShown, placeOf, useWindow } from "@/state/window";
 import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
 import { useAnswer } from "./useCommandState";
+
+/** With more tools than this, a flap-out has two columns, so that all of them are in sight. */
+const ONE_COLUMN = 15;
 
 /** The last line of every flap-out. Only one section at a time can be customized. */
 function CustomizeItem({ section, side }: { section: string; side: "left" | "right" }) {
@@ -33,7 +37,7 @@ function CustomizeItem({ section, side }: { section: string; side: "left" | "rig
 
 /** The row at the end of a section, with the tools that aren't in the column. */
 function SectionFlapOut({
-  section: { id: section, title, column, flapOut },
+  section: { id: section, title, column, flapOut, groups },
   isCustomizing,
   panel,
 }: {
@@ -69,9 +73,15 @@ function SectionFlapOut({
       boxFocus={firstTool}
       returnsFocus={returnsFocus}
     >
-      {flapOut.map((id) => (
-        <CommandMenuItem key={id} command={commandOf(id)} tipSide={side} />
-      ))}
+      <div className={cn(flapOut.length > ONE_COLUMN && "gap-x-2 sm:columns-2")}>
+        {inGroups(flapOut, groups).map(({ label, tools }) => (
+          <DropdownMenuGroup key={label ?? ""} label={label}>
+            {tools.map((id) => (
+              <CommandMenuItem key={id} command={commandOf(id)} tipSide={side} />
+            ))}
+          </DropdownMenuGroup>
+        ))}
+      </div>
       {flapOut.length === 0 && (
         <p className="px-2 py-1.5 text-small text-muted">All of its tools are in sight.</p>
       )}

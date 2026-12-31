@@ -41,6 +41,9 @@ export function DropdownMenuContent({
   );
 }
 
+const menuLine =
+  "group flex h-control cursor-default items-center gap-2.5 rounded-control px-2 outline-none aria-disabled:text-unavailable data-highlighted:bg-accent data-highlighted:text-on-accent aria-disabled:data-highlighted:bg-raised aria-disabled:data-highlighted:text-muted";
+
 export function DropdownMenuItem({
   className,
   closeOnClick = true,
@@ -49,14 +52,12 @@ export function DropdownMenuItem({
 }: MenuPrimitive.Item.Props) {
   return (
     <MenuPrimitive.Item
-      className={cn(
-        "group flex h-control cursor-default items-center gap-2.5 rounded-control px-2 outline-none aria-disabled:text-unavailable data-highlighted:bg-accent data-highlighted:text-on-accent aria-disabled:data-highlighted:bg-raised aria-disabled:data-highlighted:text-muted",
-        className,
-      )}
+      className={cn(menuLine, className)}
       closeOnClick={closeOnClick}
       onClick={(event) => {
-        const menu = event.currentTarget.closest<HTMLElement>("[role=menu]");
-        if (menu && closeOnClick) menu.dataset.chosen = "true";
+        // In a menu inside another one, both of them close.
+        const menus = document.querySelectorAll<HTMLElement>("[role=menu]");
+        if (closeOnClick) for (const menu of menus) menu.dataset.chosen = "true";
         onClick?.(event);
       }}
       {...props}
@@ -67,7 +68,7 @@ export function DropdownMenuItem({
 /** Lines that belong together, under a heading. */
 export function DropdownMenuGroup({ label, children }: { label?: ReactNode; children: ReactNode }) {
   return (
-    <MenuPrimitive.Group>
+    <MenuPrimitive.Group className="break-inside-avoid">
       {label && (
         <MenuPrimitive.GroupLabel className="px-2 py-1 text-small text-muted">
           {label}
@@ -75,6 +76,20 @@ export function DropdownMenuGroup({ label, children }: { label?: ReactNode; chil
       )}
       {children}
     </MenuPrimitive.Group>
+  );
+}
+
+/** A line that opens another menu beside it. */
+export function DropdownSubmenu({ name, children }: { name: ReactNode; children: ReactNode }) {
+  return (
+    <MenuPrimitive.SubmenuRoot>
+      <MenuPrimitive.SubmenuTrigger className={cn(menuLine, "data-popup-open:bg-raised")}>
+        {name}
+      </MenuPrimitive.SubmenuTrigger>
+      <DropdownMenuContent side="right" sideOffset={2} alignOffset={-6}>
+        {children}
+      </DropdownMenuContent>
+    </MenuPrimitive.SubmenuRoot>
   );
 }
 
