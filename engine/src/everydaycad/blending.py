@@ -18,6 +18,7 @@ import sys
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import combinations
 from math import dist, hypot, sqrt, sumprod
 from typing import Any, BinaryIO
 
@@ -41,6 +42,8 @@ from nanocct.BRepGProp import BRepGProp
 from nanocct.BRepLProp import BRepLProp_SLProps
 from nanocct.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Mode
 from nanocct.BRepTools import BRepTools
+from nanocct.ChFi3d import ChFi3d
+from nanocct.ChFiDS import ChFiDS_TypeOfConcavity as Bend
 from nanocct.Geom import (
     Geom_BezierCurve,
     Geom_BSplineCurve,
@@ -320,13 +323,16 @@ def _cusp(solid: TopoDS_Shape, edges: Numbered, picked: set[int]) -> int | None:
 
     Two walls only just touch there, so there is nothing to round. Open CASCADE doesn't
     notice, and may never finish.
+
+    An inner and an outer edge are no such walls. They are where an earlier fillet ends,
+    which Open CASCADE can go on from.
     """
     ends: dict[int, int] = {}
     corners = number(solid, VERTEX)
     for index in picked:
         for vertex in each(number(edges.FindKey(index + 1), VERTEX)):
             ends[corners.FindIndex(vertex)] = index
-    leaving: dict[int, list[gp_Vec]] = {}
+    leaving: dict[int, list[tuple[gp_Vec, TopoDS_Edge]]] = {}
     for shape in each(edges):
         edge = TopoDS.Edge(shape)
         if BRep_Tool.Degenerated_s(edge):
@@ -335,12 +341,24 @@ def _cusp(solid: TopoDS_Shape, edges: Numbered, picked: set[int]) -> int | None:
         for vertex, sign in ((first, 1), (last, -1)):
             at = corners.FindIndex(vertex)
             if at in ends:
-                leaving.setdefault(at, []).append(_way(edge, sign))
+                leaving.setdefault(at, []).append((_way(edge, sign), edge))
+    faces = number(solid, FACE)
     for at, ways in leaving.items():
-        for place, way in enumerate(ways):
-            if any(way.Dot(other) > 1 - 1e-8 for other in ways[:place]):
-                return ends[at]
+        for (way, edge), (other_way, other) in combinations(ways, 2):
+            if way.Dot(other_way) > 1 - 1e-8:
+                kinds = {_bend(edge, faces), _bend(other, faces)}
+                if kinds != {Bend.ChFiDS_Concave, Bend.ChFiDS_Convex}:
+                    return ends[at]
     return None
+
+
+def _bend(edge: TopoDS_Edge, faces: Numbered) -> Bend:
+    """Whether it is an inner edge or an outer one, if either."""
+    beside = [it for it in each(faces) if number(it, EDGE).Contains(edge)]
+    if len(beside) != 2:
+        return Bend.ChFiDS_Other
+    one, other = map(TopoDS.Face, beside)
+    return ChFi3d.DefineConnectType_s(edge, one, other, 1e-3, True)
 
 
 def _way(edge: TopoDS_Edge, sign: int) -> gp_Vec:

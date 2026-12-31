@@ -35,6 +35,7 @@ from nanocct.gp import gp_Vec, gp_Vec2d
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeFix import ShapeFix_Face
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from nanocct.Standard import Standard_Failure
 from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 
@@ -71,10 +72,13 @@ class NamedSolid:
 
     @cached_property
     def _merged(self) -> "_Merged":
-        # Where round faces just touch, joining faces can break the solid. Then only
-        # edges are joined.
-        merged = self._merge(faces_too=True)
-        if not merged.shape.is_valid:
+        # Where round faces just touch, joining faces can break the solid. On a cone,
+        # Open CASCADE can also give up. Then only edges are joined.
+        try:
+            merged = self._merge(faces_too=True)
+        except Standard_Failure:
+            merged = None
+        if not merged or not merged.shape.is_valid:
             merged = self._merge(faces_too=False)
         for one in (*merged.names.values(), *merged.edges.values()):
             one.sort(key=self.age)

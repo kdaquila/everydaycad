@@ -113,7 +113,7 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
 ### What Open CASCADE does wrong
 
 - **It can crash.** A 60 x 40 x 15 mm plate with a boss of radius 3 on its edge took the whole process down when the edge beside the boss was rounded by 3 mm.
-- **It can go on for ever**, where two walls only just touch, such as a rod that touches a wall. We refuse those before asking.
+- **It can go on for ever**, where two walls only just touch, such as a rod that touches a wall. We refuse those before asking. We go by two edges that leave a corner in the same direction. The end of an earlier fillet does that too, beside the next edge, and Open CASCADE can go on from there. The difference is that one of those two is an inner edge and the other an outer one. In 240 random second blends beside a first one, 21 were refused for walls that weren't there. Of those, 12 work now, and none took longer than 0.3 seconds.
 - **It can say "valid" about a solid with gaps.** Out of the random ones, 98.6% had gaps below 0.0001 mm, and the rest up to 0.42 mm. Those gaps are still there after saving and opening it.
 - **It can let a new face run through another one**, and call that valid. A 5 mm bevel on a box with 2 mm walls came out inside the box, with the wrong volume, and saving and opening kept it so.
 - **It can leave out what is in the way.** A 14 mm fillet beside a small boss took away the whole boss.
@@ -125,7 +125,9 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
 - **A cut that ends flush with a face left lines in the way** ([issue 424](https://github.com/kdaquila/everydaycad/issues/424)). A block on a plate was cut down to the plate, and a foot edge and the upright one beside it were rounded. Open CASCADE could do both on the joined shape, and we turned that down, for two reasons:
   - **At once:** rounding an upright edge uncovers a bit of the plate that was under the block. A line between flush faces that went up to the old corner then ends in the middle of the plate, and no longer keeps the faces beside it apart. So nothing said whose face it was. Now such a line goes on to the nearest border, and a face may get a bit that none had before.
   - **The upright one first:** the line leaves the corner in the direction of the wall, so it looked like a second wall that only just touches the first. Now the joined shape decides whether there is one.
-  - Of 208 tries on random blocks, 42 failed before and none do now, as on plain blocks of the same outline. In a longer run, all 360 worked. The foot first and then the upright one still mostly fails, as it does [on a plain block](#in-which-order).
+  - Of 208 tries on random blocks, 42 failed before and none do now, as on plain blocks of the same outline. In a longer run, all 360 worked. The same goes for a key that was turned down to its shaft, a round one or a cone: of 80 tries, 22 failed before that work on a shaft without a cut, and none do now.
+  - **On a cone, joining the flush faces can end in an error** ("Courbes non jointives") after a fillet that worked. Nothing said so, and the part couldn't be shown. Now those faces stay apart, with a line between them.
+  - The foot first and then the upright one still mostly fails, as it does [on a plain block](#in-which-order).
 
 So it runs in a process of its own, which is started again after a crash, and is stopped after 8 seconds of work, or a bit more for many edges. That is the time that the process really worked. On a busy computer it takes longer by the clock, and nothing is wrong with the step, so the clock only stops it after six times that. If it is stopped, the step is a problem, and everything else goes on. It needs a normal Python to start, so fillets don't work in a program with Python built in, such as Blender.
 

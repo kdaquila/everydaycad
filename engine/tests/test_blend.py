@@ -584,6 +584,55 @@ def test_edges_beside_a_cut_that_ends_flush(is_at_once: bool):
     assert len(one.shape.faces()) == len(other.shape.faces())
 
 
+def key_on_a_shaft(top: float, end: float, *, is_cut: bool):
+    """The key is 16 high. It is drawn like that, or turned down to the shaft."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    side = part.add_sketch("Side", on="XZ")
+    side.path([(0, 0), (top, 0), (end, 40), (0, 40)], closed=True)
+    part.revolve(side, "Z", name="Shaft")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(20, 7, at=(-25, -3))
+    part.extrude(outline, 24 if is_cut else 16, name="Key")
+    if is_cut:
+        rest = part.add_sketch("Rest", on="XZ")
+        at = [top + (end - top) * z / 40 for z in (16, 30)]
+        rest.path([(at[0], 16), (40, 16), (40, 30), (at[1], 30)], closed=True)
+        part.revolve(rest, "Z", cut=True, name="Cut")
+    return model, part
+
+
+@pytest.mark.parametrize(
+    ("top", "end", "edges"),
+    [
+        (12, 12, ["key/l1 & {top}"]),
+        (12, 12, ["key/l1 & {top}", "shaft/l2 & key/l1"]),
+        (14, 10, ["shaft/l2 & key/l1"]),  # a cone
+    ],
+)
+def test_edges_beside_a_cut_that_ends_flush_with_a_round_face(
+    top: float, end: float, edges: list[str]
+):
+    volumes: list[float] = []
+    for is_cut in (True, False):
+        model, part = key_on_a_shaft(top, end, is_cut=is_cut)
+        above = "cut/l1" if is_cut else "key/top"
+        part.fillet([it.format(top=above) for it in edges], 1, name="Soft")
+        volumes.append(size_of(model))
+    assert volumes[0] == pytest.approx(volumes[1], abs=0.05)
+
+
+def test_an_edge_beside_the_end_of_a_fillet():
+    """The end of the first one leaves its corner in the direction of the next edge, but
+    there are no two walls that touch."""
+    outline = [(15.0, 15.0), (40.0, 15.0), (40.0, 30.0), (15.0, 30.0)]
+    model, part = block_on_a_plate(outline)
+    part.fillet("plate/top & block/l1", 2, name="Soft")
+    before = size_of(model)
+    part.fillet("plate/top & block/l2", 2, name="Next")
+    assert 10 < size_of(model) - before < 20
+
+
 def test_a_line_between_flush_faces_is_not_in_the_way():
     """A boss flush with a corner of the plate. The line between their walls can't be
     seen, but it stops Open CASCADE."""

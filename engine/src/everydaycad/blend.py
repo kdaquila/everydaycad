@@ -16,6 +16,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
+from math import hypot, remainder
 from typing import Any, Literal
 from weakref import ref
 
@@ -23,16 +24,21 @@ from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
 from nanocct.BOPTools import BOPTools_AlgoTools3D
+from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Splitter
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+from nanocct.BRepLib import BRepLib
 from nanocct.BRepLProp import BRepLProp_CLProps
+from nanocct.Geom2d import Geom2d_Line
 from nanocct.GeomAbs import GeomAbs_CurveType
-from nanocct.gp import gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.gp import gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.IntTools import IntTools_Context
 from nanocct.NCollection import (
     NCollection_IndexedMap__TopoDS_Shape__TopTools_ShapeMapHasher as Numbered,
 )
 from nanocct.NCollection import NCollection_List
+from nanocct.ShapeAnalysis import ShapeAnalysis_Surface
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
@@ -649,15 +655,14 @@ class Seams:
         return self._namer.finish(result, names, points, kept)
 
     def _onward(self) -> list[Edge]:
-        """Lines from where a seam now ends inside a flat face, on to its border.
+        """Lines from where a seam now ends inside a face, on to its border.
 
         Rounding an upright edge uncovers a bit of the face at its foot. A seam that
         went up to the old corner no longer keeps the faces beside it apart then."""
         found: list[Edge] = []
         seams = set(self._solid.seams)
         for joined, raws in self._solid.raw_faces_in.items():
-            is_flat = joined.geom_type == GeomType.PLANE
-            if len(raws) == 1 or not is_flat or joined in self._moved:
+            if len(raws) == 1 or joined in self._moved:
                 continue
             border = Compound(joined.edges())
             own = {edge for raw in raws for edge in raw.edges()} & seams
@@ -668,12 +673,36 @@ class Seams:
                 for corner in corners:
                     if corner.distance_to(face) < SAME < corner.distance_to(now):
                         _, to = corner.closest_points(now)
-                        found.append(Edge.make_line(corner.center(), to))
+                        found += _line_on(face, corner.center(), to)
         return found
 
     def _corner(self, vertex: Vertex) -> Vertex:
         """The corner of `raw` at the same place."""
         return min(self._solid.raw.vertices(), key=vertex.distance_to)
+
+
+def _line_on(face: Face, start: Vector, end: Vector) -> list[Edge]:
+    """The straight way between two places on a face, if there is one. On a round face
+    it goes as a straight line would if that were rolled out."""
+    if face.geom_type == GeomType.PLANE:
+        return [Edge.make_line(start, end)]
+    surface = BRep_Tool.Surface_s(face.wrapped)
+    known = ShapeAnalysis_Surface(surface)
+    a, b = (known.ValueOfUV(gp_Pnt(*it), SAME) for it in (start, end))
+    u, v = b.X() - a.X(), b.Y() - a.Y()
+    # The other way round may be shorter.
+    if surface.IsUPeriodic():
+        u = remainder(u, surface.UPeriod())
+    if surface.IsVPeriodic():
+        v = remainder(v, surface.VPeriod())
+    far = hypot(u, v)
+    if far < 1e-9:
+        return []
+    line = Geom2d_Line(a, gp_Dir2d(u, v))
+    work = BRepBuilderAPI_MakeEdge(line, surface, 0, far)
+    if not work.IsDone() or not BRepLib.BuildCurves3d_s(work.Edge()):
+        return []
+    return [Edge(work.Edge())]
 
 
 def _owner(piece: Face, raws: list[Face]) -> Face | None:
