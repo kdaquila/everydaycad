@@ -1,4 +1,6 @@
+import { shownOrigin } from "@/hiding/eyes";
 import { notHidden } from "@/hiding/look";
+import { PLANE_NAMES } from "@/model/origin";
 import { hover } from "@/model/selection";
 import { madePlanes, nameOf } from "@/plane/bases";
 import { squareAt } from "@/sketch/originPlanes";
@@ -18,7 +20,12 @@ import { useSection } from "./state";
 function under(element: HTMLElement, mouse: { x: number; y: number }) {
   const { x, y } = pixelIn(element, mouse);
   const lens = lensOf(element);
-  const on = squareAt(useView.getState().pose, rayAt(lens, x, y), notHidden(madePlanes()), false);
+  const on = squareAt(
+    useView.getState().pose,
+    rayAt(lens, x, y),
+    notHidden(madePlanes()),
+    shownOrigin().filter((name) => PLANE_NAMES.includes(name)),
+  );
   return { on, face: on ? null : pickFace(visibleSolids(), lens, x, y) };
 }
 

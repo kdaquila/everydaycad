@@ -42,7 +42,11 @@ const sum = (values: (number | undefined)[]) =>
 /** Two parts, faces, edges or corners are measured against each other. */
 export function pairOf(selected: Picked[]): [Thing, Thing] | undefined {
   const things = selected.filter(
-    (each) => each.kind !== "step" && each.kind !== "joint" && each.kind !== "rigid_group",
+    (each) =>
+      each.kind !== "step" &&
+      each.kind !== "joint" &&
+      each.kind !== "rigid_group" &&
+      each.kind !== "origin",
   );
   const [a, b] = things;
   return a && b && selected.length === 2 && things.length === 2 ? [a, b] : undefined;

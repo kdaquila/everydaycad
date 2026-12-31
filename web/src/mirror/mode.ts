@@ -73,7 +73,8 @@ export function startMirror() {
   const isOfSteps = steps.some(({ name }) => !whyNotRepeated(stepIn(name), "mirror"));
   const flat = selected.flatMap((thing) => {
     const isPlane = thing.kind === "step" && isMarker(stepIn(thing.name));
-    const taken = thing.kind === "face" || isPlane ? flatOf(thing) : "";
+    const isFlat = thing.kind === "face" || thing.kind === "origin" || isPlane;
+    const taken = isFlat ? flatOf(thing) : "";
     return typeof taken === "object" && !isOnlyCounted(taken.on) ? [taken] : [];
   });
   const shown = shownParts().map(({ solid }) => solid.id);

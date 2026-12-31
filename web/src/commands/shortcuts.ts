@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 
 import { isDeleting } from "@/deleting/state";
 import { enterPanel, escapePanel, isPanelOpen } from "@/saving/panels";
-import { editSelected, onListKey } from "@/list/actions";
+import { editSelected, onListKey, takeAtCursor } from "@/list/actions";
 import { select } from "@/model/selection";
 import { isMoving } from "@/move/state";
 import { stopRender } from "@/render/mode";
@@ -91,7 +91,8 @@ export function onKeyDown(event: KeyboardEvent) {
   if (key === "Enter" && !isBusy && !isOnButton) {
     // Or the row that has the focus would be clicked too.
     if (isBesideTool) event.preventDefault();
-    if (!enterPanel() && editSelected()) event.preventDefault();
+    if (isOnRow && takeAtCursor()) event.preventDefault();
+    else if (!enterPanel() && editSelected()) event.preventDefault();
     afterEnter();
   }
   // A click on nothing in a tab gives the focus to the whole panel.

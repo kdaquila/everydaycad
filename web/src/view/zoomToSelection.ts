@@ -106,6 +106,7 @@ function ofStep(step: Step | undefined, solids: Solid[]): Sight[] {
 function sightsOf({ kind, part, name }: Picked, solids: Solid[]): Sight[] {
   const document = currentDocument();
   if (kind === "part") return wholePart(solids, part);
+  if (kind === "origin") return [{ points: [new Vector3()], around: radiusOf(boxOfAll()) }];
   if (kind === "step")
     return ofStep(
       document?.steps.find(({ id }) => id === name),

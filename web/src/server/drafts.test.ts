@@ -312,6 +312,8 @@ test("while another file opens, no copy is made, as it would be of that one", as
     path.join(first, "heel.ecad.json"),
     await readFile(path.join(first, "toe.ecad.json")),
   );
+  // Asking for the old one again would go first, and then the copy may still be made.
+  await until(() => expect(tab.state().opening).toBeNull());
   tab.state().open("heel.ecad.json");
   expect(await tab.state().saveCopy(other, "toe 2.ecad.json")).toContain("being opened");
   await until(() => expect(nameOf(tab)).toBe("heel.ecad.json"));

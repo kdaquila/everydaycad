@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { areAxesShown } from "@/hiding/mode";
 import { useRender } from "@/render/state";
 import { closeSection } from "@/section/mode";
 import { boxForTest } from "@/section/solidsForTest";
@@ -86,7 +87,8 @@ test("the options work with only the keyboard, stay open and never change the mo
   await user.selectOptions(within(options).getByRole("combobox", { name: "Light" }), "Workshop");
 
   expect(isOrthographic(useView.getState())).toBe(!wasOrthographic);
-  expect(useWindow.getState()).toMatchObject({ showGrid: false, showAxes: false });
+  expect(useWindow.getState().showGrid).toBe(false);
+  expect(areAxesShown()).toBe(false);
   expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
   expect(options.isConnected).toBe(true);
 

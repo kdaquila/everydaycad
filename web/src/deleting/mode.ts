@@ -1,6 +1,7 @@
 import type { EcadDocument, EcadFile } from "@/format";
 import { compareBuilds, stepOf } from "@/model/effects";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
+import { isOrigin, whyBuiltIn } from "@/model/origin";
 import { useServer } from "@/server/store";
 import { watchOthers } from "@/sketch/afterwards";
 import { useBuilt } from "@/sketch/built";
@@ -33,6 +34,7 @@ export const asked = (selected: Picked[]) => ({
 
 export function whyNotDelete(things = useSelection.getState().selected) {
   if (files.whyNoDocument()) return files.whyNoDocument();
+  if (things.some(isOrigin)) return whyBuiltIn(things, "deleted");
   const { steps, parts, joints, groups } = asked(things);
   return steps.length || parts.length || joints.length || groups.length
     ? undefined

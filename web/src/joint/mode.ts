@@ -93,7 +93,13 @@ export function startJoint() {
   const { selected } = useSelection.getState();
   begin(FRESH);
   for (const thing of selected) {
-    if (thing === made || thing.kind === "part" || thing.kind === "joint") continue;
+    if (
+      thing === made ||
+      thing.kind === "part" ||
+      thing.kind === "joint" ||
+      thing.kind === "origin"
+    )
+      continue;
     const pick = pickOf("ucs", thing);
     const { draft } = get();
     const next = draft && typeof pick === "object" ? withPick(draft, pick) : "";

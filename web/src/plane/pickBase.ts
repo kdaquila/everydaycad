@@ -7,7 +7,9 @@ import type { Position } from "@/format";
 import { isSame } from "@/isSame";
 import { keptByLoft, useLoft } from "@/loft/state";
 import { hover, type Picked, useSelection } from "@/model/selection";
-import { hiddenNow, notHidden } from "@/hiding/look";
+import { shownOrigin } from "@/hiding/eyes";
+import { hidingNow, notHidden } from "@/hiding/look";
+import { PLANE_NAMES } from "@/model/origin";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
 import { solvedIn } from "@/sketch/built";
@@ -78,12 +80,12 @@ export function shownSketches() {
     keptByLoft(useLoft.getState()) ??
     keptByArray(useArray.getState()) ??
     keptForPipe(useQuick.getState());
-  const hidden = hiddenNow();
+  const hiding = hidingNow();
   return (document?.steps ?? []).flatMap((step) => {
     const plane =
       step.kind === "sketch" &&
       step.id !== open &&
-      isShown(step, document!, selected, kept, hidden, open)
+      isShown(step, document!, selected, kept, hiding, open)
         ? shownPlane(step)
         : undefined;
     return step.kind === "sketch" && plane ? [{ sketch: step, plane }] : [];
@@ -115,7 +117,9 @@ function dotUnder(
   const middle = frameOf({ as: "flat", on: "XY" })!.at;
   // The squares of the origin have a dot over everything. Later it can be behind a part.
   const solids = visibleSolids();
-  const isOriginShown = hasOrigin && (!picks.some(Boolean) || canSee(solids, lens, middle));
+  const isOriginShown =
+    hasOrigin &&
+    (!picks.some(Boolean) || shownOrigin().includes("origin") || canSee(solids, lens, middle));
   return closest(
     [...made, ...drawn, ...(isOriginShown ? [{ thing: origin, off: off(middle) }] : [])],
     CORNER_REACH,
@@ -170,7 +174,11 @@ export function baseUnder(
   const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
   if (thing && thing.kind !== "face") return thing;
   const planes = notHidden(madePlanes()).filter(({ id }) => id !== ownId(draft));
-  const on = squareAt(pose, rayAt(lens, x, y), planes, hasOrigin && !draft.picks.some(Boolean));
+  // All of the origin shows until something is picked, and then what someone wants to see of it.
+  const ofOrigin = draft.picks.some(Boolean)
+    ? shownOrigin().filter((name) => PLANE_NAMES.includes(name))
+    : PLANE_NAMES;
+  const on = squareAt(pose, rayAt(lens, x, y), planes, hasOrigin ? ofOrigin : []);
   if (!on) return thing;
   const made = planes.find((each) => each.on === on);
   return made ? pickMade(draft.kind, on, made.part) : pickOrigin(draft.kind, on);

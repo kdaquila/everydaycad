@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { chooseTarget, TOO_LATE } from "@/extrude/mode";
 import { goesRound, useExtrude } from "@/extrude/state";
+import { shownOrigin } from "@/hiding/eyes";
 import { isSame } from "@/isSame";
 import { hover, type Picked } from "@/model/selection";
 import { isAfter, nameOf, ORIGIN_AXES, pickOf, pickOrigin } from "@/plane/bases";
@@ -36,13 +37,14 @@ useExtrude.subscribe(({ draft }) => {
 export const isInPlane = (on: string) =>
   liesIn(sketchIn(baseDocument(), useExtrude.getState().draft?.sketch), on);
 
-/** The axes of the origin are in the view even when nothing else is. */
+/** The axes of the origin that show. */
 export function originUnder(lens: Lens, x: number, y: number) {
-  if (!useWindow.getState().showAxes) return undefined;
+  const shown = shownOrigin();
   const start = pixelOf(new Vector3(), lens);
-  const axes = Object.entries(ORIGIN_AXES).map(([on, { way }]) => {
+  const axes = Object.entries(ORIGIN_AXES).flatMap(([on, { way }]) => {
+    if (!shown.includes(on)) return [];
     const end = pixelOf(way.clone().multiplyScalar(AXIS_SIZE), lens);
-    return { thing: pickOrigin("axis", on), off: offLine(x, y, start, end) };
+    return [{ thing: pickOrigin("axis", on), off: offLine(x, y, start, end) }];
   });
   return closest(axes, EDGE_REACH);
 }
@@ -64,7 +66,7 @@ function under(element: HTMLElement, mouse: { x: number; y: number }): Taken | P
 const NOT_STRAIGHT = "Pick a line, an edge, an axis or something round to turn around.";
 
 /** What it means as an axis, or why it can't be one. */
-function axisOf(found: Taken | Picked): Taken | string {
+export function axisOf(found: Taken | Picked): Taken | string {
   if ("kind" in found && found.kind === "corner") return NOT_STRAIGHT;
   const taken = "kind" in found ? pickOf("axis", found) : found;
   if (typeof taken === "string") return taken;
