@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { isShown } from "@/state/window";
 
 import { focusTool } from "./drag";
-import { cancelCustomizing, putBack, useCustomizing } from "./state";
+import { closeCustomizing, putBack, useCustomizing } from "./state";
 
 /** Another menu or window that is open has Esc for itself. */
 const isElsewhere = (target: EventTarget | null) => {
@@ -13,8 +13,8 @@ const isElsewhere = (target: EventTarget | null) => {
 };
 
 /**
- * Esc first puts back the tool that is held, and then cancels, wherever the focus is. Not while the
- * panel is folded, as nobody would see what they lose.
+ * Esc first puts back the tool that is held, and then closes the box, wherever the focus is. Not while the
+ * panel is folded, as nobody would see what that does.
  */
 export function useEscape() {
   const isCustomizing = useCustomizing((state) => state.section !== undefined);
@@ -28,7 +28,7 @@ export function useEscape() {
       event.stopImmediatePropagation();
       const { held } = useCustomizing.getState();
       if (!held) {
-        cancelCustomizing(true);
+        closeCustomizing(true);
         return;
       }
       flushSync(putBack);
