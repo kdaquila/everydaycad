@@ -192,7 +192,9 @@ def test_both_sides_of_a_leaning_cone_until_they_are_gone(taper: float):
                 fit = [
                     word
                     for word in ("x", "-x")
-                    if OnSide("cone/o1", word).is_way(tuple(line.toward))
+                    if OnSide("cone/o1", word).is_way(
+                        (line.toward.X, line.toward.Y, line.toward.Z)
+                    )
                 ]
                 [(start, end)] = line.stretches
                 assert fit == ["x" if start.X > 0 else "-x"]

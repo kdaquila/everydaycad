@@ -1,6 +1,7 @@
 """Distances to something outside a sketch stay on their side of it."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -232,11 +233,12 @@ def test_a_file_without_sides_only_gets_them_when_the_sketch_changes(tmp_path: P
     sketch = model.sketches["beside"]
     assert sketch.places[box.corners[0]][0] == near(48)
     model.set_variable("wide", 41)
-    for change in (
+    changes: list[Callable[[Sketch], object]] = [
         lambda it: it.circle(3, at=(90, 90)),
         lambda it: it.set_dimension(size, 3),
         lambda it: it.move(box, (0, 4)),
-    ):
+    ]
+    for change in changes:
         path.write_text(old, encoding="utf-8")
         model = ecad.open(path)
         sketch = model.sketches["beside"]

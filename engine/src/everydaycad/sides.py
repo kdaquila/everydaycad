@@ -21,6 +21,7 @@ from nanocct.Geom2dAPI import Geom2dAPI_InterCurveCurve
 from nanocct.gp import gp_Ax3, gp_Dir2d, gp_Pnt2d
 from nanocct.TopAbs import TopAbs_State
 
+from everydaycad.placing import Triple
 from everydaycad.told import OnSide, along
 
 LOOKS_ALONG = 1e-6  # radians. The axis points straight at the sketch.
@@ -106,7 +107,7 @@ def _toward(thing: Turned, plane: Plane) -> list[tuple[Vector, Vector]]:
     if part**2 >= 1 - APART**2:
         return []
     toward = thing.axis.cross(flat.normalized())
-    if min(tuple(toward), key=lambda it: -abs(it)) < 0:
+    if min(_triple(toward), key=lambda it: -abs(it)) < 0:
         toward = toward * -1  # The same one is first whichever way the axis points.
     middle, aside = flat.normalized() * part, sqrt(1 - part**2)
     return [(it, middle + it * aside) for it in (toward, toward * -1)]
@@ -126,7 +127,8 @@ def side_lines(plane: Plane, face: Face) -> list[SideLine]:
 
 def side_names(plane: Plane, face: Face, name: str) -> list[str]:
     return [
-        str(OnSide(name, along(tuple(line.toward)))) for line in side_lines(plane, face)
+        str(OnSide(name, along(_triple(line.toward))))
+        for line in side_lines(plane, face)
     ]
 
 
@@ -139,9 +141,9 @@ def side_line(plane: Plane, face: Face, side: OnSide) -> list[Stretch]:
     if not both:
         raise NoSide(f'Seen from this sketch, "{side.face}" has no side lines.')
     # They are opposite each other, so never two of them.
-    found = [out for toward, out in both if side.is_way(tuple(toward))]
+    found = [out for toward, out in both if side.is_way(_triple(toward))]
     if not found:
-        there = " and ".join(along(tuple(toward)) for toward, _ in both)
+        there = " and ".join(along(_triple(toward)) for toward, _ in both)
         message = f'Seen from this sketch, the side lines of "{side.face}" are toward '
         raise NoSide(f"{message}{there}, not {side.toward}.")
     stretches = _stretches(face, thing, found[0])
@@ -199,3 +201,7 @@ def _crossings(face: Face, turn: float) -> Iterator[float]:
             met = Geom2dAPI_InterCurveCurve(trimmed, line, 1e-9)
             yield from (met.Point(n).Y() for n in range(1, met.NbPoints() + 1))
             at += tau
+
+
+def _triple(way: Vector) -> Triple:
+    return way.X, way.Y, way.Z
