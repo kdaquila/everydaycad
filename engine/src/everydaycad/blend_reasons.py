@@ -17,8 +17,13 @@ from everydaycad.blend import SAME, STOPPED, Group, Kind, Tries, budget
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import find_shapes
 
-HALVINGS = 6
-"""How often the room for a size is halved to find the largest one."""
+STEPS_DOWN = 5
+"""How often it goes down to a quarter of the size until one works. That is to less than
+a thousandth, as a typo can make a size far too big."""
+HALVINGS = 5
+"""How often the room above that one is halved then, to find the largest one."""
+TINY = 0.01  # mm
+"""No smaller size is worth a try, unless it isn't much smaller than what was asked."""
 CRASHES = 2
 """Each one costs half a second, as the process has to start again."""
 ALONG = 0.5, 0.7, 0.3, 0.9, 0.1
@@ -110,8 +115,13 @@ class Search:
             for each in earlier:
                 if each.can_take(others):
                     return Reason("earlier step", earlier=each.name)
-        if size := self._largest(others | self._mine):
-            is_all = len(self._groups) == 1 and others | self._mine == self._all
+        is_one_size = len(self._groups) == 1
+        places = others | self._mine
+        # Other edges fail with this size too, so one that all can have comes first.
+        if places != self._all and (size := self._largest(self._all)):
+            return Reason("size", is_together=True, size=size, is_for_all=is_one_size)
+        if size := self._largest(places):
+            is_all = is_one_size and places == self._all
             return Reason("size", is_together=is_together, size=size, is_for_all=is_all)
         if is_together:
             return Reason("none", is_together=True)
@@ -159,11 +169,13 @@ class Search:
     def _largest(self, places: Collection[Place]) -> float | None:
         """About the largest size that these can have. Exactly that one was tried."""
         low, high = 0.0, self._size
-        crashes = 0
-        for _ in range(HALVINGS):
-            size = a_little_less((low + high) / 2, self._unit)
-            if self._left.is_spent or not low < size < high:
+        least = min(TINY, high / 64)
+        crashes = downs = halvings = 0
+        while (halvings if low else downs) < (HALVINGS if low else STEPS_DOWN):
+            size = a_little_less((low + high) / 2 if low else high / 4, self._unit)
+            if self._left.is_spent or not max(low, least) < size < high:
                 break
+            halvings, downs = halvings + bool(low), downs + (not low)
             why = self._tries.why_not(self._chosen(places, size))
             crashes += why == "crashed"
             if why in STOPPED or crashes == CRASHES:

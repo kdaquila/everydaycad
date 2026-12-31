@@ -319,6 +319,27 @@ def test_a_broken_fillet_is_known_again_when_something_else_helps():
     assert lost.spot == lost.where
 
 
+def test_a_size_that_is_far_too_big():
+    model, part = stand()
+    fillet = part.fillet("plate/l1 & plate/top", 1000)
+    start = '"plate/l1 & plate/top" can\'t be rounded by 1000 mm. It works up to about '
+    message = problem(model)[1]
+    assert message.startswith(start)
+    works = float(message.removeprefix(start).removesuffix(" mm."))
+    assert 6 < works <= 8
+    fillet.resize(works)
+    assert model.problems == []
+
+
+def test_the_size_works_for_edges_that_fail_after_it_too():
+    model, part = stand()
+    fillet = part.fillet(["block/l1 & block/top", "plate/l1 & plate/top"], 25)
+    message = problem(model)[1]
+    assert "together with the other edges here. All of them work up to" in message
+    fillet.resize(float(message.rpartition("about ")[2].removesuffix(" mm.")))
+    assert model.problems == []
+
+
 def test_only_a_step_of_its_own_helps():
     model, part = stand()
     rim = part.chamfer([FOOT, UPRIGHT], 3, name="Rim")

@@ -3,8 +3,14 @@ import { useServer } from "@/server/store";
 import { WideLine } from "@/view/WideLine";
 
 import { useOnCopies } from "./copies";
-import { edgeCalled, useLook } from "./look";
+import { edgeCalled, type Trouble, useLook } from "./look";
 import { useBlend } from "./state";
+
+/** The panel only has the edge on the original, but the message names the one that fails. */
+const isNamedIn =
+  ({ message }: Trouble) =>
+  ({ name }: { name: string }) =>
+    message.includes(`"${name}"`);
 
 /** The edges that were picked and those on copies of them, where they were, as the preview has them rounded already. */
 export function BlendView() {
@@ -30,7 +36,9 @@ export function BlendView() {
       {draft.groups.flatMap(({ edges }, at) =>
         edges.map((name, place) => {
           const edge = edgeCalled(name, draft.part);
-          const isWrong = troubles?.some((it) => it.group === at && it.edge === place);
+          const isWrong = troubles?.some(
+            (it) => it.group === at && it.edge === place && !alsoPicked.some(isNamedIn(it)),
+          );
           return (
             edge &&
             edge !== aimed && (
@@ -47,7 +55,13 @@ export function BlendView() {
         }),
       )}
       {alsoPicked.map(({ name, line }) => (
-        <WideLine key={name} points={line} color="selected" width={3} onTop />
+        <WideLine
+          key={name}
+          points={line}
+          color={troubles?.some((it) => isNamedIn(it)({ name })) ? "error" : "selected"}
+          width={3}
+          onTop
+        />
       ))}
       {alsoAimed.map(({ name, line }) => (
         <WideLine key={name} points={line} color="hovered" width={3} onTop />
