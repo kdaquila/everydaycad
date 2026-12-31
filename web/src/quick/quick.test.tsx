@@ -159,7 +159,7 @@ function click([x, y]: Position, z = 0) {
   fireEvent.click(view(), { ...mouse, detail: 1 });
 }
 /** Chooses what is there, and puts it at the same place. */
-function place(at: Position, z = 0) {
+function putDown(at: Position, z = 0) {
   click(at, z);
   click(at, z);
 }
@@ -271,7 +271,7 @@ test("a box on a plane is a sketch and an extrude of a new part, and each change
 test("a cylinder goes on the plane that is clicked, and a click beside it moves it", () => {
   act(() => open(empty, []));
   start("quickCylinder");
-  place([6, -6]);
+  putDown([6, -6]);
   expect(draft().spot).toMatchObject({ on: "XY" });
   // The squares are gone by now, and the plane goes on for ever.
   click([-15, -15]);
@@ -465,7 +465,7 @@ test("on a face it adds to that part, and a cut goes into it", () => {
   start("quickBox");
   // Nothing is drawn over the top there.
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  place([7, 7], 10);
+  putDown([7, 7], 10);
   expect(draft()).toMatchObject({
     spot: { on: "plate/top", home: "plate", at: [7, 7] },
     operation: "add",
@@ -503,7 +503,7 @@ test("a face can be clicked however far away it is", () => {
   const target = new Vector3(7, 7, 10).addScaledVector(axes(HOME).back, 40);
   const pose = { ...HOME, target, distance: 2 };
   act(() => useView.setState({ pose }));
-  place([7, 7], 10);
+  putDown([7, 7], 10);
   expect(draft().spot).toMatchObject({ on: "plate/top", home: "plate" });
 });
 
@@ -511,7 +511,7 @@ test("a new part on a face leaves the other part as it is", () => {
   start("quickBox");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
   fireEvent.click(button("New part"));
-  place([7, 7], 10);
+  putDown([7, 7], 10);
   press("Enter");
   expect(pushed()).toMatchObject({ operation: "new", part: "part-1", sketch: drawn().id });
 });
@@ -527,7 +527,7 @@ test("there is nothing to add to or cut without a part", () => {
 test("each size has an arrow, unless it is a formula", () => {
   act(() => open(empty, []));
   start("quickBox");
-  place([6, -6]);
+  putDown([6, -6]);
   const { spot } = draft();
   drag("width", 3);
   expect(draft()).toMatchObject({ width: "26", depth: "20", height: "10" });
@@ -603,7 +603,7 @@ test("a variable that gets another name does so here too", () => {
 test("it closes with its document, and says so when its face is gone", () => {
   start("quickBox");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  place([7, 7], 10);
+  putDown([7, 7], 10);
   act(() => useServer.setState({ solids: solidsWith([], []) }));
   expect(
     screen.getAllByText("That is gone. Click another plane or face.", { ignore: "[hidden]" }),
@@ -615,7 +615,7 @@ test("it closes with its document, and says so when its face is gone", () => {
 test("a sphere on a face is half a circle around where it was clicked, and a revolve", () => {
   start("quickSphere");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  place([7, 7], 10);
+  putDown([7, 7], 10);
   // It is the same either way round.
   expect(screen.queryByRole("checkbox")).toBeNull();
   drag("diameter", -7);
