@@ -186,7 +186,7 @@ Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The p
 - **With a taper** the curve only gets the nudge, as the bend doesn't fit a slanted side. The edges beside it work, and mostly not its own, where the corner is.
 - **Checked:** the rim of an arch, against a volume worked out by hand. 26 random rims also kept their volume in STEP, and could be cut, added to and rounded again. The names are those of an arch with handles.
 - **A bevel along a curve is often refused as uneven**, with handles too. That has nothing to do with this.
-- **A short handle doesn't help.** The curve's own edge does worse with one of 1 or 5 mm than with none. A smooth point does help, so that is what the message says.
+- **A short handle doesn't help.** The curve's own edge does worse with one of 1 or 5 mm than with none. A smooth point does help. The message only says what is in the way, as it advises nothing that was not tried on the part (issue 371).
 - **Two such curves that meet in a corner,** as at the tip of a drop, look as if they ran on into each other smoothly. So that refusal is tried again too.
 - **A hole all the way through** has other curves at its rims. The cut goes on past the face there, so Open CASCADE works them out again, in 86 points instead of 4. They get the curve of the side back first. A hole with a depth doesn't need that.
 - **Turned parts** work in the same way. An end on the axis stays as it is, as with another one Open CASCADE calls the tip there broken.

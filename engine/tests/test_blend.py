@@ -294,6 +294,26 @@ def test_only_a_step_of_its_own_helps():
     assert model.problems == []
 
 
+@pytest.mark.parametrize("size", [0.2, 1])
+def test_no_size_is_named_where_none_works(size: float):
+    """The rim of a cone with a hole down through its foot."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline")
+    outline.circle(40)
+    part.extrude(outline, 14, name="Knob", taper=23.2)
+    notch = part.add_sketch("Notch outline")
+    notch.circle(10, at=(0, -20))
+    part.cut(notch, name="Notch")
+    part.fillet("knob/o1 & knob/top", size, name="Rim")
+    where, message = problem(model)
+    assert where == "rim/groups/item 1/edges/item 1"
+    assert message == (
+        'Open CASCADE can\'t round "knob/o1 & knob/top" here. No size that was tried '
+        "works."
+    )
+
+
 @dataclass
 class InTheWay:
     """An earlier fillet that can't take the edge."""
