@@ -344,7 +344,8 @@ class _Tried:
     def on(self, solid: NamedSolid) -> "dict[object, _No | None]":
         """By what was tried. None is for what works."""
         if self._solid() is not solid:
-            self._solid, self._found = ref(solid), {}
+            self._solid = ref(solid)
+            self._found = {}
         return self._found
 
 

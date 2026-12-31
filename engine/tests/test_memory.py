@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
-from typing import Any
+from typing import Any, override
 
 import pytest
 from build123d import Vector, export_brep
@@ -55,6 +55,7 @@ def test_says_at_once_that_the_step_someone_waits_for_fails():
     heard: list[object] = []
 
     class Pipe(NoPipe):
+        @override
         def send(self, obj: object, /) -> None:
             heard.append(obj)
 
