@@ -83,8 +83,21 @@ export const areaAt = (areas: AreaShape[], spot: Position) =>
       outside && isInside(spot, outside) && !holes.some((hole) => isInside(spot, hole)),
   );
 
-/** What is around an area, with the names that shapes were given. */
+const KINDS = { line: "line", circle: "circle", arc: "arc", curve: "curve", conic: "conic curve" };
+
+/** What is around an area, such as "3 lines, rib": by the names that people gave, else counted. */
 export const describeAround = ({ around }: AreaShape, sketch: Sketch | undefined) => {
   const ids = [...new Set(around.map((name) => name.replace(/^-/, "")))];
-  return ids.map((id) => sketch?.shapes.find((shape) => shape.id === id)?.name ?? id).join(", ");
+  const counts = new Map<string, number>();
+  const names: string[] = [];
+  for (const id of ids) {
+    const shape = sketch?.shapes.find((each) => each.id === id);
+    if (shape?.name) names.push(shape.name);
+    else {
+      const kind = shape ? KINDS[shape.kind] : "edge";
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+  }
+  const counted = [...counts].map(([kind, count]) => `${count} ${kind}${count > 1 ? "s" : ""}`);
+  return [...counted, ...names].join(", ");
 };

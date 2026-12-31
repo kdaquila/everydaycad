@@ -1,6 +1,7 @@
-import { describe } from "@/model/names";
-import { cancelPickAgain, choose, hoverChoice, sketchAt, useChoices } from "@/model/pickAgain";
 import { usePickAgain } from "@/model/again";
+import { describe, isKnown } from "@/model/names";
+import { cancelPickAgain, choose, hoverChoice, sketchAt, useChoices } from "@/model/pickAgain";
+import { nameOf } from "@/plane/bases";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useCurrentDocument } from "@/state/file";
 
@@ -14,8 +15,10 @@ export function PickAgainTool() {
   return (
     <ToolPanel title="Pick a face" onClose={cancelPickAgain}>
       <p className="wrap-anywhere">
-        {sketch.name} was on <span className="text-muted">{sketch.on}</span>. Click the face it
-        should be on, or pick it here.
+        {isKnown(sketch.on, document)
+          ? `${sketch.name} was on ${nameOf({ on: sketch.on, part: sketch.part }, document)}.`
+          : `What ${sketch.name} was on is gone.`}{" "}
+        Click the face it should be on, or pick it here.
       </p>
       <fieldset className="-mx-1.5 max-h-60 overflow-y-auto" aria-label="Faces">
         {choices.map((choice) => (
@@ -28,12 +31,13 @@ export function PickAgainTool() {
             <input
               type="radio"
               name="face"
+              onFocus={() => hoverChoice(choice)}
+              onBlur={() => hoverChoice(null)}
               className="sr-only"
               checked={false}
               onChange={() => choose(choice)}
             />
             {describe(choice, document)}
-            <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
           </label>
         ))}
       </fieldset>

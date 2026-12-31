@@ -229,7 +229,7 @@ test("only faces of one part", () => {
   face(TOP);
   face("lid/top", "lid");
   expect(notice()).toBe("That is a face of another part. This shell is for Plate.");
-  fireEvent.click(button(`Remove ${TOP}`));
+  fireEvent.click(button("Remove Top of Slab"));
   face("lid/top", "lid");
   expect(draft()).toMatchObject({ part: "lid", open: ["lid/top"] });
 });

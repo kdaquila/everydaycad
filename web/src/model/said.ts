@@ -5,7 +5,7 @@ import { onOriginal } from "@/state/copies";
 import { offArrays } from "@/state/repeating";
 
 import { fits } from "./fits";
-import { describe, describeEdge, onOther, stepsIn } from "./names";
+import { describe, onOther, stepsIn } from "./names";
 import { shownParts } from "./open";
 import type { Picked } from "./selection";
 
@@ -135,7 +135,7 @@ function called(name: string, before: string, document: EcadDocument, file: Ecad
   const part = (first && "part" in first && first.part) || "";
   const thing: Picked = { kind, part, name };
   return {
-    words: kind === "edge" ? describeEdge(name, document) : describe(thing, document),
+    words: describe(thing, document),
     thing: part ? thing : undefined,
   };
 }

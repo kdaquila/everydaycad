@@ -2,8 +2,10 @@ import { choose, chooseTarget } from "@/extrude/mode";
 import type { Draft } from "@/extrude/state";
 import { Targets } from "@/extrude/Targets";
 import type { EcadDocument } from "@/format";
+import { isKnown } from "@/model/names";
+import { lit } from "@/pieces/lit";
 import { ToolGroup } from "@/pieces/ToolButton";
-import { nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
+import { nameOf, ORIGIN_AXES, pickOrigin, thingOf } from "@/plane/bases";
 
 import { aimAt, isInPlane } from "./pickAxis";
 
@@ -44,6 +46,7 @@ function OriginAxes({ target }: { target?: string }) {
 /** What it turns around, to click in the view, or to pick here if that is hard to do. */
 export function AxisRow({ draft, document }: { draft: Draft; document: EcadDocument }) {
   const { target, lost, isPickingTarget } = draft;
+  const went = draft.kind === "revolve" ? "turned" : "went";
   return (
     <>
       <div className={row}>
@@ -57,22 +60,24 @@ export function AxisRow({ draft, document }: { draft: Draft; document: EcadDocum
           aria-pressed={isPickingTarget}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => choose({ isPickingTarget: !isPickingTarget })}
+          {...lit(
+            target === undefined ? undefined : thingOf({ as: "straight", on: target }, document),
+          )}
         >
           {isPickingTarget
             ? "Click a line or an edge"
             : target
               ? nameOf({ as: "straight", on: target }, document)
               : "Pick an axis"}
-          {target?.includes("/") && !isPickingTarget && (
-            <span className="block text-small text-muted">{target}</span>
-          )}
         </button>
       </div>
       {isPickingTarget && <OriginAxes target={target} />}
       {lost && !target && (
         <p className="text-small wrap-anywhere text-error-text">
-          It {draft.kind === "revolve" ? "turned" : "went"} around {lost}, which isn't there any
-          more. Pick what it should be now.
+          {isKnown(lost, document)
+            ? `${nameOf({ as: "straight", on: lost }, document)}, which it ${went} around,`
+            : `What it ${went} around`}{" "}
+          isn't there any more. Pick what it should be now.
         </p>
       )}
       <Targets draft={draft} document={document} label="Axes" fits={isInPlane} />

@@ -1,5 +1,4 @@
-import { commandOf, runCommand } from "@/commands/commands";
-import { copyText, isCopyable } from "@/model/copyName";
+import { copyText } from "@/model/copyName";
 import { factsOf, isApproximate, show, unitOf, useGap } from "@/model/readout";
 import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
@@ -8,7 +7,7 @@ import { useLengths } from "@/units/now";
 
 import { ThingName } from "./ThingName";
 
-/** Says what is selected, and its measurements. Click its name or a number to copy it. */
+/** Says what is selected, and its measurements. Click a number to copy it. */
 export function Readout() {
   const selected = useSelection((state) => state.selected);
   const only = selected.length === 1 ? selected[0] : undefined;
@@ -25,20 +24,10 @@ export function Readout() {
       {selected.length > 1 && (
         <span className="px-2.5 py-1.5 text-text">{selected.length} selected</span>
       )}
-      {only && !isCopyable(only) && (
-        <span className="px-2.5 py-1.5">
+      {only && (
+        <span className="pointer-events-auto px-2.5 py-1.5">
           <ThingName thing={only} />
         </span>
-      )}
-      {only && isCopyable(only) && (
-        <button
-          type="button"
-          title="Click to copy the name"
-          className="pointer-events-auto px-2.5 py-1.5 hover:bg-raised"
-          onClick={() => runCommand(commandOf("copyName"))}
-        >
-          <ThingName thing={only} />
-        </button>
       )}
       {facts.map((fact) => (
         <button

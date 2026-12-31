@@ -128,6 +128,8 @@ function SectionRow({ draft, document, section, index, trouble }: RowProps) {
               className="block w-full rounded-control px-1.5 py-1 text-left hover:bg-raised"
               onPointerEnter={() => hover(choice)}
               onPointerLeave={() => hover(null)}
+              onFocus={() => hover(choice)}
+              onBlur={() => hover(null)}
               onClick={() =>
                 choosePoint({
                   as: "spot",
@@ -137,7 +139,6 @@ function SectionRow({ draft, document, section, index, trouble }: RowProps) {
               }
             >
               {describe(choice, document)}
-              <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
             </button>
           ))}
         </fieldset>
