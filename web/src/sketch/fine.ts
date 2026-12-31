@@ -182,6 +182,12 @@ export function nearestOn(points: Position[], spot: Position, within = Infinity)
 /** This near to a shape, in mm, a place of an outline is on it. The engine rounds them. */
 const ON = 2e-5;
 
+/** How far along a line a place is, if it is on it. */
+function placeOn(points: Position[], spot: Position) {
+  const { off, along } = nearestOn(points, spot, ON);
+  return off <= ON ? along : undefined;
+}
+
 /**
  * An outline that the engine found, with more places where it is seen from close by. `lines` are the
  * shapes that it can go along. It is the same list while it doesn't need any.
@@ -197,18 +203,16 @@ export function finerAlong(
   if (!round.length) return outline;
   const straight = lines.filter(({ points }) => points.length === 2);
   const more = new Map<number, Position[]>();
-  const isOn = (points: Position[], spot: Position) => {
-    const { off, along } = nearestOn(points, spot, ON);
-    return off <= ON ? along : undefined;
-  };
   const isStraight = (a: Position, b: Position) =>
-    straight.some(({ points }) => isOn(points, a) !== undefined && isOn(points, b) !== undefined);
+    straight.some(
+      ({ points }) => placeOn(points, a) !== undefined && placeOn(points, b) !== undefined,
+    );
   for (const { points } of round) {
     const way = ways.get(points)!;
     const step = 1 / (points.length - 1);
     const goesRound =
       Math.hypot(points[0]![0] - points.at(-1)![0], points[0]![1] - points.at(-1)![1]) < ON;
-    const places = outline.map((spot) => isOn(points, spot));
+    const places = outline.map((spot) => placeOn(points, spot));
     for (let index = isClosed ? 0 : 1; index < outline.length; index++) {
       const [a, b] = [outline.at(index - 1)!, outline[index]!];
       const [from, to] = [places.at(index - 1), places[index]];
@@ -221,13 +225,10 @@ export function finerAlong(
       const near = Math.min(Math.floor(((from + far / 2 + 1) % 1) / step), points.length - 2);
       const count = piecesOf(eye, a, b, offAt(points, near) * part ** 2);
       if (count < 2) continue;
-      const places01 = Array.from(
-        { length: count - 1 },
-        (_, at) => from + (far * (at + 1)) / count,
-      );
+      const inside = Array.from({ length: count - 1 }, (_, at) => from + (far * (at + 1)) / count);
       more.set(
         index,
-        places01.map((t) => way(goesRound ? (t + 1) % 1 : t)),
+        inside.map((t) => way(goesRound ? (t + 1) % 1 : t)),
       );
     }
   }

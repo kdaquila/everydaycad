@@ -83,8 +83,31 @@ function turnsBack(points: Position[]) {
   return false;
 }
 
-/** Whether lines in a loop cross each other or themselves. Only what is beside each other is looked at. */
-function haveCrossing(lines: { points: Position[]; isCurve: boolean }[]) {
+type Around = { points: Position[]; isCurve: boolean }[];
+
+/** By a round line of each loop, as a drag leaves most loops where they are. */
+const answers = new WeakMap<Position[], { lines: Around; crosses: boolean }>();
+const isSameLine = (one: Position[], other: Position[] | undefined) =>
+  one === other ||
+  (one.length === 2 &&
+    other?.length === 2 &&
+    one.every(([x, y], index) => x === other[index]![0] && y === other[index]![1]));
+
+/** Whether lines in a loop cross each other or themselves. */
+function haveCrossing(lines: Around) {
+  const round = lines.find(({ points }) => points.length > 2)?.points;
+  const last = round && answers.get(round);
+  const isKnown =
+    last?.lines.length === lines.length &&
+    lines.every(({ points }, index) => isSameLine(points, last.lines[index]?.points));
+  if (isKnown) return last.crosses;
+  const crosses = findCrossing(lines);
+  if (round) answers.set(round, { lines, crosses });
+  return crosses;
+}
+
+/** Only what is beside each other is looked at. */
+function findCrossing(lines: Around) {
   const boxes = lines
     .map((line) => ({ ...line, ...bendOf(line.points) }))
     .toSorted((a, b) => a.low[0] - b.low[0]);
