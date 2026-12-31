@@ -435,6 +435,7 @@ def rebuild(
     found: Iterable[Problem] | None = None,
     imports: ImportFiles | None = None,
     first: str | None = None,
+    only: tuple[str, str] | None = None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -445,16 +446,33 @@ def rebuild(
     `imports` finds the files that parts are imported from. Without it, none is there.
     `first` is a step that someone waits for. If all of it would take longer than
     `SOON`, this ends there, and `ends_at` says so.
+    `only` is a document and one of its steps to end at, however quick the rest is.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
     problems = check(file) if found is None else list(found)
     memory = Memory() if memory is None else memory
+    ending = _Ending(first, only, started)
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """The step that a build can end at, and since when it goes on."""
+
+    first: str | None
+    only: tuple[str, str] | None
+    started: float
+
+    def is_at(self, document: str, step: str) -> bool:
+        return (document, step) == self.only if self.only else step == self.first
+
+    def is_due(self) -> bool:
+        return self.only is not None or perf_counter() - self.started > SOON
 
 
 def _rebuild(
@@ -463,8 +481,7 @@ def _rebuild(
     memory: Memory,
     found: list[Problem],
     imports: ImportFiles,
-    first: str | None,
-    started: float,
+    ending: _Ending,
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -488,14 +505,15 @@ def _rebuild(
     }
     asked: _Asked | None = None
     for number in order.building():
-        if asked and perf_counter() - started > SOON:
+        if asked and ending.is_due():
             break
         home = bisect_right(order.starts, number) - 1
         at = number - order.starts[home]
         builders[home].build(at)
-        if first and file.documents[home].steps[at].id == first:
-            asked = _Asked(first, home, at, len(result.problems))
-    if asked and perf_counter() - started > SOON:
+        document = file.documents[home]
+        if ending.is_at(document.id, step := document.steps[at].id):
+            asked = _Asked(step, home, at, len(result.problems))
+    if asked and ending.is_due():
         return _end_at(asked, file, builders[asked.home], bench, result, len(found))
     for builder, document in zip(builders, file.documents, strict=True):
         builder.finish()
