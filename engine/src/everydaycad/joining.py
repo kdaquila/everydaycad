@@ -75,8 +75,12 @@ def join(
         # What hangs together with them moves just as far as with a constraint.
         place = try_new(tied, [TIE], variables, outside).start
     except SketchError as error:
-        clashing = [it for it in error.clashing if it != TIE]
-        raise SketchError(str(error), clashing, error.plain) from error
+        others = [it for it in _rules(before) if it.id in error.clashing]
+        if TIE not in error.clashing:
+            raise
+        names = ", ".join(f"{it.id} ({it.kind})" for it in others)
+        why = f"This would clash with {names}." if others else "These can't meet."
+        raise SketchError(why, [it.id for it in others]) from error
     near = tied_to(tied, kept)
     shown = write_down(_as_shown(before, place), place, near)
     new = _one_type(shown, place, kept, gone)

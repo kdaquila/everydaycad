@@ -132,7 +132,7 @@ async function tryNow(
   return "The sketch was changed meanwhile. Try that again.";
 }
 
-function whyNot(sketch: Sketch, others: string[], problem = "") {
+export function whyNot(sketch: Sketch, others: string[], problem = "") {
   // It was wrong before this already.
   if (useSolving.getState().problem) return "This sketch has a clash already. Fix that first.";
   return others.length

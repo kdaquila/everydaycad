@@ -102,6 +102,8 @@ const REPLIES = {
   sway: "swayed",
   work_out: "worked_out",
   trim: "trimmed",
+  join: "joined",
+  separate: "separated",
   look_joints: "joints_looked",
   meet_joint: "joint_met",
   drive_joint: "joint_driven",

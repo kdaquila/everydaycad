@@ -995,7 +995,7 @@ const list = [
     id: "coincident",
     name: "Coincident",
     icon: "coincident",
-    help: "Holds a point on another point, a line, its middle, a circle, a curve, an edge of a part, or something in an earlier sketch. Two circles share a center, and two lines end up in line.",
+    help: "Makes one point of two ends of lines. Holds a point on another point, a line, its middle, a circle, a curve, an edge of a part, or something in an earlier sketch. Two circles share a center, and two lines end up in line.",
   }),
   constraint({
     id: "level",

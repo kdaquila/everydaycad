@@ -18,8 +18,10 @@ from everydaycad.format_types import (
     EcadFile,
     Fillet,
     Insert,
+    Joint,
     Loft,
     PointsArray,
+    Step,
     Variable,
 )
 
@@ -177,17 +179,13 @@ def follow_point(
     """Let everything that goes by one point of a sketch go by another, as the two are
     one now."""
     name = _named_after(document, sketch, gone)
-
-    def change(text: str, field: str) -> str:
-        if field not in format.GEOMETRY:
-            return text
-        return name.sub(lambda found: f"{found[0].removesuffix(gone)}{kept}", text)
-
+    homes = format.homes_of(file)
     for each in file.documents:
+        steps = format.all_steps(each, homes)
         for thing in (*each.steps, *each.joints):
-            change_texts(thing, change)
-            if isinstance(thing, Fillet | Chamfer):
-                _once(thing)
+            if _follow_in(thing, name, gone, kept, steps):
+                if isinstance(thing, Fillet | Chamfer):
+                    _once(thing)
     for step in document.steps:
         if _starts_at(step, sketch, gone):
             assert isinstance(step, Array)
@@ -199,6 +197,23 @@ def follow_point(
                 for place in match.places:
                     if place.section in ours and place.item == gone:
                         place.item = kept
+
+
+def _follow_in(
+    thing: Step | Joint, name: re.Pattern[str], gone: str, kept: str, steps: list[str]
+) -> bool:
+    """Says whether anything in it had that name."""
+    found: list[str] = []
+
+    def change(text: str, field: str) -> str:
+        if field not in format.GEOMETRY or not name.search(text):
+            return text
+        found.append(text)
+        now = name.sub(lambda it: f"{it[0].removesuffix(gone)}{kept}", text)
+        return format.in_order(now, steps)
+
+    change_texts(thing, change)
+    return bool(found)
 
 
 def _once(blend: Fillet | Chamfer) -> None:

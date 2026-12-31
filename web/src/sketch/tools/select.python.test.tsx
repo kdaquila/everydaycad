@@ -369,7 +369,7 @@ test("the panel has what fits the selection, and keeps out of the way of the key
   await click([40, 30]);
   const types = ["Corner", "Automatic", "Symmetric", "Smooth", "Free"];
   const deletes = ["Delete, leave a gap", "Delete, close the gap"];
-  expect(names()).toEqual([...types, "Draw from here", "Apply", ...deletes]);
+  expect(names()).toEqual([...types, "Draw from here", "Separate", "Apply", ...deletes]);
 
   act(() => selectItems(["d1"]));
   expect(names()).toEqual(["Change the size", "Delete"]);

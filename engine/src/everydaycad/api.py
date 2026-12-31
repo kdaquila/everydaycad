@@ -8921,6 +8921,7 @@ class Sketch(Step[ft.Sketch]):
         for id in (a, b):
             _ = self.point_name(id)  # says so if it isn't there
         self._check_here()
+        self._motion()  # If it can't be solved as it is, this says so.
         kept, gone = a, b
         file, home = self._model.file, self._home
         if renaming.uses_point(file, home, self.id, b) and not renaming.uses_point(
