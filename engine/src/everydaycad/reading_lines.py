@@ -1322,9 +1322,10 @@ def _is_same(one: Piece, other: Piece, near: float) -> bool:
     """Whichever way round they go. Not only the middle counts: a curve like an S can
     cross a straight line there."""
     a, b = _places_along(one), _places_along(other)
-    near += abs(a[-1] - a[0]) * SAME
+    # Ends that are joined can each be `near` away from their corner, on both sides.
+    slack = 2 * near + abs(a[-1] - a[0]) * SAME
     return any(
-        all(abs(p - q) <= near for p, q in zip(a, way, strict=True))
+        all(abs(p - q) <= slack for p, q in zip(a, way, strict=True))
         for way in (b, b[::-1])
     )
 

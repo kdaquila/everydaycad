@@ -288,6 +288,12 @@ def test_the_same_line_comes_in_once():
     lines = read_lines("a.dxf", dxf(line(0, 0, 10, 0), line(10, 0, 0, 0)))
     assert kinds(lines) == {"line": 1}
     assert lines.warnings[0] == "Left out: 1 shape that is there twice."
+    # Both start at the corner of the first one, a bit to either side of it.
+    off = 0.09
+    corner = line(0, 0, 0, 1000)
+    pair = line(-off, 0, 10, 0), line(off, 0, 10, 0)
+    lines = read_lines("a.dxf", dxf(corner, *pair))
+    assert kinds(lines) == {"line": 2}
 
 
 S = [(0, 0), (10, 20), (30, -20), (40, 0)]
