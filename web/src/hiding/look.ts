@@ -147,8 +147,8 @@ export function useHidingNow(): HidingNow {
 }
 
 /**
- * Without what someone hid, by its own eye, that of its part or the switch of its kind. What just isn't there at first, such
- * as a sketch that something was made from, stays.
+ * Without what someone hid, by its own eye, that of its part or the switch of its kind. What just isn't
+ * there at first, such as a sketch that something was made from, stays.
  */
 export const notHidden = <Thing extends { id: string; part?: string }>(
   things: Thing[],
