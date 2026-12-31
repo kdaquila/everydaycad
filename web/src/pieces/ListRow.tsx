@@ -172,8 +172,7 @@ export function ListRow({
             tabIndex={isCurrent === false ? -1 : undefined}
             aria-current={isSelected}
             aria-disabled={whyNot !== undefined || undefined}
-            // That deep there is little room for the name once the actions are beside it.
-            title={whyNot ?? (depth > 2 && !description?.trim() ? name : undefined)}
+            title={whyNot}
             className={cn(
               "w-full rounded-control px-2 text-left",
               isHeading && "font-semibold",
@@ -183,6 +182,8 @@ export function ListRow({
             onDoubleClick={onDoubleClick}
           >
             <span
+              // That deep there is little room for the name once the actions are beside it.
+              title={depth > 2 && whyNot === undefined && !description?.trim() ? name : undefined}
               className={cn(
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.
