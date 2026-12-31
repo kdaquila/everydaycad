@@ -7,7 +7,7 @@
     { "name": "thickness", "value": 3 }
   ],
   "materials": [
-    { "id": "yellow-steel", "name": "Yellow steel", "realistic": { "color": "#d9a441", "roughness": 0.32, "metallic": 1, "opacity": 1, "texture": "steel" } }
+    { "id": "yellow-steel", "name": "Yellow steel", "finish": "steel", "color": "#d9a441" }
   ],
   "documents": [
     {

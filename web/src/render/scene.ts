@@ -7,6 +7,7 @@ import {
   EquirectangularReflectionMapping,
   FloatType,
   LinearFilter,
+  LinearSRGBColorSpace,
   Mesh,
   MeshPhysicalMaterial,
   OrthographicCamera,
@@ -18,6 +19,7 @@ import {
   type Texture as Picture,
   Vector3,
 } from "three";
+import { ExpressionNode, MeshPhysicalNodeMaterial } from "three/webgpu";
 
 import { type Solid, threadStart } from "@/server/shapes";
 import { place } from "@/view/Camera";
@@ -26,9 +28,9 @@ import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
-import { loadTexture, loadThread } from "@/view/textures";
+import { loadThread } from "@/view/threadPictures";
 
-import { lightFor, opacityFor, pictureOfRoom } from "./room";
+import { clearFor, lightFor, pictureOfRoom } from "./room";
 
 /** All that a render needs to know. Nothing in it changes while it is being made. */
 export interface Subject {
@@ -50,14 +52,12 @@ export interface Subject {
  */
 function surfaceOf(
   look: Look,
-  texture?: Picture,
   /** Which way a thread seems to lean, for what has one. */
   thread?: Picture,
 ) {
   const { color, roughness, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
     color: linear(color),
-    map: texture ?? null,
     normalMap: thread ?? null,
     clearcoatNormalMap: thread ?? null,
     roughness,
@@ -69,11 +69,10 @@ function surfaceOf(
   });
 }
 
-const shapeOf = ({ positions, normals, uvs, triangles }: Solid) =>
+const shapeOf = ({ positions, normals, triangles }: Solid) =>
   new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
-    .setAttribute("uv", new BufferAttribute(uvs, 2))
     // A copy, as the tracer sorts the triangles, and the 3D view goes by their order.
     .setIndex(new BufferAttribute(triangles.slice(), 1));
 
@@ -91,7 +90,6 @@ function shapesOf(solid: Solid): { smooth?: BufferGeometry; threaded?: BufferGeo
   const threaded = new BufferGeometry()
     .setAttribute("position", shape.getAttribute("position"))
     .setAttribute("normal", shape.getAttribute("normal"))
-    .setAttribute("uv", shape.getAttribute("uv"))
     .setAttribute("uv1", new BufferAttribute(turns, 2))
     .setAttribute(
       "tangent",
@@ -134,6 +132,34 @@ function tangentsOf(
   return found;
 }
 
+/**
+ * The ground, which only the camera sees, also through clear parts. A part would mirror it, and shiny
+ * metal shows little else, so its upright sides would come out nearly black. They mirror the room
+ * instead, as in the 3D view. Light passes through it from below, for the same reason.
+ */
+function groundOf(color: Color, camera: PerspectiveCamera | OrthographicCamera, pose: Pose) {
+  const surface = new MeshPhysicalNodeMaterial({
+    color,
+    roughness: 1,
+    metalness: 0,
+    specularIntensity: 0,
+    // Light goes by this, so for that it is hardly there. With 0 the tracer would leave it out.
+    // What a ray sees goes by `opacityNode`.
+    transparent: true,
+    opacity: 1e-3,
+  });
+  // Where a ray hits, and back along it. three.js has nodes for that, but the tracer 0.0.31 loses the
+  // functions behind them with three.js 0.188. So these are the names that it uses itself.
+  const hit = "graphVertexData.position.xyz";
+  const [toward, from] = [axes(pose).back, camera.position].map(
+    ({ x, y, z }) => `vec3f(${[x, y, z].map((part) => part.toExponential()).join(", ")})`,
+  );
+  const toCamera = camera instanceof OrthographicCamera ? toward : `normalize(${from} - ${hit})`;
+  const isSeen = `select(0.0, 1.0, distance(graphView, ${toCamera}) < 1e-3)`;
+  Object.assign(surface, { opacityNode: new ExpressionNode(isSeen, "float") });
+  return new Mesh(new PlaneGeometry(), surface);
+}
+
 function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
   const camera = isOrthographic ? new OrthographicCamera() : new PerspectiveCamera();
   place(camera, pose, width / height);
@@ -148,25 +174,26 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
   return camera;
 }
 
-/** Those of all parts, loaded. The 3D view has most of them already. */
-export async function texturesFor({ parts }: Subject) {
-  const names = new Set(parts.flatMap(({ look }) => look.texture ?? []));
-  const loaded = await Promise.all(
-    [...names].map(async (name) => [name, await loadTexture(name)] as const),
-  );
-  return new Map(loaded);
-}
-
 /** The picture of a thread, if a part has one. */
 export const threadFor = async ({ parts }: Subject) =>
   parts.some(({ solid }) => solid.turns) ? (await loadThread())?.normal : undefined;
 
+/** The look that a clear part needs in a render, to come out as in the 3D view. */
+function seenThrough(look: Look, onGround: Color, behind: Color): Look {
+  const given = onGround.clone().multiplyScalar(1 / Math.PI);
+  const { opacity, light } = clearFor(look.opacity, linear(look.color).multiply(given), behind);
+  const color = new Color(
+    Math.min(light.r / given.r, 1),
+    Math.min(light.g / given.g, 1),
+    Math.min(light.b / given.b, 1),
+  );
+  // As `linear` reads it.
+  const hex = color.convertLinearToSRGB().getHexString(LinearSRGBColorSpace);
+  return { ...look, opacity, color: `#${hex}` };
+}
+
 /** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
-export function makeScene(
-  subject: Subject,
-  textures: Awaited<ReturnType<typeof texturesFor>> = new Map(),
-  thread?: Picture,
-) {
+export function makeScene(subject: Subject, thread?: Picture) {
   const { parts, light, around, background } = subject;
   const scene = new Scene();
   const camera = cameraOf(subject);
@@ -183,15 +210,10 @@ export function makeScene(
 
   for (const { solid, look } of parts) {
     if (!solid.triangles.length) continue;
-    const lit = linear(look.color)
-      .multiply(onGround)
-      .multiplyScalar(1 / Math.PI);
-    const opacity = look.opacity < 1 ? opacityFor(look.opacity, lit, behind) : 1;
     const { smooth, threaded } = shapesOf(solid);
-    const seen = { ...look, opacity };
-    const texture = look.texture && textures.get(look.texture);
-    if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen, texture)));
-    if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, texture, thread)));
+    const seen = look.opacity < 1 ? seenThrough(look, onGround, behind) : look;
+    if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen)));
+    if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, thread)));
   }
 
   // The tracer can't draw only a shadow. So the ground is real, in the color that comes out as the
@@ -202,15 +224,8 @@ export function makeScene(
     : camera.position.z > floor;
   if (isFromAbove) {
     const { r, g, b } = behind.clone().multiplyScalar(Math.PI);
-    const ground = new Mesh(
-      new PlaneGeometry(),
-      new MeshPhysicalMaterial({
-        color: new Color(r / onGround.r, g / onGround.g, b / onGround.b),
-        roughness: 1,
-        metalness: 0,
-        specularIntensity: 0,
-      }),
-    );
+    const color = new Color(r / onGround.r, g / onGround.g, b / onGround.b);
+    const ground = groundOf(color, camera, subject.pose);
     ground.position.set(around.center.x, around.center.y, floor);
     ground.scale.setScalar(around.radius * 400);
     scene.add(ground);

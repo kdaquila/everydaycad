@@ -36,7 +36,6 @@ from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
-from everydaycad.texturing import texture
 from everydaycad.thread_pattern import lay_threads, pictures
 from everydaycad.threads import Mark
 from everydaycad.unrolling import Unroller
@@ -47,8 +46,6 @@ type Json = dict[str, Any]
 # Numbers that glTF gives a meaning to.
 FLOATS, WHOLE_NUMBERS = 5126, 5125
 CORNERS, TRIANGLES = 34962, 34963
-# How glTF says how large a texture is. Blender, Godot and three.js know it.
-FITTING = "KHR_texture_transform"
 
 
 def to_glb(
@@ -105,8 +102,6 @@ class _Writer:
         self._materials: list[Json] = []
         self._images: list[Json] = []
         self._textures: dict[str, int] = {}
-        self._is_fitted = False
-        """Whether any material has a texture with a size."""
         self._shared: dict[tuple[str, bool], int] = {}
         self._dressed: dict[str, Dress] = {}
 
@@ -126,8 +121,6 @@ class _Writer:
             "buffers": [{"byteLength": len(self._data)}],
         }
         used = {name for it in self._materials for name in it.get("extensions", {})}
-        if self._textures:
-            used.add(FITTING)
         if used:
             # Not as required ones, so that others show the part without them.
             gltf["extensionsUsed"] = sorted(used)
@@ -398,20 +391,6 @@ class _Writer:
                     "roughnessFactor": look.roughness,
                 },
             }
-            if look.texture:
-                pattern = texture(look.texture)
-                self._is_fitted = True
-                material["pbrMetallicRoughness"]["baseColorTexture"] = {
-                    "index": self._texture(look.texture, pattern.png),
-                    # The UV map is in meters, and this is how often it fits in one.
-                    # In v, the part's origin is at 1.
-                    "extensions": {
-                        FITTING: {
-                            "scale": [1000 / pattern.size] * 2,
-                            "offset": [0, -1000 / pattern.size],
-                        }
-                    },
-                }
             if is_thread:
                 normal, shade = pictures()
                 # Both go by the second UV map, where 1 is a turn of the thread.
@@ -597,9 +576,11 @@ def _layers(look: Look) -> Json:
             "clearcoatFactor": look.coat.amount,
             "clearcoatRoughnessFactor": look.coat.roughness,
         }
+        # Under lacquer, paint and wood hardly mirror anything, as in the app.
+        layers["KHR_materials_specular"] = {"specularFactor": 1 - look.coat.amount}
     if look.sheen.amount > 0:
         # It has no amount of its own, so a weaker one has a darker color.
-        color = linear_color(look.sheen.color) * look.sheen.amount
+        color = linear_color(look.sheen_color) * look.sheen.amount
         layers["KHR_materials_sheen"] = {
             "sheenColorFactor": color.round(4).tolist(),
             "sheenRoughnessFactor": look.sheen.roughness,

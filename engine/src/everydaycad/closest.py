@@ -4,12 +4,16 @@ import difflib
 import re
 from collections.abc import Collection, Iterable
 
+from everydaycad.materials import OLD_NAMES
+
 MOST = 12  # to list. More than that is no help.
 
 
 def closest(word: str, there: Iterable[str]) -> str | None:
     """The one name that is nearly this one, if there is one."""
     names = list(dict.fromkeys(there))
+    if (now := OLD_NAMES.get(_plain(word))) in names:
+        return now
     plain = {name: _plain(name) for name in names}
     same = [name for name in names if plain[name] == _plain(word)]
     if len(same) == 1:

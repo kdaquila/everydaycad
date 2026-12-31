@@ -8,7 +8,8 @@ import { GenerateMeshBVHWorker } from "three-mesh-bvh/worker";
 import { exposure } from "@/view/looks";
 
 import { Denoiser } from "./guides";
-import { makeScene, type Subject, texturesFor, threadFor } from "./scene";
+import { keepGoing } from "./pace";
+import { makeScene, type Subject, threadFor } from "./scene";
 import { nextPicture } from "./steps";
 
 /* The libraries for renders are big, so only `mode.ts` loads this file, for the first render. */
@@ -17,8 +18,11 @@ import { nextPicture } from "./steps";
 const WEIGHTS = "/rt_hdr_alb_nrm.tza";
 /** How long the graphics chip may work before the rest of the page gets a turn, in milliseconds. */
 const TURN = 30;
-/** How often light goes on from one surface to the next. More can hardly be seen. */
-const BOUNCES = 8;
+/**
+ * How often light goes on from one surface to the next. It takes no longer than 8, which leaves black
+ * spots in a deep hole in chrome.
+ */
+const BOUNCES = 32;
 /** With grain, there is a new picture this often, in milliseconds. */
 const EVERY = 500;
 
@@ -69,28 +73,32 @@ async function makeRenderer({ width, height }: Subject) {
   return renderer;
 }
 
+function queueOf(renderer: WebGPURenderer) {
+  // The types leave it out.
+  const device: unknown = Reflect.get(renderer.backend, "device");
+  if (!(device instanceof GPUDevice)) throw new Error("There is no graphics chip.");
+  return device.queue;
+}
+
 export async function startTracing(
   subject: Subject,
   first: Wanted,
   { onProgress, onPicture, onNoPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
-  const [renderer, textures, thread] = await Promise.all([
-    makeRenderer(subject),
-    texturesFor(subject),
-    threadFor(subject),
-  ]);
+  const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
+  const queue = queueOf(renderer);
   const tracer = new WebGPUPathTracer(renderer);
   const denoiser = new Denoiser({
     initUNetFromURL: (url: string, { device }: { device: GPUDevice }) =>
       loadDenoiser(url, { device, hdr: true }),
     auxWeightsUrl: WEIGHTS,
   });
-  const { scene, camera } = makeScene(subject, textures, thread);
+  const { scene, camera } = makeScene(subject, thread);
   let wanted = first;
   let isRunning = false;
   let isOver = false;
   let hasScene = false;
-  let frame = 0;
+  let stopSteps: (() => void) | undefined;
   /** Samples that every pixel has. */
   let have = 0;
   let shownAt = 0;
@@ -100,7 +108,7 @@ export async function startTracing(
   let turn = 0;
 
   tracer.setBVHWorker(GenerateMeshBVHWorker);
-  tracer.commonAttributes = ["normal", "uv"];
+  tracer.commonAttributes = ["normal"];
   tracer.dynamicLowRes = false;
   tracer.renderToCanvas = false; // `show` does that, so that nobody sees half of a picture.
   tracer.targetFrameTime = TURN;
@@ -131,20 +139,21 @@ export async function startTracing(
   function halt() {
     turn += 1;
     isRunning = false;
-    cancelAnimationFrame(frame);
+    stopSteps?.();
   }
   function run() {
     if (isRunning || isOver) return;
     isRunning = true;
-    const step = () => {
-      frame = requestAnimationFrame(step);
-      try {
-        tracer.renderSample();
-      } catch (problem) {
-        fail(problem);
-      }
-    };
-    frame = requestAnimationFrame(step);
+    stopSteps = keepGoing(
+      () => {
+        try {
+          tracer.renderSample();
+        } catch (problem) {
+          fail(problem);
+        }
+      },
+      () => queue.onSubmittedWorkDone(),
+    );
   }
   function show(samples: number) {
     isGrainy = !wanted.denoise;

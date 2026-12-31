@@ -52,9 +52,9 @@ model.export("wall-plate.step")
 model.picture("wall-plate.png")
 ```
 
-Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. That is so in every file, also if `model.unit` is `"in"`: then the app shows inches, but the number 2 in a script is still 2 mm. For inches, write `"2 in"`, `"3/4 in"` or `"1 1/2 in"`. A part's `material` is "plain", "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
+Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. That is so in every file, also if `model.unit` is `"in"`: then the app shows inches, but the number 2 in a script is still 2 mm. For inches, write `"2 in"`, `"3/4 in"` or `"1 1/2 in"`. A part's `material` is "plain", "matte paint", "glossy paint", "metallic paint", "steel", "polished steel", "brushed steel", "blackened steel", "galvanized steel", "aluminum", "brushed aluminum", "anodized aluminum", "brass", "aged brass", "copper", "aged copper", "bronze", "cast iron", "nickel", "chrome", "gold", "spruce", "varnished spruce", "maple", "oiled maple", "varnished maple", "oak", "oiled oak", "varnished oak", "walnut", "oiled walnut", "varnished walnut", "matte plastic", "plastic", "glossy plastic", "carbon fiber", "acrylic", "frosted acrylic", "tinted acrylic", "solid acrylic", "glass", "felt", "wool", "velvet", "leather", "rubber", "concrete", "marble", "ceramic" or "terracotta".
 
-The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine, clear plastic and textures too, such as the grain of wood. A material keeps the texture of what it is `like`.
+The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", finish="plastic", color="#c0392b")`. Its `finish` is a built-in material, and says all but the color: how it shines and how clear it is. There are no other settings. `model.picture` is shaded, and with `realistic=True` it shows the finish too, such as varnish and the glow of velvet.
 
 ## Changing a file
 
@@ -155,7 +155,7 @@ A sketch is done when `sketch.loose` is `[]`. Then it keeps its shape when a siz
 `model.export("hinge.glb")` saves every part for other programs. How the name ends says what it is:
 
 - `.step`: exact solids, for FEA and other CAD programs.
-- `.glb`: triangles with names, colors, materials, textures and hinges, for Blender and Godot.
+- `.glb`: triangles with names, colors, materials, UV maps and hinges, for Blender and Godot.
 - `.3mf`: triangles with names, colors and materials, in mm. For programs that take 3MF.
 - `.stl`: only triangles.
 - `.svg` and `.dxf`: the outline of one sketch or one flat face in its real size, for laser cutters, craft cutters and CNC routers. Pass that instead of parts: `model.export("lid.svg", lid.face("lid/top"))` or `model.export("lid.dxf", sketch)`. Construction lines are left out. Tell the person `model.exported_size`, in mm, so they can compare it with what the cutter's program shows.
