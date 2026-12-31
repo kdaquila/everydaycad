@@ -36,6 +36,3 @@ interface ThreadState {
 export const useThread = create<ThreadState>(() => ({}));
 
 export const isThreading = () => useThread.getState().draft !== undefined;
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideThread = () => (isThreading() ? "Finish the thread first." : undefined);

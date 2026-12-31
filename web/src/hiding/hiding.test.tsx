@@ -154,7 +154,7 @@ test("a part that a sketch works on shows until that is finished", () => {
   run("showAll");
   draw("spare");
   select(part("lid"));
-  expect(whyNot("hidePart")).toBe("Finish what you are doing with Lid first.");
+  expect(whyNot("hidePart")).toBeUndefined();
   // With nothing selected, that part is the one to keep.
   select(null);
   run("hideOthers");
@@ -299,14 +299,14 @@ test("a choice in a tool isn't taken for a step with that word as its id", () =>
   useCombine.setState({ draft: undefined });
 });
 
-test("a part in an open rigid group shows, and hiding can't take it out of that", () => {
+test("a part in an open rigid group shows, and hiding it closes that panel", () => {
   select(part("lid"));
   run("hidePart");
-  const draft = { documentId: "d", parts: ["base", "lid"], start: [] };
+  const draft = { documentId: "d", parts: ["base", "lid"], start: [], isTouched: false };
   useGrouping.setState({ draft });
   expect(seen()).toEqual(["base", "lid", "pin"]);
   select(part("base"));
-  expect(whyNot("hidePart")).toBe("Finish what you are doing with Base first.");
-  useGrouping.setState({ draft: undefined });
-  expect(seen()).toEqual(["base", "pin"]);
+  run("hidePart");
+  expect(useGrouping.getState().draft).toBeUndefined();
+  expect(seen()).toEqual(["pin"]);
 });

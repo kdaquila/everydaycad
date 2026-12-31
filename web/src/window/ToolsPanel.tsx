@@ -11,7 +11,7 @@ import { useEscape } from "@/customizing/useEscape";
 import { FlapOut } from "@/pieces/FlapOut";
 import { MenuAction } from "@/pieces/MenuAction";
 import { ToolGroup } from "@/pieces/ToolButton";
-import { defaultOf, useTools } from "@/state/toolChoice";
+import { useTools } from "@/state/toolChoice";
 import { isShown, placeOf, useWindow } from "@/state/window";
 
 import { CommandButton } from "./CommandButton";
@@ -20,13 +20,11 @@ import { useAnswer } from "./useCommandState";
 
 /** The last line of every flap-out. Only one section at a time can be customized. */
 function CustomizeItem({ section, side }: { section: string; side: "left" | "right" }) {
-  const other = useCustomizing((state) => state.section);
   return (
     <MenuAction
       icon="grip"
       name="Customize"
       help="Choose which tools are always in sight, and their order."
-      whyNot={other && `Finish customizing ${defaultOf(other).title} first.`}
       tipSide={side}
       onClick={() => startCustomizing(section)}
     />

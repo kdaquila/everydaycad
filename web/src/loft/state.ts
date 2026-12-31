@@ -42,8 +42,5 @@ export const useLoft = create<LoftState>(() => ({}));
 
 export const isLofting = () => useLoft.getState().draft !== undefined;
 
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideLoft = () => (isLofting() ? "Finish the loft first." : undefined);
-
 /** All sketches stay in the view for it. An outline can also be one of another loft. */
 export const keptByLoft = ({ draft }: LoftState) => draft && EVERY;

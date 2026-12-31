@@ -476,7 +476,7 @@ export function ArrayTool() {
   const draft = useArray((state) => state.draft);
   const document = useBaseDocument();
   const { look, wanted } = useLook();
-  // All that OK goes by.
+  // All that the panel says goes by these.
   useServer((state) => state.solids);
   useBuilt();
   if (!draft || !document) return null;

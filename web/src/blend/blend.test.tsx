@@ -301,7 +301,7 @@ test("only edges of one part, that a name can tell apart", () => {
   expect(draft().groups[0]!.edges).toEqual([TOP]);
 });
 
-test("Esc and ✗ keep what was done, and one without edges was never made", () => {
+test("Esc and the X keep what was done, and one without edges was never made", () => {
   run("fillet");
   press("Escape");
   expect(isBlending()).toBe(false);

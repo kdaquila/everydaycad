@@ -1,3 +1,5 @@
+import { startVariable, type } from "@/variables/newVariable";
+import { openFile } from "@/state/file";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -212,30 +214,25 @@ async function openElsewhere(path = "/there/lid.ecad.json") {
 }
 const PLACES = { usual: [], recent: [] };
 
-const startVariable = () =>
-  act(() => useWindow.setState({ draft: { name: "wall", value: "", description: "" } }));
+function fillVariable(name: string) {
+  act(startVariable);
+  act(() => type({ name, value: "3" }));
+}
 
-test("goes to a file in another folder, once this one is saved and nothing is unfinished", async () => {
-  const { asked, went } = answers(PLACES, ELSEWHERE, PLACES, ELSEWHERE);
+test("goes to a file in another folder, once this one is saved, with what a panel has", async () => {
+  const { asked, went } = answers(PLACES, ELSEWHERE);
   const saved: (() => void)[] = [];
   act(() => useServer.setState({ leave: (_, go) => void saved.push(go) }));
-  startVariable();
+  fillVariable("wall");
   await openElsewhere();
-  await user.click(await screen.findByRole("button", { name: "Stay here" }));
-  expect(saved).toEqual([]);
-  expect(useWindow.getState().draft?.name).toBe("wall");
-
-  await openElsewhere();
-  await user.click(await screen.findByRole("button", { name: "Throw it away" }));
   // Something new was started while the file was still being saved.
-  startVariable();
+  fillVariable("gap");
   act(() => saved.shift()?.());
-  expect(went).not.toHaveBeenCalled();
-  await user.click(await screen.findByRole("button", { name: "Throw it away" }));
   act(() => saved.shift()?.());
+  expect(openFile()?.variables.map(({ name }) => name)).toEqual(["wall", "gap"]);
   expect(went).toHaveBeenCalledExactlyOnceWith("/?folder=1a2b#file=lid.ecad.json");
   const lid = "/folders/open /there/lid.ecad.json";
-  expect(asked).toEqual(["/folders/places", lid, "/folders/places", lid]);
+  expect(asked).toEqual(["/folders/places", lid]);
 });
 
 test("stays here when that can't be opened, and says why", async () => {

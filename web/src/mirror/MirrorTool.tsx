@@ -203,7 +203,7 @@ export function MirrorTool() {
   const draft = useMirroring((state) => state.draft);
   const document = useBaseDocument();
   const { look, wanted } = useLook();
-  // All that OK goes by.
+  // All that the panel says goes by these.
   useServer((state) => state.solids);
   useAimedPlane();
   useBuilt();

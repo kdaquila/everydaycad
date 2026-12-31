@@ -140,7 +140,7 @@ function show(file: EcadFile, state: FileState, note?: string) {
 }
 
 const finishers: (() => void)[] = [];
-const finish = () => {
+export const finish = () => {
   for (const action of finishers) action();
 };
 /** What is still on its way to the file, such as a drag that just ended, goes there with this. It is
@@ -237,6 +237,7 @@ export const isLastChange = (news: OutsideNews) => news.after === openFile() && 
 
 /** Takes back what someone else changed, and only that, whatever has been done since. */
 export function undoNews(news: OutsideNews): string {
+  finish();
   const { apply, dismissNotice } = useServer.getState();
   if (isLastChange(news)) return undo();
   const who = whoMade(news.by);

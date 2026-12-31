@@ -25,7 +25,7 @@ export const useBringing = create<{ draft?: Bringing }>(() => ({}));
 
 export const BRING = "bring";
 
-/** Whether one waits for OK in the open sketch. */
+/** Whether one waits for Import in the open sketch. */
 export const isBringing = () => {
   const { open, tool } = useSketch.getState();
   return Boolean(open && tool === BRING && useBringing.getState().draft);

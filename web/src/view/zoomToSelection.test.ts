@@ -192,7 +192,7 @@ test("with nothing selected it shows everything, and also when that isn't in the
 test("a section view counts only for what it leaves", () => {
   const base = { ...ORIGIN_PLANES.YZ!, at: new Vector3(50, 0, 0) };
   const section = { documentId: "d", on: "YZ", base, isGone: false, distance: "0", length: 0 };
-  useSection.setState({ section: { ...section, isFlipped: false }, isOn: true });
+  useSection.setState({ section: { ...section, kept: "0", isFlipped: false }, isOn: true });
   show(part("box"));
   expect(target()).toEqual([25, 50, 25]);
   show({ kind: "face", part: "box", name: "box/s5" });

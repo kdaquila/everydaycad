@@ -98,7 +98,15 @@ test("it takes what is seen: not a hidden part, and not what is cut away", () =>
   useHiding.setState({ hidden: new Set() });
   useView.setState({ pose: lookFrom(HOME, 0, 0, 1) });
   const base = { ...ORIGIN_PLANES.XY! };
-  const section = { documentId: "d", on: "XY", base, isGone: false, distance: "4", length: 4 };
+  const section = {
+    documentId: "d",
+    on: "XY",
+    base,
+    isGone: false,
+    distance: "4",
+    kept: "4",
+    length: 4,
+  };
   useSection.setState({ section: { ...section, isFlipped: false }, isOn: true });
   drag(view(), pixelOf(new Vector3(50, 40, 4)));
   expect(offFrom(50, 40, 4)).toBeCloseTo(0, 3);

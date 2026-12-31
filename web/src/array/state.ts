@@ -68,6 +68,3 @@ export const keptByArray = ({ draft }: { draft?: Draft }) =>
     : draft.kind === "points"
       ? draft.sketch
       : undefined);
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideArray = () => (isArraying() ? "Finish the array first." : undefined);

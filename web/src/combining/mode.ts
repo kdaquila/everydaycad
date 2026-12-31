@@ -12,10 +12,10 @@ import { stopPicking } from "@/sketch/mode";
 import { usedUp } from "@/state/combining";
 import { type NewId, newIdOf } from "@/state/edits";
 import * as files from "@/state/file";
-import { say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 
 import { draftOf, partsFor } from "./choices";
-import { saving } from "./look";
+import { isUnplaced, saving } from "./look";
 import { type Draft, isCombining, type Operation, useCombine } from "./state";
 
 /*
@@ -46,7 +46,6 @@ function begin(draft: Draft) {
   cancelPickAgain();
   stopPicking();
   hover(null);
-  useWindow.setState({ draft: undefined });
   select(null);
   set({ draft });
 }
@@ -166,6 +165,10 @@ const { close } = makeSaver({
   useDraft: useCombine,
   ...saving,
   whyNotReady,
+  isWaiting() {
+    const { draft } = get();
+    return Boolean(draft?.isTouched && !whyNotReady(draft) && isUnplaced());
+  },
   clear,
   settle(id) {
     const { draft } = get();

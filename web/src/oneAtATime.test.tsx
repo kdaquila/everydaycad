@@ -33,13 +33,15 @@ import { editJoint } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { editRigidGroup } from "@/grouping/mode";
 import { useGrouping } from "@/grouping/state";
-import { startPickAgain, usePickAgain } from "@/model/pickAgain";
+import { startPickAgain } from "@/model/pickAgain";
+import { select } from "@/model/selection";
+import { giveWay } from "@/saving/panels";
 import { solidForTest } from "@/model/solidForTest";
 import { useMove } from "@/move/state";
 import { editPlaced } from "@/plane/mode";
 import { usePlane } from "@/plane/state";
 import { useQuick } from "@/quick/state";
-import { finishSection, openSection } from "@/section/mode";
+import { closeSection, openSection } from "@/section/mode";
 import { useSection } from "@/section/state";
 import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
@@ -49,7 +51,7 @@ import { openFile, setMaterial } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-/* Every tool that has something unsaved, against every way to start another one. */
+/* Every tool, against every way to start another one: that closes the first one, without a question. */
 
 const sketch: Sketch = {
   id: "drawn",
@@ -320,6 +322,10 @@ const open = {
   "a sketch": starts["changing a sketch"],
   "a section": openSection,
   "deleting a step": starts["deleting a step"],
+  "an export": starts["an export"],
+  "an import": starts["an import"],
+  "inserting a part": starts["inserting a part"],
+  "copies with their joints": starts["copies with their joints"],
 };
 const now = () => ({
   plane: usePlane.getState().draft,
@@ -345,19 +351,30 @@ const now = () => ({
   move: useMove.getState().isOn,
   deleting: useDeleting.getState().deletion?.asked,
 });
-const isOpen = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas").length;
+const opened = () => Object.entries(now()).filter(([name, it]) => it && name !== "areas");
+function closeAll() {
+  giveWay();
+  select(null); // Some tools start with what is selected.
+  // Its panel leaves the view cut open.
+  useSection.setState(useSection.getInitialState(), true);
+}
+const isOpen = () => opened().length;
 
-test.each(Object.entries(open))("nothing takes over from %s", (_, begin) => {
-  act(begin);
-  const before = now();
-  expect(isOpen()).toBe(1);
-  for (const [name, start] of Object.entries(starts)) {
-    // While sketching, the pen, the rectangle and the dimension are tools of the sketch.
-    // The button of a section turns it off again, which takes nothing over.
-    if (before.section && name === "a section") continue;
-    if (before.sketch && ["the pen", "a rectangle", "a dimension"].includes(name)) continue;
+/** Every tool that is open, with some of those that can start. Together they are all of them. */
+const EACH = 8;
+const pairs = Object.entries(open).map(([what, begin], at) => {
+  const others = Object.entries(starts).filter((_, index) => index % EACH === at % EACH);
+  return { what, begin, others };
+});
+test.each(pairs)("another tool can take over from $what", ({ what, begin, others: all }) => {
+  for (const [name, start] of all) {
+    act(begin);
+    expect(isOpen()).toBe(1);
     act(start);
-    expect({ name, ...now() }).toEqual({ name, ...before });
+    const [, ...others] = opened();
+    expect({ name, others }).toEqual({ name, others: [] });
+    act(closeAll);
+    expect({ what, name, left: opened() }).toEqual({ what, name, left: [] });
   }
   expect(openFile()).toEqual(file);
 });
@@ -370,51 +387,9 @@ test.each(Object.entries(open))("a material can be picked beside %s", (_, begin)
   expect(openFile()?.documents[0]?.parts[0]?.material).toBe("brass");
 });
 
-test.each(["a section", "deleting a step", "an export", "a sketch on a face"] as const)(
-  "%s closes an import",
-  (name) => {
-    act(starts["an import"]);
-    expect(useImport.getState().draft).toBeDefined();
-    act(name === "a sketch on a face" ? starts["changing a sketch"] : starts[name]);
-    expect(useImport.getState().draft).toBeUndefined();
-    expect(isOpen()).toBe(1);
-  },
-);
-
-test.each([
-  "a section",
-  "deleting a step",
-  "an export",
-  "a plane",
-  "a joint",
-  "a rigid group",
-  "moving a part",
-  "a combine",
-] as const)("%s closes the panels for copies", (name) => {
-  act(starts["inserting a part"]);
-  expect(useInsert.getState().draft).toBeDefined();
-  act(starts["copies with their joints"]);
-  expect(useInsert.getState().draft).toBeUndefined();
-  expect(useDuplicate.getState().draft).toBeDefined();
-  act(starts[name]);
-  expect(useDuplicate.getState().draft).toBeUndefined();
-  expect(isOpen()).toBe(1);
-  act(starts["inserting a part"]);
-  act(starts[name]);
-  expect(useInsert.getState().draft).toBeUndefined();
-});
-
-test.each(["a section", "deleting a step"] as const)("%s closes an export", (name) => {
-  act(starts["an export"]);
-  expect(useExport.getState().draft).toBeDefined();
-  act(starts[name]);
-  expect(useExport.getState().draft).toBeUndefined();
-  expect(isOpen()).toBe(1);
-});
-
 test("a step can be deleted and parts exported while the view is cut open", () => {
   act(starts["a section"]);
-  act(finishSection);
+  act(closeSection);
   act(starts["an export"]);
   expect(isOpen()).toBe(1);
   act(starts["deleting a step"]);
@@ -438,13 +413,4 @@ test.each(besides)("%s puts the tool that moves parts away", (_, start) => {
 test("every key does one thing", () => {
   const keys = commands.flatMap((command) => command.keys ?? []);
   expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
-});
-
-test("deleting doesn't throw away a face that was picked again", () => {
-  act(starts["picking a lost face again"]);
-  const chosen = { kind: "face", part: "plate", name: "plate/top" } as const;
-  act(() => usePickAgain.setState({ chosen }));
-  act(starts["deleting a step"]);
-  expect(isOpen()).toBe(0);
-  expect(usePickAgain.getState().chosen).toEqual(chosen);
 });

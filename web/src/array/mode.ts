@@ -54,7 +54,6 @@ function begin(draft: Draft) {
   cancelPickAgain();
   stopPicking();
   hover(null);
-  useWindow.setState({ draft: undefined });
   select(null);
   set({ draft });
 }

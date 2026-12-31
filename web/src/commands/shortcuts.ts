@@ -1,40 +1,14 @@
 import { flushSync } from "react-dom";
 
-import { escapeCombine, finishCombine } from "@/combining/mode";
-import { isCombining } from "@/combining/state";
-import { cancelDeleting, finishDeleting } from "@/deleting/mode";
 import { isDeleting } from "@/deleting/state";
-import { cancelExport, finishExport } from "@/export/mode";
-import { isExporting } from "@/export/state";
-import { cancelImport, finishImport } from "@/importing/mode";
-import { isImporting } from "@/importing/state";
-import { cancelDuplicate, finishDuplicate } from "@/duplicating/mode";
-import { isDuplicating } from "@/duplicating/state";
-import { cancelInsert, finishInsert } from "@/inserting/mode";
-import { isInserting } from "@/inserting/state";
 import { enterPanel, escapePanel, isPanelOpen } from "@/saving/panels";
-import { escapeHole, finishHole } from "@/hole/mode";
-import { isDrilling } from "@/hole/state";
-import { escapeQuick, finishQuick } from "@/quick/mode";
-import { isQuick } from "@/quick/state";
-import { escapeJoint, finishJoint } from "@/joint/mode";
-import { isJointing } from "@/joint/state";
-import { escapeRigidGroup, finishRigidGroup } from "@/grouping/mode";
-import { isGrouping } from "@/grouping/state";
-import { escapePickAgain, finishPickAgain, isPickingAgain } from "@/model/pickAgain";
 import { editSelected, onListKey } from "@/list/actions";
 import { select } from "@/model/selection";
-import { escapePlacing, finishPlacing } from "@/plane/mode";
-import { useLeaving } from "@/leaving/leaving";
-import { escapeMove } from "@/move/mode";
 import { isMoving } from "@/move/state";
-import { isPlacing } from "@/plane/state";
 import { stopRender } from "@/render/mode";
-import { escapeSection, finishSection } from "@/section/mode";
-import { isSectioning } from "@/section/state";
 import { afterEnter } from "@/pieces/refusal";
 import { useSketch } from "@/sketch/state";
-import { escape, finishTool, say, useWindow } from "@/state/window";
+import { say } from "@/state/window";
 
 import { commands, runCommand } from "./commands";
 
@@ -94,7 +68,7 @@ export const hasUnusableText = () => Boolean(document.querySelector("input[aria-
 export const onAction = () => say("");
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented || useLeaving.getState().asking) return;
+  if (event.defaultPrevented) return;
   const key = keyOf(event);
   const target = event.target instanceof Element ? event.target : null;
   const isInPopup = Boolean(target?.closest(POPUPS));
@@ -106,70 +80,15 @@ export function onKeyDown(event: KeyboardEvent) {
 
   if (key === "Escape" && !isInPopup) {
     // One thing at a time: a tool panel first, then the selection.
-    if (isPickingAgain()) {
-      escapePickAgain();
-    } else if (cancelDeleting()) {
-      say("");
-    } else if (isExporting()) {
-      cancelExport();
-    } else if (stopRender()) {
-      say("");
-    } else if (isImporting()) {
-      cancelImport();
-    } else if (isInserting()) {
-      cancelInsert();
-    } else if (isDuplicating()) {
-      cancelDuplicate();
-    } else if (
-      useWindow.getState().draft ||
-      !(
-        escapeCombine() ||
-        escapeHole() ||
-        escapeQuick() ||
-        escapeJoint() ||
-        escapeRigidGroup() ||
-        escapePlacing() ||
-        escapeSection() ||
-        escapeMove() ||
-        escapePanel()
-      )
-    ) {
-      if (!useWindow.getState().draft) select(null);
-      escape();
-    }
+    if (!stopRender() && !escapePanel()) select(null);
   }
-  const isBesideTool =
-    isDeleting() ||
-    isPanelOpen() ||
-    isCombining() ||
-    isDrilling() ||
-    isQuick() ||
-    isJointing() ||
-    isGrouping() ||
-    isPlacing() ||
-    isSectioning() ||
-    isPickingAgain();
-  // Inside a tool panel, Enter reaches its OK button by itself.
+  // Moving parts leaves the list free to be used.
+  const isBesideTool = isPanelOpen() && !isMoving();
+  // Inside a tool panel, Enter reaches its button by itself.
   if (key === "Enter" && !isBusy && !isOnButton) {
     // Or the row that has the focus would be clicked too.
-    const isInPanel = isExporting() || isImporting() || isInserting() || isDuplicating();
-    if (isBesideTool || isInPanel || useWindow.getState().draft) event.preventDefault();
-    if (isDeleting()) finishDeleting();
-    else if (isPickingAgain()) finishPickAgain();
-    else if (isExporting()) void finishExport();
-    else if (isImporting()) finishImport();
-    else if (isInserting()) finishInsert();
-    else if (isDuplicating()) finishDuplicate();
-    else if (useWindow.getState().draft) finishTool();
-    else if (isCombining()) finishCombine();
-    else if (isDrilling()) finishHole();
-    else if (isQuick()) finishQuick();
-    else if (isJointing()) finishJoint();
-    else if (isGrouping()) finishRigidGroup();
-    else if (isPlacing()) finishPlacing();
-    else if (isSectioning()) finishSection();
-    else if (isMoving()) escapeMove();
-    else if (!enterPanel() && editSelected()) event.preventDefault();
+    if (isBesideTool) event.preventDefault();
+    if (!enterPanel() && editSelected()) event.preventDefault();
     afterEnter();
   }
   // A click on nothing in a tab gives the focus to the whole panel.

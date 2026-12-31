@@ -11,7 +11,7 @@ import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { shownSketches } from "@/plane/pickBase";
-import { cancelQuick, choosePath } from "@/quick/mode";
+import { closeQuick, choosePath } from "@/quick/mode";
 import type { AreaShape, MeetingLine, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -468,6 +468,6 @@ test("a loft and a quick pipe each keep their sketches in the view", () => {
   act(() => runCommand(commandOf("quickPipe")));
   act(() => choosePath({ path: [{ id: "a1", on: "foot/o1" }], isPickingPath: false }));
   expect(shown()).toContain("foot");
-  act(cancelQuick);
+  act(closeQuick);
   expect(shown()).not.toContain("foot");
 });

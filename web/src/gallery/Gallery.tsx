@@ -83,9 +83,9 @@ const buttons = (
 );
 
 /** Tool panels float, so here they are put back in line. */
-const panel = (whyNotOk?: string) => (
+const panel = (needs?: string) => (
   <div className="[&>form]:static!">
-    <ToolPanel title="Extrude" whyNotOk={whyNotOk} onOk={nothing} onCancel={nothing}>
+    <ToolPanel title="Extrude" needs={needs} onClose={nothing}>
       {field}
     </ToolPanel>
   </div>

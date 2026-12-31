@@ -46,7 +46,6 @@ function begin(draft: Draft) {
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft });
 }

@@ -220,19 +220,12 @@ test("what the server can't use is said", async () => {
   expect(useSketch.getState().open).toBeDefined();
 });
 
-test("a STEP file can't go into a sketch", async () => {
+test("lines go into the open sketch, and a STEP file closes it", async () => {
+  answer = "It can't be read.";
   await startSketch();
-  const asked: string[] = [];
-  vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function pick(
-    this: HTMLInputElement,
-  ) {
-    asked.push(this.accept);
-  });
-  act(() => runCommand(commandOf("import")));
-  expect(asked).toEqual([".dxf,.svg"]);
   await put("motor.step");
-  expect(fetch).not.toHaveBeenCalled();
-  expect(said()).toContain("Only the lines of a DXF or SVG file");
+  expect(useSketch.getState().open).toBeUndefined();
+  expect(fetch).toHaveBeenCalled();
 });
 
 test("letting go makes every line loose, as one step", async () => {

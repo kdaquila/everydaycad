@@ -19,7 +19,7 @@ import { BRING, type Bringing, placingOf, useBringing } from "./state";
 
 /*
  * Bringing a drawing from a DXF or SVG file into the open sketch. It is shown where it would go, and
- * nothing is in the sketch before OK.
+ * nothing is in the sketch before Import is pressed.
  */
 
 const { getState: get, setState: set } = useBringing;

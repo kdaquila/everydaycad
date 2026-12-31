@@ -207,7 +207,7 @@ test("Esc closes a sketch, and a new one that is still empty goes away", async (
   expect(sketch()?.shapes).toHaveLength(1);
 });
 
-test("✗ only closes a sketch, and undo takes back what was drawn", async () => {
+test("the X only closes a sketch, and undo takes back what was drawn", async () => {
   act(() => openCube([drawing("old")]));
   await user.dblClick(screen.getByText("old"));
   act(() => changeSketch("old", (now) => ({ ...now, shapes: [] })));
@@ -252,7 +252,7 @@ function agentChanges(
   });
 }
 
-test("✗ keeps a new sketch that an agent drew in", async () => {
+test("the X keeps a new sketch that an agent drew in", async () => {
   await user.keyboard("s{Enter}");
   agentChanges((now) => ({ ...drawing(now.id), name: now.name }));
 
@@ -262,7 +262,7 @@ test("✗ keeps a new sketch that an agent drew in", async () => {
   expect(sketch()?.points).toHaveLength(2);
 });
 
-test("✗ keeps a new sketch that another step uses by now", async () => {
+test("the X keeps a new sketch that another step uses by now", async () => {
   await user.keyboard("s{Enter}");
   act(() => {
     const file = openFile()!;

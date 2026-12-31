@@ -50,6 +50,9 @@ function notePlaces() {
   else if (!isWaiting() && !madeNow()) placed = useServer.getState().solids?.placed ?? [];
 }
 
+/** Whether it isn't known yet where the parts are. */
+export const isUnplaced = () => placed === undefined;
+
 /** The file with what is in the panel, or else as it was saved last. */
 function want(): LookState["wanted"] {
   const { draft } = useCombine.getState();

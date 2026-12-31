@@ -6,7 +6,6 @@ import { useArray } from "@/array/state";
 import { useShell } from "@/shell/state";
 import { useThread } from "@/thread/state";
 import { type Command, whyNotRun } from "@/commands/commands";
-import { useCustomizing } from "@/customizing/state";
 import { useDeleting } from "@/deleting/state";
 import { useDuplicate } from "@/duplicating/state";
 import { useExport } from "@/export/state";
@@ -68,7 +67,6 @@ export function useAnswer<Answer>(ask?: () => Answer) {
   useSection(answer);
   useHiding(answer);
   useMove(answer);
-  useCustomizing(answer);
   useRender(answer);
   return useView(answer);
 }

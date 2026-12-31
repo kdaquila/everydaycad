@@ -1,11 +1,7 @@
-import { download, fileNameFor, whyNotBesideTool } from "@/export/mode";
-import { isDuplicating } from "@/duplicating/state";
-import { isGrouping } from "@/grouping/state";
-import { isImporting } from "@/importing/state";
-import { isInserting } from "@/inserting/state";
+import { mustWait } from "@/saving/panels";
+import { download, fileNameFor } from "@/export/mode";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
-import { useMove } from "@/move/state";
 import { type VisiblePart, visibleParts, wholeParts } from "@/section/shown";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile, whyNoDocument } from "@/state/file";
@@ -37,24 +33,12 @@ export async function findOut() {
   }
 }
 
-/** What has to be finished first, as the view is locked during a render. */
-export function whyNotLock() {
-  if (whyNotBesideTool()) return whyNotBesideTool();
-  if (isGrouping()) return "Finish the rigid group first.";
-  if (useMove.getState().isOn) return "Finish moving the part first.";
-  if (isImporting()) return "Finish the import first.";
-  if (isInserting()) return "Finish inserting the part first.";
-  if (isDuplicating()) return "Finish the copies first.";
-  return undefined;
-}
-
 const nothing = () =>
   shownParts().length ? "Every part is hidden or cut away." : "There's no part to render yet.";
 
 export function whyNotRender() {
   if (get().render) return undefined;
   if (whyNoDocument()) return whyNoDocument();
-  if (whyNotLock()) return whyNotLock();
   return visibleParts().length ? undefined : nothing();
 }
 
@@ -67,6 +51,7 @@ function newPicture() {
 }
 
 export function openRender() {
+  if (mustWait(openRender)) return;
   const parts = visibleParts();
   // Before the first render the button says so, but the last part can also go during one.
   if (!parts.length) {

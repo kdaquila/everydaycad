@@ -290,6 +290,7 @@ addPanel({
   waitsFor,
   enter: () => onEnter(),
   escape: () => onEscape(),
+  hasRoom: true,
 });
 
 /** Enter: stops what is being drawn, and otherwise leaves. */
