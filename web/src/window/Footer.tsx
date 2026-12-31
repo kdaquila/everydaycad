@@ -63,7 +63,8 @@ function Message() {
   const hovered = useSelection(({ hovered: thing, selected: [only, ...others] }) =>
     only && !others.length && isSame(thing, only) ? null : thing,
   );
-  const said = useWindow((state) => state.hovered || state.notice);
+  const pointed = useWindow((state) => state.hovered);
+  const said = useWindow((state) => state.notice);
   const exact = useWindow((state) => state.exactNotice);
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
@@ -87,6 +88,12 @@ function Message() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
+  if (pointed)
+    return (
+      <span className="block truncate">
+        <Said text={pointed} />
+      </span>
+    );
   if (said) return <span>{said === exact ? said : <Said text={said} />}</span>;
   if (picking) return `${askFor(picking)} Esc closes the panel.`;
   const isTurned = goesRound(extruding);

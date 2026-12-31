@@ -3,8 +3,9 @@ import type { Draft } from "@/extrude/state";
 import { Targets } from "@/extrude/Targets";
 import type { EcadDocument } from "@/format";
 import { isKnown } from "@/model/names";
+import { lit } from "@/pieces/lit";
 import { ToolGroup } from "@/pieces/ToolButton";
-import { nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
+import { nameOf, ORIGIN_AXES, pickOrigin, thingOf } from "@/plane/bases";
 
 import { aimAt, isInPlane } from "./pickAxis";
 
@@ -59,6 +60,9 @@ export function AxisRow({ draft, document }: { draft: Draft; document: EcadDocum
           aria-pressed={isPickingTarget}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => choose({ isPickingTarget: !isPickingTarget })}
+          {...lit(
+            target === undefined ? undefined : thingOf({ as: "straight", on: target }, document),
+          )}
         >
           {isPickingTarget
             ? "Click a line or an edge"

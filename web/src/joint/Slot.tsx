@@ -1,8 +1,10 @@
 import { cn } from "cn";
 
 import { Icon } from "@/pieces/Icon";
+import { lit } from "@/pieces/lit";
+import { hover } from "@/model/selection";
 import { Tip } from "@/pieces/Tip";
-import { nameOf } from "@/plane/bases";
+import { nameOf, thingOf } from "@/plane/bases";
 import type { Taken } from "@/plane/state";
 import { useCurrentDocument } from "@/state/file";
 
@@ -48,15 +50,17 @@ export function Slot({
         {name === undefined ? (
           <span className="flex min-h-control items-center text-muted">{empty}</span>
         ) : (
-          <div className="flex items-start gap-1.5">
+          <div className="flex items-start gap-1.5" {...lit(thingOf(pick, document))}>
             <p className="min-w-0 flex-1 wrap-anywhere">
               {name}
               {pick && isLost(pick) ? (
                 <span className="block text-small text-error-text">Gone. Pick something else.</span>
               ) : (
-                <span className="block text-small text-muted">
-                  {pick ? (home ? `On ${home}` : pick.on) : "The whole part"}
-                </span>
+                (home || !pick) && (
+                  <span className="block text-small text-muted">
+                    {pick ? `On ${home}` : "The whole part"}
+                  </span>
+                )
               )}
               {onCenter && (
                 <Tip name="Center" help="Puts it halfway between this face and another one.">
@@ -75,7 +79,10 @@ export function Slot({
               type="button"
               aria-label={`Take out ${name}`}
               className="flex size-control shrink-0 items-center justify-center rounded-control text-muted hover:bg-raised hover:text-text"
-              onClick={() => unpick(slot)}
+              onClick={() => {
+                hover(null);
+                unpick(slot);
+              }}
             >
               <Icon name="close" />
             </button>

@@ -10,6 +10,7 @@ import { useServer } from "@/server/store";
 import { describe } from "@/model/names";
 import { asShown } from "@/model/said";
 import { hover } from "@/model/selection";
+import { lit } from "@/pieces/lit";
 import { Said } from "@/pieces/Said";
 
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin, thingOf } from "./bases";
@@ -94,19 +95,8 @@ function From({ draft }: { draft: Draft }) {
 function Picked({ pick, index }: { pick: Taken; index: number }) {
   const document = useCurrentDocument();
   const name = nameOf(pick, document);
-  // Two can have the same words, such as two sides of a part.
-  const light = () => {
-    const thing = thingOf(pick, document);
-    if (thing) hover(asShown(thing));
-  };
   return (
-    <div
-      className="flex items-start gap-1.5"
-      onPointerEnter={light}
-      onPointerLeave={() => hover(null)}
-      onFocus={light}
-      onBlur={() => hover(null)}
-    >
+    <div className="flex items-start gap-1.5" {...lit(thingOf(pick, document))}>
       <p className="min-w-0 flex-1 wrap-anywhere">
         {name}
         {isLost(pick) && (

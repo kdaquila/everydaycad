@@ -11,6 +11,7 @@ import { useAreas } from "@/area/state";
 import type { EcadDocument, Extrude } from "@/format";
 import { describe, isKnown } from "@/model/names";
 import { Icon } from "@/pieces/Icon";
+import { lit } from "@/pieces/lit";
 import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
@@ -131,6 +132,7 @@ function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
           aria-pressed={isPickingTarget}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => choose({ isPickingTarget: !isPickingTarget || !target })}
+          {...lit(target ? { kind: "face", part: "", name: target } : undefined)}
         >
           {isPickingTarget ? "Click a face in the view" : target ? nameOf(target) : "Pick a face"}
         </button>

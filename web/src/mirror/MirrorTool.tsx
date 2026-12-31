@@ -5,9 +5,10 @@ import { hover } from "@/model/selection";
 import { Icon } from "@/pieces/Icon";
 import { Outcome } from "@/pieces/picked";
 import { iconOf } from "@/pieces/stepIcon";
+import { lit } from "@/pieces/lit";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { nameOf, pickOrigin } from "@/plane/bases";
+import { nameOf, pickOrigin, thingOf } from "@/plane/bases";
 import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
@@ -135,15 +136,13 @@ function Across({ draft, document, trouble }: RowProps) {
           aria-pressed={isPicking}
           className={picker}
           onClick={() => pickFor("across")}
+          {...lit(across === undefined ? undefined : thingOf({ on: across }, document))}
         >
           {isPicking
             ? "Click a flat face or a plane"
             : across === undefined
               ? "Pick a flat face or a plane"
               : nameOf({ as: "flat", on: across }, document)}
-          {across?.includes("/") && !isPicking && (
-            <span className="block text-small text-muted">{across}</span>
-          )}
         </button>
         {isPicking && (
           <ToolGroup label="Planes of the document">

@@ -202,7 +202,7 @@ test("clicking areas picks them, and closing the panel saves them", () => {
 
 test("the list picks them too, with the names that lines were given", () => {
   begin();
-  fireEvent.click(checkbox(/400 mm².*l1, l2, l3, rib/));
+  fireEvent.click(checkbox(/400 mm².*3 lines, rib/));
   press("Enter");
   expect(areasNow()).toEqual([right.around]);
 });
@@ -211,7 +211,7 @@ test("the mouse lights an area up, and says which one it is", async () => {
   begin();
   await move([30, 10]);
   expect(useAreas.getState().aimed).toBe(right);
-  expect(screen.getByText("400 mm² inside l1, l2, l3, rib")).toBeTruthy();
+  expect(screen.getByText("400 mm² inside 3 lines, rib")).toBeTruthy();
   await move([200, 10]);
   expect(useAreas.getState().aimed).toBeUndefined();
   await move([70, 10]);

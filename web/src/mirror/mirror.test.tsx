@@ -231,6 +231,7 @@ test("what it went across is gone, so another can be picked", async () => {
   expect(screen.getAllByText("That face is gone.").length).toBeGreaterThan(0);
   problems = [];
   await click(/^Top of /);
+  expect(document.querySelector("#mirror-across-button")?.textContent).toMatch(/^Top of [\w ]+$/);
   await click("Close");
   expect(last()).toMatchObject({ across: "plate/top" });
 });

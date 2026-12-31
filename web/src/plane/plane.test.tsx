@@ -212,9 +212,9 @@ test("what is selected is where it starts from", () => {
 
 test("the middle or center of something has words that make a sentence", () => {
   const document = currentDocument();
-  const steps = [cube, { ...cube, id: "hole", name: "Hole" }];
+  const both = [cube, { ...cube, id: "hole", name: "Hole" }];
   const at = (which: "middle" | "center", on: string) =>
-    nameOf({ as: "spot", at: which, on, part: "plate" }, { ...document!, steps });
+    nameOf({ as: "spot", at: which, on, part: "plate" }, { ...document!, steps: both });
   expect(at("center", "hole/o1 & plate/top")).toMatch(/^Center of the edge between Hole and \w+/);
   expect(at("middle", "plate/l1 & plate/top")).toMatch(/^Middle of Top of /);
 });

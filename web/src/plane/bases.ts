@@ -454,8 +454,11 @@ function kindOf({ as = "flat", at, on, face }: Partial<Base> & { on: string }) {
 }
 
 /** The face, edge or corner that a pick is on, for the view to light up. A sketch has none. */
-export const thingOf = (pick: Taken, document: EcadDocument | undefined): Picked | undefined =>
-  pick.on.includes("/") && !itemIn(pick.on, document)
+export const thingOf = (
+  pick: (Partial<Base> & { on: string }) | undefined,
+  document: EcadDocument | undefined,
+): Picked | undefined =>
+  pick?.on.includes("/") && !itemIn(pick.on, document)
     ? { kind: kindOf(pick), part: pick.part ?? "", name: pick.on }
     : undefined;
 

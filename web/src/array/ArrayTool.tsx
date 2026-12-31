@@ -5,9 +5,10 @@ import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { Outcome } from "@/pieces/picked";
 import { iconOf } from "@/pieces/stepIcon";
+import { lit } from "@/pieces/lit";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { isLine, itemIn, nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
+import { isLine, itemIn, nameOf, ORIGIN_AXES, pickOrigin, thingOf } from "@/plane/bases";
 import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
@@ -187,6 +188,11 @@ function AxisRow({
           aria-pressed={isPicking}
           className={picker}
           onClick={() => pickFor("axis")}
+          {...lit(
+            axis === undefined
+              ? undefined
+              : thingOf({ as: isLine(axis) ? "straight" : "round", on: axis }, document),
+          )}
         >
           {isPicking
             ? kind === "line"

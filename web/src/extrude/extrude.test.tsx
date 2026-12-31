@@ -438,14 +438,14 @@ test("it scales about a point that is clicked, which goes along with the end siz
   expect(draft().isPickingAbout).toBe(false);
   fireEvent.click(button("More"));
   act(() => choose({ about: "boss/p1", isPickingAbout: false }));
-  expect(about().textContent).toContain("Center in Boss");
+  expect(about().textContent).toBe("Center in Boss");
   press("Enter");
   expect(last()).toMatchObject({ end_size: 90, about: "boss/p1" });
 
   open(openFile()!);
   pickStep("extrude-1");
   run("editExtrude");
-  expect(about().textContent).toContain("boss/p1");
+  expect(about().textContent).toBe("Center in Boss");
   fireEvent.click(button("Back to the middle"));
   press("Enter");
   expect(last()).toMatchObject({ end_size: 90 });

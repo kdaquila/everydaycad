@@ -5,7 +5,7 @@ How to build a panel that fits in. Run `npm run dev` and open `/gallery.html` to
 ## Words for faces and edges
 
 - **People never see a name that scripts use**, such as `plate/top`. `describe` in `model/names.ts` has the words: "Top of Slab" for a face, "Between Slab and Hole" for an edge. Use it, or `nameOf` in `plane/bases.ts` for what can also be a sketch line, a plane or an axis. Text from the engine goes through `Said`, which puts the same words in.
-- Two things can have the same words. So anything in a panel or a list lights up in the view while the mouse or the focus is on it (`hover`).
+- Two things can have the same words. So anything in a panel or a list lights up in the view while the mouse or the focus is on it (`lit` in `pieces/lit.ts`).
 - The exact name only shows where someone needs it: in the message after Copy name, in a message on how to write a name in a file by hand, and in one about something that isn't in the file.
 - At the bottom of the view, what the mouse is over is at the left. What is selected is at the right, with its measurements, and it isn't at the left as well while the mouse is on it. Long words are cut off with "…".
 
