@@ -1,4 +1,4 @@
-import type { EcadDocument, EcadFile } from "@/format";
+import type { EcadDocument } from "@/format";
 import { isDraft } from "@/server/drafts";
 import { type OutsideNews, useServer } from "@/server/store";
 import {
@@ -20,7 +20,7 @@ import { addressOf } from "@/state/address";
 import { removeDocument, say } from "@/state/window";
 
 import { browser } from "./folders";
-import { leaveFor, whenFinished } from "./leaving";
+import { leaveFor } from "./leaving";
 
 /* Every way to another document or file. Go through these, so that nothing unfinished is lost. */
 
@@ -89,12 +89,8 @@ export function holdFile(name: string, stay: () => void) {
 }
 
 /** An old version may not have the document, or the step that a panel is about. */
-export function showVersion(file: EcadFile, go: () => void) {
-  const move = { doing: "Going back to that version", go };
-  const isThere = file.documents.some(({ id }) => id === currentDocument()?.id);
-  if (isThere) whenFinished(move);
-  else leaveFor(move);
-}
+export const showVersion = (go: () => void) =>
+  leaveFor({ doing: "Going back to that version", go });
 
 /** Takes back what someone else changed. That can have been in another document, or be this one. */
 export function takeBackNews(news: OutsideNews) {

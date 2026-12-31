@@ -10,6 +10,8 @@ export interface Panel {
    * done, and gives back that it waits.
    */
   waitsFor?: (then: () => void) => boolean;
+  /** Whether it holds something that can't be saved before the engine has answered. */
+  isWaiting?: () => boolean;
   /** Closes it, and keeps all that was done. When another tool takes its place, `isGivingWay`. */
   close: (isGivingWay: boolean) => void;
   /** What Enter does in the view, if that isn't closing it. */
@@ -35,6 +37,9 @@ const openOne = () => {
 
 /** Whether a tool has a panel open. */
 export const isPanelOpen = () => openOne() !== undefined;
+
+/** Whether something in a panel would be lost if the page closed now. */
+export const isPanelWaiting = () => panels.some((panel) => panel.isOpen() && panel.isWaiting?.());
 
 const isInWay = (panel: Panel, isBeside: boolean) => panel.isOpen() && !(isBeside && panel.hasRoom);
 

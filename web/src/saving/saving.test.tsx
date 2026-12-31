@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
+import { toggleArea } from "@/area/mode";
 import { choose, chooseOperation, editExtrude, startExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Sketch, Step } from "@/format";
@@ -227,4 +228,54 @@ test("when an agent changes the new step, the panel shows that and goes on from 
   act(() => choose({ reverse: true }));
   await wait(400);
   expect(last()).toMatchObject({ reverse: true, extent: { distance: 42 } });
+});
+
+test("Ctrl+Z in a field undoes a change of the file, and not only the text", async () => {
+  await start();
+  type("14");
+  await wait(1000);
+  act(() => distance().focus());
+  fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
+  expect(distance().value).toBe("10");
+  fireEvent.keyDown(distance(), { key: "y", ctrlKey: true });
+  expect(distance().value).toBe("14");
+  fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
+  fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
+  expect(openFile()).toBe(file);
+  expect(draft()).toBeUndefined();
+});
+
+test("an undo first takes back only what can't be saved", async () => {
+  await start();
+  type("14");
+  await wait(1000);
+  type("abc +");
+  await wait(1000);
+  back();
+  expect(distance().value).toBe("14");
+  expect(last()).toMatchObject({ extent: { distance: 14 } });
+  back();
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
+});
+
+test("areas that an agent picks after a change here stay", async () => {
+  const other = { around: ["o9"], size: 5, outlines: [], is_in_whole: true };
+  const solids = solidsWith();
+  for (const shape of solids.sketches) shape.areas = [...shape.areas!, other];
+  act(() => useServer.setState({ solids }));
+  act(() => editExtrude("plate"));
+  await wait(10);
+  act(() => toggleArea(other));
+  await wait(1000);
+  expect(home().steps[1]).toMatchObject({ areas: [{ around: ["o1"] }] });
+  const steps = home().steps.with(1, { ...plate, areas: [{ around: ["o9"] }] });
+  const news = { ...openFile()!, documents: [{ ...home(), steps }] };
+  act(() => useServer.setState({ file: news }));
+  type("20");
+  await wait(1000);
+  expect(home().steps[1]).toMatchObject({
+    areas: [{ around: ["o9"] }],
+    extent: { distance: 20 },
+  });
 });

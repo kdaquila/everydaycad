@@ -314,10 +314,11 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - `typing.ts` says when a change is finished: half a second after the last key, on Enter or when the field is left, and when the mouse lets go. Fields call `noteTyping` and `finishTyping`, which `NumberField` and `NumberInput` do already.
 - `made.ts` is for a panel whose step is new. As the panel can still turn a cut into a new part, each change makes the step again from the file as it is without it (`baseFile`), and puts it in the place of the old one (`withMade`). It keeps its id, name, material and place, and anything else that changed meanwhile. So a tool works from `baseFile` and `baseDocument`, and not from `openFile`.
 - `solidsBefore.ts` has the parts as they were before the new step, to pick from.
+- An undo first takes back what is in the panel and can't be in the file, such as text that is no size, and nothing else. Ctrl+Z does the same with the cursor in a field of a panel that saves.
 - After undo, `goBack` gives the panel what it had when the file was like that. If the step isn't in the file any more, the panel closes.
 - If someone else changes a new step while its panel is open, `settle` goes on with it as one that was there already. A tool without `settle` closes.
 
-A step that waits for something other than a click, as Shell does when only one part is there, has `waitsForChoice`. Opening a panel never makes anything by itself, unless what it needs was selected before.
+A step that waits for something other than a click, as Shell does when only one part is there, has `waitsForChoice`. Opening a panel never makes anything by itself, unless all it needs is clear already: from what was selected, or as only one sketch is left that nothing uses.
 
 **The step that is changed is built first.** A preview can name a step (`first`), and the engine then ends at it and answers with `ends_at`. `model/early.ts` puts that beside the rest as it was, and `Parts.tsx` fades what later steps had made of the part. The whole file is built once nothing has changed for a moment, and that build stops when something changes again. The times are in the [engine findings](engine-findings.md#rebuilding-only-what-changed).
 

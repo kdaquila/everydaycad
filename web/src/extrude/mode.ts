@@ -11,7 +11,7 @@ import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import type { AreaShape } from "@/server/messages";
-import { baseDocument } from "@/saving/made";
+import { baseDocument, madeNow } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
@@ -425,6 +425,14 @@ const { close } = makeSaver({
     return () => useAreas.setState({ picking, aimed: undefined });
   },
   clear,
+  /** From then on the areas are those in the file, so that someone else can change them too. */
+  saved() {
+    const { picking } = useAreas.getState();
+    const id = get().draft?.id ?? madeNow()?.id;
+    const step = files.extrudeIn(files.currentDocument(), id);
+    if (step && picking?.isChanged)
+      useAreas.setState({ picking: { ...picking, chosen: listed(step), isChanged: false } });
+  },
   settle(id) {
     const { draft } = get();
     const step = files.extrudeIn(baseDocument(), id);

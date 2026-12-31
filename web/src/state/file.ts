@@ -147,6 +147,11 @@ export const finish = () => {
  * called before anything else changes the file, takes something back or opens something else. */
 export const finishFirst = (action: () => void) => finishers.push(action);
 
+const holders: (() => boolean)[] = [];
+/** For what can't be in the file, such as text that is no size. An undo takes that back first, and
+ * then nothing else. This gives back whether there was any. */
+export const takeBackFirst = (action: () => boolean) => holders.push(action);
+
 let isBack = false;
 /** Whether the file is changing because of an undo or a redo. */
 export const isGoingBack = () => isBack;
@@ -199,6 +204,7 @@ export const redoShows = () => get().future[0]?.to;
 /** Gives back what to say about it, which is only something if it was someone else's change. */
 export function undo(): string {
   finish();
+  if (holders.some((takeBack) => takeBack())) return "";
   const file = openFile();
   const { past, future } = get();
   const step = past.at(-1);

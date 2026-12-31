@@ -233,6 +233,18 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
   whenFinished(check);
   files.finishFirst(() => void flush());
 
+  /** What was chosen or typed and isn't in the file is what an undo takes back first. */
+  files.takeBackFirst(() => {
+    const [draft, file] = [draftNow(), files.openFile()];
+    if (!draft?.isTouched || !file || !shown.has(file)) return false;
+    const next = unsaved();
+    const isKept = !tool.whyNotReady(draft) && !(next && isWrong(next.file)) && !tool.isWaiting?.();
+    if (isKept) return false;
+    afterwards = undefined;
+    goBack(file, null);
+    return true;
+  });
+
   /** After an undo or a redo, the panel has what it had then. */
   function goBack(file: EcadFile, before: EcadFile | null) {
     const then = shown.get(file);
@@ -275,6 +287,13 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     else clear();
   });
 
-  addPanel({ isOpen: () => draftNow() !== undefined, close, waitsFor, enter, escape: tool.escape });
+  addPanel({
+    isOpen: () => draftNow() !== undefined,
+    close,
+    waitsFor,
+    isWaiting: tool.isWaiting,
+    enter,
+    escape: tool.escape,
+  });
   return { close, flush };
 }

@@ -44,6 +44,9 @@ const byKey = new Map(
 const FIELDS = "input, textarea, select";
 /** A slider needs the arrows and the like, but has no undo of its own. */
 const SLIDER = "input[type=range]";
+/** What is typed in these is saved as it goes, so undo is that of the file. */
+const SAVING = "form[data-saves]";
+const HISTORY = new Set(["undo", "redo"]);
 const POPUPS = "[role=menu], [role=dialog]";
 
 /** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
@@ -99,7 +102,10 @@ export function onKeyDown(event: KeyboardEvent) {
     return;
   }
   const command = byKey.get(key);
-  const isLeftToUs = !isInPopup && target?.matches(SLIDER) && key.startsWith("Ctrl+");
+  const isLeftToUs =
+    !isInPopup &&
+    key.startsWith("Ctrl+") &&
+    (target?.matches(SLIDER) || (command && HISTORY.has(command.id) && target?.closest(SAVING)));
   // Ctrl+S is ours even while typing, or the browser would offer to save the page.
   if (!command || (isBusy && !isLeftToUs && command.id !== "save")) return;
   // Words that are selected on the page are for the browser to copy.

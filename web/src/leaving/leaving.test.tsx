@@ -210,8 +210,7 @@ const ways = {
   "Duplicate document": run("duplicateDocument"),
   "Delete document": run("deleteDocument"),
   "another file": () => showFile("other.ecad.json"),
-  "an old version without the document": () =>
-    showVersion({ ...file, documents: file.documents.slice(1) }, () => openDocument("lid")),
+  "an old version without the document": () => showVersion(() => openDocument("lid")),
 };
 test.each(Object.entries(ways))("%s saves what is in a panel, and goes on", (_, go) => {
   const { begin, change, now } = panels.plane;

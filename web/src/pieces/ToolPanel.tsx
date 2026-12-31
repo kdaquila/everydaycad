@@ -151,6 +151,7 @@ export function ToolPanel(props: Props) {
     <form
       ref={form}
       aria-label={title}
+      data-saves={isSaving || undefined}
       // The tools say what is wrong. The browser would silently hold back a slider between two steps.
       noValidate
       className="fixed z-20 rounded-float bg-float shadow-float"
