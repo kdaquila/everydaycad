@@ -519,6 +519,71 @@ def test_an_edge_where_two_walls_only_just_touch():
     assert caught.value.why == "touching"
 
 
+def test_walls_that_touch_are_found_beside_a_cut_that_ends_flush():
+    part = combine("add", box("plate", 40, 40, 8), [rod("rod", 5, 8, (15, 15, 8))])
+    assert part
+    part = combine("add", part, [box("wall", 10, 20, 8, (20, 5, 8))])
+    assert part
+    part = combine("cut", part, [box("cut", 6, 20, 8, (24, 15, 8))])
+    assert part
+    assert part.seams
+    edges = find_shapes(part).edges
+    [name, *_] = [it.name for it in edges if it.name.startswith("plate/top & rod/o1")]
+    edge = edges[find("edge", name, edges)].shape
+    other = edges[find("edge", "plate/p1", edges)].shape
+    with pytest.raises(NotBlended) as caught:
+        blend("soft", "fillet", part, [Group(1, [other, edge])])
+    assert (caught.value.why, caught.value.edge) == ("touching", 1)
+
+
+def block_on_a_plate(outline: list[tuple[float, float]], *cut: tuple[float, float]):
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    base = part.add_sketch("Base")
+    base.rectangle(70, 60)
+    part.extrude(base, 10, name="Plate")
+    lines = part.add_sketch("Outline", on="plate/top")
+    lines.path(outline, closed=True)
+    part.extrude(lines, 12, name="Block")
+    if cut:
+        notch = part.add_sketch("Notch", on="block/top")
+        notch.path(cut, closed=True)
+        part.cut(notch, 12, name="Cut")
+    return model, part
+
+
+@pytest.mark.parametrize("is_at_once", [True, False])
+def test_edges_beside_a_cut_that_ends_flush(is_at_once: bool):
+    """As on a block that was drawn with that outline."""
+    corners: list[tuple[float, float]] = [(15, 15), (55, 15), (55, 45), (15, 45)]
+    cut, _ = block_on_a_plate(corners, (40, 5), (65, 5), (65, 30), (40, 30))
+    part = cut.parts["part"]
+    foot, upright = "plate/top & block/l1", "block/l1 & cut/l4"
+    if is_at_once:
+        soft = part.fillet([foot, upright], 2, name="Soft")
+        names = set[frozenset[str]]()
+        for size in (1, 3, 2):
+            soft.resize(size)
+            names.add(frozenset(it.name for it in (*part.faces, *part.edges)))
+        assert len(names) == 1
+    else:
+        part.fillet(upright, 2, name="Upright")
+        part.fillet(foot, 2, name="Soft")
+
+    outline = [(15, 15), (40, 15), (40, 30), (55, 30), (55, 45), (15, 45)]
+    drawn, same = block_on_a_plate([(float(x), float(y)) for x, y in outline])
+    foot, upright = "plate/top & block/l1", "block/p2"
+    if is_at_once:
+        same.fillet([foot, upright], 2, name="Soft")
+    else:
+        same.fillet(upright, 2, name="Upright")
+        same.fillet(foot, 2, name="Soft")
+    # Open CASCADE has two ways to end the foot at the corner. They differ by this much.
+    assert size_of(cut) == pytest.approx(size_of(drawn), abs=0.1)
+    [one, other] = [next(iter(it.rebuild().parts.values())) for it in (cut, drawn)]
+    assert len(one.shape.faces()) == len(other.shape.faces())
+
+
 def test_a_line_between_flush_faces_is_not_in_the_way():
     """A boss flush with a corner of the plate. The line between their walls can't be
     seen, but it stops Open CASCADE."""

@@ -19,7 +19,7 @@ from itertools import product
 from typing import Any, Literal
 from weakref import ref
 
-from build123d import Compound, Edge, Face, Solid, Vector, Vertex
+from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
 from nanocct.BOPTools import BOPTools_AlgoTools3D
@@ -450,23 +450,30 @@ class _Blend(Namer):
             return self.named(found)
         if found.edge:
             above = {raw: edge for edge, raws in under.items() for raw in raws}
-            piece = above[found.edge]
-            edge = next(
-                edge
-                for it in picked
-                for edge in it.edges
-                if piece in whole.get(edge, [edge])
-            )
+            edge = _picked_with(above[found.edge], picked, whole)
             found = _No(found.why, edge)
-        if found.why in CERTAIN | STOPPED:
-            return found
         has_seams = len(solid.raw_names) > len(solid.names)
+        # A line between flush faces can leave a corner beside a wall, like a second
+        # wall that touches it. Only the joined shape shows whether there is one.
+        is_unsure = has_seams and found.why == "touching"
+        if found.why in CERTAIN | STOPPED and not is_unsure:
+            return found
         joined = self._ask(solid.shape, groups) if has_seams else None
         if isinstance(joined, Yes) and (done := self._put_back(joined)):
             return done
+        if is_unsure:
+            found = _No("failed", None)
+            if isinstance(joined, _No):
+                found = _No(joined.why, _picked_with(joined.edge, picked, whole))
+            if found.why in CERTAIN | STOPPED:
+                return found
         stumble()
         # Only now, so that nothing that works without it has to wait for it.
-        if found.why in MAYBE_OTHERWISE and self._can_be_otherwise:
+        if (
+            found.why in MAYBE_OTHERWISE
+            and self._can_be_otherwise
+            and not is_unsure  # It may never finish.
+        ):
             other = self._ask(solid.raw, raw_groups, otherwise=True)
             if isinstance(other, Yes):
                 return self.named(other)
@@ -553,6 +560,17 @@ class _Blend(Namer):
         return low or None
 
 
+def _picked_with(
+    piece: Edge | None, picked: Iterable[Group], whole: Mapping[Edge, Sequence[Edge]]
+) -> Edge | None:
+    """The edge that was picked, of which this is a piece."""
+    if piece is None:
+        return None
+    return next(
+        edge for it in picked for edge in it.edges if piece in whole.get(edge, [edge])
+    )
+
+
 class Seams:
     """Puts the lines between flush faces back into a joined shape that was blended.
 
@@ -580,7 +598,7 @@ class Seams:
         seams = solid.seams
         work = BRepAlgoAPI_Splitter()
         tools = NCollection_List[TopoDS.TopoDS_Shape]()
-        for seam in seams:
+        for seam in (*seams, *self._onward()):
             tools.Append(seam.wrapped)
         shapes = NCollection_List[TopoDS.TopoDS_Shape]()
         shapes.Append(found.shape.wrapped)
@@ -630,13 +648,35 @@ class Seams:
                 kept += pieces([seam], new_edges)
         return self._namer.finish(result, names, points, kept)
 
+    def _onward(self) -> list[Edge]:
+        """Lines from where a seam now ends inside a flat face, on to its border.
+
+        Rounding an upright edge uncovers a bit of the face at its foot. A seam
+        that went up to the old corner no longer keeps the faces beside it apart then."""
+        found: list[Edge] = []
+        ends = {end for seam in self._solid.seams for end in seam.vertices()}
+        for joined, raws in self._solid.raw_faces_in.items():
+            is_flat = joined.geom_type == GeomType.PLANE
+            if len(raws) == 1 or not is_flat or joined in self._moved:
+                continue
+            border = Compound(joined.edges())
+            corners = [it for it in ends if it.distance_to(border) < SAME]
+            for face in self._found.faces[joined]:
+                now = Compound(face.edges())
+                for corner in corners:
+                    if corner.distance_to(face) < SAME < corner.distance_to(now):
+                        _, to = corner.closest_points(now)
+                        found.append(Edge.make_line(corner.center(), to))
+        return found
+
     def _corner(self, vertex: Vertex) -> Vertex:
         """The corner of `raw` at the same place."""
         return min(self._solid.raw.vertices(), key=vertex.distance_to)
 
 
 def _owner(piece: Face, raws: list[Face]) -> Face | None:
-    """The one face that all of a piece lies in."""
+    """The one face that all of a piece lies in, apart from what none of them had
+    before. Such a bit is there where the wall beside it was cut back."""
     if len(raws) == 1:
         return raws[0]
     inside = gp_Pnt()
@@ -645,12 +685,15 @@ def _owner(piece: Face, raws: list[Face]) -> Face | None:
     ):
         return None
     middle = Vertex(inside.X(), inside.Y(), inside.Z())
-    owners = [face for face in raws if face.distance_to(middle) < SAME]
-    if len(owners) != 1:
-        return None
     border = [Vertex(*(edge @ at)) for edge in piece.edges() for at in (0, 0.3, 0.7)]
-    owner = owners[0]
-    return owner if all(owner.distance_to(it) < SAME for it in border) else None
+    there = [
+        [face for face in raws if face.distance_to(it) < SAME]
+        for it in (middle, *border)
+    ]
+    # On a seam there are two.
+    owner = next((faces[0] for faces in there if len(faces) == 1), None)
+    is_sure = all(owner in faces for faces in there if faces)
+    return owner if is_sure else None
 
 
 def _owner_of_edge(piece: Edge, raws: list[Edge]) -> Edge | None:
