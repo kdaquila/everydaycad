@@ -466,8 +466,8 @@ test("the rows that hold others have an eye for all that is in them", () => {
   run("hidePart");
   expect(selected()).toEqual([]);
   expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
-  // An extrude goes by its part.
-  expect(eye("Hide Disk")).toBeNull();
+  // An extrude has one too, which is about its part.
+  expect(eye("Hide Disk")?.title).toBe("Leave out Disk and all later steps of the part");
 });
 
 const flip = (id: "showBodies" | "showSketches" | "showReference") =>

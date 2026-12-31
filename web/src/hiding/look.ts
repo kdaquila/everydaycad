@@ -1,21 +1,17 @@
 import { useMemo } from "react";
 
-import type { EcadDocument, Step } from "@/format";
+import type { EcadDocument } from "@/format";
 import { atWork, partsAt, useAtWork } from "@/model/twins";
 import { usedUp, wholeOf } from "@/state/combining";
-import { isMarker } from "@/state/edits";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { type Eye, type Kind, useHiding } from "./state";
+import { kindOf } from "./steps";
 
 /*
  * What to leave out of the view right now. A part that the open tool or sketch works on always
  * shows, or you couldn't see what you do. It is hidden again once that is finished.
  */
-
-/** Which switch a step goes by. What makes a part goes by that of the parts. */
-export const kindOf = (step: Step | undefined): Kind =>
-  step?.kind === "sketch" ? "sketches" : step && isMarker(step) ? "reference" : "bodies";
 
 /** The parts that this work is about, and what they are pieces of. */
 const worked = (document: EcadDocument, work: string) =>

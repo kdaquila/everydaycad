@@ -2,7 +2,7 @@ import { TOO_LATE, TWINS } from "@/extrude/mode";
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { stepsIn } from "@/model/names";
-import { hasParts, shownParts } from "@/model/open";
+import { hasParts, partsAtEnd } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isAfter } from "@/plane/bases";
@@ -77,7 +77,7 @@ export function startMirror() {
     const taken = isFlat ? flatOf(thing) : "";
     return typeof taken === "object" && !isOnlyCounted(taken.on) ? [taken] : [];
   });
-  const shown = shownParts().map(({ solid }) => solid.id);
+  const shown = partsAtEnd().map(({ solid }) => solid.id);
   const only = shown.length === 1 ? shown[0] : undefined;
   const picked = selected.find(({ kind }) => kind === "part")?.part;
   const draft: Draft = {

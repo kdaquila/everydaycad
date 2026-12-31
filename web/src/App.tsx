@@ -31,6 +31,7 @@ import { ArrayTool } from "@/array/ArrayTool";
 import { MirrorTool } from "@/mirror/MirrorTool";
 import { ShellTool } from "@/shell/ShellTool";
 import { ThreadTool } from "@/thread/ThreadTool";
+import { keepUpWithLeftOut } from "@/hiding/keepUp";
 import { keepLeftOn } from "@/model/leftOn";
 import { useServer } from "@/server/store";
 import { isAdding } from "@/sketch/adding";
@@ -60,6 +61,7 @@ import { VariableTool } from "@/window/VariableTool";
 import { ViewBar } from "@/window/ViewBar";
 
 keepLeftOn();
+keepUpWithLeftOut();
 
 /** Leaving the page would lose work that isn't saved, so the browser asks first. */
 function askBeforeLeaving(event: BeforeUnloadEvent) {

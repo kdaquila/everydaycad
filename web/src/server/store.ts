@@ -35,6 +35,7 @@ import type {
   Thing,
   Versions,
   Working,
+  StepAt,
 } from "./messages";
 import { readHead, readShapes, type Solids } from "./shapes";
 
@@ -208,9 +209,9 @@ export interface ServerState {
   dismissClash: (clash: OpenClash) => void;
   /**
    * Measure between two things in `solids`. Null if that didn't work, or if the file has changed
-   * since, as new solids are then on their way.
+   * since, as new solids are then on their way. `after` is for parts that show up to a step.
    */
-  measure: (items: [Thing, Thing]) => Promise<Measured | null>;
+  measure: (items: [Thing, Thing], after?: StepAt[]) => Promise<Measured | null>;
   /** The newest versions of the open file. Null if that didn't work, as with the next ones. */
   listVersions: (count: number) => Promise<Versions | null>;
   /** A text says why it can't be read. */
@@ -225,6 +226,11 @@ export interface ServerState {
    * `first` is a step that someone waits for. The answer can end there, if the rest takes long.
    */
   showPreview: (file: EcadFile, first?: string) => Promise<Solids | string | null>;
+  /**
+   * The part of a step as it is right after that, of what is in `solids`. Gives why not in plain words, or
+   * null if the file has changed since or there is no connection.
+   */
+  showAfter: (at: StepAt) => Promise<Solids | string | null>;
   /** Make a file for other programs from the open one, as the page has it: of parts, or of one outline. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /** Say that nobody waits for that file any more. */
@@ -1104,11 +1110,17 @@ function serverState(
         set({ clashes: get().clashes.filter((each) => each !== clash) });
       },
 
-      async measure(items) {
+      async measure(items, after) {
         const { solids } = get();
         if (!solids) return null;
         const { name, revision } = solids;
-        return ask("measured", { kind: "measure", name, revision, items });
+        return ask("measured", {
+          kind: "measure",
+          name,
+          revision,
+          items,
+          ...(after?.length && { after }),
+        });
       },
 
       async listVersions(count) {
@@ -1139,10 +1151,14 @@ function serverState(
       async showPreview(file, first) {
         const { name } = get();
         const question = { kind: "preview", name, file, ...(first && { first }) };
-        const reply = name ? await askAnything(question) : null;
-        if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
-        if (reply?.kind !== "previewed") return null;
-        return reply.solids ?? reply.problem ?? null;
+        return solidsIn(name ? await askAnything(question) : null);
+      },
+
+      async showAfter(at) {
+        const { solids } = get();
+        if (!solids) return null;
+        const { name, revision } = solids;
+        return solidsIn(await askAnything({ kind: "show_after", name, revision, at }));
       },
 
       async exportParts(what) {
@@ -1177,6 +1193,13 @@ export const createServerStore = (url: string, first?: string, release?: string)
       release,
     ),
   );
+
+/** The solids in an answer, or why there are none. */
+function solidsIn(reply: Answer | Failed | null) {
+  if (reply?.kind === "failed") return reply.problems.map((it) => it.message).join(" ");
+  if (reply?.kind !== "previewed") return null;
+  return reply.solids ?? reply.problem ?? null;
+}
 
 /** The page's connection to the local server, and the open file. */
 export const useServer = create(
