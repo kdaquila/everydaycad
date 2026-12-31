@@ -4,6 +4,7 @@ import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining } from "@/combining/state";
 import { switchRender, whyNotRender } from "@/render/mode";
+import { showWholePicture, zoomPicture } from "@/render/zoom";
 import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
@@ -1229,7 +1230,7 @@ const list = [
     icon: "plus",
     keys: ["+", "="],
     startsGroup: true,
-    run: () => zoomBy(0.8),
+    run: () => (isRendering() ? zoomPicture(0.8) : zoomBy(0.8)),
   },
   {
     id: "zoomOut",
@@ -1237,7 +1238,7 @@ const list = [
     menu: "View",
     icon: "minus",
     keys: ["-"],
-    run: () => zoomBy(1.25),
+    run: () => (isRendering() ? zoomPicture(1.25) : zoomBy(1.25)),
   },
   {
     id: "zoomToFit",
@@ -1245,7 +1246,7 @@ const list = [
     menu: "View",
     icon: "fit",
     keys: ["Home"],
-    run: zoomToFit,
+    run: () => (isRendering() ? showWholePicture() : zoomToFit()),
   },
   {
     id: "zoomToSelection",

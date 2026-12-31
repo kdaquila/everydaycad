@@ -36,7 +36,7 @@ from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
-from everydaycad.thread_pattern import lay_threads, pictures
+from everydaycad.thread_pattern import SMOOTHEST, lay_threads, pictures
 from everydaycad.threads import Mark
 from everydaycad.unrolling import Unroller
 
@@ -380,6 +380,7 @@ class _Writer:
         look, key = dress.look, (dress.material, is_thread)
         if key not in self._shared:
             self._shared[key] = len(self._materials)
+            layers = _layers(look)
             material: Json = {
                 "name": f"{dress.name or dress.material}{' thread' * is_thread}",
                 "pbrMetallicRoughness": {
@@ -393,22 +394,28 @@ class _Writer:
             }
             if is_thread:
                 normal, shade = pictures()
+                rough = max(look.roughness, SMOOTHEST)
+                material["pbrMetallicRoughness"]["roughnessFactor"] = rough
                 # Both go by the second UV map, where 1 is a turn of the thread.
                 material["normalTexture"] = {
                     "index": self._texture("thread normal", normal),
                     "texCoord": 1,
                 }
-                material["occlusionTexture"] = {
-                    "index": self._texture("thread shade", shade),
-                    "texCoord": 1,
-                }
+                dark = {"index": self._texture("thread shade", shade), "texCoord": 1}
+                material["pbrMetallicRoughness"]["baseColorTexture"] = dark
+                if look.metalness < 1:
+                    # Black plastic is hardly more than what it mirrors, so that has to
+                    # get dark as well.
+                    specular = layers.setdefault("KHR_materials_specular", {})
+                    specular["specularColorTexture"] = dark
+                if coat := layers.get("KHR_materials_clearcoat"):
+                    # Or a glossy coat would lie on the thread as on a smooth rod.
+                    coat["clearcoatNormalTexture"] = material["normalTexture"]
+                    coat["clearcoatTexture"] = dark
             if look.opacity < 1:
                 material["alphaMode"] = "BLEND"
-            if layers := _layers(look):
+            if layers:
                 material["extensions"] = layers
-            if is_thread and (coat := layers.get("KHR_materials_clearcoat")):
-                # Or a glossy coat would lie on the thread as on a smooth rod.
-                coat["clearcoatNormalTexture"] = material["normalTexture"]
             if dress.name:
                 material["extras"] = {"material": dress.name}
             self._materials.append(material)
