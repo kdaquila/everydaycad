@@ -216,8 +216,8 @@ BELOW_180 = {"l1(start)", "l1(end)", "l3(start)", "l3(end)", "l2", "l4"}
 
 
 def named(part: Part) -> set[str]:
-    """Without the flat ends, which come twice."""
-    return {name for name in faces(part) if name[:5] != "start" and name[:4] != "end["}
+    """Without the flat ends."""
+    return {name for name in faces(part) if name.split("(")[0] not in {"start", "end"}}
 
 
 def middle(part: Part, name: str) -> tuple[float, float, float]:
@@ -338,6 +338,64 @@ def test_a_wall_goes_by_both_sides_too():
         assert part.face(f"hollow/inside(knob/{name})")
 
 
+def test_what_is_on_a_flat_end_stays_there():
+    model, part, _, step = knob([(-6, 0), (10, 0), (10, 5), (-6, 5)], 180)
+    end = part.face(step.end).name
+    assert end == "knob/end(right)"
+    pin = part.add_sketch("Pin", on=end)
+    pin.circle(1, at=(-8, 2))
+    part.extrude(pin, 2)
+    whole = size(part)
+    for angle in (179, 90, 180):
+        step.resize(angle)
+        assert model.problems == []
+    assert size(part) == near(whole)
+
+
+@pytest.mark.parametrize("angle", [90, 180])
+@pytest.mark.parametrize("by", [0, 12])
+def test_a_line_that_no_longer_crosses_the_axis(angle: float, by: float):
+    """It has only one side then, so what goes by either means that."""
+    model, part, sketch, _ = knob(BLOCK, angle)
+    wanted = "knob/l3(start)"  # At x = 10, as it is drawn from there.
+    pin = part.add_sketch("Pin", on=wanted)
+    pin.circle(1, at=(6, 1))
+    part.extrude(pin, 2)
+    assert model.problems == []
+    for point in sketch.data.points:
+        x, y = point.at
+        point.at = (x + by, y) if by else (max(x, 0), y)
+    assert model.problems == []
+    assert "l3" in faces(part)
+
+
+def test_it_never_goes_over_to_the_other_side():
+    """Here the line still crosses the axis, but one of its sides is cut away."""
+    _, part, _, _ = knob(BLOCK, 90)
+    gone = part.add_sketch("Gone", on="XY")
+    gone.rectangle(20, 20)
+    part.cut(gone)
+    assert {it for it in faces(part) if it.startswith("l3")} == {"l3(end)"}
+    with pytest.raises(ValueError, match="no face"):
+        part.face("knob/l3(start)")
+
+
+def test_a_side_that_is_almost_on_the_axis():
+    model, *_ = knob([(-8e-6, 0), (10, 0), (10, 5), (-8e-6, 5)], 180)
+    [found] = model.problems
+    assert "almost lies on the axis" in found.message
+
+
+def test_two_lines_in_a_row_that_make_one_cone():
+    """Open CASCADE used to put half of that at the wrong place, and the volume was 3%
+    too low, though the solid was right."""
+    corners = [(7, 2), (3, 6), (-8, 9), (-7, 0), (-2, -9), (12, -3)]
+    _, part, _, step = knob(corners, 180)
+    whole = size(part)
+    step.resize(90)
+    assert whole == near(2 * size(part))
+
+
 def test_the_checks_know_the_names():
     model, _, _, step = knob(BLOCK, 90)
     [document] = model.file.documents
@@ -346,6 +404,8 @@ def test_the_checks_know_the_names():
         "l1(middle)": "face",
         "l1(left)": None,
         "l1(w1)": None,
+        "end(left)": "face",
+        "end(middle)": None,
         "p2": "edge",
         "l1": "face",
     }.items():

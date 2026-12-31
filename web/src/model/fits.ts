@@ -112,11 +112,33 @@ export function fitting<Thing extends Named>(name: string, things: Thing[], face
   return whole.length === 1 ? whole : [];
 }
 
+/** What says its side of the axis of a revolve, such as `knob/l1(start)`. As in `format.py`. */
+const WITH_SIDE =
+  /((?:[a-z0-9-]+\/)+(?:[a-z]+[0-9]+|start|end))\((?:start|middle|end|left|right|above|below)\)/g;
+
+/** What says its side of an axis in the names of these faces. */
+const withSide = new WeakMap<Face[], Set<string>>();
+
+/** Without the sides that no face says any more, as a line that no longer crosses the axis has only one.
+ * `without_sides` in `format.py` follows the same rule. */
+function withoutSides(name: string, faces: Face[]) {
+  return name.replace(WITH_SIDE, (all: string, plain: string) => {
+    let known = withSide.get(faces);
+    if (!known) {
+      const found = faces.flatMap(({ names }) => names.flatMap((it) => [...it.matchAll(WITH_SIDE)]));
+      known = new Set(found.map((it) => it[1] ?? ""));
+      withSide.set(faces, known);
+    }
+    return known.has(plain) ? all : plain;
+  });
+}
+
 /**
  * Whether a name is true for something, even if it goes by another one now. `_fits` in `shapes.py`
  * follows the same rule for scripts.
  */
-export function fits(name: string, thing: Named, faces: Face[]) {
+export function fits(called: string, thing: Named, faces: Face[]) {
+  const name = withoutSides(called, faces);
   const told = read(name);
   if (told) return goes(told, thing, faces);
   const { base, near } = split(name);

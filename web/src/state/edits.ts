@@ -555,7 +555,7 @@ export function inOrder(text: string, steps: string[]): string {
     for (let other = FROM_OTHER.exec(own); other; other = FROM_OTHER.exec(own))
       own = other[1]!.slice(other[1]!.indexOf("/") + 1);
     const isLate =
-      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back|start|middle|end|left|right|above|below)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
+      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge|start|end)\((?:[a-z]+[0-9]+|back|start|middle|end|left|right|above|below)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
         own.replace(/^tip\((.+)\)$/, "$1"),
       );
     const place = steps.indexOf(made.slice(0, -1));

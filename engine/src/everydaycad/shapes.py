@@ -41,7 +41,7 @@ from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
 from nanocct.gp import gp_Pnt
 
 from everydaycad.closest import MOST, closest, listing
-from everydaycad.format import Age, NotFound, untagged
+from everydaycad.format import Age, NotFound, untagged, without_sides
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import Placing, Triple
 from everydaycad.runs import Run, Runs
@@ -254,6 +254,7 @@ class _Namer:
         self._age = solid.age
         self._frame_of = cache(solid.frames.of)
         self._names = names
+        self._known_sides: dict[str, str] = {}
         self._places = {face: place for place, face in enumerate(names)}
         self._next_to = next_to
         self._by_piece = by_piece
@@ -469,7 +470,13 @@ class _Namer:
             for _, beside in thing.pieces
         ]
 
+    def _settled(self, name: str) -> str:
+        if name not in self._known_sides:
+            self._known_sides[name] = without_sides(name, self._names.values())
+        return self._known_sides[name]
+
     def _fits(self, thing: _Unnamed[Any], name: str) -> list[int]:
+        name = self._settled(name)
         if told := read(name):
             run = self._run_as(thing, told.base)
             is_it = run is not None and run.fits(told, self._names)
@@ -597,6 +604,8 @@ class EdgeFinder:
         """The edges with this name. That can be several, as something can split what is
         one edge on the original. The other way around, what tells it apart there can be
         missing here. Then it has to be the only one."""
+        name = without_sides(name, self._names.values())
+        original = without_sides(original, self._names.values())
         if (told := read(name)) and (was := read(original)):
             return self._going(told, was)
         base, near = _split(name)
@@ -687,8 +696,9 @@ def find_face(name: str, solids: Iterable[NamedSolid]) -> Face:
     solids = list(solids)
     base = _base(name)
     fitting = [
-        [face for face, names in solid.names.items() if base in names]
+        [face for face, names in solid.names.items() if own in names]
         for solid in solids
+        for own in [without_sides(base, solid.names.values())]
     ]
     flat = [face for faces in fitting for face in faces]
     if len(flat) == 1 and base == name:
@@ -705,7 +715,6 @@ def find_edge(
 ) -> tuple[Edge, list[Found[Face]]]:
     """The one edge with this name in any of these parts, and the two faces that meet
     there. Never a guess."""
-    meeting = _base(name).split(AND)
     every: list[Found[Edge]] = []
     faces: list[list[Found[Face]]] = []
     for solid in solids:
@@ -714,6 +723,7 @@ def find_edge(
             for names in (*solid.names.values(), *solid.edge_names.values())
             for each in names
         }
+        meeting = without_sides(_base(name), solid.names.values()).split(AND)
         if known.issuperset(
             meeting
         ):  # Only then is it worth finding what touches what.
@@ -732,9 +742,9 @@ def find_edge(
 
 def find_corner(name: str, solids: Iterable[NamedSolid]) -> Vertex:
     """The one corner with this name in any of these parts. Never a guess."""
-    meeting = _base(name).split(AND)
     every: list[Found[Vertex]] = []
     for solid in solids:
+        meeting = without_sides(_base(name), solid.names.values()).split(AND)
         if {each for names in solid.names.values() for each in names}.issuperset(
             meeting
         ):

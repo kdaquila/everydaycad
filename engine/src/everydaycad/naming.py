@@ -19,6 +19,7 @@ from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BOPAlgo import BOPAlgo_GlueEnum
 from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
@@ -29,7 +30,8 @@ from nanocct.BRepAlgoAPI import (
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
-from nanocct.gp import gp_Vec
+from nanocct.ElSLib import ElSLib
+from nanocct.gp import gp_Vec, gp_Vec2d
 from nanocct.NCollection import NCollection_List
 from nanocct.ShapeFix import ShapeFix_Face
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -89,6 +91,8 @@ class NamedSolid:
         for face in merged.faces():
             if not face.wires():
                 _outline(face)
+            elif face.geom_type == GeomType.CONE:
+                _settle_on_cone(face)
         history = work.History()
         return _Merged(
             merged,
@@ -553,6 +557,9 @@ def _unify(
     return work
 
 
+WAYS = TopAbs_Orientation.TopAbs_FORWARD, TopAbs_Orientation.TopAbs_REVERSED
+
+
 def _outline(face: Face) -> None:
     """A ring made of two halves becomes a face without any edge, not even a seam. STEP
     files leave out such a face, and nothing says so. This gives it a seam, in place."""
@@ -563,6 +570,23 @@ def _outline(face: Face) -> None:
     for wire in Face(fix.Face()).wires():
         BRep_Builder().Add(plain, wire.wrapped)
     plain.Free(False)
+
+
+def _settle_on_cone(face: Face) -> None:
+    """Joining cones that lie in one line can put edges at the wrong place on the new
+    cone: Open CASCADE moves them by what is right along its axis, and not along its
+    slope. In space they are right, so nothing shows, but the volume is wrong. This puts
+    them where they are in space."""
+    cone = BRepAdaptor_Surface(face.wrapped, False).Cone()
+    for edge in face.edges():
+        for way in WAYS:  # A seam has two lines on the cone.
+            turned = TopoDS.Edge(edge.wrapped.Oriented(way))
+            line, start, end = BRep_Tool.CurveOnSurface_s(turned, face.wrapped)
+            middle = (start + end) / 2
+            place = BRepAdaptor_Curve(turned).Value(middle)
+            off = ElSLib.Parameters_s(cone, place)[1] - line.Value(middle).Y()
+            if abs(off) > 1e-7:
+                line.Translate(gp_Vec2d(0, off))
 
 
 def _edges(faces: Iterable[Face]) -> set[Edge]:

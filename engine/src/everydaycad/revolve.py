@@ -26,7 +26,16 @@ from nanocct.gp import gp_Ax1, gp_Dir, gp_Pnt
 
 from everydaycad.areas import FlatSketch, Outline, Region, Run, split
 from everydaycad.faces import FlatFace, make_face
-from everydaycad.flat import TOUCH, Bent, Bow, Flat, Round, Straight, read_shapes
+from everydaycad.flat import (
+    TOUCH,
+    Bent,
+    Bow,
+    Flat,
+    Round,
+    Straight,
+    TooClose,
+    read_shapes,
+)
 from everydaycad.format import tagged, untagged
 from everydaycad.naming import NamedSolid, as_face, combine
 
@@ -251,9 +260,11 @@ def revolve(
     axis: Axis,
     turn: Turn,
     called: Mapping[str, str] | None = None,
+    half: str = "",
 ) -> NamedSolid:
     """Turn a flat face around an axis that lies in its plane, by the right-hand rule.
-    `called` has the names that people gave to lines, by id."""
+    `called` has the names that people gave to lines, by id. `half` is where it is in
+    the sketch, if it is what an area has on one side of the axis."""
     way = axis.direction * (-1 if turn.reverse and not turn.both_ways else 1)
     around = gp_Ax1(gp_Pnt(*axis.position), gp_Dir(*way))
     # Not `BRepPrimAPI_MakeRevol`. That refuses curves that end on the axis without a
@@ -268,8 +279,8 @@ def revolve(
         solid = _with_hollows(solid)
     names: dict[Face, list[str]] = {face: [] for face in solid.faces()}
     if not turn.is_full:
-        names[as_face(work.FirstShape())].append(f"{step}/start")
-        names[as_face(work.LastShape())].append(f"{step}/end")
+        for end, shape in ("start", work.FirstShape()), ("end", work.LastShape()):
+            names[as_face(shape)].extend(_both(step, tagged(end, half), None))
     for id, edge in flat.edges:
         side = work.Shape(edge.wrapped)
         # What lies on the axis makes nothing, or something that isn't in the solid.
@@ -326,6 +337,15 @@ def _both(step: str, id: str, called: Mapping[str, str] | None) -> list[str]:
 # What goes across the axis
 
 
+def half_of(axis: FlatAxis, *, is_left: bool) -> str:
+    """Where in the sketch one side of the axis is, as a name says it. That is the same
+    whichever way the axis points, as that can turn round."""
+    out = axis.way * (1j if is_left else -1j)
+    if abs(axis.way.imag) > LEANS:
+        return "left" if out.real < 0 else "right"
+    return "below" if out.imag < 0 else "above"
+
+
 def side_of(shape: Flat, place: complex, axis: FlatAxis) -> str:
     """Which side of the axis a place on a shape is on, as a name says it: see `SIDES`.
     Nothing if the shape doesn't cross the axis."""
@@ -338,11 +358,7 @@ def side_of(shape: Flat, place: complex, axis: FlatAxis) -> str:
     if is_beside(0, 1):
         return ""
     if isinstance(shape, Round) and shape.is_whole:
-        # Whichever way the axis points, as that can turn round.
-        out = axis.way * 1j * side
-        if abs(axis.way.imag) > LEANS:
-            return "left" if out.real < 0 else "right"
-        return "below" if out.imag < 0 else "above"
+        return half_of(axis, is_left=side > 0)
     t = shape.nearest(place)
     if is_beside(0, t):
         return "start"
@@ -360,6 +376,13 @@ def revolve_across(
 ) -> list[NamedSolid]:
     """Turn an area of a sketch that goes across its axis, by 180 degrees at most.
     Raises `TooClose` if a side of it almost lies on the axis."""
+    offs = [
+        off
+        for run in region.outside
+        for off in distances(run.shape, min(run.t0, run.t1), max(run.t0, run.t1), flat)
+    ]
+    if min(max(offs), -min(offs)) < 2.1 * TOUCH:
+        raise TooClose  # Its corners there would all be one.
     shapes = read_shapes(sketch.source, sketch.solved)
     areas, pieces = split(sketch.areas, region, flat.past(region))
     pieces = [join_along(piece, flat) for piece in pieces]
@@ -388,7 +411,17 @@ def revolve_across(
             )
             for one, other in pairs
         ]
-    made = [revolve(step, face(it, flat), axis, turn, called) for it in pieces]
+    made = [
+        revolve(
+            step,
+            face(it, flat),
+            axis,
+            turn,
+            called,
+            half_of(flat, is_left=_is_left(it, flat)),
+        )
+        for it in pieces
+    ]
     if not turn.is_half:
         return made
     joined = combine("add", made[0], made[1:], only_touch=True)
@@ -404,12 +437,14 @@ def _middle(run: Run) -> complex:
     return run.shape.at((run.t0 + run.t1) / 2)
 
 
+def _is_left(piece: Region, axis: FlatAxis) -> bool:
+    """Of something on one side of the axis."""
+    return max((axis.off(_middle(run)) for run in _runs(piece)), key=abs) > 0
+
+
 def _mirrored(pieces: list[Region], axis: FlatAxis) -> list[tuple[Region, Region]]:
     """Each piece on the right of the axis with the one on the left that is its mirror
     image. Nothing if any has none."""
-
-    def is_left(piece: Region) -> bool:
-        return max((axis.off(_middle(run)) for run in _runs(piece)), key=abs) > 0
 
     def flipped(place: complex) -> complex:
         return place - 2j * axis.way * axis.off(place)
@@ -439,10 +474,10 @@ def _mirrored(pieces: list[Region], axis: FlatAxis) -> list[tuple[Region, Region
             theirs.pop(fitting[0])
         return not theirs
 
-    left = [it for it in pieces if is_left(it)]
+    left = [it for it in pieces if _is_left(it, axis)]
     pairs: list[tuple[Region, Region]] = []
     for piece in pieces:
-        if is_left(piece):
+        if _is_left(piece, axis):
             continue
         image = next((it for it in left if is_image(piece, it)), None)
         if image is None:
