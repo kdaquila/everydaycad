@@ -413,12 +413,10 @@ test("a size that can't be is said under its edge, and turns the field red", asy
   type("Radius", "90");
   edge(BOTTOM);
   edge(TOP);
-  const scrolledTo: Element[] = [];
-  Element.prototype.scrollIntoView = function scroll() {
-    scrolledTo.push(this);
-  };
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
   await settle();
-  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  const scrolledTo = [...scroll.mock.contexts];
+  scroll.mockRestore();
   const field = boxes("Radius")[0]!;
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(field.getAttribute("aria-describedby")).toBeNull();
