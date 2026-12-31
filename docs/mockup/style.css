@@ -76,8 +76,14 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 .row.sel{background:#4a3524}
 .row.edit{background:var(--act)}
 .row.later{opacity:.42;font-style:italic}
+.row.off .n,.row.off .i,.part.off{opacity:.5}
+.row.off button[data-look],.part.off button{visibility:visible}
+.row.deep{padding-left:44px}
+.part.in{padding-left:24px;font-weight:400}
 .row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row button{margin-left:auto;font-size:13px;color:#8fc0ff;padding:4px 6px;visibility:hidden;font-style:normal}
+.row button+button{margin-left:0}
+.row button:first-of-type{margin-left:auto}
+.row button{font-size:13px;color:#8fc0ff;padding:4px 6px;visibility:hidden;font-style:normal}
 .row:hover button,.row.sel button,.row button:focus-visible{visibility:visible}
 .row.edit button{visibility:hidden}
 .none{color:var(--dim);padding:6px 12px 10px 24px;margin:0}

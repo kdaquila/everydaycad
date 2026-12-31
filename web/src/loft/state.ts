@@ -42,5 +42,15 @@ export const useLoft = create<LoftState>(() => ({}));
 
 export const isLofting = () => useLoft.getState().draft !== undefined;
 
-/** All sketches stay in the view for it. An outline can also be one of another loft. */
-export const keptByLoft = ({ draft }: LoftState) => draft && EVERY;
+/**
+ * All sketches stay in the view for it, as an outline can also be one of another loft. Its own do so even
+ * if they are hidden.
+ */
+export const keptByLoft = ({ draft }: LoftState) =>
+  draft &&
+  [
+    ...draft.sections.map((each) =>
+      each.kind === "outline" ? each.sketch : each.at.on.split("/")[0],
+    ),
+    EVERY,
+  ].join(" ");

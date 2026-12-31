@@ -11,14 +11,25 @@ import { isGroundOn } from "@/grouping/ground";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { showDocument } from "@/leaving/moves";
+import { hasEye } from "@/hiding/eyes";
 import { areHidden } from "@/hiding/mode";
+import { isOrigin, whyBuiltIn } from "@/model/origin";
 import { select } from "@/model/selection";
 import { usedUp } from "@/state/combining";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 
 import { openerOf, startRename } from "./actions";
-import { jointKey, partKey, partThing, rigidGroupKey, rowsOf } from "./rows";
+import {
+  jointKey,
+  ORIGIN,
+  partKey,
+  partThing,
+  REFERENCE,
+  rigidGroupKey,
+  rowsOf,
+  SKETCHES,
+} from "./rows";
 import { setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
@@ -78,6 +89,13 @@ export function RowMenu() {
   // A group of steps is only a name.
   const described = step || joint || group || part;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);
+  // What isn't in the file has nothing to change.
+  const isFixed = ["built-in", ORIGIN, REFERENCE, SKETCHES].includes(kind!);
+  const isBuiltIn = row.things.some(isOrigin);
+  const steps = new Map(document.steps.map((each) => [each.id, each]));
+  const canHide = row.things.some(
+    (thing) => isOrigin(thing) || thing.kind === "part" || hasEye(steps.get(thing.name)),
+  );
   const canPutBack = document.parts.some(
     (each) => isMoved(each) && key === partKey(each.id) && !usedUp(document).has(each.id),
   );
@@ -92,6 +110,14 @@ export function RowMenu() {
     >
       <DropdownMenuContent anchor={anchor}>
         {open && <MenuAction icon="dimension" name="Edit" shortcut="Enter" onClick={open} />}
+        {isBuiltIn && (
+          <MenuAction
+            icon="dimension"
+            name="Edit"
+            whyNot={whyBuiltIn(row.things, "changed")}
+            onClick={() => {}}
+          />
+        )}
         {insert && <GoToOriginal original={insert.original} />}
         <CommandAction id="rename" />
         {described && (
@@ -110,7 +136,7 @@ export function RowMenu() {
             onClick={() => setFolded([key], !isFolded)}
           />
         )}
-        {kind === "part" && (
+        {canHide && (
           <>
             <DropdownMenuSeparator />
             <CommandAction
@@ -123,7 +149,7 @@ export function RowMenu() {
           </>
         )}
         <DropdownMenuSeparator />
-        {kind === "step" && <CommandAction id="group" />}
+        {(kind === "step" || isFixed) && <CommandAction id="group" />}
         {(kind === "group" || (step && step.group !== undefined)) && (
           <CommandAction
             id="ungroup"

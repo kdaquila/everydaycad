@@ -9,12 +9,16 @@ import { currentDocument, useFile } from "@/state/file";
 import { fits } from "./fits";
 import { shownParts } from "./open";
 
-/** Something you can select. Its name is the engine's, or the id of a step, joint or rigid group. */
+/**
+ * Something you can select. Its name is the engine's, or the id of a step, joint or rigid group. What
+ * every document has at its origin goes by the names in `origin.ts`.
+ */
 export type Picked =
   | Thing
   | { kind: "step"; part: string; name: string }
   | { kind: "joint"; part: string; name: string }
-  | { kind: "rigid_group"; part: string; name: string };
+  | { kind: "rigid_group"; part: string; name: string }
+  | { kind: "origin"; part: string; name: string };
 
 interface Selection {
   selected: Picked[];
@@ -85,6 +89,7 @@ function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
     step: [],
     joint: [],
     rigid_group: [],
+    origin: [],
   }[thing.kind];
   const [found, ...others] = list.filter((each) => fits(thing.name, each, faces));
   return found && !others.length ? [{ ...thing, name: found.name }] : [];
@@ -99,6 +104,7 @@ function refresh() {
   const document = currentDocument();
   const { steps = [], parts = [], joints = [], rigid_groups = [] } = document ?? {};
   const keep = (thing: Picked) => {
+    if (thing.kind === "origin") return document ? [thing] : [];
     if (thing.kind === "step") return steps.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "joint") return joints.some(({ id }) => id === thing.name) ? [thing] : [];
     if (thing.kind === "rigid_group")

@@ -3,9 +3,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
+import { whyNotDelete } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadFile, Step } from "@/format";
+import { switchHidden } from "@/hiding/mode";
 import { select, useSelection } from "@/model/selection";
+import { closePlacing, startPlacing } from "@/plane/mode";
+import { usePlane } from "@/plane/state";
+import { startSketch } from "@/sketch/mode";
+import { useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import type { Solids } from "@/server/shapes";
 import { currentDocument, openFile, renameStep, undo } from "@/state/file";
@@ -14,6 +20,7 @@ import { useWindow } from "@/state/window";
 import { DeleteTool } from "@/deleting/DeleteTool";
 import { PartsList } from "@/window/PartsList";
 
+import { takeAtCursor, whyNotGroup, whyNotRename } from "./actions";
 import { useList } from "./state";
 
 const sketch = (id: string, name: string, part: string | undefined, on: string): Step => ({
@@ -118,9 +125,10 @@ test("a sketch or plane says which other parts use it, and those steps light up"
   expect(row("Lid").textContent).toBe("LidAlso used by Arm");
   expect(row("Outline").textContent).toBe("Outline");
   expect(
-    within(screen.getByRole("region", { name: "Not in a part" })).getAllByRole("button")[0]
-      ?.textContent,
-  ).toBe("Doodle");
+    within(screen.getByRole("region", { name: "Sketches" })).getByRole("button", {
+      name: "Doodle",
+    }),
+  ).toBeTruthy();
 });
 
 test("the arrow keys go through the list, fold it and reach its ends", () => {
@@ -139,7 +147,20 @@ test("the arrow keys go through the list, fold it and reach its ends", () => {
   expect(chosen()).toEqual(["arm"]);
   press("End");
   expect(chosen()).toEqual(["pin"]);
+  // The origin is folded at first.
   press("Home");
+  press("ArrowDown");
+  press("ArrowRight");
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(chosen()).toEqual(["X"]);
+  press("ArrowUp");
+  press("ArrowUp");
+  press("ArrowLeft");
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(chosen()).toEqual(["doodle"]);
+  press("ArrowDown");
   press("ArrowRight");
   expect(row("Outline")).toBeTruthy();
 });
@@ -492,4 +513,67 @@ test("deleting says which joints go along or lose their place", async () => {
   await settle();
   press("Enter");
   expect(joints()).toEqual([]);
+});
+
+const unfoldOrigin = () => fireEvent.click(screen.getByRole("button", { name: "Unfold Origin" }));
+
+test("the planes, axes and point of the origin can't be changed, and say why", () => {
+  unfoldOrigin();
+  fireEvent.contextMenu(row("XY plane"));
+  for (const name of ["Edit", "Rename", "Group", "Delete"]) {
+    const item = screen.getByRole("menuitem", { name: new RegExp(`^${name}`) });
+    fireEvent.click(item);
+  }
+  expect(steps()).toEqual(file.documents[0]!.steps.map(({ id }) => id));
+  expect(whyNotRename()).toBe("Every document has the XY plane. It can't be renamed.");
+  expect(whyNotDelete()).toBe("Every document has the XY plane. It can't be deleted.");
+  expect(whyNotGroup()).toBe("Every document has the XY plane. It can't be grouped.");
+});
+
+test("a click in the list counts for a tool that asks for a plane, and what it can't use is grey", () => {
+  unfoldOrigin();
+  act(() => startSketch());
+  expect(row("Z axis").getAttribute("aria-disabled")).toBe("true");
+  expect(row("Z axis").title).toBe("Pick a plane or a flat face.");
+  // It is hidden, but can be picked.
+  expect(row("XZ plane").className).not.toContain("opacity-50");
+  fireEvent.click(row("Z axis"));
+  expect(useSketch.getState().isPicking).toBe(true);
+  fireEvent.click(row("XZ plane"));
+  const { open } = useSketch.getState();
+  expect(currentDocument()?.steps.find(({ id }) => id === open?.id)).toMatchObject({ on: "XZ" });
+  act(() => useSketch.setState(useSketch.getInitialState(), true));
+});
+
+test("the keyboard can give a tool something from the list too", () => {
+  unfoldOrigin();
+  act(() => startPlacing("point"));
+  row("Reference geometry").focus();
+  act(() => useList.setState({ cursor: "reference" }));
+  press("ArrowDown");
+  press("ArrowDown");
+  // That only goes there, and selects nothing.
+  expect(chosen()).toEqual([]);
+  expect(document.activeElement).toBe(row("Origin point"));
+  press("Enter");
+  expect(usePlane.getState().draft?.picks).toMatchObject([{ on: "origin", as: "spot" }]);
+  // Now Enter is for the panel, also after a click in the list.
+  fireEvent.click(row("Origin point"));
+  expect(takeAtCursor()).toBe(false);
+  act(() => closePlacing());
+});
+
+test("one that is selected is where a new sketch goes", () => {
+  unfoldOrigin();
+  // The keyboard stays where it is once something is hidden.
+  row("Z axis").focus();
+  fireEvent.click(row("Z axis"));
+  act(() => switchHidden());
+  expect(chosen()).toEqual([]);
+  press("ArrowDown");
+  expect(chosen()).toEqual(["XY"]);
+  fireEvent.click(row("YZ plane"));
+  act(() => startSketch());
+  expect(currentDocument()?.steps.at(-1)).toMatchObject({ kind: "sketch", on: "YZ" });
+  act(() => useSketch.setState(useSketch.getInitialState(), true));
 });

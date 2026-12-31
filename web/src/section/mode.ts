@@ -103,6 +103,7 @@ function facingPlane() {
 
 /** What the file calls a flat face, or the plane or UCS of a step. */
 function nameOfFlat({ kind, part, name }: Picked) {
+  if (kind === "origin") return ORIGIN_PLANES[name] && name;
   if (kind === "step") return madePlanes().find(({ id }) => id === name)?.on;
   if (kind !== "face" || isOnlyCounted(name)) return undefined;
   const solid = shownParts().find((shown) => shown.solid.id === part)?.solid;
@@ -149,12 +150,6 @@ export function chooseThing(thing: Picked | null) {
   if (on !== undefined) chooseBase(on);
   else if (isOnlyCounted(thing.name)) say(TWINS);
   else say(thing.kind === "face" ? "That face is round. Pick a flat one." : PICK);
-}
-
-/** Takes a plane that was clicked in the list. Gives back whether it was for this. */
-export function chooseListed(thing: Picked) {
-  const on = isSectioning() && thing.kind === "step" ? nameOfFlat(thing) : undefined;
-  return on !== undefined && chooseBase(on);
 }
 
 const change = (changed: Partial<Section>) => {

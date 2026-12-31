@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import type { EcadDocument, PartPlace, Sketch } from "@/format";
 import { fits } from "@/model/fits";
 import { describe, stepsIn } from "@/model/names";
-import { notHidden, useHidden } from "@/hiding/look";
+import { notHidden, useHidingNow } from "@/hiding/look";
 import { places, shownParts, usePlaces } from "@/model/open";
 import { isOnlyCounted, type Picked } from "@/model/selection";
 import { placingOf, pointIn, wayIn } from "@/move/placing";
@@ -65,10 +65,10 @@ export function useMadePlanes() {
   const document = useCurrentDocument();
   const solids = useServer((state) => state.solids);
   const partAt = usePlaces();
-  const hidden = useHidden();
+  const hiding = useHidingNow();
   return useMemo(
-    () => notHidden(madePlanes(document, solids, partAt), hidden),
-    [document, solids, partAt, hidden],
+    () => notHidden(madePlanes(document, solids, partAt), hiding),
+    [document, solids, partAt, hiding],
   );
 }
 
@@ -368,6 +368,7 @@ function roundPick(kind: Kind, part: string | undefined, on: string): Taken {
 export function pickOf(kind: Kind, thing: Picked): Taken | string {
   const { part, name } = thing;
   const step = currentDocument()?.steps.find(({ id }) => id === name);
+  if (thing.kind === "origin") return pickOrigin(kind, name);
   if (thing.kind === "step")
     return isMarker(step) ? pickMade(kind, `${name}/${step.kind}`, step.part) : PICK[kind];
   const solid = shownParts().find((shown) => shown.solid.id === part)?.solid;

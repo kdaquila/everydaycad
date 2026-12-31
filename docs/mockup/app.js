@@ -63,7 +63,7 @@ const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, ri
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
 // Layouts saved by an earlier version may name panels that no longer exist.
 const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (t === 'vars') L[a].closed = true; } return L; };
-let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, axes: true, sketches: true,
+let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldR: false, sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
@@ -141,7 +141,7 @@ const A = [
   { id: 'vflip', name: 'Opposite side', menu: 'View', key: '9', icon: 'mirror', run: () => { const g = goal(), top = Math.abs(g.pitch) > 1.5; turn(top ? g.yaw : g.yaw + Math.PI, -g.pitch, straight(g)); } }, '-',
   { id: 'vortho', name: 'Orthographic or perspective', menu: 'View', key: '5', icon: 'ortho', run: flipOrtho }, { id: 'vsel', name: 'Zoom to selection', menu: 'View', key: '.', icon: 'corner', run: () => zoomTo(true) }, { id: 'vall', name: 'Zoom to everything', menu: 'View', key: 'Home', icon: 'part', run: () => zoomTo(false) },
   { id: 'vsketch', name: 'Back to sketch', menu: 'View', key: 'N', icon: 'sketch', run: () => backToSketch() }, { id: 'home', name: 'Reset view', menu: 'View', key: 'H', run: goHome }, '-',
-  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'va', name: 'Axes', menu: 'View', icon: 'axes', run: () => toggle('axes') }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }];
+  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'va', name: 'Axes', menu: 'View', icon: 'axes', run: flipAxes }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }];
 const IS_PICK = new Set(['dim', 'coin', 'hv', 'mid', 'repick']);
 const act = id => A.find(a => a.id === id);
 const kinds = () => new Set(sel.map(s => s.t === 'feat' ? (feat(s.id)?.type === 'sketch' ? 'sk' : 'step') : s.t === 'face' ? (s.ref ? 'flat' : 'curved') : s.t));
@@ -302,7 +302,7 @@ function rebuild() {
   geo.faces.forEach((f, i) => { f.id = f.ext + '|' + (f.ref ? Model.hostKey(f.ref) : f.label + i); f.mesh = new THREE.Mesh(f.geo); f.mesh.userData = f; f.mesh.castShadow = f.mesh.receiveShadow = true; body.add(f.mesh); });
   const seg = (pts, o) => { const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ transparent: true, opacity: o })); l.userData.o = o; body.add(l); };
   seg(geo.lines, 1); seg(geo.soft, .35);
-  sel = sel.filter(s => s.t === 'feat' ? feat(s.id) : s.t === 'part' ? d.parts.some(p => p.id === s.id) : item(s));
+  sel = sel.filter(s => s.t === 'origin' || (s.t === 'feat' ? feat(s.id) : s.t === 'part' ? d.parts.some(p => p.id === s.id) : item(s)));
   paint();
 }
 const item = s => ({ face: geo.faces, edge: geo.edges, point: geo.points })[s.t]?.find(g => g.id === s.id);
@@ -322,7 +322,7 @@ function paint() {
     if (s) { m.material.color.copy(pv ? lin('#ff9d57') : new THREE.Color('#ff9d57')); if (!pv) m.material.emissive.set('#6b3208'); } else if (h) m.material.color.lerp(new THREE.Color('#ffffff'), .35);
     if (S.shade === 'wire') m.material.visible = s;
   }
-  grid.visible = S.grid; axes.visible = S.axes && !editing('sketch'); const gf = editing('sketch'), gM = gf?.host?.base ? Model.frame(gf.host) : new THREE.Matrix4(); // on an origin plane, the grid turns to match
+  grid.visible = S.grid; axes.children.forEach((a, i) => { const k = ORIGIN[i + 1][0]; a.visible = !want?.planes && (lit(k) || shows(k) && !editing('sketch')); }); const gf = editing('sketch'), gM = gf?.host?.base ? Model.frame(gf.host) : new THREE.Matrix4(); // on an origin plane, the grid turns to match
   grid.quaternion.setFromRotationMatrix(gM).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(1, 0, 0), Math.PI / 2)); grid.position.setFromMatrixColumn(gM, 2).multiplyScalar(-.15); dirty = true;
 }
 let W = 1, Hh = 1;
@@ -399,7 +399,12 @@ function pick(x, y, only) { // points beat edges, edges beat the faces behind th
 }
 
 /* ---------- origin planes ---------- */
-let planeHot = null;
+let planeHot = null, listHot = null; // the plane under the mouse in the view, and what of the origin is under it in the list
+const ORIGIN = [['origin', 'Origin point', 'center'], ['x', 'X axis', 'line'], ['y', 'Y axis', 'line'], ['z', 'Z axis', 'line'], ['xy', 'XY plane', 'rect'], ['xz', 'XZ plane', 'rect'], ['yz', 'YZ plane', 'rect']];
+const atFirst = k => 'xyz'.includes(k) && k.length === 1; // the axes show at first, the planes and the point don't
+const shows = (k, first = atFirst(k)) => S.eyes[k] ?? first, lit = k => listHot === k || sel.some(s => s.t === 'origin' && s.id === k);
+const flipEyes = ks => { const on = !ks.some(k => shows(k)); ks.forEach(k => { S.eyes[k] = on; }); }, axesOn = () => ['x', 'y', 'z'].some(k => shows(k));
+function flipAxes() { flipEyes(['x', 'y', 'z']); all(); }
 const PLANES = [['xy', null], ['xz', { base: 'xz' }], ['yz', { base: 'yz' }]].map(([k, h]) => ({ k, n: k.toUpperCase() + ' plane', M: Model.frame(h) }));
 function planeQuads() { // one corner of each plane, on the side facing you, so the three never cover each other
   const g = cam.dist * .012, s = cam.dist * .15, d = new V3().subVectors(C.position, cam.t).normalize(), up = v => v < 0 ? -1 : 1, X = up(d.x), Y = up(d.y), Z = up(d.z), sg = { xy: [X, Y], xz: [X, Z], yz: [Y, Z] };
@@ -409,12 +414,13 @@ function hitPlane(x, y) {
   let best = null; for (const p of planeQuads()) { const q = onPlane(x, y, p.M); if (!q) continue; const u = q.x * p.sg[0], v = q.y * p.sg[1]; if (u < p.g || v < p.g || u > p.s || v > p.s) continue; const d = deep(q.clone().applyMatrix4(p.M)); if (!best || d < best.d) best = { d, k: p.k }; }
   return best?.k || null;
 }
-function drawPlanes() {
-  const o = px(new V3()), L = cam.dist * .19, qs = planeQuads();
+function drawPlanes(only, faint) { // all of them to pick from, or the ones that show by their eye
+  const o = px(new V3()), L = cam.dist * .19, qs = planeQuads().filter(p => !only || only.includes(p.k));
   for (const { k, M, g, s, sg } of qs) {
-    const pts = [[g, g], [s, g], [s, s], [g, s]].map(([u, v]) => px(new V3(u * sg[0], v * sg[1], 0).applyMatrix4(M))), h = planeHot === k;
-    g2.beginPath(); pts.forEach(p => g2.lineTo(p.x, p.y)); g2.closePath(); g2.fillStyle = h ? 'rgba(255,240,222,.8)' : 'rgba(255,160,92,.45)'; g2.fill(); g2.strokeStyle = h ? '#ffffff' : '#ffc18f'; g2.lineWidth = h ? 2.5 : 1.25; g2.stroke();
+    const pts = [[g, g], [s, g], [s, s], [g, s]].map(([u, v]) => px(new V3(u * sg[0], v * sg[1], 0).applyMatrix4(M))), h = planeHot === k || listHot === k;
+    g2.beginPath(); pts.forEach(p => g2.lineTo(p.x, p.y)); g2.closePath(); g2.fillStyle = h ? 'rgba(255,240,222,.8)' : faint ? 'rgba(255,160,92,.22)' : 'rgba(255,160,92,.45)'; g2.fill(); g2.strokeStyle = h ? '#ffffff' : '#ffc18f'; g2.lineWidth = h ? 2.5 : 1.25; g2.stroke();
   }
+  if (faint) { if (shows('origin') || lit('origin')) dot(o, 5, lit('origin') ? '#ffd0a8' : '#ffffff'); return; }
   const d = new V3().subVectors(C.position, cam.t); AXC.forEach(([a, c]) => line([o, px(new V3().setComponent('xyz'.indexOf(a), d[a] < 0 ? -L : L))], c, 3)); dot(o, 5, '#ffffff');
   const q = qs.find(p => p.k === planeHot); if (q) { const c = px(new V3((q.g + q.s) / 2 * q.sg[0], (q.g + q.s) / 2 * q.sg[1], 0).applyMatrix4(q.M)); tag(q.n, c.x, c.y); }
 }
@@ -768,12 +774,12 @@ function frameLoop(now) {
   if (anim) { const t = clamp((now - anim.s) / anim.d, 0, 1), e = 1 - (1 - t) ** 3, { a, k } = anim; cam.t = a.t.clone().lerp(k.t, e); cam.yaw = a.yaw + anim.dy * e; cam.pitch = a.pitch + (k.pitch - a.pitch) * e; cam.dist = a.dist + (k.dist - a.dist) * e; if (t >= 1) { const g = anim.done; anim = null; g?.(); } dirty = true; }
   if (!dirty) return; dirty = false; C = S.ortho || autoO ? CO : CP; place(C, cam, W / Hh); R.render(scene, C); g2.clearRect(0, 0, W, Hh); conHits = [];
   const live = editing('sketch'), cur = editing('extrude'), used = new Set(doc().feats.map(f => f.sketch)), seen = new Set(sel.map(s => s.id)), k = edit ? doc().feats.findIndex(f => f.id === edit.id) : 1e9, hid = new Set(doc().parts.filter(p => p.hidden).map(p => p.id));
-  if (S.sketches) doc().feats.forEach((f, i) => { if (f.type === 'sketch' && f !== live && i < k && !hid.has(f.part) && (!used.has(f.id) || seen.has(f.id) || cur?.sketch === f.id)) drawSketch(f, false); });
+  if (S.sketches) doc().feats.forEach((f, i) => { if (f.type === 'sketch' && f !== live && i < k && !hid.has(f.part) && (shows(f.id, !used.has(f.id)) || seen.has(f.id) || cur?.sketch === f.id)) drawSketch(f, false); });
   for (const e of geo.edges) if (seen.has(e.id) || hover?.id === e.id) line(e.pts.map(px), seen.has(e.id) ? '#ff9142' : '#ffd0a8', seen.has(e.id) ? 4 : 3);
   for (const q of geo.points) if (seen.has(q.id) || hover?.id === q.id) dot(px(q.p), 6, seen.has(q.id) ? '#ff9142' : '#ffd0a8');
   if (live) drawSketch(live, true); if (live && !anim) $('#backb').hidden = !strayed(live);
   if (live && mark && (drawing || drag || tool === 'rect' || tool === 'circle')) { const q = px(new V3(mark.x, mark.y, 0).applyMatrix4(frameOf(live))); dot(q, 5, mark.n ? '#58d68d' : '#ffd0a8'); if (mark.n) tag(mark.n, q.x, q.y - 24, '#24583a'); }
-  if (want?.planes) drawPlanes();
+  if (want?.planes) drawPlanes(); else if (!live) drawPlanes(PLANES.map(p => p.k).filter(k => shows(k) || lit(k)), true);
   const h = handle(); if (h) { const an = Math.atan2(h.b.y - h.a.y, h.b.x - h.a.x); line([h.a, h.b], '#ff9142', 5); g2.beginPath(); for (const [r, o] of [[15, 0], [11, 2.3], [11, -2.3]]) g2.lineTo(h.b.x + r * Math.cos(an + o), h.b.y + r * Math.sin(an + o)); g2.closePath(); g2.fillStyle = '#ff9142'; g2.fill(); tag(`${mm(prisms.get(h.f.id).h)} mm`, h.b.x + 52, h.b.y); }
   drawCube();
 }
@@ -825,7 +831,7 @@ const aim = s => { const g = item(s); return s.t === 'edge' && g.pts.length === 
 function facts() {
   if (editing('sketch') || !sel.length) return []; const L = v => r3(v).toFixed(2).replace(/\.?0+$/, '') + ' mm', Q = v => (+v.toFixed(1)).toLocaleString('en-US') + ' mm²', s = sel[0], g = item(s), sum = (t, k) => sel.reduce((a, x) => a + item(x)[k], 0);
   if (s.t === 'part') { const p = Model.replay(doc().feats), v = Model.volume(p, s.id) / 1000, w = v * matOf(s.id).dens; return v ? [['Volume', `${r3(v).toFixed(1)} cm³`], ...(w ? [['Weight', w >= 1000 ? (w / 1000).toFixed(2) + ' kg' : w.toFixed(1) + ' g']] : [])] : []; }
-  if (s.t === 'feat') return [];
+  if (s.t === 'feat' || s.t === 'origin') return [];
   if (sel.length === 1) return s.t === 'point' ? ['x', 'y', 'z'].map(k => [k.toUpperCase(), L(g.p[k])]) : s.t === 'edge' ? [...(g.r ? [g.full ? ['Diameter', L(g.r * 2)] : ['Radius', L(g.r)]] : []), ['Length', L(g.len)]] : [...(g.r ? [['Radius', L(g.r)]] : []), ['Area', Q(g.area)]];
   const o = [], one = new Set(sel.map(x => x.t)).size === 1;
   if (sel.length === 2) { const [a, b] = sel, d = gap(a, b), m = aim(a), n = aim(b); o.push(['Distance', d < 1e-3 ? 'Touching' : L(d)]); if (m && n) { let x = Math.acos(Math.min(1, Math.abs(m.d.dot(n.d)))) * 180 / Math.PI; if (!!m.n !== !!n.n) x = 90 - x; if (x > .05) o.push(['Angle', r3(x).toFixed(1).replace(/\.0$/, '') + '°']); } }
@@ -897,19 +903,29 @@ document.addEventListener('contextmenu', e => {
 const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate' };
 function drawModel() {
   const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
-  const row = f => { const i = d.feats.indexOf(f); return `<div class="row ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const row = f => { const i = d.feats.indexOf(f); return `<div class="row ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) ? 'off' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
+  const names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
+  const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
+  const top = head('foldR', 'Reference geometry', S.foldR, names) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin));
   const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
-  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + groups.map(p => {
+  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.map(p => {
     const fs = d.feats.filter(f => f.part === p.id); return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''}" data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${p.id === 'mates' ? '' : `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>`}</div>` + (p.shut ? '' : fs.map(row).join('') || '<p class="none">No steps yet</p>');
   }).join('');
 }
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
   if (t.closest('#docbtn')) return docMenu(); if (b = t.closest('[data-open]')) return open(b.dataset.open);
+  if (b = t.closest('[data-looks]')) { flipEyes(ORIGIN.map(o => o[0])); return all(); }
+  if (b = t.closest('[data-look]')) { const k = b.dataset.look, f = feat(k); S.eyes[k] = !shows(k, f ? !d.feats.some(o => o.sketch === k) : undefined); listHot = null; sel = sel.filter(s => s.id !== k); return all(); }
+  if (b = t.closest('[data-fold]')) { S[b.dataset.fold] = !S[b.dataset.fold]; return drawModel(); }
+  if (b = t.closest('[data-o]')) { const k = b.dataset.o; if (want?.planes) { if (k.length !== 2) return say('Pick a plane or a flat face.'); const w = want; want = planeHot = listHot = null; return w.plane(k); } sel = [{ t: 'origin', id: k, label: ORIGIN.find(o => o[0] === k)[1] }]; msg = ''; return all(); }
   if (b = t.closest('[data-eye]')) { const p = d.parts.find(p => p.id === b.dataset.eye); p.hidden = !p.hidden; return all(); }
   if (b = t.closest('.part')) { const p = d.parts.find(p => p.id === b.dataset.p); if (!p) return; if (t.closest('.tw')) { p.shut = !p.shut; return drawModel(); } giveWay(); doc().open = p.id; sel = [{ t: 'part', id: p.id, label: p.name }]; msg = ''; want = null; return all(); }
   if (b = t.closest('.row')) { if (e.detail > 1) return open(b.dataset.f); if (edit) return; const f = feat(b.dataset.f); sel = [{ t: 'feat', id: f.id, label: f.name }]; msg = ''; want = null; paint(); $$('.row').forEach(r => r.classList.toggle('sel', r.dataset.f === f.id)); $$('.part').forEach(r => r.classList.remove('sel')); drawActions(); drawMat(); drawRead(); hint(); }
 };
+P.model.el.onmouseover = e => { const k = e.target.closest('[data-o]')?.dataset.o ?? null; if (k !== listHot) { listHot = k; dirty = true; } };
+P.model.el.onmouseleave = () => { if (listHot) { listHot = null; dirty = true; } };
 P.model.el.oncontextmenu = e => { const b = e.target.closest('.row'); if (!b) return; e.preventDefault(); const id = b.dataset.f; popup(e.clientX, e.clientY, [{ n: 'Edit', f: () => open(id) }, { n: 'Delete', i: 'del', k: 'Del', f: () => { giveWay(); if (!feat(id)) return; sel = [{ t: 'feat', id }]; run('del'); } }]); };
 function docMenu() {
   giveWay(); const r = $('#docbtn').getBoundingClientRect(), f = file(), list = f.docs.map((d, i) => ({ n: d.name, i: 'file', on: i === f.di, f: () => { f.di = i; sel = []; msg = ''; want = null; all(); zoomTo(false); }, more: (x, y) => popup(x, y, [
@@ -1109,7 +1125,7 @@ $('#viewbar').onclick = e => {
 };
 function viewOptions() { // stays open while you change things, and never changes the mode
   const r = $('[data-v=options]').getBoundingClientRect(), show = (n, k) => ({ n, i: k, on: S[k], f: () => toggle(k) });
-  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip section', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), show('Axes', 'axes'), '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
+  popup(r.right - 256, r.bottom + 6, [{ cap: 'Camera' }, { n: 'Reset view', i: 'home', k: 'H', f: goHome }, { n: 'Zoom to fit', i: 'part', k: 'Home', f: () => zoomTo(false) }, { n: 'Orthographic', i: 'ortho', k: '5', on: S.ortho || autoO, f: flipOrtho }, '-', { cap: 'Section' }, ...[['Section view', 'section'], ['Edit section', 'section'], ['Flip section', 'mirror']].map(([n, i]) => ({ n, i, off: true, tip: 'Not built in this mockup.' })), '-', { cap: 'Show' }, show('Grid', 'grid'), { n: 'Axes', i: 'axes', on: axesOn(), f: () => { flipAxes(); viewOptions(); } }, '-', { cap: 'Shaded with edges' }, { slide: 'Opacity' }, '-', { cap: 'Realistic' }, { pick: 'Light', from: Object.keys(LIGHT), now: S.light.k }], { w: 256, keep: viewOptions });
   $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
   $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
 }
@@ -1153,7 +1169,7 @@ $('#layouts').onclick = e => {
 /* ---------- mockup strip ---------- */
 const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Close the sketch'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
-$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, axes: true, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
+$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldR: false, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
 /* ---------- keyboard ---------- */
 let pieKey = null;

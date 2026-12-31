@@ -137,7 +137,7 @@ function axisUnder(lens: Lens, x: number, y: number): Taken | Picked | null {
 }
 
 /** What it means as an axis, or why it can't be one. */
-function axisOf(found: Taken | Picked): Taken | string {
+export function axisOf(found: Taken | Picked): Taken | string {
   const taken = "kind" in found ? pickOf("axis", found) : found;
   if (typeof taken === "string") return taken;
   const why = NOT_STRAIGHT[useArray.getState().draft?.kind === "line" ? "line" : "other"];

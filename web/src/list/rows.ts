@@ -1,5 +1,8 @@
 import type { EcadDocument, Joint, Part, RigidGroup, Step } from "@/format";
+import { hasEye } from "@/hiding/eyes";
+import { ORIGIN_NAMES, originThing } from "@/model/origin";
 import type { Picked } from "@/model/selection";
+import { isMarker } from "@/state/edits";
 import { usesOfStep } from "@/state/removing";
 import { builds } from "@/state/repeating";
 
@@ -16,15 +19,28 @@ export interface Group {
 }
 
 export interface Section {
-  /** Nothing for what isn't in a part. */
+  /** Nothing for steps whose part is gone. */
   part?: Part;
   items: (Step | Group)[];
+}
+
+export interface Sections {
+  /** Planes, axes, points and coordinate systems that are in no part, below those of the origin. */
+  reference: (Step | Group)[];
+  /** The sketches that are in no part yet. */
+  sketches: (Step | Group)[];
+  rest: Section[];
 }
 
 export const partKey = (id: string) => `part ${id}`;
 export const stepKey = (id: string) => `step ${id}`;
 export const jointKey = (id: string) => `joint ${id}`;
 export const rigidGroupKey = (id: string) => `rigid_group ${id}`;
+/** The rows that hold what is in no part, and one thing of the origin. */
+export const REFERENCE = "reference";
+export const ORIGIN = "origin";
+export const SKETCHES = "sketches";
+export const originKey = (name: string) => `built-in ${name}`;
 export const groupKey = (part: string, name: string) => `group ${part} ${name}`;
 
 function itemsOf(steps: Step[], part: string) {
@@ -44,15 +60,26 @@ function itemsOf(steps: Step[], part: string) {
   return items;
 }
 
-/** The parts with their steps, and then the steps that aren't in one. */
-export function sectionsOf({ parts, steps }: EcadDocument): Section[] {
+const firstOf = (item: Step | Group) => (item.kind === "group" ? item.steps[0] : item);
+
+/**
+ * What is in no part, and then the parts with their steps. A group that is in no part goes where its
+ * first step goes, so that it stays together.
+ */
+export function sectionsOf({ parts, steps }: EcadDocument): Sections {
   const homes = new Map<string, Step[]>(parts.map(({ id }) => [id, []]));
   const loose: Step[] = [];
   for (const step of steps) (homes.get(step.part ?? "") ?? loose).push(step);
-  return [
-    ...parts.map((part) => ({ part, items: itemsOf(homes.get(part.id) ?? [], part.id) })),
-    ...(loose.length ? [{ items: itemsOf(loose, "") }] : []),
-  ];
+  const items = itemsOf(loose, "");
+  const others = items.filter((item) => !hasEye(firstOf(item)));
+  return {
+    reference: items.filter((item) => isMarker(firstOf(item))),
+    sketches: items.filter((item) => firstOf(item)?.kind === "sketch"),
+    rest: [
+      ...parts.map((part) => ({ part, items: itemsOf(homes.get(part.id) ?? [], part.id) })),
+      ...(others.length ? [{ items: others }] : []),
+    ],
+  };
 }
 
 /** One line of the list, with what clicking it selects. */
@@ -81,11 +108,21 @@ const rowOf = (step: Step, parent?: string): Row => ({
   canFold: false,
 });
 
+const stepsOf = (items: (Step | Group)[]) =>
+  items.flatMap((item) => (item.kind === "group" ? item.steps : [item]));
+
+/** What the row of the reference geometry stands for: that of the origin, and all that is in no part. */
+export const referenceThings = ({ reference }: Sections) => [
+  ...ORIGIN_NAMES.map(originThing),
+  ...stepsOf(reference).map(stepThing),
+];
+export const sketchThings = ({ sketches }: Sections) => stepsOf(sketches).map(stepThing);
+
 /** All rows, also those that are folded away. */
 export function rowsOf(document: EcadDocument): Row[] {
-  const rows = sectionsOf(document).flatMap(({ part, items }) => {
-    const home = part && partKey(part.id);
-    const inside = items.flatMap((item): Row[] =>
+  const sections = sectionsOf(document);
+  const inside = (items: (Step | Group)[], home?: string) =>
+    items.flatMap((item): Row[] =>
       item.kind === "group"
         ? [
             { key: item.key, things: item.steps.map(stepThing), parent: home, canFold: true },
@@ -93,12 +130,29 @@ export function rowsOf(document: EcadDocument): Row[] {
           ]
         : [rowOf(item, home)],
     );
-    return part
+  const { reference, sketches, rest } = sections;
+  const loose: Row[] = [
+    { key: REFERENCE, things: referenceThings(sections), canFold: true },
+    { key: ORIGIN, things: ORIGIN_NAMES.map(originThing), parent: REFERENCE, canFold: true },
+    ...ORIGIN_NAMES.map((name) => ({
+      key: originKey(name),
+      things: [originThing(name)],
+      parent: ORIGIN,
+      canFold: false,
+    })),
+    ...inside(reference, REFERENCE),
+    ...(sketches.length
       ? [
-          { key: partKey(part.id), things: [partThing(part.id)], canFold: inside.length > 0 },
-          ...inside,
+          { key: SKETCHES, things: sketchThings(sections), canFold: true },
+          ...inside(sketches, SKETCHES),
         ]
-      : inside;
+      : []),
+  ];
+  const rows = rest.flatMap(({ part, items }) => {
+    const own = inside(items, part && partKey(part.id));
+    return part
+      ? [{ key: partKey(part.id), things: [partThing(part.id)], canFold: own.length > 0 }, ...own]
+      : own;
   });
   const joints = document.joints.map((joint) => ({
     key: jointKey(joint.id),
@@ -110,7 +164,7 @@ export function rowsOf(document: EcadDocument): Row[] {
     things: [rigidGroupThing(group)],
     canFold: false,
   }));
-  return [...rows, ...joints, ...groups];
+  return [...loose, ...rows, ...joints, ...groups];
 }
 
 /** The rows that a row is folded under, from the nearest one. */

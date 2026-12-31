@@ -90,7 +90,12 @@ export function startSketch(withDrawing = false) {
     startOnPlane(made.on);
     return;
   }
-  const start = selected.length === 1 && selected[0] ? startOn(selected[0]) : undefined;
+  const [only, ...others] = selected;
+  if (only?.kind === "origin" && ORIGIN_PLANES[only.name] && !others.length) {
+    startOnPlane(only.name);
+    return;
+  }
+  const start = only && !others.length ? startOn(only) : undefined;
   if (typeof start === "object") {
     sketchOn(start);
     return;
