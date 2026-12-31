@@ -155,7 +155,7 @@ def trim(
     result = work.trim(keep_start)
     # Never hand over what can't be solved, or what jumps when it is.
     there = look_at(result.sketch, variables, outside).start
-    if _has_jumped(solved, there):
+    if has_jumped(solved, there):
         raise SketchError(
             f"Without that piece of {id}, the constraints would move the rest. Take "
             "out the constraints on it first."
@@ -163,7 +163,7 @@ def trim(
     return result
 
 
-def _has_jumped(before: Place, after: Place) -> bool:
+def has_jumped(before: Place, after: Place) -> bool:
     return any(
         abs(complex(*at) - complex(*before.points[id])) > JUMPED
         for id, at in after.points.items()
@@ -317,7 +317,7 @@ class _Trimmer:
             }
         )
         sketch = self._keep_bends(sketch, {id for it in left for id in points_of(it)})
-        sketch = _write_down(sketch, self.solved, _tied_to(old, own.id))
+        sketch = write_down(sketch, self.solved, tied_to(old, own.id))
         return Trimmed(
             sketch,
             self.flat,
@@ -778,7 +778,7 @@ def _items_of(rule: Constraint | Dimension) -> set[str]:
     return items
 
 
-def _tied_to(sketch: Sketch, id: str) -> set[str]:
+def tied_to(sketch: Sketch, id: str) -> set[str]:
     """All that hangs together with a shape, through shapes and constraints."""
     there = {it.id for it in (*sketch.points, *sketch.shapes)}
     groups = [{shape.id, *points_of(shape)} for shape in sketch.shapes]
@@ -791,7 +791,7 @@ def _tied_to(sketch: Sketch, id: str) -> set[str]:
     return tied
 
 
-def _write_down(sketch: Sketch, solved: Place, tied: set[str]) -> Sketch:
+def write_down(sketch: Sketch, solved: Place, tied: set[str]) -> Sketch:
     """The sketch with these things drawn where they were solved to be. Otherwise they
     could jump, now that less holds them. The rest is left alone, as someone else could
     be changing that."""

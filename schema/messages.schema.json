@@ -32,6 +32,8 @@
         { "$ref": "#/$defs/Sway" },
         { "$ref": "#/$defs/WorkOut" },
         { "$ref": "#/$defs/Trim" },
+        { "$ref": "#/$defs/Join" },
+        { "$ref": "#/$defs/Separate" },
         { "$ref": "#/$defs/LookJoints" },
         { "$ref": "#/$defs/MeetJoint" },
         { "$ref": "#/$defs/DriveJoint" },
@@ -77,6 +79,8 @@
         { "$ref": "#/$defs/Swayed" },
         { "$ref": "#/$defs/WorkedOut" },
         { "$ref": "#/$defs/Trimmed" },
+        { "$ref": "#/$defs/Joined" },
+        { "$ref": "#/$defs/Separated" },
         { "$ref": "#/$defs/JointsLooked" },
         { "$ref": "#/$defs/JointMet" },
         { "$ref": "#/$defs/JointDriven" },
@@ -2015,7 +2019,7 @@
     "Rattled": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "reply_to", "freedoms"],
+      "required": ["kind", "reply_to", "freedoms", "stuck"],
       "properties": {
         "kind": {
           "const": "rattled"
@@ -2026,6 +2030,16 @@
         "freedoms": {
           "type": "array",
           "description": "The points, circles and arcs that move with each one.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "stuck": {
+          "type": "array",
+          "description": "The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.",
           "items": {
             "type": "array",
             "items": {
@@ -2176,6 +2190,111 @@
         "items": {
           "type": "array",
           "items": { "type": "string" }
+        }
+      }
+    },
+    "Join": {
+      "type": "object",
+      "description": "Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "kept", "gone"],
+      "properties": {
+        "kind": {
+          "const": "join"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "kept": {
+          "type": "string",
+          "description": "The point that stays."
+        },
+        "gone": {
+          "type": "string",
+          "description": "The one that goes into it."
+        }
+      }
+    },
+    "Joined": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "clashing"],
+      "properties": {
+        "kind": {
+          "const": "joined"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent",
+          "description": "Left out if the two can't come together."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why they can't, in plain words."
+        },
+        "clashing": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The constraints and dimensions that keep them apart."
+        }
+      }
+    },
+    "Separate": {
+      "type": "object",
+      "description": "Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "point", "new_ids"],
+      "properties": {
+        "kind": {
+          "const": "separate"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "point": {
+          "type": "string",
+          "description": "The first shape keeps it, with all that holds it."
+        },
+        "new_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ids that nothing in the file has or mentions, one for each of the other ends."
+        }
+      }
+    },
+    "Separated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "sketch"],
+      "properties": {
+        "kind": {
+          "const": "separated"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
         }
       }
     },

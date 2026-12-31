@@ -776,6 +776,112 @@ handle = model.add_rigid_group("Handle", [arm, knob])`;
 
 /** The file as the page changes it, the same in Python, and what that starts from if not the plates. */
 /** Each change made here, and in Python. Without Python, the result only has to make sense. */
+/** Everything that can go by a point of a sketch: edges, sketches, planes, lofts, copies and arrays. */
+const pointed = edits.addInsert(
+  {
+    ...matched,
+    documents: [
+      ...matched.documents.map((document) => ({
+        ...document,
+        steps: [
+          ...document.steps,
+          {
+            id: "soft",
+            name: "Soft",
+            kind: "fillet",
+            part: "base",
+            groups: [
+              { radius: 2, edges: ["base/p1", "base/p4"] },
+              { radius: 1, edges: ["base/p3"] },
+            ],
+          },
+          {
+            id: "tips",
+            name: "Tips",
+            kind: "chamfer",
+            part: "base",
+            groups: [
+              {
+                distance: 1,
+                edges: ["soft/side(base/p1+base/p3) & soft/side(base/p2) & base/top"],
+              },
+            ],
+          },
+          {
+            id: "tied",
+            name: "Tied",
+            kind: "sketch",
+            on: "soft/side(base/p1)",
+            points: [
+              { id: "p1", at: [1, 1] },
+              { id: "p10", at: [2, 1] },
+            ],
+            shapes: [],
+            constraints: [
+              { id: "c1", kind: "coincident", items: ["p1", "base-outline/p1"] },
+              { id: "c2", kind: "horizontal", items: ["p1", "base-outline/p3"] },
+              { id: "c3", kind: "horizontal", items: ["p1", "arm-outline/p1"] },
+            ],
+            dimensions: [],
+          },
+          {
+            id: "row",
+            name: "Row",
+            kind: "array",
+            part: "base",
+            repeats: ["base-hole"],
+            shape: { kind: "points", sketch: "base-outline", first: "p1" },
+          },
+          {
+            id: "rim",
+            name: "Rim",
+            kind: "fillet",
+            part: "part-1",
+            groups: [{ radius: 1, edges: ["loft-1/p1(s1-s2)", "loft-1/p1(s2)", "loft-1/p3(s1)"] }],
+          },
+        ] satisfies EcadFile["documents"][number]["steps"],
+      })),
+      {
+        id: "yard",
+        name: "Yard",
+        parts: [],
+        steps: [],
+        joints: [],
+      },
+    ],
+  },
+  "yard",
+  { original: "base" },
+);
+const pointedAt: EcadFile = {
+  ...pointed,
+  documents: pointed.documents.map((document) =>
+    document.id === "yard"
+      ? {
+          ...document,
+          steps: [
+            ...document.steps,
+            {
+              id: "far",
+              name: "Far",
+              kind: "fillet",
+              part: "base-2",
+              groups: [{ radius: 1, edges: ["base-2/base/p1", "base-2/base/p2"] }],
+            },
+          ],
+        }
+      : document,
+  ),
+};
+/** One corner of the outline goes by another. Python follows it as `join` does. */
+const following = (gone: string, kept: string): [EcadFile, string, EcadFile] => [
+  edits.followPoint(pointedAt, pointedAt.documents[0]!, "base-outline", gone, kept),
+  `
+from everydaycad import renaming
+renaming.follow_point(model.file, model.file.documents[0], "base-outline", "${gone}", "${kept}")`,
+  pointedAt,
+];
+
 const changes: Record<string, [EcadFile, python?: string, start?: EcadFile]> = {
   "a new file": [edits.newFile("Two plates"), 'model = ecad.new("Two plates")'],
   "new ids": [
@@ -1995,6 +2101,8 @@ model.steps["base-hole"].group = model.steps["base-hole-outline"].group = "Pin h
     edits.changeSketch(plates, "base-outline", (sketch) => reshape.remove(sketch, ["l3"])),
     'model.sketches["base-outline"].remove_items("l3")',
   ],
+  "what goes by a point that went into a later one": following("p1", "p4"),
+  "what goes by a point that went into an earlier one": following("p3", "p1"),
   "an imported drawing": [brought, broughtInPython],
   "the same drawing again, under another name": [
     broughtIn(brought),
@@ -2135,6 +2243,20 @@ test("the page and the Python API make the same changes", () => {
     FUNCTIONS: sorted(edits.FUNCTIONS),
   });
 }, 60_000);
+
+/** The corners of the outline that something else goes by. */
+const used = (file: EcadFile) =>
+  ["p1", "p2", "p3", "p4"].filter((id) =>
+    edits.usesPoint(file, file.documents[0]!, "base-outline", id),
+  );
+
+test("the page knows which points later steps go by", () => {
+  expect(used(pointedAt)).toEqual(["p1", "p2", "p3", "p4"]);
+  const after = following("p3", "p1")[0];
+  expect(used(after)).toEqual(["p1", "p2", "p4"]);
+  expect(used(following("p1", "p4")[0])).toEqual(["p2", "p3", "p4"]);
+  expect(JSON.stringify(after)).toContain("arm-outline/p1");
+});
 
 interface Schema {
   $defs: Record<string, { properties?: Record<string, object> }>;

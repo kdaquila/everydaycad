@@ -3,7 +3,7 @@ import { BOTH_FIXED, isAxis, isFixed, whyNotAxis } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { readMarker } from "@/sketch/markers";
 import { edgeCalled, isOutside } from "@/sketch/outside";
-import { partnerOf, typeOf } from "@/sketch/handles";
+import { endsAt, partnerOf, typeOf } from "@/sketch/handles";
 import type { Constraint } from "@/sketch/rules";
 import { whyNotType, withoutOwnPoints } from "@/sketch/tools/editing/reshape";
 import { newItemId } from "@/state/edits";
@@ -37,8 +37,14 @@ export type NewRule = WithoutId<Constraint>;
 /**
  * What the picks so far come to: finished, or why not, or nothing if there is more to pick. A curve
  * goes on smoothly from another thing by the type of the point they share, so that takes no constraint.
+ * Two ends become one point, which takes none either.
  */
-export type Outcome = { rules: NewRule[] } | { problem: string } | { smooth: string } | undefined;
+export type Outcome =
+  | { rules: NewRule[] }
+  | { problem: string }
+  | { smooth: string }
+  | { join: [string, string] }
+  | undefined;
 
 /** What an id is to a constraint. */
 export function kindOf(sketch: Sketch, id: string): Kind | undefined {
@@ -77,6 +83,8 @@ function coincident(sketch: Sketch, picks: Pick[]): Outcome {
   if (point.kind === "point") {
     if (other.kind === "line" && other.isMiddle)
       return { rules: [pair("midpoint", point.id, other.id)] };
+    const areEnds = [point, other].every(({ id }) => endsAt(sketch, id).length);
+    if (areEnds) return { join: [a.id, b.id] };
     return { rules: [pair("coincident", point.id, other.id)] };
   }
   if (a.kind === "line" && b.kind === "line") {

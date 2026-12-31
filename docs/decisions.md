@@ -178,6 +178,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 ### Constraints
 
 - Coincident covers midpoint, concentric, collinear and pierce, decided by what you click.
+  - On two ends of lines, arcs, curves or conics it makes one point of them, without a constraint. Separate, in the panel of a point, takes it apart again. The line that was drawn first keeps what held the point.
 - Also Horizontal / Vertical, Tangent, Equal, Parallel, Perpendicular, Symmetry and Polygon. Polygon keeps a closed shape's sides equally long and its corners equal.
 - One Dimension tool works out horizontal, vertical or direct distance, radius, diameter and angle.
 - Every constraint has an icon you can click, and every dimension is drawn in full.

@@ -512,6 +512,10 @@ export const putOn = (sketch: string, on: string) =>
 export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
   change((file) => edits.putTrimmed(file, sketch, picks));
 
+/** One point in place of two ends, for all that went by either, as one step to undo. */
+export const putJoined = (sketch: Sketch, gone: string, kept: string) =>
+  change((file) => edits.putJoined(file, sketch, gone, kept));
+
 /**
  * Changes the lines of a sketch, and lets the extrudes that take some of its areas follow, and the
  * sweeps that go along a line that was split or joined.
