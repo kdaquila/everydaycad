@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vite-plus/test";
 
 import type { Sketch } from "@/format";
@@ -289,7 +289,13 @@ test("pointing at Delete in the panel shows what else would go", async () => {
     dimensions: [{ id: "d1", kind: "distance", items: ["l2"], value: 20 }],
   });
   await rightClick([40, 20]);
-  await user.hover(panel().getByRole("button", { name: "Delete" }));
+  const button = panel().getByRole("button", { name: "Delete" });
+  // It opened under a mouse that stays still.
+  fireEvent.pointerMove(button);
+  expect(useEditing.getState().doomed).toEqual([]);
+  const moved = createEvent.pointerMove(button);
+  Object.defineProperty(moved, "movementX", { value: 1 });
+  fireEvent(button, moved);
   expect(useEditing.getState().doomed).toEqual(["l2", "d1"]);
   // The panel goes away under the mouse.
   await user.keyboard("{Escape}");
@@ -416,4 +422,18 @@ test("the panel says how far a drag has gone", async () => {
     expect(panel().getByLabelText(/^Move along Y/)).toHaveProperty("value", "10");
   });
   expect(panel().getByLabelText(/^Move along X/)).toHaveProperty("value", "");
+});
+
+test("a double click on a point doesn't press what the panel opens there", async () => {
+  await openInPage(box);
+  await click([40, 30]);
+  const remove = panel().getByRole("button", { name: /^Delete, leave/ });
+  // The second half of it, which the panel now gets.
+  fireEvent.mouseDown(remove, { detail: 2 });
+  fireEvent.click(remove, { detail: 2 });
+  expect(canUndo()).toBe(false);
+
+  fireEvent.mouseDown(remove, { detail: 1 });
+  fireEvent.click(remove, { detail: 1 });
+  expect(canUndo()).toBe(true);
 });

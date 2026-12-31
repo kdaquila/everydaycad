@@ -23,7 +23,7 @@ type Fields = Typed & { rho?: string };
 const NOTHING: Fields = { x: "", y: "", turn: "", rho: "" };
 const ABOUT_RHO =
   "How far the curve goes towards its corner. Less than 0.5 is part of an ellipse, 0.5 a parabola, and more a hyperbola. A variable or formula works too.";
-const row = "grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 pl-1.5";
+const row = "grid grid-cols-[58px_minmax(0,1fr)] items-center gap-2 px-1.5";
 
 /** The rho of a conic curve, if it is the only thing here. One that is projected goes by its edge. */
 function rhoOfOnly(sketch: Sketch, items: string[]) {
@@ -143,9 +143,9 @@ export function MoveRows({ sketch, items }: { sketch: Sketch; items: string[] })
           </label>
         </Tip>
       )}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 pr-1.5">
         {canShowTurn(sketch, items) && (
-          <label className="grid grid-cols-[52px_60px_auto] items-center gap-2 pl-1.5">
+          <label className="grid grid-cols-[58px_60px_auto] items-center gap-2 px-1.5">
             Turn {field("turn", "Turn, in degrees")}
             <span className="-ml-1">°</span>
           </label>

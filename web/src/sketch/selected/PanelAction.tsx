@@ -20,14 +20,14 @@ export function PanelAction({
         aria-label={name}
         aria-pressed={isOn}
         aria-keyshortcuts={shortcut?.replace("Del", "Delete")}
-        className="group/action flex h-control w-full shrink-0 items-center gap-2.5 rounded-control px-1.5 text-left hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
+        className="group/action flex h-control w-full shrink-0 items-center gap-1.5 rounded-control px-1.5 text-left hover:bg-raised aria-disabled:text-unavailable aria-pressed:bg-accent aria-pressed:text-on-accent"
         onClick={() => !whyNot && onClick()}
       >
         <span className="contents group-aria-disabled/action:[&_svg]:opacity-45">
           <Icon name={icon} />
         </span>
         <span className="truncate">{name}</span>
-        <span className="ml-auto text-small text-muted group-aria-pressed/action:text-current">
+        <span className="ml-auto text-small tracking-tight whitespace-nowrap text-muted group-aria-pressed/action:text-current">
           {shortcut}
         </span>
       </button>

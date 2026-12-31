@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Sketch } from "@/format";
 import { isSame } from "@/isSame";
@@ -88,7 +88,10 @@ function DeleteAction({
   return (
     <div
       role="presentation"
-      onPointerEnter={() => setIsAimedAt(true)}
+      onPointerMove={({ movementX, movementY }) => {
+        // Not while the panel only just opened under a mouse that stays still.
+        if (movementX !== 0 || movementY !== 0) setIsAimedAt(true);
+      }}
       onPointerLeave={() => setIsAimedAt(false)}
       onFocus={() => setIsAimedAt(true)}
       onBlur={() => setIsAimedAt(false)}
@@ -380,6 +383,24 @@ export function placeBy(panel: Bounds, view: { width: number; height: number }) 
   return { left: beside, top, maxHeight: view.height - top - EDGE };
 }
 
+/**
+ * Whether the click under way began with a press somewhere else. The panel can open right where
+ * something was clicked, and the second half of a double click mustn't press Delete there.
+ */
+function useStrayClicks(panel: RefObject<HTMLElement | null>) {
+  // It opens because of a click on something else.
+  const isStray = useRef(true);
+  useEffect(() => {
+    const onPress = ({ detail, target }: MouseEvent) => {
+      if (detail > 1) return;
+      isStray.current = !(target instanceof Node && panel.current?.contains(target));
+    };
+    window.addEventListener("mousedown", onPress, { capture: true });
+    return () => window.removeEventListener("mousedown", onPress, { capture: true });
+  }, [panel]);
+  return isStray;
+}
+
 /** The panel of what is selected in the open sketch. It is there while no tool is in use. */
 export function SelectionPanel() {
   const sketch = useOpenSketch();
@@ -402,6 +423,7 @@ function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: 
   // That one opens in the same place, for a moment. What is typed here stays meanwhile.
   const isCovered = useNewVariable((state) => state.draft !== undefined);
   const { title } = sortOut(sketch, ids);
+  const isStray = useStrayClicks(element);
 
   // Before it is drawn, so that what has to stay clear of it never jumps.
   useLayoutEffect(() => measure(element.current));
@@ -426,6 +448,13 @@ function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: 
         // A drag goes on under it.
         isDragged && "pointer-events-none",
       )}
+      onMouseDownCapture={(event) => {
+        // Or the button would get the keyboard.
+        if (event.detail > 1 && isStray.current) event.preventDefault();
+      }}
+      onClickCapture={(event) => {
+        if (event.detail > 1 && isStray.current) event.stopPropagation();
+      }}
       style={{ width: WIDTH, ...placeBy(panel, { width: innerWidth, height: innerHeight }) }}
     >
       <header className="flex h-tool shrink-0 items-center bg-input pl-3 font-semibold">
@@ -441,7 +470,7 @@ function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: 
           </button>
         </Tip>
       </header>
-      <div className="min-h-0 overflow-x-hidden overflow-y-auto px-2 py-2.5 [scrollbar-width:thin]">
+      <div className="min-h-0 overflow-x-hidden overflow-y-auto px-1.5 py-2 [scrollbar-width:thin]">
         <Contents sketch={sketch} ids={ids} />
       </div>
     </section>
