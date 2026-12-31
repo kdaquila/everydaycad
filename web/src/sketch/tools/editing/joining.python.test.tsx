@@ -189,7 +189,10 @@ test("after Separate, the end that nothing holds can be dragged away", async () 
   await choose(/^Separate/);
   await act(settled);
   await drag([0, 0], [-10, 5], [-15, 10]);
-  const at = (id: string) => sketchNow().points.find((point) => point.id === id)?.at;
-  expect(at("p1")).toEqual([0, 0]);
-  expect(at("p4")).toEqual([-15, 10]);
+  expect(sketchNow().points).toMatchObject([
+    { id: "p1", at: [0, 0] },
+    { id: "p2" },
+    { id: "p3" },
+    { id: "p4", at: [-15, 10] },
+  ]);
 });
