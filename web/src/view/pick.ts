@@ -192,6 +192,12 @@ interface Off {
   depth: number;
 }
 
+/** What is around something on a plane, in the plane's own x and y. */
+export interface FlatBox {
+  low: Position;
+  high: Position;
+}
+
 /**
  * How far things on a plane are from a pixel, if that is less than `limit`. Plain numbers and nothing to
  * remember, as an imported drawing has tens of thousands of lines, and this runs for every mouse move.
@@ -212,6 +218,28 @@ export function flatScreenOf({ camera, width, height }: Lens, { at, x: across, y
     rowOf(3),
   ];
 
+  /**
+   * Whether something in a box on the plane can be within `limit` of a pixel. Asking this first leaves
+   * only a few things to look at.
+   */
+  const canBeNear = (x: number, y: number, { low, high }: FlatBox, limit: number) => {
+    let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let corner = 0; corner < 4; corner++) {
+      const u = corner & 1 ? high[0] : low[0];
+      const v = corner & 2 ? high[1] : low[1];
+      const w = wa * u + wb * v + wc;
+      // Some of it is behind the camera, so its corners say nothing.
+      if (w <= nearest) return true;
+      const along = (((xa * u + xb * v + xc) / w + 1) / 2) * width;
+      const down = ((1 - (ya * u + yb * v + yc) / w) / 2) * height;
+      left = Math.min(left, along);
+      right = Math.max(right, along);
+      top = Math.min(top, down);
+      bottom = Math.max(bottom, down);
+    }
+    return x > left - limit && x < right + limit && y > top - limit && y < bottom + limit;
+  };
+
   const offPoint = (x: number, y: number, [u, v]: Position, limit: number): Off | undefined => {
     const w = wa * u + wb * v + wc;
     if (w <= nearest) return undefined;
@@ -229,8 +257,10 @@ export function flatScreenOf({ camera, width, height }: Lens, { at, x: across, y
     to: Position,
     limit: number,
   ): Off | undefined => {
-    let [u1, v1] = from;
-    let [u2, v2] = to;
+    let u1 = from[0];
+    let v1 = from[1];
+    let u2 = to[0];
+    let v2 = to[1];
     let w1 = wa * u1 + wb * v1 + wc;
     let w2 = wa * u2 + wb * v2 + wc;
     if (w1 <= nearest && w2 <= nearest) return undefined;
@@ -254,7 +284,7 @@ export function flatScreenOf({ camera, width, height }: Lens, { at, x: across, y
     const [near, far] = [(za * u1 + zb * v1 + zc) / w1, (za * u2 + zb * v2 + zc) / w2];
     return { off, depth: near + part * (far - near) };
   };
-  return { offPoint, offLine };
+  return { canBeNear, offPoint, offLine };
 }
 
 /** Corners and edges close to the mouse, whether or not something is in front of them. */

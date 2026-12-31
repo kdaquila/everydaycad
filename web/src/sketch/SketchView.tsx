@@ -243,6 +243,26 @@ const ALL = {
   held: () => "held",
 };
 
+/** What is drawn of a sketch that isn't open. The mouse on one of them doesn't draw the others again. */
+const Closed = memo(function Closed(props: {
+  sketch: Sketch;
+  built: Built;
+  look: keyof typeof ALL;
+  isAimed: boolean;
+}) {
+  const { sketch, built, look, isAimed } = props;
+  const { points } = solvedIn(sketch, built);
+  return (
+    <>
+      <Lines sketch={sketch} built={built} colorOf={ALL[look]} width={isAimed ? 3 : 2} />
+      {loosePoints(sketch).map((id) => {
+        const [x, y] = points.get(id)!;
+        return <PointDot key={id} at={[x, y, 0]} color={look} size={isAimed ? 11 : 9} />;
+      })}
+    </>
+  );
+});
+
 /** Sketches that nothing has been made from yet, and those that a tool needs. */
 function OtherSketches() {
   // While a tool is open, it can go on to pick from what it was made of.
@@ -270,21 +290,11 @@ function OtherSketches() {
     const place = placeOf(step, built);
     if (!place) return null;
     const isAimed = step.id === aimed;
-    const color = doomed.has(step.id)
-      ? "error"
-      : chosen.has(step.id)
-        ? "selected"
-        : isAimed
-          ? "hovered"
-          : "held";
-    const { points } = solvedIn(step, built);
+    const own = chosen.has(step.id) ? "selected" : isAimed ? "hovered" : "held";
+    const look = doomed.has(step.id) ? "error" : own;
     return (
       <OnPlane key={step.id} plane={placedPlane(place.plane, partAt(step.part))}>
-        <Lines sketch={step} built={built} colorOf={ALL[color]} width={isAimed ? 3 : 2} />
-        {loosePoints(step).map((id) => {
-          const [x, y] = points.get(id)!;
-          return <PointDot key={id} at={[x, y, 0]} color={color} size={isAimed ? 11 : 9} />;
-        })}
+        <Closed sketch={step} built={built} look={look} isAimed={isAimed} />
       </OnPlane>
     );
   });
