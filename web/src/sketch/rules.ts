@@ -43,7 +43,8 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
     if (drawn) {
       const { other, item } = drawn;
       const shape = other.shapes.find((each) => each.id === item);
-      return `${shape?.name ?? kindCalled(drawn) ?? "line"} of ${other.name}`;
+      const called = shape?.name ?? kindCalled(drawn);
+      return called ? `${called} of ${other.name}` : `something in ${other.name}`;
     }
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
     return step ? `edge of ${step.name}` : "outside edge";
