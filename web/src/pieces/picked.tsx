@@ -21,8 +21,7 @@ interface RowProps {
 
 /**
  * A face or an edge in a panel. Two can have the same words, so the one under the mouse lights up in
- * the view. A lost one can be picked again, in the view or
- * from a list.
+ * the view. A lost one can be picked again, in the view or from a list.
  */
 export function PickedRow(props: RowProps) {
   const { thing, describe, trouble, isReplacing, onRemove, onPickAgain, onChoose } = props;
