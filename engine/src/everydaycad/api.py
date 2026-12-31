@@ -9637,7 +9637,7 @@ class Sketch(Step[ft.Sketch]):
         that are in this sketch already stay as they are. If one of the others can't be
         in it, `SketchError` says which ones and why, and then nothing changes."""
         from everydaycad.places import all_of
-        from everydaycad.quarters import TILTED, quarter_names, quarters, which_quarter
+        from everydaycad.quarters import TILTED, quarter_names, quarters, which_quarters
         from everydaycad.relations import SketchError
         from everydaycad.shapes import NameLost, find, find_edge, find_shapes
         from everydaycad.told import read_quarter
@@ -9672,11 +9672,11 @@ class Sketch(Step[ft.Sketch]):
         names = list[str]()
         for at, edge in enumerate(around):
             if all_of(plane, edge.shape) != TILTED:
-                names += [] if at in there else [edge.name]
+                names += [] if "" in there.get(at, []) else [edge.name]
                 continue
             exact = find_edge(edge.name, built.parts.values())[0]
             parts = quarters(plane, exact)
-            known = {which_quarter(parts, it) for it in there.get(at, []) if it}
+            known = which_quarters(parts, [it for it in there.get(at, []) if it])
             four = quarter_names(plane, exact, edge.name)
             names += [it for number, it in enumerate(four) if number not in known]
         if not names:

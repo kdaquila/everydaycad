@@ -17,7 +17,7 @@ import {
   quartersOf,
   readQuarter,
   TILTED,
-  whichQuarter,
+  whichQuarters,
 } from "./quarters";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -27,7 +27,7 @@ import everydaycad as ecad
 from build123d import Plane, Vector
 from everydaycad.drawing import draw
 from everydaycad.places import all_of
-from everydaycad.quarters import quarter_names, quarters, which_quarter
+from everydaycad.quarters import quarter_names, quarters, which_quarters
 from everydaycad.rebuild import rebuild
 from everydaycad.worker import Build, pack
 
@@ -50,7 +50,8 @@ rng = random.Random(392)
 ways = [(1, 1, 1), (1, -1, 0), (0, 1, 1), (1e-5, 0, 1), (0, 1, 1e-5), (0, 1, 1e-7), (0, 0, 1), (1, 0, 0), (-0.24, 0, 1)]
 ways += [tuple(rng.gauss(0, 1) for _ in range(3)) for _ in range(40)]
 planes = [Plane((1, 2, 3), z_dir=way) for way in ways]
-WORDS = ("x", "-y and z", "x and y", "x and -y and z")
+WORDS = [["x"], ["-y and z"], ["x and y"], ["x and -y and z"], ["x and y", "x and -y", "-x and y", "-x and -y"]]
+WORDS += [["x", "x and y", "y"], ["y", "-y", "z", "-z", "x"]]
 
 def seen(plane, edge):
     whole = all_of(plane, edge)
@@ -61,7 +62,7 @@ def seen(plane, edge):
     return {
         "whole": whole,
         "quarters": {name: {"points": it.seen.points, "rho": it.seen.rho} for name, it in zip(names, found)},
-        "fits": [None if (at := which_quarter(found, words)) is None else names[at] for words in WORDS],
+        "fits": [[None if at is None else names[at] for at in which_quarters(found, words)] for words in WORDS],
     }
 
 answer = [
@@ -78,11 +79,11 @@ type Place = [number, number, number];
 interface Seen {
   whole: string | OutsideShape["points"];
   quarters: Record<string, OutsideShape>;
-  fits: (string | null)[];
+  fits: (string | null)[][];
 }
 interface Answer {
   message: string;
-  words: string[];
+  words: string[][];
   answer: { at: Place; x: Place; y: Place; out: Place; seen: Seen[][] }[];
 }
 
@@ -135,14 +136,15 @@ test("quarters are the same here as in the engine", () => {
           const [ours, exact] = [quarters[each]!.seen, theirs.quarters[name]!];
           expect([where, name, isNear(ours.points, exact.points)]).toEqual([where, name, true]);
           expect(ours.rho).toBeCloseTo(exact.rho!, 12);
-          expect(whichQuarter(quarters, readQuarter(name)!.toward)).toBe(quarters[each]);
+          expect(whichQuarters(quarters, [readQuarter(name)!.toward])).toEqual([quarters[each]]);
         }
-        const fits = words.map((each) => {
-          const found = whichQuarter(quarters, each);
-          return found ? names[quarters.indexOf(found)] : null;
-        });
+        const fits = words.map((each) =>
+          whichQuarters(quarters, each).map((found) =>
+            found ? names[quarters.indexOf(found)] : null,
+          ),
+        );
         expect([where, fits]).toEqual([where, theirs.fits]);
-        count.clear += fits.filter((each) => each !== null).length;
+        count.clear += fits.flat().filter((each) => each !== null).length;
       }
     }
   }

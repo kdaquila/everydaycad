@@ -19,7 +19,7 @@ import {
   readQuarter,
   type Ring,
   TILTED,
-  whichQuarter,
+  whichQuarters,
   wholeRing,
 } from "./quarters";
 import { IN_PIECES, readSide, sideCalled, type Stretch } from "./sides";
@@ -435,17 +435,14 @@ function quarterCalled(sketch: Sketch, name: string): OutsideShape | undefined {
   const { edge, toward } = readQuarter(name)!;
   const tilted = tiltedCalled(sketch, edge);
   if (!tilted) return undefined;
+  const mine = sketch.constraints.flatMap(({ kind, items }) => {
+    const other = kind === "projected" ? readQuarter(items[1]) : undefined;
+    return other && isSameEdge(other.edge, edge) ? [[items[1], other.toward] as const] : [];
+  });
+  const names = new Map(mine);
+  const there = names.has(name) ? names : new Map([[name, toward]]);
   const quarters = quartersOf(tilted.plane, tilted.ring);
-  const found = whichQuarter(quarters, toward);
-  // Two names of one circle can end up at the same quarter of it. Only the first one has that.
-  for (const { kind, items } of sketch.constraints) {
-    if (kind !== "projected") continue;
-    if (items[1] === name) break;
-    const other = readQuarter(items[1]);
-    if (!found || !other || !isSameEdge(other.edge, edge)) continue;
-    const isMine = sketch.constraints.some((it) => it.kind === kind && it.items[1] === name);
-    if (isMine && whichQuarter(quarters, other.toward) === found) return undefined;
-  }
+  const found = whichQuarters(quarters, [...there.values()])[[...there.keys()].indexOf(name)];
   return found?.seen;
 }
 

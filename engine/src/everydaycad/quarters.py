@@ -9,6 +9,7 @@ The page does the same in `web/src/sketch/quarters.ts`, and `quarters.python.tes
 compares them.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import atan2, cos, sin, sqrt
 
@@ -16,7 +17,7 @@ from build123d import Edge, GeomType, Plane, Vector
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 
 from everydaycad.outside import Fixed
-from everydaycad.told import OnQuarter, along, which_way
+from everydaycad.told import OnQuarter, along, which_ways
 
 RHO = sqrt(2) - 1
 """Of a conic that is a quarter of an ellipse, from one axis to the other."""
@@ -62,6 +63,16 @@ class Quarter:
     toward: Vector
     """From the middle to it, in the document, with a length of 1."""
     seen: Fixed
+
+
+@dataclass(frozen=True)
+class Among:
+    """A quarter that a sketch has, with all that it has of the same circle."""
+
+    edge: str
+    towards: tuple[str, ...]
+    at: int
+    """Which of those it is."""
 
 
 def is_ring(edge: Edge) -> bool:
@@ -144,14 +155,14 @@ def quarter_names(plane: Plane, edge: Edge, name: str) -> list[str]:
     ]
 
 
-def which_quarter(found: list[Quarter], toward: str) -> int | None:
-    """The one that a name says. None if two are about as near: then the ellipse has
-    turned so much that either could be meant."""
+def which_quarters(found: list[Quarter], towards: Sequence[str]) -> list[int | None]:
+    """The ones that names of one circle say. None if the ellipse has turned so much
+    that others could be meant as well."""
     ways = [(it.toward.X, it.toward.Y, it.toward.Z) for it in found]
-    return which_way(toward, ways)
+    return which_ways(towards, ways)
 
 
-def quarter(plane: Plane, edge: Edge, whole: Fixed | str, toward: str) -> Fixed:
+def quarter(plane: Plane, edge: Edge, whole: Fixed | str, among: Among) -> Fixed:
     """The one that a name says. `whole` is what `places.all_of` says to the edge.
     Raises `NoQuarter` if there is none."""
     if whole != TILTED:
@@ -165,7 +176,7 @@ def quarter(plane: Plane, edge: Edge, whole: Fixed | str, toward: str) -> Fixed:
             why = "has another shape now"
         raise NoQuarter(f"The tilted circle that this was projected from {why}.")
     found = quarters(plane, edge)
-    at = which_quarter(found, toward)
+    at = which_quarters(found, among.towards)[among.at]
     if at is None:
         raise NoQuarter(TURNED)
     return found[at].seen

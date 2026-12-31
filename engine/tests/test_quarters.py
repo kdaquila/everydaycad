@@ -10,6 +10,7 @@ from build123d import Edge, Plane, Vector
 import everydaycad as ecad
 from everydaycad import format_types as ft
 from everydaycad.api import Model, Part, Sketch
+from everydaycad.outside import Fixed
 from everydaycad.places import all_of
 from everydaycad.quarters import (
     STANDS_UP,
@@ -17,7 +18,7 @@ from everydaycad.quarters import (
     quarter_names,
     quarters,
     ring,
-    which_quarter,
+    which_quarters,
 )
 from everydaycad.relations import SketchError
 from everydaycad.since import needed_by
@@ -88,7 +89,7 @@ def test_a_name_just_made_fits_one_quarter_and_all_four_are_the_ellipse():
         assert len({*names}) == 4
         for number, name in enumerate(names):
             assert (told := read_quarter(name))
-            assert which_quarter(found, told.toward) == number
+            assert which_quarters(found, [told.toward]) == [number]
         shape = ring(sketch, edge)
         assert shape
         for each in found:
@@ -171,7 +172,43 @@ def test_what_lies_flat_or_stands_straight_up_is_not_tilted():
     assert all_of(Plane.XY, edge) != TILTED
     assert all_of(Plane.XZ, edge) != TILTED  # That is a line.
     leaning = Plane((0, 0, 0), z_dir=(0, 1, 1e-7))
-    assert all_of(leaning, Edge.make_ellipse(9, 5, Plane.XY)) == STANDS_UP
+    seen = all_of(leaning, Edge.make_ellipse(9, 5, Plane.XY))
+    assert isinstance(seen, Fixed)
+    [a, b] = seen.points
+    assert math.dist(a, b) == pytest.approx(18)
+    hardly = Plane((0, 0, 0), z_dir=(0, 1, 5e-6))
+    assert all_of(hardly, Edge.make_ellipse(9, 5, Plane.XY)) == STANDS_UP
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ((25, 0), (72, 0)),
+        ((72, 0), (20, 0)),
+        ((15, 8), (15, 3)),
+        ((21, -10), (21, -13)),
+    ],
+)
+def test_all_four_together_say_which_is_which(
+    before: tuple[float, float], after: tuple[float, float]
+):
+    """Each by itself is about halfway between two of them there."""
+    peg = Peg(*before)
+    peg.over.project(peg.over.quarters(RIM))
+    peg.lean(*after)
+    assert peg.messages() == []
+    assert peg.over.freedoms == []
+
+
+def test_a_whole_face_once_a_circle_has_another_shape(peg: Peg):
+    """What is lost doesn't count as being there."""
+    peg.over.project(peg.over.quarters(RIM))
+    peg.lean(0, 0)
+    assert len(peg.over.project_face(peg.peg.top)) == 1
+    flat = Peg(0, 0)
+    flat.over.project(RIM)
+    flat.lean(30, 20)
+    assert len(flat.over.project_face(flat.peg.top)) == 4
 
 
 def test_a_second_name_for_the_same_quarter_is_flagged(peg: Peg):

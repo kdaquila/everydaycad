@@ -20,8 +20,8 @@ const RHO = Math.SQRT2 - 1;
 const LEVEL = 1e-6;
 const LOOKS_ROUND = 1e-8;
 const NARROWEST = 1e-4;
-/** How much better than the next one a way has to fit. As in `told.py`. */
-const NEARER = 0.35;
+/** How much better than any other way round the names have to fit. As in `told.py`. */
+const NEARER = 0.25;
 const WITHIN = 0.5;
 
 /** What `wholeAlong` says to a whole circle or ellipse that this is for. */
@@ -86,9 +86,8 @@ function seenRing(plane: Plane, { center, long: one, short: other, isCircle }: R
 export function wholeRing(plane: Plane, ring: Ring): OutsideShape | string {
   const { at, long, short, isFlat } = seenRing(plane, ring);
   const [most, least] = [Math.hypot(...long), Math.hypot(...short)];
-  if (ring.isCircle && least <= LEVEL * most)
-    return { points: [plus(at, times(long, -1)), plus(at, long)] };
-  if (least <= Math.max(LEVEL * most, NARROWEST)) return STANDS_UP;
+  if (least <= LEVEL * most) return { points: [plus(at, times(long, -1)), plus(at, long)] };
+  if (least <= NARROWEST) return STANDS_UP;
   return isFlat ? { points: [at], radius: (most + least) / 2 } : TILTED;
 }
 
@@ -113,13 +112,42 @@ export const quarterNames = (plane: Plane, ring: Ring, edge: string) =>
 
 const fitOf = (words: string, { toward }: Quarter) => new Vector3(...saidWay(words)).dot(toward);
 
-/** The one that a name says. Nothing if two are about as near, as either could be meant then. */
-export function whichQuarter(quarters: Quarter[], toward: string): Quarter | undefined {
-  const [best, next] = quarters
-    .map((quarter) => ({ quarter, fit: fitOf(toward, quarter) }))
-    .toSorted((a, b) => b.fit - a.fit);
-  if (!best || best.fit <= WITHIN) return undefined;
-  return best.fit - (next?.fit ?? -1) > NEARER ? best.quarter : undefined;
+/** All ways to pick this many of these, in every order. */
+const picks = (from: number[], count: number): number[][] =>
+  count
+    ? from.flatMap((first) =>
+        picks(
+          from.filter((each) => each !== first),
+          count - 1,
+        ).map((rest) => [first, ...rest]),
+      )
+    : [[]];
+
+/**
+ * The ones that names of one circle say, or nothing if others could be meant as well. The names decide
+ * together: one can be about halfway between two while the others leave no doubt. No two get the same.
+ */
+export function whichQuarters(quarters: Quarter[], towards: string[]): (Quarter | undefined)[] {
+  const fit = towards.map((words) => quarters.map((quarter) => fitOf(words, quarter)));
+  const best = fit.map((sizes) => Math.max(...sizes));
+  const found = towards.map(() => -1);
+  // The one that fits best comes first, or else the one that was there first.
+  const order = [...best.keys()].toSorted(
+    (a, b) => Number(best[b]!.toFixed(9)) - Number(best[a]!.toFixed(9)),
+  );
+  for (const at of order) {
+    // Right between two, it is the one that no other has.
+    const free = fit[at]!.findIndex((size, way) => best[at]! - size < 1e-9 && !found.includes(way));
+    if (best[at]! > WITHIN) found[at] = free;
+  }
+  const those = found.flatMap((way, at) => (way < 0 ? [] : [{ sizes: fit[at]!, way }]));
+  const isClear = picks([...quarters.keys()], those.length).every((other) => {
+    const better = those.flatMap(({ sizes, way }, at) =>
+      way === other[at] ? [] : [sizes[way]! - sizes[other[at]!]!],
+    );
+    return !better.length || better.reduce((a, b) => a + b, 0) > NEARER * better.length;
+  });
+  return found.map((way) => (isClear ? quarters[way] : undefined));
 }
 
 /**

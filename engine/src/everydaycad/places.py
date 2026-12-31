@@ -451,6 +451,10 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
             start, end = end, start
         return Fixed([(x, y), start, end], flat.radius)
     if whole := ring(plane, edge):
+        if abs(whole.short) <= LEVEL * abs(whole.long):
+            ends = [whole.center + it for it in (whole.long, -whole.long)]
+            a, b = ((_exact(it.real), _exact(it.imag)) for it in ends)
+            return _pointing(a, b)
         if whole.is_upright:
             return STANDS_UP
         if not whole.is_round:

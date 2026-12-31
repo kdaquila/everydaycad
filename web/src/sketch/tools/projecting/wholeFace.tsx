@@ -15,7 +15,7 @@ import { quartersCalled, whyNotAll, whyNotTie, wholeFrom } from "@/sketch/outsid
 import { BUSY, askBefore, exactlyBefore, useBefore } from "@/sketch/partBefore";
 import type { Plane } from "@/sketch/plane";
 import { isProjected, projectedIn, withAll } from "@/sketch/projecting";
-import { readQuarter, whichQuarter } from "@/sketch/quarters";
+import { readQuarter, whichQuarters } from "@/sketch/quarters";
 import { edgesOf } from "@/sketch/sides";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
@@ -83,13 +83,15 @@ function around(sketch: Sketch, { part, name }: Named): Around[] | string | unde
   return edges.map((edge) => {
     const problem = whyNotTie(document, sketch, edge.name) ?? whyNotAll(wholeFrom(plane, edge));
     const mine = there.filter((each) => each.edge === edge);
-    const isThere = mine.some(({ quarter }) => !quarter) || isProjected(sketch, edge.name);
     const four = quartersCalled(sketch, edge.name);
     const quarters = four?.map(({ quarter }) => quarter) ?? [];
-    const known = mine.map(({ quarter }) => quarter && whichQuarter(quarters, quarter.toward));
+    const towards = mine.flatMap(({ quarter }) => quarter?.toward ?? []);
+    const known = whichQuarters(quarters, towards);
     const missing = four?.filter(({ quarter }) => !known.includes(quarter));
-    const names = missing?.map((each) => each.name) ?? [edge.name];
-    return { edge, problem, names: isThere ? [] : names };
+    // What came in when it had another shape doesn't count, as that is lost.
+    const isThere = mine.some(({ quarter }) => !quarter) || isProjected(sketch, edge.name);
+    const names = missing?.map((each) => each.name) ?? (isThere ? [] : [edge.name]);
+    return { edge, problem, names };
   });
 }
 

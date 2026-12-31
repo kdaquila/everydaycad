@@ -8,6 +8,7 @@ and doesn't use the CAD libraries, as the server looks at every file that it sav
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import permutations
 from math import hypot, sqrt
 
 from everydaycad.placing import Triple
@@ -96,20 +97,39 @@ def _is_one_way(words: str) -> bool:
     return len({*axes}) == len(axes)
 
 
-NEARER = 0.35
-"""How much better than the next one a way has to fit. The ways are square to each
-other, and in words for one of them, that one always fits at least 0.42 better."""
+NEARER = 0.25
+"""How much better than any other way round the names have to fit, for each name that
+would then be somewhere else. In words for one of them, that one fits 0.42 better."""
 
 
-def which_way(words: str, ways: Sequence[Triple]) -> int | None:
-    """Which of these the words mean, or None if that isn't clear."""
-    said = said_way(words)
-    fit = [sum(a * b for a, b in zip(said, way, strict=True)) for way in ways]
-    best, *others = sorted(range(len(fit)), key=lambda at: -fit[at]) or [None]
-    if best is None or fit[best] <= WITHIN:
-        return None
-    is_clear = not others or fit[best] - fit[others[0]] > NEARER
-    return best if is_clear else None
+def which_ways(words: Sequence[str], ways: Sequence[Triple]) -> list[int | None]:
+    """Which of these each of the words mean, or None where that isn't clear. The words
+    are for one thing, and so they decide together: one can be about halfway between two
+    ways while the others leave no doubt. No two get the same."""
+    said = [said_way(each) for each in words]
+    fit = [
+        [sum(a * b for a, b in zip(it, way, strict=True)) for way in ways]
+        for it in said
+    ]
+    found: list[int | None] = [None] * len(words)
+    # The one that fits best comes first, or else the one that was there first.
+    for at in sorted(range(len(words)), key=lambda at: -round(max(fit[at]), 9)):
+        most = max(fit[at])
+        # Right between two, it is the one that no other has.
+        near = [way for way, size in enumerate(fit[at]) if most - size < 1e-9]
+        free = [way for way in near if way not in found]
+        if most > WITHIN and free:
+            found[at] = free[0]
+    those = [(fit[at], way) for at, way in enumerate(found) if way is not None]
+    for other in permutations(range(len(ways)), len(those)):
+        better = [
+            sizes[way] - sizes[instead]
+            for (sizes, way), instead in zip(those, other, strict=True)
+            if way != instead
+        ]
+        if better and sum(better) <= NEARER * len(better):
+            return [None] * len(words)
+    return found
 
 
 def is_same_side(a: str, b: str) -> bool:
