@@ -200,9 +200,9 @@ const drawings = {
   ),
   separate: (
     <>
-      <path d="M8 12L2.5 17.5M12 8l5.5-5.5" />
-      <circle {...f} cx="8" cy="12" r="1.9" />
-      <circle {...f} cx="12" cy="8" r="1.9" />
+      <path d="M7 13l-4.5 4.5M13 7l4.5-4.5" />
+      <circle {...f} cx="7" cy="13" r="1.8" />
+      <circle {...f} cx="13" cy="7" r="1.8" />
     </>
   ),
   level: (
