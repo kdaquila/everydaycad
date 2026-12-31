@@ -1413,7 +1413,8 @@ class _Builder:
             raise StepError(f"{message}it, and use what that gives.")
         raise StepError(
             "A sketch can be tied to a straight line of another one that runs along "
-            "it or goes through it, or to a circle or arc that lies flat in it."
+            "it or goes through it, or to a circle or arc that lies flat in it "
+            "or stands straight up from it."
         )
 
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
@@ -1448,7 +1449,8 @@ class _Builder:
                 "A sketch can be tied to a straight edge that lies along it or goes "
             )
             raise StepError(
-                f"{message}through it, or a round one that lies flat in it."
+                f"{message}through it, or a round one that lies flat in it or "
+                "stands straight up from it."
             )
         return fixed
 

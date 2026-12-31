@@ -89,7 +89,7 @@ function centerOf(plane: Plane, { center, isExact }: Along): Position | undefine
 
 /**
  * What an edge is to a sketch on this plane, as `seen_from` in the engine has it: a line, the point
- * where it goes through, or a circle. The engine works it out again from the exact edge.
+ * where it goes through, or a circle. A round one that is seen from its side is a line. The engine works it out again from the exact edge.
  */
 export const seenFrom = (plane: Plane, edge: Edge) => seenAlong(plane, alongEdge(edge));
 
@@ -119,8 +119,60 @@ export function seenAlong(plane: Plane, along: Along): OutsideShape | undefined 
   const limit = along.isExact
     ? level * radius
     : level * (radius + 1) + DRAWN * (middle.length() + radius);
-  if (points.some((at) => Math.abs(height(at) - height(middle)) > limit)) return undefined;
+  if (points.some((at) => Math.abs(height(at) - height(middle)) > limit))
+    return fromItsSide(plane, along);
   return { points: [center], radius };
+}
+
+/** Which way a circle or an arc faces, as well as can be told from the points along it. */
+function facing({ points, center, conic }: Along) {
+  // The engine sends these exactly. Very short arcs have them, and need that the most.
+  if (conic) {
+    const [a, c, b] = conic.points;
+    return a!.clone().sub(c!).cross(b!.clone().sub(c!)).normalize();
+  }
+  const from = points[0]!.clone().sub(center!);
+  return points
+    .map((at) => from.clone().cross(at.clone().sub(center!)))
+    .reduce((best, it) => (it.lengthSq() > best.lengthSq() ? it : best))
+    .normalize();
+}
+
+/**
+ * The line that a circle or an arc looks like if it stands straight up from the plane, as
+ * `from_its_side` in the engine has it. It is as long as the edge looks, which can be more than from
+ * one end to the other.
+ */
+function fromItsSide(plane: Plane, along: Along): OutsideShape | undefined {
+  const { points, center, radius, closed } = along;
+  if (!center || !radius) return undefined;
+  const out = facing(along);
+  const isRounded = !along.isExact && !along.conic;
+  const limit =
+    levelOf(along) + (isRounded ? (2 * DRAWN * (center.length() + radius)) / radius : 0);
+  if (Math.abs(out.dot(plane.out)) > limit) return undefined;
+  const way = plane.out.clone().cross(out).normalize();
+  const up = out.clone().cross(way);
+  const turnOf = (at: Vector3) => {
+    const there = at.clone().sub(center);
+    return Math.atan2(there.dot(up), there.dot(way));
+  };
+  let last = turnOf(points[0]!);
+  const turns = [last];
+  for (const at of points.slice(1)) {
+    const step = turnOf(at) - last;
+    turns.push((last += step - 2 * Math.PI * Math.round(step / (2 * Math.PI))));
+  }
+  const [low, high] = [Math.min(...turns), Math.max(...turns)];
+  const reach = [Math.cos(turns[0]!) * radius, Math.cos(last) * radius];
+  // It is farthest one way at 0, and the other way half a turn on.
+  for (let half = Math.ceil(low / Math.PI); half * Math.PI <= high; half++)
+    reach.push(half % 2 ? -radius : radius);
+  const [from, to] = closed ? [-radius, radius] : [Math.min(...reach), Math.max(...reach)];
+  if (to - from < SEEN_LEAST) return undefined;
+  const spot = spotOn(plane, along);
+  const at = (far: number) => spot(center.clone().addScaledVector(way, far));
+  return pointing(at(from), at(to));
 }
 
 /** All of a conic edge. However it leans, it is one with the same rho. Nothing if it is seen from its side. */
@@ -160,7 +212,7 @@ export function wholeAlong(plane: Plane, thing: Along): OutsideShape | string {
     const center = flat?.points[0];
     if (!flat || !center)
       return conicFrom(plane, thing) ?? "Seen from this sketch, that isn't round.";
-    if (thing.closed) return flat;
+    if (thing.closed || flat.radius === undefined) return flat;
     const turn = ([x, y]: Position) => Math.atan2(y - center[1], x - center[0]);
     const after = (at: Position) => (turn(at) - turn(first) + 4 * Math.PI) % (2 * Math.PI);
     const isBack = after(along[Math.floor(along.length / 2)]!) > after(last);

@@ -4,7 +4,7 @@ sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import pairwise
-from math import atan2, cos, dist, hypot, log, radians, sin, sqrt, tan, tau
+from math import atan2, ceil, cos, dist, hypot, log, pi, radians, sin, sqrt, tan, tau
 from typing import Self
 
 import numpy as np
@@ -179,7 +179,8 @@ def seen_as_point(plane: Plane, at: Vector) -> Fixed:
 def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
     """What an edge is to a sketch on this plane. A straight one is a line if it runs
     along the plane, or the point where it goes through it. A circle, or part
-    of one, is a circle if it lies flat. None for anything else."""
+    of one, is a circle if it lies flat, and a line if it stands straight up. None for
+    anything else."""
 
     def there(point: Vector) -> tuple[float, float, float]:
         way = point - plane.origin
@@ -198,7 +199,38 @@ def seen_from(plane: Plane, edge: Edge) -> Fixed | None:
         ends = [there(edge @ at)[2] for at in (0, 0.3, 0.7)]
         if all(abs(end - height) <= LEVEL * edge.radius for end in ends):
             return Fixed([(_exact(x), _exact(y))], _exact(edge.radius))
+        return from_its_side(plane, edge)
     return None
+
+
+def from_its_side(plane: Plane, edge: Edge) -> Fixed | None:
+    """The line that a circle, or part of one, looks like if it stands straight up from
+    this plane. It is as long as the edge looks, which can be more than from one end to
+    the other. None if it leans, or if hardly anything of it shows."""
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    circle = curve.Circle()
+    out = Vector(circle.Axis().Direction())
+    if abs(out.dot(plane.z_dir)) > LEVEL:
+        return None
+    way = plane.z_dir.cross(out).normalized()
+    across = Vector(circle.XAxis().Direction()).dot(way)
+    up = Vector(circle.YAxis().Direction()).dot(way)
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    # Where it is farthest one way, and half a turn on from there the other way.
+    turn = atan2(up, across)
+    turn += ceil((first - turn) / pi) * pi
+    turns = [first, last]
+    while turn < last:
+        turns.append(turn)
+        turn += pi
+    reach = [circle.Radius() * (across * cos(it) + up * sin(it)) for it in turns]
+    if max(reach) - min(reach) < SEEN_LEAST:
+        return None
+    ends = (
+        edge.arc_center + way * far - plane.origin for far in (min(reach), max(reach))
+    )
+    a, b = ((_exact(it.dot(plane.x_dir)), _exact(it.dot(plane.y_dir))) for it in ends)
+    return _pointing(a, b)
 
 
 @dataclass(frozen=True)
@@ -367,7 +399,7 @@ def all_of(plane: Plane, edge: Edge) -> Fixed | str:
             return leaning
         if flat is None:
             return "Seen from this sketch, that isn't round."
-        if edge.is_closed:
+        if edge.is_closed or flat.radius is None:
             return flat
         ((x, y),) = flat.points
         start, middle, end = (spot(edge @ at) for at in (0, 0.5, 1))
