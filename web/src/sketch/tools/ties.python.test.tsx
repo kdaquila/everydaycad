@@ -8,6 +8,7 @@ import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSketch } from "@/sketch/state";
 import { itemName } from "@/sketch/rules";
+import { holdsOthers, isShown } from "@/sketch/shown";
 import { currentDocument, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
@@ -200,4 +201,29 @@ test("a constraint that lost its line is tied to another one", async () => {
   expect(held()).toEqual([["parallel", "l1", "other/l1"]]);
   expect(useSketch.getState().tool).toBeUndefined();
   expect(itemName(sketchNow(), "other/l1", currentDocument())).toBe("line of Other");
+});
+
+test("a sketch that this one is tied to is needed, and stays in the view once it is used", async () => {
+  const tied: Sketch = {
+    ...mine,
+    constraints: [{ id: "c1", kind: "parallel", items: ["l1", "other/l1"] }],
+  };
+  const push = {
+    id: "push",
+    name: "Push",
+    kind: "extrude",
+    part: "plate",
+    sketch: "other",
+    operation: "add",
+    extent: { kind: "distance", distance: 10 },
+  } as const;
+  const document = { ...currentDocument()!, steps: [other, tied, push] };
+  expect(holdsOthers("other", document)).toBe(true);
+  expect(holdsOthers("mine", document)).toBe(false);
+  const none = new Set<string>();
+  expect(isShown(other, document, [], undefined, none)).toBe(false);
+  expect(isShown(other, document, [], undefined, none, "mine")).toBe(true);
+  // One that was made into a part before gives edges of that.
+  const before = { ...document, steps: [other, push, tied] };
+  expect(isShown(other, before, [], undefined, none, "mine")).toBe(false);
 });

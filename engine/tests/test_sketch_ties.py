@@ -1,5 +1,7 @@
 """Sketches that are tied to points and lines of earlier sketches."""
 
+from pathlib import Path
+
 import pytest
 
 import everydaycad as ecad
@@ -402,6 +404,38 @@ def test_copies_are_tied_to_the_copy(hood: Hood):
     assert {len(each) for each in names.values()} == {1}
     for tied in names.values():
         assert all(name.partition("/")[0] in copy.steps for name in tied)
+
+
+def test_a_linked_copy_follows(hood: Hood):
+    for line in hood.square():
+        hood.above.tangent(line, "below/o1")
+    hood.part.loft([hood.below, hood.above])
+    copy = hood.model.insert_part(hood.part, name="Copy")
+    hood.below.set_dimension(hood.circle.diameter_id, 60)
+    assert hood.model.problems == []
+    assert copy.size[:2] == (near(60), near(60))
+
+
+def test_an_agent_can_undo_a_tie_and_what_it_is_tied_to(hood: Hood, tmp_path: Path):
+    path = tmp_path / "hood.ecad.json"
+    [line, *_] = hood.square()
+    hood.model.save(path)
+    model = ecad.open(path)
+    model.sketches["above"].tangent(line, "below/o1")
+    model.save(by="Agent")
+    model = ecad.open(path)
+    model.sketches["below"].set_dimension(hood.circle.diameter_id, 60)
+    model.save(by="Agent")
+
+    resized, tied, *_ = ecad.history(path)
+    resized.undo().save(by="Agent")
+    model = ecad.open(path)
+    assert model.problems == []
+    assert tied_in(model.file.documents[0].steps, "above") == {"below/o1"}
+    tied.undo().save(by="Agent")
+    model = ecad.open(path)
+    assert model.problems == []
+    assert tied_in(model.file.documents[0].steps, "above") == set()
 
 
 def test_two_people_can_both_tie(hood: Hood):
