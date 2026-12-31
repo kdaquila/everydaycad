@@ -2036,8 +2036,8 @@ class _Builder:
         return self._bench.solid(version[1]) if version else None
 
     def works_with(self, news: Sequence[Step], until: float) -> bool | None:
-        """Whether all up to here works with these in place of the first steps. None if
-        that takes too long."""
+        """Whether these steps work, in place of all up to here. None if that takes too
+        long."""
         file, home = self._bench.file, self._document
         old = home.steps[: self._index + 1]
         steps = [*news, *home.steps[self._index + 1 :]]
@@ -2045,7 +2045,7 @@ class _Builder:
         documents = [document if it is home else it for it in file.documents]
         changed = file.model_copy(update={"documents": documents})
         here = f"documents/{home.id}/steps/"
-        own = {step.id for step in old}
+        own = {step.id for step in news}
 
         def wrong(problems: Iterable[Problem]) -> set[str]:
             found = {it.where for it in problems if it.where.startswith(here)}
@@ -3774,7 +3774,9 @@ class _EarlierBlend:
         steps = self.builder.steps_until(step.id)
         news = [took if it is self.step else it for it in steps]
         news += [left] if left else []
-        works = self.builder.works_with(news, self.until)
+        # If the earlier one can't take it, nothing after that needs to be built.
+        works = self.builder.works_with(news[: self.at + 1], self.until)
+        works = works and self.builder.works_with(news, self.until)
         failed.has_run_out |= works is None
         return bool(works)
 

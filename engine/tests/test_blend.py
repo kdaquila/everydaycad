@@ -244,6 +244,26 @@ def test_an_earlier_fillet_in_the_way_can_take_the_edge():
     assert model.problems == []
 
 
+def test_an_earlier_fillet_can_take_the_edge_on_copies_too():
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(80, 40)
+    slab = part.extrude(outline, 8, name="Plate")
+    base = part.add_sketch("Base", on=slab.top)
+    base.rectangle(20, 20, at=(10, 10))
+    block = part.extrude(base, 20, name="Block")
+    part.array_line(block, "X", 35, count=2, name="Blocks")
+    foot = part.fillet(FOOT, 3, name="Foot")
+    corner = part.fillet(UPRIGHT, 3, name="Corner")
+    where, message = problem(model)
+    assert where == "corner/groups/item 1/edges/item 1"
+    assert message.endswith("It works if you add this edge to Foot instead.")
+    corner.remove()
+    foot.add_edges(UPRIGHT, 3)
+    assert model.problems == []
+
+
 def test_an_earlier_fillet_is_not_advised_if_that_breaks_something():
     """A line that is tied to the edge would lose it."""
     model, part = stand()
