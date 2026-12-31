@@ -849,6 +849,10 @@ def goes_outside(rule: Constraint | Dimension) -> set[str]:
     return {item for item in items if "/" in item}
 
 
+SUCH_A_LINE = "round-top/o1"
+NOT_A_POINT = "Only lines, circles, arcs and curves can be projected."
+
+
 def outside_fields(sketch: Sketch, path: str) -> set[str]:
     """Where a sketch at this path names something outside it, as `check` says it. The
     sketch can still be built if that is gone."""
@@ -1507,7 +1511,8 @@ def _check_document(document: EcadDocument, data: Json) -> Iterator[Problem]:
         if isinstance(step, Sketch):
             yield from checker.sketch_on(step.on, f"{here}/on")
             used_by = {it.kind for it in document.steps if _is_from(it, step.id)}
-            yield from _check_sketch(step, here, used_by | ALWAYS, texts)
+            before = {id: steps[id] for id in earlier}
+            yield from _check_sketch(step, here, used_by | ALWAYS, texts, before)
         elif isinstance(step, MARKERS):
             yield from checker.marker(step, here)
         elif isinstance(step, FROM_SKETCH):
@@ -2554,8 +2559,9 @@ def _check_sketch(
     path: str,
     used_by: Collection[str],
     texts: Iterable[tuple[str, str, str]],
+    earlier: Mapping[str, Step],
 ) -> Iterator[Problem]:
-    """`texts` is what `strings` finds in it."""
+    """`texts` is what `strings` finds in it. `earlier` are the steps before it."""
     kinds = {"origin": "p"} | dict.fromkeys(SKETCH_AXES, "l")
     kinds |= {point.id: "p" for point in sketch.points}
     kinds |= {shape.id: LETTERS[shape.kind] for shape in sketch.shapes}
@@ -2574,8 +2580,22 @@ def _check_sketch(
             shapes = [shape.id for shape in sketch.shapes]
             near = instead(text, [*own, *shapes, "origin", "x-axis", "y-axis"])
             outside = "For something outside it, use the name of an edge, such as"
-            message = f'{message} {near} {outside} "plate/l1 & plate/top".'
-            yield Problem(where, message)
+            message = f'{message} {near} {outside} "plate/l1 & plate/top", or of'
+            yield Problem(where, f'{message} something in a sketch: "{SUCH_A_LINE}".')
+        elif key in {"items", "about"} and "/" in text:
+            id, _, item = text.removesuffix(WHOLE).partition("/")
+            other = earlier.get(id)
+            if not isinstance(other, Sketch):
+                continue
+            there = [it.id for it in (*other.points, *other.shapes)]
+            if item in SKETCH_AXES:
+                message = "Only what is drawn in a sketch can use its axes. Draw a "
+                yield Problem(where, f"{message}construction line there, and use that.")
+            elif item not in there:
+                message = f'Sketch "{id}" has no point or shape "{item}".'
+                yield Problem(where, f"{message} {instead(item, there)}")
+            elif any(item == point.id for point in other.points):
+                kinds[text] = "p"
 
     for shape in sketch.shapes:
         here = f"{path}/shapes/{shape.id}"
@@ -2637,17 +2657,21 @@ def _check_items(
     kinds: dict[str, str],
     path: str,
 ) -> Iterator[Problem]:
-    """Something outside the sketch, or missing from it, is taken to fit."""
+    """Something that isn't in `kinds` is taken to fit: what is missing, and what is
+    outside the sketch, other than the points of earlier ones."""
     here = f"{path}/{rule.id}"
     found = [kinds.get(item, "") for item in rule.items]
     if rule.kind == "projected":
         shape, edge = rule.items
         if kinds.get(shape, "l") == "p" or shape in SKETCH_AXES or "/" in shape:
             message = '"projected" needs a line, arc, circle, curve or conic of the '
-            message += "sketch, and then the edge it comes from."
+            message += "sketch, and then the edge or line it comes from."
             yield Problem(f"{here}/items", message)
         elif "/" not in edge:
-            message = '"projected" needs an edge that an earlier step made.'
+            message = '"projected" needs an edge that an earlier step made, or a line '
+            yield Problem(f"{here}/items", f"{message}of an earlier sketch.")
+        elif kinds.get(edge) == "p":
+            message = f"{edge} is a point. {NOT_A_POINT}"
             yield Problem(f"{here}/items", message)
         return
     options = FITS[rule.kind].split()

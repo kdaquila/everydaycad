@@ -8370,13 +8370,13 @@ class Sketch(Step[ft.Sketch]):
         return self.data.on
 
     def line_name(self, shape: str) -> str:
-        """The name of one of its lines, arcs or circles, by its id or name, to build a
-        plane, axis, point or UCS on."""
+        """The name of one of its lines, arcs, circles or curves, by its id or name, to
+        build a plane, axis, point or UCS on, or to tie a later sketch to."""
         return f"{self.id}/{self.shape(shape).id}"
 
     def point_name(self, point: str) -> str:
         """The name of one of its points, by its id, to build a plane, axis, point or
-        UCS on."""
+        UCS on, or to tie a later sketch to."""
         points = [each.id for each in self.data.points]
         if point not in points:
             message = f'Sketch "{self.id}" has no point "{point}".'
@@ -9078,9 +9078,9 @@ class Sketch(Step[ft.Sketch]):
         label: tuple[float, float] | None = None,
     ) -> str:
         """Set the size of a line, circle or arc, or what is between two things: points,
-        lines, circles or arcs by their centers, "origin", "x-axis", "y-axis", and
-        edges and faces of earlier parts by their names. Gives back its id, for
-        `set_dimension`.
+        lines, circles or arcs by their centers, "origin", "x-axis", "y-axis",
+        edges and faces of earlier parts by their names, and what is in earlier sketches
+        by `line_name` and `point_name`. Gives back its id, for `set_dimension`.
 
         It works out the kind: the length of a line, the diameter of a circle, the
         radius of an arc, the angle between two lines, or the distance if those are
@@ -9143,7 +9143,8 @@ class Sketch(Step[ft.Sketch]):
     # Constraints. Each one is refused with a SketchError if it clashes with others,
     # which `clashing` lists, or if they hold that already. Then nothing changes.
     # Otherwise the sketch is solved with it, and this gives back its id. Things go by
-    # id, and "origin" is a point too. An edge of an earlier part goes by its name.
+    # id, and "origin" is a point too. An edge of an earlier part goes by its name,
+    # and so does something in an earlier sketch: see `line_name` and `point_name`.
     # "x-axis" and "y-axis" are lines through the origin that have no ends. They can be
     # used for coincident, tangent, parallel and perpendicular, and to mirror across.
 
@@ -9541,10 +9542,11 @@ class Sketch(Step[ft.Sketch]):
     @overload
     def project(self, edges: "Iterable[Edged]") -> list[str]: ...
     def project(self, edges: "Edged | Iterable[Edged]") -> str | list[str]:
-        """Add edges of earlier parts as shapes of this sketch, seen straight from above
-        it, and give back their ids. They follow the part when it changes.
+        """Add edges of earlier parts as shapes of this sketch, or lines of earlier
+        sketches by their `line_name`. They are as seen straight from above it, and
+        follow the part or the other sketch when it changes. Gives back their ids.
 
-        A straight edge becomes a line, a round one that lies flat a circle or an arc,
+        A straight one becomes a line, a round one that lies flat a circle or an arc,
         and one along a curve of a sketch a curve. One along a conic of a sketch, or
         that looks like less than half of an ellipse from there, becomes a conic. Raises
         `SketchError` for anything else, and then nothing changes. A `projected`
@@ -9566,7 +9568,8 @@ class Sketch(Step[ft.Sketch]):
             if "/" not in name:
                 such = "plate/l1 & plate/top"
                 message = f'"{name}" isn\'t an edge. An edge goes by the two faces'
-                raise SketchError(f'{message} beside it, such as "{such}".')
+                message = f'{message} beside it, such as "{such}", and a line of an '
+                raise SketchError(f"{message}earlier sketch by its line_name.")
             for step in dict.fromkeys(it.split("/")[0] for it in name.split(" & ")):
                 if step not in steps:
                     hint = instead(step, steps)

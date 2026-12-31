@@ -1,4 +1,5 @@
-"""Edges of earlier parts that are projected into a sketch as shapes of their own.
+"""Edges of earlier parts, and lines of earlier sketches, that are projected into a
+sketch as shapes of their own. Both are called edges here.
 
 A constraint holds the points of such a shape where those of the edge are. Nothing
 solves the handles of a curve or the rho of a conic, so `keep_projected` sets those. The
@@ -31,8 +32,8 @@ PARABOLA = 0.5  # the rho of one
 type Spot = tuple[float, float]
 
 NOT_ALIKE = (
-    "The edge that this was projected from has another shape now. Delete this, and "
-    "project the edge again."
+    "What this was projected from has another shape now. Delete this, and project it "
+    "again."
 )
 OFF = 1e-6  # mm, how far a handle can be from where it should, and stay as it is
 SAME_RHO = 1e-8
