@@ -15,7 +15,6 @@ from typing import Any, Literal, override
 
 from everydaycad import format
 from everydaycad.format_types import EcadFile
-from everydaycad.materials import NUMBERS
 
 # A path of ids and field names, such as ("variables", "length", "value").
 type Key = tuple[str, ...]
@@ -29,9 +28,6 @@ LISTS = {
 
 # Fields whose own name doesn't read well in a sentence.
 CALLED = {"at": "position", "on": "plane", "about": "mirror line"}
-
-# What a look has for a coat and a sheen that it doesn't say.
-WITHOUT: dict[str, Fields] = NUMBERS["without"]
 
 
 @dataclass(frozen=True)
@@ -115,7 +111,7 @@ class Snapshot:
                         for width in widths
                     ]
                 # What is left out stays out.
-                for field in ("extent", "place", "path", "realistic", "reach"):
+                for field in ("extent", "place", "path", "reach"):
                     if value := item.get(field):
                         item[field] = {k: v for k, v in value.items() if v is not None}
                 for field in ("sections", "matches"):  # those of a loft
@@ -602,9 +598,9 @@ class _Words:
                 value = self._show("value", fields["value"], self._unit(path, "value"))
                 return f", {value}"
             case "materials":
-                shaded, color = fields.get("shaded"), fields["realistic"]["color"]
-                also = f", and {shaded['color']} when shaded" if shaded else ""
-                return f", {color}{also}"
+                shaded = fields.get("shaded_color")
+                also = f", and {shaded} when shaded" if shaded else ""
+                return f", {fields['finish']} in {fields['color']}{also}"
             case "joints" if fields["kind"] in format.RELATED:
                 parts = " and ".join(fields["parts"])
                 return f" between {parts}, which {self._related(fields)}"
@@ -779,18 +775,9 @@ class _Words:
         if field == "material":
             was, now = self._material(self.old, a), self._material(self.new, b)
             return f"Material of {thing} changed from {was} to {now}."
-        if field == "shaded":
-            was, now = (it["color"] if it else "that of Realistic" for it in (a, b))
+        if field == "shaded_color":
+            was, now = (it or "that of Realistic" for it in (a, b))
             return f"Shaded color of {thing} changed from {was} to {now}."
-        if field == "realistic":
-            was, now = _settings(a), _settings(b)
-            said = [
-                f"{it} from {self._show(it, was.get(it, 'none'))} "
-                f"to {self._show(it, now.get(it, 'none'))}"
-                for it in {**was, **now}
-                if was.get(it) != now.get(it)
-            ]
-            return f"Realistic look of {thing} changed: {_and(said)}."
         if field == "place" and path[-2] == "parts":
             if b is None:
                 return f"{_capital(thing)} is back where it was drawn."
@@ -1081,12 +1068,3 @@ def overlaps(change: Change, places: Iterable[Key]) -> bool:
     """Whether a change is in, or around, one of these places."""
     keys = [tuple(where.split("/")) for where in change.where]
     return any(a[: len(b)] == b[: len(a)] for a in keys for b in places)
-
-
-def _settings(realistic: Fields) -> Fields:
-    """Each setting of a look by itself, also of a coat or sheen it doesn't have."""
-    flat = {key: it for key, it in realistic.items() if key not in WITHOUT}
-    for layer, none in WITHOUT.items():
-        for key, value in (realistic.get(layer) or none).items():
-            flat[f"{layer} {key}"] = value
-    return flat

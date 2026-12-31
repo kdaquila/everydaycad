@@ -240,24 +240,60 @@
       ]
     },
     "BuiltInMaterial": {
-      "description": "A material that is always there, and that nobody can change.",
+      "description": "A material that is always there, and that nobody can change. Each is also a finish, which a material that someone made can have in any color.",
       "enum": [
         "plain",
+        "matte paint",
+        "glossy paint",
+        "metallic paint",
         "steel",
-        "cast iron",
-        "brass",
+        "polished steel",
+        "brushed steel",
+        "blackened steel",
         "aluminum",
-        "wood",
-        "felt",
+        "brushed aluminum",
+        "blasted aluminum",
+        "brass",
+        "aged brass",
+        "copper",
+        "aged copper",
+        "bronze",
+        "cast iron",
+        "chrome",
+        "gold",
+        "maple",
+        "oiled maple",
+        "varnished maple",
+        "oak",
+        "oiled oak",
+        "varnished oak",
+        "walnut",
+        "oiled walnut",
+        "varnished walnut",
+        "matte plastic",
         "plastic",
-        "acrylic"
+        "glossy plastic",
+        "acrylic",
+        "frosted acrylic",
+        "tinted acrylic",
+        "solid acrylic",
+        "glass",
+        "felt",
+        "wool",
+        "velvet",
+        "leather",
+        "rubber",
+        "concrete",
+        "marble",
+        "ceramic",
+        "terracotta"
       ]
     },
     "OwnMaterial": {
       "type": "object",
-      "description": "A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.",
+      "description": "A material that someone made. Changing it changes every part that has it.",
       "additionalProperties": false,
-      "required": ["id", "name", "realistic"],
+      "required": ["id", "name", "finish", "color"],
       "properties": {
         "id": {
           "$ref": "#/$defs/Id"
@@ -266,110 +302,19 @@
           "type": "string",
           "minLength": 1
         },
-        "shaded": {
-          "$ref": "#/$defs/ShadedLook"
-        },
-        "realistic": {
-          "$ref": "#/$defs/RealisticLook"
-        }
-      }
-    },
-    "ShadedLook": {
-      "type": "object",
-      "description": "For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.",
-      "additionalProperties": false,
-      "required": ["color"],
-      "properties": {
-        "color": {
-          "$ref": "#/$defs/Color"
-        }
-      }
-    },
-    "RealisticLook": {
-      "type": "object",
-      "description": "For the realistic view, renders and glTF files.",
-      "additionalProperties": false,
-      "required": ["color", "roughness", "metallic", "opacity"],
-      "properties": {
-        "color": {
-          "$ref": "#/$defs/Color"
-        },
-        "roughness": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "From 0 for a mirror to 1 for felt."
-        },
-        "metallic": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "1 for metal and 0 for everything else."
-        },
-        "opacity": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "From 0 for nothing to see to 1 for nothing that shows through."
-        },
-        "texture": {
-          "$ref": "#/$defs/Texture",
-          "description": "Left out for an even color."
-        },
-        "coat": {
-          "$ref": "#/$defs/Coat"
-        },
-        "sheen": {
-          "$ref": "#/$defs/Sheen"
-        }
-      }
-    },
-    "Coat": {
-      "type": "object",
-      "description": "A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.",
-      "additionalProperties": false,
-      "required": ["amount", "roughness"],
-      "properties": {
-        "amount": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "From 0 for none to 1 for all of it."
-        },
-        "roughness": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "That of the layer alone. From 0 for a mirror to 1 for felt."
-        }
-      }
-    },
-    "Sheen": {
-      "type": "object",
-      "description": "A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.",
-      "additionalProperties": false,
-      "required": ["amount", "roughness", "color"],
-      "properties": {
-        "amount": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "From 0 for none to 1 for all of it."
-        },
-        "roughness": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "From 0 for a glow only at the very edge to 1 for one all over."
+        "finish": {
+          "$ref": "#/$defs/BuiltInMaterial",
+          "description": "The built-in material that it is like in everything but its color: how smooth, metallic and clear it is, and what is on its surface. Plain is satin paint."
         },
         "color": {
-          "$ref": "#/$defs/Color"
+          "$ref": "#/$defs/Color",
+          "description": "For the realistic view, renders and glTF files."
+        },
+        "shaded_color": {
+          "$ref": "#/$defs/Color",
+          "description": "For the shaded view, with and without edges, and for plain pictures. Left out if it is the same as color."
         }
       }
-    },
-    "Texture": {
-      "description": "A pattern on the surface, called after the built-in material that has it. It darkens the color a little here and there, so it fits any color. It is at real size, on every part.",
-      "enum": ["steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"]
     },
     "Color": {
       "type": "string",

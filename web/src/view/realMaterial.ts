@@ -22,17 +22,24 @@ export const linear = (color: string) =>
     .setHex(Number.parseInt(color.slice(1), 16), LinearSRGBColorSpace)
     .convertSRGBToLinear();
 
+/** Halfway to white, so that a velvet in any color looks like one. `materials.py` has the same rule. */
+const paler = (color: string) =>
+  `#${[1, 3, 5]
+    .map((at) => (Number.parseInt(color.slice(at, at + 2), 16) + 255) >> 1)
+    .map((part) => part.toString(16).padStart(2, "0"))
+    .join("")}`;
+
 /** Coat and sheen, as three.js has them. The 3D view and renders both go by this. */
-export const layersOf = ({ coat, sheen }: Look) => ({
+export const layersOf = ({ color, coat, sheen }: Look) => ({
   clearcoat: coat.amount,
   clearcoatRoughness: coat.roughness,
   sheen: sheen.amount,
   sheenRoughness: sheen.roughness,
-  sheenColor: linear(sheen.color),
+  sheenColor: linear(paler(color)),
 });
 
 /**
- * Gives a surface another look, also while a slider moves. Making a new one for each move would be
+ * Gives a surface another look, also while a color is picked. Making a new one for each move would be
  * slow, as the graphics card then has to get ready for it again. Something clear stays clear, and
  * anything else goes by the options.
  */

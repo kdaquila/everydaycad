@@ -95,43 +95,53 @@ class Turn(BaseModel):
 
 type BuiltInMaterial = Literal[
     "plain",
+    "matte paint",
+    "glossy paint",
+    "metallic paint",
     "steel",
-    "cast iron",
-    "brass",
+    "polished steel",
+    "brushed steel",
+    "blackened steel",
     "aluminum",
-    "wood",
-    "felt",
+    "brushed aluminum",
+    "blasted aluminum",
+    "brass",
+    "aged brass",
+    "copper",
+    "aged copper",
+    "bronze",
+    "cast iron",
+    "chrome",
+    "gold",
+    "maple",
+    "oiled maple",
+    "varnished maple",
+    "oak",
+    "oiled oak",
+    "varnished oak",
+    "walnut",
+    "oiled walnut",
+    "varnished walnut",
+    "matte plastic",
     "plastic",
+    "glossy plastic",
     "acrylic",
+    "frosted acrylic",
+    "tinted acrylic",
+    "solid acrylic",
+    "glass",
+    "felt",
+    "wool",
+    "velvet",
+    "leather",
+    "rubber",
+    "concrete",
+    "marble",
+    "ceramic",
+    "terracotta",
 ]
 """
-A material that is always there, and that nobody can change.
-"""
-
-
-class Coat(BaseModel):
-    """
-    A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    amount: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    From 0 for none to 1 for all of it.
-    """
-    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    That of the layer alone. From 0 for a mirror to 1 for felt.
-    """
-
-
-type Texture = Literal[
-    "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic", "acrylic"
-]
-"""
-A pattern on the surface, called after the built-in material that has it. It darkens the color a little here and there, so it fits any color. It is at real size, on every part.
+A material that is always there, and that nobody can change. Each is also a finish, which a material that someone made can have in any color.
 """
 
 
@@ -1358,34 +1368,28 @@ What a part has: one that is built in, or the id of one in materials. It alone s
 """
 
 
-class ShadedLook(BaseModel):
+class OwnMaterial(BaseModel):
     """
-    For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    color: Color
-
-
-class Sheen(BaseModel):
-    """
-    A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.
+    A material that someone made. Changing it changes every part that has it.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    amount: Annotated[float, Field(ge=0.0, le=1.0)]
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    finish: BuiltInMaterial
     """
-    From 0 for none to 1 for all of it.
-    """
-    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    From 0 for a glow only at the very edge to 1 for one all over.
+    The built-in material that it is like in everything but its color: how smooth, metallic and clear it is, and what is on its surface. Plain is satin paint.
     """
     color: Color
+    """
+    For the realistic view, renders and glTF files.
+    """
+    shaded_color: Color | None = None
+    """
+    For the shaded view, with and without edges, and for plain pictures. Left out if it is the same as color.
+    """
 
 
 class Picture(BaseModel):
@@ -1788,35 +1792,6 @@ class Part(BaseModel):
     description: str | None = None
 
 
-class RealisticLook(BaseModel):
-    """
-    For the realistic view, renders and glTF files.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    color: Color
-    roughness: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    From 0 for a mirror to 1 for felt.
-    """
-    metallic: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    1 for metal and 0 for everything else.
-    """
-    opacity: Annotated[float, Field(ge=0.0, le=1.0)]
-    """
-    From 0 for nothing to see to 1 for nothing that shows through.
-    """
-    texture: Texture | None = None
-    """
-    Left out for an even color.
-    """
-    coat: Coat | None = None
-    sheen: Sheen | None = None
-
-
 class Sketch(BaseModel):
     """
     Flat shapes to build from.
@@ -2060,20 +2035,6 @@ class Combine(BaseModel):
 type Joint = Annotated[
     Revolute | OtherJoint | CustomJoint | Relationship, Field(discriminator="kind")
 ]
-
-
-class OwnMaterial(BaseModel):
-    """
-    A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: Id
-    name: Annotated[str, Field(min_length=1)]
-    shaded: ShadedLook | None = None
-    realistic: RealisticLook
 
 
 class Sweep(BaseModel):

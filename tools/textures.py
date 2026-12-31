@@ -1,11 +1,13 @@
-"""Draws the texture of each material, into `engine/src/everydaycad/textures`.
+"""Draws the textures of materials, into `engine/src/everydaycad/textures`.
 
     uv run --project engine python tools/textures.py
 
 All of them are calculated here, so they have no license to look after. Each is a small
-square that goes on without a seam, and looks the same in every direction. It is gray,
-and only darkens the color of the material: white leaves it as it is. How many mm wide
-each is on a part is in `looks.json`.
+square that goes on without a seam. Most look the same in every direction. The grain of
+wood and the lines of brushing go from left to right, which is along the longest side of
+a part. It is gray, and only darkens the color of the material: white leaves it as it
+is. How many mm wide each is on a part is in `looks.json`, which also says which
+material has which.
 
 It also draws one turn of a thread, into `engine/src/everydaycad/patterns`. See
 `thread_pattern.py`.
@@ -28,10 +30,14 @@ LEVELS = 64
 """Fewer shades of gray make smaller files."""
 
 
-def noise(random: np.random.Generator, size: int, grain: float, wide: float) -> Array:
+def noise(
+    random: np.random.Generator, size: int, grain: float, wide: float, long: float = 1
+) -> Array:
     """Soft spots of about `grain` pixels, from -1 to 1 for most of them. A larger
-    `wide` mixes in smaller and larger ones."""
-    far = np.hypot(*np.meshgrid(*[np.fft.fftfreq(size)] * 2))
+    `wide` mixes in smaller and larger ones. They can be `long` times as long from left
+    to right as they are high."""
+    across, down = np.meshgrid(*[np.fft.fftfreq(size)] * 2)
+    far = np.hypot(across * long, down)
     ring = np.zeros_like(far)
     there = far > 0
     ring[there] = np.exp(-((np.log(far[there] * 2 * grain) / wide) ** 2) / 2)
@@ -61,39 +67,81 @@ def hairs(
     return np.clip(image, 0, 1)
 
 
-def steel(random: np.random.Generator) -> Array:
-    """Sanded round and round."""
+def sanded(random: np.random.Generator) -> Array:
+    """Round and round, as for satin metal."""
     dark = hairs(random, 256, 2600, 45, 0.02)
-    return 0.99 - 0.04 * noise(random, 256, 40, 0.5) - 0.17 * dark
+    return 0.99 - 0.04 * noise(random, 256, 40, 0.5) - 0.13 * dark
 
 
-def cast_iron(random: np.random.Generator) -> Array:
+def brushed(random: np.random.Generator) -> Array:
+    """Fine lines, all one way."""
+    fine = noise(random, 256, 1.6, 0.4, 30)
+    return 0.86 + 0.13 * fine + 0.05 * noise(random, 256, 9, 0.6, 20)
+
+
+def blasted(random: np.random.Generator) -> Array:
+    """With fine beads."""
+    return 0.9 + 0.13 * noise(random, 256, 2.5, 0.4)
+
+
+def cast(random: np.random.Generator) -> Array:
     """Rough from the sand that it was cast in."""
     pits = np.clip(noise(random, 256, 5, 0.5) + 0.1, 0, 1.2)
     return 0.99 - 0.3 * pits + 0.05 * noise(random, 256, 30, 0.5)
 
 
-def brass(random: np.random.Generator) -> Array:
-    """Polished, with soft clouds."""
+def clouds(random: np.random.Generator) -> Array:
+    """Polished by hand, with soft clouds and a few scratches."""
     dark = hairs(random, 256, 160, 50, 0.01)
     return 0.96 + 0.035 * noise(random, 256, 45, 0.5) - 0.07 * dark
 
 
-def aluminum(random: np.random.Generator) -> Array:
-    """Blasted with fine beads."""
-    return 0.95 + 0.08 * noise(random, 256, 2.5, 0.4)
+def patina(random: np.random.Generator) -> Array:
+    """Blotches, from years of air and hands."""
+    spots = 0.7 * noise(random, 256, 34, 0.9) + 0.4 * noise(random, 256, 7, 0.6)
+    return 0.84 + 0.2 * np.tanh(1.6 * spots)
 
 
-def wood(random: np.random.Generator) -> Array:
-    """Burl, as ordinary grain would only go one way."""
+def flakes(random: np.random.Generator) -> Array:
+    """Tiny bits of metal in paint, some of which catch the light."""
+    return 0.8 + 0.22 * noise(random, 256, 1.5, 0.3)
+
+
+def boards(
+    random: np.random.Generator, rings: int, bend: float, dark: float, pores: float
+) -> Array:
+    """The grain of wood that was sawn along the trunk."""
     size = 384
-    hill = 2.6 * noise(random, size, 75, 0.35) + 0.25 * noise(random, size, 14, 0.4)
-    rings = (hill * 1.5) % 1
+    across = np.arange(size)[:, None] / size * rings
+    hill = across + bend * noise(random, size, 110, 0.35, 2.5)
+    hill += 0.12 * noise(random, size, 12, 0.5, 9)
+    ring = hill % 1
     # Slowly darker, and then light again at once, as the rings of a year are.
-    rings = np.where(rings < 0.75, rings / 0.75, (1 - rings) / 0.25) ** 2
-    pores = np.clip(noise(random, size, 2.5, 0.3) - 0.55, 0, 1)
-    clouds = noise(random, size, 60, 0.5)
-    return 1 - 0.17 * rings - 0.35 * pores + 0.05 * clouds
+    ring = np.where(ring < 0.8, ring / 0.8, (1 - ring) / 0.2) ** 2
+    holes = np.clip(noise(random, size, 2, 0.3, 14) - 0.4, 0, 1)
+    fine = noise(random, size, 3, 0.6, 30)
+    return 1 - dark * ring - pores * holes * (0.4 + 0.6 * ring) + 0.03 * (fine - 1)
+
+
+def maple(random: np.random.Generator) -> Array:
+    """Fine and even."""
+    return boards(random, 7, 0.7, 0.13, 0.12)
+
+
+def oak(random: np.random.Generator) -> Array:
+    """Coarse, with long open pores."""
+    return boards(random, 10, 1.1, 0.24, 0.75)
+
+
+def walnut(random: np.random.Generator) -> Array:
+    """Wavy, with dark bands."""
+    bands = np.clip(noise(random, 384, 38, 0.5, 7), -1, 1)
+    return boards(random, 6, 1.6, 0.3, 0.35) * (0.9 + 0.12 * bands)
+
+
+def grain(random: np.random.Generator) -> Array:
+    """The fine grain of a mold."""
+    return 0.94 + 0.1 * noise(random, 256, 4, 0.25)
 
 
 def felt(random: np.random.Generator) -> Array:
@@ -102,25 +150,58 @@ def felt(random: np.random.Generator) -> Array:
     return 1.03 - 0.16 * dark + 0.04 * noise(random, 256, 28, 0.5)
 
 
-def plastic(random: np.random.Generator) -> Array:
-    """The fine grain of a mold."""
-    return 0.94 + 0.1 * noise(random, 256, 4, 0.25)
+def wool(random: np.random.Generator) -> Array:
+    """Threads that go over and under each other."""
+    size, threads = 256, 16
+    wave = np.pi * threads * (np.arange(size) + 0.5) / size
+    round_, there = abs(np.sin(wave)), np.sin(wave) > 0
+    right, down = np.meshgrid(round_, round_)
+    over = there[:, None] ^ there[None, :]
+    light = np.where(over, down * (0.55 + 0.45 * right), right * (0.55 + 0.45 * down))
+    dark = hairs(random, size, 2500, 12, 0.2)
+    return 0.62 + 0.4 * light**0.6 - 0.1 * dark
 
 
-def acrylic(random: np.random.Generator) -> Array:
-    """Almost nothing."""
-    return 0.97 + 0.03 * noise(random, 128, 30, 0.5)
+def leather(random: np.random.Generator) -> Array:
+    """Small bumps with creases between them."""
+    size, count = 256, 22
+    corners = np.stack(np.meshgrid(*[np.arange(count)] * 2), axis=-1).reshape(-1, 2)
+    middles = (corners + random.uniform(0, 1, corners.shape)) * size / count
+    spots = np.stack(np.meshgrid(*[np.arange(size)] * 2), axis=-1).reshape(-1, 1, 2)
+    nearest = np.empty((0, 2))
+    for some in np.array_split(spots, 32):
+        away = abs(some - middles)
+        away = np.minimum(away, size - away)
+        far = np.sort(np.hypot(away[..., 0], away[..., 1]), axis=1)[:, :2]
+        nearest = np.concatenate((nearest, far))
+    crease = np.exp(-(nearest[:, 1] - nearest[:, 0]) / 1.6).reshape(size, size)
+    return 0.99 - 0.38 * crease + 0.05 * noise(random, size, 40, 0.5)
+
+
+def concrete(random: np.random.Generator) -> Array:
+    """Blotches, sand, and a few small holes."""
+    holes = np.clip(noise(random, 256, 7, 0.35) - 0.95, 0, 0.4)
+    light = 0.9 + 0.07 * noise(random, 256, 50, 0.8) + 0.05 * noise(random, 256, 2, 0.5)
+    return light - 1.3 * holes
+
+
+def marble(random: np.random.Generator) -> Array:
+    """Gray veins, some of them faint."""
+    size = 384
+    ridge = noise(random, size, 80, 0.5) + 0.22 * noise(random, size, 30, 0.6)
+    thin = noise(random, size, 60, 0.4) + 0.2 * noise(random, size, 14, 0.6)
+    strong = np.clip(0.55 + 0.6 * noise(random, size, 90, 0.4), 0, 1)
+    veins = 0.5 * np.exp(-abs(ridge) / 0.06) * strong
+    veins += 0.26 * np.exp(-abs(thin) / 0.035) * (1.1 - strong)
+    return 0.98 - veins - 0.12 * np.exp(-abs(ridge) / 0.3) * strong
 
 
 TEXTURES: dict[str, Callable[[np.random.Generator], Array]] = {
-    "steel": steel,
-    "cast iron": cast_iron,
-    "brass": brass,
-    "aluminum": aluminum,
-    "wood": wood,
-    "felt": felt,
-    "plastic": plastic,
-    "acrylic": acrylic,
+    each.__name__: each
+    for each in (
+        *(sanded, brushed, blasted, cast, clouds, patina, flakes, maple, oak, walnut),
+        *(grain, felt, wool, leather, concrete, marble),
+    )
 }
 
 
@@ -151,7 +232,7 @@ def main() -> None:
     (PATTERNS / "thread-shade.png").write_bytes(gray_png(shade))
     FOLDER.mkdir(exist_ok=True)
     for name in TEXTURES:
-        path = FOLDER / f"{name.replace(' ', '-')}.png"
+        path = FOLDER / f"{name}.png"
         path.write_bytes(gray_png(draw(name)))
         print(f"{path.name}: {path.stat().st_size / 1000:.0f} kB")
 

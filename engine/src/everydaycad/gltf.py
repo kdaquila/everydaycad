@@ -599,7 +599,7 @@ def _layers(look: Look) -> Json:
         }
     if look.sheen.amount > 0:
         # It has no amount of its own, so a weaker one has a darker color.
-        color = linear_color(look.sheen.color) * look.sheen.amount
+        color = linear_color(look.sheen_color) * look.sheen.amount
         layers["KHR_materials_sheen"] = {
             "sheenColorFactor": color.round(4).tolist(),
             "sheenRoughnessFactor": look.sheen.roughness,

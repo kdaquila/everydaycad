@@ -1,7 +1,7 @@
 """Which material each part has, and how that one looks.
 
 A material is built in, with its numbers in `looks.json`, or someone made it, and then
-it is in the file. Files of version 1 had a color on a part instead, and those colors
+it is in the file, with colors of its own and the finish of one that is built in. Files of version 1 had a color on a part instead, and those colors
 become materials here.
 
 Keep this free of numpy and the CAD libraries, as reading any file goes through here.
@@ -11,17 +11,18 @@ import colorsys
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, replace
+from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from everydaycad.format_types import EcadFile, Insert, OwnMaterial, RealisticLook
+from everydaycad.format_types import BuiltInMaterial, EcadFile, Insert, OwnMaterial
 
 type Json = dict[str, Any]
 
 NUMBERS: Json = json.loads(Path(__file__).with_name("looks.json").read_text("utf-8"))
-BUILT_IN: tuple[str, ...] = tuple(NUMBERS["materials"])
-PLAIN = "plain"
+BUILT_IN: tuple[BuiltInMaterial, ...] = tuple(NUMBERS["materials"])
+PLAIN: BuiltInMaterial = "plain"
 """What every new part has. It says nothing about what the part is made of, so exports
 don't name it."""
 
@@ -40,7 +41,6 @@ class Sheen:
 
     amount: float
     roughness: float
-    color: str
 
 
 NO_COAT = Coat(**NUMBERS["without"]["coat"])
@@ -63,6 +63,13 @@ class Look:
     coat: Coat = NO_COAT
     sheen: Sheen = NO_SHEEN
 
+    @property
+    def sheen_color(self) -> str:
+        """Halfway from its color to white, so that a velvet in any color looks like
+        one."""
+        parts = bytes.fromhex(self.color[1:])
+        return f"#{bytes((it + 255) // 2 for it in parts).hex()}"
+
 
 @dataclass(frozen=True)
 class Dress:
@@ -76,38 +83,24 @@ class Dress:
 
 
 def _built_in(name: str) -> Dress:
-    numbers = NUMBERS["materials"][name]
-    look = Look(**numbers, shaded=numbers["color"])
+    said: Json = dict(NUMBERS["materials"][name]["look"])
+    coat, sheen = said.pop("coat", None), said.pop("sheen", None)
+    look = Look(
+        **said,
+        shaded=said["color"],
+        coat=Coat(**coat) if coat else NO_COAT,
+        sheen=Sheen(**sheen) if sheen else NO_SHEEN,
+    )
     return Dress(name, None if name == PLAIN else name, look)
 
 
-KNOWN = {name: _built_in(name) for name in BUILT_IN}
+KNOWN: Mapping[str, Dress] = {name: _built_in(name) for name in BUILT_IN}
 
 
 def look_of(own: OwnMaterial) -> Look:
-    it = own.realistic
-    shaded = own.shaded.color if own.shaded else it.color
-    return Look(
-        *(it.color, it.roughness, it.metallic, it.opacity, shaded, it.texture),
-        coat=Coat(**it.coat.model_dump()) if it.coat else NO_COAT,
-        sheen=Sheen(**it.sheen.model_dump()) if it.sheen else NO_SHEEN,
-    )
-
-
-def realistic_of(look: Look) -> RealisticLook:
-    """What the file says for it. A coat or sheen that is as good as none is left out,
-    but one that has another roughness or color keeps that for later."""
-    coat, sheen = look.coat, look.sheen
-    said: Json = {
-        "color": look.color,
-        "roughness": look.roughness,
-        "metallic": look.metalness,
-        "opacity": look.opacity,
-        "texture": look.texture,
-        "coat": None if coat == NO_COAT else asdict(coat),
-        "sheen": None if sheen == NO_SHEEN else asdict(sheen),
-    }
-    return RealisticLook.model_validate(said)
+    """That of its finish, in its own colors."""
+    look = KNOWN[own.finish].look
+    return replace(look, color=own.color, shaded=own.shaded_color or own.color)
 
 
 def materials_in(file: EcadFile) -> dict[str, Dress]:
@@ -176,46 +169,47 @@ class Found:
 
     material: str | None
     name: str = ""
-    realistic: RealisticLook | None = None
+    finish: BuiltInMaterial = PLAIN
+    color: str | None = None
 
     @property
     def made(self) -> Json | None:
         """The new one, as the page gets it."""
-        if self.realistic is None:
+        if self.color is None:
             return None
-        realistic = self.realistic.model_dump(exclude_none=True)
-        return {"name": self.name, "realistic": realistic}
+        return {"name": self.name, "finish": self.finish, "color": self.color}
 
 
 def from_color(color: str | None, material: str | None) -> Found:
     """The material for a color and a material by its name, both as another program has
     them. A name that nobody here knows only counts together with a color."""
     known = " ".join((material or "").split())
-    called = known.casefold() if known.casefold() in KNOWN else None
+    called = finish_called(known.casefold())
     if color is None:
         return Found(called or PLAIN)
     for name in [called] if called else [PLAIN] if not known else []:
         if _is_same_color(color, KNOWN[name].look.color):
             return Found(name)
     name = known if known and not called else name_of(color, called or PLAIN)
-    return Found(None, name, RealisticLook(**_colored(called or PLAIN, color)))
+    return Found(None, name, called or PLAIN, color)
+
+
+OLD_NAMES: Mapping[str, BuiltInMaterial] = {"wood": "oak"}
+"""What was built in under another name before release 0.2."""
+
+
+def finish_called(name: object) -> BuiltInMaterial | None:
+    """The one that is built in with this name, or had it before."""
+    if not isinstance(name, str):
+        return None
+    now = OLD_NAMES.get(name, name)
+    return cast(BuiltInMaterial, now) if now in KNOWN else None
 
 
 def _is_same_color(a: str, b: str) -> bool:
     """Files hold colors with less than full precision."""
     pairs = zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True)
     return all(abs(x - y) <= 1 for x, y in pairs)
-
-
-def _colored(material: str, color: str) -> Json:
-    look = KNOWN[material].look
-    return {
-        "color": color,
-        "roughness": look.roughness,
-        "metallic": look.metalness,
-        "opacity": look.opacity,
-        **({"texture": look.texture} if look.texture else {}),
-    }
 
 
 def name_of(color: str, material: str = PLAIN) -> str:
@@ -264,13 +258,14 @@ def free_name(taken: Iterable[str], name: str) -> str:
     return free
 
 
-def same_as(file: EcadFile, name: str, realistic: RealisticLook) -> OwnMaterial | None:
+def same_as(file: EcadFile, found: Found) -> OwnMaterial | None:
     """One in the file that is the same, if there is any."""
     for own in file.materials or []:
-        called = own.name == name or re.fullmatch(
-            rf"{re.escape(name)} [0-9]+", own.name
+        called = own.name == found.name or re.fullmatch(
+            rf"{re.escape(found.name)} [0-9]+", own.name
         )
-        if called and own.realistic == realistic and own.shaded is None:
+        same = (own.finish, own.color) == (found.finish, found.color)
+        if called and same and own.shaded_color is None:
             return own
     return None
 
@@ -309,6 +304,8 @@ def without_colors(data: Json) -> Json:
         if color is None:
             if material is None and not is_copy:
                 part["material"] = PLAIN
+            elif material is not None:
+                part["material"] = finish_called(material) or material
             continue
         if material is None and is_copy:
             # Its own color, on the material of its original.
@@ -327,9 +324,9 @@ def _said(part: Json) -> str | None:
 
 def _with_color(material: str, color: object, made: dict[str, Json]) -> str:
     """The id of the material for this color, which is added if it isn't there yet."""
-    like = material if material in KNOWN else PLAIN
-    if color == KNOWN[like].look.color and material in KNOWN:
-        return material
+    finish = finish_called(material)
+    if finish and color == KNOWN[finish].look.color:
+        return finish
     if isinstance(color, str) and re.fullmatch("#[0-9a-f]{6}", color):
         name = name_of(color, material)
     else:
@@ -337,9 +334,42 @@ def _with_color(material: str, color: object, made: dict[str, Json]) -> str:
     id = "-".join(re.findall("[a-z0-9]+", f"{name} {color}".casefold()))
     if id not in made:
         called = free_name((it["name"] for it in made.values()), name)
-        look = {**_colored(like, ""), "color": color}
-        made[id] = {"id": id, "name": called, "realistic": look}
+        made[id] = {"id": id, "name": called}
+        made[id] |= {"finish": finish or PLAIN, "color": color}
     return id
+
+
+# From before release 0.2
+
+
+def without_settings(data: Json) -> None:
+    """Materials had a roughness and the like of their own while release 0.2 was made,
+    and there were fewer that are built in. Those that someone made keep their colors.
+    Their finish is the one whose pattern they have, or that of Plain.
+
+    Whatever is wrong with the data stays, for the schema to find."""
+    materials = [it for it in _list(data, "materials") if isinstance(it, dict)]
+    taken = {it.get("id") for it in materials if isinstance(it.get("id"), str)}
+    moved: dict[str, str] = dict(OLD_NAMES)
+    for own in materials:
+        look = own.get("realistic")
+        if not isinstance(look, dict) or "color" not in look:
+            continue
+        shaded = own.pop("shaded", None)
+        if isinstance(shaded, dict) and "color" in shaded:
+            own["shaded_color"] = shaded["color"]
+        own["finish"] = finish_called(look.get("texture")) or PLAIN
+        own["color"] = own.pop("realistic")["color"]
+        id = own.get("id")
+        if isinstance(id, str) and id in KNOWN:  # which wasn't built in then
+            number = next(n for n in count(2) if f"{id}-{n}" not in taken)
+            own["id"] = moved[id] = f"{id}-{number}"
+            taken.add(own["id"])
+    for home in _list(data, "documents"):
+        for part in _list(home, "parts") if isinstance(home, dict) else []:
+            material = part.get("material") if isinstance(part, dict) else None
+            if isinstance(material, str) and material not in taken:
+                part["material"] = moved.get(material, material)
 
 
 def _list(thing: Json, name: str) -> list[Any]:

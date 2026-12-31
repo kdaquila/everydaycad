@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { RepeatWrapping, SRGBColorSpace, type Texture as Picture, TextureLoader } from "three";
 import { create } from "zustand";
 
-import type { Texture } from "@/format";
+import type { Texture } from "@/state/materials";
 
 import numbers from "../../../engine/src/everydaycad/looks.json";
 

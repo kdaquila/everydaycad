@@ -681,7 +681,11 @@ export const removeCamera = (id: string) =>
 export const setMaterial = (parts: string[], material: Material | undefined) =>
   change((file) => materials.putMaterial(file, parts, material));
 
-/** Changes the material that some parts have, for every part that has it. */
+/** Makes a new one with default settings, and gives it to these parts. */
+export const customMaterial = (parts: string[]) =>
+  change((file) => materials.customMaterial(file, parts)[0]);
+
+/** Changes a material that someone made, for every part that has it. */
 export const changeMaterial = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 /** Gives these parts one that looks the same, but isn't shared with others. */
