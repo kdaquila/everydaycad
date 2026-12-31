@@ -8300,16 +8300,25 @@ class Sketch(Step[ft.Sketch]):
         return side_names(built.places[self.id].plane, found, name)
 
     def _built_until_here(self) -> "Rebuild":
-        """Every part as it is where this sketch is made."""
-        steps, model = self._home.steps, self._model
-        kept = model._built, model._built_from
-        until = [step.id for step in steps].index(self.id) + 1
-        self._home.steps = steps[:until]
+        """Every part as it is where this sketch is made. A copy is that of a finished
+        part, also if that part is finished further down the list."""
+        from everydaycad.memory import Memory
+        from everydaycad.rebuild import Rebuild, rebuild
+
+        model = self._model
+        model.rebuild()  # Arrays get their copies.
         try:
-            return model.rebuild()
-        finally:
-            self._home.steps = steps
-            model._built, model._built_from = kept
+            file, found = format.parse(format.to_text(model.file))
+        except FormatError as error:
+            return Rebuild(problems=list(error.problems))
+        model._memory = model._memory or Memory()
+        return rebuild(
+            file,
+            memory=model._memory,
+            found=found,
+            imports=model._import_files,
+            only=(self._home.id, self.id),
+        )
 
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
@@ -9606,6 +9615,42 @@ class Sketch(Step[ft.Sketch]):
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
         return ids[0] if isinstance(edges, str | Edge) else ids
 
+    def project_face(self, face: "Faced") -> list[str]:
+        """Add all edges around a face of an earlier part as shapes of this sketch, also
+        those of its holes. Each follows its own edge, as with `project`. Gives back
+        their ids.
+
+        It goes by how the face is where this sketch is made, without what comes after
+        it. An edge that is added to the face later doesn't come along by itself. Those
+        that are in this sketch already stay as they are. If one of the others can't be
+        in it, `SketchError` says which ones and why, and then nothing changes."""
+        from everydaycad.relations import SketchError
+        from everydaycad.shapes import NameLost, find, find_shapes
+
+        self._check_here()
+        name = format.with_ids(self._home, _name(self._home, face))
+        solids = [find_shapes(it) for it in self._built_until_here().parts.values()]
+        every = [(shapes, at) for shapes in solids for at in range(len(shapes.faces))]
+        try:
+            found = find("face", name, [shapes.faces[at] for shapes, at in every])
+        except NameLost as error:
+            raise NotFound(str(error)) from error
+        shapes, at = every[found]
+        around = [edge for edge in shapes.edges if at in edge.faces]
+        if not around:
+            raise SketchError(f"There are no edges around {name}.")
+        # The same edge can go by a longer or a shorter name since it was projected.
+        there = set[int]()
+        for rule in self.data.constraints:
+            if rule.kind == "projected":
+                with suppress(NameLost):
+                    there.add(id(around[find("edge", rule.items[1], around)]))
+        names = [edge.name for edge in around if id(edge) not in there]
+        if not names:
+            message = f"All edges around {name} are in this sketch already."
+            raise SketchError(message)
+        return self.project(names)
+
     def _all_of(self, edges: Sequence[str]) -> "Outside":
         """These edges as the sketch sees them. A rebuild only looks for what is
         mentioned, so this mentions them for a moment."""
@@ -9627,12 +9672,19 @@ class Sketch(Step[ft.Sketch]):
             problems = self._model.problems
         finally:
             self.data.constraints = own
+        lost: dict[str, str] = {}
         for name, rule in rules.items():
             if f"{name}{format.WHOLE}" in outside:
                 continue
             where = f"steps/{self.id}/constraints/{rule.id}"
             wrong = dict.fromkeys(p.message for p in problems if where in p.where)
-            raise SketchError(" ".join(wrong) or f'"{name}" can\'t be found.')
+            lost[name] = " ".join(wrong) or f'"{name}" can\'t be found.'
+        if len(rules) == 1 and lost:
+            raise SketchError(next(iter(lost.values())))
+        if lost:
+            each = "".join(f"\n- {name}: {why}" for name, why in lost.items())
+            message = f"This sketch can't have {len(lost)} of these {len(rules)} edges,"
+            raise SketchError(f"{message} so none were added.{each}")
         return {name: outside[f"{name}{format.WHOLE}"] for name in edges}
 
     def _go(

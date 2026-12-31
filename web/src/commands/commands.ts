@@ -721,7 +721,7 @@ const list = [
     id: "project",
     name: "Project",
     icon: "project",
-    help: "Brings edges of earlier parts, and lines of earlier sketches, into this one. They follow what they came from.",
+    help: "Brings edges of earlier parts, and lines of earlier sketches, into this one. One edge at a time, or all of a face in one click. They follow what they came from.",
   }),
   drawing({
     id: "trace",

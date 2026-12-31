@@ -154,7 +154,7 @@ function stretchesOf(edges: Edge[], thing: Turned, out: Vector3): Stretch[] {
 /** The edges around each face. A part can have many holes, and every one of them asks this. */
 const around = new WeakMap<Solid, Edge[][]>();
 
-function edgesOf(solid: Solid, face: Face) {
+export function edgesOf(solid: Solid, face: Face) {
   let known = around.get(solid);
   if (!known) {
     known = solid.faces.map(() => []);

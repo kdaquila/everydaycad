@@ -453,7 +453,8 @@ def rebuild(
     `imports` finds the files that parts are imported from. Without it, none is there.
     `first` is a step that someone waits for. If all of it would take longer than
     `SOON`, this ends there, and `ends_at` says so.
-    `only` is a document and one of its steps to end at, however quick the rest is.
+    `only` is a document and one of its steps to end at, however quick the rest is. For
+    a sketch, that gives every part as the sketch takes it.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
@@ -567,10 +568,15 @@ def _end_at(
     result: Rebuild,
     start: int,
 ) -> Rebuild:
-    """Leave out all but the part of that step. What is wrong with the steps after it
+    """Leave out all but the part of that step, or for a sketch, all but the parts of
+    its document as they are where it is made. What is wrong with the steps after it
     isn't known yet for all of them, so that is left out as well."""
     builder.finish()
     step = file.documents[asked.home].steps[asked.at]
+    if isinstance(step, Sketch):
+        for there in file.documents[asked.home].parts:
+            if version := bench.version((asked.home, there.id), asked.at):
+                result.parts[there.id] = bench.solid(version[1])
     part = getattr(step, "part", None)
     version = bench.version((asked.home, part), asked.at + 1) if part else None
     if part and version:

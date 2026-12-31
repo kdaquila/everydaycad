@@ -293,7 +293,7 @@ export interface StepAt {
   step: string;
 }
 /**
- * Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+ * Get a part of the open file as it is right after one of its steps, without the later ones. For a sketch, that is all parts of its document, as they are where it is made. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
  */
 export interface ShowAfter {
   kind: "show_after";
@@ -1103,7 +1103,7 @@ export interface Shapes {
   reply_to?: number;
   revision: Revision;
   /**
-   * The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+   * The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, or all parts for a sketch with show_after, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
    */
   ends_at?: string;
   parts: PartShape[];
