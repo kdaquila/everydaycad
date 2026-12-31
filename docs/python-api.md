@@ -27,7 +27,7 @@ This makes two plates that turn on a pin, measures them, then opens the file aga
 ```python
 import everydaycad as ecad
 
-# Sizes are in mm. Each is a number, or a formula in text.
+# Sizes are in mm. Each is a number, or a formula in text such as "length / 2" or "3/4 in".
 model = ecad.new("Two plates")
 model.set_variable("length", 60)
 model.set_variable("pin", 6, description="Loose fit for an M5 bolt")
@@ -325,6 +325,7 @@ print(spike.volume)  # 13500.0
 
 - `model.parts`, `model.steps`, `model.sketches`, `model.planes`, `model.axes`, `model.points`, `model.ucs`, `model.extrudes`, `model.revolves`, `model.sweeps`, `model.lofts`, `model.fillets`, `model.chamfers`, `model.shells`, `model.threads`, `model.joints` and `model.documents` find things by id, or by name if only one has it: `model.sketches["Base outline"]`. If nothing fits, the error lists the ids there are. `model.variables` works by name. A loop over any of them gives ids or names, so use `.values()` for the things themselves.
 - `model.work_out("length / 2")` gives the number that a formula comes to now, in mm or degrees. `model.variables` has the formulas themselves.
+- `model.unit` is what the app shows sizes in, `"mm"` or `"in"`, and can be set. It changes nothing for a script: every number is in mm all the same, both what you give and what you get. For inches, write `"2 in"`, `"3/4 in"` or `"1 1/2 in"`, which works in every file.
 - `model.set_variable("length", 80)` and `sketch.set_dimension(id, 80)` change a size. Both refuse a formula that doesn't work out, and leave the model as it was.
 - `sketch.rectangle(...)` gives back `width_id` and `height_id`, and `sketch.circle(...)` gives back `diameter_id`, for `set_dimension`. `sketch.dimensions` lists them all.
 - `sketch.places` says where each point is now, by its id. `sketch.data.points` only has where they were when the sketch was last drawn or moved.
