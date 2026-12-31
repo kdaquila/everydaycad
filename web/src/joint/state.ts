@@ -1,7 +1,6 @@
 import { create } from "zustand";
 
 import type { EcadFile, Joint, JointPlace, Relationship, Revolute } from "@/format";
-import { isGrouping } from "@/grouping/state";
 import type { Places } from "@/move/state";
 import type { Taken } from "@/plane/state";
 import type { JointRange, JointValues, WaysLeft } from "@/server/messages";
@@ -57,6 +56,9 @@ export interface Choice extends Free {
   plain?: Pick<Revolute, "at" | "direction">;
 }
 
+/** What a change can take along that nobody asked for: formulas become numbers, and limits move or go. */
+export type Warning = "formulas" | "moved" | "limits";
+
 /** The joint that is being made or changed. */
 export interface Draft extends Choice {
   /** The joint, if it is there already. */
@@ -71,7 +73,11 @@ export interface Draft extends Choice {
   slot: 0 | 1 | 2 | 3 | "x";
   /** Where its sliders were put, in degrees and mm. */
   to?: JointValues;
-  /** How it started, to see whether anything was changed. */
+  /** Whether something was changed here that isn't saved yet. */
+  isTouched: boolean;
+  /** What went along with the changes here, and is saved by now. */
+  kept?: Warning[];
+  /** How it is in the file, to see whether anything was changed. */
   start: Choice;
 }
 
@@ -119,8 +125,6 @@ interface JointState {
   look?: Look;
   /** Where its sliders have it since that answer. */
   slid?: Slid;
-  /** OK was pressed, and it only waits for the engine. */
-  isFinishing?: boolean;
 }
 
 export const useJoint = create<JointState>(() => ({}));
@@ -130,9 +134,3 @@ export const joinedPlaces = ({ look, slid }: JointState) => slid?.places ?? look
 
 /** Whether the mouse is needed to pick what a joint sits on. */
 export const isJointing = () => useJoint.getState().draft !== undefined;
-
-/** Why nothing else can start meanwhile, beside a joint or a rigid group. */
-export const whyNotBesideJoint = () => {
-  if (isJointing()) return "Finish the joint first.";
-  return isGrouping() ? "Finish the rigid group first." : undefined;
-};

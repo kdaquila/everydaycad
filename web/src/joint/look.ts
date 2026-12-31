@@ -7,16 +7,19 @@ import type { PartAt, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
-import { newId, putJoint } from "@/state/edits";
-import * as files from "@/state/file";
+import { baseDocument, baseFile, madeNow, withMade } from "@/saving/made";
+import { builtBefore, isBaseBuilt } from "@/saving/solidsBefore";
+import { newId, placeParts, putJoint } from "@/state/edits";
+import { settled } from "@/state/removing";
 import { isSame } from "@/isSame";
 
 import { isOnSame, isSettled, jointOf } from "./choice";
+import { freeIn, wayRound } from "./freeing";
 import { isRelationship } from "./relating";
-import { type Draft, type Look, useJoint } from "./state";
+import { type Draft, joinedPlaces, type Look, useJoint } from "./state";
 
 /*
- * What the engine makes of a joint before it is in the file. It first finds the places on the parts,
+ * What the engine makes of a joint before it is saved. It first finds the places on the parts,
  * and then says where the parts go, or what the joint has to say so that they stay.
  */
 
@@ -46,9 +49,9 @@ export const askWhen = (check: (draft: Draft) => boolean) => (isReady = check);
 /** The file with this joint in it. The same draft gives the same object. */
 function wanted() {
   const { draft } = get();
-  const file = files.openFile();
+  const file = baseFile();
   // Before that, nobody knows where the other joints have the parts.
-  if (!draft || !file || useBuilt.getState().file !== file) return undefined;
+  if (!draft || !file || !isBaseBuilt()) return undefined;
   if (last?.draft === draft && last.file === file) return last.made;
   const joint = isReady(draft) ? jointNow(draft, file) : undefined;
   // Only its sliders were moved, or something was typed that says the same.
@@ -67,6 +70,41 @@ function wanted() {
 /** Whether what the engine said is about the joint as it is now. */
 export const isLooked = (answer: Look | undefined) =>
   answer !== undefined && answer.file === wanted();
+
+/** What says in the file which way round the engine put a joint. */
+function roundIn(joint: Joint, { flips = false, halves = false }: Look): Partial<Joint> {
+  if (isRelationship(joint)) return flips ? { reverse: true } : {};
+  const [first, second] = joint.places ?? [];
+  if (!first || !second) return {};
+  return { places: [first, wayRound(second, freeIn(joint).turns, flips, halves)] };
+}
+
+/** The file with the joint, and with the parts where it puts them. Only the engine knows that. */
+export function want() {
+  const { draft, look: answer } = get();
+  const file = baseFile();
+  if (!draft || !file || !answer || !isLooked(answer) || answer.problem) return undefined;
+  const joint = jointNow(draft, file);
+  if (!joint) return undefined;
+  const [first, second] = answer.sits ?? [];
+  const sits = first && { places: second ? [first, second] : [first] };
+  const flipped = draft.isNearest && (answer.flips || answer.halves) && roundIn(joint, answer);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
+  const made = { ...joint, ...sits, ...flipped } as Joint;
+  const there = settled(file, draft.documentId, builtBefore()?.placed ?? []);
+  const placed = placeParts(there, joinedPlaces(get()) ?? {});
+  return withMade({ file: putJoint(placed, draft.documentId, made), step: made.id });
+}
+
+/** The parts that the joint moved when it was made. */
+export function movedParts() {
+  const places = madeNow() && joinedPlaces(get());
+  if (!places) return [];
+  const placeOf = savedPlaces();
+  return (baseDocument()?.parts ?? []).filter(
+    ({ id }) => id in places && !isSame(places[id], placeOf(id)),
+  );
+}
 
 const textOf = (problems: Problem[]) =>
   problems.length ? [...new Set(problems.map(({ message }) => message))].join(" ") : undefined;
