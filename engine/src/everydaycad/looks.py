@@ -49,18 +49,11 @@ class Lamps:
 
     def on(self, normals: Array, look: Look) -> Array:
         """The colors of a surface that faces these ways, as written for a screen."""
-        return to_screen(self._lit(normals, look))
+        return to_screen(self.lit(normals, look))
 
-    def under_texture(self, normals: Array, look: Look) -> Array:
-        """What there is without any color of its own, and what that color adds, side by
-        side. A texture only lets some of the second through. Both are light, for
-        `to_screen`."""
-        without = self._lit(normals, look, "#000000")
-        return np.concatenate((without, self._lit(normals, look) - without), axis=1)
-
-    def _lit(self, normals: Array, look: Look, color: str | None = None) -> Array:
-        """`color` is instead of that of the surface, but not of what lies on it."""
-        base = linear_color(color or look.color)
+    def lit(self, normals: Array, look: Look) -> Array:
+        """The same as light, for `to_screen`."""
+        base = linear_color(look.color)
         room = self._room(normals, look.roughness)
         lit = _lit(normals, self._toward, look, base, self._light, room)
         if look.sheen.amount:

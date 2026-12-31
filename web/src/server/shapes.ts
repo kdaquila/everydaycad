@@ -26,8 +26,6 @@ export interface Mesh {
 export interface Solid extends Pick<PartShape, "id" | "key" | "volume" | "middle" | "corners"> {
   positions: Float32Array;
   normals: Float32Array;
-  /** Where each point is on a texture, in mm: how far right, and how far down. */
-  uvs: Float32Array;
   /**
    * Where each point is on the picture of a thread, for a part that has one: how many turns along it,
    * at least 1, and how far across. Both are 0 where there is no thread.
@@ -89,7 +87,7 @@ export function readShapes(
         const along = edges.reduce((sum, edge) => sum + edge.points, 0);
         const start = next;
         next += (2 * points + count + along + 2 * (mesh?.lines ?? 0)) * 12;
-        next += points * (threaded ? 16 : 8);
+        next += points * (threaded ? 8 : 0);
         const same = known.get(key);
         if (same) return same;
 
@@ -115,7 +113,6 @@ export function readShapes(
           faces: placed,
           positions,
           normals: take(Float32Array, points),
-          uvs: take(Float32Array, points, 2),
           triangles: take(Uint32Array, count),
           edges: edges.map((edge) => ({ ...edge, line: take(Float32Array, edge.points) })),
           ...(mesh && {

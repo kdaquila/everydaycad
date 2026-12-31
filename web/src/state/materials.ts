@@ -9,9 +9,6 @@ import { newId } from "./edits";
  * Python API, and reads the same numbers.
  */
 
-/** What is on a surface, by its name in `looks.json`. */
-export type Surface = keyof typeof numbers.surfaces;
-
 /** Something that lies on a surface. With an amount of 0 there is none. */
 export interface Layer {
   amount: number;
@@ -31,8 +28,6 @@ export interface Look {
   sheen: Layer;
   /** The color for Shaded. */
   shaded: string;
-  /** What is on it in Realistic, if it isn't even. It is in `view/textures.ts`. */
-  surface?: Surface | undefined;
 }
 
 /** What every new part has. It says nothing about what the part is made of. */
@@ -43,21 +38,14 @@ interface BuiltIn {
   group: string;
   /** More words to find it by. */
   words: string;
-  look: Omit<Look, "shaded" | "coat" | "sheen" | "surface"> & {
-    coat?: Layer;
-    sheen?: Layer;
-    surface?: string;
-  };
+  look: Omit<Look, "shaded" | "coat" | "sheen"> & { coat?: Layer; sheen?: Layer };
 }
 const known: Record<BuiltInMaterial, BuiltIn> = numbers.materials;
-const isSurface = (name: string | undefined): name is Surface =>
-  name !== undefined && name in numbers.surfaces;
 const builtIn = new Map<string, Look>(
-  Object.entries(known).map(([name, { look }]) => {
-    const { surface, ...rest } = look;
-    const all = { ...numbers.without, ...rest, shaded: look.color };
-    return [name, { ...all, ...(isSurface(surface) && { surface }) }];
-  }),
+  Object.entries(known).map(([name, { look }]) => [
+    name,
+    { ...numbers.without, ...look, shaded: look.color },
+  ]),
 );
 export const isBuiltIn = (material: Material): material is BuiltInMaterial => builtIn.has(material);
 export const BUILT_IN = [...builtIn.keys()].filter(isBuiltIn);

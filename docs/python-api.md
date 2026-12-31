@@ -1524,7 +1524,7 @@ Every part has a material, and that alone decides how it looks. These are built 
 | Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
 | Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
 
-`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. Many have a light texture, such as the grain of wood. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
+`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
@@ -1537,7 +1537,7 @@ red.finish = "glossy plastic"  # changes the lid and the knob
 
 - `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
-- The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
+- Materials have no pictures or patterns, such as the grain of wood. You can put your own on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
@@ -1649,7 +1649,7 @@ print(model.exported_size)  # (90.0, 40.0)
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.3mf` | Triangles in mm, with the names, shaded colors and materials of the parts | [Programs that take 3MF](#3mf) |
-| `.glb` | Triangles with names, colors, materials, textures and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.glb` | Triangles with names, colors, materials, UV maps and hinges | [Blender and glTF](blender-and-gltf.md) |
 | `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
 - A [mesh](#meshes-from-stl-and-obj) can go in STL, 3MF and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.

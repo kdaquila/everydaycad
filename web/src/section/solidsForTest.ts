@@ -59,7 +59,6 @@ export function boxForTest(
     positions: new Float32Array(sides.flatMap(({ places }) => places.flat())),
     normals: new Float32Array(sides.flatMap(({ out }) => [out, out, out, out].flat())),
     // As if every side were lying at the same place.
-    uvs: new Float32Array(sides.flatMap(() => [0, 0, 1, 0, 1, 1, 0, 1])),
     triangles: new Uint32Array(
       sides.flatMap((_, index) => [0, 1, 2, 0, 2, 3].map((corner) => corner + index * 4)),
     ),

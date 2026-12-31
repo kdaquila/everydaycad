@@ -55,7 +55,6 @@ const seed = () => ({
       { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] }] });
 // The material alone decides how a part looks. A part has the id of one, and plain without. One that is built in has all of these numbers, which nobody can change.
 const mat = (group, name, color, rough, metal, dens, words, more) => ({ id: name.toLowerCase().replace(/ /g, '-'), group, name, color, rough, metal, opacity: 1, coat: 0, coatRough: .1, sheen: 0, sheenRough: .5, dens, words, ...more });
-// The app also gives many of them a texture.
 const LIB = [
   // Painted
   mat('Painted', 'Plain', '#a9bccd', .45, 0, 0, 'paint painted satin smooth default'),

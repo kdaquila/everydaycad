@@ -33,7 +33,7 @@
     "brushed steel": {
       "group": "Metal",
       "words": "metal satin stainless lines",
-      "look": { "color": "#b4b7ba", "roughness": 0.38, "metalness": 1, "opacity": 1, "surface": "brushed" }
+      "look": { "color": "#b4b7ba", "roughness": 0.38, "metalness": 1, "opacity": 1 }
     },
     "blackened steel": {
       "group": "Metal",
@@ -43,7 +43,7 @@
     "galvanized steel": {
       "group": "Metal",
       "words": "metal zinc spangle dull gray",
-      "look": { "color": "#b3babf", "roughness": 0.5, "metalness": 1, "opacity": 1, "surface": "spangled" }
+      "look": { "color": "#b3babf", "roughness": 0.5, "metalness": 1, "opacity": 1 }
     },
     "aluminum": {
       "group": "Metal",
@@ -53,7 +53,7 @@
     "brushed aluminum": {
       "group": "Metal",
       "words": "aluminium metal satin lines",
-      "look": { "color": "#dcdee0", "roughness": 0.42, "metalness": 1, "opacity": 1, "surface": "brushed" }
+      "look": { "color": "#dcdee0", "roughness": 0.42, "metalness": 1, "opacity": 1 }
     },
     "anodized aluminum": {
       "group": "Metal",
@@ -108,12 +108,12 @@
     "spruce": {
       "group": "Wood",
       "words": "wood wooden bare matte rough light pale yellow pine fir softwood piano soundboard",
-      "look": { "color": "#ecd6a4", "roughness": 0.85, "metalness": 0, "opacity": 1, "surface": "spruce" }
+      "look": { "color": "#ecd6a4", "roughness": 0.85, "metalness": 0, "opacity": 1 }
     },
     "varnished spruce": {
       "group": "Wood",
       "words": "wood wooden varnish lacquer shiny glossy smooth light yellow pine fir softwood piano soundboard",
-      "look": { "color": "#dfae5c", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 }, "surface": "spruce" }
+      "look": { "color": "#dfae5c", "roughness": 0.5, "metalness": 0, "opacity": 1, "coat": { "amount": 1, "roughness": 0.04 } }
     },
     "maple": {
       "group": "Wood",
@@ -178,7 +178,7 @@
     "carbon fiber": {
       "group": "Plastic",
       "words": "fibre weave woven black shiny composite",
-      "look": { "color": "#3a3c41", "roughness": 0.42, "metalness": 0.7, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 }, "surface": "carbon" }
+      "look": { "color": "#3a3c41", "roughness": 0.42, "metalness": 0.7, "opacity": 1, "coat": { "amount": 1, "roughness": 0.03 } }
     },
     "acrylic": {
       "group": "Acrylic and glass",
@@ -249,23 +249,6 @@
       "group": "Rubber, stone and ceramic",
       "words": "clay ceramic pottery rough matte brick",
       "look": { "color": "#b9653f", "roughness": 0.95, "metalness": 0, "opacity": 1 }
-    }
-  },
-  "surfaces": {
-    "spruce": { "color": { "picture": "spruce.png", "size": 130 } },
-    "brushed": {
-      "normal": { "picture": "brushed-normal.png", "size": 32, "strength": 1 },
-      "roughness": { "picture": "smudges.png", "size": 230 },
-      "stretch": 0.5
-    },
-    "spangled": {
-      "normal": { "picture": "spangled-normal.png", "size": 70, "strength": 1 },
-      "roughness": { "picture": "spangled-roughness.png", "size": 70 }
-    },
-    "carbon": {
-      "normal": { "picture": "carbon-normal.png", "size": 16, "strength": 1 },
-      "ways": { "picture": "carbon-ways.png", "size": 16 },
-      "stretch": 0.7
     }
   },
   "without": {

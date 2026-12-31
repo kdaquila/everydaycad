@@ -10,7 +10,6 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
-  Vector2,
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
@@ -42,7 +41,7 @@ import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
-import { type Maps, type ThreadPictures, useSurface, useThreadPictures } from "./textures";
+import { type ThreadPictures, useThreadPictures } from "./threadPictures";
 import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -103,13 +102,8 @@ function paint(
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
-function makeCutMaterials(
-  isXray: boolean,
-  shading: View["shading"],
-  leansBack: boolean,
-  maps: Maps | undefined,
-) {
-  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0, maps);
+function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: boolean) {
+  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
@@ -122,7 +116,6 @@ function makeMaterials(
   isXray: boolean,
   shading: View["shading"],
   wires: number,
-  maps: Maps | undefined,
   thread?: ThreadPictures,
 ) {
   const isWireframe = shading === "wireframe";
@@ -137,10 +130,8 @@ function makeMaterials(
   if (shading === "realistic") {
     const surface = {
       ...options,
-      ...maps,
       ...(thread && {
-        normalMap: thread.normal, // Instead of that of the material, as both at once can't be.
-        normalScale: new Vector2(1, 1),
+        normalMap: thread.normal,
         clearcoatNormalMap: thread.normal,
         aoMap: thread.shade,
       }),
@@ -193,12 +184,11 @@ const makeAllMaterials = (
   shading: View["shading"],
   index: number,
   wires: number,
-  maps?: Maps,
   thread?: ThreadPictures,
 ) => [
-  ...makeMaterials(isXray, shading, wires, maps),
-  ...makeCutMaterials(isXray, shading, index % 2 === 1, maps),
-  ...(thread ? makeMaterials(isXray, shading, wires, maps, thread).slice(0, 2) : []),
+  ...makeMaterials(isXray, shading, wires),
+  ...makeCutMaterials(isXray, shading, index % 2 === 1),
+  ...(thread ? makeMaterials(isXray, shading, wires, thread).slice(0, 2) : []),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -275,11 +265,10 @@ function applyStates(
   });
 }
 
-function makeFaces({ positions, normals, uvs, turns, triangles }: Solid) {
+function makeFaces({ positions, normals, turns, triangles }: Solid) {
   const faces = new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
-    .setAttribute("uv", new BufferAttribute(uvs, 2))
     .setIndex(new BufferAttribute(triangles, 1));
   if (turns) faces.setAttribute("uv1", new BufferAttribute(turns, 2));
   return faces;
@@ -351,12 +340,11 @@ const Body = memo(function Body(part: BodyProps) {
   const isOutlined = isReal && isWhole;
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
   const look = tried ?? saved;
-  const maps = useSurface(isReal ? look.surface : undefined);
   const thread = useThreadPictures(isReal && solid.turns !== undefined);
-  // The look is painted on, so that changing it makes nothing anew, except for another surface.
+  // The look is painted on, so that changing it makes nothing anew.
   const materials = useMemo(
-    () => makeAllMaterials(isXray, shading, index, wires, maps, thread),
-    [isXray, shading, index, wires, maps, thread],
+    () => makeAllMaterials(isXray, shading, index, wires, thread),
+    [isXray, shading, index, wires, thread],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(

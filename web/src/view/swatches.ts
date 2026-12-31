@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import {
-  BufferAttribute,
   CanvasTexture,
   CircleGeometry,
   DirectionalLight,
@@ -18,13 +17,10 @@ import { create } from "zustand";
 import type { Look } from "@/state/materials";
 
 import { makeRoom, realMaterial, sunOf } from "./realMaterial";
-import { loadSurface } from "./textures";
 
 /* Pictures of balls, one for each look. Each is drawn once, and kept until the page closes. */
 
 const SIZE = 112;
-/** How many mm of a texture there are from the middle of a ball to its edge. */
-const RADIUS = 22;
 /** How long to draw before the page gets a turn, in ms. */
 const TURN = 12;
 const FROM = new Vector3(1.4, -4, 1.6);
@@ -37,25 +33,6 @@ let cannotDraw = false;
 
 /** The shaded color doesn't show on a ball. */
 const keyOf = (look: Look) => JSON.stringify({ ...look, shaded: "" });
-
-/** A ball that has its texture laid on from the front, so that no seam or pole can be seen. */
-function makeBall() {
-  const ball = new SphereGeometry(1, 48, 32);
-  const back = FROM.clone().normalize();
-  const right = new Vector3(0, 0, 1).cross(back).normalize();
-  const up = back.clone().cross(right);
-  const places = ball.getAttribute("position");
-  const uvs = new Float32Array(places.count * 2);
-  const way = new Vector3();
-  for (let at = 0; at < places.count; at++) {
-    way.fromBufferAttribute(places, at).normalize();
-    const [x, y] = [way.dot(right), way.dot(up)];
-    // As far along the ball as it really is from its middle.
-    const far = Math.acos(Math.min(1, Math.max(-1, way.dot(back)))) / (Math.hypot(x, y) || 1);
-    uvs.set([x * far * RADIUS, -y * far * RADIUS], at * 2);
-  }
-  return ball.setAttribute("uv", new BufferAttribute(uvs, 2));
-}
 
 /** Light and dark squares, to see how clear something is that they are behind. */
 function makeSquares(blur: number) {
@@ -86,15 +63,14 @@ function makeStudio() {
   camera.up.set(0, 0, 1);
   camera.position.copy(FROM);
   camera.lookAt(0, 0, 0);
-  const ball = makeBall();
+  const ball = new SphereGeometry(1, 48, 32);
   const [sharp, blurred] = [makeSquares(0), makeSquares(9)];
   const board = new Mesh(new CircleGeometry(0.96, 48), new MeshBasicMaterial({ map: sharp }));
   board.lookAt(FROM);
   scene.add(lamp, board);
   return {
-    async draw(look: Look) {
-      const maps = look.surface && (await loadSurface(look.surface));
-      const material = realMaterial(look, maps || {});
+    draw(look: Look) {
+      const material = realMaterial(look);
       board.visible = look.opacity < 1;
       board.material.map = look.roughness > 0.5 ? blurred : sharp;
       const mesh = new Mesh(ball, material);
@@ -133,7 +109,7 @@ async function drawSoon(looks: Look[]) {
     let since = performance.now();
     // More can come in while this goes on.
     for (const [key, look] of waiting) {
-      ready[key] = await studio.draw(look);
+      ready[key] = studio.draw(look);
       waiting.delete(key);
       if (waiting.size && performance.now() - since < TURN) continue;
       useDrawn.setState(ready);

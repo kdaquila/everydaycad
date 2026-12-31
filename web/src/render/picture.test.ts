@@ -191,27 +191,11 @@ test("a coat and a sheen are in a render, and only where a look has them", () =>
   expect(layered?.sheenColor).toEqual(linear("#d4dde6"));
 });
 
-test("each part has the surface of its material, where it is in the 3D view", () => {
-  const parts = (["spruce", "plain"] as const).map((name) => ({
-    solid: box,
-    look: lookOf(null, name),
-  }));
-  const picture = new Texture();
-  const maps = { map: picture, normalMap: new Texture(), roughnessMap: new Texture() };
-  const scene = makeScene(subject({ parts }), new Map([["spruce", maps]]));
-  const [spruce, plain] = meshes(scene);
-  expect(surface(spruce)).toMatchObject(maps);
-  expect(spruce!.geometry.getAttribute("uv").array).toEqual(box.uvs);
-  // Which way a picture goes right, without which the tracer leaves out how it leans.
-  expect(spruce!.geometry.getAttribute("tangent").count).toBe(box.positions.length / 3);
-  expect(surface(plain)).toMatchObject({ map: null, normalMap: null, roughnessMap: null });
-});
-
 test.each([false, true])("a thread leans along its turns (left-handed: %s)", (isLeft) => {
   const solid = rodForTest("rod", "screw", isLeft);
   const picture = new Texture();
   const parts = [{ solid, look: lookOf(null, "steel") }];
-  const [smooth, threaded] = meshes(makeScene(subject({ parts }), new Map(), picture));
+  const [smooth, threaded] = meshes(makeScene(subject({ parts }), picture));
   expect(surface(smooth).normalMap).toBeNull();
   expect(surface(threaded).normalMap).toBe(picture);
   const { index } = threaded!.geometry;

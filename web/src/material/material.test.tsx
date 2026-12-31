@@ -263,8 +263,8 @@ test("another finish changes every part that has it, and keeps the colors", () =
   fireEvent.click(picker.getByRole("button", { name: "Varnished spruce" }));
   expect(own()).toEqual([{ ...red, finish: "varnished spruce" }]);
   expect(parts()).toEqual([base, arm, leg]);
-  const { color, surface, coat } = lookOf(openFile(), "red");
-  expect({ color, surface }).toEqual({ color: "#c0392b", surface: "spruce" });
+  const { color, coat } = lookOf(openFile(), "red");
+  expect(color).toBe("#c0392b");
   expect(coat.amount).toBe(1);
   act(() => void undo());
   expect(own()).toEqual([red]);
