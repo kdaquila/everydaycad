@@ -7,6 +7,7 @@ import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGrouping } from "@/grouping/state";
+import { RowMenu } from "@/list/RowMenu";
 import { ORIGIN_NAMES, originThing } from "@/model/origin";
 import { type Picked, select, useSelection } from "@/model/selection";
 import { partToMove } from "@/move/mode";
@@ -225,7 +226,12 @@ test("it follows a part to its new id, and forgets parts and files that are gone
 });
 
 test("the list greys it out, and its eye shows it again without selecting it", () => {
-  render(<PartsList />);
+  render(
+    <>
+      <PartsList />
+      <RowMenu />
+    </>,
+  );
   fireEvent.contextMenu(row());
   fireEvent.click(screen.getByRole("menuitem", { name: /^Hide( |V|$)(?!all)/ }));
   expect(seen()).toEqual(["base", "pin"]);

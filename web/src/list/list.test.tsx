@@ -21,6 +21,7 @@ import { DeleteTool } from "@/deleting/DeleteTool";
 import { PartsList } from "@/window/PartsList";
 
 import { takeAtCursor, whyNotGroup, whyNotRename } from "./actions";
+import { RowMenu } from "./RowMenu";
 import { useList } from "./state";
 
 const sketch = (id: string, name: string, part: string | undefined, on: string): Step => ({
@@ -100,6 +101,7 @@ beforeEach(() => {
   render(
     <>
       <PartsList />
+      <RowMenu />
       <DeleteTool />
     </>,
   );

@@ -33,9 +33,11 @@ import { isGrouping, useGrouping } from "@/grouping/state";
 import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
-import { hover, select } from "@/model/selection";
+import { hover, select, useSelection } from "@/model/selection";
 import { whyNotWith } from "@/model/works";
 import { isMoving, useMove } from "@/move/state";
+import { openerOf, selectRow, showMenu } from "@/list/actions";
+import { stepKey, stepThing } from "@/list/rows";
 import { rememberClick } from "@/model/lastClick";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -44,7 +46,9 @@ import { visibleSolids } from "@/section/shown";
 import { isSectioning, useSection } from "@/section/state";
 import { aimAxis, clickAxis } from "@/revolve/pickAxis";
 import { aimPath, clickPath } from "@/sweep/pickPath";
+import type { Sketch } from "@/format";
 import { useServer } from "@/server/store";
+import { sketchUnder } from "@/sketch/pickClosed";
 import { isSketching, useSketch } from "@/sketch/state";
 import { say } from "@/state/window";
 
@@ -64,6 +68,22 @@ function spotAt(element: HTMLElement, mouse: { x: number; y: number }) {
 function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {
   return isPickingAgain() ? faceAt(element, mouse) : (spotAt(element, mouse)?.thing ?? null);
 }
+
+/** The sketch with a line at a place. It is drawn over the parts, so it comes before all of those. */
+function sketchAt(element: HTMLElement, mouse: { x: number; y: number }) {
+  if (isPickingAgain()) return undefined;
+  const { x, y } = pixelIn(element, mouse);
+  return sketchUnder(lensOf(element), x, y);
+}
+
+/** What a click there would select. */
+function thingAt(element: HTMLElement, mouse: { x: number; y: number }) {
+  const sketch = sketchAt(element, mouse);
+  return sketch ? stepThing(sketch) : pickAt(element, mouse);
+}
+
+/** The row of a sketch in the Outline. The mouse does the same with both. */
+const rowOf = (sketch: Sketch) => ({ key: stepKey(sketch.id), things: [stepThing(sketch)] });
 
 /** The face at a place, also where an edge or a corner is near. */
 function faceAt(element: HTMLElement, mouse: { x: number; y: number }) {
@@ -176,7 +196,7 @@ export const canBoxParts = () => !isSketching() && !isPickingAgain() && !takerOf
 
 /**
  * Hover lights things up. Click selects, with Shift to add, and a double click selects the whole
- * part. While sketching, `useSketchMouse` has the mouse instead.
+ * part. A sketch does what its row in the Outline does. While sketching, `useSketchMouse` has the mouse instead.
  */
 export function usePicking(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -185,6 +205,8 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     let mouse: Mouse | undefined;
     let pressed: { x: number; y: number } | undefined;
     let wasDragged = false;
+    /** What the first click of a double click was on. That can hide it, or show another one there. */
+    let clicked: Sketch | undefined;
     let frame = 0;
 
     /** Once per picture is enough, however many times the mouse moves. */
@@ -193,7 +215,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       frame = requestAnimationFrame(() => {
         if (pressed || isSketching()) return;
         const taker = takerOf();
-        if (!taker) hover(mouse ? pickAt(element, mouse) : null);
+        if (!taker) hover(mouse ? thingAt(element, mouse) : null);
         // Without a mouse here, the keyboard may be on a button in the panel.
         else if (mouse) taker.aim(element, mouse);
       });
@@ -219,7 +241,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
-      if (wasDragged || event.detail > 1 || isSketching()) return;
+      if (wasDragged || event.detail > 1) return;
+      clicked = undefined;
+      if (isSketching()) return;
       const taker = takerOf();
       if (taker) {
         giveClick(() => taker.click(element, event), element, event);
@@ -232,6 +256,11 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
         else chooseShown(thing);
         return;
       }
+      clicked = sketchAt(element, event);
+      if (clicked) {
+        selectRow(rowOf(clicked), event.shiftKey);
+        return;
+      }
       const spotted = spotAt(element, event);
       select(spotted?.thing ?? null, event.shiftKey);
       // A hole can go there next.
@@ -239,8 +268,17 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onDoubleClick = (event: MouseEvent) => {
       const isTaken = wasDragged || isSketching() || isPickingAgain() || Boolean(takerOf());
+      if (clicked && !isTaken) {
+        openerOf(clicked)?.();
+        return;
+      }
       const thing = isTaken ? null : pickAt(element, event);
       if (thing) select({ kind: "part", part: thing.part, name: "" });
+    };
+    const onMenu = (event: MouseEvent) => {
+      if (isSketching() || takerOf()) return;
+      const sketch = sketchAt(element, event);
+      if (sketch) showMenu(rowOf(sketch), event.clientX, event.clientY);
     };
 
     const listeners = new AbortController();
@@ -252,6 +290,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("pointerleave", onLeave, { signal });
     element.addEventListener("click", onClick, { signal });
     element.addEventListener("dblclick", onDoubleClick, { signal });
+    element.addEventListener("contextmenu", onMenu, { signal });
     // Things also move under a mouse that stays still.
     const stopView = useView.subscribe(look);
     const stopSketch = useSketch.subscribe((now, before) => {
@@ -259,6 +298,10 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     });
     const stopSolids = useServer.subscribe((now, before) => {
       if (now.solids !== before.solids) look();
+    });
+    // A sketch can show only while it is selected.
+    const stopSelection = useSelection.subscribe((now, before) => {
+      if (now.selected !== before.selected) look();
     });
     const stopPlane = usePlane.subscribe((now, before) => {
       if (now.draft !== before.draft) look();
@@ -334,6 +377,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       stopExtrude();
       stopAreas();
       stopPlane();
+      stopSelection();
       stopView();
       stopSketch();
       stopSolids();

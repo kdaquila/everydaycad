@@ -4,8 +4,12 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { EcadFile, Variable } from "@/format";
+import { showMenu } from "@/list/actions";
+import { stepKey, stepThing } from "@/list/rows";
+import { useList } from "@/list/state";
 import type { Author, PastVersion } from "@/server/messages";
 import { type Notice, type OutsideNews, useServer } from "@/server/store";
+import { sketchForTest } from "@/sketch/tools/editing/sketchForTest";
 import { newFile } from "@/state/edits";
 import {
   canUndo,
@@ -806,4 +810,20 @@ test("says that scripts work on the open file, and on no other", () => {
   expect(saysOf([claude], true)).toBe("Claude was just working on this file");
   expect(saysOf([], true)).toBeUndefined();
   expect(saysOf([claude], false, "other.ecad.json")).toBeUndefined();
+});
+
+test("the menu of a sketch in the view is there without the Outline", async () => {
+  const {
+    documents: [document],
+    ...rest
+  } = newFile("Document 1");
+  const sketch = sketchForTest({ p1: [0, 0] }, []);
+  openForTest({ ...rest, documents: [{ ...document!, steps: [sketch] }] });
+  act(() => useWindow.setState(({ shows }) => ({ shows: { ...shows, right: "history" } })));
+  expect(screen.queryByRole("button", { name: "Sketch 1" })).toBeNull();
+  act(() => showMenu({ key: stepKey(sketch.id), things: [stepThing(sketch)] }, 9, 9));
+  expect(
+    await screen.findByRole("menuitem", { name: /^Edit$|^Edit Enter|^EditEnter/ }),
+  ).toBeTruthy();
+  act(() => useList.setState({ menu: undefined }));
 });

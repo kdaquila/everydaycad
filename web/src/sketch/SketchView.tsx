@@ -21,6 +21,7 @@ import { WideSegments } from "@/view/WideSegments";
 import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
 import { type DrawnLine, linesOf } from "./lines";
+import { loosePoints } from "./pickClosed";
 import { PictureView } from "./PictureView";
 import type { Plane } from "./plane";
 import { AXIS_COLORS, flat, OnPlane, Planes } from "./Planes";
@@ -234,12 +235,23 @@ function OpenSketch({ sketch: saved, place }: { sketch: Sketch; place: Place }) 
   );
 }
 
+/** Always the same functions, or the lines of a big drawing would be made again whenever something lights up. */
+const ALL = {
+  error: () => "error",
+  selected: () => "selected",
+  hovered: () => "hovered",
+  held: () => "held",
+};
+
 /** Sketches that nothing has been made from yet, and those that a tool needs. */
 function OtherSketches() {
   // While a tool is open, it can go on to pick from what it was made of.
   const document = useBaseDocument();
   const built = useShownBuilt();
   const selected = useSelection((state) => state.selected);
+  const aimed = useSelection(({ hovered }) =>
+    hovered?.kind === "step" ? hovered.name : undefined,
+  );
   const forExtrude = useExtrude(keptSketches);
   const forLoft = useLoft(keptByLoft);
   const forPipe = useQuick(keptForPipe);
@@ -257,16 +269,22 @@ function OtherSketches() {
       return null;
     const place = placeOf(step, built);
     if (!place) return null;
+    const isAimed = step.id === aimed;
+    const color = doomed.has(step.id)
+      ? "error"
+      : chosen.has(step.id)
+        ? "selected"
+        : isAimed
+          ? "hovered"
+          : "held";
+    const { points } = solvedIn(step, built);
     return (
       <OnPlane key={step.id} plane={placedPlane(place.plane, partAt(step.part))}>
-        <Lines
-          sketch={step}
-          built={built}
-          colorOf={() =>
-            doomed.has(step.id) ? "error" : chosen.has(step.id) ? "selected" : "held"
-          }
-          width={2}
-        />
+        <Lines sketch={step} built={built} colorOf={ALL[color]} width={isAimed ? 3 : 2} />
+        {loosePoints(step).map((id) => {
+          const [x, y] = points.get(id)!;
+          return <PointDot key={id} at={[x, y, 0]} color={color} size={isAimed ? 11 : 9} />;
+        })}
       </OnPlane>
     );
   });
