@@ -155,6 +155,7 @@ function useItems(): Item[] {
   const next = useServer(({ opening, isLeaving, name, stuck, connection }) =>
     (isLeaving || opening !== name) && (stuck || connection !== "connected") ? opening : null,
   );
+  const engineProblem = useServer((server) => server.engineProblem);
   const isSaved = useServer((server) => server.saved);
   const isOnlyHere = useServer((server) => isDraft(server.name));
   const items: Item[] = [];
@@ -183,6 +184,8 @@ function useItems(): Item[] {
       actions: [],
       isProblem: true,
     });
+  if (engineProblem)
+    items.push({ key: "engine", text: engineProblem, actions: [], isProblem: true });
   const clashItems = clashes.map(clashItem);
   // Their version could have something that this page doesn't know.
   items.push(...clashItems.map((item) => (isOutdated ? { ...item, actions: [] } : item)));
