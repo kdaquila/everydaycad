@@ -7,12 +7,14 @@ import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGrouping } from "@/grouping/state";
-import { select, useSelection } from "@/model/selection";
+import { ORIGIN_NAMES, originThing } from "@/model/origin";
+import { type Picked, select, useSelection } from "@/model/selection";
 import { partToMove } from "@/move/mode";
 import { shownSketches } from "@/plane/pickBase";
 import { useRender } from "@/render/state";
 import { openedUp, visibleSolids, wholeParts } from "@/section/shown";
 import { boxForTest } from "@/section/solidsForTest";
+import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
@@ -24,14 +26,16 @@ import { HOME } from "@/view/orbit";
 import { boxOfParts } from "@/view/view";
 import { PartsList } from "@/window/PartsList";
 
-import { hiddenNow } from "./look";
+import { eyesNow, isOff } from "./eyes";
+import { hiddenNow, notHidden } from "./look";
+import { areAxesShown, switchAxes, switchHidden } from "./mode";
 import { useHiding } from "./state";
 
-const sketch = (id: string, part: string, on = "XY"): Step => ({
+const sketch = (id: string, home?: string, on = "XY"): Step => ({
   id,
   name: id,
   kind: "sketch",
-  part,
+  ...(home && { part: home }),
   on,
   points: [{ id: "p1", at: [0, 0] }],
   shapes: [{ id: "o1", kind: "circle", center: "p1", radius: 5 }],
@@ -63,6 +67,7 @@ function open(of = file, parts = solids) {
 }
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
+  useHiding.setState(useHiding.getInitialState(), true);
   open();
   select(null);
 });
@@ -128,13 +133,13 @@ test("what was selected on it is let go, so that no tool starts with it", () => 
 });
 
 test("all others can be hidden, and all shown again", () => {
-  expect(whyNot("hideOthers")).toBe("Select a part first.");
-  expect(whyNot("showAll")).toBe("No part is hidden.");
+  expect(whyNot("hideOthers")).toBe("Select a part, sketch, plane, axis or point first.");
+  expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
   select(part("pin"));
   run("hideOthers");
   expect(seen()).toEqual(["pin"]);
   expect(notice()).toBe("Only Pin shows now.");
-  expect(whyNot("hideOthers")).toBe("There's no other part in the view.");
+  expect(whyNot("hideOthers")).toBe("There's nothing else in the view.");
   expect(boxOfParts().min.x).toBe(100);
   // Another one alone, although it was hidden.
   select(part("lid"));
@@ -266,7 +271,7 @@ test("what a combine used up is hidden with the part it is in now, and never by 
   act(() => change([{ ...home, steps: [...home.steps, combine] }]));
   render(<PartsList />);
   expect(piece().className).not.toContain("opacity-50");
-  expect(whyNot("showAll")).toBe("No part is hidden.");
+  expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
   act(() => select(part("lid")));
   expect(whyNot("hidePart")).toBe("Lid is a piece of Base now. Hide or show that instead.");
   act(() => select(part("base")));
@@ -309,4 +314,143 @@ test("a part in an open rigid group shows, and hiding it closes that panel", () 
   run("hidePart");
   expect(useGrouping.getState().draft).toBeUndefined();
   expect(seen()).toEqual(["pin"]);
+});
+
+const plane = (id: string, home?: string): Step => ({
+  id,
+  name: id,
+  kind: "plane",
+  ...(home && { part: home }),
+  place: { kind: "lean", on: "XY" },
+});
+const thing = (name: string, home = "") => ({ kind: "step", part: home, name }) as const;
+/** What the eyes say is hidden, of these. */
+const closed = (...things: Picked[]) =>
+  things.filter((each) => isOff(each, eyesNow())).map(({ name }) => name);
+const eye = (name: string) => screen.queryByRole("button", { name });
+/** The disk is made from one sketch, and stands on a plane. The other sketch and plane are unused. */
+const withSteps = (steps: Step[]) => ({ ...file, documents: [{ ...home, steps }] });
+const disk: Step = {
+  id: "disk",
+  name: "Disk",
+  kind: "extrude",
+  part: "pin",
+  operation: "new",
+  sketch: "round",
+  extent: { kind: "distance", distance: 5 },
+};
+const many = withSteps([
+  plane("wall"),
+  plane("shelf", "pin"),
+  sketch("round", "pin", "shelf/plane"),
+  disk,
+  sketch("spare", "lid"),
+  sketch("doodle"),
+]);
+
+test("at first, what is used and the planes of the origin are hidden, and Show all goes back to that", () => {
+  open(many);
+  const all = [
+    thing("wall"),
+    thing("shelf", "pin"),
+    thing("round", "pin"),
+    thing("spare", "lid"),
+    thing("doodle"),
+    ...ORIGIN_NAMES.map(originThing),
+  ];
+  const atFirst = ["shelf", "round", "origin", "XY", "XZ", "YZ"];
+  expect(closed(...all)).toEqual(atFirst);
+  expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
+  for (const each of [all[1]!, all[2]!, all[4]!, originThing("XY"), originThing("X")]) {
+    select(each);
+    run("hidePart");
+  }
+  expect(closed(...all)).toEqual(["doodle", "origin", "X", "XZ", "YZ"]);
+  // The view options have a switch for all three axes.
+  expect(areAxesShown()).toBe(true);
+  switchAxes();
+  expect(closed(...all)).toEqual(["doodle", "origin", "X", "Y", "Z", "XZ", "YZ"]);
+  run("showAll");
+  expect(closed(...all)).toEqual(atFirst);
+  expect(openFile()).toBe(many);
+});
+
+test("a hidden sketch can't be picked, and a used one can be brought back for that", () => {
+  open(many);
+  // The view has where they are.
+  const steps = ["round", "doodle"];
+  const sketches: Solids["sketches"] = steps.map((id) => ({
+    id,
+    plane: { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] },
+    outline: [],
+    points: {},
+    radii: {},
+    outside: {},
+  }));
+  useServer.setState({ solids: { ...useServer.getState().solids!, sketches } });
+  const inView = () =>
+    shownSketches()
+      .map((each) => each.sketch.id)
+      .filter((id) => steps.includes(id));
+  expect(inView()).toEqual(["doodle"]);
+  switchHidden([thing("doodle")]);
+  switchHidden([thing("round", "pin")]);
+  expect(inView()).toEqual(["round"]);
+  expect(notHidden([{ id: "doodle" }, { id: "wall" }])).toEqual([{ id: "wall" }]);
+});
+
+test("one sketch of a hidden part can show alone, and goes along with the part after that", () => {
+  open(many);
+  const spare = thing("spare", "lid");
+  select(part("lid"));
+  run("hidePart");
+  expect(closed(spare)).toEqual(["spare"]);
+  switchHidden([spare]);
+  expect(closed(spare)).toEqual([]);
+  expect(seen()).toEqual(["base", "pin"]);
+  switchHidden([part("lid")]);
+  switchHidden([part("lid")]);
+  expect(closed(spare)).toEqual(["spare"]);
+  // The same as with the sketch as the only thing to look at.
+  run("showAll");
+  select(spare);
+  run("hideOthers");
+  expect(seen()).toEqual([]);
+  expect(closed(spare, thing("doodle"), thing("wall"), originThing("X"))).toEqual([
+    "doodle",
+    "wall",
+    "X",
+  ]);
+  expect(selected()).toEqual([spare]);
+});
+
+test("the open sketch always shows, and an eye follows its step to a new id", () => {
+  open(many);
+  switchHidden([thing("doodle"), thing("wall")]);
+  draw("doodle");
+  expect(closed(thing("doodle"), thing("wall"))).toEqual(["wall"]);
+  switchHidden([thing("doodle")]);
+  expect(notice()).toBe("The open sketch always shows. Finish it first.");
+  useSketch.setState({ open: undefined });
+  const steps = [plane("wall"), sketch("doodle-2")];
+  change([{ ...home, steps }], {
+    newIds: [{ where: ["documents", "d", "steps", "doodle"], id: "doodle-2" }],
+  });
+  expect(closed(thing("doodle-2"), thing("wall"))).toEqual(["doodle-2", "wall"]);
+  change([{ ...home, steps: [] }]);
+  expect(useHiding.getState().eyes.size).toBe(0);
+});
+
+test("the rows that hold others have an eye for all that is in them", () => {
+  open(many);
+  render(<PartsList />);
+  fireEvent.click(eye("Hide Sketches")!);
+  expect(closed(thing("doodle"))).toEqual(["doodle"]);
+  expect(eye("Show doodle")).toBeTruthy();
+  fireEvent.click(eye("Hide Reference geometry")!);
+  expect(closed(thing("wall"), originThing("Z"))).toEqual(["wall", "Z"]);
+  fireEvent.click(eye("Show Origin")!);
+  expect(closed(thing("wall"), ...ORIGIN_NAMES.map(originThing))).toEqual(["wall"]);
+  // An extrude goes by its part.
+  expect(eye("Hide Disk")).toBeNull();
 });

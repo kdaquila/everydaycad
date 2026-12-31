@@ -274,9 +274,13 @@ function asAtFirst() {
   return change;
 }
 
-export const whyNotShowAll = () =>
-  files.whyNoDocument() ??
-  (asAtFirst().isNew() ? undefined : "Everything is as it was at first already.");
+export function whyNotShowAll() {
+  const { document, hidden, eyes } = eyesNow();
+  if (!document) return files.whyNoDocument();
+  return eyes.size || partsNow().some(({ id }) => hidden.has(id))
+    ? undefined
+    : "Everything shows as it did at first.";
+}
 
 /** Shows every part of this document, and the rest as it was at first. */
 export const showAll = () => asAtFirst().keep();

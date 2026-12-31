@@ -2,6 +2,8 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { Sketch, Step } from "@/format";
+import { showAll, switchHidden } from "@/hiding/mode";
+import { pointAt } from "@/hiding/pointed";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import type { PlaneSquare } from "@/sketch/originPlanes";
@@ -83,6 +85,15 @@ test("a plane that is in no part still shows with a sketch on it", () => {
   // One inside a part shows again while it is selected.
   act(() => useSelection.setState({ selected: [{ kind: "step", part: "plate", name: "used" }] }));
   expect(shown()).toContain("used/plane selected");
+  act(() => useSelection.setState({ selected: [] }));
+  act(() => pointAt({ kind: "step", part: "plate", name: "used" }));
+  expect(shown()).toContain("used/plane aimed");
+  act(() => pointAt(undefined));
+  // And by its eye, as others can be hidden by theirs.
+  act(() => switchHidden([{ kind: "step", part: "plate", name: "used" }]));
+  act(() => switchHidden([{ kind: "step", part: "", name: "loose" }]));
+  expect(shown()).toEqual(["top/plane faint", "inside/plane faint", "used/plane faint"]);
+  act(showAll);
 });
 
 test("while a sketch is open, no plane shows", () => {

@@ -15,6 +15,8 @@ import { pixelOf } from "@/plane/pickBase";
 import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { switchAxes } from "@/hiding/mode";
+import { takeListed } from "@/list/taking";
+import { originThing } from "@/model/origin";
 import { useServer } from "@/server/store";
 import { holdsOthers, sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
@@ -249,6 +251,20 @@ test("an axis that a step made, the axes of the origin and an edge", () => {
   act(switchAxes); // They would be in the way.
   clickAt(5, 0, 0); // The lower edge of the plate, which is on the x axis.
   expect(draft().target).toBe("plate/l1 & plate/bottom");
+});
+
+test("an axis can be picked in the list, also a hidden one, if it is in the plane of the sketch", () => {
+  start("bare");
+  act(switchAxes);
+  act(() => void takeListed(originThing("Y")));
+  expect(notice()).toBe("That doesn't lie in the plane of the sketch. Pick a line that does.");
+  act(() => void takeListed({ kind: "step", part: "", name: "pin" }));
+  expect(draft().target).toBe("pin/axis");
+  // It asks for nothing now, so the click is for the list itself.
+  expect(takeListed(originThing("Z"))).toBe(false);
+  fireEvent.click(button(/^Around/));
+  act(() => void takeListed(originThing("Z")));
+  expect(draft().target).toBe("Z");
 });
 
 test("the axes of the origin are buttons too, but only those in the plane of the sketch", () => {
