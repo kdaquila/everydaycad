@@ -391,18 +391,23 @@ test("a problem that only the engine finds is told first too", async () => {
   );
 });
 
+const remove = (name: string) => {
+  fireEvent.click(row(name));
+  press("Delete");
+};
+const waits = (id: string) => {
+  expect(useDeleting.getState().deletion).toBeDefined();
+  expect(steps()).toContain(id);
+};
+
 test("what nothing comes after is deleted without asking the engine", () => {
   const [home] = file.documents;
-  const steps = home!.steps.slice(0, 6);
+  const six = home!.steps.slice(0, 6);
   const open = (some: Partial<EcadFile["documents"][number]>) =>
-    act(() => openForTest({ ...file, documents: [{ ...home!, steps, joints: [], ...some }] }));
-  const remove = (name: string) => {
-    fireEvent.click(row(name));
-    press("Delete");
-  };
+    act(() => openForTest({ ...file, documents: [{ ...home!, steps: six, joints: [], ...some }] }));
   open({});
   remove("Lever");
-  expect(currentDocument()?.steps.map(({ id }) => id)).not.toContain("lever");
+  expect(steps()).not.toContain("lever");
   expect(useWindow.getState().notice).toBe("Deleted Lever. Ctrl+Z brings it back.");
   expect(showPreview).not.toHaveBeenCalled();
 
@@ -410,24 +415,20 @@ test("what nothing comes after is deleted without asking the engine", () => {
   const copy: Step = { id: "copy", name: "Copy", kind: "insert", part: "copy", original: "arm" };
   const parts = [...home!.parts, { id: "copy", name: "Copy" }];
   const lever = extrude("lever-2", "Lever 2", "arm", "arm-outline");
-  const isStillThere = (id: string) => {
-    expect(useDeleting.getState().deletion).toBeDefined();
-    expect(currentDocument()?.steps.map((step) => step.id)).toContain(id);
-  };
   open({ steps: home!.steps });
   remove("Lever");
-  isStillThere("lever");
+  waits("lever");
   open({ joints: home!.joints });
   remove("Lever");
-  isStillThere("lever");
-  open({ parts, steps: [copy, ...steps, { ...lever, operation: "add" }] });
+  waits("lever");
+  open({ parts, steps: [copy, ...six, { ...lever, operation: "add" }] });
   remove("Lever 2");
-  isStillThere("lever-2");
+  waits("lever-2");
 
   // The copy goes along, and something comes after that in its own document.
   const pole = extrude("pole", "Pole", "mast", "ring");
   const other = { id: "e", name: "E", parts: [parts[2]!], steps: [copy, pole], joints: [] };
-  act(() => openForTest({ ...file, documents: [{ ...home!, steps, joints: [] }, other] }));
+  act(() => openForTest({ ...file, documents: [{ ...home!, steps: six, joints: [] }, other] }));
   showPreview.mockClear();
   act(() => startDeleting([{ kind: "part", part: "arm", name: "" }]));
   expect(useDeleting.getState().deletion?.copies).toHaveLength(1);

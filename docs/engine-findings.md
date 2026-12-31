@@ -770,7 +770,7 @@ Where the time goes when opening, in the engine, both measured right after each 
 - **A solid is looked over once for each step.** It was done again after joining flush faces, also if there were none. build123d's `is_valid` also asks for several cores only when the work is done already, so it never used them. Ours does.
 - **Its volume is remembered,** as the next step compares with it.
 - **Deleting doesn't ask the engine if nothing comes after what goes,** and the file has no joints, copies or arrays. In 1,354 files, from the tests and random ones, taking out a last step never changed anything else.
-- **What is sent is the same to the last byte,** and so are the solids and names, in 1,354 files with all kinds of steps but imports, and in this one. It takes as much memory as before.
+- **What is sent is the same to the last byte,** and so are the solids and names, in 1,425 files with all kinds of steps but imports, and in this one. It takes as much memory as before.
 - **Tried, and not worth it:** Open CASCADE's settings for joins and cuts, such as several cores, took 38 instead of 45 ms at best.
 - **What is left grows with the square of the number of steps,** as each one works on the whole part. For much more, steps that don't touch each other would have to be joined and cut all at once.
 - **Saving this file takes about 0.9 s,** and a new picture after deleting waits for it. All outlines are sent each time, 18 MB here.
