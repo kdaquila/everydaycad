@@ -4,6 +4,7 @@ import { useMirroring } from "@/mirror/state";
 import { AXIS_NAMES, isOrigin, PLANE_NAMES } from "@/model/origin";
 import { useSelection } from "@/model/selection";
 import { usePlane } from "@/plane/state";
+import { asksForBase } from "@/quick/choices";
 import { useQuick } from "@/quick/state";
 import { useSection } from "@/section/state";
 import { planeSquares } from "@/sketch/originPlanes";
@@ -21,9 +22,7 @@ const colorOf = (look: "aimed" | "selected" | "faint", plain: string) =>
 function useIsAsking() {
   const isSketching = useSketch((state) => state.isPicking);
   const isPlacing = usePlane(({ draft }) => draft !== undefined && !draft.picks.some(Boolean));
-  const isStarting = useQuick(
-    ({ draft }) => draft !== undefined && draft.kind !== "pipe" && !draft.spot,
-  );
+  const isStarting = useQuick(({ draft }) => asksForBase(draft));
   const isMirroring = useMirroring(({ draft }) => draft?.picking === "across");
   return isSketching || isPlacing || isStarting || isMirroring;
 }

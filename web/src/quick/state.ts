@@ -37,12 +37,16 @@ export const SIZES: Record<Kind, (keyof Sizes)[]> = {
   coil: ["diameter", "wire", "pitch", "turns"],
 };
 
-/** Where a click lands. */
-export interface Spot {
+/** What it stands on. */
+export interface Base {
   /** A plane or a flat face, as the file calls it. */
   on: string;
   /** The part that is on, if any. */
   home?: string;
+}
+
+/** Where a click lands. */
+export interface Spot extends Base {
   /** The middle of the solid, in a sketch on that. */
   at: Position;
 }
@@ -52,8 +56,12 @@ export interface Draft extends Sizes {
   kind: Kind;
   /** The document it goes in. */
   documentId: string;
-  /** Nothing until a plane or a face is clicked. A pipe has a path instead. */
+  /** Nothing until it is put somewhere. A pipe has a path instead. */
   spot?: Spot;
+  /** The plane or face that was chosen, until a click says where on it. */
+  base?: Base;
+  /** Whether it stands somewhere, but another plane or face is being chosen for it. */
+  isChoosingBase?: boolean;
   /** What a pipe goes along, in the order of picking. */
   path: Piece[];
   /** How a pipe goes round a sharp turn. */
@@ -73,8 +81,8 @@ export interface Draft extends Sizes {
 
 interface QuickState {
   draft?: Draft;
-  /** Where a click would put it. */
-  aimed?: Spot;
+  /** What a click would choose, and where that would put it if that is what the click is for. */
+  aimed?: Base & Partial<Pick<Spot, "at">>;
 }
 
 export const useQuick = create<QuickState>(() => ({}));

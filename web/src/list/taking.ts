@@ -15,12 +15,12 @@ import { flatOf } from "@/mirror/pick";
 import { useMirroring } from "@/mirror/state";
 import { isOrigin } from "@/model/origin";
 import type { Picked } from "@/model/selection";
-import { drawnPlanes, isAfter, isInView, pickOf } from "@/plane/bases";
+import { isAfter, isInView, pickOf } from "@/plane/bases";
 import { choose as chooseForPlane, whyNotChoose } from "@/plane/mode";
 import { spotIn } from "@/plane/reading";
 import { type Taken, usePlane } from "@/plane/state";
-import { PICK_START, planeOn } from "@/quick/choices";
-import { putAt } from "@/quick/mode";
+import { asksForBase, PICK_START, planesBefore } from "@/quick/choices";
+import { chooseBase as chooseForQuick } from "@/quick/mode";
 import { useQuick } from "@/quick/state";
 import { axisOf } from "@/revolve/pickAxis";
 import { chooseBase, PICK } from "@/section/mode";
@@ -96,11 +96,11 @@ function takerNow(): Taker | undefined {
       : undefined;
   const quick = useQuick.getState().draft;
   if (quick)
-    return quick.kind !== "pipe" && !(quick.spot && planeOn(quick.spot))
+    return asksForBase(quick)
       ? {
           read: flat(PICK_START),
           take: ({ on }) =>
-            putAt({ on, home: drawnPlanes().find((each) => each.on === on)?.part, at: [0, 0] }),
+            chooseForQuick({ on, home: planesBefore().find((each) => each.on === on)?.part }),
         }
       : undefined;
   const joint = useJoint.getState().draft;

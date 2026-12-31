@@ -6,6 +6,7 @@ import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
+import { takeListed } from "@/list/taking";
 import { usePreview } from "@/model/preview";
 import { useLastClick } from "@/model/lastClick";
 import { select, useSelection } from "@/model/selection";
@@ -25,7 +26,8 @@ import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
-import { closeQuick, choosePath, putAt } from "./mode";
+import { planesBefore } from "./choices";
+import { chooseBase, closeQuick, choosePath, putAt } from "./mode";
 import { startOfPath } from "./pipe";
 import { isQuick, useQuick } from "./state";
 
@@ -155,6 +157,19 @@ function click([x, y]: Position, z = 0) {
   fireEvent.pointerUp(view(), mouse);
   fireEvent.click(view(), { ...mouse, detail: 1 });
 }
+/** Chooses what is there, and puts it at the same place. */
+function place(at: Position, z = 0) {
+  click(at, z);
+  click(at, z);
+}
+const move = async ([x, y]: Position, z = 0) => {
+  fireEvent.pointerMove(view(), pixelOf(new Vector3(x, y, z)));
+  await act(() => new Promise((done) => requestAnimationFrame(done)));
+};
+/** What the message at the bottom of the view says. */
+const bottom = () => document.querySelector("output")?.textContent;
+const top = { on: "plate/top", home: "plate" };
+
 /** Drags one of the arrows this far along itself. */
 function drag(name: string, by: number) {
   const {
@@ -255,7 +270,7 @@ test("a box on a plane is a sketch and an extrude of a new part, and each change
 test("a cylinder goes on the plane that is clicked, and a click beside it moves it", () => {
   act(() => open(empty, []));
   start("quickCylinder");
-  click([6, -6]);
+  place([6, -6]);
   expect(draft().spot).toMatchObject({ on: "XY" });
   // The squares are gone by now, and the plane goes on for ever.
   click([-15, -15]);
@@ -269,11 +284,149 @@ test("a cylinder goes on the plane that is clicked, and a click beside it moves 
   ]);
 });
 
+test.each(["quickBox", "quickCylinder", "quickSphere", "quickCoil"] as const)(
+  "%s takes one click for the plane and another one for the place",
+  async (tool) => {
+    act(() => open(empty, []));
+    start(tool);
+    expect(screen.getAllByText("Click a plane or a flat face.", { selector: "p" })).toHaveLength(1);
+    await move([6, -6]);
+    expect(useQuick.getState().aimed).toEqual({ on: "XY", home: undefined, at: undefined });
+    click([6, -6]);
+    expect(draft()).toMatchObject({ base: { on: "XY" } });
+    expect(draft().spot).toBeUndefined();
+    expect(screen.getByText("Click where it goes.", { selector: "p" })).toBeTruthy();
+    expect(bottom()).toBe("Click where it goes.");
+    expect(screen.getByText("XY plane")).toBeTruthy();
+    expect(quickArrows(100)).toEqual([]);
+    await settle();
+    expect([steps(), usePreview.getState().preview]).toEqual([[], undefined]);
+    // Far past the square of the plane.
+    await move([-15, -15]);
+    expect(useQuick.getState().aimed).toMatchObject({ on: "XY", at: [-15, -15] });
+    click([-15, -15]);
+    expect(draft()).toMatchObject({ base: undefined, spot: { on: "XY", at: [-15, -15] } });
+    expect(quickArrows(100)).not.toEqual([]);
+    await settle();
+    expect(steps()).not.toEqual([]);
+  },
+);
+
+test("until it has a place, a part in front of the plane or face doesn't matter", async () => {
+  start("quickBox");
+  act(() => chooseBase({ on: "XY" }));
+  // The top of the plate is under the mouse there.
+  await move([7, 7], 10);
+  expect(useQuick.getState().aimed).toMatchObject({ on: "XY" });
+  click([7, 7], 10);
+  expect(draft().spot).toMatchObject({ on: "XY" });
+  act(closeQuick);
+
+  const above = { ...cube(), id: "lid", positions: cube().positions.map((at) => at + 12) };
+  act(() => open(base, [cube(), above]));
+  start("quickBox");
+  act(() => chooseBase(top));
+  click([7, 7], 10);
+  expect(draft().spot).toMatchObject(top);
+});
+
+test("a face ends, and a click beside it says so", () => {
+  start("quickBox");
+  act(() => chooseBase(top));
+  click([40, 40], 10);
+  expect(draft()).toMatchObject({ base: top });
+  expect(draft().spot).toBeUndefined();
+  expect(useWindow.getState().notice).toMatch(/^That isn't on the face\./);
+});
+
+test("the second click of a double click doesn't put it anywhere", () => {
+  start("quickBox");
+  click([6, -6]);
+  fireEvent.click(view(), { ...pixelOf(new Vector3(6, -6, 0)), detail: 2 });
+  fireEvent.doubleClick(view(), pixelOf(new Vector3(6, -6, 0)));
+  expect(draft()).toMatchObject({ base: { on: "XY" } });
+  expect(draft().spot).toBeUndefined();
+});
+
+test("Esc goes back from the place to the plane, and then closes with nothing made", () => {
+  start("quickBox");
+  type("Width", "55");
+  click([6, -6]);
+  press("Escape");
+  expect(draft()).toMatchObject({ base: undefined, width: "55" });
+  expect(draft().spot).toBeUndefined();
+  expect(bottom()).toBe("Click a plane or a flat face.");
+  press("Escape");
+  expect(isQuick()).toBe(false);
+  start("quickBox");
+  click([6, -6]);
+  fireEvent.click(button("Close"));
+  expect(isQuick()).toBe(false);
+  expect(openFile()).toBe(base);
+});
+
+test("another plane or face can be chosen, and until it has a place there, it stays where it was", async () => {
+  start("quickBox");
+  click([6, -6]);
+  fireEvent.click(button("Choose something else"));
+  expect(draft()).toMatchObject({ base: undefined });
+  expect(draft().spot).toBeUndefined();
+  act(() => putAt({ on: "XY", at: [6, -6] }));
+  await settle();
+  const made = steps();
+  expect(made).toHaveLength(4);
+  fireEvent.click(button("Choose something else"));
+  expect(quickArrows(100)).toEqual([]);
+  act(() => chooseBase(top));
+  await settle();
+  expect(steps()).toEqual(made);
+  expect(draft()).toMatchObject({ operation: "new", spot: { on: "XY" } });
+  act(() => putAt({ ...top, at: [5, 5] }));
+  await waitFor(() => expect(drawn()).toMatchObject({ on: "plate/top" }));
+  expect(pushed()).toMatchObject({ operation: "add", part: "plate" });
+});
+
+test("a plane that a coil made for itself isn't one to put it on", async () => {
+  act(() => open(empty, []));
+  start("quickCoil");
+  act(() => putAt({ on: "XY", at: [8, 0] }));
+  await settle();
+  expect(steps()[0]).toMatchObject({ id: "plane-1", kind: "plane" });
+  const planes: Solids["planes"] = [
+    { id: "plane-1", plane: { at: [8, 0, 0], x: [1, 0, 0], y: [0, 0, 1] } },
+  ];
+  act(() =>
+    useServer.setState({
+      solids: { ...solidsWith([], []), planes },
+    }),
+  );
+  expect(planesBefore()).toEqual([]);
+});
+
+test("what is selected when it opens counts as the first click", () => {
+  act(() => select({ kind: "origin", part: "", name: "XZ" }));
+  start("quickBox");
+  expect(draft()).toMatchObject({ base: { on: "XZ" }, operation: "new" });
+  expect(draft().spot).toBeUndefined();
+  act(closeQuick);
+  act(() => select({ kind: "face", part: "plate", name: "plate/top" }));
+  start("quickBox");
+  expect(draft()).toMatchObject({ base: top, operation: "add", part: "plate" });
+  expect(draft().spot).toBeUndefined();
+});
+
+test("a plane that is clicked in the list is only chosen", () => {
+  start("quickBox");
+  act(() => void takeListed({ kind: "origin", part: "", name: "YZ" }));
+  expect(draft()).toMatchObject({ base: { on: "YZ" } });
+  expect(draft().spot).toBeUndefined();
+});
+
 test("on a face it adds to that part, and a cut goes into it", () => {
   start("quickBox");
   // Nothing is drawn over the top there.
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  click([7, 7], 10);
+  place([7, 7], 10);
   expect(draft()).toMatchObject({
     spot: { on: "plate/top", home: "plate", at: [7, 7] },
     operation: "add",
@@ -311,7 +464,7 @@ test("a face can be clicked however far away it is", () => {
   const target = new Vector3(7, 7, 10).addScaledVector(axes(HOME).back, 40);
   const pose = { ...HOME, target, distance: 2 };
   act(() => useView.setState({ pose }));
-  click([7, 7], 10);
+  place([7, 7], 10);
   expect(draft().spot).toMatchObject({ on: "plate/top", home: "plate" });
 });
 
@@ -319,7 +472,7 @@ test("a new part on a face leaves the other part as it is", () => {
   start("quickBox");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
   fireEvent.click(button("New part"));
-  click([7, 7], 10);
+  place([7, 7], 10);
   press("Enter");
   expect(pushed()).toMatchObject({ operation: "new", part: "part-1", sketch: drawn().id });
 });
@@ -335,7 +488,7 @@ test("there is nothing to add to or cut without a part", () => {
 test("each size has an arrow, unless it is a formula", () => {
   act(() => open(empty, []));
   start("quickBox");
-  click([6, -6]);
+  place([6, -6]);
   const { spot } = draft();
   drag("width", 3);
   expect(draft()).toMatchObject({ width: "26", depth: "20", height: "10" });
@@ -362,8 +515,8 @@ test("Esc without a place makes nothing, and with one it is there already", () =
   expect(isQuick()).toBe(false);
   expect(openFile()).toBe(base);
   start("quickCylinder");
+  click([6, -6]);
   click([20, 0]);
-  click([0, 20]);
   act(() => useQuick.setState({ draft: { ...draft(), spot: { on: "XY", at: [30, 0] } } }));
   press("Escape");
   expect(steps()).toHaveLength(4);
@@ -411,7 +564,7 @@ test("a variable that gets another name does so here too", () => {
 test("it closes with its document, and says so when its face is gone", () => {
   start("quickBox");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  click([7, 7], 10);
+  place([7, 7], 10);
   act(() => useServer.setState({ solids: solidsWith([], []) }));
   expect(
     screen.getAllByText("That is gone. Click another plane or face.", { ignore: "[hidden]" }),
@@ -423,7 +576,7 @@ test("it closes with its document, and says so when its face is gone", () => {
 test("a sphere on a face is half a circle around where it was clicked, and a revolve", () => {
   start("quickSphere");
   act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
-  click([7, 7], 10);
+  place([7, 7], 10);
   // It is the same either way round.
   expect(screen.queryByRole("checkbox")).toBeNull();
   drag("diameter", -7);
