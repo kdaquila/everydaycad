@@ -1,3 +1,4 @@
+import { baseDocument } from "@/saving/made";
 import { isPanelOpen, mustWait } from "@/saving/panels";
 import { listed, namesOf } from "@/deleting/words";
 import { rememberClick, useLastClick } from "@/model/lastClick";
@@ -105,12 +106,14 @@ class Change {
   private turnStep(part: string, id: string, isOn: boolean) {
     const document = files.currentDocument();
     if (!document) return;
-    const known = shapingIn(document, part);
+    const steps = shapingIn(document, part);
     const out = this.until.get(part);
-    const now = out ? known.indexOf(out.step) : known.length;
-    const at = known.indexOf(id);
+    const now = out ? steps.indexOf(out.step) : steps.length;
+    const at = steps.indexOf(id);
     const next = isOn ? Math.max(now, at + 1) : Math.min(now, at);
-    const step = known[next];
+    const step = steps[next];
+    // What the open tool has made so far still counts as new once that is closed.
+    const known = shapingIn(baseDocument() ?? document, part);
     if (step === undefined) this.until.delete(part);
     else this.until.set(part, { documentId: this.documentId, step, known });
   }
@@ -206,7 +209,7 @@ export function areHidden(things = chosen(), now = eyesNow()) {
 const whyNotSeen = (things: Picked[], now = eyesNow()) =>
   turnOn(things.map((thing) => switchOf(thing, now)).find(Boolean));
 
-const SELECT = "Select a part, sketch, plane, axis or point first.";
+const SELECT = "Select a part, step, sketch, plane, axis or point first.";
 
 /** Why these can't be hidden, or be shown again. */
 export function whyNotHide(things = chosen()) {

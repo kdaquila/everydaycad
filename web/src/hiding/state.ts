@@ -18,6 +18,8 @@ export interface LeftOut {
   documentId: string;
   /** The first one. All later ones of the part are left out too. */
   step: string;
+  /** The one that was chosen, if that is gone. An undo can bring it back. */
+  chosen?: string;
   /** All that shaped the part when this was chosen, in order. */
   known: readonly string[];
 }
@@ -67,11 +69,12 @@ function followIds(ids: NewId[]) {
     hidden: new Set([...hidden].map((id) => now.get(id) ?? id)),
     eyes: new Map([...eyes].map(([key, eye]) => [follow(key), eye])),
     until: new Map(
-      [...until].map(([part, { documentId, step, known }]) => [
+      [...until].map(([part, { documentId, step, chosen, known }]) => [
         now.get(part) ?? part,
         {
           documentId: newIdOf(ids, "documents", documentId),
           step: stepOf(documentId, step),
+          ...(chosen !== undefined && { chosen: stepOf(documentId, chosen) }),
           known: known.map((id) => stepOf(documentId, id)),
         },
       ]),

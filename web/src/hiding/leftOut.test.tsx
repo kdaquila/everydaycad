@@ -13,6 +13,7 @@ import type { StepAt } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
+import { setMade } from "@/saving/made";
 import { openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
@@ -269,10 +270,27 @@ test("a new step brings back the whole part, once its tool is closed", async () 
   expect(shown()).toEqual({ base: 40, lid: 105 });
 });
 
+test("a step that the open tool is making stays new, also after an eye was clicked meanwhile", async () => {
+  await act(async () => useSketch.setState({ isPicking: true }));
+  const result = fileWith([...home.steps, push("four")]);
+  setMade({ base: file, result, saved: result, id: "four" });
+  act(() => useServer.setState({ file: result, solids: solidsOf("four") }));
+  await run("hidePart", "two");
+  expect(notice()).toMatch(/needs all steps/);
+  expect(shown()).toEqual({ base: 40, lid: 105 });
+  setMade(undefined);
+  await act(async () => useSketch.setState({ isPicking: false }));
+  expect(gone()).toEqual([]);
+  expect(shown()).toEqual({ base: 40, lid: 105 });
+});
+
 test("without the step itself, the next one is left out", async () => {
   await run("hidePart", "two");
   act(() => useServer.setState({ file: fileWith(home.steps.filter(({ id }) => id !== "two")) }));
   expect([...eyesNow().leftOut]).toEqual(["three"]);
+  // An undo brings it back as it was.
+  act(() => useServer.setState({ file }));
+  expect([...eyesNow().leftOut]).toEqual(["two", "three"]);
   act(() =>
     useServer.setState({
       file: fileWith(home.steps.filter(({ id }) => !["two", "three"].includes(id))),

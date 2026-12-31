@@ -33,7 +33,7 @@ export function LeftOut() {
   if (!document || !first) return null;
   const nameOf = (id: string) => document.parts.find((part) => part.id === id)?.name ?? id;
   return (
-    <div className="pointer-events-auto mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
+    <div className="mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
       <Icon name="hidden" />
       <span className="wrap-anywhere">
         {others.length
@@ -41,7 +41,7 @@ export function LeftOut() {
           : wordsOf(document, first.part, first.step)}
       </span>
       {!isRendering && (
-        <Button variant="link" className="shrink-0 px-1" onClick={showAllSteps}>
+        <Button variant="link" className="pointer-events-auto shrink-0 px-1" onClick={showAllSteps}>
           Show all steps
         </Button>
       )}

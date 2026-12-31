@@ -46,7 +46,7 @@ export function lastShown(document: EcadDocument, part: string, { step }: LeftOu
 
 /**
  * What is still left out once the file has changed. A new step goes at the end of its part, so then all of
- * that shows. When the first one that was left out is gone, the next one takes its place. A part that is
+ * that shows. When the first one that was left out is gone, the next one takes its place until that is back. A part that is
  * combined into another one is only a piece of that, with all of its steps.
  */
 export function stillLeftOut(file: EcadFile, until: ReadonlyMap<string, LeftOut>) {
@@ -56,8 +56,11 @@ export function stillLeftOut(file: EcadFile, until: ReadonlyMap<string, LeftOut>
     if (!document || usedUp(document).has(part)) continue;
     const steps = shapingIn(document, part);
     if (steps.some((id) => !out.known.includes(id))) continue;
-    const step = out.known.slice(out.known.indexOf(out.step)).find((id) => steps.includes(id));
-    if (step !== undefined) left.set(part, step === out.step ? out : { ...out, step });
+    const chosen = out.chosen ?? out.step;
+    const at = out.known.indexOf(chosen);
+    // One that a tool was making isn't known, and is gone if that was given up.
+    const step = at < 0 ? undefined : out.known.slice(at).find((id) => steps.includes(id));
+    if (step !== undefined) left.set(part, step === out.step ? out : { ...out, step, chosen });
   }
   const isSame = left.size === until.size && [...left].every(([id, out]) => until.get(id) === out);
   return isSame ? until : left;
