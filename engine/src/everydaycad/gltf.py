@@ -576,6 +576,8 @@ def _layers(look: Look) -> Json:
             "clearcoatFactor": look.coat.amount,
             "clearcoatRoughnessFactor": look.coat.roughness,
         }
+        # Under lacquer, paint and wood hardly mirror anything, as in the app.
+        layers["KHR_materials_specular"] = {"specularFactor": 1 - look.coat.amount}
     if look.sheen.amount > 0:
         # It has no amount of its own, so a weaker one has a darker color.
         color = linear_color(look.sheen_color) * look.sheen.amount

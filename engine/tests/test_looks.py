@@ -93,6 +93,18 @@ def test_a_shaded_picture_shows_the_shaded_color_whatever_else_there_is():
     assert top(material="acrylic") == top(color=look(material="acrylic").shaded)
 
 
+@pytest.mark.parametrize("light", LIGHTS)
+def test_black_under_lacquer_mirrors_nothing_itself(light: Light):
+    """Or it would be gray, and not as in the app."""
+    black = replace(look("glossy paint"), color="#000000", shaded="#000000")
+    images = [
+        pixels(draw([BOX], "corner", SIZE, looks=[it], light=light))
+        for it in (black, replace(black, roughness=0.1), replace(black, roughness=1))
+    ]
+    assert (images[0] == images[1]).all()
+    assert (images[0] == images[2]).all()
+
+
 def test_dark_parts_get_light_edges():
     dark, light = look(material="plastic"), look(material="felt")
     assert is_dark(dark.color)

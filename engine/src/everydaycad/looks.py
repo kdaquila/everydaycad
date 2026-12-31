@@ -104,17 +104,20 @@ def _lit(
     """What the page's Realistic mode does, apart from shadows: a room of glowing
     panels that reflect in the surface, and a sun."""
     diffuse = base * (1 - look.metalness)
-    mirror = 0.04 * (1 - look.metalness) + base * look.metalness
+    # Under lacquer, paint and wood hardly mirror anything, as in the page's `layersOf`.
+    bare = 1 - look.coat.amount
+    mirror = 0.04 * bare * (1 - look.metalness) + base * look.metalness
+    edge = bare * (1 - look.metalness) + look.metalness
     rough = _rough(look.roughness)
     seen = np.clip(normals @ toward, 1e-3, 1)
 
     share, extra = _reflecting(seen, rough)
-    color = diffuse * room[:, :3] + room[:, 3:] * (share * mirror + extra)
+    color = diffuse * room[:, :3] + room[:, 3:] * (share * mirror + extra * edge)
 
     # The sun, with the same formulas that three.js uses.
     sun, strength = _sun(light)
     hit = np.clip(normals @ sun, 0, 1)
-    shine = _shine(normals, toward, sun, rough, mirror)
+    shine = _shine(normals, toward, sun, rough, mirror, edge)
     return color + hit[:, None] * strength * (diffuse / np.pi + shine)
 
 
@@ -126,9 +129,15 @@ def _sun(light: Light) -> tuple[Array, Array]:
 
 
 def _shine(
-    normals: Array, toward: Array, sun: Array, rough: float, mirror: Array | float
+    normals: Array,
+    toward: Array,
+    sun: Array,
+    rough: float,
+    mirror: Array | float,
+    edge: float = 1,
 ) -> Array:
-    """The share of the sun that a surface reflects to the viewer."""
+    """The share of the sun that a surface reflects to the viewer. `mirror` is how much
+    it mirrors straight on, and `edge` that at its very edge."""
     seen = np.clip(normals @ toward, 1e-3, 1)
     hit = np.clip(normals @ sun, 0, 1)
     half = _unit(sun + toward)
@@ -137,7 +146,7 @@ def _shine(
     shade = hit * np.sqrt(spread + (1 - spread) * seen**2)
     shade += seen * np.sqrt(spread + (1 - spread) * hit**2)
     shine = spread / (np.pi * peak**2) * 0.5 / np.maximum(shade, 1e-6)
-    bent = mirror + (1 - mirror) * (1 - np.clip(toward @ half, 0, 1)) ** 5
+    bent = mirror + (edge - mirror) * (1 - np.clip(toward @ half, 0, 1)) ** 5
     return shine[:, None] * bent
 
 

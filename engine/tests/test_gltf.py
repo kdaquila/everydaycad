@@ -391,12 +391,17 @@ def test_coat_and_sheen_are_extensions_that_programs_can_leave_out(tmp_path: Pat
     a.material = model.add_material("Cherry", finish="glossy paint", color="#990011")
     b.material = model.add_material("Curtain", finish="velvet", color="#010101")
     glb = Glb(model.export(tmp_path / "a.glb")).json
-    names = ["KHR_materials_clearcoat", "KHR_materials_sheen"]
-    assert glb["extensionsUsed"] == names
+    names = [
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+    ]
+    assert sorted(glb["extensionsUsed"]) == names
     assert "extensionsRequired" not in glb
     paint, velvet, plain = glb["materials"]
     assert paint["extensions"] == {
         names[0]: {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 0.03},
+        names[2]: {"specularFactor": 0},
     }
     # Halfway to white is 128 of 255 on a screen, and glTF wants the amount of light.
     glow = pytest.approx([0.2159] * 3, abs=1e-3)
