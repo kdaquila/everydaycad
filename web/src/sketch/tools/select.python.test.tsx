@@ -10,6 +10,7 @@ import { useSolving } from "@/sketch/solving";
 import { type Notice, useServer } from "@/server/store";
 import { canUndo, currentDocument, openFile, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
+import { useBox } from "@/view/box";
 
 import { useEditing } from "./editing/editing";
 import {
@@ -289,6 +290,36 @@ test("pointing at Delete in the menu shows what else would go", async () => {
   await user.keyboard("{Escape}");
   expect(useEditing.getState().doomed).toEqual([]);
   expect(sketchNow().shapes).toHaveLength(4);
+});
+
+test("a box takes what is inside, and from right to left also what it touches", async () => {
+  await openInPage(box);
+  await hold([-5, 5], [30, 40], () => {
+    expect(useBox.getState().items).toEqual(new Set(["p1", "p4", "l4"]));
+    expect(selected()).toEqual([]);
+  });
+  expect(selected()).toEqual(["p1", "p4", "l4"]);
+  expect(useBox.getState().box).toBeUndefined();
+
+  await drag([30, 40], [-5, 5]);
+  expect(selected()).toEqual(["p1", "p4", "l1", "l3", "l4"]);
+
+  await user.keyboard("{Delete}");
+  expect(sketchNow().shapes.map(({ id }) => id)).toEqual(["l2"]);
+});
+
+test("Esc gives up a box, and only that", async () => {
+  await openInPage(box);
+  await click([10, 20]);
+  await hold([-5, 5], [50, 40], () => user.keyboard("{Escape}"));
+  expect(selected()).toEqual(["l4"]);
+  expect(useSketch.getState().open).toBeDefined();
+});
+
+test("a drawing tool keeps the left button, and nothing gets a box", async () => {
+  await openInPage(box);
+  await user.keyboard("p");
+  await hold([-20, 0], [50, 40], () => expect(useBox.getState().box).toBeUndefined());
 });
 
 test("selecting doesn't keep the page busy", async () => {

@@ -17,6 +17,7 @@ import { toSize } from "@/state/edits";
 import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { type Lens, type Ray, rayAt } from "@/view/pick";
+import { isForTools } from "@/view/mouse";
 import { SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
@@ -150,7 +151,7 @@ export function useArrowMouse(ref: RefObject<HTMLElement | null>) {
     const onDown = (event: PointerEvent) => {
       held = undefined;
       const arrow = event.button === 0 ? look(event) : undefined;
-      const grip = arrow && along(arrow, event);
+      const grip = arrow && isForTools(event) ? along(arrow, event) : undefined;
       if (arrow && grip !== undefined)
         held = { arrow, grip, x: event.x, y: event.y, isMoved: false };
       set(Boolean(arrow), Boolean(held), arrow?.name);

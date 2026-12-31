@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/pieces/Icon";
 import { Tip } from "@/pieces/Tip";
 import { useCurrentDocument } from "@/state/file";
 import { lensOf } from "@/view/lens";
+import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
 import { solvedIn, useBuilt } from "./built";
@@ -236,6 +237,7 @@ const RuleIcon = memo(function RuleIcon(props: {
     <Tip name={name} shortcut={isSelected ? "Del" : undefined} help={problem} side="bottom">
       <button
         type="button"
+        {...IN_VIEW}
         aria-label={name}
         aria-pressed={isSelected}
         tabIndex={isInert ? -1 : undefined}

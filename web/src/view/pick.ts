@@ -159,8 +159,8 @@ interface Near {
   place: Vector3;
 }
 
-/** Corners and edges close to the mouse, whether or not something is in front of them. */
-function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y: number) {
+/** Where places are in the picture, in pixels, and what is too near or behind the camera to be in it. */
+export function screenOf({ camera, width, height }: Lens) {
   const matrix = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).elements;
   // Nothing nearer to the camera than this is drawn. Without perspective, `w` is always 1.
   const nearest = camera instanceof PerspectiveCamera ? camera.near : 0;
@@ -181,7 +181,12 @@ function findNear(solids: Solid[], { camera, width, height }: Lens, x: number, y
     const crossing = () => toScreen(from.clone().lerp(to, (a + 1e-9) / (a - b)));
     return [a > 0 ? toScreen(from) : crossing(), b > 0 ? toScreen(to) : crossing()] as const;
   };
+  return { nearest, toScreen, cut };
+}
 
+/** Corners and edges close to the mouse, whether or not something is in front of them. */
+function findNear(solids: Solid[], lens: Lens, x: number, y: number) {
+  const { nearest, toScreen, cut } = screenOf(lens);
   const corners: Near[] = [];
   const edges: Near[] = [];
   for (const solid of solids) {

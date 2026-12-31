@@ -21,6 +21,7 @@ import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
 import { canUndo, redo, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { lensOf } from "@/view/lens";
+import { useView } from "@/view/view";
 
 import { letGoOfTurn, turnTo, useMoving } from "./state";
 
@@ -321,6 +322,7 @@ test("a blocked handle says why, and can let it turn", async () => {
 test("Alt-drag leaves a copy, with what holds it together", async () => {
   await openInPage(pinned);
   const alt = { altKey: true };
+  await click([12, 7]);
   await dragWith(alt, [12, 7], [52, 7]);
   const now = sketchNow();
   expect(now.points).toHaveLength(8);
@@ -342,9 +344,17 @@ test("Alt-drag leaves a copy, with what holds it together", async () => {
 
 test("a line in a box can be copied by itself, but not a corner", async () => {
   await openInPage(level);
+  // What isn't selected stays, and the view turns.
+  const { yaw } = useView.getState().pose;
+  await dragWith({ altKey: true }, [25, 10], [40, 10]);
+  expect(sketchNow().shapes).toHaveLength(4);
+  expect(useView.getState().pose.yaw).not.toBe(yaw);
+
+  await click([25, 10]);
   await dragWith({ altKey: true }, [25, 10], [25, 0]);
   expect(sketchNow().shapes).toHaveLength(5);
   expect(sketchNow().constraints.at(-1)).toEqual({ id: "c5", kind: "horizontal", items: ["l5"] });
+  await click([40, 30]);
   await dragWith({ altKey: true }, [40, 30], [60, 30]);
   expect(sketchNow().shapes).toHaveLength(5);
   expect(notice()).toMatch(/Only whole lines/);

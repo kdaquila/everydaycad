@@ -26,7 +26,7 @@ import { meet, type Plane } from "@/sketch/plane";
 import { lensOf, pixelIn } from "@/view/lens";
 import { axes } from "@/view/orbit";
 import { type Lens, rayAt } from "@/view/pick";
-import { SLIP } from "@/view/useMouse";
+import { IN_VIEW, SLIP } from "@/view/useMouse";
 import { useView } from "@/view/view";
 
 import {
@@ -350,6 +350,7 @@ function Handle({
   };
   return (
     <g
+      {...IN_VIEW}
       data-handle={name}
       className="pointer-events-auto cursor-grab touch-none hover:brightness-150 active:cursor-grabbing"
       onPointerDown={(event) => {

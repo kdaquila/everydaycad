@@ -122,7 +122,8 @@ function onPress(spot: Spot) {
   const now = isSelected ? selected : [id];
   if (!isSelected) selectItems(now);
   const from = solvedIn(sketch).points.get(id) ?? spot.at;
-  if (spot.event.altKey) return pressCopy(sketch, { exact, onClick: [id] }, now, from);
+  if (isSelected && spot.event.altKey)
+    return pressCopy(sketch, { exact, onClick: [id] }, now, from);
   const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
   const pieceOf = isSelected && selected.length === 1 && hit.kind === "shape" ? id : undefined;
   press = start({ sketch, exact, along, onClick: [id], pieceOf }, holdOn(sketch, id, now), from);
@@ -145,10 +146,22 @@ function pressMiddle(sketch: Sketch, { exact, grid, event }: Spot, selected: str
   const now = isSelected ? movable(sketch, selected) : items;
   if (!isSelected) selectItems(items);
   const about = { exact, onClick: items, isByMiddle: true };
-  if (event.altKey) return pressCopy(sketch, about, now, grid);
+  if (isSelected && event.altKey) return pressCopy(sketch, about, now, grid);
   const along = touching(sketch, new Set(now.flatMap((each) => allOf(sketch, each))));
   press = start({ ...about, sketch, along }, { kind: "middle", items: now }, grid);
   return true;
+}
+
+/** Whether what the mouse is on is selected already, so that Alt drags a copy of it away. */
+function isOnSelected(spot: Spot) {
+  const sketch = openSketch();
+  // Shift+Alt slides the view.
+  if (!sketch || spot.event.shiftKey) return false;
+  const { selected } = useEditing.getState();
+  if (handleUnder(sketch, selected, spot) ?? bulgeUnder(sketch, selected, spot)) return false;
+  const hit = itemUnder(sketch, spot);
+  const items = hit ? [hit.id] : middleAt(sketch, spot.exact);
+  return Boolean(items?.every((id) => selected.includes(id)));
 }
 
 /** With Alt, a copy is dragged away. */
@@ -162,7 +175,7 @@ function pressCopy(
   if (items.length)
     press = start({ ...now, sketch, along: [], isCopy: true }, { kind: "copy", items }, from);
   else {
-    say("Only whole lines and shapes can be copied. Alt-drag one of those.");
+    say("Only whole lines and shapes can be copied. Select one of those, and Alt-drag it.");
     press = { ...now, sketch, along: [] };
   }
   return true;
@@ -356,6 +369,7 @@ export const tools: DrawingTool[] = [
     Preview,
     Controls,
     press: onPress,
+    takesAlt: isOnSelected,
     drag: onDrag,
     release: (spot) => void onRelease(spot),
     move(spot) {

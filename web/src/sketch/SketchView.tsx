@@ -12,6 +12,7 @@ import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { placedPlane, useMadePlanes } from "@/plane/bases";
 import { useBaseDocument } from "@/saving/made";
+import { useBox } from "@/view/box";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
@@ -185,6 +186,7 @@ function useColors(sketch: Sketch) {
   const problem = useSolving((state) => state.problem);
   const loose = useSolving((state) => state.loose);
   const swaying = useRattle((state) => state.moves);
+  const boxed = useBox((state) => state.items);
   return useMemo(() => {
     const chosen = withItems(
       sketch,
@@ -197,11 +199,11 @@ function useColors(sketch: Sketch) {
     return (id: string) => {
       if (doomed.includes(id)) return "error";
       if (chosen.has(id)) return "selected";
-      if (aimed.has(id)) return "hovered";
+      if (aimed.has(id) || boxed.has(id)) return "hovered";
       if (moving.has(id)) return "moving";
       return known.has(id) && !problem && !loose.has(id) ? "held" : "loose";
     };
-  }, [sketch, selected, cut, hovered, doomed, moves, swaying, solved, problem, loose]);
+  }, [sketch, selected, cut, hovered, doomed, moves, swaying, solved, problem, loose, boxed]);
 }
 
 /** The open sketch as it is on screen: swaying, being dragged, or just as it is saved. */

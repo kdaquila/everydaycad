@@ -63,11 +63,12 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - One file open at a time, holding one or more documents. No tabs, and no links between files.
 - A file can be opened from any folder on the computer. The page has its own window for that and asks the server what is on the disk, so the server never opens a window of the system. The page then works in that folder. Only a person at the app can choose a folder, never a website or a file that is opened.
 - Documents in a file can use each other's parts. Importing another file copies it in as a new document.
-- Documents are listed in a searchable dropdown, with rename, duplicate and delete.
+- Documents are listed in a searchable dropdown at the top of the Outline, with new, rename, duplicate and delete. They are not in the File menu, as that is about files. The search finds them too.
 - The app saves by itself after each change. Undo is the safety net. A draft is the one exception: it is only in memory until you save it, and then goes on as any other file. The page's own window asks for the name and the folder.
 - There is one draft at a time, in the memory of the local server, and never on the disk. Kept in a tab, it would be gone after a reload, or each tab would have its own and the last to save would win. In the browser's storage, tabs would need a second way to combine changes, and old drafts would pile up out of sight. The server already does all that for files. So a reload keeps the draft, and a second tab shows the same one and combines its changes. [How it works](shared-file.md#drafts).
 - A draft with work in it only goes after a question: save it, throw it away, or stay. Closing its tab gives the browser's own warning. Stopping the app loses it, unless a tab still shows it when the app starts again.
 - Saving a draft never takes the place of a file. A name that is taken is refused, and the draft stays as it was.
+- Save as makes a copy in any folder, and goes on in the copy, as in Blender and most other apps. The file from before stays as it was at that moment. The same window asks for the name and the folder, and a name that is taken is refused here too.
 - Agents and Python can't see a draft. They work on files, so save it first.
 - When an agent or another program changes the open file, the app shows it, says in plain words what changed and who did it, and has an Undo that only takes back that change. Changes made at the same time are combined.
 - The app also shows when a script is working on the open file, before anything is saved, so a person can hold off. It is a hint and not a lock, and there is no Stop button. Agents don't have to do anything for it: opening the file is enough, and it ends with the script. It stays for about 60 seconds after that, as an agent runs one script after another. [How it works](shared-file.md#scripts-at-work).
@@ -89,7 +90,19 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - A sketch or plane is in the list once, in the part it was made in. When other parts use it, it says so there.
 - Before a delete, all that needs it is named and lights up. It goes too, unless you choose to keep it and pick something else for it. If nothing needs it, it goes right away.
 - Fusion-style view cube, Blender's number pad shortcuts, orthographic or perspective.
-- Dragging turns the view around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
+- **The mouse works as in Blender,** with and without a middle button. Both ways always work, everywhere in the view, and while a tool is open too.
+
+  | | Without a middle button | With one |
+  |---|---|---|
+  | Select | left click | left click |
+  | Draw a box | left drag | left drag |
+  | Turn the view | `Alt` + left drag | middle drag |
+  | Slide the view | `Alt+Shift` + left drag | `Shift` + middle drag |
+  | Zoom | scroll | scroll |
+
+  A right drag slides the view too, and a right click opens the menu. Where no box can be drawn, a left drag does nothing.
+- **A box selects all that is in it.** In a sketch that is points, lines and other shapes, but not constraints and dimensions. In the 3D view it is whole parts, also those behind others, but not hidden ones. From left to right it takes only what is completely inside, and its edge is solid. From right to left it also takes what it touches, and its edge is dashed. Shift adds to the selection, and Esc gives the box up. There is no box while a tool asks for something in the view. A drag that starts on something that can be dragged moves that instead.
+- Turning the view goes around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
 - Variables sit in a grid, are shared across the file, and work in every number field.
@@ -132,7 +145,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 
 - No Trim tool. Click once for the whole line, again for the piece between the nearest crossings, then press Delete.
 - Crossing lines split a sketch into areas, and Extrude takes the areas you click.
-- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies.
+- No Move tool. Drag the filled middle or a full selection, or type an exact distance beside it. A round handle turns the shape. Alt-drag copies what is selected already. Anywhere else it turns the view.
 - Dragging something constrained follows one freedom at a time, whichever best fits the pull. It moves as little as possible, close to what you grabbed, and stays where you leave it.
 - If it can't move at all, what holds it lights up. A blocked turn handle offers to fix it.
 

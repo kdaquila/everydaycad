@@ -37,15 +37,20 @@ export interface DrawingTool {
   /** Rows in the sketch's panel, such as the number of sides. */
   Options?: ComponentType;
 
-  /** The left button went down. Give back false to leave the press to the view, which turns. */
+  /** The left button went down. Give back false if there is nothing here to press. */
   press?: (spot: Spot) => boolean | void;
+  /**
+   * Whether a drag with Alt that starts here is for the tool. All others turn the view, and only a
+   * click with Alt is like any other.
+   */
+  takesAlt?: (spot: Spot) => boolean;
   /** The mouse moved while that press is held. */
   drag?: (spot: Spot) => void;
   /** That press ended. If that was outside the view, this gets the last place it was seen. */
   release?: (spot: Spot) => void;
   /** The mouse moved with nothing held. */
   move?: (spot: Spot) => void;
-  /** A click that `press` left to the view, without turning it. */
+  /** A click where `press` had nothing. */
   click?: (spot: Spot) => void;
   /** A double click, for a tool where that doesn't mean `stop`. */
   doubleClick?: (spot: Spot) => void;

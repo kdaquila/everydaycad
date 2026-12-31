@@ -435,6 +435,12 @@ export const pointsOf = (shape: Shape) =>
         ...(shape.kind === "conic" ? [shape.corner] : []),
       ];
 
+/** What is selected, without the points that come with a shape that is selected too, as in a box. */
+export function withoutOwnPoints(sketch: Sketch, ids: string[]) {
+  const own = new Set(sketch.shapes.filter(({ id }) => ids.includes(id)).flatMap(pointsOf));
+  return ids.filter((id) => !own.has(id));
+}
+
 /** Whether a shape, constraint or dimension needs this point. */
 export const isUsed = (sketch: Sketch, id: string) =>
   sketch.shapes.some((shape) => pointsOf(shape).includes(id)) ||
