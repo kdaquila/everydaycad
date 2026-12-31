@@ -391,6 +391,35 @@ test("a problem that only the engine finds is told first too", async () => {
   );
 });
 
+test("what nothing comes after is deleted without asking the engine", () => {
+  const [home] = file.documents;
+  const steps = home!.steps.slice(0, 6);
+  const open = (some: Partial<EcadFile["documents"][number]>) =>
+    act(() => openForTest({ ...file, documents: [{ ...home!, steps, joints: [], ...some }] }));
+  const remove = (name: string) => {
+    fireEvent.click(row(name));
+    press("Delete");
+  };
+  open({});
+  remove("Lever");
+  expect(currentDocument()?.steps.map(({ id }) => id)).not.toContain("lever");
+  expect(useWindow.getState().notice).toBe("Deleted Lever. Ctrl+Z brings it back.");
+  expect(showPreview).not.toHaveBeenCalled();
+
+  // Something comes after it, or goes by the whole part.
+  const copy: Step = { id: "copy", name: "Copy", kind: "insert", part: "copy", original: "arm" };
+  const parts = [...home!.parts, { id: "copy", name: "Copy" }];
+  const lever = extrude("lever-2", "Lever 2", "arm", "arm-outline");
+  open({ steps: home!.steps });
+  remove("Lever");
+  open({ joints: home!.joints });
+  remove("Lever");
+  open({ parts, steps: [copy, ...steps, { ...lever, operation: "add" }] });
+  remove("Lever 2");
+  expect(useDeleting.getState().deletion).toBeDefined();
+  expect(currentDocument()?.steps.map(({ id }) => id)).toContain("lever-2");
+});
+
 test("without an answer from the engine it says so, and doesn't delete by itself", async () => {
   showPreview.mockResolvedValue(null);
   fireEvent.click(row("Spare"));

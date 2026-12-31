@@ -740,6 +740,36 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 - **The page was blocked for up to 1 s at every save** of the file with 190 parts, as the Variables panel went through the whole file each time. It remembers what each step uses now, and the longest block is 0.2 s.
 - **Not better:** saving itself. Most of it is reading and checking the file several times over.
 
+**A part with hundreds of steps.** For [issue 293](https://github.com/kdaquila/everydaycad/issues/293), on a plate with 75 pegs and 75 holes, each in a sketch of its own on its top: 302 steps. Measured on 2026-12-31 in the app, in Chrome, while the PC was busy with other work. The time for the thickness is only the engine's:
+
+| | Before | After |
+|---|---|---|
+| Open the file, until it shows | 27–39 s | 13–17 s |
+| Change the thickness of the plate, until all of it is built | 32 s | 11 s |
+| Delete the last hole, until it is gone from the list | 1.2 s, and then a click in the panel | 0.02 s |
+| The new picture after that | about 2 s | 2.1–2.7 s |
+
+Where the time goes when opening, in the engine, both measured right after each other while the PC was less busy:
+
+| | Before | After |
+|---|---|---|
+| The outline of the face under each sketch, for the page | 10.1 s | 1.6 s |
+| Looking for something broken in each solid | 5.5 s | 1.9 s |
+| Joining and cutting, in Open CASCADE | 3.1 s | 3.0 s |
+| Measuring the volume | 1.8 s | 0.9 s |
+| Names, copies, joining flush faces and all else that builds | 2.3 s | 2.2 s |
+| Drawing | 0.6 s | 0.5 s |
+| All of it | 23.6 s | 10.3 s |
+
+- **The outlines** were worked out with build123d's vectors, 740,000 points in all. Plain numbers give the same.
+- **A solid is looked over once for each step.** It was done again after joining flush faces, also if there were none. build123d's `is_valid` also asks for several cores only when the work is done already, so it never used them. Ours does.
+- **Its volume is remembered,** as the next step compares with it.
+- **Deleting doesn't ask the engine if nothing comes after what goes,** and the file has no joints, copies or arrays. In 1,354 files, from the tests and random ones, taking out a last step never changed anything else.
+- **What is sent is the same to the last byte,** and so are the solids and names, in 1,354 files with all kinds of steps but imports, and in this one. It takes as much memory as before.
+- **Tried, and not worth it:** Open CASCADE's settings for joins and cuts, such as several cores, took 38 instead of 45 ms at best.
+- **What is left grows with the square of the number of steps,** as each one works on the whole part. For much more, steps that don't touch each other would have to be joined and cut all at once.
+- **Saving this file takes about 0.9 s,** and a new picture after deleting waits for it. All outlines are sent each time, 18 MB here.
+
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 
 - **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.

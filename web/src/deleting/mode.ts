@@ -103,6 +103,25 @@ function put(deletion: Deletion) {
 const without = (file: EcadFile, { documentId, removal, copies, withDependents }: Deletion) =>
   carryOutCopies(carryOut(file, documentId, removal, withDependents), withDependents ? copies : []);
 
+/** Steps that go by how a part is after all of its steps, wherever they are in the list. */
+const GO_BY_THE_END: ReadonlySet<string> = new Set(["insert", "array", "mirror"]);
+
+/** Whether nothing that stays can turn out differently, as nothing comes after what goes. */
+function isTheEnd(file: EcadFile, after: EcadFile, documentId: string) {
+  const [was, now] = [file, after].map(({ documents }) =>
+    documents.find(({ id }) => id === documentId),
+  );
+  const left = new Set(now?.steps.map(({ id }) => id));
+  const first = was?.steps.findIndex(({ id }) => !left.has(id)) ?? -1;
+  return (
+    first === left.size &&
+    after.documents.every(
+      ({ joints, steps }) =>
+        joints.length === 0 && !steps.some(({ kind }) => GO_BY_THE_END.has(kind)),
+    )
+  );
+}
+
 let asking: { file: EcadFile; withDependents: boolean } | undefined;
 
 /** Lets the engine build the file without it, once it has built the file as it is now. */
@@ -111,6 +130,11 @@ async function tryOut() {
   const file = files.openFile();
   const { solids, connection, engine, showPreview } = useServer.getState();
   if (!deletion || !file || deletion.effects || deletion.unknown) return;
+  const after = without(file, deletion);
+  if (isTheEnd(file, after, deletion.documentId)) {
+    learn({ effects: { moved: [], reshaped: [], broken: [] } });
+    return;
+  }
   if (connection !== "connected" || engine === "failed") {
     learn({ unknown: "The engine isn't running, so it can't say what else this changes." });
     return;
@@ -121,7 +145,6 @@ async function tryOut() {
   if (asking?.file === file && asking.withDependents === withDependents) return;
   const mine = { file, withDependents };
   asking = mine;
-  const after = without(file, deletion);
   const answer = await showPreview(after);
   if (asking !== mine) return;
   asking = undefined;

@@ -10,11 +10,11 @@ from io import BytesIO
 from typing import Any, override
 
 import pytest
-from build123d import Vector, export_brep
+from build123d import Compound, Solid, Vector, export_brep
 from dormant import only_awake
 
 import everydaycad as ecad
-from everydaycad import drawing, format, reach
+from everydaycad import drawing, format, naming, reach
 from everydaycad import format_types as ft
 from everydaycad import message_types as mt
 from everydaycad import rebuild as module
@@ -1046,6 +1046,24 @@ def test_only_what_changed_is_built_again(counter: Counter):
     model.steps["outline"].group = model.steps["base"].group = "Bottom"
     model.sketches["post-spot"].data.part = None
     assert counter.build(model)[1] == []
+
+
+def test_a_part_is_only_looked_over_once_for_each_step(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """That takes the longest in a part with many steps, next to the steps."""
+    seen: list[object] = []
+    real = naming.is_valid
+
+    def is_valid(shape: Solid | Compound) -> bool:
+        seen.append(shape)
+        return real(shape)
+
+    monkeypatch.setattr(naming, "is_valid", is_valid)
+    built = rebuild(two_parts().file)
+    assert not built.problems
+    assert all(part.names for part in built.parts.values())
+    assert len(seen) == 2  # after the post and the pin
 
 
 def test_a_sweep_is_built_again_when_its_path_changes(counter: Counter):

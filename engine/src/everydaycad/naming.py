@@ -27,6 +27,7 @@ from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_Splitter,
 )
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
+from nanocct.BRepCheck import BRepCheck_Analyzer
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
@@ -66,11 +67,23 @@ class NamedSolid:
     """Where the copies on it are, or all of it if it is a copy itself."""
 
     @cached_property
+    def is_valid(self) -> bool:
+        """Whether Open CASCADE finds nothing broken in `raw`."""
+        return is_valid(self.raw)
+
+    @cached_property
+    def volume(self) -> float:
+        """Of `raw`. Quick, but not exact on every part: see `measure.py`."""
+        return self.raw.volume
+
+    @cached_property
     def _merged(self) -> "_Merged":
         # Where round faces just touch, joining faces can break the solid. Then only
         # edges are joined.
         merged = self._merge(faces_too=True)
-        if not merged.shape.is_valid:
+        # Looking for that takes longer than joining, and is no use if nothing was.
+        is_joined = merged.history.HasModified() or merged.history.HasRemoved()
+        if is_joined and not is_valid(merged.shape):
             merged = self._merge(faces_too=False)
         for one in (*merged.names.values(), *merged.edges.values()):
             one.sort(key=self.age)
@@ -313,6 +326,12 @@ class NamedSolid:
     def edge_names(self) -> dict[Edge, list[str]]:
         """The same for every edge. Most have none of their own."""
         return self._merged.edges
+
+
+def is_valid(shape: Solid | Compound) -> bool:
+    """The same as `is_valid` of build123d. That asks for several cores only once the
+    work is done, so it never uses them."""
+    return BRepCheck_Analyzer(shape.wrapped, True, True).IsValid()
 
 
 def _runs_on(edge: Edge, a: Face, b: Face) -> bool:

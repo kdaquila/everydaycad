@@ -2783,13 +2783,13 @@ class _Solid[S: MakesSolid]:
             raise StepError("This cuts the whole part away.")
         # Where round faces just touch, Open CASCADE can give a solid that is inside out
         # in places, and say nothing.
-        if not changed.raw.is_valid:
+        if not changed.is_valid:
             message = "Open CASCADE makes a broken solid here. Move or resize this a "
             raise StepError(f"{message}little, so that round faces don't just touch.")
         if step.operation == "add" and has_loose_piece(changed, part):
             message = "Some of this doesn't touch the part. Move it, or make it a part."
             raise StepError(message)
-        if _about_same(changed.raw.volume, part.raw.volume):
+        if _about_same(changed.volume, part.volume):
             if does_something(step.operation, part, pieces):
                 if adds_up(step.operation, part, pieces, changed):
                     return changed
