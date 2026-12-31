@@ -249,27 +249,28 @@ function LetGoAction({ shapes }: { shapes: Shape[] }) {
 
 function RuleActions({ sketch, rule }: { sketch: Sketch; rule: Rule }) {
   const { id } = rule;
-  if (lostIn(sketch, rule) !== undefined)
-    return (
-      <PanelGroup>
+  const isLost = lostIn(sketch, rule) !== undefined;
+  const isSize = "value" in rule;
+  if (!isLost && !isSize) return null;
+  return (
+    <PanelGroup>
+      {isLost && (
         <PanelAction
           icon="rename"
           name="Pick again"
           help="What this was tied to is gone. Ties it to something else."
           onClick={() => pickRuleAgain(id)}
         />
-      </PanelGroup>
-    );
-  if (!("value" in rule)) return null;
-  return (
-    <PanelGroup>
-      <PanelAction
-        icon="dimension"
-        name="Change the size"
-        help="Double-click its label to do the same."
-        onClick={() => askAgain(id)}
-      />
-      {switchedIn(sketch, rule) && (
+      )}
+      {isSize && !isLost && (
+        <PanelAction
+          icon="dimension"
+          name="Change the size"
+          help="Double-click its label to do the same."
+          onClick={() => askAgain(id)}
+        />
+      )}
+      {isSize && !isLost && switchedIn(sketch, rule) && (
         <PanelAction
           icon="circle"
           name="Diameter"
@@ -277,7 +278,7 @@ function RuleActions({ sketch, rule }: { sketch: Sketch; rule: Rule }) {
           onClick={() => switchKind(id)}
         />
       )}
-      {rule.label && (
+      {isSize && rule.label && (
         <PanelAction
           icon="undo"
           name="Put the label back"
@@ -383,22 +384,32 @@ export function placeBy(panel: Bounds, view: { width: number; height: number }) 
   return { left: beside, top, maxHeight: view.height - top - EDGE };
 }
 
+/** How far the mouse has to go for a click to be meant for the panel, in pixels. */
+const AWAY = 8;
+
 /**
- * Whether the click under way began with a press somewhere else. The panel can open right where
- * something was clicked, and the second half of a double click mustn't press Delete there.
+ * Whether the mouse is still where it last pressed something else. The panel can open right under it,
+ * and another click there, for a piece of the line or a double click, mustn't press Delete.
  */
-function useStrayClicks(panel: RefObject<HTMLElement | null>) {
-  // It opens because of a click on something else.
-  const isStray = useRef(true);
+function useStrayClicks() {
+  const panel = useRef<HTMLElement>(null);
+  const pressed = useRef<{ x: number; y: number }>(undefined);
   useEffect(() => {
-    const onPress = ({ detail, target }: MouseEvent) => {
-      if (detail > 1) return;
-      isStray.current = !(target instanceof Node && panel.current?.contains(target));
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal, capture: true };
+    const onPress = ({ clientX: x, clientY: y, target }: PointerEvent) => {
+      if (!(target instanceof Node && panel.current?.contains(target))) pressed.current = { x, y };
     };
-    window.addEventListener("mousedown", onPress, { capture: true });
-    return () => window.removeEventListener("mousedown", onPress, { capture: true });
-  }, [panel]);
-  return isStray;
+    const onMove = ({ clientX, clientY }: PointerEvent) => {
+      const from = pressed.current;
+      if (from && Math.hypot(clientX - from.x, clientY - from.y) > AWAY)
+        pressed.current = undefined;
+    };
+    window.addEventListener("pointerdown", onPress, options);
+    window.addEventListener("pointermove", onMove, options);
+    return () => listeners.abort();
+  }, []);
+  return { panel, isStray: () => pressed.current !== undefined };
 }
 
 /** The panel of what is selected in the open sketch. It is there while no tool is in use. */
@@ -407,8 +418,18 @@ export function SelectionPanel() {
   const tool = useSketch((state) => state.tool);
   const selected = useEditing((state) => state.selected);
   const panel = usePanelBounds((state) => state.bounds);
+  // From before it opens, as it opens because of a click.
+  const stray = useStrayClicks();
   if (!sketch || !panel || tool !== undefined || !selected.length) return null;
-  return <Placed sketch={sketch} ids={selected} panel={panel} />;
+  return (
+    <Placed
+      sketch={sketch}
+      ids={selected}
+      panel={panel}
+      element={stray.panel}
+      isStray={stray.isStray}
+    />
+  );
 }
 
 function measure(element: HTMLElement | null) {
@@ -417,13 +438,18 @@ function measure(element: HTMLElement | null) {
   if (!isSame(below, usePanelBounds.getState().below)) usePanelBounds.setState({ below });
 }
 
-function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: Bounds }) {
-  const element = useRef<HTMLElement>(null);
+function Placed(props: {
+  sketch: Sketch;
+  ids: string[];
+  panel: Bounds;
+  element: RefObject<HTMLElement | null>;
+  isStray: () => boolean;
+}) {
+  const { sketch, ids, panel, element, isStray } = props;
   const isDragged = useEditing((state) => state.moving !== undefined);
   // That one opens in the same place, for a moment. What is typed here stays meanwhile.
   const isCovered = useNewVariable((state) => state.draft !== undefined);
   const { title } = sortOut(sketch, ids);
-  const isStray = useStrayClicks(element);
 
   // Before it is drawn, so that what has to stay clear of it never jumps.
   useLayoutEffect(() => measure(element.current));
@@ -436,7 +462,7 @@ function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: 
       size.disconnect();
       usePanelBounds.setState({ below: undefined });
     };
-  }, []);
+  }, [element]);
 
   return (
     <section
@@ -449,11 +475,11 @@ function Placed({ sketch, ids, panel }: { sketch: Sketch; ids: string[]; panel: 
         isDragged && "pointer-events-none",
       )}
       onMouseDownCapture={(event) => {
-        // Or the button would get the keyboard.
-        if (event.detail > 1 && isStray.current) event.preventDefault();
+        // Or what is under it would get the keyboard.
+        if (isStray()) event.preventDefault();
       }}
       onClickCapture={(event) => {
-        if (event.detail > 1 && isStray.current) event.stopPropagation();
+        if (event.detail > 0 && isStray()) event.stopPropagation();
       }}
       style={{ width: WIDTH, ...placeBy(panel, { width: innerWidth, height: innerHeight }) }}
     >

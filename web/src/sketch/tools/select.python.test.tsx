@@ -424,16 +424,16 @@ test("the panel says how far a drag has gone", async () => {
   expect(panel().getByLabelText(/^Move along X/)).toHaveProperty("value", "");
 });
 
-test("a double click on a point doesn't press what the panel opens there", async () => {
+test("another click in the same place doesn't press what the panel opens there", async () => {
   await openInPage(box);
   await click([40, 30]);
   const remove = panel().getByRole("button", { name: /^Delete, leave/ });
-  // The second half of it, which the panel now gets.
-  fireEvent.mouseDown(remove, { detail: 2 });
+  // It is under a mouse that stays still, for a second click or a slower one.
   fireEvent.click(remove, { detail: 2 });
+  fireEvent.click(remove, { detail: 1 });
   expect(canUndo()).toBe(false);
 
-  fireEvent.mouseDown(remove, { detail: 1 });
+  await move([0, 0]);
   fireEvent.click(remove, { detail: 1 });
   expect(canUndo()).toBe(true);
 });

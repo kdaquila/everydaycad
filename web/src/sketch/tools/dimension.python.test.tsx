@@ -391,6 +391,16 @@ test("a dimension that lost its edge says so, and can be tied to another", async
   expect(sizes()[0]?.items).toEqual(["p5", "plate/l9 & plate/top"]);
 });
 
+test("the label of a dimension that lost its edge can still be put back", async () => {
+  const items: [string, string] = ["p5", "plate/l9 & plate/top"];
+  await openBesideBlock({
+    dimensions: [{ id: "d1", kind: "distance", items, value: 15, label: [9, 9] }],
+  });
+  act(() => selectItems(["d1"]));
+  await choose(/^Put the label back/);
+  expect(sketchNow().dimensions[0]?.label).toBeUndefined();
+});
+
 test("an edge outside is projected, and tied to another once it is lost", async () => {
   await openBesideBlock();
   const before = sketchNow();

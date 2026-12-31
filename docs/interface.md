@@ -274,7 +274,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 **Selecting, dragging and deleting** are done for every kind of shape by `tools/select.tsx`, so a tool that draws needs none of it. What it is made of is in `tools/editing/`, for other tools to use as well:
 
 - `editing.ts` holds what is selected in the open sketch, what is being dragged, and what a delete choice would take with it (`doomed`). Dimensions and constraints that go too are in there by id, so whatever draws them can light them up. It is a store of its own, because a change in `state.ts` makes the page look at the mouse again.
-- A right click selects what is under the mouse, and keeps the selection if that is in it already (`sketch/rightClick.ts`). With a tool in use, `rightClick` of the tool says what it takes, and the tool is put away first, as `Q` and Delete mean something else in it.
+- A right click selects what is under the mouse, and keeps the selection if that is in it already (`sketch/rightClick.ts`). With the pen in use, `rightClick` of the tool says what it takes, and the tool is put away first, as `Q` and Delete mean something else in it.
 - `changes.ts` has what the panel below does to the sketch. `addPoint.ts` waits for the click on the line that says where a new point goes.
 - `move.ts` works out where things go in a drag. `startDrag` takes hold in the engine, and `follow` sends the newest place of the mouse once the last answer is there. The file only changes when you let go. If someone else changes the sketch meanwhile, theirs stays, the drag goes back, and a message says so. A change elsewhere in the file doesn't stop the drag.
 - `reshape.ts` changes a sketch without the mouse: point types, handles, adding a point, deleting, and closing the gap. Lines that a constraint or dimension holds stay straight. Polygon is the exception: splitting, bending or deleting a side takes the constraint away, because what is left isn't a polygon. Deleting its center only drops the center.
@@ -285,7 +285,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 - It shows while something is selected and no tool is in use. `Contents` picks what fits. Something new is a `PanelAction` in there, with its shortcut, and with `whyNot` if it can't be done now.
 - `placeBy` puts it under the sketch's panel, or beside that if there isn't enough room. It never goes by what is in it, so it doesn't jump from one selection to the next. What doesn't fit scrolls.
-- It never takes the keyboard by itself, so shortcuts still work. It can open right under the mouse, so it leaves out the second half of a double click that began somewhere else, and Delete only lights up what would go once the mouse moves.
+- It never takes the keyboard by itself, so shortcuts still work. It can open right under the mouse, so clicks in it do nothing until the mouse has moved away from where it last pressed something else, and Delete only lights up what would go once the mouse moves.
 - `MoveRows.tsx` has the fields for moving, turning and the rho of a conic. While something is dragged they show how far it went.
 
 **Moving, turning and copying** are in `sketch/moving/`. There is no tool for it, so `tools/select.tsx` calls it:
