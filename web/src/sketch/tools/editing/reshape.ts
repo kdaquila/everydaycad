@@ -318,7 +318,7 @@ export function whyNotType(sketch: Sketch, id: string, type: PointType) {
   if (isKeptSmooth(sketch, id))
     return "A constraint keeps the lines tangent here. Delete that first.";
   if (ends.some(({ shape }) => shape.kind === "curve" && isProjection(sketch, shape.id)))
-    return "The curve here is projected, so it has the shape of its edge.";
+    return "The curve here is projected, so it has the shape of what it came from.";
   if (type === "corner") return undefined;
   if (type !== "free" && ends.length > 2) return "Only works where no more than two lines meet.";
   if (!ends.some(({ shape }) => shape.kind === "curve" || canBend(sketch, shape)))

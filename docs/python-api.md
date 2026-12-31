@@ -1032,6 +1032,15 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 - A `projected` constraint holds each shape to its edge or line, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
 
+`trace` puts a picture behind a sketch, to draw over in the app:
+
+- `sketch.trace("side.png", 120, at=(0, 0), turn=0, fade=0.5)` makes it 120 mm wide, with its middle at `at`. A sketch has one picture at most, so another one takes its place, and keeps what you leave out.
+- `save` copies it into a folder called `pictures` beside the file, under a name of its own. It can be a PNG, JPEG or WebP, of 20 MB at most.
+- `sketch.scale_picture((10, 5), (90, 5), 200)` gives it its real size: those two places on it are 200 mm apart. The first one stays where it is.
+- `sketch.place_picture(at=..., width=..., turn=..., fade=...)` changes only what you give it, and `sketch.picture` has what it is now.
+- `sketch.remove_picture()` takes it away, and leaves the file in `pictures`, as older versions may need it.
+- `sketch.picture_is_missing` says whether it isn't in that folder. Everything else still works then, and `trace` puts one there again.
+
 ### Tying a sketch to another one
 
 Every constraint and dimension can use the points, lines, circles and arcs of an earlier sketch. Here a square goes round a circle on another plane, and a loft goes from one to the other:
@@ -1064,15 +1073,6 @@ print(model.problems)  # []
 - They are seen from straight above this sketch, as edges are. A line has to run along the sketch or go through it, and a circle or an arc has to lie flat in it. Curves and conics can only be projected.
 - Only a sketch that comes before this one can be used, as anything else would go round in a circle. Then it raises `SketchError`, and nothing changes.
 - The other sketch never moves because of it. If the line is deleted, that is in `model.problems`.
-
-`trace` puts a picture behind a sketch, to draw over in the app:
-
-- `sketch.trace("side.png", 120, at=(0, 0), turn=0, fade=0.5)` makes it 120 mm wide, with its middle at `at`. A sketch has one picture at most, so another one takes its place, and keeps what you leave out.
-- `save` copies it into a folder called `pictures` beside the file, under a name of its own. It can be a PNG, JPEG or WebP, of 20 MB at most.
-- `sketch.scale_picture((10, 5), (90, 5), 200)` gives it its real size: those two places on it are 200 mm apart. The first one stays where it is.
-- `sketch.place_picture(at=..., width=..., turn=..., fade=...)` changes only what you give it, and `sketch.picture` has what it is now.
-- `sketch.remove_picture()` takes it away, and leaves the file in `pictures`, as older versions may need it.
-- `sketch.picture_is_missing` says whether it isn't in that folder. Everything else still works then, and `trace` puts one there again.
 
 ## What is loose in a sketch
 
