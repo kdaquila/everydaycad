@@ -1,5 +1,5 @@
 import { rememberClick } from "@/model/lastClick";
-import { refreshSelection } from "@/model/selection";
+import { refreshSelection, useSelection } from "@/model/selection";
 import type { StepAt } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -8,9 +8,42 @@ import { say } from "@/state/window";
 
 import { type Earlier, needsAll, onNeedsAll, useEarlier } from "./leftOut";
 import { useHiding } from "./state";
-import { lastShown, stillLeftOut } from "./steps";
+import { isShaping, lastShown, leftOutIn, shapingIn, stillLeftOut } from "./steps";
 
-/* Gets the parts without their last steps from the engine, whenever that or the file changes. */
+/*
+ * Gets the parts without their last steps from the engine, whenever that or the file changes. The engine
+ * still has the solids, but drawing one with hundreds of faces takes it most of a second. So this asks
+ * ahead for the steps that someone is likely to go to, and keeps what it got.
+ */
+
+/** How many of the nearest steps are asked for ahead. */
+const NEAREST = 8;
+/** How long the mouse stays on a row before that counts, in milliseconds. */
+const REST = 60;
+
+type Answer = Awaited<ReturnType<ReturnType<typeof useServer.getState>["showAfter"]>>;
+
+/** What the engine said about these solids, or is about to say, by document and step. */
+let known: { solids?: Solids; answers: Map<string, { now?: Answer; coming: Promise<Answer> }> } = {
+  answers: new Map(),
+};
+
+function answerTo({ document, step }: StepAt, solids: Solids) {
+  if (known.solids !== solids) known = { solids, answers: new Map() };
+  const { answers } = known;
+  const key = `${document}/${step}`;
+  const there = answers.get(key);
+  if (there) return there;
+  const coming = useServer.getState().showAfter({ document, step });
+  const answer: { now?: Answer; coming: Promise<Answer> } = { coming };
+  answers.set(key, answer);
+  void coming.then((now) => {
+    // The file has changed since, or the connection is gone. What comes of that asks again.
+    if (now === null) answers.delete(key);
+    else answer.now = now;
+  });
+  return answer;
+}
 
 /** What was asked for each part, and of which solids. */
 const asked = new Map<string, { solids: Solids; at: StepAt }>();
@@ -27,17 +60,63 @@ async function ask(part: string, at: StepAt, solids: Solids) {
   if (before?.solids === solids && isAt(before.at, at)) return;
   const mine = { solids, at };
   asked.set(part, mine);
-  const answer = await useServer.getState().showAfter(at);
+  const { now, coming } = answerTo(at, solids);
+  const answer = now ?? (await coming);
   if (asked.get(part) !== mine) return;
-  if (answer === null) {
-    // The file has changed since, or the connection is gone. What comes of that asks again.
-    asked.delete(part);
-  } else if (typeof answer === "string") {
+  if (answer === null) asked.delete(part);
+  else if (typeof answer === "string") {
     say(answer);
     const until = new Map(useHiding.getState().until);
     until.delete(part);
     useHiding.setState({ until });
-  } else put(part, { at, solid: answer.parts.find(({ id }) => id === part) });
+  } else {
+    put(part, { at, solid: answer.parts.find(({ id }) => id === part) });
+    void askNearest(part, at, solids);
+  }
+}
+
+/** Asks for the nearest steps, one by one, as long as nothing else happens. */
+async function askNearest(part: string, at: StepAt, solids: Solids) {
+  const document = currentDocument();
+  if (document?.id !== at.document) return;
+  const steps = shapingIn(document, part);
+  const here = steps.indexOf(at.step);
+  const nearest = Array.from({ length: NEAREST }, (_, index) =>
+    index % 2 ? here - (index + 1) / 2 : here + index / 2 + 1,
+  );
+  for (const place of nearest) {
+    const step = steps[place];
+    const isStill = isAt(useEarlier.getState().parts.get(part)?.at, at);
+    const now = useServer.getState();
+    if (!isStill || now.solids !== solids || now.isBuilding || needsAll()) return;
+    // All of its steps are what there is already.
+    if (step !== undefined && place < steps.length - 1)
+      // oxlint-disable-next-line no-await-in-loop -- What someone does meanwhile goes first.
+      await answerTo({ document: at.document, step }, solids).coming;
+  }
+}
+
+/** Asks for what the eye of a step would show. */
+function askAhead(id: string) {
+  const document = currentDocument();
+  const { solids, connection, isBuilding } = useServer.getState();
+  const step = document?.steps.find((each) => each.id === id);
+  if (!document || !solids || connection !== "connected" || isBuilding || needsAll()) return;
+  if (!isShaping(step) || step?.part === undefined) return;
+  const steps = shapingIn(document, step.part);
+  const isOut = leftOutIn(document, useHiding.getState().until).has(id);
+  const place = steps.indexOf(id) - (isOut ? 0 : 1);
+  const at = steps[place];
+  if (at !== undefined && place < steps.length - 1)
+    answerTo({ document: document.id, step: at }, solids);
+}
+
+let resting: ReturnType<typeof setTimeout> | undefined;
+
+/** The mouse is on the row of this step, or has left it. */
+export function restOn(id: string | undefined) {
+  clearTimeout(resting);
+  if (id !== undefined) resting = setTimeout(() => askAhead(id), REST);
 }
 
 function keepUp() {
@@ -93,6 +172,11 @@ export function keepUpWithLeftOut() {
     refreshSelection();
     // It can be on what has just gone.
     rememberClick(null);
+  });
+  useSelection.subscribe(({ selected }, before) => {
+    const [only, ...others] = selected;
+    if (selected !== before.selected && only?.kind === "step" && !others.length)
+      askAhead(only.name);
   });
   onNeedsAll(() => {
     if (!useHiding.getState().until.size) return;

@@ -58,6 +58,7 @@ import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
 import { hasEye, hidesAlone, isGone, switchOf, turnOn, useEyes, whyNotStep } from "@/hiding/eyes";
+import { restOn } from "@/hiding/keepUp";
 import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
@@ -365,7 +366,13 @@ function PlainRow({
       onClick={(event) => {
         if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);
       }}
-      onPoint={isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined}
+      onPoint={
+        isMarker(step)
+          ? (isOn) => pointAt(isOn ? things[0] : undefined)
+          : hidesAlone(step)
+            ? undefined
+            : (isOn) => restOn(isOn ? step.id : undefined)
+      }
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={

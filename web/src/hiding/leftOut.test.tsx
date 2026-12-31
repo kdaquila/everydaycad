@@ -160,6 +160,19 @@ test("the view keeps what it had until the engine has the shape", async () => {
   expect(shown()).toEqual({ base: 10, lid: 105 });
 });
 
+test("the steps nearby are asked for ahead, and going there asks nothing again", async () => {
+  await run("hidePart", "two");
+  expect(asked.map(({ at }) => at.step)).toEqual(["two"]);
+  await act(answerAll);
+  act(() => {
+    select(step("two"));
+    runCommand(commandOf("hidePart"));
+  });
+  await act(async () => {});
+  expect(shown()).toEqual({ base: 20, lid: 105 });
+  expect(asked).toEqual([]);
+});
+
 test("the list has the eyes, V works, and the view says what is left out", async () => {
   render(
     <>
@@ -242,6 +255,7 @@ test("without the step itself, the next one is left out", async () => {
 
 test("changed solids are asked for again, and another file starts with all steps", async () => {
   await run("hidePart", "two");
+  asked = [];
   act(() => useServer.setState({ solids: { ...solidsOf("three"), revision: "new" } }));
   expect(asked.map(({ at }) => at)).toEqual([{ document: "d", step: "one" }]);
   act(() => useServer.setState({ name: "other.ecad.json", file: fileWith(home.steps) }));
