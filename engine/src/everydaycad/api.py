@@ -9762,7 +9762,7 @@ class Sketch(Step[ft.Sketch]):
             wrong = dict.fromkeys(p.message for p in problems if where in p.where)
             lost[name] = " ".join(wrong) or f'"{name}" can\'t be found.'
         if len(rules) == 1 and lost:
-            raise SketchError(*lost.values())
+            raise SketchError(next(iter(lost.values())))
         if lost:
             each = "".join(f"\n- {name}: {why}" for name, why in lost.items())
             message = f"This sketch can't have {len(lost)} of these {len(rules)} edges,"

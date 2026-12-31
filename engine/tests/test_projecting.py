@@ -707,7 +707,8 @@ def test_a_face_without_edges_or_made_later_says_so(plate: Plate):
     part = plate.model.add_part("Ball")
     half = part.add_sketch("Half", on="XZ")
     straight = half.path([(0, -5), (0, 5)])
-    half.arc(*straight.points, 5)
+    low, high = straight.points
+    half.arc(low, high, 5)
     part.revolve(half, "Z", name="Ball")
     sketch = part.add_sketch("On ball")
     [face] = part.faces
