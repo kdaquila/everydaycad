@@ -18,7 +18,7 @@ from typing import Literal
 from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BOPAlgo import BOPAlgo_GlueEnum
-from nanocct.BRep import BRep_Tool
+from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
@@ -31,11 +31,13 @@ from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
 from nanocct.gp import gp_Vec
 from nanocct.NCollection import NCollection_List
+from nanocct.ShapeFix import ShapeFix_Face
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.doubting import WrongResult, check, is_doubtful
-from everydaycad.format import age, on_copy
+from everydaycad.format import Age, age, on_copy
 from everydaycad.frames import AS_DRAWN, Frames
 from everydaycad.placing import DRAWN, Placing
 from everydaycad.whole import whole_edges
@@ -84,6 +86,9 @@ class NamedSolid:
             copy = self.copy()
             work = _unify(copy.raw, [copy.kept[it] for it in places], faces_too)
         merged = self._like_raw(work.Shape())
+        for face in merged.faces():
+            if not face.wires():
+                _outline(face)
         history = work.History()
         return _Merged(
             merged,
@@ -242,7 +247,7 @@ class NamedSolid:
             if len({group[face] for face in beside.get(edge, [])}) > 1
         ]
 
-    def age(self, name: str) -> tuple[int, bool, str]:
+    def age(self, name: str) -> Age:
         """Sorts names by the step that made them, and those with an id before those
         that people gave. The first is the one to go by, as later steps can only add
         names after it."""
@@ -546,6 +551,18 @@ def _unify(
         work.KeepShape(edge.wrapped)
     work.Build()
     return work
+
+
+def _outline(face: Face) -> None:
+    """A ring made of two halves becomes a face without any edge, not even a seam. STEP
+    files leave out such a face, and nothing says so. This gives it a seam, in place."""
+    plain = TopoDS.Face(face.wrapped.Oriented(TopAbs_Orientation.TopAbs_FORWARD))
+    fix = ShapeFix_Face(plain)
+    fix.FixAddNaturalBound()
+    plain.Free(True)  # Otherwise it can't change, as it is in a solid.
+    for wire in Face(fix.Face()).wires():
+        BRep_Builder().Add(plain, wire.wrapped)
+    plain.Free(False)
 
 
 def _edges(faces: Iterable[Face]) -> set[Edge]:

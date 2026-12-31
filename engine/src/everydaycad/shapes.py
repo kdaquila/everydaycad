@@ -41,7 +41,7 @@ from nanocct.GeomAPI import GeomAPI_ProjectPointOnSurf
 from nanocct.gp import gp_Pnt
 
 from everydaycad.closest import MOST, closest, listing
-from everydaycad.format import NotFound, untagged
+from everydaycad.format import Age, NotFound, untagged
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import Placing, Triple
 from everydaycad.runs import Run, Runs
@@ -434,7 +434,7 @@ class _Namer:
         there = own or [it for it in thing.pieces[at][1] if base in self._names[it]]
         return any(self._touches(face) >= near for face in there)
 
-    def _age_of_piece(self, piece: str) -> tuple[tuple[int, bool, str], ...]:
+    def _age_of_piece(self, piece: str) -> tuple[Age, ...]:
         base, near = _split(piece)
         return self._age(base), *map(self._age, sorted(near))
 

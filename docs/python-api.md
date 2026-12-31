@@ -245,10 +245,12 @@ print(pulley.volume)  # 22491.709005
 ```
 
 - `revolve(sketch, around)` goes all the way round, and `revolve(sketch, around, 90)` by an angle. That can be a formula too. The first one makes the part, and later ones add to it, or cut it with `cut=True`.
-- `around` is anything straight in the plane of the sketch: `sketch.line_name("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it, but not cross it. `model.problems` says so if it does. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
+- `around` is anything straight in the plane of the sketch: `sketch.line_name("l1")`, an edge, an axis, or `"X"`, `"Y"` or `"Z"`. The sketch can touch it. It can cross it too, for turns up to 180 degrees, and `model.problems` says so if it turns farther. The sketch's own `"x-axis"` and `"y-axis"` don't work here. Draw a construction line along one instead.
+- So a full cross section works as well as half of one: `revolve(section, "Z", 180)` makes the same as half of the section all the way round. The two sides don't have to be alike.
 - It turns by the right-hand rule: with your right thumb along the axis, it goes the way your fingers curl. `reverse=True` turns it the opposite way, and `both_ways=True` half of the angle each way.
 - `areas`, `keep_lines`, `name` and `description` are as in `extrude`.
 - `wheel.side(line)` is the side that a line made. After less than a full turn, `cut.start` is the end where the sketch is and `cut.end` the other one.
+- A line that crosses the axis makes two sides. `knob.side("l1", "start")` is the one where the line starts, and `knob.side("l1", "end")` the one where it ends, or `"middle"` between two crossings. For a whole circle it is `"left"` or `"right"`, or `"above"` or `"below"` if the axis lies flat in the sketch.
 - `cut.resize(120)` changes how far it goes, `cut.resize()` makes it a full turn, and `cut.turn_around("X")` changes the axis. `model.revolves` finds them.
 
 ## Running a sketch along a path

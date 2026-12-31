@@ -57,7 +57,7 @@ from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.doubting import WrongResult
 from everydaycad.faces import edge_in_space, make_face
-from everydaycad.flat import lined_up, read_shapes
+from everydaycad.flat import TooClose, lined_up, read_shapes
 from everydaycad.format import (
     CALLED,
     GEOMETRY,
@@ -265,6 +265,7 @@ from everydaycad.repeating import (
 from everydaycad.revolve import (
     ALMOST,
     FULL,
+    HALF,
     LEAST,
     FlatAxis,
     Turn,
@@ -273,6 +274,7 @@ from everydaycad.revolve import (
     join_along,
     lay_flat,
     revolve,
+    revolve_across,
 )
 from everydaycad.shapes import (
     EdgeFinder,
@@ -3197,18 +3199,26 @@ class _Revolving(_Making[Revolve, Axis]):
         turn = self._turn()
         flat = _axis_in(plane, self.given, step.axis)
         regions = self._regions()
-        if any(crosses(region, flat) for region in regions):
-            message = "This crosses its axis, so it would run into itself. Keep all of "
-            message += "each area on one side, or pick only the areas on one side."
-            raise StepError(message)
-        regions = [join_along(region, flat) for region in regions]
+        start, called = behind(plane, flat.in_space(plane), turn), self._called
         axis = flat.in_space(plane)
-        start, called = behind(plane, axis, turn), self._called
-        flat = replace(flat, goes_far=turn.angle > 180)
-        pieces = [
-            revolve(step.id, make_face(areas, region, start, flat), axis, turn, called)
-            for region in regions
-        ]
+        flat = replace(flat, goes_far=turn.angle > HALF)
+        pieces: list[NamedSolid] = []
+        for region in regions:
+            if not crosses(region, flat):
+                face = make_face(areas, join_along(region, flat), start, flat)
+                pieces.append(revolve(step.id, face, axis, turn, called))
+                continue
+            if turn.angle > HALF + ALMOST:
+                message = "This crosses its axis, so it would run into itself. For a "
+                message += "full cross section, 180 degrees are enough. To turn it "
+                raise StepError(message + "farther, keep each area on one side.")
+            try:
+                pieces += revolve_across(
+                    step.id, self.result.flat, region, start, flat, turn, called
+                )
+            except TooClose:
+                message = "A line of this almost lies on the axis. Move it onto that, "
+                raise StepError(message + "or farther away.") from None
         if not all(piece.raw.is_valid for piece in pieces):
             message = (
                 "Open CASCADE makes a broken solid here. Shapes in the sketch may "

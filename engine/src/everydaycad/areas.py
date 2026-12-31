@@ -10,7 +10,7 @@ This is all flat, and doesn't use the CAD libraries. `faces.py` makes faces of i
 import cmath
 import math
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import pairwise
 
@@ -280,6 +280,86 @@ class SketchAreas:
             Region(_runs(outside), [_runs(hole) for hole in holes])
             for outside, holes in _nest(loops)
         ]
+
+
+def split(
+    areas: SketchAreas, region: Region, line: Straight
+) -> tuple[SketchAreas, list[Region]]:
+    """Cut an area in two or more along a line that goes all the way across it. The new
+    sides on the line are of no shape. The new places where it is cut are corners of
+    the `SketchAreas` that this gives back.
+
+    Raises `TooClose` if a side of it almost lies on the line.
+    """
+    corners = _Corners()
+    corners.places = [*areas.corners]
+    ours = {it for run in _all_runs(region) for it in (run.start, run.end)}
+    on_line: dict[int, float] = {}
+
+    def corner_at(place: complex) -> int:
+        near = min(ours, key=lambda it: abs(corners.places[it] - place))
+        if abs(corners.places[near] - place) > 2 * TOUCH:
+            near = len(corners.places)
+            corners.places.append(place)
+            ours.add(near)
+        return near
+
+    def cut(run: Run) -> list[_Half]:
+        ends = (run.end, run.start) if run.is_backward else (run.start, run.end)
+        cuts = [(run.t0, ends[0])]
+        is_whole = isinstance(run.shape, Round) and run.shape.is_whole
+        found: list[tuple[float, int]] = []
+        for corner in ends:
+            t = line.nearest(place := corners.places[corner])
+            if abs(line.at(t) - place) <= TOUCH:
+                on_line[corner] = t
+        for hit in meet(run.shape, line):
+            for t in (hit.s - 1, hit.s, hit.s + 1) if is_whole else (hit.s,):
+                if run.t0 - 1e-9 <= t <= run.t1 + 1e-9:
+                    corner = corner_at(line.at(hit.t))
+                    on_line[corner] = hit.t
+                    found.append((t, corner))
+        for t, corner in [*sorted(found), (run.t1, ends[1])]:
+            before = cuts[-1]
+            if before[1] == corner and _is_short(run.shape, before[0], t):
+                continue
+            cuts.append((t, corner))
+        # The end itself, where the line only goes through that.
+        cuts[-1] = (run.t1, ends[1])
+        halves = [
+            _Half(_Edge([*run.ids], run.shape, t0, t1, start, end), run.is_backward)
+            for (t0, start), (t1, end) in pairwise(cuts)
+        ]
+        return halves[::-1] if run.is_backward else halves
+
+    outside, *holes = (
+        [half for run in outline for half in cut(run)]
+        for outline in (region.outside, *region.holes)
+    )
+    bounds = [half for loop in (outside, *holes) for half in loop]
+    edges, inside = [half.edge for half in bounds], {*bounds}
+    along = sorted(on_line, key=lambda corner: on_line[corner])
+    for start, end in pairwise(along):
+        ends = corners.places[start], corners.places[end]
+        new = _Edge([], Straight(*ends), 0, 1, start, end)
+        if _is_in(new, outside, holes) and not any(
+            {edge.start, edge.end} == {start, end} and _lie_together(edge, new)
+            for edge in edges
+        ):
+            edges.append(new)
+            inside |= {_Half(new, is_backward=False), _Half(new, is_backward=True)}
+    # The line also cuts up nothing outside of the area, and its holes are areas too.
+    pieces = [
+        Region(_runs(loop), [_runs(hole) for hole in inner])
+        for loop, inner in _nest(_trace(edges, corners.places))
+        if loop[0] in inside
+    ]
+    return replace(areas, corners=corners.places), pieces
+
+
+def _all_runs(region: Region) -> Iterator[Run]:
+    for outline in (region.outside, *region.holes):
+        yield from outline
 
 
 @dataclass(frozen=True)

@@ -85,6 +85,10 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
   - Corners a hair off the axis are put on it.
   - Lines in a row along the axis are made one, as it can't turn a corner between two of them.
   - After a full turn, a hollow that is closed off by the axis gets a shell of its own. Without that the solid is broken, and nothing says so.
+- **Revolving a full cross section is built since.** The area is split along the axis, and each piece turned by itself.
+  - Below 180 degrees that leaves two solids that share an edge along the axis. Open CASCADE keeps them apart and finds that sound.
+  - At 180 degrees the two are joined, which leaves no seam in flat faces, cylinders and cones. A ball or a dome stays in two faces, as Open CASCADE doesn't join those. So if one side is the mirror image of the other, just one is turned, by 360 degrees. Then a dome is one face. If they differ, such as with a hole on one side only, a dome that is alike on both sides has two.
+  - **A ring from two halves was lost in STEP files,** also when two ordinary steps made it. Joining the halves leaves a face without any edge, not even a seam, and writing a STEP file leaves that out. A ring that is a hollow was filled in, and one on its own made an empty file, and nothing said so. Now such a face gets its seam in [naming.py](../engine/src/everydaycad/naming.py).
 - **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
 - **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
 - **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.
