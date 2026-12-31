@@ -286,5 +286,26 @@ def pyramid(random: Random, count: int) -> tuple[Solid, tuple[float, float, floa
     return part.solid(), (point[0] / 2, point[1] / 2, high / 2)
 
 
+def uneven_tip(
+    random: Random, count: int
+) -> tuple[Solid, tuple[float, float, float]] | None:
+    """As `pyramid`, but each side has a direction and a slant of its own."""
+    high = near(random, 10, 25)
+    turns = [360 / count * (at + random.uniform(-0.3, 0.3)) for at in range(count)]
+    part = Pos(0, 0, -20) * Box(80, 80, 20 + high + 1, align=DOWN)
+    for turn in turns:
+        lean = Pos(0, 0, high) * Rot(0, 0, turn) * Rot(0, -random.uniform(25, 65), 0)
+        cut = lean * Box(FAR, FAR, FAR, align=(Align.MIN, Align.CENTER, Align.CENTER))
+        part = part - cut
+    solid = part.solid()
+    tips = [it for it in solid.vertices() if (it - (0, 0, high)).center().length < 1e-6]
+    if len(tips) != 1:
+        return None
+    up = [it for it in solid.edges() if it.distance_to(tips[0]) < 1e-6]
+    if len(up) != count:
+        return None
+    return solid, tuple(random.choice(up).position_at(0.5))
+
+
 def _lean(inner: float, high: float) -> float:
     return -degrees(atan2(inner, high))

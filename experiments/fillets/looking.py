@@ -71,8 +71,9 @@ class Run:
     """The largest ball that touches both faces, all along the edge."""
     ball_by: str
     """What is in its way: another edge that is "sharp", "smooth" or a "seam", the other
-    side of the same run ("itself"), how tightly that is bent ("bend"), or an edge that
-    isn't on these faces ("other")."""
+    side of the same run ("itself"), the far end of the edge that it ends at ("end"), a
+    bend that is tighter than the ball ("bend"), or an edge that isn't on these faces
+    ("other"). Open CASCADE often gets past an "end" and a "bend"."""
     bevel: float
     """How far the faces go, from the edge to the next one."""
     bevel_by: str
@@ -382,7 +383,7 @@ class Look:
             if reach and not over:
                 low = size
             else:
-                high, by = size, over[0] if over else by
+                high, by = size, over[0] if over else "bend"
         return low, by
 
     def _ahead(
@@ -421,7 +422,7 @@ class Look:
             elif len(own) == 2 and ahead.any() and by == "sharp":
                 # It ends the fillet, and isn't in its way. But the fillet can't go on
                 # past the far end of it.
-                yield float(deep[ahead].max()), by
+                yield float(deep[ahead].max()), "end"
 
     @cached_property
     def _points(self) -> list[Any]:

@@ -33,8 +33,14 @@ def _helper() -> Helper:
 
 
 def stop() -> None:
+    """Only once no thread waits for one of them."""
     for helper in _all:
         helper.stop()
+
+
+def rest() -> None:
+    """Stops the one of this thread. It starts again when it is needed."""
+    _helper().stop()
 
 
 def is_sound(shape: Shape) -> bool:
@@ -89,8 +95,12 @@ def attempt(kind: str, shape: Shape, groups: Groups, **more: Any) -> Found:
         "seconds": SECONDS,
         **more,
     }
+    sent = BinTools.Write_s(shape.wrapped)
     try:
-        reply, data = _helper().ask(job, BinTools.Write_s(shape.wrapped))
+        try:
+            reply, data = _helper().ask(job, sent)
+        except EOFError:  # As in the app. A real crash comes back.
+            reply, data = _helper().ask(job, sent)
     except TookTooLong as error:
         return Found("busy" if error.was_busy else "slow", SECONDS * 1000)
     except EOFError:

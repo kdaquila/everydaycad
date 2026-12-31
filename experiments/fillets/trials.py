@@ -10,17 +10,19 @@ import json
 import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from itertools import permutations
+from itertools import permutations, product
 from pathlib import Path
 from random import Random
 from time import monotonic, sleep
 from typing import Any
 
 import psutil
-from asking import Found, Groups, Shape, attempt, is_sound, stop
+from asking import Found, Groups, Shape, attempt, is_sound, rest, stop
 from build123d import Box, Cone, Cylinder, Pos, Rot
 from looking import Look, Run, picked_apart
-from parts import BASES, DOWN, FAR, mixed, pyramid, wedge
+from parts import BASES, DOWN, FAR, mixed, pyramid, uneven_tip, wedge
+
+from everydaycad.blend import CERTAIN, MAYBE_OTHERWISE
 
 PARTS_OF_MOST = (0.05, 0.2, 0.4, 0.6, 0.8, 0.95, 1.05, 1.3)
 """Sizes to try, as parts of what the geometry should allow."""
@@ -44,9 +46,11 @@ def as_app(
         return first, row | {"by": "first", **quality(first, thought)}
     row["told"] = first.more.get("told")
     for by in ("soft", "otherwise"):
-        if by == "soft" and not first.more.get("soft"):
+        if by == "soft" and (
+            not first.more.get("soft") or first.why in CERTAIN - {"smooth"}
+        ):
             continue
-        if first.why in {"smooth", "clash", "twice", "touching", "slow", "busy"}:
+        if by == "otherwise" and first.why not in MAYBE_OTHERWISE:
             continue
         other = attempt(kind, shape, groups, **{f"is_{by}": True})
         row["ms"] += round(other.ms)
@@ -101,11 +105,12 @@ def blended(random: Random, part: Shape) -> tuple[Shape, list[Row]]:
         if not run or not 0.05 < run.most(kind) < MOST:
             continue
         size = round(run.most(kind) * random.uniform(0.05, 0.5), 2)
+        middle = look.edges[run.edges[0]].position_at(0.5)
         if size:
             found = attempt(kind, part, [(size, [look.edges[run.edges[0]]])])
             if found.shape and len(found.shape.solids()) == 1:
                 part = found.shape
-                done.append({"kind": kind, "size": size})
+                done.append({"kind": kind, "size": size, "middle": tuple(middle)})
     return part, done
 
 
@@ -127,7 +132,38 @@ def sizes(kind: str, look: Look, at: int) -> Row:
         tries[str(part)] = tried
         if not found.is_done and part <= 0.8 and found.why != "smooth":
             tried["helps"] = remedies(kind, look, at, part * most)
-    return row | {"tries": tries}
+    return row | {"tries": tries, "largest": largest(kind, look, at, most, tries)}
+
+
+def largest(
+    kind: str, look: Look, at: int, most: float, tries: dict[str, Row]
+) -> float | None:
+    """The largest size that works, as a part of `most`, to about 2%.
+
+    It goes up from the largest of the tries that worked until one fails, and then in
+    between. A larger one could still work after that."""
+    low = max((float(it) for it, row in tries.items() if row["by"]), default=None)
+    if low is None:
+        return None
+
+    def works(part: float) -> bool:
+        return as_app(kind, look.shape, [(part * most, [look.edges[at]])])[0].is_done
+
+    high = min((it for it in PARTS_OF_MOST if it > low), default=None)
+    while high is None:
+        if works(low * 1.5):
+            low *= 1.5
+            if low > 20:
+                return round(low, 3)
+        else:
+            high = low * 1.5
+    while high > 1.02 * low:
+        middle = (low + high) / 2
+        if works(middle):
+            low = middle
+        else:
+            high = middle
+    return round(low, 3)
 
 
 def remedies(kind: str, look: Look, at: int, size: float) -> Row:
@@ -267,16 +303,20 @@ def angles(seed: int) -> Iterator[Row]:
 
 def tips(seed: int) -> Iterator[Row]:
     random = Random(seed)
-    for count in (3, 4, 5, 6, 8):
-        part, place = pyramid(random, count)
+    for count, is_even in product((3, 4, 5, 6, 8), (True, False)):
+        made = pyramid(random, count) if is_even else uneven_tip(random, count)
+        if not made or not is_sound(made[0]):
+            continue
+        part, place = made
+        about = {"seed": seed, "count": count, "is_even": is_even}
         look = Look(part)
-        yield {"seed": seed, "count": count, **at_place(part, place)}
+        yield {**about, **at_place(part, place)}
         size = 0.1 * min(run.most("fillet") for run in picked_apart(look, look.sharp))
         tip = max(range(len(look.corners)), key=lambda at: look.corners[at].Z)
         edges = [look.edges[at] for at in look.at_corner[tip]]
         for much in (2, len(edges)):
             _, row = as_app("fillet", part, [(size, edges[:much])])
-            yield {"seed": seed, "count": count, "together": much, "row": row}
+            yield {**about, "together": much, "row": row}
 
 
 def feet(seed: int) -> Iterator[Row]:
@@ -298,7 +338,7 @@ def feet(seed: int) -> Iterator[Row]:
             "upright, both foot edges": [["upright"], [one, other]],
             "all at once": [[one, other, "upright"]],
         }.items():
-            shape, row = part, {}
+            shape, row, poor = part, {}, False
             for step in steps:
                 look = Look(shape)
                 by_size: dict[float, list[Any]] = {}
@@ -308,9 +348,32 @@ def feet(seed: int) -> Iterator[Row]:
                 groups = [*by_size.items()]
                 found, row = as_app("fillet", shape, groups)
                 if not found.shape:
+                    row["chamfer"] = as_app("chamfer", shape, groups)[0].is_done
                     break
                 shape = found.shape
-            yield {"seed": seed, "way": way, "sizes": [foot, upright], **row}
+                poor |= row["poor"]
+            row |= {"seed": seed, "way": way, "sizes": [foot, upright]}
+            yield row | {"poor": poor}
+
+
+def times(seed: int) -> Iterator[Row]:
+    """How long it takes to look at a part, to try a size and to find the largest."""
+    _, part = mixed(seed)
+    start = monotonic()
+    look = Look(part)
+    run = look.run(look.sharp[0]) if look.sharp else None
+    row: Row = {"seed": seed, "look": round((monotonic() - start) * 1000)}
+    if not run or not 0.1 < run.ball < MOST:
+        return
+    edge = look.edges[run.edges[0]]
+    row["one"] = attempt("fillet", part, [(0.3 * run.ball, [edge])]).ms
+    low, high, row["halving"] = 0.0, 1.3 * run.ball, 0.0
+    for _ in range(7):
+        size = (low + high) / 2
+        found = attempt("fillet", part, [(size, [edge])])
+        row["halving"] += found.ms
+        low, high = (size, high) if found.is_done else (low, size)
+    yield row
 
 
 def rims(seed: int) -> Iterator[Row]:
@@ -389,7 +452,8 @@ def step_by_step(
     """The edges are those of the part, wherever they are after the steps before."""
     first = Look(part)
     shape, ms = part, 0
-    row: Row = {}
+    slivers: list[float] = []
+    offs: list[float] = []
     for number, step in enumerate(steps):
         look = Look(shape)
         sizes: dict[float, list[Any]] = {}
@@ -411,11 +475,13 @@ def step_by_step(
                 "told": row.get("told"),
             }
         shape = found.shape
+        slivers += row["slivers"]
+        offs += row["steps"]
     return {
         "why": None,
-        "poor": row["poor"],
-        "slivers": row["slivers"],
-        "steps": row["steps"],
+        "poor": bool(slivers or offs),
+        "slivers": slivers,
+        "steps": offs,
         "ms": ms,
     }
 
@@ -424,7 +490,10 @@ def at_place(
     part: Shape, place: tuple[float, float, float], kind: str = "fillet"
 ) -> Row:
     look = Look(part)
-    return sizes(kind, look, look.place(look.nearest(place)))
+    edge = look.nearest(place)
+    if edge.distance_to(place) > 1e-4:
+        return {"skipped": "smooth there"}
+    return sizes(kind, look, look.place(edge))
 
 
 KINDS = {
@@ -435,12 +504,13 @@ KINDS = {
     "tops": tops,
     "feet": feet,
     "rims": rims,
+    "times": times,
 }
 
 
 def wait_for_memory() -> None:
     while psutil.virtual_memory().available < SCARCE:
-        stop()
+        rest()
         while psutil.virtual_memory().available < ENOUGH:
             sleep(10)
 
@@ -464,7 +534,7 @@ def main() -> None:
     start = monotonic()
     with (
         path.open("a", encoding="utf-8", newline="\n") as file,
-        ThreadPoolExecutor(HELPERS) as pool,
+        ThreadPoolExecutor(1 if what == "times" else HELPERS) as pool,
     ):
         for found in as_completed([pool.submit(rows_of, what, it) for it in seeds]):
             for row in found.result():

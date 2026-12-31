@@ -7,7 +7,7 @@ tell: where Open CASCADE says it went wrong, and how clean the new corners are.
 import importlib.util
 import sys
 from itertools import pairwise
-from math import degrees, radians, sin
+from math import cos, degrees, radians, sin
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -52,7 +52,7 @@ def answer(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
             found |= {"told": told(job, data)}
         return {**found, "soft": reply.get("can_be_soft", False), "ms": ms}, b""
     before = app._read(data)
-    size = min(group["size"] for group in job["groups"])
+    size = min(_wide(before, job["kind"], group) for group in job["groups"])
     near = gp_Pnt(0, 0, 0)
     return {
         "why": None,
@@ -63,6 +63,26 @@ def answer(job: dict[str, Any], data: bytes) -> tuple[dict[str, Any], bytes]:
         "corners": reply.get("corners"),
         "became": reply["edges"],
     }, BinTools.Write_s(result)
+
+
+def _wide(solid: TopoDS_Shape, kind: str, group: dict[str, Any]) -> float:
+    """The size, or how wide the new face gets if that is less. Between two faces that
+    are nearly flush, a fillet with a large radius is narrow."""
+    edges, wide = app.number(solid, app.EDGE), group["size"]
+    for index in group["edges"]:
+        edge = TopoDS.Edge(edges.FindKey(index + 1))
+        middle = gp_Pnt(*_middle(edge))
+        beside = [
+            TopoDS.Face(face)
+            for face in app.each(app.number(solid, app.FACE))
+            if app.number(face, app.EDGE).Contains(edge)
+        ]
+        outs = [app._way_out_at(face, middle) for face in beside]
+        if len(outs) == 2 and all(outs):
+            half = outs[0].Angle(outs[1]) / 2
+            part = sin(half) if kind == "fillet" else cos(half)
+            wide = min(wide, 2 * group["size"] * part)
+    return wide
 
 
 def is_sound(shape: TopoDS_Shape) -> bool:

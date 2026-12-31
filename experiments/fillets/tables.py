@@ -2,13 +2,15 @@
 
 python experiments/fillets/tables.py single out.jsonl
 
-`patterns` is for the same file as `single`.
+`patterns` and `reach` are for the same file as `single`, and `simplest` for that of
+`shrink.py`.
 """
 
 import json
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
+from itertools import pairwise
 from pathlib import Path
 from statistics import median, quantiles
 from typing import Any
@@ -73,7 +75,7 @@ def patterns(rows: list[Row]) -> None:
         print(
             f"   of {len(helps)} that fail, at least half the size does: "
             f"{sum((it.get('less') or 0) >= 0.5 for it in helps)}, "
-            f"a tenth: {sum(bool(it.get('less')) for it in helps)}, "
+            f"any smaller size: {sum(bool(it.get('less')) for it in helps)}, "
             f"a chamfer: {sum(bool(it.get('chamfer')) for it in helps)}, "
             f"with those beside it: {_yes(helps, 'with those beside it')}"
         )
@@ -145,6 +147,44 @@ def single(rows: list[Row]) -> None:
                 f"poor {share(poor, len(works))}"
             )
         failures(of_kind)
+
+
+def reach(rows: list[Row]) -> None:
+    """How the largest size that works compares with the room."""
+    for kind in ("fillet", "chamfer"):
+        some = [row for row in rows if "tries" in row and row["kind"] == kind]
+        print("\n" + kind, "- the largest that works, as a part of the room")
+        for name, few in [("all", some), *group(some, lambda it: it["limit"]).items()]:
+            found = [row["largest"] or 0 for row in few]
+            steps = (0, 0.05, 0.8, 0.95, 1.05, 1.3, 2, 1e9)
+            shares = [
+                f"{sum(a <= it < b for it in found) / len(found):4.0%} {a}-{b:g}"
+                for a, b in pairwise(steps)
+            ]
+            print(f"   {name:10} {len(few):5} ", "  ".join(shares))
+
+
+def simplest(rows: list[Row]) -> None:
+    """What is left on the plainest parts that still fail, by pattern."""
+    for name, some in group(
+        rows, lambda it: f"{it['kind']} {pattern(it['run'])}"
+    ).items():
+        whys = Counter(row["tried"]["first"] for row in some if "tried" in row)
+        parts = Counter(
+            " + ".join(row["names"] + ["a blend"] * row["before"]) for row in some
+        )
+        print(f"{name}: {len(some)}, {sum('tried' in row for row in some)} plainer")
+        print("  ", dict(whys.most_common()))
+        print("  ", dict(parts.most_common(8)))
+
+
+def times(rows: list[Row]) -> None:
+    rows = [row for row in rows if "one" in row]
+    for what in ("look", "one", "halving"):
+        found = [row[what] for row in rows]
+        high = quantiles(found, n=20)[-1]
+        print(f"{what}: {len(found)}, half under {median(found):.0f} ms, ", end="")
+        print(f"95% under {high:.0f} ms")
 
 
 def failures(rows: list[Row]) -> None:
@@ -291,8 +331,10 @@ def angles(rows: list[Row]) -> None:
 
 def tips(rows: list[Row]) -> None:
     rows = [row for row in rows if "count" in row]
-    for count, some in group(rows, lambda it: str(it["count"])).items():
-        print(count, "edges at the tip")
+    for name, some in group(
+        rows, lambda it: f"{'even' if it['is_even'] else 'uneven'} {it['count']}"
+    ).items():
+        print(name, "edges at the tip")
         _sizes([row for row in some if "tries" in row])
         both = [row for row in some if "together" in row]
         for much, few in group(both, lambda it: str(it["together"])).items():
@@ -319,6 +361,9 @@ def main() -> None:
     tables = {
         "single": single,
         "patterns": patterns,
+        "reach": reach,
+        "simplest": simplest,
+        "times": times,
         "several": several,
         "tops": tops,
         "angles": angles,

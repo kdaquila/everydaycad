@@ -13,7 +13,7 @@ from pathlib import Path
 from random import Random
 from typing import Any
 
-from asking import Shape, stop
+from asking import Shape, attempt, stop
 from looking import Look
 from parts import mixed
 from tables import FITS
@@ -47,15 +47,31 @@ def simplest(row: Row) -> Row | None:
         done, tried = as_app(kind, shape, [(size, [look.edges[close[0]]])])
         return None if done.is_done else {"run": run.told(), "tried": tried}
 
+    about = {"seed": seed, "number": row["number"], "kind": kind, "at": at}
     options: list[tuple[int, ...]] = []
     for count in range(3, -1, -1):
         options += combinations(range(3), count)
-    for without in options:
-        fewer, shape = mixed(seed, without)
-        if again := still(shape):
-            found = {"names": fewer, "before": 0, **again}
+    for blends in dict.fromkeys(((), tuple(range(len(row["before"]))))):
+        for without in options:
+            fewer, shape = mixed(seed, without)
+            shape = again_blended(shape, [row["before"][it] for it in blends])
+            if shape and (again := still(shape)):
+                found = {"names": fewer, "before": len(blends), **again}
+                return {**about, **found}
+    return {**about, **found}
+
+
+def again_blended(shape: Shape | None, before: list[Row]) -> Shape | None:
+    """The earlier fillets and chamfers, on a part that has less on it."""
+    for it in before:
+        if shape is None:
             break
-    return {"seed": seed, "number": row["number"], "kind": kind, "at": at, **found}
+        look = Look(shape)
+        edge = look.nearest(it["middle"])
+        if edge.distance_to(it["middle"]) > 1e-4:
+            return None
+        shape = attempt(it["kind"], shape, [(it["size"], [edge])]).shape
+    return shape
 
 
 def _simplest(row: Row) -> Row | None:
