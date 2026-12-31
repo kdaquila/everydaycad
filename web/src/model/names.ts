@@ -142,7 +142,7 @@ const END = /\/(top|bottom|start|end|ledge)(?:\(|$)/;
 /** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
 export function describeEdge(called: string, document: EcadDocument | undefined): string {
   const name = onOther(called);
-  const base = name.replace(/\[near .+\]$/, "");
+  const base = name.replace(/\[(?:near|from) .+\]$/, "");
   const original = onOriginal(useServer.getState().file, document, base);
   if (original.document && original.name !== base)
     return `${describeEdge(original.name, original.document)} on ${partOn(name, document)}`;

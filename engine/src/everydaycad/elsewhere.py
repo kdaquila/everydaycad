@@ -117,7 +117,7 @@ def _renamed(step: str, name: str, old: _Side | None, new: _Side | None) -> str:
     if was and now and _is_same_place(was, now):
         return name
     if was:
-        return _pinned(step, re.sub(r"\[near .*\]$", "", name), old, was)
+        return _pinned(step, re.sub(r"\[(?:near|from) .*\]$", "", name), old, was)
     # Later steps can be in the name too, so only its faces can be compared.
     for own in _own(step, name):
         faces, there = old.on(own), new.on(own) if new else []

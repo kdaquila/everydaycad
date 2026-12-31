@@ -1174,6 +1174,21 @@
           "type": "array",
           "items": { "$ref": "#/$defs/FacePlaces" },
           "description": "Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them."
+        },
+        "run": { "$ref": "#/$defs/EdgeRun" }
+      }
+    },
+    "EdgeRun": {
+      "type": "object",
+      "description": "Where an edge starts and ends, with the first of its faces on the left. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed.",
+      "additionalProperties": false,
+      "required": ["start", "end", "way"],
+      "properties": {
+        "start": { "$ref": "#/$defs/FacePlaces", "description": "The other faces at its start." },
+        "end": { "$ref": "#/$defs/FacePlaces", "description": "The other faces at its end." },
+        "way": {
+          "$ref": "#/$defs/Place",
+          "description": "From its start straight to its end, with a length of 1. On a copy of a part, as it is on the original."
         }
       }
     },

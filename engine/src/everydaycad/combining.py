@@ -59,8 +59,10 @@ def put(solid: NamedSolid, place: Placing) -> NamedSolid:
     where = transformation_of(place)
     work = BRepBuilderAPI_Transform(solid.raw.wrapped, where, True)
     if place.flipped:
-        return _to_fit(solid, work)
-    return _changed(solid, work.Shape(), work.ModifiedShape)
+        moved = _to_fit(solid, work)
+    else:
+        moved = _changed(solid, work.Shape(), work.ModifiedShape)
+    return replace(moved, place=solid.place.then(place))
 
 
 def ready_to_mirror(solid: NamedSolid) -> NamedSolid:
@@ -100,6 +102,7 @@ def _changed(
         solid.steps,
         {edge(old): [*names] for old, names in solid.raw_edges.items()},
         tuple(map(edge, solid.kept)),
+        solid.place,
     )
 
 

@@ -62,8 +62,20 @@ def _has_fractions(file: EcadFile) -> bool:
     )
 
 
+def _says_where_an_edge_goes(file: EcadFile) -> bool:
+    """Whether a name says where an edge starts and ends: see `runs.py`."""
+    from everydaycad import format
+    from everydaycad.runs import read
+
+    return any(
+        key in format.GEOMETRY and read(text)
+        for _, key, text in format.strings(file.model_dump(warnings=False))
+    )
+
+
 BY_HAND: dict[str, Callable[[EcadFile], bool]] = {
     "formula: fractions with a unit": _has_fractions,
+    "names: an edge by where it starts and ends": _says_where_an_edge_goes,
     "names: something in another sketch, in a constraint or dimension": _ties_sketches,
 }
 """What can't be seen from which fields and kinds a file has, such as a limit that went

@@ -1183,6 +1183,7 @@ export interface EdgeShape {
    * Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
    */
   pieces?: FacePlaces[];
+  run?: EdgeRun;
 }
 /**
  * An edge that a sketch could draw as a conic curve, such as less than half of a circle or an ellipse.
@@ -1196,6 +1197,23 @@ export interface EdgeConic {
    */
   points: [Place, Place, Place];
   rho: number;
+}
+/**
+ * Where an edge starts and ends, with the first of its faces on the left. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed.
+ */
+export interface EdgeRun {
+  /**
+   * The other faces at its start.
+   */
+  start: FacePlaces;
+  /**
+   * The other faces at its end.
+   */
+  end: FacePlaces;
+  /**
+   * From its start straight to its end, with a length of 1. On a copy of a part, as it is on the original.
+   */
+  way: Place;
 }
 export interface CornerShape {
   name: ShapeName;
