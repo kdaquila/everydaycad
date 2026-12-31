@@ -815,3 +815,74 @@ def test_a_cut_through_the_next_side_after_such_a_fillet():
     square.rectangle(80, 80, at=(-40, -40))
     part.cut(square, up_to="next")
     assert size_of(model) == pytest.approx(drop * 0.2 + 100 * 10 * 100, rel=1e-5)
+
+
+# What Open CASCADE only does another way
+
+
+def blade() -> tuple[ecad.Model, Part]:
+    """A round bar with both sides cut flat, down to a round foot."""
+    model, part = disc(10, 18)
+    sides = part.add_sketch("Sides", on="XZ")
+    sides.rectangle(10, 20, at=(3, 4))
+    sides.rectangle(10, 20, at=(-13, 4))
+    part.cut(sides, name="Flat")
+    return model, part
+
+
+FEET = ["flat/p1", "flat/p6"]
+RIMS = ["disc/o1 & flat/l1", "disc/o1 & flat/l5"]
+TOP = "disc/top & flat/l6"
+
+
+def test_edges_that_only_work_one_after_another():
+    """The feet and rims of both sides at once are too much for Open CASCADE."""
+    model, part = blade()
+    for number, edges in enumerate(([FEET[0], RIMS[0]], [FEET[1], RIMS[1]], [TOP])):
+        part.fillet(edges, 0.5, name=f"Soft {number}")
+    expected = size_of(model)
+    names = {re.sub(r"^soft-\d", "soft", face.name) for face in part.faces}
+
+    picked = [*FEET, *RIMS, TOP]
+    for edges in (picked, picked[::-1]):
+        model, part = blade()
+        part.fillet(edges, 0.5, name="Soft")
+        assert size_of(model) == pytest.approx(expected, rel=1e-9)
+        assert {face.name for face in part.faces} == names
+
+
+def test_edges_that_are_in_each_others_way_are_refused():
+    """Only a short arc is between the two, so the first one would change the second."""
+    model, part = disc(10, 18)
+    square = part.add_sketch("Square", on="disc/top")
+    square.circle(40)
+    square.rectangle(15, 15, at=(-7.5, -7.5))
+    part.cut(square, 13, name="Square", areas=[square.area_at((18, 0))])
+    for sides in ((1, 2), (2, 1)):
+        edges = [f"disc/top & square-2/l{side}" for side in sides]
+        fillet = part.fillet(edges, 0.5, name="Soft")
+        assert "though it works alone" in problem(model)[1]
+        fillet.remove()
+
+
+def test_edges_that_only_work_in_one_direction():
+    """The rounding goes all around the top of the blade. Which edge is picked decides
+    which way Open CASCADE follows it, and it only gets there one way."""
+    model, part = blade()
+    part.fillet(FEET, 0.5, name="Feet")
+    part.fillet([*RIMS, TOP], 0.5, name="Rims")
+    before = size_of(model)
+    names = [edge.name for edge in part.edges]
+    upright = "rims/side(disc/o1+flat/l4)"
+    found: list[tuple[float, set[str]]] = []
+    # The curved end fails without another try, and the small corner beside it doesn't.
+    for start in (f"disc/o1 & disc/top[near {upright}", f"disc/top & {upright}"):
+        edge = next(name for name in names if name.startswith(start))
+        fillet = part.fillet(edge, 0.3, name="End")
+        found.append((size_of(model), {face.name for face in part.faces}))
+        fillet.remove()
+    (size, called), (usual_size, usual) = found
+    around = 2 * 6 + 19  # mm, about
+    assert before - size == pytest.approx(CORNER * 0.3**2 * around, rel=0.1)
+    assert size == pytest.approx(usual_size, rel=1e-7)
+    assert called == usual
