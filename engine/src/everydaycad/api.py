@@ -9305,7 +9305,8 @@ class Sketch(Step[ft.Sketch]):
         """Hold two points together, a point on a line, circle or curve, or two lines in
         line. A point on a curve can slide along it, but not past its ends.
         For two circles or arcs, their centers. For an edge that goes through the
-        sketch, the place where it does."""
+        sketch, the place where it does. Two ends stay two points. To make one of them,
+        use `join`."""
         rounds = {
             shape.id: shape.center
             for shape in self.data.shapes
