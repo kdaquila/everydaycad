@@ -40,7 +40,16 @@ from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.worker import Build, Built, Loaded, Worker, _Desk, work
+from everydaycad.worker import (
+    After,
+    Answer,
+    Build,
+    Built,
+    Loaded,
+    Worker,
+    _Desk,
+    work,
+)
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -1407,6 +1416,28 @@ def test_a_slow_build_gets_longer_each_time(monkeypatch: pytest.MonkeyPatch):
         [failed] = heard
         assert isinstance(failed, Built)
         assert b"took too long" in failed.message
+
+    asyncio.run(test())
+
+
+def test_says_so_if_a_part_up_to_a_step_crashes_the_engine():
+    class GonePipe:
+        def send(self, obj: object, /) -> None: ...
+        def recv(self) -> None: ...
+        def poll(self, timeout: float, /) -> bool:
+            raise EOFError
+
+    heard: list[object] = []
+    at = mt.StepAt(document="d", step="s")
+    ask = mt.ShowAfter(kind="show_after", id=5, name=NAME, revision="1", at=at)
+
+    async def test() -> None:
+        engine = Worker(lambda: None, heard.append, lambda _: True)
+        job = After(1, ask, Build(NAME, "1", b"{}"))
+        assert not await engine._do(job, GonePipe())
+        [answer] = heard
+        assert isinstance(answer, Answer) and isinstance(answer.reply, mt.Previewed)
+        assert answer.reply.problem == "Building this crashes the CAD engine."
 
     asyncio.run(test())
 

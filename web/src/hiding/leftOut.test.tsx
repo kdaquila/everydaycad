@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { onKeyDown } from "@/commands/shortcuts";
@@ -171,6 +171,34 @@ test("the steps nearby are asked for ahead, and going there asks nothing again",
   await act(async () => {});
   expect(shown()).toEqual({ base: 20, lid: 105 });
   expect(asked).toEqual([]);
+});
+
+test("a slow engine isn't asked ahead", async () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  act(() => {
+    select(step("two"));
+    runCommand(commandOf("hidePart"));
+  });
+  clock.mockReturnValue(5000);
+  await act(answerAll);
+  clock.mockRestore();
+  expect(shown()).toEqual({ base: 10, lid: 105 });
+  act(() => select(step("three")));
+  expect(asked).toEqual([]);
+});
+
+test("a part that is combined into another one has all of its steps in there", async () => {
+  await run("hidePart", "two");
+  const join: Step = {
+    id: "join",
+    name: "join",
+    kind: "combine",
+    part: "lid",
+    operation: "join",
+    others: [{ part: "base" }],
+  };
+  act(() => useServer.setState({ file: fileWith([...home.steps, join]) }));
+  expect(useHiding.getState().until.size).toBe(0);
 });
 
 test("the list has the eyes, V works, and the view says what is left out", async () => {

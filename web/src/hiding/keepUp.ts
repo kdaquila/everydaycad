@@ -18,15 +18,20 @@ import { isShaping, lastShown, leftOutIn, shapingIn, stillLeftOut } from "./step
 
 /** How many of the nearest steps are asked for ahead. */
 const NEAREST = 8;
+/** An answer that takes longer than this, in milliseconds, says that the engine has no time to spare. */
+const SLOW = 1500;
 /** How long the mouse stays on a row before that counts, in milliseconds. */
 const REST = 60;
 
 type Answer = Awaited<ReturnType<ReturnType<typeof useServer.getState>["showAfter"]>>;
 
 /** What the engine said about these solids, or is about to say, by document and step. */
-let known: { solids?: Solids; answers: Map<string, { now?: Answer; coming: Promise<Answer> }> } = {
-  answers: new Map(),
-};
+let known: {
+  solids?: Solids;
+  answers: Map<string, { now?: Answer; coming: Promise<Answer> }>;
+  /** Then nothing more is asked ahead, as whatever someone does next would have to wait for it. */
+  isSlow?: boolean;
+} = { answers: new Map() };
 
 function answerTo({ document, step }: StepAt, solids: Solids) {
   if (known.solids !== solids) known = { solids, answers: new Map() };
@@ -34,10 +39,13 @@ function answerTo({ document, step }: StepAt, solids: Solids) {
   const key = `${document}/${step}`;
   const there = answers.get(key);
   if (there) return there;
+  const started = performance.now();
   const coming = useServer.getState().showAfter({ document, step });
+  const mine = known;
   const answer: { now?: Answer; coming: Promise<Answer> } = { coming };
   answers.set(key, answer);
   void coming.then((now) => {
+    if (performance.now() - started > SLOW) mine.isSlow = true;
     // The file has changed since, or the connection is gone. What comes of that asks again.
     if (now === null) answers.delete(key);
     else answer.now = now;
@@ -89,6 +97,7 @@ async function askNearest(part: string, at: StepAt, solids: Solids) {
     const isStill = isAt(useEarlier.getState().parts.get(part)?.at, at);
     const now = useServer.getState();
     if (!isStill || now.solids !== solids || now.isBuilding || needsAll()) return;
+    if (known.isSlow) return;
     // All of its steps are what there is already.
     if (step !== undefined && place < steps.length - 1)
       // oxlint-disable-next-line no-await-in-loop -- What someone does meanwhile goes first.
@@ -103,6 +112,7 @@ function askAhead(id: string) {
   const step = document?.steps.find((each) => each.id === id);
   if (!document || !solids || connection !== "connected" || isBuilding || needsAll()) return;
   if (!isShaping(step) || step?.part === undefined) return;
+  if (known.solids === solids && known.isSlow) return;
   const steps = shapingIn(document, step.part);
   const isOut = leftOutIn(document, useHiding.getState().until).has(id);
   const place = steps.indexOf(id) - (isOut ? 0 : 1);

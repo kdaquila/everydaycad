@@ -399,8 +399,8 @@ class Worker:
         if isinstance(reply, Built | Answer):
             self._imported.update(used)
             self._hear(reply)
-        elif isinstance(job, Preview | Export) and reply is None:
-            what = "Building" if isinstance(job, Preview) else "Exporting"
+        elif isinstance(job, After | Preview | Export) and reply is None:
+            what = "Exporting" if isinstance(job, Export) else "Building"
             self._hear(_no_answer(job, f"{what} this crashes the CAD engine."))
         elif isinstance(job, Import | Compare) and reply is None:
             self._hear(_no_answer(job, "Reading this crashes the CAD engine."))
