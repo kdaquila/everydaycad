@@ -7,8 +7,9 @@ import { say } from "@/state/window";
 import { isGridSize, type LengthUnit } from "./lengths";
 
 /**
- * What someone chose in the Settings window. It belongs to the person and the computer, and is never
- * in a file. The unit that a file is in is saved in that file, and this one is only for new ones.
+ * What someone chose in the Settings window, and the grid size of the view menu. It belongs to the
+ * person and the computer, and is never in a file. The unit that a file is in is saved in that file,
+ * and this one is only for new ones.
  */
 export const SETTINGS = "everydaycad.settings";
 

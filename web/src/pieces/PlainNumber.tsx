@@ -28,9 +28,7 @@ export function PlainNumber({
   const [typed, setTyped] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!isFirst) return;
-    field.current?.focus();
-    field.current?.select();
+    if (isFirst) field.current?.focus();
   }, [isFirst]);
   const lengths = useLengths();
   const isInches = unit === "mm" && lengths.isInches;

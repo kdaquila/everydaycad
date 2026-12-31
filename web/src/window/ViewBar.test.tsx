@@ -229,4 +229,8 @@ test("without the grid, its size is grey and says why", async () => {
   expect(gridSize().disabled).toBe(true);
   expect(otherSize()?.disabled).toBe(true);
   expect(options.getByText("Turn on Grid first.")).toBeTruthy();
+  // The field comes back, and leaves the keyboard where it is.
+  await user.keyboard(" ");
+  expect(otherSize()?.disabled).toBe(false);
+  expect(document.activeElement).toBe(options.getByRole("checkbox", { name: "Grid" }));
 });

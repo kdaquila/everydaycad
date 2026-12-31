@@ -1,5 +1,5 @@
-import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useRef } from "react";
 import {
   BufferGeometry,
   Color,
@@ -8,9 +8,11 @@ import {
   type LineSegments,
 } from "three";
 
+import { useServer } from "@/server/store";
 import { ORIGIN_PLANES, toSketch, toSpace, turnOnto } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { gridNow } from "@/units/now";
+import { useSettings } from "@/units/settings";
 
 import { themeColor } from "./themeColor";
 import { useView } from "./view";
@@ -56,14 +58,21 @@ function gridWith(strongEach: number, reach: number) {
 }
 
 /**
- * A grid that follows the view. Its size does too, unless someone chose one. It is on the ground, a hair below
- * zero, so lines drawn there cover it. While sketching it is in the sketch, over the parts.
+ * A grid that follows the view. Its size does too, unless someone chose one. It is on the ground,
+ * a hair below zero, so lines drawn there cover it. While sketching it is in the sketch, over the
+ * parts.
  */
 export function Grid() {
   const group = useRef<Group>(null);
   const sketch = useSketch((state) => state.open?.place.plane);
   const plane = sketch ?? ORIGIN_PLANES.XY!;
   const lines = useRef<LineSegments>(null);
+  // Moving the view asks for a new picture by itself, but these don't.
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const stops = [useSettings, useServer].map((store) => store.subscribe(() => invalidate()));
+    return () => stops.forEach((stop) => stop());
+  }, [invalidate]);
 
   useFrame(() => {
     const { target, distance } = useView.getState().pose;

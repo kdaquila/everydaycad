@@ -1,5 +1,6 @@
 import { cn } from "cn";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -166,11 +167,17 @@ function GridSize() {
   const chosen = grids[unit];
   /** Whether Other was picked, which also stays for a size that is in the list. */
   const [isOther, setIsOther] = useState(false);
+  const other = useRef<HTMLFormElement>(null);
   const { whyNot: isLocked, isOn } = useCommandState(commandOf("showGrid"));
   const whyNot = isLocked ?? (isOn ? undefined : "Turn on Grid first.");
 
   const common = lengths.gridChoices.find((size) => Math.abs(size - (chosen ?? 0)) < 1e-6);
   const showsOther = chosen !== undefined && (isOther || common === undefined);
+  function startTyping() {
+    const field = other.current?.querySelector("input");
+    field?.focus();
+    field?.select();
+  }
   const choose = (size?: number) => changeSettings({ grids: { ...grids, [unit]: size } });
   return (
     <Setting name="Grid size" whyNot={whyNot}>
@@ -185,21 +192,23 @@ function GridSize() {
           ]}
           isDisabled={Boolean(whyNot)}
           onChange={(value) => {
-            setIsOther(value === OTHER);
-            // Another size starts with the one that shows.
-            if (value === OTHER) choose(chosen ?? usual);
-            else choose(value === AUTO ? undefined : Number(value));
+            // Another size starts with the one that shows, to type over.
+            flushSync(() => {
+              setIsOther(value === OTHER);
+              if (value === OTHER) choose(chosen ?? usual);
+              else choose(value === AUTO ? undefined : Number(value));
+            });
+            if (value === OTHER) startTyping();
           }}
         />
         {showsOther && (
           <form
+            ref={other}
             onSubmit={(event) => {
               event.preventDefault();
-              const field = event.currentTarget.querySelector("input");
               // The number counts once the field is left. The keyboard stays there for the next one.
-              field?.blur();
-              field?.focus();
-              field?.select();
+              event.currentTarget.querySelector("input")?.blur();
+              startTyping();
             }}
           >
             <PlainNumber
@@ -208,7 +217,6 @@ function GridSize() {
               value={chosen}
               problemWith={lengths.whyNotGrid}
               onDone={choose}
-              isFirst={isOther}
               isDisabled={Boolean(whyNot)}
             />
           </form>
