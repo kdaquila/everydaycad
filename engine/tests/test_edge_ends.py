@@ -236,7 +236,7 @@ def test_a_fillet_goes_along_with_copies_of_copies():
 
 
 def test_a_copy_without_that_edge_never_takes_the_next_one():
-    """A post with six flat sides has six such edges, and some go nearly the same way."""
+    """A post with six flat sides has six such edges, and some go a similar way."""
     model = ecad.new("Test")
     part = model.add_part("Part")
     outline = part.add_sketch("Outline")
