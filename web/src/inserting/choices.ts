@@ -46,7 +46,7 @@ export function manyIn({ many }: Draft) {
 }
 
 export const manyProblem = (draft: Draft) =>
-  draft.step !== undefined || manyIn(draft) !== undefined
+  draft.id !== undefined || manyIn(draft) !== undefined
     ? undefined
     : `Type a whole number from 1 to ${MOST}.`;
 
@@ -92,7 +92,7 @@ export function fileWith(
   document: EcadDocument,
   { solids, there }: { solids: Solid[]; there: Solid[] },
 ) {
-  const { original, step } = draft;
+  const { original, id: step } = draft;
   if (original === undefined) return undefined;
   if (step !== undefined) {
     const part = document.steps.find(({ id }) => id === step)?.part;
