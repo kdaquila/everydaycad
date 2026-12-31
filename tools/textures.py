@@ -130,7 +130,7 @@ def maple(random: np.random.Generator) -> Array:
 
 def oak(random: np.random.Generator) -> Array:
     """Coarse, with long open pores."""
-    return boards(random, 10, 1.1, 0.24, 0.75)
+    return boards(random, 10, 1.1, 0.26, 0.45)
 
 
 def walnut(random: np.random.Generator) -> Array:

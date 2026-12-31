@@ -280,7 +280,7 @@ export function PickerField({
         <PopoverContent
           aria-label={label === "Finish" ? "Finishes" : "Materials"}
           onKeyDown={(event) => onPickerKey(event, search.current)}
-          className="flex max-h-[min(var(--available-height),38rem)] w-104 max-w-(--available-width) min-w-0 flex-col overflow-hidden p-0 outline-none"
+          className="flex h-[min(var(--available-height),38rem)] w-104 max-w-(--available-width) min-w-0 flex-col overflow-hidden p-0 outline-none"
           finalFocus={(closedBy) => closedBy === "keyboard" || isPickedByKey.current}
           initialFocus={search}
         >
