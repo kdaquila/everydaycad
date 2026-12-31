@@ -651,15 +651,17 @@ class Seams:
     def _onward(self) -> list[Edge]:
         """Lines from where a seam now ends inside a flat face, on to its border.
 
-        Rounding an upright edge uncovers a bit of the face at its foot. A seam
-        that went up to the old corner no longer keeps the faces beside it apart then."""
+        Rounding an upright edge uncovers a bit of the face at its foot. A seam that
+        went up to the old corner no longer keeps the faces beside it apart then."""
         found: list[Edge] = []
-        ends = {end for seam in self._solid.seams for end in seam.vertices()}
+        seams = set(self._solid.seams)
         for joined, raws in self._solid.raw_faces_in.items():
             is_flat = joined.geom_type == GeomType.PLANE
             if len(raws) == 1 or not is_flat or joined in self._moved:
                 continue
             border = Compound(joined.edges())
+            own = {edge for raw in raws for edge in raw.edges()} & seams
+            ends = {end for seam in own for end in seam.vertices()}
             corners = [it for it in ends if it.distance_to(border) < SAME]
             for face in self._found.faces[joined]:
                 now = Compound(face.edges())
@@ -679,12 +681,8 @@ def _owner(piece: Face, raws: list[Face]) -> Face | None:
     before. Such a bit is there where the wall beside it was cut back."""
     if len(raws) == 1:
         return raws[0]
-    inside = gp_Pnt()
-    if BOPTools_AlgoTools3D.PointInFace_s(
-        piece.wrapped, inside, gp_Pnt2d(), IntTools_Context()
-    ):
+    if (middle := _inside(piece)) is None:
         return None
-    middle = Vertex(inside.X(), inside.Y(), inside.Z())
     border = [Vertex(*(edge @ at)) for edge in piece.edges() for at in (0, 0.3, 0.7)]
     there = [
         [face for face in raws if face.distance_to(it) < SAME]
@@ -692,8 +690,24 @@ def _owner(piece: Face, raws: list[Face]) -> Face | None:
     ]
     # On a seam there are two.
     owner = next((faces[0] for faces in there if len(faces) == 1), None)
-    is_sure = all(owner in faces for faces in there if faces)
-    return owner if is_sure else None
+    if not owner or not all(owner in faces for faces in there if faces):
+        return None
+    # One that lies between seams only has no border of its own to go by.
+    for other in raws:
+        if other != owner:
+            its_middle = _inside(other)
+            if its_middle is None or piece.distance_to(its_middle) < SAME:
+                return None
+    return owner
+
+
+def _inside(face: Face) -> Vertex | None:
+    at = gp_Pnt()
+    if BOPTools_AlgoTools3D.PointInFace_s(
+        face.wrapped, at, gp_Pnt2d(), IntTools_Context()
+    ):
+        return None
+    return Vertex(at.X(), at.Y(), at.Z())
 
 
 def _owner_of_edge(piece: Edge, raws: list[Edge]) -> Edge | None:
