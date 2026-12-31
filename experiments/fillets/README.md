@@ -17,7 +17,7 @@ That is 100 parts from seed 0, the tables for them, and then the plainest part o
 | `single` | One edge of a mixed part, in eight sizes, from 0.05 to 1.3 of what there is room for. Then the largest that works. If one fails: a bit smaller, a chamfer instead, or together with the edges it runs into |
 | `several` | Two to four edges that share a corner or a face, all at once and one after the other in each order |
 | `tops` | The upright edges of a part and all those around its top, in five ways, with five sizes for the top |
-| `feet` | A block on a plate: two edges of its foot and the upright one between them, in six orders |
+| `feet` | A block on a plate: two edges of its foot and the upright one between them, in seven ways |
 | `rims` | The rim of a round part, where a hole breaks through it |
 | `angles` | One edge between two flat faces, at each angle |
 | `tips` | One edge up to a tip where 3 to 8 edges meet, and several of them together. The tips are even or uneven |

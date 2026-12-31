@@ -16,23 +16,29 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
+from math import hypot, remainder
 from typing import Any, Literal
 from weakref import ref
 
-from build123d import Compound, Edge, Face, Solid, Vector, Vertex
+from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BinTools import BinTools
 from nanocct.BOPTools import BOPTools_AlgoTools3D
+from nanocct.BRep import BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Curve
 from nanocct.BRepAlgoAPI import BRepAlgoAPI_Splitter
+from nanocct.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+from nanocct.BRepLib import BRepLib
 from nanocct.BRepLProp import BRepLProp_CLProps
+from nanocct.Geom2d import Geom2d_Line
 from nanocct.GeomAbs import GeomAbs_CurveType
-from nanocct.gp import gp_Dir, gp_Pnt, gp_Pnt2d, gp_Vec
+from nanocct.gp import gp_Dir, gp_Dir2d, gp_Pnt, gp_Pnt2d, gp_Vec
 from nanocct.IntTools import IntTools_Context
 from nanocct.NCollection import (
     NCollection_IndexedMap__TopoDS_Shape__TopTools_ShapeMapHasher as Numbered,
 )
 from nanocct.NCollection import NCollection_List
+from nanocct.ShapeAnalysis import ShapeAnalysis_Surface
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
@@ -479,23 +485,30 @@ class _Blend(Namer):
             return self.named(found)
         if found.edge:
             above = {raw: edge for edge, raws in under.items() for raw in raws}
-            piece = above[found.edge]
-            edge = next(
-                edge
-                for it in picked
-                for edge in it.edges
-                if piece in whole.get(edge, [edge])
-            )
+            edge = _picked_with(above[found.edge], picked, whole)
             found = _No(found.why, edge)
-        if found.why in CERTAIN | STOPPED:
-            return found
         has_seams = len(solid.raw_names) > len(solid.names)
+        # A line between flush faces can leave a corner beside a wall, like a second
+        # wall that touches it. Only the joined shape shows whether there is one.
+        is_unsure = has_seams and found.why == "touching"
+        if found.why in CERTAIN | STOPPED and not is_unsure:
+            return found
         joined = self._ask(solid.shape, groups) if has_seams else None
         if isinstance(joined, Yes) and (done := self._put_back(joined)):
             return done
+        if is_unsure:
+            found = _No("failed", None)
+            if isinstance(joined, _No):
+                found = _No(joined.why, _picked_with(joined.edge, picked, whole))
+            if found.why in CERTAIN | STOPPED:
+                return found
         stumble()
         # Only now, so that nothing that works without it has to wait for it.
-        if found.why in MAYBE_OTHERWISE and self._can_be_otherwise:
+        if (
+            found.why in MAYBE_OTHERWISE
+            and self._can_be_otherwise
+            and not is_unsure  # It may never finish.
+        ):
             other = self._ask(solid.raw, raw_groups, otherwise=True)
             if isinstance(other, Yes):
                 return self.named(other)
@@ -558,6 +571,17 @@ class _Blend(Namer):
         raise error
 
 
+def _picked_with(
+    piece: Edge | None, picked: Iterable[Group], whole: Mapping[Edge, Sequence[Edge]]
+) -> Edge | None:
+    """The edge that was picked, of which this is a piece."""
+    if piece is None:
+        return None
+    return next(
+        edge for it in picked for edge in it.edges if piece in whole.get(edge, [edge])
+    )
+
+
 class Seams:
     """Puts the lines between flush faces back into a joined shape that was blended.
 
@@ -585,7 +609,7 @@ class Seams:
         seams = solid.seams
         work = BRepAlgoAPI_Splitter()
         tools = NCollection_List[TopoDS.TopoDS_Shape]()
-        for seam in seams:
+        for seam in (*seams, *self._onward()):
             tools.Append(seam.wrapped)
         shapes = NCollection_List[TopoDS.TopoDS_Shape]()
         shapes.Append(found.shape.wrapped)
@@ -635,27 +659,89 @@ class Seams:
                 kept += pieces([seam], new_edges)
         return self._namer.finish(result, names, points, kept)
 
+    def _onward(self) -> list[Edge]:
+        """Lines from where a seam now ends inside a face, on to its border.
+
+        Rounding an upright edge uncovers a bit of the face at its foot. A seam that
+        went up to the old corner no longer keeps the faces beside it apart then."""
+        found: list[Edge] = []
+        seams = set(self._solid.seams)
+        for joined, raws in self._solid.raw_faces_in.items():
+            if len(raws) == 1 or joined in self._moved:
+                continue
+            border = Compound(joined.edges())
+            own = {edge for raw in raws for edge in raw.edges()} & seams
+            ends = {end for seam in own for end in seam.vertices()}
+            corners = [it for it in ends if it.distance_to(border) < SAME]
+            for face in self._found.faces[joined]:
+                now = Compound(face.edges())
+                for corner in corners:
+                    if corner.distance_to(face) < SAME < corner.distance_to(now):
+                        _, to = corner.closest_points(now)
+                        found += _line_on(face, corner.center(), to)
+        return found
+
     def _corner(self, vertex: Vertex) -> Vertex:
         """The corner of `raw` at the same place."""
         return min(self._solid.raw.vertices(), key=vertex.distance_to)
 
 
+def _line_on(face: Face, start: Vector, end: Vector) -> list[Edge]:
+    """The straight way between two places on a face, if there is one. On a round face
+    it goes as a straight line would if that were rolled out."""
+    if face.geom_type == GeomType.PLANE:
+        return [Edge.make_line(start, end)]
+    surface = BRep_Tool.Surface_s(face.wrapped)
+    known = ShapeAnalysis_Surface(surface)
+    a, b = (known.ValueOfUV(gp_Pnt(*it), SAME) for it in (start, end))
+    u, v = b.X() - a.X(), b.Y() - a.Y()
+    # The other way round may be shorter.
+    if surface.IsUPeriodic():
+        u = remainder(u, surface.UPeriod())
+    if surface.IsVPeriodic():
+        v = remainder(v, surface.VPeriod())
+    far = hypot(u, v)
+    if far < 1e-9:
+        return []
+    line = Geom2d_Line(a, gp_Dir2d(u, v))
+    work = BRepBuilderAPI_MakeEdge(line, surface, 0, far)
+    if not work.IsDone() or not BRepLib.BuildCurves3d_s(work.Edge()):
+        return []
+    return [Edge(work.Edge())]
+
+
 def _owner(piece: Face, raws: list[Face]) -> Face | None:
-    """The one face that all of a piece lies in."""
+    """The one face that all of a piece lies in, apart from what none of them had
+    before. Such a bit is there where the wall beside it was cut back."""
     if len(raws) == 1:
         return raws[0]
-    inside = gp_Pnt()
-    if BOPTools_AlgoTools3D.PointInFace_s(
-        piece.wrapped, inside, gp_Pnt2d(), IntTools_Context()
-    ):
-        return None
-    middle = Vertex(inside.X(), inside.Y(), inside.Z())
-    owners = [face for face in raws if face.distance_to(middle) < SAME]
-    if len(owners) != 1:
+    if (middle := _inside(piece)) is None:
         return None
     border = [Vertex(*(edge @ at)) for edge in piece.edges() for at in (0, 0.3, 0.7)]
-    owner = owners[0]
-    return owner if all(owner.distance_to(it) < SAME for it in border) else None
+    there = [
+        [face for face in raws if face.distance_to(it) < SAME]
+        for it in (middle, *border)
+    ]
+    # On a seam there are two.
+    owner = next((faces[0] for faces in there if len(faces) == 1), None)
+    if not owner or not all(owner in faces for faces in there if faces):
+        return None
+    # One that lies between seams only has no border of its own to go by.
+    for other in raws:
+        if other != owner:
+            its_middle = _inside(other)
+            if its_middle is None or piece.distance_to(its_middle) < SAME:
+                return None
+    return owner
+
+
+def _inside(face: Face) -> Vertex | None:
+    at = gp_Pnt()
+    if BOPTools_AlgoTools3D.PointInFace_s(
+        face.wrapped, at, gp_Pnt2d(), IntTools_Context()
+    ):
+        return None
+    return Vertex(at.X(), at.Y(), at.Z())
 
 
 def _owner_of_edge(piece: Edge, raws: list[Edge]) -> Edge | None:

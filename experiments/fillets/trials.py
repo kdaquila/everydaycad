@@ -333,6 +333,7 @@ def feet(seed: int) -> Iterator[Row]:
         for way, steps in {
             "one foot edge, upright": [[one], ["upright"]],
             "one foot edge, then the other two": [[one], [other, "upright"]],
+            "one foot edge and the upright one at once": [[one, "upright"]],
             "upright, one foot edge": [["upright"], [one]],
             "both foot edges, upright": [[one, other], ["upright"]],
             "upright, both foot edges": [["upright"], [one, other]],
