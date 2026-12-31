@@ -114,12 +114,6 @@ export const isExtruding = () => useExtrude.getState().draft !== undefined;
 /** Whether one of this kind is open. */
 export const isMaking = (kind: Draft["kind"]) => useExtrude.getState().draft?.kind === kind;
 
-/** Why another tool can't start, as that would throw away what was chosen. */
-export function whyNotBesideExtrude() {
-  const { draft } = useExtrude.getState();
-  return draft && `Finish the ${draft.kind} first.`;
-}
-
 /** Whether it goes around an axis. */
 export const goesRound = (draft: Pick<Draft, "kind" | "follows"> | undefined) =>
   draft?.kind === "revolve" || (draft?.kind === "sweep" && draft.follows === "helix");

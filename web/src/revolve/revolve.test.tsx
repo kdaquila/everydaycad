@@ -203,7 +203,7 @@ test("a center line is the axis right away, and a full turn makes a part", async
   expect(screen.getByRole("form", { name: "Revolve" })).toBeTruthy();
   await settle();
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "revolve" });
-  expect(steps()).toHaveLength(5); // It is only shown so far.
+  expect(steps()).toHaveLength(6);
   press("Enter");
   expect(last()).toEqual({
     id: "revolve-1",
@@ -220,7 +220,7 @@ test("a center line is the axis right away, and a full turn makes a part", async
   expect(openFile()).toEqual(base);
 });
 
-test("without one it asks for an axis, and OK says so", () => {
+test("without one it asks for an axis, and Enter says so", () => {
   start("bare");
   expect(draft()).toMatchObject({ target: undefined, operation: "add", isPickingTarget: true });
   expect(screen.getByText("Click a line, an edge or an axis to turn around.")).toBeTruthy();
@@ -448,5 +448,5 @@ test("the commands open the kind that they are for", () => {
   expect(button(/^Extrude/).getAttribute("aria-pressed")).not.toBe("true");
   expect(button("More in Solid").getAttribute("aria-description")).toBe("Revolve is in use");
   run("plane");
-  expect(notice()).toBe("Finish the revolve first.");
+  expect(draft()).toBeUndefined();
 });

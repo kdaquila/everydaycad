@@ -43,7 +43,7 @@ import {
   whyNotOperation,
   whyNotReady,
 } from "./choices";
-import { isChecked, problemNow, useLook, wantNow } from "./look";
+import { isChecked, problemNow, useLook, wantSaved } from "./look";
 import { type Draft, type Goes, goesRound, isExtruding, useExtrude } from "./state";
 import { typedWidths } from "./tapering";
 
@@ -104,7 +104,6 @@ function begin(draft: Draft) {
   cancelPickAgain();
   select(null);
   hover(null);
-  useWindow.setState({ draft: undefined });
   useSketch.setState({ isPicking: false, aimed: undefined });
   set({ draft });
 }
@@ -416,7 +415,7 @@ function clear() {
 
 const { close } = makeSaver({
   useDraft: useExtrude,
-  want: wantNow,
+  want: wantSaved,
   isChecked,
   problem: problemNow,
   whyNotReady: (draft) => whyNotReady(draft, baseDocument()),

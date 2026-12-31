@@ -16,12 +16,12 @@ import { choosePath } from "@/quick/mode";
 import { pipeOf, useQuick } from "@/quick/state";
 import { openedUp } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
-import { useServer } from "@/server/store";
 import { solvedIn } from "@/sketch/built";
 import { linesOf } from "@/sketch/lines";
 import { toSpace } from "@/sketch/plane";
 import { newWidthId } from "@/state/edits";
-import { currentDocument, openFile } from "@/state/file";
+import { baseDocument, baseFile } from "@/saving/made";
+import { solidsBefore as savedBefore } from "@/saving/solidsBefore";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
@@ -91,8 +91,7 @@ useArray.subscribe(stopAiming);
 function solidsBefore({ id, solids }: PathDraft): Solid[] {
   if (solids) return solids();
   if (id) return shownParts().map(({ solid }) => solid);
-  const ids = new Set(currentDocument()?.parts.map((part) => part.id));
-  return useServer.getState().solids?.parts.filter((part) => ids.has(part.id)) ?? [];
+  return savedBefore();
 }
 
 /** The edge that a name is for, unless it is gone or there are more of them by now. */
@@ -195,7 +194,7 @@ export function aimPath(element: HTMLElement, mouse: { x: number; y: number } | 
   aimAt(names);
   const isEdge = found !== null && "kind" in found && found.kind === "edge";
   const first = found && "sketch" in found ? `${found.sketch.id}/${found.id}` : undefined;
-  useWindow.setState({ hovered: first ? nameOf({ on: first }, currentDocument()) : "" });
+  useWindow.setState({ hovered: first ? nameOf({ on: first }, baseDocument()) : "" });
   hover(isEdge ? found : null);
 }
 
@@ -246,7 +245,7 @@ function idFor({ known = [] }: PathDraft, path: PathDraft["path"], on: string) {
   const was = known.find((piece) => piece.on === on)?.id;
   const taken = [...path, ...known].map(({ id }) => id);
   if (was !== undefined && !path.some(({ id }) => id === was)) return was;
-  const [file, document] = [openFile(), currentDocument()];
+  const [file, document] = [baseFile(), baseDocument()];
   return file && document ? newWidthId(file, document, taken, "s") : "s1";
 }
 

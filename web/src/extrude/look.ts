@@ -55,17 +55,25 @@ export const before = (file: EcadFile, home: string, id: string): EcadFile => ({
   }),
 });
 
-function want(): LookState["wanted"] {
+/** What the file has to be with what is in the panel. */
+export function wantSaved() {
   const { draft } = useExtrude.getState();
   const [file, document] = [baseFile(), baseDocument()];
   if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-  // What it goes up to or along is picked from what was there before it.
-  if (draft.isPickingTarget || (draft.isPickingPath && (draft.id || madeNow()))) {
-    if (draft.id) return { file: before(file, document.id, draft.id) };
-    return madeNow() ? { file } : undefined;
-  }
   const next = fileWith(draft, file, document);
   return next ? withMade(next) : lastSaved(draft.id);
+}
+
+/** What has to be in the view. What it goes up to or along is picked from what was there before it. */
+function want(): LookState["wanted"] {
+  const { draft } = useExtrude.getState();
+  const [file, document] = [baseFile(), baseDocument()];
+  if (!draft || !file || document?.id !== draft.documentId) return undefined;
+  if (draft.id && (draft.isPickingTarget || draft.isPickingPath))
+    return { file: before(file, document.id, draft.id) };
+  // The lines for a new sweep are found without what is in the view.
+  if (draft.isPickingTarget) return madeNow() ? { file } : undefined;
+  return wantSaved();
 }
 
 const { ask, forget } = makeAsker(
@@ -81,9 +89,6 @@ const { ask, forget } = makeAsker(
   },
   () => get().wanted?.step,
 );
-
-/** What the file has to be with what is in the panel. */
-export const wantNow = want;
 
 /** Whether the engine has looked at this. */
 export function isChecked(file: EcadFile) {
