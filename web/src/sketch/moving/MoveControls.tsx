@@ -52,9 +52,11 @@ const ASIDE = 34; // from the shape to the box
 const STEM = 44; // from the shape to the round handle
 const ROW = 40; // how high the box is, for each row in it
 /** How wide the box is, with only X and Y, and what the others add to that. */
-const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [292, 128, 104];
+const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [312, 130, 104];
 /** In a view with no room for that, the box has X and Y in one row, and each of the others under it. */
-const NARROW = 232;
+const NARROW = 234;
+/** There the hint along the bottom takes several lines, and the box stays above it. */
+const HINT = 120;
 const HANDLE = 24; // how big the round handle is
 const [OFFER_WIDTH, OFFER_HEIGHT] = [272, 150];
 const STEP = 15; // degrees that the round handle snaps to
@@ -67,8 +69,8 @@ const ABOUT_RHO =
 /** How big the box is, with what is in it. */
 function sizeOf(hasTurn: boolean, hasRho: boolean, view: Lens) {
   const width = WIDTH + (hasTurn ? TURN_WIDTH : 0) + (hasRho ? RHO_WIDTH : 0);
-  if (width + 2 * EDGE <= view.width) return { width, height: ROW };
-  return { width: NARROW, height: ROW * (hasTurn && hasRho ? 3 : 2) };
+  if (width + 2 * EDGE <= view.width) return { width, height: ROW, isNarrow: false };
+  return { width: NARROW, height: ROW * (hasTurn && hasRho ? 3 : 2), isNarrow: true };
 }
 
 /** The rho of a conic curve, if it is the only thing here. One that is projected goes by its edge. */
@@ -153,11 +155,12 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
   const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
   const rho = rhoOfOnly(sketch, items);
-  const size = sizeOf(hasTurn, rho !== undefined, lens);
-  const box = keepClear(placeBeside(bounds, size, lens, ASIDE), size, panel, lens, labels);
+  const { isNarrow, ...size } = sizeOf(hasTurn, rho !== undefined, lens);
+  const view = { width: lens.width, height: lens.height - (isNarrow ? HINT : 0) };
+  const box = keepClear(placeBeside(bounds, size, view, ASIDE), size, panel, view, labels);
   return (
     <>
-      <MoveBox {...{ sketch, items, hasTurn, rho, now, size }} key={key} place={box} />
+      <MoveBox {...{ sketch, items, hasTurn, rho, now, size, isNarrow }} key={key} place={box} />
       {hasTurn && held && !isDragged && (
         // It goes round from where it was before the turn.
         <TurnHandle {...{ held, element }} bounds={boundsOf(sketch, items, pixel)} />
@@ -173,10 +176,11 @@ function MoveBox(props: {
   rho?: number | string;
   place: Pixel;
   size: { width: number; height: number };
+  isNarrow: boolean;
   /** How far it has been dragged, while that goes on. */
   now?: Typed;
 }) {
-  const { sketch, items, hasTurn, rho, place, size, now } = props;
+  const { sketch, items, hasTurn, rho, place, size, isNarrow, now } = props;
   const [typed, setTyped] = useState(NOTHING);
   const shown: Fields = now ?? typed;
   const isTyped = Object.values(typed).some((each) => each.trim());
@@ -198,14 +202,15 @@ function MoveBox(props: {
     const bend = typed.rho?.trim();
     const withBend = bend && only ? await rhoChange(only, bend) : undefined;
     if (bend && !withBend) return;
-    if (!clean.x && !clean.y && !clean.turn) {
-      if (!withBend) return;
-      if (await bendBy(sketch, withBend)) setTyped(NOTHING);
-      return;
-    }
-    if (!(await shiftBy(sketch, items, clean, withBend))) return;
+    const isMove = clean.x || clean.y || clean.turn;
+    if (!isMove && !withBend) return;
+    const isDone =
+      isMove || !withBend
+        ? await shiftBy(sketch, items, clean, withBend)
+        : await bendBy(sketch, withBend);
+    if (!isDone) return;
     setTyped(NOTHING);
-    // So that Ctrl+Z takes back the move, and not what was typed.
+    // So that Ctrl+Z takes back the change, and not what was typed.
     if (
       document.activeElement instanceof HTMLElement &&
       form.current?.contains(document.activeElement)
@@ -218,7 +223,7 @@ function MoveBox(props: {
       aria-label={label}
       placeholder={placeholder}
       inputMode="text"
-      className="h-7 w-14 px-1.5"
+      className={cn("h-7 px-1.5", isNarrow ? "w-12" : "w-14")}
       data-turn={name === "turn" || undefined}
       value={shown[name] ?? ""}
       readOnly={now !== undefined}
