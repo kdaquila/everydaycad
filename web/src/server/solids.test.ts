@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { messageForTest, solidForTest } from "@/model/solidForTest";

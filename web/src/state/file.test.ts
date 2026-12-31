@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { beforeEach, expect, test } from "vite-plus/test";
 
 import type { Variable } from "@/format";

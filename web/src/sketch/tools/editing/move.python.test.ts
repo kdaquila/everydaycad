@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 // Drags things in a sketch with the real engine, but without the page or a server.
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 
