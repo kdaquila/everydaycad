@@ -77,7 +77,7 @@ function isStillThere({ mesh }: Solid, name: string) {
  * The same thing in a rebuilt part, or nothing if its name no longer fits exactly one. It may go by
  * another name now, such as when faces were joined.
  */
-function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
+export function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   if (!solid || isOnlyCounted(thing.name)) return [];
   if (thing.kind === "spot") return isStillThere(solid, thing.name) ? [thing] : [];
   const { faces, edges, corners } = solid;
@@ -95,8 +95,8 @@ function findAgain(thing: Picked, solid: Solid | undefined): Picked[] {
   return found && !others.length ? [{ ...thing, name: found.name }] : [];
 }
 
-/** Keeps what is still there after the file or its solids changed. */
-function refresh() {
+/** Keeps what is still there after the file, its solids or what shows of them changed. */
+export function refreshSelection() {
   const { selected, hovered } = get();
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
@@ -137,9 +137,10 @@ useServer.subscribe((now, before) => {
       hovered: hovered && { ...hovered, ...follow(hovered) },
     });
   }
-  if (now.solids !== before.solids || now.file !== before.file) refresh();
+  if (now.solids !== before.solids || now.file !== before.file) refreshSelection();
 });
 useFile.subscribe((now, before) => {
   // With new ids, what is selected gets those first, right after this.
-  if (now.currentId !== before.currentId && useServer.getState().newIds === followed) refresh();
+  if (now.currentId !== before.currentId && useServer.getState().newIds === followed)
+    refreshSelection();
 });

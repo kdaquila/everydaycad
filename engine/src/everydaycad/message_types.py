@@ -229,6 +229,36 @@ class Removed(BaseModel):
     name: FileName
 
 
+class StepAt(BaseModel):
+    """
+    A step, as two documents can have steps with the same id.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    document: str
+    step: str
+
+
+class ShowAfter(BaseModel):
+    """
+    Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["show_after"]
+    id: int
+    name: FileName
+    revision: Revision
+    """
+    The one that came with the shapes.
+    """
+    at: StepAt
+
+
 class Thing(BaseModel):
     """
     A part, or a face, edge or corner of one. A spot is a point on a mesh.
@@ -1634,6 +1664,10 @@ class Measure(BaseModel):
     The one that came with the shapes.
     """
     items: tuple[Thing, Thing]
+    after: list[StepAt] | None = None
+    """
+    Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after.
+    """
 
 
 class Export(BaseModel):
@@ -2283,6 +2317,7 @@ type PageMessage = (
     | SaveDraft
     | SaveCopy
     | Measure
+    | ShowAfter
     | Preview
     | Export
     | StopExport
@@ -2392,12 +2427,12 @@ class Shapes(BaseModel):
     name: FileName
     reply_to: int | None = None
     """
-    The preview that these are for. Then the revision is empty. Left out for what is saved.
+    The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved.
     """
     revision: Revision
     ends_at: str | None = None
     """
-    The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+    The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
     """
     parts: list[PartShape]
     sketches: list[SketchShape]

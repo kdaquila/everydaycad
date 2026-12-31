@@ -168,9 +168,6 @@ function AboutRow({ about, isPickingAbout }: Draft) {
             onClick={() => choose({ isPickingAbout: !isPickingAbout })}
           >
             {isPickingAbout ? "Click a point" : about ? nameOfPoint(about) : "The middle"}
-            {about && !isPickingAbout && (
-              <span className="block text-small text-muted">{about}</span>
-            )}
           </button>
           {about && (
             <Tip name="Back to the middle">

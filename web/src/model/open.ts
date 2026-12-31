@@ -11,6 +11,7 @@ import { isMirroringAsDrawn, useMirroring } from "@/mirror/state";
 import { isShelling, useShell } from "@/shell/state";
 import { isThreading, useThread } from "@/thread/state";
 import { isExtruding, useExtrude } from "@/extrude/state";
+import { asShownIn, type Earlier, earlierNow, useAsShown, useEarlierNow } from "@/hiding/leftOut";
 import { hiddenNow, useHidden } from "@/hiding/look";
 import type { EcadDocument, EcadFile, Part, PartPlace } from "@/format";
 import { isDrilling, useHole } from "@/hole/state";
@@ -186,14 +187,17 @@ export const savedPlaces = (): PlaceOf =>
 
 // What there is to see
 
+const ALL_STEPS: ReadonlyMap<string, Earlier> = new Map();
+
 function show(
   file: EcadFile | null,
   document: EcadDocument | undefined,
   solids: Solids | null,
   placeOf: PlaceOf,
+  earlier: ReadonlyMap<string, Earlier> = ALL_STEPS,
 ): ShownPart[] {
   if (!document || !solids) return [];
-  const byId = new Map(solids.parts.map((solid) => [solid.id, solid]));
+  const byId = new Map(asShownIn(solids.parts, earlier).map((solid) => [solid.id, solid]));
   return document.parts.flatMap((part, index) => {
     const { id } = part;
     const look = lookOf(file, materialOn(file, id));
@@ -267,12 +271,13 @@ export function useShownParts() {
   const placeOf = usePlaces();
   const work = useAtWork();
   const gone = useHidden();
+  const earlier = useEarlierNow();
   return useMemo(() => {
     const parts = preview
       ? showPreview(preview, file, document, placeOf)
-      : show(file, document, solids, placeOf);
+      : show(file, document, solids, placeOf, earlier);
     return placeOf === AS_DRAWN ? apart(parts, file, document, work, gone) : parts;
-  }, [file, document, solids, preview, placeOf, work, gone]);
+  }, [file, document, solids, preview, placeOf, work, gone, earlier]);
 }
 
 export function shownParts() {
@@ -286,7 +291,7 @@ export function shownParts() {
  * Whether there is a part for a tool to start with. While a panel has something in it that can't work,
  * its preview can have none, but the file still does.
  */
-export const hasParts = () => shownParts().length > 0 || shownNow().length > 0;
+export const hasParts = () => shownParts().length > 0 || allNow().length > 0;
 
 /** Which of these solids can be clicked: not those of copies that are left out of the view now. */
 export function notInside(solids: Solid[]) {
@@ -298,18 +303,26 @@ export function notInside(solids: Solid[]) {
   return hidden.size ? solids.filter(({ id }) => !hidden.has(id)) : solids;
 }
 
-/** The parts as they are saved, without what a preview adds. */
-export function shownNow() {
+const savedNow = (earlier?: ReadonlyMap<string, Earlier>) => {
   const { file, solids } = useServer.getState();
-  return show(file, currentDocument(), solids, places());
-}
+  return show(file, currentDocument(), solids, places(), earlier);
+};
 
-/** The saved solids, where the view has them. For what doesn't go by a preview. */
+/** The parts as they are saved, without what a preview adds. */
+export const shownNow = () => savedNow(earlierNow());
+
+/** The same with all their steps, also those that are left out of the view. */
+export const allNow = () => savedNow();
+
+/** The parts for a tool to start with. All of their steps count, as what it makes goes after those. */
+export const partsAtEnd = () => (earlierNow().size ? allNow() : shownParts());
+
+/** The saved solids, as far as they show, where the view has them. For what doesn't go by a preview. */
 export function usePlacedSolids() {
-  const solids = useServer((state) => state.solids);
+  const solids = useAsShown(useServer((state) => state.solids?.parts));
   const placeOf = usePlaces();
   return useMemo(
-    () => solids?.parts.map((solid) => placedSolid(solid, placeOf(solid.id))),
+    () => solids?.map((solid) => placedSolid(solid, placeOf(solid.id))),
     [solids, placeOf],
   );
 }

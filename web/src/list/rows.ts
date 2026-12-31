@@ -1,5 +1,5 @@
 import type { EcadDocument, Joint, Part, RigidGroup, Step } from "@/format";
-import { hasEye } from "@/hiding/eyes";
+import { hidesAlone } from "@/hiding/eyes";
 import { ORIGIN_NAMES, originThing } from "@/model/origin";
 import type { Picked } from "@/model/selection";
 import { isMarker } from "@/state/edits";
@@ -71,7 +71,7 @@ export function sectionsOf({ parts, steps }: EcadDocument): Sections {
   const loose: Step[] = [];
   for (const step of steps) (homes.get(step.part ?? "") ?? loose).push(step);
   const items = itemsOf(loose, "");
-  const others = items.filter((item) => !hasEye(firstOf(item)));
+  const others = items.filter((item) => !hidesAlone(firstOf(item)));
   return {
     reference: items.filter((item) => isMarker(firstOf(item))),
     sketches: items.filter((item) => firstOf(item)?.kind === "sketch"),

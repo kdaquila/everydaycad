@@ -57,7 +57,8 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { hasEye, isGone, switchOf, turnOn, useEyes } from "@/hiding/eyes";
+import { hasEye, hidesAlone, isGone, switchOf, turnOn, useEyes, whyNotStep } from "@/hiding/eyes";
+import { restOn } from "@/hiding/keepUp";
 import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
@@ -215,12 +216,15 @@ function Eye({
   name,
   isHidden,
   switchedOff,
+  meaning,
 }: {
   things: Picked[];
   name: string;
   isHidden: boolean;
-  /** Which switch hides it, whatever this eye says. */
+  /** What hides it, whatever this eye says, such as a switch in the view options. */
   switchedOff?: string;
+  /** What it does, if that is more than its name says. */
+  meaning?: string;
 }) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
@@ -229,7 +233,7 @@ function Eye({
       tabIndex={-1}
       aria-label={label}
       aria-disabled={switchedOff !== undefined}
-      title={switchedOff ?? label}
+      title={switchedOff ?? meaning ?? label}
       className={cn(
         "aria-disabled:text-unavailable aria-disabled:hover:bg-transparent",
         !isHidden && "hidden group-hover/row:inline-flex",
@@ -362,14 +366,30 @@ function PlainRow({
       onClick={(event) => {
         if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);
       }}
-      onPoint={isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined}
+      onPoint={
+        isMarker(step)
+          ? (isOn) => pointAt(isOn ? things[0] : undefined)
+          : hidesAlone(step)
+            ? undefined
+            : (isOn) => restOn(isOn ? step.id : undefined)
+      }
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={
         <>
           <RowActions name={step.name} things={things} rowKey={key} onEdit={open} />
           {isHidden !== undefined && (
-            <Eye {...{ things, isHidden, switchedOff }} name={step.name} />
+            <Eye
+              {...{ things, isHidden, switchedOff }}
+              name={step.name}
+              meaning={
+                hidesAlone(step)
+                  ? undefined
+                  : isHidden
+                    ? `Show the part up to ${step.name}`
+                    : `Leave out ${step.name} and all later steps of the part`
+              }
+            />
           )}
         </>
       }
@@ -725,7 +745,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     const isHidden = isGone(thing, eyes);
     const whyNot = isReference ? whyNotTake?.(thing) : undefined;
     const isFaint = isReference && isAsking ? whyNot !== undefined : isHidden;
-    return { isHidden, whyNot, isFaint, switchedOff: turnOn(switchOf(thing, eyes)) };
+    const switchedOff = turnOn(switchOf(thing, eyes)) ?? whyNotStep(thing, eyes);
+    return { isHidden, whyNot, isFaint, switchedOff };
   };
   const lookOf = (step: Step) =>
     hasEye(step)

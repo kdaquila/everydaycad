@@ -16,6 +16,7 @@ from dormant import only_awake
 import everydaycad as ecad
 from everydaycad import drawing, format, reach
 from everydaycad import format_types as ft
+from everydaycad import message_types as mt
 from everydaycad import rebuild as module
 from everydaycad.areas import find_areas
 from everydaycad.format_types import EcadFile
@@ -24,7 +25,7 @@ from everydaycad.memory import Memory, Shelf
 from everydaycad.outside import with_outside
 from everydaycad.rebuild import Outdated, Rebuild, rebuild
 from everydaycad.solver import solve
-from everydaycad.worker import Build, _Desk
+from everydaycad.worker import After, Answer, Build, Question, _Desk
 
 type Data = dict[str, Any]
 
@@ -1465,3 +1466,46 @@ def test_a_shelf_forgets_what_was_not_used_for_the_longest():
     ]
     shelf.put(b"e", "too much")  # It still stays, as it was asked for last.
     assert (len(shelf), shelf.get(b"e"), shelf.used) == (1, "too much", 8)
+
+
+def test_the_page_gets_a_part_as_it_is_right_after_a_step(counter: Counter):
+    model = two_parts()
+    build = Build("a", "1", format.to_text(model.file).encode())
+    desk = _Desk(NoPipe())
+    whole = desk._build(build).message
+    asked = {"id": 5, "name": "a.ecad.json", "revision": "1"}
+
+    def after(step: str) -> mt.Shapes:
+        at = mt.StepAt(document=model.file.documents[0].id, step=step)
+        reply = desk._do(
+            After(1, mt.ShowAfter(kind="show_after", at=at, **asked), build)
+        )
+        assert isinstance(reply, Answer) and isinstance(reply.reply, bytes)
+        size = int.from_bytes(reply.reply[:4], "little")
+        return mt.Shapes.model_validate_json(reply.reply[4 : 4 + size])
+
+    done = len(counter._done)
+    shown = after("base")
+    assert (shown.reply_to, shown.ends_at, shown.revision) == (5, "base", "1")
+    [base] = shown.parts
+    assert base.id == "base" and base.volume == pytest.approx(40 * 30 * 5)
+    [post] = after("post").parts
+    assert post.volume > base.volume
+    # Whatever is asked for, the engine has it already.
+    assert len(counter._done) == done
+
+    # Two things are measured as the part is then, when there is no pin yet.
+    def measured(*steps: str) -> float | None:
+        at = [mt.StepAt(document=model.file.documents[0].id, step=it) for it in steps]
+        items = [
+            mt.Thing(kind="face", part="base", name="pin/top"),
+            mt.Thing(kind="face", part="lid", name="lid/top"),
+        ]
+        ask = mt.Measure(kind="measure", items=items, after=at or None, **asked)
+        reply = desk._do(Question(1, ask, build))
+        assert isinstance(reply, Answer) and isinstance(reply.reply, mt.Measured)
+        return reply.reply.distance
+
+    assert measured("post") is None
+    assert measured("pin") == measured() is not None
+    assert desk._build(build).message == whole

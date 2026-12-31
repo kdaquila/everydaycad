@@ -134,7 +134,7 @@ test("what was selected on it is let go, so that no tool starts with it", () => 
 });
 
 test("all others can be hidden, and all shown again", () => {
-  expect(whyNot("hideOthers")).toBe("Select a part, sketch, plane, axis or point first.");
+  expect(whyNot("hideOthers")).toBe("Select a part, step, sketch, plane, axis or point first.");
   expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
   select(part("pin"));
   run("hideOthers");
@@ -466,8 +466,8 @@ test("the rows that hold others have an eye for all that is in them", () => {
   run("hidePart");
   expect(selected()).toEqual([]);
   expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
-  // An extrude goes by its part.
-  expect(eye("Hide Disk")).toBeNull();
+  // An extrude has one too, which is about its part.
+  expect(eye("Hide Disk")?.title).toBe("Leave out Disk and all later steps of the part");
 });
 
 const flip = (id: "showBodies" | "showSketches" | "showReference") =>

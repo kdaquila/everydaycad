@@ -1,16 +1,13 @@
-import { describe, shortName } from "@/model/names";
+import { describe } from "@/model/names";
 import { useCurrentDocument } from "@/state/file";
 import type { Picked } from "@/model/selection";
 
-/** Such as "Top of Base", with the engine's name, as that is what scripts and agents call it. A spot on
- * a mesh has none. */
+/** Such as "Top of Base", on one line. What scripts call it isn't here: Copy name gives that. */
 export function ThingName({ thing }: { thing: Picked }) {
-  const document = useCurrentDocument();
-  const isNamed = !["part", "spot", "step", "joint", "rigid_group"].includes(thing.kind);
+  const words = describe(thing, useCurrentDocument());
   return (
-    <>
-      <span className="text-text">{describe(thing, document)}</span>
-      {isNamed && <span className="ml-2 text-muted">{shortName(thing.name)}</span>}
-    </>
+    <span className="block max-w-60 truncate text-text" title={words}>
+      {words}
+    </span>
   );
 }

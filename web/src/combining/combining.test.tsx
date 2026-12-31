@@ -17,7 +17,7 @@ import { editRigidGroup, closeRigidGroup, togglePart } from "@/grouping/mode";
 import { useGrouping } from "@/grouping/state";
 import { editJoint } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
-import { describe as say, describeEdge } from "@/model/names";
+import { describe as say } from "@/model/names";
 import { savedPlaces, shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
@@ -357,7 +357,7 @@ test("faces of a kept part are called by what they are there", () => {
   const thing = { kind: "face", part: "base", name: "combine-1/from(peg-plate/top)" } as const;
   expect(say(thing, document)).toBe("Top of peg plate");
   const edge = "combine-1/from(peg-plate/l1) & combine-1/from(peg-plate/top)";
-  expect(describeEdge(edge, document)).toBe("Top of peg plate");
+  expect(say({ kind: "edge", part: "base", name: edge }, document)).toBe("Top of peg plate");
 });
 
 test("it keeps up with new ids and with an undo", async () => {

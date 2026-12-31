@@ -6,10 +6,12 @@ import type { Picked } from "@/model/selection";
 import { baseDocument, useBaseDocument } from "@/saving/made";
 import { useSketch } from "@/sketch/state";
 import { hiddenAtFirst } from "@/sketch/shown";
+import { usedUp, wholeOf } from "@/state/combining";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
-import { eyesIn, kindOf, withPieces } from "./look";
+import { eyesIn, withPieces } from "./look";
 import { type Eye, type Kind, useHiding } from "./state";
+import { isShaping, kindOf, leftOutIn } from "./steps";
 
 /*
  * What the eyes in the list say, and what they do. That is what someone chose, while `look.ts` also has
@@ -27,12 +29,14 @@ export interface Eyes {
   open: string | undefined;
   /** The kinds that are switched off in the view options. */
   off: ReadonlySet<Kind>;
+  /** The steps that parts show without. */
+  leftOut: ReadonlySet<string>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 
 function read(
-  { hidden, eyes, off }: ReturnType<typeof useHiding.getState>,
+  { hidden, eyes, off, until }: ReturnType<typeof useHiding.getState>,
   document: EcadDocument | undefined,
   base: EcadDocument | undefined,
   open: string | undefined,
@@ -44,6 +48,7 @@ function read(
     atFirst: base ? hiddenAtFirst(base, open) : NONE,
     open,
     off,
+    leftOut: leftOutIn(document, until),
   };
 }
 
@@ -59,9 +64,12 @@ export function useEyes() {
   return useMemo(() => read(hiding, document, base, open), [hiding, document, base, open]);
 }
 
-/** Whether a step has an eye of its own. What makes a part goes by that of the part. */
-export const hasEye = (step: Step | undefined): boolean =>
+/** Whether a step can be hidden alone. One that shapes a part takes the later ones along. */
+export const hidesAlone = (step: Step | undefined): boolean =>
   step !== undefined && kindOf(step) !== "bodies";
+
+/** Whether a step has an eye. */
+export const hasEye = (step: Step | undefined): boolean => hidesAlone(step) || isShaping(step);
 
 const isHomeHidden = ({ hidden }: Eyes, part: string) => part !== "" && hidden.has(part);
 
@@ -71,12 +79,13 @@ function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
   return eye === undefined ? AXIS_NAMES.includes(name) : eye !== "hidden";
 }
 
-/** Whether the eye of something is closed: of a part, a sketch, or a plane, axis, point or UCS. */
+/** Whether the eye of something is closed: of a part, a step that shapes one, a sketch, or a plane, axis, point or UCS. */
 export function isOff({ kind, part, name }: Picked, now: Eyes) {
   if (kind === "part") return now.hidden.has(part);
   const eye = now.eyes.get(name);
   if (kind === "origin") return !showsOrigin(name, now.eyes);
   if (name === now.open) return false;
+  if (now.leftOut.has(name)) return true;
   if (eye === "alone") return false;
   if (eye === "hidden" || isHomeHidden(now, part)) return true;
   return eye === undefined && now.atFirst.has(name);
@@ -104,6 +113,18 @@ export function switchOf({ kind, name }: Picked, { off, open, document }: Eyes):
       ? "reference"
       : kindOf(kind === "step" && document ? stepIn(document, name) : undefined);
   return off.has(own) ? own : undefined;
+}
+
+/** What to do first about a step that shapes a part, as its eye does nothing while all of that is hidden. */
+export function whyNotStep({ kind, part, name }: Picked, now: Eyes) {
+  const { document, hidden } = now;
+  if (kind !== "step" || !document || !isShaping(stepIn(document, name))) return undefined;
+  const nameOf = (id: string) => document.parts.find((each) => each.id === id)?.name ?? id;
+  if (usedUp(document).has(part)) {
+    const whole = nameOf(wholeOf(document, part));
+    return `${nameOf(part)} is a piece of ${whole} now. Hide or show that instead.`;
+  }
+  return hidden.has(part) ? `${nameOf(part)} is hidden. Show that first.` : undefined;
 }
 
 /** What to do about a switch that hides something. */

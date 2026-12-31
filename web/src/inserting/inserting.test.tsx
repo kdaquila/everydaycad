@@ -8,7 +8,7 @@ import { startDeleting } from "@/deleting/mode";
 import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, EcadFile, Extrude, Step } from "@/format";
 import { showDocument } from "@/leaving/moves";
-import { describe as say, describeEdge } from "@/model/names";
+import { describe as say } from "@/model/names";
 import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
@@ -346,10 +346,11 @@ test("faces and edges of a copy have the words of the original", () => {
   expect(say({ kind: "face", part: "bar-3", name: "bar-3/bar-plate/top" }, document)).toBe(
     "Top of bar plate on Bar 2",
   );
-  expect(describeEdge("bar-3/bar-plate/l1 & bar-3/bar-plate/top", document)).toBe(
-    "Top of bar plate on Bar 2",
-  );
-  expect(describeEdge("bar-3/bar-plate/p1", document)).toBe("Corner of bar plate on Bar 2");
+  const edge = (name: string) => say({ kind: "edge", part: "bar-3", name }, document);
+  const top = "bar-3/bar-plate/l1 & bar-3/bar-plate/top";
+  expect(edge(top)).toBe("Top of bar plate on Bar 2");
+  expect(edge(`${top}[near bar-3/bar-plate/l2]`)).toBe("Top of bar plate on Bar 2");
+  expect(edge("bar-3/bar-plate/p1")).toBe("Corner of bar plate on Bar 2");
 });
 
 /** The parts in the view, which have to be the ones that a click can be on. */
