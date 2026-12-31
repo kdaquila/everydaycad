@@ -51,9 +51,12 @@ export const forget = (file: Pick<RecentFile, "name" | "folder">) =>
 
 /** Remembers every file that opens from now on. Also when the open one gets another name. */
 export const rememberFiles = () =>
-  useServer.subscribe(({ name, file, folder, folderName }, before) => {
+  useServer.subscribe(({ name, file, files, folder, folderName }, before) => {
     if (!name || isDraft(name) || !folder || name === before.name) return;
-    const isRenamed = before.name !== null && file !== null && file === before.file;
+    // After Save as, the one from before is still there. The page is then on its way to the folder of
+    // the copy, and doesn't know yet what is in it.
+    const isCopy = files === null;
+    const isRenamed = !isCopy && before.name !== null && file !== null && file === before.file;
     if (isRenamed && before.name) forget({ name: before.name, folder });
     const opened = { name, folder, called: folderName ?? "" };
     keep([opened, ...read().filter((each) => !isSameFile(each, opened))]);

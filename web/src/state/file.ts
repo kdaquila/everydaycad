@@ -319,6 +319,34 @@ export async function renameFile(typed: string) {
   return whyNotRenameFile() ?? (to === name ? undefined : rename(to));
 }
 
+/** Why a copy of the open file can't be made right now. Trouble with saving is no reason: then this helps. */
+export function whyNotSaveAs() {
+  const { file, connection } = useServer.getState();
+  if (!file) return "Open a file first.";
+  if (connection !== "connected") return "There's no connection to EverydayCAD right now.";
+  return undefined;
+}
+
+/** The names of the pictures and imported files that a version uses, which are beside the file. */
+const keptBeside = ({ documents }: EcadFile) =>
+  documents.flatMap(({ steps }) =>
+    steps.flatMap((step) => {
+      if (step.kind === "sketch") return step.picture?.file ?? [];
+      return step.kind === "import" || step.kind === "mesh" ? step.file : [];
+    }),
+  );
+
+/**
+ * Makes a copy in the folder with this path, and goes on in that one. What can be undone goes along,
+ * with all that it needs. Gives back why it didn't work, if it didn't.
+ */
+export function saveAs(path: string, to: string) {
+  finish();
+  const { past, future } = get();
+  const also = new Set([...past, ...future].flatMap(({ file }) => keptBeside(file)));
+  return useServer.getState().saveCopy(path, to, [...also]);
+}
+
 // Documents
 
 const findDocument = (file: EcadFile | null, id: string) =>

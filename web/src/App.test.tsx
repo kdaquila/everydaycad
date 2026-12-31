@@ -169,21 +169,19 @@ test("a document can be found and renamed in the dropdown", async () => {
 const newVariable = () => screen.queryByRole("form", { name: "New variable" });
 
 test("a tool started from a menu by keyboard keeps the focus", async () => {
-  act(() => screen.getByRole("menuitem", { name: "File" }).focus());
+  act(() => screen.getByRole("menuitem", { name: "Modify" }).focus());
   await user.keyboard("{Enter}");
-  await screen.findByRole("menuitem", { name: /Rename document/ });
-  await user.keyboard("Rename{Enter}");
+  await screen.findByRole("menuitem", { name: /New variable/ });
+  await user.keyboard("New variable{Enter}");
 
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByLabelText("New name for Document 1")),
-  );
+  await waitFor(() => expect(newVariable()?.contains(document.activeElement)).toBe(true));
 });
 
 test("Esc gives the focus back to the menu's button", async () => {
   const file = screen.getByRole("menuitem", { name: "File" });
   act(() => file.focus());
   await user.keyboard("{Enter}");
-  await screen.findByRole("menuitem", { name: /Rename document/ });
+  await screen.findByRole("menuitem", { name: /New draft/ });
   await user.keyboard("{Escape}");
 
   await waitFor(() => expect(document.activeElement).toBe(file));

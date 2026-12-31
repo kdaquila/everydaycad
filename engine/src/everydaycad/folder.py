@@ -17,7 +17,7 @@ from everydaycad import message_types as mt
 from everydaycad.disk import read_if_there
 from everydaycad.format import FormatError, parse, to_text
 from everydaycad.format_types import EcadFile
-from everydaycad.kept import SUFFIX, Author, Home, Version, same_name, sha256
+from everydaycad.kept import SUFFIX, Author, Home, Source, Version, same_name, sha256
 from everydaycad.known_folders import id_of
 from everydaycad.merge import shared_parts
 from everydaycad.worker import Look
@@ -290,6 +290,41 @@ class Folder:
     def keep_draft(self, name: str, file: EcadFile) -> bytes:
         """Make a file of a draft. Its history starts with this. Never touches a file
         that is there, or the history of one that was."""
+        with self._free(name) as path:
+            return self._make(saving.Request(path, file, YOU))
+
+    def keep_copy(self, message: mt.SaveCopy, came_from: Path) -> bytes:
+        """The same for a copy of a file that is in the folder `came_from`, or was. All
+        that the copy uses comes along."""
+        file, _ = parse(json.dumps(message.file))
+        if data := self._made_before(message):
+            return data
+        with self._free(message.to) as path:
+            self._bring(file, message.also or (), came_from)
+            old = Source(file=message.name, sha256=message.seen or "")
+            request = saving.Request(
+                path,
+                file,
+                YOU,
+                save_id=message.save_id,
+                made_from=(old,) if message.seen else (),
+            )
+            return self._make(request)
+
+    def _made_before(self, message: mt.SaveCopy) -> bytes | None:
+        """What this copy held first, if the page asks again as it never heard."""
+        name = message.to
+        if not is_allowed(name) or read_if_there(self.path / name) is None:
+            return None
+        with self._history(name) as home:
+            for version in home.of(name) if home else ():
+                if home and message.save_id in version.save_ids:
+                    return home.contents(version.sha256)
+        return None
+
+    @contextmanager
+    def _free(self, name: str) -> Generator[Path]:
+        """Where a new file with this name goes, if no other has it or had it."""
         if not is_allowed(name):
             raise _refusal("This name can't be used for a file. Try another one.")
         path = self.path / name
@@ -299,13 +334,37 @@ class Folder:
             with self._history(name) as home:
                 if home and home.versions(name):
                     raise saving.HasHistory
-            saved = saving.save(saving.Request(path, file, YOU), PATIENCE)
+            yield path
         except saving.Taken:
             raise _refusal("There's already a file with this name.") from None
         except saving.HasHistory:
             raise _refusal(HAS_HISTORY) from None
-        self._held[name] = saved.data
+
+    def _make(self, request: saving.Request) -> bytes:
+        saved = saving.save(request, PATIENCE)
+        self._held[request.path.name] = saved.data
         return saved.data
+
+    def _bring(self, file: EcadFile, also: Iterable[str], came_from: Path) -> None:
+        """Copy the pictures and imported files along. One that is missing or damaged
+        stays so, and doesn't stop anything."""
+        if came_from == self.path:
+            return
+        shown = [picture.file for picture in pictures.used_in(file)]
+        source = imports.ImportFiles(came_from)
+        try:
+            for name in dict.fromkeys((*shown, *also)):
+                with suppress(FileNotFoundError):
+                    if found := pictures.find(came_from, name):
+                        pictures.keep(self.path, name, pictures.load(found))
+            for name in dict.fromkeys((*imports.used_in(file), *also)):
+                try:
+                    data = source.load(name)
+                except imports.NotImported:
+                    continue
+                imports.keep(self.path, name, data)
+        except (pictures.NotAPicture, imports.NotImported) as error:
+            raise _refusal(str(error)) from None
 
     def rename(self, message: mt.RenameFile) -> mt.FileRenamed:
         """Give a file another name. If it can't have that one, nothing changes."""

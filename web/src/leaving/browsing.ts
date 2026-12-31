@@ -1,7 +1,9 @@
 import { create } from "zustand";
 
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { fileNameProblem, fullName, shortName } from "@/state/file";
+import { askToSave } from "@/state/askToSave";
+import { fileNameProblem, fullName, saveAs, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 
 import {
@@ -17,7 +19,7 @@ import {
 
 /*
  * The window that goes through the folders of this computer: which one it shows, and what happens. It
- * opens files, and gives a draft its name and place.
+ * opens files, and gives a draft or a copy its name and place.
  */
 
 export interface Line {
@@ -28,8 +30,10 @@ export interface Line {
 }
 
 interface Browsing {
-  /** The name for the draft that is being saved. Without one, this opens files. */
+  /** The name for the draft or the copy that is being saved. Without one, this opens files. */
   called: string | undefined;
+  /** Whether it still has the name that it started with. That one is taken, which is no news yet. */
+  isUntouched: boolean;
   places: Places;
   /** Stays until the next folder is there. */
   listing: Listing | undefined;
@@ -43,6 +47,7 @@ interface Browsing {
 
 const start: Browsing = {
   called: undefined,
+  isUntouched: true,
   places: { usual: [], recent: [] },
   listing: undefined,
   lines: [],
@@ -118,9 +123,9 @@ export function openThisFolder() {
   if (listing) void open(listing.path);
 }
 
-// Saving a draft
+// Saving a draft or a copy
 
-export const callIt = (called: string) => set({ called, problem: undefined });
+export const callIt = (called: string) => set({ called, isUntouched: false, problem: undefined });
 
 /** What is wrong with the name, in the folder that is shown. */
 export function whyNotCalled({ called = "", lines } = get()) {
@@ -138,24 +143,41 @@ export async function saveHere() {
     set({ problem });
     return;
   }
-  const { saveDraft } = useServer.getState();
-  const saving = saveDraft(listing.path, fullName(called));
+  const name = fullName(called);
+  const isCopy = !isDraft(useServer.getState().name);
+  const saving = isCopy
+    ? saveAs(listing.path, name)
+    : useServer.getState().saveDraft(listing.path, name);
   // The window closes as soon as the draft is a file. See `askToSave`.
   const whyNot = await wait(`Saving ${called}…`, () => saving);
-  if (whyNot) set({ problem: whyNot });
-  else
-    say(
-      (await saving) ??
-        `Saved as ${shortName(fullName(called))}. That file saves by itself from now on.`,
-    );
+  if (whyNot) {
+    set({ problem: whyNot });
+    return;
+  }
+  // Someone can have closed the window meanwhile.
+  const failed = await saving;
+  if (!failed && useWindow.getState().fileDialog === "saveAs")
+    useWindow.setState({ fileDialog: undefined });
+  say(failed ?? saidAfter(shortName(name), isCopy));
+}
+
+const saidAfter = (called: string, isCopy: boolean) =>
+  isCopy
+    ? `Saved as ${called}, in ${useServer.getState().folderPath}. You work in that file now. The one from before stays as it was.`
+    : `Saved as ${called}. That file saves by itself from now on.`;
+
+/** Asks where to make a copy of the open file. A draft is just saved. */
+export function startSaveAs() {
+  if (isDraft(useServer.getState().name)) void askToSave();
+  else useWindow.setState({ fileDialog: "saveAs" });
 }
 
 /** Opens the window to look for a file. */
 export const startBrowsing = () => useWindow.setState({ fileDialog: "elsewhere" });
 
 /** At the folder that this page works in. */
-function begin(isSaving: boolean) {
-  set({ ...start, ...(isSaving && { called: "" }) }, true);
+function begin(called?: string) {
+  set({ ...start, called }, true);
   const here = useServer.getState().folderPath;
   if (here) void browseTo(here);
   const before = asked;
@@ -166,7 +188,8 @@ function begin(isSaving: boolean) {
   });
 }
 
-const isBrowsing = (dialog?: string) => dialog === "elsewhere" || dialog === "save";
+const isBrowsing = (dialog?: string) =>
+  dialog === "elsewhere" || dialog === "save" || dialog === "saveAs";
 
 useWindow.subscribe(({ fileDialog: now }, { fileDialog: before }) => {
   if (now === before) return;
@@ -175,5 +198,7 @@ useWindow.subscribe(({ fileDialog: now }, { fileDialog: before }) => {
     asked += 1;
     giveUp();
   }
-  if (isBrowsing(now)) begin(now === "save");
+  if (now === "elsewhere") begin();
+  if (now === "save") begin("");
+  if (now === "saveAs") begin(shortName(useServer.getState().name ?? ""));
 });

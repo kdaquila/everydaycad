@@ -110,7 +110,7 @@ function useField(r) { if (!r.make) return r.src; file().vars.push({ id: uid(), 
 /* ---------- actions ---------- */
 const stub = (id, name, menu, icon = id) => ({ id, name, menu, icon, stub: 1 });
 const A = [
-  { id: 'newdoc', name: 'New document', menu: 'File', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } },
+  { id: 'newdoc', name: 'New document', where: 'Documents', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } }, { ...stub('saveas', 'Save as…', 'File', 'save'), key: 'Ctrl Shift S' }, '-',
   stub('import', 'Import from another file…', 'File', 'insert'), '-', stub('step', 'Export STEP…', 'File', 'file'), stub('gltf', 'Export glTF…', 'File', 'file'), stub('stl', 'Export STL or 3MF…', 'File', 'file'),
   { id: 'undo', name: 'Undo', menu: 'Edit', key: 'Ctrl Z', run: () => undo('u', 'r') }, { id: 'redo', name: 'Redo', menu: 'Edit', key: 'Ctrl Y', run: () => undo('r', 'u') },
   { id: 'del', name: 'Delete', menu: 'Edit', key: 'Del', run: del },
@@ -1063,7 +1063,7 @@ function search() { closePop(); hideCard(); $('#find').hidden = false; const q =
 function drawHits() {
   const q = $('#q').value.trim().toLowerCase(), all = A.filter(a => a.id), rec = q ? [] : S.recent.map(act);
   hits = q ? all.filter(a => a.name.toLowerCase().includes(q)).sort((a, b) => a.name.toLowerCase().indexOf(q) - b.name.toLowerCase().indexOf(q)) : [...rec, ...all.filter(a => !rec.includes(a))]; hi = clamp(hi, 0, Math.max(0, hits.length - 1));
-  $('#hits').innerHTML = hits.map((a, i) => (!q && i === 0 && rec.length ? '<p>Recent</p>' : '') + (!q && i === rec.length ? '<p>Everything</p>' : '') + `<button data-h="${i}" class="${i === hi ? 'on' : ''} ${a.stub || why(a.id) ? 'grey' : ''}">${ic(a.icon || a.id)}<span>${esc(a.name)}</span> <small>${esc(why(a.id) || a.menu)}</small><kbd>${esc(a.key || '')}</kbd></button>`).join('') || '<p>No action has that name.</p>';
+  $('#hits').innerHTML = hits.map((a, i) => (!q && i === 0 && rec.length ? '<p>Recent</p>' : '') + (!q && i === rec.length ? '<p>Everything</p>' : '') + `<button data-h="${i}" class="${i === hi ? 'on' : ''} ${a.stub || why(a.id) ? 'grey' : ''}">${ic(a.icon || a.id)}<span>${esc(a.name)}</span> <small>${esc(why(a.id) || a.menu || a.where)}</small><kbd>${esc(a.key || '')}</kbd></button>`).join('') || '<p>No action has that name.</p>';
   $('#hits .on')?.scrollIntoView({ block: 'nearest' });
 }
 const fire = i => { const a = hits[i]; $('#find').hidden = true; over.focus(); if (a) { step('search'); run(a.id); } };

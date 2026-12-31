@@ -58,7 +58,7 @@ import { isJointing, whyNotBesideJoint } from "@/joint/state";
 import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
-import { startBrowsing } from "@/leaving/browsing";
+import { startBrowsing, startSaveAs } from "@/leaving/browsing";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
@@ -122,6 +122,7 @@ import {
   whyNoFile,
   whyNotDeleteDocument,
   whyNotRenameFile,
+  whyNotSaveAs,
 } from "@/state/file";
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
@@ -154,7 +155,10 @@ export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as
 export interface Command {
   id: string;
   name: string;
-  menu: (typeof MENUS)[number];
+  /** Left out for what has a place of its own. The search finds it all the same. */
+  menu?: (typeof MENUS)[number];
+  /** Where it is, if not in a menu. The search says so. */
+  where?: string;
   icon: IconName;
   /** Names as `keyOf` gives them. The first one is shown. */
   keys?: string[];
@@ -250,43 +254,10 @@ function whyNotSave() {
 
 const list = [
   {
-    id: "newDocument",
-    name: "New document",
-    menu: "File",
-    icon: "file",
-    whyNot: whyNoFile,
-    run: makeDocument,
-  },
-  {
-    id: "renameDocument",
-    name: "Rename document",
-    menu: "File",
-    icon: "rename",
-    whyNot: whyNoDocument,
-    run: () => startRename(currentId()),
-  },
-  {
-    id: "duplicateDocument",
-    name: "Duplicate document",
-    menu: "File",
-    icon: "copy",
-    whyNot: whyNoDocument,
-    run: () => copyDocument(currentId()),
-  },
-  {
-    id: "deleteDocument",
-    name: "Delete document",
-    menu: "File",
-    icon: "delete",
-    whyNot: whyNotDeleteDocument,
-    run: () => dropDocument(currentId()),
-  },
-  {
     id: "newFile",
     name: "New draft",
     menu: "File",
     icon: "plus",
-    startsGroup: true,
     help: "Starts with an empty file. It is only on the disk once you save it.",
     run: startDraft,
   },
@@ -324,6 +295,50 @@ const list = [
       if (isDraft(name)) void askToSave();
       else if (file) change(file);
     },
+  },
+  {
+    id: "saveAs",
+    name: "Save as…",
+    menu: "File",
+    icon: "save",
+    keys: ["Ctrl+Shift+S"],
+    help: "Makes a copy in any folder, and goes on in that one. The file from before stays as it was.",
+    also: "copy duplicate",
+    whyNot: whyNotSaveAs,
+    run: startSaveAs,
+  },
+  // These are in the list of documents, at the top of the Outline.
+  {
+    id: "newDocument",
+    name: "New document",
+    where: "Documents",
+    icon: "file",
+    whyNot: whyNoFile,
+    run: makeDocument,
+  },
+  {
+    id: "renameDocument",
+    name: "Rename document",
+    where: "Documents",
+    icon: "rename",
+    whyNot: whyNoDocument,
+    run: () => startRename(currentId()),
+  },
+  {
+    id: "duplicateDocument",
+    name: "Duplicate document",
+    where: "Documents",
+    icon: "copy",
+    whyNot: whyNoDocument,
+    run: () => copyDocument(currentId()),
+  },
+  {
+    id: "deleteDocument",
+    name: "Delete document",
+    where: "Documents",
+    icon: "delete",
+    whyNot: whyNotDeleteDocument,
+    run: () => dropDocument(currentId()),
   },
   {
     id: "import",

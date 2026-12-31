@@ -125,21 +125,23 @@ const TITLES = {
   rename: "Rename file",
   elsewhere: "Open from another folder",
   save: "Save draft",
+  saveAs: "Save as",
 };
 
-/** Opens a file from the folder or from another one, saves a draft, or gives the open file another name. */
+/** Opens a file from the folder or from another one, saves a draft or a copy, or gives the open file another name. */
 export function FileDialog() {
   const dialog = useWindow((state) => state.fileDialog);
+  const isBrowser = dialog === "elsewhere" || dialog === "save" || dialog === "saveAs";
   return (
     <CommandDialog
       title={TITLES[dialog ?? "open"]}
-      isWide={dialog === "elsewhere" || dialog === "save"}
+      isWide={isBrowser}
       open={dialog !== undefined}
       onOpenChange={(isOpen) => !isOpen && close()}
     >
       {dialog === "rename" && <RenameForm />}
       {dialog === "open" && <FileList />}
-      {(dialog === "elsewhere" || dialog === "save") && <FolderBrowser key={dialog} />}
+      {isBrowser && <FolderBrowser key={dialog} />}
     </CommandDialog>
   );
 }

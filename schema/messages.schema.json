@@ -11,6 +11,7 @@
         { "$ref": "#/$defs/Save" },
         { "$ref": "#/$defs/RenameFile" },
         { "$ref": "#/$defs/SaveDraft" },
+        { "$ref": "#/$defs/SaveCopy" },
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/Export" },
@@ -59,6 +60,7 @@
         { "$ref": "#/$defs/Working" },
         { "$ref": "#/$defs/FileRenamed" },
         { "$ref": "#/$defs/DraftSaved" },
+        { "$ref": "#/$defs/CopySaved" },
         { "$ref": "#/$defs/Versions" },
         { "$ref": "#/$defs/VersionContents" },
         { "$ref": "#/$defs/VersionNamed" },
@@ -1262,6 +1264,48 @@
         "reply_to": { "type": "integer", "description": "Only for the page that asked for it." },
         "name": { "$ref": "#/$defs/FileName", "description": "The draft." },
         "to": { "$ref": "#/$defs/FileName", "description": "The file." },
+        "folder": { "type": "string", "description": "The same three as in files." },
+        "called": { "type": "string" },
+        "path": { "type": "string" }
+      }
+    },
+    "SaveCopy": {
+      "type": "object",
+      "description": "Make another file of what the page shows, in any folder that the person at the app picked, with the pictures and imported files that it uses. It never takes the place of a file. The open file isn't touched. The reply is copy_saved or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "file", "path", "to", "save_id"],
+      "properties": {
+        "kind": { "const": "save_copy" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName", "description": "The open file." },
+        "file": { "$ref": "#/$defs/Content" },
+        "path": { "type": "string", "description": "The folder, as a whole path." },
+        "to": { "$ref": "#/$defs/FileName", "description": "What to call the copy." },
+        "save_id": {
+          "type": "string",
+          "description": "Its own for every copy. Sending the same one again has no further effect."
+        },
+        "seen": {
+          "$ref": "#/$defs/Revision",
+          "description": "The contents of the open file that this was made from, for the history of the copy."
+        },
+        "also": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "More pictures and imported files to bring along, which only an older version uses that the page can go back to."
+        }
+      }
+    },
+    "CopySaved": {
+      "type": "object",
+      "description": "The copy is there. Only the page that asked for it goes on with it, in its folder.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "to", "revision", "folder", "called", "path"],
+      "properties": {
+        "kind": { "const": "copy_saved" },
+        "reply_to": { "type": "integer" },
+        "to": { "$ref": "#/$defs/FileName", "description": "The copy." },
+        "revision": { "$ref": "#/$defs/Revision", "description": "What the copy held first." },
         "folder": { "type": "string", "description": "The same three as in files." },
         "called": { "type": "string" },
         "path": { "type": "string" }
