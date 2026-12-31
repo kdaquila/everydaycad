@@ -73,6 +73,7 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   fileWith,
   troubleOf,
   changesOthers,
+  patience,
 }: {
   useDraft: UseBoundStore<StoreApi<{ draft?: Panel }>>;
   /** What the file would be with the panel, and which step it is there. Nothing while it isn't ready. */
@@ -85,6 +86,8 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
   troubleOf: (found: Found, draft: Panel) => Trouble | undefined;
   /** Whether it makes or changes other parts too. Then showing only its own part isn't enough. */
   changesOthers?: (draft: Panel) => boolean;
+  /** How long a version may take before a newer one goes first, in milliseconds. */
+  patience?: number;
 }) {
   const useLook = create<LookState<Trouble>>(() => ({}));
   const { getState: get, setState: set } = useLook;
@@ -162,6 +165,7 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
       return draft && changesOthers?.(draft) ? undefined : get().wanted?.step;
     },
     (failing) => set({ failing }),
+    patience,
   );
 
   /** What there is to pick from once a new step is saved is what there is now. */
