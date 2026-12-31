@@ -25,7 +25,7 @@
   ],
   "type": "module",
   "scripts": {
-    "start": "node web/start.ts",
+    "start": "node web/launcher/start-clone.js",
     "python": "uv run --project engine python",
     "dev": "vp -C web dev",
     "check": "node tools/check.ts",

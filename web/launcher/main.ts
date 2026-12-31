@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * `npx everydaycad C:\my\folder` opens the app in the browser, on the files in that folder. It can
  * also be one file, or nothing for the EverydayCAD folder in Documents.
@@ -11,6 +10,7 @@ import path from "node:path";
 
 import { keepPythonRunning } from "../dev-server.ts";
 import { addressOf, type Start, whatToOpen } from "./folder.ts";
+import { answerTo } from "./help.ts";
 import { installPython, userFolder } from "./install.ts";
 
 const PORT = 4870; // The browser keeps things per address, so it is the same one each time.
@@ -117,6 +117,20 @@ async function openApp(start: Start) {
 }
 
 const [typed, ...others] = process.argv.slice(2);
+const answer = answerTo(
+  typed,
+  {
+    start: "npx everydaycad",
+    python: "npx everydaycad python",
+    options: "npx everydaycad",
+  },
+  inPackage,
+);
+if (answer !== undefined) {
+  console.log(answer);
+  process.exit();
+}
+
 const isScript = typed === "python";
 let code = isScript ? 1 : 0; // An install that was stopped never ran the script.
 try {
