@@ -108,7 +108,7 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 #edit{width:252px}
 #edit header{display:flex;align-items:center;font-weight:600;padding-left:12px;border-radius:8px 8px 0 0;overflow:hidden;background:#1a1c1e}
 #edit header button{width:40px;height:36px;display:grid;place-items:center}
-#edit .yes{margin-left:auto;background:var(--ok)}#edit .nope{color:#ff8681}#edit .shut{margin-left:auto;color:#a9b0b6}#edit .shut:hover{background:#34383c;color:#fff}
+#edit .yes{margin-left:auto;background:var(--ok)}#edit .nope{color:#ff8681}
 #edit .nope:hover{background:var(--no);color:#fff}
 .f{display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px;align-items:center;padding:5px 12px}
 .f:first-of-type{margin-top:8px}.f:last-child{margin-bottom:10px}

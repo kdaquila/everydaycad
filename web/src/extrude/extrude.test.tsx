@@ -594,6 +594,9 @@ test("the preview stays until what was saved is built, and Cancel takes it away"
 
   start();
   await settle();
+  expect(looked).toHaveLength(1); // The areas may still change.
+  act(() => useServer.setState({ saved: true }));
+  await settle();
   expect(usePreview.getState().preview).toBeDefined();
   fireEvent.click(button("Cancel"));
   expect(usePreview.getState().preview).toBeUndefined();

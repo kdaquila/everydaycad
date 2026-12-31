@@ -219,7 +219,7 @@ function fillVariable(name: string) {
   act(() => type({ name, value: "3" }));
 }
 
-test("goes to a file in another folder, once this one is saved, and gives up a new variable", async () => {
+test("goes to a file in another folder, once this one is saved, with what a panel has", async () => {
   const { asked, went } = answers(PLACES, ELSEWHERE);
   const saved: (() => void)[] = [];
   act(() => useServer.setState({ leave: (_, go) => void saved.push(go) }));
@@ -229,7 +229,7 @@ test("goes to a file in another folder, once this one is saved, and gives up a n
   fillVariable("gap");
   act(() => saved.shift()?.());
   act(() => saved.shift()?.());
-  expect(openFile()?.variables).toEqual([]);
+  expect(openFile()?.variables.map(({ name }) => name)).toEqual(["wall", "gap"]);
   expect(went).toHaveBeenCalledExactlyOnceWith("/?folder=1a2b#file=lid.ecad.json");
   const lid = "/folders/open /there/lid.ecad.json";
   expect(asked).toEqual(["/folders/places", lid]);

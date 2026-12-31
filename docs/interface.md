@@ -70,9 +70,9 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `model/pickAgain.ts` asks for another face when a step's own is lost. The engine's problem lists the `choices`, as the faces at that step can differ from those in the view. A click only counts if it can be just one of them. Only sketches use it. It can't start while a sketch is open, and starting or opening a sketch ends it, as both need the mouse.
 - Planes, axes, points, coordinate systems, extrudes, revolves, fillets, chamfers, shells and threads have "Pick again" too, but it opens their own panel, as those can also go by an edge, a line, an area or each other.
 - **Areas of a sketch** are picked with what is in `web/src/area/`. The engine finds them and sends them with each sketch, so the page never works any out. A panel that needs some calls `showAreas(sketch, chosen)`, puts `<AreaList />` in, and reads `chosenIn(picking)` when it is done. Then `hideAreas()`. The view does the rest: areas light up under the mouse, and a click picks one or leaves it out. Without `chosen`, it starts with what an extrude takes that names no areas, which is nothing if lines cross.
-- **The Extrude panel** is in `web/src/extrude/`. It makes extrudes, also those that cut, and changes them. What is in it is a `Draft` (`state.ts`), which `makeSaver` puts in the file, with OK for a new one. See [Tool panels](#tool-panels).
+- **The Extrude panel** is in `web/src/extrude/`. It makes extrudes, also those that cut, and changes them. What is in it is a `Draft` (`state.ts`), which `makeSaver` saves as it changes. See [Tool panels](#tool-panels).
   - `choices.ts` turns the draft into the file that it would be. `look.ts` sends that to the engine as a `preview`, and `model/preview.ts` shows what comes back in place of the saved parts. It has `wantSaved`, which is what goes in the file, and `want`, which is what the view shows. They differ while a face is being picked. Once saved, a preview stays in the view until the saved version is built.
-  - The engine also says what is wrong with it, and which later steps would stop working. The first stops OK and isn't saved, the second only warns. Neither OK nor closing waits for a preview: before the engine has looked, it saves, and the step is flagged if something is wrong.
+  - The engine also says what is wrong with it, and which later steps would stop working. The first isn't saved, the second is, with a warning. Closing doesn't wait for a preview: before the engine has looked, it saves, and the step is flagged if something is wrong.
   - While a face is being picked for a step that is there already, the view shows the parts as they were before that step.
   - The arrow in the view (`arrow.ts`) is there for a plain number. It isn't for a formula, as dragging would throw that away.
   - `Widths.tsx` has the taper, the end size and the widths, which are only under More. `Narrowing` is the choice between the first two, and shows only the fields of the chosen one. What was typed for the other one is kept until the panel closes, and never saved. `pickAbout.ts` picks the point that an end size scales about. `tapering.ts` turns what is typed into what the file gets. A new width starts with sizes that work, so it shows at once. For circles it asks for a diameter, and for anything else how far the outline moves out, with a line that says what that means. With widths, every piece has the same kind of block, and the last one is "As drawn". It has the taper or the end size of the extrude, and shows how deep the widths leave it.
@@ -115,7 +115,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `across.ts` works out where a mirror image goes, and `mirror.python.test.ts` compares that with Python.
   - Dots show where copies are, up to 200 of them. Skipped ones always have one, as there is nothing else to click.
   - In Fillet / Chamfer, `blend/copies.ts` lights up the edges on copies that a picked edge brings along, and the panel says how many there are.
-- **The Quick hole panel** is in `web/src/hole/`, and is only a shortcut for a sketch with circles and an extrude that cuts them out. OK adds both as one step to undo (`addHoles` in `state/edits.ts`). They have ordinary names and open in their own panels, so there is no panel for a hole that is there already, and nothing in the file says "hole".
+- **The Quick hole panel** is in `web/src/hole/`, and is only a shortcut for a sketch with circles and an extrude that cuts them out. The first spot makes both at once (`addHoles` in `state/edits.ts`), and the panel goes on to change them until it closes. They have ordinary names and open in their own panels, so there is no panel for a hole that was made before, and nothing in the file says "hole".
   - `pickSpot.ts` has the mouse. A click adds a spot, or takes out the one that is there. Spots land on the centers of round edges, the middle of the face, the origin and the grid, but nothing ties them there. All of them are on one face, picked on the part as it is saved.
   - `model/worth.ts` asks the engine what the formulas come to, to compare the sizes: a head has to be wider than its hole, and holes can't touch.
   - The first circle has the diameter, and the others are kept equal to it. So changing one number changes them all.
@@ -164,12 +164,12 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - If the file changes during such a drag, it takes hold again of the same spot, and the drag goes on. The server answers these messages beside all others, so a drag never waits for a save.
   - While Move part is on, edges in `loose` are on parts that can still move, `held` on parts that are held, and `moving` on those that move right now. `useHoldLook` in `joined.ts` says which.
   - In `model/open.ts`, a shown part has `drawn`, and `solid`, which is where it is now. While a sketch is open, or something is made from faces, every part is shown as it was drawn. The footer says so, and a thin outline shows where the part really is. A new tool that picks faces to build from has to be added to `isAsDrawn`.
-- **Joint** makes and changes joints, in `web/src/joint/`. Only the engine knows where the parts go, so OK waits for that, and so does closing the panel of a joint that is there. `movedParts` says what a new one moves, and one undo puts that back along with the joint.
+- **Joint** makes and changes joints, in `web/src/joint/`. A new one is made once both places are picked and the engine has said where the parts go, so closing the panel or starting another tool waits for that too. `movedParts` says what it moved, and one undo puts that back along with the joint.
   - `mode.ts` has the tool, `choice.ts` turns what is in the panel into a joint and back, `pickPlace.ts` is the mouse, and `JointView.tsx` draws the lines and what is picked. A place is picked like one for a coordinate system, with the same code.
-  - `look.ts` asks the engine twice. A preview says where the joint sits on both parts, and `meet_joint` then says where the parts go. The view already shows that (`look.places`), and the same places go in the file with the joint. The page never works them out itself.
+  - `look.ts` asks the engine twice. A preview says where the joint sits on both parts, and `meet_joint` then says where the parts go. The view already shows that (`look.places`), and the same places are saved with the joint. The page never works them out itself.
   - With Stay, no part moves. If only its numbers change, 0 stays where it was too, as its limits count from there. With another place, 0 is where the parts are now. The engine answers what the joint has to say for that: one place for both parts if they are as drawn, and otherwise two with an offset, turn and flip. It can't if the parts are at an odd angle, with nothing that points the same way, and says so. A ball always can.
   - A joint that is changed leaves its parts as far slid and turned as they were, unless one of its places is picked anew. For that, the page also sends where the joint sat before.
-  - **The sliders** are in `slide.ts`, and `Movement.tsx` shows them with the limits. `drive_joint` moves the joint that `meet_joint` was last about, one question at a time. A slider changes `draft.to`, so OK keeps it, and a joint that is there is saved once the mouse lets go. `joinedPlaces` says which of the places counts. The engine keeps to the limits, also to those of other joints, and says where the joint really is.
+  - **The sliders** are in `slide.ts`, and `Movement.tsx` shows them with the limits. `drive_joint` moves the joint that `meet_joint` was last about, one question at a time. A slider changes `draft.to`, so it is saved once the mouse lets go. `joinedPlaces` says which of the places counts. The engine keeps to the limits, also to those of other joints, and says where the joint really is.
   - A joint can be outside of a limit that was just typed. It then goes to the nearest one, and the view shows that.
   - A joint that can't be met together with others is a warning, as in Python. One that names something that is gone can't be kept. "Pick again" in the list opens it at that place.
   - To add a field to a joint, put it in `Choice`, read it in `choiceOf`, write it in `jointOf`, and add it to `contentOf`, or a change of it alone isn't noticed.
@@ -229,7 +229,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Points and lines are drawn where the engine solved them (`built.ts`), except the ones that were added or moved since.
 - Your own lines are never in the colors of the origin (`origin`) or the outline of the face (`reference`).
 
-**Planes, axes, points and coordinate systems** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can go by and where that is, and `pickBase.ts` is the mouse. OK makes a new one, as one step to undo.
+**Planes, axes, points and coordinate systems** are in `web/src/plane/`. `mode.ts` makes and changes one, `bases.ts` says what it can go by and where that is, and `pickBase.ts` is the mouse. One is made as soon as what is picked says where it is.
 
 - You never choose a way to place one. `reading.ts` reads it from what is picked: a round face and nothing else is a plane that touches it, two flat faces a plane halfway. A new way is a line in its `WAYS`, and a sentence in `PlaneTool.tsx`.
 - A pick that doesn't go with the others takes the place of the last one. In a coordinate system, each pick fills a slot: where it is, then z, then x. Only the first is needed.
@@ -302,20 +302,24 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 ## Tool panels
 
 1. First what the tool works on, then the main choice, then sizes, then anything optional. The rest goes under More.
-2. The panel for something new has OK (✓) and Cancel (✗) in the title bar, in that order. The panel for something that is there has a grey X instead, which only closes it. `useOk` of the tool says which it is, and goes in `ok` of `ToolPanel`. An action that happens once, such as Export, has its own button at the bottom (`action`).
-3. A problem is shown under its own field, once something has been typed there. Until something new is complete, OK is grey, and hovering over it or pressing Enter says what is missing. For something that is there, the file keeps the last value that worked. If no problem is in sight in the panel by then, `ToolPanel` shows it at the top, until it changes.
+2. There is no OK. The title bar has a grey X, which only closes the panel. An action that happens once, such as Export, has its own button at the bottom (`action` of `ToolPanel`).
+3. A problem is shown under its own field, once something has been typed there. The file then keeps the last value that worked. If something is missing, pressing Enter says what, and leaves the panel open. If no problem is in sight in the panel by then, `ToolPanel` shows it at the top, until it changes.
 4. The first click into a size selects all of it, to type over, and the next one places the cursor. `NumberField` and `NumberInput` do that.
 5. The title is the name of the tool or step.
-6. Another tool, another document or another file closes the panel without a question. Changes to something that is there are saved, and something new is given up. Undo and Redo save what was just typed first, and then take that back.
+6. Another tool, another document or another file closes the panel without a question, as all of it is saved. Undo and Redo save what was just typed first, and then take that back.
 
-**Making and saving** is in `web/src/saving/`, for every tool alike:
+**Saving as you go** is in `web/src/saving/`, for every tool alike:
 
 - `panels.ts` knows which panel is open. A tool registers with `addPanel`, and starts with `if (mustWait(startIt)) return;`, which closes whatever else is open. So no tool knows about the others, and none is held back by them.
-- `saver.ts` has `makeSaver`, which every tool with a draft uses. A draft without an `id` is something new: only `finish`, which is OK, puts it in the file, and closing it in any other way gives it up. A draft with an `id` is saved as it changes. The engine looks at a change first. What it refuses isn't saved. On closing, the rest is saved without waiting. If something can't be used, it is left out, and the footer says "The last change wasn't kept", with the reason.
+- `saver.ts` has `makeSaver`, which follows the draft of a tool and saves it. The engine looks at a change first. What it refuses isn't saved. On closing, the rest is saved without waiting. If something can't be used, it is left out, and the footer says "The last change wasn't kept", with the reason.
 - `typing.ts` says when a change is finished: half a second after the last key, on Enter or when the field is left, and when the mouse lets go. Fields call `noteTyping` and `finishTyping`, which `NumberField` and `NumberInput` do already.
-- `savedSolids.ts` has the parts without what is being made, to pick from.
+- `made.ts` is for a panel whose step is new. As the panel can still turn a cut into a new part, each change makes the step again from the file as it is without it (`baseFile`), and puts it in the place of the old one (`withMade`). It keeps its id, name, material and place, and anything else that changed meanwhile. So a tool works from `baseFile` and `baseDocument`, and not from `openFile`.
+- `solidsBefore.ts` has the parts as they were before the new step, to pick from.
 - An undo first takes back what is in the panel and can't be in the file, such as text that is no size, and nothing else. Ctrl+Z does the same with the cursor in a field of a panel that saves.
 - After undo, `goBack` gives the panel what it had when the file was like that. If the step isn't in the file any more, the panel closes.
+- If someone else changes a new step while its panel is open, `settle` goes on with it as one that was there already. A tool without `settle` closes.
+
+A step that waits for something other than a click, as Shell does when only one part is there, has `waitsForChoice`. Opening a panel never makes anything by itself, unless all it needs is clear already: from what was selected, or as only one sketch is left that nothing uses.
 
 **The step that is changed is built first.** A preview can name a step (`first`), and the engine then ends at it and answers with `ends_at`. `model/early.ts` puts that beside the rest as it was, and `Parts.tsx` fades what later steps had made of the part. The whole file is built once nothing has changed for a moment, and that build stops when something changes again. The times are in the [engine findings](engine-findings.md#rebuilding-only-what-changed).
 
@@ -335,7 +339,7 @@ SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, a
 - A double-click on the step opens it too, to pick another solid or a newer version. So does Pick again, when the file or the solid is missing.
 - To add another kind of file that has solids, put its ending in `KINDS` in `imports.py` and in `TAKES` in `mode.ts`. What can't be a solid needs a step or a field of its own in the schema, and a part of the panel for it.
 
-**The Insert part panel** is in `web/src/inserting/`. It shows the parts of this document first, and then those of the others. A new copy can be of any part. For a copy that is there already, those that need it are gray, with the reason. The engine builds the copies before OK, so they are in the view already.
+**The Insert part panel** is in `web/src/inserting/`. It shows the parts of this document first, and then those of the others. A new copy can be of any part. For a copy that is there already, those that need it are gray, with the reason. A click on a part puts copies of it in the file, and the panel goes on to change which part and how many until it closes.
 
 - `placesFor` in `choices.ts` puts new copies beside what is there, with their long sides next to each other.
 - `state/copies.ts` knows which part is a copy of which, and what follows from that: `dressed` gives a copy the look of its original, and `onOriginal` finds what a face is called there.
@@ -373,8 +377,8 @@ SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, a
 ## Keyboard and focus
 
 - Nothing uses `disabled`. Things that can't be used go grey but can still be focused, and say why.
-- A tool panel puts the cursor in its first field. For something new, Enter is OK. Otherwise Enter in a field saves what was typed, and gives the keyboard to the view. Enter there closes the panel.
-- Esc closes a tool panel. What was changed about something that is there stays, and something new is given up.
+- A tool panel puts the cursor in its first field. Enter in a field saves what was typed, and gives the keyboard to the view. Enter there closes the panel.
+- Esc never discards work. It closes a tool panel, and what was typed stays.
 - Fields in a list keep their text when you leave them. Text that can't be used stays there, with the problem under it.
 - After a mouse click on any button, the view gets the keyboard back. One handler in `commands/shortcuts.ts` does this.
 - What a menu line starts keeps the focus. The menu's own button only gets it back after Esc.
