@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { Box3, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 

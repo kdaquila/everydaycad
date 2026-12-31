@@ -46,6 +46,23 @@ def long_part(studs: int) -> bytes:
     return _join([_studs("Long", studs, 0, "height")])
 
 
+def pegs_and_holes(count: int) -> bytes:
+    """A plate with that many pegs and holes, each on its top in a sketch of its own."""
+    model = ecad.new("Pegs")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(300, 200)
+    top = part.extrude(outline, 10, name="Plate").top
+    for number in range(count):
+        spot = part.add_sketch(f"Spot {number}", on=top)
+        spot.circle(6, at=(15 + 18 * (number % 15), 15 + 18 * (number // 15)))
+        if number % 2:
+            part.cut(spot, name=f"Hole {number}")
+        else:
+            part.extrude(spot, 5, name=f"Peg {number}")
+    return format.to_text(model.file).encode()
+
+
 def rounded_notes(count: int) -> bytes:
     """The same parts, each with its four corners rounded at the end."""
     return _join(
@@ -181,6 +198,10 @@ def main() -> None:
         "one part of 162 steps, near the start": (
             long_part(80),
             (change_step, 1, 8),
+        ),
+        "one plate of 302 steps, the first": (
+            pegs_and_holes(150),
+            (change_step, 0, 10),
         ),
         "88 rounded notes, one changed": (
             rounded_notes(88),

@@ -310,6 +310,7 @@ def test_it_is_kept_beside_the_file_and_needs_the_next_release(
         _ = again.parts["block"].size
 
 
+@pytest.mark.usefixtures("small_pictures")
 def test_what_works_on_a_mesh(make: Make, tmp_path: Path):
     model = ecad.new("Around a block")
     [part] = model.import_file(make(), unit="mm")
@@ -340,7 +341,7 @@ def test_what_works_on_a_mesh(make: Make, tmp_path: Path):
     cuts: list[Mapping[Axis, float] | None] = [None, {"y": 10}, {"x": 110, "z": 7}]
     for cut in cuts:
         picture = model.picture(tmp_path / "a.png", parts=[part], cut=cut)
-        assert picture.stat().st_size > 5000
+        assert picture.stat().st_size > 2000
     model.picture(tmp_path / "a.png", close_up=part, light="studio")
     assert not model.problems
 

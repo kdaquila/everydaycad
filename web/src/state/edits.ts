@@ -522,6 +522,9 @@ export function withNewIds<Data>(
   });
 }
 
+/** Which side of the axis of a revolve something is on, as in `knob/l1(start)`. */
+const OF_SIDE = /\((?:start|middle|end|left|right|above|below)\)/g;
+const compare = (a: string, b: string) => Number(a > b) - Number(a < b);
 const FROM_OTHER = /^from\((.+)\)$/;
 
 /**
@@ -552,15 +555,21 @@ export function inOrder(text: string, steps: string[]): string {
     for (let other = FROM_OTHER.exec(own); other; other = FROM_OTHER.exec(own))
       own = other[1]!.slice(other[1]!.indexOf("/") + 1);
     const isLate =
-      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge)\((?:[a-z]+[0-9]+|back)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
+      !/^(?:top|bottom|start|end|[a-z]+[0-9]+|(?:[a-z]+[0-9]+|ledge|start|end)\((?:[a-z]+[0-9]+|back|start|middle|end|left|right|above|below)\)|.+ at(?: -?[0-9.]+){3} size [0-9.]+)$/.test(
         own.replace(/^tip\((.+)\)$/, "$1"),
       );
     const place = steps.indexOf(made.slice(0, -1));
     const first = made.slice(0, made.indexOf("/"));
-    return { name, step: place < 0 ? steps.indexOf(first) : place, isLate };
+    const plain = name.replace(OF_SIDE, "");
+    return { name, plain, step: place < 0 ? steps.indexOf(first) : place, isLate };
   });
   names.sort(
-    (a, b) => a.step - b.step || Number(a.isLate) - Number(b.isLate) || (a.name < b.name ? -1 : 1),
+    (a, b) =>
+      a.step - b.step ||
+      Number(a.isLate) - Number(b.isLate) ||
+      compare(a.plain, b.plain) ||
+      Number(a.name === a.plain) - Number(b.name === b.plain) ||
+      compare(a.name, b.name),
   );
   return (
     text.slice(0, from) + names.map(({ name }) => name).join("+") + inOrder(text.slice(at), steps)

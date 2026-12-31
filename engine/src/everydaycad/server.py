@@ -205,8 +205,7 @@ class SharedEngine:
             case Loaded(error=None):
                 self.status = Engine(kind="engine", status="ready")
             case Loaded(error=error):
-                message = f"The CAD libraries didn't load: {error}"
-                self.status = Engine(kind="engine", status="failed", message=message)
+                self.status = Engine(kind="engine", status="failed", message=error)
             case _:
                 pass
         for server in self.servers:

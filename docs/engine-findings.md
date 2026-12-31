@@ -85,6 +85,11 @@ Tested later, for [issue 22](https://github.com/kdaquila/everydaycad/issues/22).
   - Corners a hair off the axis are put on it.
   - Lines in a row along the axis are made one, as it can't turn a corner between two of them.
   - After a full turn, a hollow that is closed off by the axis gets a shell of its own. Without that the solid is broken, and nothing says so.
+- **Revolving a full cross section is built since.** The area is split along the axis, and each piece turned by itself.
+  - Below 180 degrees that leaves two solids that share an edge along the axis. Open CASCADE keeps them apart and finds that sound.
+  - At 180 degrees the two are joined, which leaves no seam in flat faces, cylinders and cones. A ball or a dome stays in two faces, as Open CASCADE doesn't join those. So if one side is the mirror image of the other, just one is turned, by 360 degrees. Then a dome is one face. If they differ, such as with a hole on one side only, a dome that is alike on both sides has two.
+  - **A ring from two halves was lost in STEP files,** also when two ordinary steps made it. Joining the halves leaves a face without any edge, not even a seam, and writing a STEP file leaves that out. A ring that is a hollow was filled in, and one on its own made an empty file, and nothing said so. Now such a face gets its seam in [naming.py](../engine/src/everydaycad/naming.py).
+  - **The volume was up to 3% wrong for some shapes at 180 degrees,** and so was the area of a face, though the solid was right. That was where two sides in one straight line made one cone, also with two ordinary steps. When Open CASCADE joins cones, it can put edges at the wrong height on the new one, as it takes the way along the axis for the way along the slope. In space they are right. Now `naming.py` puts them where they are in space.
 - **The names in the table are a suggestion.** They fit the file format and the way names are looked up. Each tool settles its own when it is built.
 - **Fillet, chamfer and shell have to work on `raw`,** where flush faces are still apart, like every other step. On the joined shape, a name would spread over the whole face and stay there after its own piece is cut away.
 - **Sweeping round a sharp turn** needs the "right corner" or "round corner" setting. The kernel's default made a broken solid.
@@ -740,6 +745,36 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 - **A new shape doesn't wait for a save.** Every change is saved now, and saving a file with 760 steps takes 3.5 s. The server answered one thing after the other, so a second change showed only after 3.4 s. Shapes have a line of their own now, and it shows after 0.4–0.75 s.
 - **The page was blocked for up to 1 s at every save** of the file with 190 parts, as the Variables panel went through the whole file each time. It remembers what each step uses now, and the longest block is 0.2 s.
 - **Not better:** saving itself. Most of it is reading and checking the file several times over.
+
+**A part with hundreds of steps.** For [issue 293](https://github.com/kdaquila/everydaycad/issues/293), on a plate with 75 pegs and 75 holes, each in a sketch of its own on its top: 302 steps. Measured on 2026-12-31 in the app, in Chrome, while the PC was busy with other work. The time for the thickness is only the engine's:
+
+| | Before | After |
+|---|---|---|
+| Open the file, until it shows | 27–39 s | 13–17 s |
+| Change the thickness of the plate, until all of it is built | 32 s | 11 s |
+| Delete the last hole, until it is gone from the list | 1.2 s, and then a click in the panel | 0.02 s |
+| The new picture after that | about 2 s | 2.1–2.7 s |
+
+Where the time goes when opening, in the engine, both measured right after each other while the PC was less busy:
+
+| | Before | After |
+|---|---|---|
+| The outline of the face under each sketch, for the page | 10.1 s | 1.6 s |
+| Looking for something broken in each solid | 5.5 s | 1.9 s |
+| Joining and cutting, in Open CASCADE | 3.1 s | 3.0 s |
+| Measuring the volume | 1.8 s | 0.9 s |
+| Names, copies, joining flush faces and all else that builds | 2.3 s | 2.2 s |
+| Drawing | 0.6 s | 0.5 s |
+| All of it | 23.6 s | 10.3 s |
+
+- **The outlines** were worked out with build123d's vectors, 740,000 points in all. Plain numbers give the same.
+- **A solid is looked over once for each step.** It was done again after joining flush faces, also if there were none. build123d's `is_valid` also asks for several cores only when the work is done already, so it never used them. Ours does.
+- **Its volume is remembered,** as the next step compares with it.
+- **Deleting doesn't ask the engine if nothing comes after what goes,** and the file has no joints, copies or arrays. In 1,354 files, from the tests and random ones, taking out a last step never changed anything else.
+- **What is sent is the same to the last byte,** and so are the solids and names, in 1,425 files with all kinds of steps but imports, and in this one. It takes as much memory as before.
+- **Tried, and not worth it:** Open CASCADE's settings for joins and cuts, such as several cores, took 38 instead of 45 ms at best.
+- **What is left grows with the square of the number of steps,** as each one works on the whole part. For much more, steps that don't touch each other would have to be joined and cut all at once.
+- **Saving this file takes about 0.9 s,** and a new picture after deleting waits for it. All outlines are sent each time, 18 MB here.
 
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 

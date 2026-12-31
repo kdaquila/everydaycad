@@ -448,6 +448,15 @@ test("every kind of news is shown, and can be closed", async () => {
   expect(news()).toContain("connection");
 });
 
+test("the news says why the engine didn't start", () => {
+  const engineProblem = "The CAD libraries need libX11.so.6.";
+  act(() => useServer.setState({ engine: "failed", engineProblem }));
+  expect(news()).toContain(engineProblem);
+
+  act(() => useServer.setState({ engine: "ready", engineProblem: undefined }));
+  expect(news()).toBe("");
+});
+
 test("a file is picked from a list", async () => {
   const asked: unknown[] = [];
   const { open } = useServer.getState();

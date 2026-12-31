@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 

@@ -27,7 +27,7 @@ const suites: Suite[] = [
     title: "Engine",
     reports: {
       server: ["server-tests.xml", "saving-tests.xml"],
-      engine: ["engine-tests-1.xml", "engine-tests-2.xml"],
+      engine: ["engine-tests-1.xml", "engine-tests-2.xml", "engine-tests-3.xml"],
     },
     file: (name) => `engine/${name.replaceAll(".", "/")}.py`,
     tag: "`@pytest.mark.dormant` above the test, or `dormant(value)` for one value in `parametrize`",
@@ -36,8 +36,8 @@ const suites: Suite[] = [
     title: "Page",
     reports: {
       page: ["page-tests.xml"],
-      server: ["page-state-tests.xml"],
-      engine: ["page-python-tests.xml"],
+      server: ["page-python-tests.xml"],
+      engine: ["page-tools-tests.xml"],
     },
     file: (name) => `web/${name}`,
     tag: '`test("its name", { tags: "dormant" }, () => …)`',

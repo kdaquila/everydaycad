@@ -155,6 +155,7 @@ function useItems(): Item[] {
   const next = useServer(({ opening, isLeaving, name, stuck, connection }) =>
     (isLeaving || opening !== name) && (stuck || connection !== "connected") ? opening : null,
   );
+  const engineProblem = useServer((server) => server.engineProblem);
   const isSaved = useServer((server) => server.saved);
   const isOnlyHere = useServer((server) => isDraft(server.name));
   const items: Item[] = [];
@@ -183,6 +184,8 @@ function useItems(): Item[] {
       actions: [],
       isProblem: true,
     });
+  if (engineProblem)
+    items.push({ key: "engine", text: engineProblem, actions: [], isProblem: true });
   const clashItems = clashes.map(clashItem);
   // Their version could have something that this page doesn't know.
   items.push(...clashItems.map((item) => (isOutdated ? { ...item, actions: [] } : item)));
@@ -250,7 +253,8 @@ function News({ items }: { items: [Item, ...Item[]] }) {
         <ul className="absolute top-full right-0 z-30 mt-1 max-h-[60vh] w-full min-w-80 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float">
           {items.map((item) => (
             <li key={item.key} className="py-1.5">
-              <p className="wrap-anywhere">{item.text}</p>
+              {/* It can have a command to copy, on a line of its own. */}
+              <p className="wrap-anywhere whitespace-pre-line select-text">{item.text}</p>
               <div className="-mx-2.5 flex flex-wrap items-center">
                 <Actions actions={item.actions} />
                 {item.close && (

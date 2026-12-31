@@ -18,7 +18,8 @@ from typing import Literal
 from build123d import Compound, Edge, Face, GeomType, Solid, Vector, Vertex
 from nanocct import TopoDS
 from nanocct.BOPAlgo import BOPAlgo_GlueEnum
-from nanocct.BRep import BRep_Tool
+from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_BooleanOperation,
     BRepAlgoAPI_Common,
@@ -27,15 +28,19 @@ from nanocct.BRepAlgoAPI import (
     BRepAlgoAPI_Splitter,
 )
 from nanocct.BRepBuilderAPI import BRepBuilderAPI_Copy
+from nanocct.BRepCheck import BRepCheck_Analyzer
 from nanocct.BRepPrimAPI import BRepPrimAPI_MakePrism
 from nanocct.BRepTools import BRepTools_History
-from nanocct.gp import gp_Vec
+from nanocct.ElSLib import ElSLib
+from nanocct.gp import gp_Vec, gp_Vec2d
 from nanocct.NCollection import NCollection_List
+from nanocct.ShapeFix import ShapeFix_Face
 from nanocct.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.doubting import WrongResult, check, is_doubtful
-from everydaycad.format import age, on_copy
+from everydaycad.format import Age, age, on_copy
 from everydaycad.frames import AS_DRAWN, Frames
 from everydaycad.placing import DRAWN, Placing
 from everydaycad.whole import whole_edges
@@ -66,11 +71,23 @@ class NamedSolid:
     """Where the copies on it are, or all of it if it is a copy itself."""
 
     @cached_property
+    def is_valid(self) -> bool:
+        """Whether Open CASCADE finds nothing broken in `raw`."""
+        return is_valid(self.raw)
+
+    @cached_property
+    def volume(self) -> float:
+        """Of `raw`. Quick, but not exact on every part: see `measure.py`."""
+        return self.raw.volume
+
+    @cached_property
     def _merged(self) -> "_Merged":
         # Where round faces just touch, joining faces can break the solid. Then only
         # edges are joined.
         merged = self._merge(faces_too=True)
-        if not merged.shape.is_valid:
+        # Looking for that takes longer than joining, and is no use if nothing was.
+        is_joined = merged.history.HasModified() or merged.history.HasRemoved()
+        if is_joined and not is_valid(merged.shape):
             merged = self._merge(faces_too=False)
         for one in (*merged.names.values(), *merged.edges.values()):
             one.sort(key=self.age)
@@ -84,6 +101,11 @@ class NamedSolid:
             copy = self.copy()
             work = _unify(copy.raw, [copy.kept[it] for it in places], faces_too)
         merged = self._like_raw(work.Shape())
+        for face in merged.faces():
+            if not face.wires():
+                _outline(face)
+            elif face.geom_type == GeomType.CONE:
+                _settle_on_cone(face)
         history = work.History()
         return _Merged(
             merged,
@@ -242,7 +264,7 @@ class NamedSolid:
             if len({group[face] for face in beside.get(edge, [])}) > 1
         ]
 
-    def age(self, name: str) -> tuple[int, bool, str]:
+    def age(self, name: str) -> Age:
         """Sorts names by the step that made them, and those with an id before those
         that people gave. The first is the one to go by, as later steps can only add
         names after it."""
@@ -313,6 +335,12 @@ class NamedSolid:
     def edge_names(self) -> dict[Edge, list[str]]:
         """The same for every edge. Most have none of their own."""
         return self._merged.edges
+
+
+def is_valid(shape: Solid | Compound) -> bool:
+    """The same as `is_valid` of build123d. That asks for several cores only once the
+    work is done, so it never uses them."""
+    return BRepCheck_Analyzer(shape.wrapped, True, True).IsValid()
 
 
 def _runs_on(edge: Edge, a: Face, b: Face) -> bool:
@@ -546,6 +574,38 @@ def _unify(
         work.KeepShape(edge.wrapped)
     work.Build()
     return work
+
+
+WAYS = TopAbs_Orientation.TopAbs_FORWARD, TopAbs_Orientation.TopAbs_REVERSED
+
+
+def _outline(face: Face) -> None:
+    """A ring made of two halves becomes a face without any edge, not even a seam. STEP
+    files leave out such a face, and nothing says so. This gives it a seam, in place."""
+    plain = TopoDS.Face(face.wrapped.Oriented(TopAbs_Orientation.TopAbs_FORWARD))
+    fix = ShapeFix_Face(plain)
+    fix.FixAddNaturalBound()
+    plain.Free(True)  # Otherwise it can't change, as it is in a solid.
+    for wire in Face(fix.Face()).wires():
+        BRep_Builder().Add(plain, wire.wrapped)
+    plain.Free(False)
+
+
+def _settle_on_cone(face: Face) -> None:
+    """Joining cones that lie in one line can put edges at the wrong place on the new
+    cone: Open CASCADE moves them by what is right along its axis, and not along its
+    slope. In space they are right, so nothing shows, but the volume is wrong. This puts
+    them where they are in space."""
+    cone = BRepAdaptor_Surface(face.wrapped, False).Cone()
+    for edge in face.edges():
+        for way in WAYS:  # A seam has two lines on the cone.
+            turned = TopoDS.Edge(edge.wrapped.Oriented(way))
+            line, start, end = BRep_Tool.CurveOnSurface_s(turned, face.wrapped)
+            middle = (start + end) / 2
+            place = BRepAdaptor_Curve(turned).Value(middle)
+            off = ElSLib.Parameters_s(cone, place)[1] - line.Value(middle).Y()
+            if abs(off) > 1e-7:
+                line.Translate(gp_Vec2d(0, off))
 
 
 def _edges(faces: Iterable[Face]) -> set[Edge]:
