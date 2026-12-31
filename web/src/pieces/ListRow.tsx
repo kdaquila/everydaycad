@@ -178,7 +178,9 @@ export function ListRow({
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.
                 tag && "@max-[13rem]/row:mb-4.5",
-                isFlagged && Boolean(actions) && "group-hover/row:pr-16",
+                // The eye of what is hidden is always there.
+                isFlagged && isFaint && "pr-8",
+                isFlagged && Boolean(actions) && "group-hover/row:pr-24",
               )}
             >
               <Icon name={icon} />
@@ -237,7 +239,7 @@ export function ListRow({
         )}
       </div>
       {/* Beside a message it would wrap in another way, and move the button that you go to click. */}
-      {isFlagged ? <div className="absolute top-0 right-0">{actions}</div> : actions}
+      {isFlagged ? <div className="absolute top-0 right-0 flex">{actions}</div> : actions}
     </div>
   );
 }

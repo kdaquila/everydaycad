@@ -1,4 +1,3 @@
-import { cn } from "cn";
 import { type ComponentProps, memo, type MouseEvent, useEffect, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
@@ -207,7 +206,10 @@ function openMenu(event: MouseEvent, key: string, things: Picked[]) {
   useList.setState({ menu: { key, x, y } });
 }
 
-/** Takes things out of the 3D view, and shows them again. For what is hidden it is always there. */
+/**
+ * Takes things out of the 3D view, and shows them again. For what is hidden it is always there. It is the
+ * last one in every row, so that all of them are in one column.
+ */
 function Eye({ things, name, isHidden }: { things: Picked[]; name: string; isHidden: boolean }) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
@@ -234,24 +236,14 @@ function RowActions({
   things,
   rowKey,
   onEdit,
-  hasRoom,
 }: {
   name: string;
   things: Picked[];
   rowKey: string;
   onEdit?: () => void;
-  /** Whether it takes its room all the time, so that what always shows beside it stays in place. */
-  hasRoom?: boolean;
 }) {
   return (
-    <span
-      className={cn(
-        "shrink-0",
-        hasRoom
-          ? "flex opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100"
-          : "hidden group-hover/row:flex has-focus-visible:flex",
-      )}
-    >
+    <span className="hidden shrink-0 group-hover/row:flex has-focus-visible:flex">
       {onEdit && (
         <Button
           variant="link"
@@ -357,14 +349,8 @@ function PlainRow({
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={
         <>
+          <RowActions name={step.name} things={things} rowKey={key} onEdit={open} />
           {isHidden !== undefined && <Eye things={things} name={step.name} isHidden={isHidden} />}
-          <RowActions
-            name={step.name}
-            things={things}
-            rowKey={key}
-            onEdit={open}
-            hasRoom={isHidden}
-          />
         </>
       }
     />
@@ -538,15 +524,10 @@ const HeadingRow = memo(function HeadingRow({
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={
         <>
+          <RowActions name={name} things={things} rowKey={key} />
           {"id" in of && detail === undefined && (
             <Eye things={things} name={name} isHidden={state.isFaint} />
           )}
-          <RowActions
-            name={name}
-            things={things}
-            rowKey={key}
-            hasRoom={"id" in of && detail === undefined && state.isFaint}
-          />
         </>
       }
     />
@@ -576,8 +557,8 @@ const OriginRow = memo(function OriginRow({
       onContextMenu={(event) => openMenu(event, key, [thing])}
       actions={
         <>
+          <RowActions name={name} things={[thing]} rowKey={key} />
           <Eye things={[thing]} name={name} isHidden={isHidden === true} />
-          <RowActions name={name} things={[thing]} rowKey={key} hasRoom={isHidden} />
         </>
       }
     />
@@ -616,8 +597,8 @@ const FixedRow = memo(function FixedRow({
       onContextMenu={(event) => openMenu(event, rowKey, things)}
       actions={
         <>
+          <RowActions name={name} things={things} rowKey={rowKey} />
           <Eye things={things} name={name} isHidden={state.isFaint} />
-          <RowActions name={name} things={things} rowKey={rowKey} hasRoom={state.isFaint} />
         </>
       }
     />
