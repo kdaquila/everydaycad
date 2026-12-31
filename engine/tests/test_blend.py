@@ -851,6 +851,20 @@ def test_edges_that_only_work_one_after_another():
         assert {face.name for face in part.faces} == names
 
 
+def test_edges_that_are_in_each_others_way_are_refused():
+    """Only a short arc is between the two, so the first one would change the second."""
+    model, part = disc(10, 18)
+    square = part.add_sketch("Square", on="disc/top")
+    square.circle(40)
+    square.rectangle(15, 15, at=(-7.5, -7.5))
+    part.cut(square, 13, name="Square", areas=[square.area_at((18, 0))])
+    for sides in ((1, 2), (2, 1)):
+        edges = [f"disc/top & square-2/l{side}" for side in sides]
+        fillet = part.fillet(edges, 0.5, name="Soft")
+        assert "though it works alone" in problem(model)[1]
+        fillet.remove()
+
+
 def test_edges_that_only_work_in_one_direction():
     """The rounding goes all around the top of the blade. Which edge is picked decides
     which way Open CASCADE follows it, and it only gets there one way."""

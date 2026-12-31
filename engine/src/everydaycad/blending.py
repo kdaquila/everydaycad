@@ -373,10 +373,24 @@ class _Run:
 
 
 def _blend_otherwise(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
-    """After `blend` failed. The reply is as if it had been done at once."""
+    """After `blend` failed. The reply is as if it had been done at once.
+
+    Whether it works doesn't depend on the order in which the edges were picked."""
     solid = _read(data)
-    apart = _apart_from_each_other(solid, _runs(job, solid))
-    return _in_turn(job["kind"], data, apart, has_failed=True)
+    runs = _runs(job, solid)
+    apart = _apart_from_each_other(solid, runs)
+    try:
+        failed = [(run, run.start) for run in runs]
+        return _blend_at_once(job["kind"], data, apart, failed)
+    except Failed:
+        if len(apart) == 1:
+            raise
+        reply, result = _in_halves(job["kind"], data, apart)
+    # With hardly any room between them, the first one can be in the way of the next.
+    other_reply, other = _in_turn(job["kind"], data, apart[::-1])
+    if not _is_alike(reply, result, other_reply, other):
+        raise Failed("crosses")
+    return reply, result
 
 
 def _runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[_Run]:
@@ -405,9 +419,7 @@ def _runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[_Run]:
 
 
 def _apart_from_each_other(solid: TopoDS_Shape, runs: list[_Run]) -> list[list[_Run]]:
-    """Those that share a corner stay together. The others only change each other if
-    there is hardly any room between them, and `_as_one` refuses that. So it makes no
-    difference which is done first."""
+    """Those that share a corner stay together, as it matters which of them is first."""
     edges, corners = number(solid, EDGE), number(solid, VERTEX)
     sets: list[tuple[list[_Run], set[int]]] = []
     for run in runs:
@@ -420,34 +432,53 @@ def _apart_from_each_other(solid: TopoDS_Shape, runs: list[_Run]) -> list[list[_
             together = other[0] + together
             touched |= other[1]
         sets.append((together, touched))
-    return [together for together, _ in sets]
+    found = [sorted(together, key=lambda run: min(run.edges)) for together, _ in sets]
+    return sorted(found, key=lambda together: min(together[0].edges))
 
 
 def _in_turn(
-    kind: str, data: bytes, sets: list[list[_Run]], *, has_failed: bool = False
+    kind: str, data: bytes, sets: list[list[_Run]]
 ) -> tuple[Reply, TopoDS_Shape]:
     """All at once if that works, and otherwise one half after the other."""
-    runs = [run for together in sets for run in together]
-    ways = [[(run, run.start) for run in runs]]
+    try:
+        return _blend_at_once(kind, data, sets)
+    except Failed:
+        if len(sets) == 1:
+            raise
+    return _in_halves(kind, data, sets)
+
+
+def _blend_at_once(
+    kind: str,
+    data: bytes,
+    sets: list[list[_Run]],
+    failed: list[tuple[_Run, int]] | None = None,
+) -> tuple[Reply, TopoDS_Shape]:
+    """`failed` is the way that is known not to work."""
+    way: list[tuple[_Run, int]] = []
+    back: list[tuple[_Run, int]] = []
+    for run in (run for together in sets for run in together):
+        starts = run.start, run.start if run.other_start is None else run.other_start
+        # In the same direction, whichever edge of it was picked.
+        first, other = starts if run.edges[0] <= run.edges[-1] else starts[::-1]
+        way.append((run, first))
+        back.append((run, other))
+    ways = [way]
     if len(sets) == 1:
-        if any(run.other_start is not None for run in runs):
-            other = [run.other_start for run in runs]
-            ways.append(
-                [
-                    (run, run.start if it is None else it)
-                    for run, it in zip(runs, other, strict=True)
-                ]
-            )
-        if len(runs) > 1:
-            ways += [way[::-1] for way in ways]
-    for way in ways[1:] if has_failed else ways:
+        ways += [it for it in (back, way[::-1], back[::-1]) if it not in ways]
+    for it in ways:
+        if it == failed:
+            continue
         try:
-            return _blend_runs(kind, _read(data), way)
+            return _blend_runs(kind, _read(data), it)
         except Exception:  # Any of Open CASCADE's too
             continue
-    if len(sets) == 1:
-        raise Failed("failed")
+    raise Failed("failed")
 
+
+def _in_halves(
+    kind: str, data: bytes, sets: list[list[_Run]]
+) -> tuple[Reply, TopoDS_Shape]:
     half = len(sets) // 2
     first, between = _in_turn(kind, data, sets[:half])
     became = first["edges"]
@@ -471,6 +502,30 @@ def _in_turn(
     return _as_one(first, second), result
 
 
+def _is_alike(
+    reply: Reply, result: TopoDS_Shape, other_reply: Reply, other: TopoDS_Shape
+) -> bool:
+    """Whether the same edges and corners became the same faces."""
+    faces, others = number(result, FACE), number(other, FACE)
+    if faces.Extent() != others.Extent():
+        return False
+
+    def sizes(found: Numbered, made: list[int]) -> list[float]:
+        return sorted(_area(found.FindKey(at + 1))[1] for at in made)
+
+    for what in ("by_edge", "by_corner"):
+        here, there = dict(reply[what]), dict(other_reply[what])
+        if here.keys() != there.keys():
+            return False
+        for at, made in here.items():
+            own, its = sizes(faces, made), sizes(others, there[at])
+            if len(own) != len(its) or any(
+                abs(a - b) > ALIKE * max(a, b) for a, b in zip(own, its, strict=True)
+            ):
+                return False
+    return True
+
+
 def _blend_runs(
     kind: str, solid: TopoDS_Shape, way: list[tuple[_Run, int]]
 ) -> tuple[Reply, TopoDS_Shape]:
@@ -491,8 +546,6 @@ def _blend_runs(
     reply["corners"] = [
         corners.FindIndex(corner) - 1 for corner in each(number(solid, VERTEX))
     ]
-    news = number(result, FACE)
-    reply["left_alone"] = [news.Contains(face) for face in each(number(solid, FACE))]
     return reply, result
 
 
@@ -503,6 +556,8 @@ EXACT = {
     GeomAbs_SurfaceType.GeomAbs_Sphere,
     GeomAbs_SurfaceType.GeomAbs_Torus,
 }
+ALIKE = 1e-3
+"""How much of its size a face can differ, as Open CASCADE only comes close to some."""
 CUT_BACK = 1e-4
 """mm. What Open CASCADE takes for the same place along the edges."""
 
@@ -619,9 +674,9 @@ def _as_one(first: Reply, second: Reply) -> Reply:
         return [(was[at], made) for at, made in second[what]]
 
     def both(what: str, olds: list[list[int]]) -> list[tuple[int, list[int]]]:
-        if not all(second["left_alone"][it] for _, news in first[what] for it in news):
-            raise Failed("crosses")  # Then it matters which one was first.
         made = [(at, through(news, second["faces"])) for at, news in first[what]]
+        if not all(news for _, news in made):
+            raise Failed("swallows")
         return sorted(made + before(what, olds))
 
     corners = [[at] if at >= 0 else [] for at in first["corners"]]
@@ -632,10 +687,6 @@ def _as_one(first: Reply, second: Reply) -> Reply:
         "by_corner": both("by_corner", corners),
         "corners": [
             second["corners"][at] if at >= 0 else -1 for at in first["corners"]
-        ],
-        "left_alone": [
-            is_same and all(second["left_alone"][it] for it in news)
-            for is_same, news in zip(first["left_alone"], first["faces"], strict=True)
         ],
     }
 
