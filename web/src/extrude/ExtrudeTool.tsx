@@ -9,7 +9,7 @@ import { useAreasOf, useIsUpToDate } from "@/area/areas";
 import { countGone } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, Extrude } from "@/format";
-import { describe } from "@/model/names";
+import { describe, isKnown } from "@/model/names";
 import { Icon } from "@/pieces/Icon";
 import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
@@ -133,14 +133,12 @@ function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
           onClick={() => choose({ isPickingTarget: !isPickingTarget || !target })}
         >
           {isPickingTarget ? "Click a face in the view" : target ? nameOf(target) : "Pick a face"}
-          {target && !isPickingTarget && (
-            <span className="block text-small text-muted">{target}</span>
-          )}
         </button>
       </div>
       {lost && !target && (
         <p className="text-small wrap-anywhere text-error-text">
-          It went up to {lost}, which isn't there any more. Pick what it should be now.
+          {isKnown(lost, document) ? `${nameOf(lost)}, which it went up to,` : "What it went up to"}{" "}
+          isn't there any more. Pick what it should be now.
         </p>
       )}
       <Targets draft={draft} document={document} label="Faces" />

@@ -546,11 +546,13 @@ test("a lost face can be picked again, from the list as well", async () => {
   open(withStep(cut), [{ where, message: "There's no plate/bottom.", choices: [...choices] }]);
   fireEvent.click(button(/^Pick again/));
   expect(draft()).toMatchObject({ id: "cut", lost: "plate/bottom", isPickingTarget: true });
-  expect(screen.getByText(/It went up to plate\/bottom, which isn't there any more/)).toBeTruthy();
+  expect(
+    screen.getByText(/Bottom of Plate push, which it went up to, isn't there any more/),
+  ).toBeTruthy();
   await settle();
   // To pick from, the view shows the parts as they were before the step.
   expect(looked.at(-1)?.documents[0]?.steps.map(({ id }) => id)).not.toContain("cut");
-  fireEvent.click(screen.getByRole("radio", { name: /plate\/top/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Top of Plate push" }));
   press("Enter");
   expect(last()).toMatchObject({ id: "cut", extent: { kind: "face", face: "plate/top" } });
 });

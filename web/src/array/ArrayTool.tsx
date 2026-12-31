@@ -1,5 +1,5 @@
 import type { EcadDocument } from "@/format";
-import { describe, describeEdge } from "@/model/names";
+import { describe } from "@/model/names";
 import { hover } from "@/model/selection";
 import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -157,7 +157,7 @@ function What({
 const called = (on: string, document: EcadDocument) =>
   !on.includes("/") || itemIn(on, document) || !isLine(on)
     ? nameOf({ as: "round", on }, document)
-    : describeEdge(on, document);
+    : describe({ kind: "edge", part: "", name: on }, document);
 
 /** What it goes along or around. */
 function AxisRow({
@@ -197,9 +197,6 @@ function AxisRow({
               : isOptional
                 ? "Nothing, only move"
                 : "Pick an axis"}
-          {axis?.includes("/") && !isPicking && (
-            <span className="block text-small text-muted">{axis}</span>
-          )}
         </button>
         {isPicking && (
           <ToolGroup label="Axes of the document">
@@ -243,10 +240,11 @@ function AxisRow({
                 className="block w-full rounded-control px-1.5 py-1 text-left hover:bg-raised"
                 onPointerEnter={() => hover(choice)}
                 onPointerLeave={() => hover(null)}
+                onFocus={() => hover(choice)}
+                onBlur={() => hover(null)}
                 onClick={() => chooseAxis(choice.name)}
               >
                 {describe(choice, document)}
-                <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
               </button>
             ))}
           </fieldset>

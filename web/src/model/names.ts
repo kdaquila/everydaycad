@@ -14,6 +14,10 @@ import type { Picked } from "./selection";
 export const stepsIn = (name: string) =>
   [...name.matchAll(/(?<![a-z\d/-])([a-z\d]+(?:-[a-z\d]+)*)\//g)].map((match) => match[1]);
 
+/** Whether every step that a name goes by is there, so that there are words for all of it. */
+export const isKnown = (name: string, document: EcadDocument | undefined) =>
+  stepsIn(name).every((step) => document?.steps.some(({ id }) => id === step));
+
 /** Which width of an extrude it is on, as in `hole/o1(w1)`, or which piece of a path. */
 const TAG = /\((?:[a-z]+\d+(?:-[a-z]+\d+)?|back)\)$/;
 
@@ -60,39 +64,46 @@ const onCopies = (
   copies
     .map(({ array, copy }) => {
       const step = document?.steps.find(({ id }) => id === array);
-      const name = step?.name ?? array;
-      return isMirror(step) ? `, other side of ${name}` : `, copy ${copy} of ${name}`;
+      if (!step) return ", on a copy";
+      return isMirror(step) ? `, other side of ${step.name}` : `, copy ${copy} of ${step.name}`;
     })
     .join("");
 
-/** What to call something, such as "Top of Base plate". */
+/** Nothing for a part that is only being made, as it has no name yet. */
+const of = (name: string) => (name ? ` of ${name}` : "");
+
+/**
+ * What to call something, such as "Top of Base plate". Two things can have the same words. Everything
+ * that people read uses this, and never the engine's name: only Copy name gives that.
+ */
 export function describe(
   { kind, part, name: called }: Picked,
   document: EcadDocument | undefined,
 ): string {
-  const name = onOther(called);
-  const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
+  const own = onOther(called);
+  const name = kind === "edge" ? facesOf(own).join(" & ") : own;
+  const partName = document?.parts.find(({ id }) => id === part)?.name ?? "";
   if (kind === "origin") return originName(called);
-  if (kind === "part") return partName;
+  if (kind === "part") return partName || "New part";
   if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
   if (kind === "rigid_group")
     return document?.rigid_groups?.find(({ id }) => id === name)?.name ?? name;
-  if (kind === "edge") return `Edge of ${partName}`;
-  if (kind === "corner") return `Corner of ${partName}`;
-  if (kind === "spot") return `Point on ${partName}`;
+  if (kind === "corner") return `Corner${of(partName)}`;
+  if (kind === "spot") return partName ? `Point on ${partName}` : "Point";
   if (kind !== "step") {
     const original = onOriginal(useServer.getState().file, document, name);
     if (original.document && original.name !== name) {
       const said = describe({ kind, part, name: original.name }, original.document);
       const copy = partOn(name, document) ?? partName;
-      return said.endsWith(` of ${copy}`) ? said : `${said} on ${copy}`;
+      return !copy || said.endsWith(` of ${copy}`) ? said : `${said} on ${copy}`;
     }
     // What a fillet made says which edge it went on, and that is on the copy.
-    const { name: own, copies } = offArrays(name);
-    if (copies.length && own.split("/")[0] !== name.split("/")[0])
-      return describe({ kind, part, name: own }, document) + onCopies(copies, document);
+    const { name: first, copies } = offArrays(name);
+    if (copies.length && (kind === "edge" || first.split("/")[0] !== name.split("/")[0]))
+      return describe({ kind, part, name: first }, document) + onCopies(copies, document);
   }
   const round = document?.steps.find(({ id }) => id === name.split("/")[0]);
+  if (kind === "edge" && !isMarker(round)) return describeEdge(name, partName, document);
   if (kind === "face" && (round?.kind === "fillet" || round?.kind === "chamfer"))
     return `Face of ${round.name}`;
   if (kind === "face" && round?.kind === "shell") {
@@ -133,51 +144,54 @@ export function describe(
   const drawn = made && drawnIn({ steps: [made] })(made.id, tagged?.slice(side?.length ?? 0) ?? "");
   const sketch = document?.steps.find(({ id }) => id === drawn);
   const line = sketch?.kind === "sketch" ? sketch.shapes.find(({ id }) => id === side) : undefined;
-  if (line?.name) return `${line.name} of ${step?.name ?? partName}`;
-  return `${where} of ${step?.name ?? partName}`;
+  if (line?.name) return line.name + of(step?.name ?? partName);
+  return where + of(step?.name ?? partName);
 }
 
+/** The end of a step that an edge goes around. */
 const END = /\/(top|bottom|start|end|ledge)(?:\(|$)/;
 
-/**
- * The engine's name, short enough to read: `bar/o1 & bar/top, along y`, without the faces where that
- * edge starts and ends. Copy name still gives all of it. A line can break after a hyphen, so it has
- * a minus sign instead.
- */
-export const shortName = (name: string) =>
-  name.replace(
-    /\[from .+, (along [^,\]]+)\]$/,
-    (_, along: string) => `, ${along.replaceAll("-", "−")}`,
-  );
+/** Where an outer bracket or a count starts, as in `plate/top[near hole/o1] (1 of 2)`. */
+const AFTER = /(?:\[.*\]| \(\d+ of \d+\))+$/;
 
-/** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
-export function describeEdge(called: string, document: EcadDocument | undefined): string {
-  const name = onOther(called);
-  const base = name.replace(/\[(?:near|from) .+\]$/, "");
-  const original = onOriginal(useServer.getState().file, document, base);
-  if (original.document && original.name !== base)
-    return `${describeEdge(original.name, original.document)} on ${partOn(name, document)}`;
-  const { name: own, copies } = offArrays(base);
-  if (copies.length) return describeEdge(own, document) + onCopies(copies, document);
-  const nameOf = (id: string | undefined) =>
-    document?.steps.find((step) => step.id === id)?.name ?? id ?? name;
-  const sides = base.split(" & ");
-  const [first, second] = sides.map((side) => side.split("/")[0]);
+/** The faces that an edge is between, without what tells it apart from others like it. */
+function facesOf(edge: string) {
+  const faces: string[] = [];
+  let [from, depth] = [0, 0];
+  for (let at = 0; at < edge.length; at++) {
+    if ("([".includes(edge[at]!)) depth++;
+    else if (")]".includes(edge[at]!)) depth--;
+    else if (!depth && edge.startsWith(" & ", at)) {
+      faces.push(edge.slice(from, at));
+      from = at + 3;
+    }
+  }
+  return [...faces, edge.slice(from)].map((face) => face.replace(AFTER, ""));
+}
+
+const PLACES: Record<string, string> = {
+  top: "Top",
+  bottom: "Bottom",
+  start: "Start",
+  end: "End",
+  ledge: "Ledge",
+};
+
+/** Such as "Top of Base" for an edge around the top, or "Between Base and Hole". */
+function describeEdge(name: string, partName: string, document: EcadDocument | undefined): string {
+  const sides = facesOf(name);
+  const [first, second] = sides.map((side) =>
+    document?.steps.find(({ id }) => id === side.split("/")[0]),
+  );
+  // What an open panel only shows so far isn't in the document yet.
+  if (!first || (sides.length > 1 && !second)) return `Edge${of(partName)}`;
+  if (first.kind === "sketch") return `Line of ${first.name}`;
   // A corner of the outline goes round, so it isn't a corner of the part.
-  const kind = document?.steps.find(({ id }) => id === first)?.kind;
-  if (second === undefined)
-    return `${kind === "revolve" || kind === "sweep" || kind === "import" ? "Edge" : "Corner"} of ${nameOf(first)}`;
-  if (first !== second) return `Between ${nameOf(first)} and ${nameOf(second)}`;
+  if (!second)
+    return `${["revolve", "sweep", "import"].includes(first.kind) ? "Edge" : "Corner"} of ${first.name}`;
+  if (first !== second) return `Between ${first.name} and ${second.name}`;
   const ended = sides.find((side) => END.test(side));
   const end = END.exec(ended ?? "")?.[1];
-  const step = document?.steps.find(({ id }) => id === first);
-  if (step?.kind === "loft" && end) return `${endOf(step, ended)} of ${step.name}`;
-  const places: Record<string, string> = {
-    top: "Top",
-    bottom: "Bottom",
-    start: "Start",
-    end: "End",
-    ledge: "Ledge",
-  };
-  return `${places[end ?? ""] ?? "Edge"} of ${nameOf(first)}`;
+  if (first.kind === "loft" && end) return `${endOf(first, ended)} of ${first.name}`;
+  return `${PLACES[end ?? ""] ?? "Edge"} of ${first.name}`;
 }

@@ -2,7 +2,6 @@ import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
 import type { EcadFile } from "@/format";
-import { shortName } from "@/model/names";
 import { hover, type Picked } from "@/model/selection";
 import type { Thing } from "@/server/messages";
 import { Said } from "@/pieces/Said";
@@ -20,7 +19,11 @@ interface RowProps {
   onChoose: (thing: Thing) => void;
 }
 
-/** A face or an edge in a panel. A lost one can be picked again, in the view or from a list. */
+/**
+ * A face or an edge in a panel. Two can have the same words, so the one under the mouse lights up in
+ * the view. A lost one can be picked again, in the view or
+ * from a list.
+ */
 export function PickedRow(props: RowProps) {
   const { thing, describe, trouble, isReplacing, onRemove, onPickAgain, onChoose } = props;
   const { kind, name } = thing;
@@ -38,16 +41,13 @@ export function PickedRow(props: RowProps) {
         )}
         onPointerEnter={() => hover(thing)}
         onPointerLeave={() => hover(null)}
+        onFocus={() => hover(thing)}
+        onBlur={() => hover(null)}
       >
-        <span className="min-w-0 flex-1 wrap-anywhere">
-          {describe(name)}
-          <span className={cn("block text-small", !trouble && "text-muted")}>
-            {shortName(name)}
-          </span>
-        </span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{describe(name)}</span>
         <button
           type="button"
-          aria-label={`Remove ${name}`}
+          aria-label={`Remove ${describe(name)}`}
           title={`Remove this ${kind}`}
           className="self-start rounded-control px-1.5 hover:bg-raised"
           onClick={onRemove}
@@ -89,9 +89,6 @@ export function PickedRow(props: RowProps) {
               onClick={() => onChoose(choice)}
             >
               {describe(choice.name)}
-              <span className="block text-small wrap-anywhere text-muted">
-                {shortName(choice.name)}
-              </span>
             </button>
           ))}
         </fieldset>

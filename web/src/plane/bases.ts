@@ -446,6 +446,19 @@ export function isAfter({ on, face = "" }: Pick<Base, "on" | "face">, id: string
 
 const SHAPES = { line: "Line", circle: "Circle", arc: "Arc", curve: "Curve", conic: "Conic curve" };
 
+/** Whether it is on a face, an edge or a corner. */
+function kindOf({ as = "flat", at, on, face }: Partial<Base> & { on: string }) {
+  const isEdge = face !== undefined || (as === "spot" ? at === "middle" : as !== "flat");
+  const isRoundEdge = at === "center" && on.includes(" & ");
+  return at === "corner" ? "corner" : (isEdge && as !== "round") || isRoundEdge ? "edge" : "face";
+}
+
+/** The face, edge or corner that a pick is on, for the view to light up. A sketch has none. */
+export const thingOf = (pick: Taken, document: EcadDocument | undefined): Picked | undefined =>
+  pick.on.includes("/") && !itemIn(pick.on, document)
+    ? { kind: kindOf(pick), part: pick.part ?? "", name: pick.on }
+    : undefined;
+
 /** What to call it, such as "Top of Base", "Line of Row" or "Center of Top of Base". */
 export function nameOf(
   { as = "flat", at, on, face, part = "" }: Partial<Base> & { on: string },
@@ -455,14 +468,12 @@ export function nameOf(
   if (ORIGIN_PLANES[on]) return `${on} plane`;
   if (ORIGIN_AXES[on]) return `${on} axis`;
   const { sketch, shape } = itemIn(on, document) ?? {};
-  const isEdge = face !== undefined || (as === "spot" ? at === "middle" : as !== "flat");
-  const isRoundEdge = at === "center" && on.includes(" & ");
-  const kind =
-    at === "corner" ? "corner" : (isEdge && as !== "round") || isRoundEdge ? "edge" : "face";
+  const kind = kindOf({ as, at, on, face });
   const name = sketch
     ? `${shape ? (shape.name ?? SHAPES[shape.kind]) : "Point"} of ${sketch.name}`
     : describe({ kind, part, name: on }, document);
-  return as === "spot" && (at === "middle" || at === "center")
-    ? `${at === "middle" ? "Middle" : "Center"} of ${name}`
-    : name;
+  if (as !== "spot" || (at !== "middle" && at !== "center")) return name;
+  // "Between Base and Hole" doesn't go after "of".
+  const it = name.replace(/^Between /, "the edge between ");
+  return `${at === "middle" ? "Middle" : "Center"} of ${it}`;
 }

@@ -8,9 +8,11 @@ import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
 import { useServer } from "@/server/store";
 import { describe } from "@/model/names";
+import { asShown } from "@/model/said";
+import { hover } from "@/model/selection";
 import { Said } from "@/pieces/Said";
 
-import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
+import { isInView, nameOf, ORIGIN_AXES, pickOrigin, thingOf } from "./bases";
 import {
   askFor,
   choose,
@@ -92,21 +94,33 @@ function From({ draft }: { draft: Draft }) {
 function Picked({ pick, index }: { pick: Taken; index: number }) {
   const document = useCurrentDocument();
   const name = nameOf(pick, document);
+  // Two can have the same words, such as two sides of a part.
+  const light = () => {
+    const thing = thingOf(pick, document);
+    if (thing) hover(asShown(thing));
+  };
   return (
-    <div className="flex items-start gap-1.5">
+    <div
+      className="flex items-start gap-1.5"
+      onPointerEnter={light}
+      onPointerLeave={() => hover(null)}
+      onFocus={light}
+      onBlur={() => hover(null)}
+    >
       <p className="min-w-0 flex-1 wrap-anywhere">
         {name}
-        {isLost(pick) ? (
+        {isLost(pick) && (
           <span className="block text-small text-error-text">Gone. Pick something else.</span>
-        ) : (
-          pick.on.includes("/") && <span className="block text-small text-muted">{pick.on}</span>
         )}
       </p>
       <button
         type="button"
         aria-label={`Take out ${name}`}
         className="flex size-control shrink-0 items-center justify-center rounded-control text-muted hover:bg-raised hover:text-text"
-        onClick={() => unpick(index)}
+        onClick={() => {
+          hover(null);
+          unpick(index);
+        }}
       >
         <Icon name="close" />
       </button>
@@ -184,16 +198,19 @@ function Sides({ pick }: { pick: Taken }) {
         <label
           key={name}
           className="block rounded-control px-1.5 py-1 hover:bg-raised has-checked:bg-selected-row has-focus-visible:outline-2 has-focus-visible:outline-focus"
+          onPointerEnter={() => hover(asShown({ kind: "face", part, name }))}
+          onPointerLeave={() => hover(null)}
         >
           <input
             type="radio"
             name="side"
+            onFocus={() => hover(asShown({ kind: "face", part, name }))}
+            onBlur={() => hover(null)}
             className="sr-only"
             checked={name === face}
             onChange={() => chooseSide(name)}
           />
           {describe({ kind: "face", part, name }, document)}
-          <span className="block text-small wrap-anywhere text-muted">{name}</span>
         </label>
       ))}
     </fieldset>

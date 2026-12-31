@@ -22,7 +22,7 @@ import { useQuick } from "@/quick/state";
 import { askFor as askForPlace } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { useGrouping } from "@/grouping/state";
-import { useSelection } from "@/model/selection";
+import { isSame, useSelection } from "@/model/selection";
 import { askFor } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
@@ -59,7 +59,10 @@ function useIsLong(isGoingOn: boolean) {
 
 /** What the mouse is over, else what just happened, else what is going on. */
 function Message() {
-  const hovered = useSelection((state) => state.hovered);
+  // What is selected by itself is at the right already, with its measurements.
+  const hovered = useSelection(({ hovered: thing, selected: [only, ...others] }) =>
+    only && !others.length && isSame(thing, only) ? null : thing,
+  );
   const said = useWindow((state) => state.hovered || state.notice);
   const exact = useWindow((state) => state.exactNotice);
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));

@@ -2,6 +2,13 @@
 
 How to build a panel that fits in. Run `npm run dev` and open `/gallery.html` to see every piece in every state.
 
+## Words for faces and edges
+
+- **People never see a name that scripts use**, such as `plate/top`. `describe` in `model/names.ts` has the words: "Top of Slab" for a face, "Between Slab and Hole" for an edge. Use it, or `nameOf` in `plane/bases.ts` for what can also be a sketch line, a plane or an axis. Text from the engine goes through `Said`, which puts the same words in.
+- Two things can have the same words. So anything in a panel or a list lights up in the view while the mouse or the focus is on it (`hover`).
+- The exact name only shows where someone needs it: in the message after Copy name, in a message on how to write a name in a file by hand, and in one about something that isn't in the file.
+- At the bottom of the view, what the mouse is over is at the left. What is selected is at the right, with its measurements, and it isn't at the left as well while the mouse is on it. Long words are cut off with "…".
+
 ## Pieces
 
 They are in `web/src/pieces/`. Use these before writing anything new.
@@ -221,7 +228,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - The mouse on a plane, axis or point in the list lights it up in the view, also a hidden one (`hiding/pointed.ts`). That is a store of its own, so that the list isn't drawn again for it.
 - Selecting goes through `model/selection.ts`, like everywhere else. A group isn't a thing of its own there: clicking it selects its steps.
 - It has to stay quick with 200 parts. Every row is remembered (`memo`), so give it things that stay the same object while nothing about it changes, and never look through all steps or problems for each row.
-- **Copy name** (`model/copyName.ts`) is in the Edit menu and in the menu of a part in the list. It copies what Python calls the selected parts, faces, edges and corners, so that people can paste it into a chat with an agent or into a script. That is a name such as `plate/top` for a face, edge or corner, and the id for a part, as two parts can have the same name. Steps and joints are left out: a step can have the same id as a part, so nobody could tell which was meant. Several go on a line each. Something that is only counted, such as `(1 of 2)`, has no name that lasts, so the command is grey and says that. A click on the name at the bottom right does the same.
+- **Copy name** (`model/copyName.ts`) is in the Edit menu and in the menu of a part in the list. It copies what Python calls the selected parts, faces, edges and corners, so that people can paste it into a chat with an agent or into a script. That is a name such as `plate/top` for a face, edge or corner, and the id for a part, as two parts can have the same name. Steps and joints are left out: a step can have the same id as a part, so nobody could tell which was meant. Several go on a line each. Something that is only counted, such as `(1 of 2)`, has no name that lasts, so the command is grey and says that. Its message says what was copied, letter for letter.
 - To let a new kind of step be opened from the list, add it to `openerOf`.
 - Rigid groups have a list under the joints, with the kind `rigid_group`. What goes for joints here goes for them too.
 - Joints have one list of their own under the steps, with relationships in it, in the order of the file. `nameOfKind` says what kind each is. A joint is selected as a `Picked` with the kind `joint`, so tools that take whatever is selected have to skip it.

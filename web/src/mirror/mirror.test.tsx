@@ -230,7 +230,7 @@ test("what it went across is gone, so another can be picked", async () => {
   await does(() => editMirror("left"));
   expect(screen.getAllByText("That face is gone.").length).toBeGreaterThan(0);
   problems = [];
-  await click(/plate\/top/);
+  await click(/^Top of /);
   await click("Close");
   expect(last()).toMatchObject({ across: "plate/top" });
 });

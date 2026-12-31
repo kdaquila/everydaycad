@@ -178,10 +178,11 @@ function Across({ draft, document, trouble }: RowProps) {
                 className="block w-full rounded-control px-1.5 py-1 text-left hover:bg-raised"
                 onPointerEnter={() => hover(choice)}
                 onPointerLeave={() => hover(null)}
+                onFocus={() => hover(choice)}
+                onBlur={() => hover(null)}
                 onClick={() => chooseAcross(choice.name)}
               >
                 {describe(choice, document)}
-                <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
               </button>
             ))}
           </fieldset>

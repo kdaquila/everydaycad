@@ -269,7 +269,10 @@ test("clicking an edge again leaves it out, also by an older name", () => {
   edge("plate/top & plate/l1");
   expect(draft().groups).toEqual([{ edges: [], size: "2" }]);
   edge(BOTTOM);
-  fireEvent.click(button(`Remove ${BOTTOM}`));
+  // It has only words, not what scripts call it.
+  const row = button("Remove Bottom of Slab").parentElement!;
+  expect(row.textContent).toBe("Bottom of Slab✕");
+  fireEvent.click(button("Remove Bottom of Slab"));
   expect(draft().groups).toEqual([{ edges: [], size: "2" }]);
 });
 
@@ -367,7 +370,7 @@ test("a problem goes to the right size when an empty one is before it", async ()
   edge(TOP);
   fireEvent.click(button("+ Another size"));
   edge(BOTTOM);
-  fireEvent.click(button(`Remove ${TOP}`));
+  fireEvent.click(button("Remove Top of Slab"));
   await settle();
   const [, second] = screen.getAllByRole("group", { name: /^Size/ });
   expect(second?.textContent).toContain("Smooth already");
