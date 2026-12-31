@@ -94,7 +94,7 @@ test("names are put in plain words", () => {
 
 test("a name that says where an edge starts and ends is shown without that", () => {
   const name = "bar/o1 & bar/top[from cut/l1, to cut/l5, along x and -y]";
-  expect(shortName(name)).toBe("bar/o1 & bar/top, along x and -y");
+  expect(shortName(name)).toBe("bar/o1 & bar/top, along x and −y");
   const near = "plate/top & housing/o1[near plate/top[near plate/l4]]";
   expect(shortName(near)).toBe(near);
 });

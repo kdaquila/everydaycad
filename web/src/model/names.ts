@@ -141,9 +141,14 @@ const END = /\/(top|bottom|start|end|ledge)(?:\(|$)/;
 
 /**
  * The engine's name, short enough to read: `bar/o1 & bar/top, along y`, without the faces where that
- * edge starts and ends. Copy name still gives all of it.
+ * edge starts and ends. Copy name still gives all of it. A line can break after a hyphen, so it has
+ * a minus sign instead.
  */
-export const shortName = (name: string) => name.replace(/\[from .+, (along [^,\]]+)\]$/, ", $1");
+export const shortName = (name: string) =>
+  name.replace(
+    /\[from .+, (along [^,\]]+)\]$/,
+    (_, along: string) => `, ${along.replaceAll("-", "−")}`,
+  );
 
 /** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
 export function describeEdge(called: string, document: EcadDocument | undefined): string {
