@@ -55,6 +55,7 @@
         { "$ref": "#/$defs/Measured" },
         { "$ref": "#/$defs/Shapes" },
         { "$ref": "#/$defs/Previewed" },
+        { "$ref": "#/$defs/Failing" },
         { "$ref": "#/$defs/Exported" },
         { "$ref": "#/$defs/NotExported" },
         { "$ref": "#/$defs/Renamed" },
@@ -534,6 +535,16 @@
           "type": "string",
           "description": "What went wrong. Left out when it was no longer needed."
         }
+      }
+    },
+    "Failing": {
+      "type": "object",
+      "description": "The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "failing" },
+        "reply_to": { "type": "integer" }
       }
     },
     "Export": {

@@ -235,8 +235,17 @@ class Dropped:
 class Answer:
     asker: int
     reply: (
-        Measured | Pictures | Previewed | mt.NotExported | Imported | Compared | bytes
+        Measured
+        | Pictures
+        | Previewed
+        | mt.Failing
+        | mt.NotExported
+        | Imported
+        | Compared
+        | bytes
     )
+    is_last: bool = True
+    """Whether the job is done with this."""
 
 
 @dataclass(frozen=True)
@@ -437,7 +446,11 @@ class Worker:
         with suppress(EOFError, OSError):
             while not await asyncio.to_thread(pipe.poll, 0.2):
                 pass
-            return await asyncio.to_thread(pipe.recv)
+            got = await asyncio.to_thread(pipe.recv)
+            if not isinstance(got, Answer) or got.is_last:
+                return got
+            self._hear(got)
+            return await self._receive(pipe)
         return None
 
 
@@ -740,7 +753,9 @@ class _Desk:
             if isinstance(job, Draw):
                 return self._draw(job)
             if isinstance(job, Preview):
-                built = self._build(job.build, job.id, job.first)
+                built = self._build(
+                    job.build, job.id, job.first, lambda step: self._stumble(job, step)
+                )
                 return Answer(job.asker, built.message)
             if isinstance(job, After):
                 return self._show_after(job)
@@ -755,6 +770,12 @@ class _Desk:
             return self._measure(job)
         except Outdated:
             return Dropped()
+
+    def _stumble(self, job: Preview, step: str) -> None:
+        """Say already that the step someone waits for doesn't work so far."""
+        if step == job.first and not self._is_dropped:
+            failing = mt.Failing(kind="failing", reply_to=job.id)
+            self._pipe.send(Answer(job.asker, failing, is_last=False))
 
     def _listen(self) -> None:
         with suppress(EOFError, OSError):
@@ -771,6 +792,7 @@ class _Desk:
         data: bytes,
         first: str | None = None,
         only: tuple[str, str] | None = None,
+        stumble: Callable[[str], None] = lambda _: None,
     ) -> "tuple[EcadFile, Rebuild]":
         from everydaycad.memory import Memory
         from everydaycad.rebuild import rebuild
@@ -785,6 +807,7 @@ class _Desk:
             self._imports,
             first,
             only,
+            stumble,
         )
         return file, built
 
@@ -886,7 +909,11 @@ class _Desk:
         return _built(build, message)
 
     def _build(
-        self, build: Build, reply_to: int | None = None, first: str | None = None
+        self,
+        build: Build,
+        reply_to: int | None = None,
+        first: str | None = None,
+        stumble: Callable[[str], None] = lambda _: None,
     ) -> Built:
         from everydaycad.assembling import assemblies
         from everydaycad.drawing import (
@@ -916,7 +943,7 @@ class _Desk:
         lofts: list[mt.LoftShape] = []
         problems: list[Problem] = []
         try:
-            file, built = self._rebuild(build.data, first)
+            file, built = self._rebuild(build.data, first, stumble=stumble)
             if built.ends_at:
                 return self._end_at(build, built, reply_to)
             problems += built.problems

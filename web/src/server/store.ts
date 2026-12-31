@@ -24,6 +24,7 @@ import type {
   Opened,
   PageMessage,
   Pictures,
+  Failing,
   Previewed,
   Problem,
   Save,
@@ -224,8 +225,13 @@ export interface ServerState {
    * Build a version of the open file without saving it. Gives its solids, or why there are none in
    * plain words. Null if a newer one took over, or if there is no connection. Ask again for those.
    * `first` is a step that someone waits for. The answer can end there, if the rest takes long.
+   * `onFailing` is called if that step doesn't work so far, as finding out why can take seconds.
    */
-  showPreview: (file: EcadFile, first?: string) => Promise<Solids | string | null>;
+  showPreview: (
+    file: EcadFile,
+    first?: string,
+    onFailing?: () => void,
+  ) => Promise<Solids | string | null>;
   /**
    * The part of a step as it is right after that, of what is in `solids`. Gives why not in plain words, or
    * null if the file has changed since or there is no connection.
@@ -263,7 +269,7 @@ type Drawn = Previewed & { solids?: Solids };
 /** The reply to an export, with the file itself. */
 type Made = Exported & { data: ExportedFile["data"] };
 type Answer =
-  | Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed | Exported>
+  | Exclude<Extract<ServerMessage, { reply_to: number }>, Previewed | Exported | Failing>
   | Drawn
   | Made;
 /** Only one of these is under way at a time. */
@@ -354,10 +360,13 @@ function serverState(
     /** The last preview, as most of its parts are in the next one too. */
     let previewed: Solids | undefined;
     const asked = new Map<number, (answer: Answer | Failed | null) => void>();
+    /** Who wants to know that a preview doesn't work so far. */
+    const failing = new Map<number, () => void>();
 
     function answer(id: number, message: Answer | Failed | null) {
       asked.get(id)?.(message);
       asked.delete(id);
+      failing.delete(id);
     }
 
     /** Nobody answers what was asked before the connection went. */
@@ -366,7 +375,7 @@ function serverState(
     }
 
     /** Null if there is no connection. */
-    function askAnything(question: object) {
+    function askAnything(question: object, onFailing?: () => void) {
       return new Promise<Answer | Failed | null>((resolve) => {
         if (get().connection !== "connected") {
           resolve(null);
@@ -374,6 +383,7 @@ function serverState(
         }
         const id = ++lastId;
         asked.set(id, resolve);
+        if (onFailing) failing.set(id, onFailing);
         socket?.send(JSON.stringify({ ...question, id }));
       });
     }
@@ -780,6 +790,9 @@ function serverState(
         case "shapes": // These two are only ever sent as a binary message.
         case "exported":
           return;
+        case "failing":
+          failing.get(message.reply_to)?.();
+          break;
         default:
           answer(message.reply_to, message);
       }
@@ -1148,10 +1161,10 @@ function serverState(
         return name ? ask("pictures", { kind: "show_version", name, version }) : null;
       },
 
-      async showPreview(file, first) {
+      async showPreview(file, first, onFailing) {
         const { name } = get();
         const question = { kind: "preview", name, file, ...(first && { first }) };
-        return solidsIn(name ? await askAnything(question) : null);
+        return solidsIn(name ? await askAnything(question, onFailing) : null);
       },
 
       async showAfter(at) {

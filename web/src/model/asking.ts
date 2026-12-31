@@ -9,13 +9,15 @@ const PATIENCE = 300;
 
 /**
  * Lets the engine build versions that aren't saved, for a panel. `wanted` says which one that has to
- * be by now, and `take` gets what came of it, or why it couldn't be tried. `first` is the step that
+ * be by now, and `take` gets what came of it, or why it couldn't be tried. `stumble` is told if it
+ * doesn't work so far, which can be seconds earlier. `first` is the step that
  * someone waits for. An answer can end there, and `take` gets the rest once that is saved and built.
  */
 export function makeAsker(
   wanted: () => EcadFile | undefined,
   take: (file: EcadFile, answer: Solids | string) => void,
   first: () => string | undefined = () => undefined,
+  stumble: (file: EcadFile) => void = () => undefined,
 ) {
   /** What was only built up to a step. */
   let early: EcadFile | undefined;
@@ -37,7 +39,13 @@ export function makeAsker(
     asked = mine;
     void useServer
       .getState()
-      .showPreview(file, first())
+      .showPreview(file, first(), () => {
+        if (asked !== mine) return;
+        // There is nothing to see of it soon, so something newer needn't wait.
+        mine.at = 0;
+        if (wanted() === file) stumble(file);
+        else ask();
+      })
       .then((answer) => {
         if (asked !== mine) return;
         // It may be a little old, but it is newer than what is shown.

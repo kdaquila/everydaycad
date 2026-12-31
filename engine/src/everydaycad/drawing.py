@@ -139,9 +139,9 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
     measured = measure(solid)
     shapes = measured.shapes
     places = {face.shape: place for place, face in enumerate(shapes.faces)}
-    size = solid.shape.bounding_box().diagonal
+    box = solid.shape.bounding_box()
     BRepMesh_IncrementalMesh(
-        solid.shape.wrapped, size * FLATNESS, False, SMOOTHNESS, True
+        solid.shape.wrapped, box.diagonal * FLATNESS, False, SMOOTHNESS, True
     )
     meshes = {face.exact: _mesh(face.exact, marks) for face in measured.faces}
     # An edge takes its points from a face beside it, so that the two always line up.
@@ -171,7 +171,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
         id=id,
         key="",
         volume=volume(solid.shape),
-        middle=middle(solid.shape),
+        middle=middle(solid.shape, box),
         points=int(before[-1]),
         faces=[
             mt.FaceShape(

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from itertools import product
 from typing import Any, Literal
+from weakref import ref
 
 from build123d import Compound, Edge, Face, Solid, Vector, Vertex
 from nanocct import TopoDS
@@ -116,14 +117,16 @@ def blend(
     solid: NamedSolid,
     groups: Sequence[Group],
     keep_going: Callable[[], None] = lambda: None,
+    stumble: Callable[[], None] = lambda: None,
 ) -> NamedSolid:
     """Round or bevel these edges, each with those that it runs on into smoothly.
 
     Raises `NotBlended` if the result wouldn't be a sound solid. Finding out why can
     take seconds, so `keep_going` is called along the way, and can raise to stop it.
+    `stumble` is called once if it doesn't work in the usual way. It mostly fails then.
     """
     work = _Blend(step, kind, solid, keep_going)
-    done = work.attempt(groups)
+    done = work.attempt(groups, stumble)
     if isinstance(done, NamedSolid):
         return done
     try:
@@ -328,6 +331,26 @@ class Namer:
         )
 
 
+class _Tried:
+    """What didn't work on a part and what did, for finding out why something fails.
+
+    While someone picks one edge after the other, much of that is the same each time.
+    Only the last part is known, as it is the one that is worked on."""
+
+    def __init__(self) -> None:
+        self._solid: Callable[[], NamedSolid | None] = lambda: None
+        self._found: dict[object, _No | None] = {}
+
+    def on(self, solid: NamedSolid) -> "dict[object, _No | None]":
+        """By what was tried. None is for what works."""
+        if self._solid() is not solid:
+            self._solid, self._found = ref(solid), {}
+        return self._found
+
+
+_tried = _Tried()
+
+
 class _Blend(Namer):
     def __init__(
         self,
@@ -344,7 +367,31 @@ class _Blend(Namer):
         """Until that crashed or was stopped, as it would for each size after that."""
         self._kind: Kind = kind
 
-    def attempt(self, groups: Sequence[Group]) -> NamedSolid | _No:
+    def attempt(
+        self, groups: Sequence[Group], stumble: Callable[[], None] = lambda: None
+    ) -> NamedSolid | _No:
+        found = self._attempt(groups, stumble)
+        no = found if isinstance(found, _No) else None
+        # What was stopped or crashed can go better the next time.
+        if self._can_be_otherwise and not (no and no.why in {*STOPPED, "crashed"}):
+            _tried.on(self._solid)[self._key(groups)] = no
+        return found
+
+    def _try(self, groups: Sequence[Group]) -> _No | None:
+        """Why not, or None if it works."""
+        known, key = _tried.on(self._solid), self._key(groups)
+        if key in known:
+            self._keep_going()
+            return known[key]
+        found = self.attempt(groups)
+        return found if isinstance(found, _No) else None
+
+    def _key(self, groups: Sequence[Group]) -> object:
+        return self._kind, tuple((it.size, tuple(it.edges)) for it in groups)
+
+    def _attempt(
+        self, groups: Sequence[Group], stumble: Callable[[], None]
+    ) -> NamedSolid | _No:
         solid = self._solid
         whole = solid.whole_edges
         picked, groups = (
@@ -381,6 +428,7 @@ class _Blend(Namer):
         joined = self._ask(solid.shape, groups) if has_seams else None
         if isinstance(joined, Yes) and (done := self._put_back(joined)):
             return done
+        stumble()
         # Only now, so that nothing that works without it has to wait for it.
         if found.why in MAYBE_OTHERWISE and self._can_be_otherwise:
             other = self._ask(solid.raw, raw_groups, otherwise=True)
@@ -407,7 +455,9 @@ class _Blend(Namer):
         otherwise: bool = False,
     ) -> Yes | _No:
         self._keep_going()
-        found = _ask(self._kind, shape, groups, otherwise=otherwise)
+        found = _ask(
+            self._kind, shape, groups, self._keep_going, otherwise=otherwise
+        )
         self.was_slow |= isinstance(found, _No) and found.why in STOPPED
         if otherwise and isinstance(found, _No) and found.why in {*STOPPED, "crashed"}:
             self._can_be_otherwise = False
@@ -433,8 +483,8 @@ class _Blend(Namer):
         left = budget()
         while high - low > 1 and not left.is_spent:
             middle = (low + high) // 2
-            tried = self.attempt(only(flat[:middle]))
-            if isinstance(tried, _No):
+            tried = self._try(only(flat[:middle]))
+            if tried:
                 if tried.why == "busy":
                     raise NotBlended(tried.why, 0, 0, None)
                 high, no = middle, tried
@@ -445,9 +495,9 @@ class _Blend(Namer):
             error = NotBlended(no.why, g, e, None)
             error.is_unsure = True
             raise error
-        alone = self.attempt(only([(g, e)])) if high > 1 else no
+        alone = self._try(only([(g, e)])) if high > 1 else no
         error = NotBlended(no.why, g, e, None)
-        if isinstance(alone, NamedSolid):
+        if alone is None:
             error.alone = True
             raise error
         if alone.why not in {*STOPPED, "crashed", "uneven"}:
@@ -459,8 +509,8 @@ class _Blend(Namer):
         low, high = 0.0, size
         for _ in range(6):
             middle = (low + high) / 2
-            tried = self.attempt([Group(middle, [edge])])
-            if isinstance(tried, NamedSolid):
+            tried = self._try([Group(middle, [edge])])
+            if tried is None:
                 low = middle
             elif tried.why in {*STOPPED, "crashed"}:
                 return None
@@ -603,6 +653,7 @@ def _ask(
     kind: Kind,
     shape: Solid | Compound,
     groups: Iterable[Group],
+    keep_going: Callable[[], None],
     *,
     otherwise: bool = False,
 ) -> Yes | _No:
@@ -620,13 +671,13 @@ def _ask(
     seconds = PATIENCE + len(edges) / 20
     if otherwise:
         job["is_otherwise"] = True
-    found = ask(job, shape, seconds)
+    found = ask(job, shape, seconds, keep_going)
     if isinstance(found, Yes):
         return found
     if found.get("can_be_soft") and found["why"] not in CERTAIN - {"smooth"}:
         # Two curves that stand still where they meet can look smooth, however sharp the
         # corner is. In a job of its own, a crash doesn't take the reason along.
-        soft = ask({**job, "is_soft": True}, shape, seconds)
+        soft = ask({**job, "is_soft": True}, shape, seconds, keep_going)
         if isinstance(soft, Yes):
             return soft
         if soft["why"] == "uneven":
@@ -636,7 +687,10 @@ def _ask(
 
 
 def ask(
-    job: dict[str, Any], shape: Solid | Compound, seconds: float
+    job: dict[str, Any],
+    shape: Solid | Compound,
+    seconds: float,
+    keep_going: Callable[[], None] = lambda: None,
 ) -> Yes | dict[str, Any]:
     """What came of the shape, or `why` not, and what else is known about that.
 
@@ -645,9 +699,9 @@ def ask(
     job = {**job, "seconds": seconds}
     try:
         try:
-            reply, data = _helper.ask(job, sent)
+            reply, data = _helper.ask(job, sent, keep_going)
         except EOFError:  # Something else may have stopped it. A real crash comes back.
-            reply, data = _helper.ask(job, sent)
+            reply, data = _helper.ask(job, sent, keep_going)
     except TookTooLong as error:
         return {"why": "busy" if error.was_busy else "slow"}
     except EOFError:

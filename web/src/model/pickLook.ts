@@ -45,6 +45,8 @@ export interface LookState<Trouble> {
   /** The version that has to be built. Without a step, that is the one from before the step. */
   wanted?: { file: EcadFile; step?: string };
   look?: Look<Trouble>;
+  /** A version that doesn't work so far. The engine still looks for a way, or for the reason. */
+  failing?: EcadFile;
   /** What there was before a step that is in the file already. */
   base?: { file: EcadFile; solids: Solids };
 }
@@ -159,6 +161,7 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
       const { draft } = useDraft.getState();
       return draft && changesOthers?.(draft) ? undefined : get().wanted?.step;
     },
+    (failing) => set({ failing }),
   );
 
   /** What there is to pick from once a new step is saved is what there is now. */

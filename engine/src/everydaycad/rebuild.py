@@ -443,6 +443,7 @@ def rebuild(
     imports: ImportFiles | None = None,
     first: str | None = None,
     only: tuple[str, str] | None = None,
+    stumble: Callable[[str], None] = lambda _: None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -455,6 +456,8 @@ def rebuild(
     `SOON`, this ends there, and `ends_at` says so.
     `only` is a document and one of its steps to end at, however quick the rest is. For
     a sketch, that gives every part as the sketch takes it.
+    `stumble` is called with a fillet or chamfer that doesn't work in the usual way, as
+    finding another way, or the reason, can take seconds.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
@@ -462,10 +465,10 @@ def rebuild(
     memory = Memory() if memory is None else memory
     ending = _Ending(first, only, started)
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
 
 
 @dataclass(frozen=True)
@@ -490,6 +493,7 @@ def _rebuild(
     found: list[Problem],
     imports: ImportFiles,
     ending: _Ending,
+    stumble: Callable[[str], None],
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -499,7 +503,7 @@ def _rebuild(
         except FormulaError as error:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
-    bench = _Bench(memory, imports)
+    bench = _Bench(memory, imports, stumble)
     order = Order(file)
     homes = homes_of(file)
     builders = [
@@ -659,9 +663,12 @@ class _Bench:
     they are at its place in there. So all versions stay. That takes next to nothing, as
     only the memory holds their solids."""
 
-    def __init__(self, memory: Memory, imports: ImportFiles) -> None:
+    def __init__(
+        self, memory: Memory, imports: ImportFiles, stumble: Callable[[str], None]
+    ) -> None:
         self.memory = memory
         self.imports = imports
+        self.stumble = stumble
         self.homes: dict[str, int] = {}
         """The number of the document that each part is in."""
         self.versions: dict[tuple[int, str], list[_Version]] = {}
@@ -1922,7 +1929,11 @@ class _Builder:
         # The key of the part stands for the arrays on it as well.
         key = key_of(self._text(step), before.key)
         arrays = tuple(self._arrays_before(self._index, before))
-        blending = _Blending(step, self._formulas, self._keep_going, arrays)
+        blending = _Blending(
+            *(step, self._formulas, self._keep_going),
+            lambda: self._bench.stumble(step.id),
+            arrays,
+        )
         refused = self._change(step, key, before, blending.build)
         if refused:
             raise WrongFields(refused.wrong)
@@ -3379,6 +3390,7 @@ class _Blending:
     step: Fillet | Chamfer
     formulas: Formulas
     keep_going: Callable[[], None]
+    stumble: Callable[[], None]
     arrays: tuple[Laid, ...] = ()
     """Those on the part. An edge on an original stands for the ones on its copies."""
 
@@ -3413,7 +3425,8 @@ class _Blending:
         if self.arrays:
             self._add_copies(EdgeFinder(part, shapes), groups, called)
         try:
-            return blend(self.step.id, self.step.kind, part, groups, self.keep_going)
+            looking = self.keep_going, self.stumble
+            return blend(self.step.id, self.step.kind, part, groups, *looking)
         except NotBlended as error:
             wrong_one = self._explain(error, groups[error.group].size, called)
             if error.is_hopeless(groups[error.group].size):

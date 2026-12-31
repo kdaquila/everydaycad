@@ -328,6 +328,18 @@ class Previewed(BaseModel):
     """
 
 
+class Failing(BaseModel):
+    """
+    The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["failing"]
+    reply_to: int
+
+
 class Outlined(BaseModel):
     """
     What an outline is of: a sketch, or a flat face of a part.
@@ -2530,6 +2542,7 @@ type ServerMessage = (
     | Measured
     | Shapes
     | Previewed
+    | Failing
     | Exported
     | NotExported
     | Renamed

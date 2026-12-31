@@ -100,6 +100,7 @@ export type ServerMessage =
   | Measured
   | Shapes
   | Previewed
+  | Failing
   | Exported
   | NotExported
   | Renamed
@@ -1522,6 +1523,13 @@ export interface Previewed {
    * What went wrong. Left out when it was no longer needed.
    */
   problem?: string;
+}
+/**
+ * The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.
+ */
+export interface Failing {
+  kind: "failing";
+  reply_to: number;
 }
 /**
  * The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.
