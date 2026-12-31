@@ -9,7 +9,7 @@ import { numberFor } from "@/move/mode";
 import { numberOf } from "@/plane/mode";
 import { DRAFT } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { labelText } from "@/sketch/dimensions/geometry";
+import { labelText } from "@/sketch/dimensions/words";
 import { newFile } from "@/state/edits";
 import { canUndo, hasUnsavedDraft, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";

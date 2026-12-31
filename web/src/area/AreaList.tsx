@@ -1,6 +1,7 @@
 import { sketchIn, useCurrentDocument } from "@/state/file";
+import { useLengths } from "@/units/now";
 
-import { describeAround, describeSize, useAreasOf, useIsUpToDate } from "./areas";
+import { describeAround, useAreasOf, useIsUpToDate } from "./areas";
 import { aimAt, countGone, isChosen, toggleArea } from "./mode";
 import { useAreas } from "./state";
 
@@ -8,6 +9,7 @@ import { useAreas } from "./state";
 export function AreaList() {
   const { picking, aimed } = useAreas();
   const areas = useAreasOf(picking?.sketch);
+  const { area: sizeOf, unit } = useLengths();
   const isNew = useIsUpToDate(picking?.sketch);
   const sketch = sketchIn(useCurrentDocument(), picking?.sketch);
   if (!picking) return null;
@@ -38,7 +40,9 @@ export function AreaList() {
               onBlur={() => aimAt(undefined)}
               onChange={() => toggleArea(area)}
             />
-            <span className={area.problem && "text-unavailable"}>{describeSize(area)}</span>
+            <span className={area.problem && "text-unavailable"}>
+              {sizeOf(area.size)} {unit}²
+            </span>
             <span className="block text-small wrap-anywhere text-muted">
               {area.problem ?? describeAround(area, sketch)}
             </span>

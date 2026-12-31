@@ -4,15 +4,8 @@ import type { Position } from "@/format";
 import { line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
 import { finder } from "@/sketch/where";
 
-import {
-  type Draft,
-  draftAt,
-  drawingOf,
-  labelText,
-  placeLabel,
-  spanOf,
-  switched,
-} from "./geometry";
+import { type Draft, draftAt, drawingOf, placeLabel, spanOf, switched } from "./geometry";
+import { labelText } from "./words";
 
 const sketch = sketchForTest(
   { a: [0, 0], b: [30, 0], c: [0, 0], d: [20, 20], e: [10, 40], m: [50, 10] },

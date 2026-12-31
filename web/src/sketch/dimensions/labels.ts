@@ -9,10 +9,10 @@ import {
   type Draft,
   type Drawing,
   drawingOf,
-  labelText,
   placeLabel,
   spanOf,
 } from "./geometry";
+import { labelText } from "./words";
 
 /* Where the labels of dimensions are in the view, with their lines. */
 
