@@ -55,8 +55,11 @@ export interface DrawingTool {
   click?: (spot: Spot) => void;
   /** A double click, for a tool where that doesn't mean `stop`. */
   doubleClick?: (spot: Spot) => void;
-  /** A right click. Dragging with the right button slides the view. */
-  menu?: (spot: Spot) => void;
+  /**
+   * What a right click here selects, if anything. The tool is put away for that. Dragging with the
+   * right button slides the view.
+   */
+  rightClick?: (spot: Spot) => string[] | undefined;
   /**
    * Enter, Esc, a double click, or another tool was picked. Stop what is being drawn, keep all of it, and say whether there was
    * anything to stop.

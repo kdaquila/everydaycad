@@ -16,16 +16,6 @@ import { pointsOf } from "./reshape";
 
 /* What is selected in the open sketch, what is being dragged, and what is under the mouse. */
 
-export interface MenuAt {
-  /** Where it opens, in the window. */
-  x: number;
-  y: number;
-  /** The point or shape it is about. */
-  id: string;
-  /** How far along a shape it was clicked, from 0 to 1. */
-  along: number;
-}
-
 interface Editing {
   /** The ids of points and shapes, and of constraints and dimensions. */
   selected: string[];
@@ -34,8 +24,7 @@ interface Editing {
   moving?: Sketch;
   /** The points and shapes that have moved in it. */
   moves: string[];
-  menu?: MenuAt;
-  /** What would go if you clicked what the mouse is over in a menu: dimensions and constraints too. */
+  /** What would go if you clicked what the mouse is over in the panel: dimensions and constraints too. */
   doomed: string[];
 }
 
@@ -60,13 +49,12 @@ const itemsIn = (sketch: Sketch | undefined) =>
 
 /** Undo and other programs can take away what is selected. */
 function follow() {
-  const { selected, hovered, menu } = get();
-  if (!selected.length && !hovered && !menu) return;
+  const { selected, hovered } = get();
+  if (!selected.length && !hovered) return;
   const there = itemsIn(openSketch());
   if (selected.some((id) => !there.has(id)))
     set({ selected: selected.filter((id) => there.has(id)) });
   if (hovered && !there.has(hovered)) set({ hovered: undefined });
-  if (menu && !there.has(menu.id)) set({ menu: undefined, doomed: [] });
 }
 /** Calls this when things in the open sketch get other ids, with the new one for each old one. */
 export function onNewItemIds(change: (follow: (id: string) => string) => void) {
@@ -84,11 +72,10 @@ type NewIds = Parameters<Parameters<typeof onNewItemIds>[0]>[0];
 export const aheadOfSelection: ((follow: NewIds) => void)[] = [];
 onNewItemIds((change) => {
   for (const tell of aheadOfSelection) tell(change);
-  const { selected, hovered, menu, doomed } = get();
+  const { selected, hovered, doomed } = get();
   set({
     selected: selected.map(change),
     ...(hovered && { hovered: change(hovered) }),
-    ...(menu && { menu: { ...menu, id: change(menu.id) } }),
     doomed: doomed.map(change),
   });
 });
@@ -184,8 +171,6 @@ export const LINE_REACH = 7;
 export interface Hit {
   id: string;
   kind: "point" | "shape";
-  /** Where on a shape, from 0 at its start to 1 at its end. */
-  along: number;
 }
 
 function nearest<Thing>(things: Thing[], reach: number, offBy: (thing: Thing) => number) {
@@ -222,35 +207,33 @@ export function itemUnder(
   const point = nearest(hasPoints ? [...solved.points] : [], POINT_REACH * pixel, ([, at]) =>
     lengthOf(minus(at, exact)),
   );
-  if (point) return { id: point[0], kind: "point", along: 0 };
+  if (point) return { id: point[0], kind: "point" };
   const near = linesOf(sketch, solved).map(({ id, points }) => ({ id, ...along(points, exact) }));
   const shape = nearest(near, LINE_REACH * pixel, ({ off }) => off);
-  return shape && { id: shape.id, kind: "shape", along: shape.along };
+  return shape && { id: shape.id, kind: "shape" };
+}
+
+/** Where the mouse is on this shape, if it is on it: the place, and how far along, from 0 to 1. */
+export function placeOn(sketch: Sketch, id: string, { exact, pixel }: Aim) {
+  const line = linesOf(sketch).find((each) => each.id === id);
+  const place = line && along(line.points, exact);
+  return place && place.off <= LINE_REACH * pixel ? place : undefined;
 }
 
 function along(points: Position[], at: Position) {
-  let best = { off: Infinity, along: 0 };
+  let best: { off: number; along: number; at: Position } = { off: Infinity, along: 0, at };
   for (let index = 1; index < points.length; index++) {
     const [a, b] = [points[index - 1]!, points[index]!];
     const [way, there] = [minus(b, a), minus(at, a)];
     const length = way[0] ** 2 + way[1] ** 2 || 1;
     const part = Math.min(Math.max((way[0] * there[0] + way[1] * there[1]) / length, 0), 1);
-    const off = lengthOf(minus(there, [way[0] * part, way[1] * part]));
-    if (off < best.off) best = { off, along: (index - 1 + part) / (points.length - 1) };
+    const on: Position = [way[0] * part, way[1] * part];
+    const off = lengthOf(minus(there, on));
+    if (off < best.off)
+      best = { off, along: (index - 1 + part) / (points.length - 1), at: plus(a, on) };
   }
   return best;
 }
-
-/** Opens the menu of what was right-clicked. */
-export function openMenu(spot: Aim & { event: MouseEvent }) {
-  const sketch = openSketch();
-  const hit = sketch && itemUnder(sketch, spot);
-  const { clientX: x, clientY: y } = spot.event;
-  set({ menu: hit && { x, y, id: hit.id, along: hit.along }, hovered: hit?.id });
-  return hit;
-}
-
-export const closeMenu = () => set({ menu: undefined, doomed: [], hovered: undefined });
 
 /** What a drag takes along, which shouldn't be snapped to. */
 export function touching(sketch: Sketch, moving: Set<string>) {

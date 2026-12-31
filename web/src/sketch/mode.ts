@@ -241,6 +241,14 @@ export function startTool(id: string) {
   set({ tool: id });
 }
 
+/** Puts the tool away that is in use. What it has drawn stays. */
+export function putToolAway() {
+  if (!get().tool) return;
+  stopTool();
+  toolCalled(get().tool)?.leave?.();
+  set({ tool: undefined });
+}
+
 /** Saves what was finished already but still waits for the engine, so that undo takes that back. */
 export const settleTool = () => toolCalled(get().tool)?.settle?.();
 

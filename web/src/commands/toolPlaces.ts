@@ -79,7 +79,6 @@ export const TOOL_SECTIONS: ToolSection[] = [
       "edgePolygon",
       "conic",
       "point",
-      "construction",
       "project",
       "trace",
       "mirror",
