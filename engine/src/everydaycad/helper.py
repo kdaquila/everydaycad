@@ -11,9 +11,9 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from collections.abc import Callable
 from threading import Event, Lock, Thread, Timer
 from time import monotonic
 from typing import IO, Any, override
@@ -68,7 +68,7 @@ class Helper:
     ) -> tuple[dict[str, Any], bytes]:
         """`seconds` in the job is how long it may work. Raises `EOFError` if it
         crashed, or `TookTooLong`. `keep_going` is called along the way. What it raises
-        ends the job, unless that is over within `GRACE` anyway."""
+        is raised here, once the job is over or was stopped after `GRACE`."""
         with self._lock:
             if self._process and self._process.poll() is not None:
                 self.stop()  # It died while there was nothing to do.
@@ -83,7 +83,7 @@ class Helper:
             before = other.worked()
             try:
                 try:
-                    self._wait(talk, other, seconds, keep_going)
+                    unwanted = self._wait(talk, other, seconds, keep_going)
                 finally:
                     self.worked += other.worked() - before
                 if not talk.reply:
@@ -91,6 +91,8 @@ class Helper:
             except BaseException:  # Even Ctrl+C, as its reply may still come.
                 self.stop()
                 raise
+            if unwanted:
+                raise unwanted
             return talk.reply
 
     def _wait(
@@ -99,24 +101,29 @@ class Helper:
         other: Other,
         seconds: float,
         keep_going: Callable[[], None],
-    ) -> None:
-        """Nothing in the other process can stop it, as Open CASCADE doesn't let
+    ) -> Exception | None:
+        """What `keep_going` raised, if the job was over soon after that.
+
+        Nothing in the other process can stop it, as Open CASCADE doesn't let
         anything else run there. This one looks often, as Windows only hears Ctrl+C in
         between."""
         before = other.worked()
         end = monotonic() + seconds * BUSY
-        unwanted: float | None = None
+        unwanted: Exception | None = None
+        since = 0.0
         while not talk.is_over.wait(min(LOOK_EVERY, seconds)):
             if other.worked() - before >= seconds:
                 raise TookTooLong
             if monotonic() >= end:
                 raise TookTooLong(was_busy=True)
-            try:
-                keep_going()
-            except Exception:
-                unwanted = unwanted or monotonic()
-                if monotonic() - unwanted >= GRACE:
-                    raise
+            if not unwanted:
+                try:
+                    keep_going()
+                except Exception as error:
+                    unwanted, since = error, monotonic()
+            elif monotonic() - since >= GRACE:
+                raise unwanted
+        return unwanted
 
     def _start(self) -> subprocess.Popen[bytes]:
         # With -P, the files beside it can't be taken for libraries of the same name.

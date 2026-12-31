@@ -102,6 +102,22 @@ test("a version that isn't saved goes to whoever asked, and never to what is sav
   expect(await store.getState().showPreview({ ...file, variables: [], documents: [] })).toBeNull();
 });
 
+test("a preview that fails says so before its answer is there", async () => {
+  const onFailing = vi.fn<() => void>();
+  const answer = store
+    .getState()
+    .showPreview({ ...file, variables: [], documents: [] }, "soft", onFailing);
+  const id = lastId();
+  socket().hear({ kind: "failing", reply_to: id + 1 });
+  expect(onFailing).not.toHaveBeenCalled();
+  socket().hear({ kind: "failing", reply_to: id });
+  expect(onFailing).toHaveBeenCalledOnce();
+  socket().hear(messageForTest(solidForTest(), [], undefined, id));
+  expect(await answer).toMatchObject({ parts: [{ id: "plate" }] });
+  socket().hear({ kind: "failing", reply_to: id });
+  expect(onFailing).toHaveBeenCalledOnce();
+});
+
 test("a measurement goes to whoever asked for it, and is given up when the connection is lost", async () => {
   socket().hear(messageForTest(solidForTest()));
   const first = store.getState().measure(things);

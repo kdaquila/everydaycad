@@ -373,7 +373,8 @@ class _Blend(Namer):
         found = self._attempt(groups, stumble)
         no = found if isinstance(found, _No) else None
         # What was stopped or crashed can go better the next time.
-        if self._can_be_otherwise and not (no and no.why in {*STOPPED, "crashed"}):
+        is_sure = self._can_be_otherwise and not self.was_slow
+        if is_sure and not (no and no.why in {*STOPPED, "crashed"}):
             _tried.on(self._solid)[self._key(groups)] = no
         return found
 
@@ -455,9 +456,7 @@ class _Blend(Namer):
         otherwise: bool = False,
     ) -> Yes | _No:
         self._keep_going()
-        found = _ask(
-            self._kind, shape, groups, self._keep_going, otherwise=otherwise
-        )
+        found = _ask(self._kind, shape, groups, self._keep_going, otherwise=otherwise)
         self.was_slow |= isinstance(found, _No) and found.why in STOPPED
         if otherwise and isinstance(found, _No) and found.why in {*STOPPED, "crashed"}:
             self._can_be_otherwise = False

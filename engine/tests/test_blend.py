@@ -430,6 +430,40 @@ def test_finding_out_why_stops_when_nobody_wants_to_know():
         blend("soft", "fillet", part, [Group(15, edges)], keep_going)
 
 
+def test_says_that_it_fails_before_it_looks_for_the_reason(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    part = box("plate", 20, 20, 8)
+    edges = [found.shape for found in find_shapes(part).edges]
+    heard: list[str] = []
+    real = _helper.ask
+
+    def ask(*args: Any) -> Any:
+        heard.append("asked")
+        return real(*args)
+
+    def stumble() -> None:
+        heard.append("fails")
+
+    monkeypatch.setattr(_helper, "ask", ask)
+    blend("soft", "fillet", part, [Group(1, edges[:1])], stumble=stumble)
+    assert "fails" not in heard
+
+    def fail(some: list[Edge]) -> tuple[NotBlended, int]:
+        heard.clear()
+        with pytest.raises(NotBlended) as caught:
+            blend("soft", "fillet", part, [Group(15, some)], stumble=stumble)
+        assert heard.count("fails") == 1
+        return caught.value, len(heard) - heard.index("fails")
+
+    first, asked = fail(edges)
+    assert asked > 3
+    # The same again needn't be tried again, and gives the same reason.
+    again, fewer = fail(edges)
+    assert fewer < asked
+    assert vars(again) == vars(first)
+
+
 def test_one_edge_by_two_names():
     model, part, _ = plate()
     soft = part.fillet("plate/l1 & plate/l2", 3, name="Soft")

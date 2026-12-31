@@ -433,9 +433,7 @@ def volume(shape: cad.Solid | cad.Compound) -> float:
     return sum(map(_volume, shape.solids()))
 
 
-def middle(
-    shape: cad.Solid | cad.Compound, box: cad.BoundBox | None = None
-) -> Place:
+def middle(shape: cad.Solid | cad.Compound, box: cad.BoundBox | None = None) -> Place:
     """The middle of the box around a part, which it turns around. That box takes long
     to measure on a part with many round faces, so it can be given."""
     return triple((box or shape.bounding_box()).center())
