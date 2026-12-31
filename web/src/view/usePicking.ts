@@ -213,11 +213,11 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     const look = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (pressed || isSketching()) return;
+        // Without a mouse here, it or the keyboard may be on a row in a panel, which lights things up.
+        if (!mouse || pressed || isSketching()) return;
         const taker = takerOf();
-        if (!taker) hover(mouse ? thingAt(element, mouse) : null);
-        // Without a mouse here, the keyboard may be on a button in the panel.
-        else if (mouse) taker.aim(element, mouse);
+        if (taker) taker.aim(element, mouse);
+        else hover(thingAt(element, mouse));
       });
     };
     const onMove = ({ clientX: x, clientY: y, buttons, pointerType, ctrlKey }: PointerEvent) => {
@@ -234,10 +234,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       pressed = undefined;
       look();
     };
-    const onLeave = () => {
+    const onOut = ({ relatedTarget }: PointerEvent) => {
+      if (relatedTarget instanceof Node && element.contains(relatedTarget)) return;
       mouse = undefined;
-      takerOf()?.aim(element, undefined);
-      look();
+      const taker = takerOf();
+      if (taker) taker.aim(element, undefined);
+      else if (!isSketching()) hover(null);
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
@@ -287,7 +289,8 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("pointerdown", onDown, { signal });
     element.addEventListener("pointerup", onUp, { signal });
     element.addEventListener("pointercancel", onUp, { signal });
-    element.addEventListener("pointerleave", onLeave, { signal });
+    // Not `pointerleave`: React tells a row that the mouse is on it before that comes.
+    element.addEventListener("pointerout", onOut, { signal });
     element.addEventListener("click", onClick, { signal });
     element.addEventListener("dblclick", onDoubleClick, { signal });
     element.addEventListener("contextmenu", onMenu, { signal });

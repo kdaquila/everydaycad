@@ -25,7 +25,7 @@ export function Readout() {
         <span className="px-2.5 py-1.5 text-text">{selected.length} selected</span>
       )}
       {only && (
-        <span className="pointer-events-auto max-w-80 min-w-0 px-2.5 py-1.5">
+        <span className="pointer-events-auto px-2.5 py-1.5">
           <ThingName thing={only} />
         </span>
       )}

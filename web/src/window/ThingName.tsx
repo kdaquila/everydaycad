@@ -6,7 +6,7 @@ import type { Picked } from "@/model/selection";
 export function ThingName({ thing }: { thing: Picked }) {
   const words = describe(thing, useCurrentDocument());
   return (
-    <span className="block truncate text-text" title={words}>
+    <span className="block max-w-60 truncate text-text" title={words}>
       {words}
     </span>
   );

@@ -318,6 +318,18 @@ test("Esc and the X keep what was done, and one without edges was never made", (
   expect(steps()).toHaveLength(4);
 });
 
+test("the mouse can go right from the view onto a row, and that lights up", () => {
+  run("fillet");
+  edge(TOP);
+  edge("plate/l2 & plate/top");
+  const view = screen.getByRole("region", { name: "3D view" });
+  const [first] = screen.getAllByRole("button", { name: "Remove Top of Slab" });
+  // A browser sends these two, in this order.
+  fireEvent(view, new PointerEvent("pointerout", { bubbles: true, relatedTarget: first }));
+  fireEvent(view, new PointerEvent("pointerleave", { relatedTarget: first }));
+  expect(useSelection.getState().hovered).toMatchObject({ kind: "edge", name: TOP });
+});
+
 test("what a message lit up goes out along with the message", async () => {
   const where = "documents/d/steps/fillet-1/groups/item 1/radius";
   run("fillet");
