@@ -8,6 +8,7 @@ import { AXES, isAxis } from "./axes";
 import { markerInWords, readMarker } from "./markers";
 import { drawnCalled, kindCalled } from "./others";
 import { isCorner, isOutside } from "./outside";
+import { readQuarter } from "./quarters";
 import { readSide } from "./sides";
 import { itemsOf } from "./tools/editing/reshape";
 
@@ -56,7 +57,14 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
     const marker = readMarker(id);
     if (marker) return markerInWords(marker.kind, step?.name ?? marker.id);
-    const kind = readSide(id) ? "side" : isCorner(id) ? "corner" : "edge";
+    const isTilted = readQuarter(id) !== undefined;
+    const kind = isTilted
+      ? "tilted circle"
+      : readSide(id)
+        ? "side"
+        : isCorner(id)
+          ? "corner"
+          : "edge";
     return step ? `${kind} of ${step.name}` : `outside ${kind}`;
   }
   const shape = sketch.shapes.find((each) => each.id === id);

@@ -8,12 +8,16 @@ import { linesOf } from "./lines";
 import { asDrawn } from "./mirroring";
 import type { Along } from "./outside";
 import { toSpace } from "./plane";
+import { readQuarter } from "./quarters";
 
 /* The points and shapes of other sketches, which a later sketch can be tied to. */
 
-/** The sketch and item that a name such as sketch-1/l1 is for, if there is a sketch with that id. */
+/**
+ * The sketch and item that a name such as sketch-1/l1 is for, if there is a sketch with that id. Part of a
+ * tilted circle there is for that circle.
+ */
 export function drawnCalled(document: EcadDocument | undefined, name: string) {
-  const [id, item, ...more] = name.split("/");
+  const [id, item, ...more] = (readQuarter(name)?.edge ?? name).split("/");
   const other = more.length || item === undefined ? undefined : sketchIn(document, id);
   return other && item !== undefined ? { other, item } : undefined;
 }
@@ -70,7 +74,10 @@ function workOut(other: Sketch, item: string, solved: Solved): Along | undefined
     const isClosed = shape.kind === "circle";
     const bow = isClosed ? undefined : conicOfArc(line.points, [x, y], radius);
     const conic = bow && { points: bow.ends.map(place), rho: bow.rho };
-    return { ...along, center: place([x, y]), radius, closed: isClosed, conic };
+    const center = place([x, y]);
+    const [long, short] = [plane.x, plane.y].map((way) => way.clone().multiplyScalar(radius));
+    const ring = isClosed ? { center, long: long!, short: short!, isCircle: true } : undefined;
+    return { ...along, center, radius, closed: isClosed, conic, ring };
   }
   if (shape.kind === "conic") {
     const ends = endsOf(solved.points, shape);

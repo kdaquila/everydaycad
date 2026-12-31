@@ -22,6 +22,7 @@ import {
 } from "./constraints/pairing";
 import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
 import { changeType } from "./editing/changes";
+import { joinEnds } from "./editing/joining";
 import { clearEditing, hoverItem, onNewItemIds, selectItems, useEditing } from "./editing/editing";
 
 /** What was picked so far, and what a click would pick. Each constraint has its own tool, and they share this. */
@@ -98,7 +99,13 @@ function take(tool: ToolId, spot: Spot) {
   return true;
 }
 
-async function carryOut(outcome: { rules: NewRule[] } | { smooth: string }) {
+async function carryOut(
+  outcome: { rules: NewRule[] } | { smooth: string } | { join: [string, string] },
+) {
+  if ("join" in outcome) {
+    await joinEnds(...outcome.join);
+    return;
+  }
   if ("rules" in outcome) {
     void tryAdding((now, file) => withRules(now, file, outcome.rules));
     return;

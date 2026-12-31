@@ -3,8 +3,8 @@ import { create } from "zustand";
 import { tryAdding } from "@/sketch/adding";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
-import { edgeCalled, WHOLE, whyNotWhole } from "@/sketch/outside";
-import { IS_THERE, isProjected, withProjected } from "@/sketch/projecting";
+import { namesToProject, whyNotWhole } from "@/sketch/outside";
+import { IS_THERE, isProjected, withAll } from "@/sketch/projecting";
 import { drawnNow, openSketch, useSketch } from "@/sketch/state";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { say } from "@/state/window";
@@ -24,8 +24,8 @@ const { getState: get, setState: set } = useProject;
 function whyNot(edge: string) {
   const sketch = openSketch();
   if (!sketch) return "Open a sketch first.";
-  if (isProjected(sketch, edge)) return IS_THERE;
-  return edgeCalled(sketch, edge + WHOLE) ? undefined : whyNotWhole(sketch, edge);
+  if (namesToProject(sketch, edge).every((name) => isProjected(sketch, name))) return IS_THERE;
+  return whyNotWhole(sketch, edge);
 }
 
 function press(spot: Spot) {
@@ -43,10 +43,8 @@ function add(edge: string) {
   const { isConstruction } = useSketch.getState();
   return tryAdding(
     (now, file) => {
-      const seen = edgeCalled(now, edge + WHOLE);
-      // Two quick clicks are only one edge.
-      if (!seen || isProjected(now, edge)) return now;
-      return drawnNow(now, withProjected(file, now, edge, seen).sketch, isConstruction);
+      const next = withAll(file, now, namesToProject(now, edge));
+      return next && next !== now ? drawnNow(now, next, isConstruction) : now;
     },
     { keepRepeats: true },
   );

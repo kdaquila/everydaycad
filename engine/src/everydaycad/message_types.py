@@ -606,6 +606,25 @@ class EdgeConic(BaseModel):
     rho: float
 
 
+class EdgeRing(BaseModel):
+    """
+    A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    center: Place
+    long: Place
+    """
+    From the center to where it is farthest. On a circle, to anywhere on it.
+    """
+    short: Place
+    """
+    From the center to it, square to that.
+    """
+
+
 type FacePlaces = list[int]
 """
 Places in the part's list of faces, starting at 0.
@@ -1380,6 +1399,81 @@ type AreaPicks = dict[str, list[list[str]]]
 """
 The areas of a sketch that each extrude, revolve or sweep takes, by the id of that step. An area goes by the shapes around it.
 """
+
+
+class Join(BaseModel):
+    """
+    Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["join"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    kept: str
+    """
+    The point that stays.
+    """
+    gone: str
+    """
+    The one that goes into it.
+    """
+
+
+class Joined(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joined"]
+    reply_to: int
+    sketch: SketchContent | None = None
+    """
+    Left out if the two can't come together.
+    """
+    problem: str | None = None
+    """
+    Why they can't, in plain words.
+    """
+    clashing: list[str]
+    """
+    The constraints and dimensions that keep them apart.
+    """
+
+
+class Separate(BaseModel):
+    """
+    Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separate"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    point: str
+    """
+    The first shape keeps it, with all that holds it.
+    """
+    new_ids: list[str]
+    """
+    Ids that nothing in the file has or mentions, one for each of the other ends.
+    """
+
+
+class Separated(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separated"]
+    reply_to: int
+    sketch: SketchContent
 
 
 class Trim(BaseModel):
@@ -2160,6 +2254,7 @@ class EdgeShape(BaseModel):
     Of a curve that a sketch could draw as one: its ends, with its handles in between.
     """
     conic: EdgeConic | None = None
+    ring: EdgeRing | None = None
     closed: bool
     """
     Whether it goes all the way round.
@@ -2383,6 +2478,8 @@ type PageMessage = (
     | Sway
     | WorkOut
     | Trim
+    | Join
+    | Separate
     | LookJoints
     | MeetJoint
     | DriveJoint
@@ -2565,6 +2662,8 @@ type ServerMessage = (
     | Swayed
     | WorkedOut
     | Trimmed
+    | Joined
+    | Separated
     | JointsLooked
     | JointMet
     | JointDriven

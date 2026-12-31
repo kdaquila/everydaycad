@@ -186,7 +186,7 @@ def test_what_cannot_be_projected_says_why(plate: Plate):
     before = to_text(plate.model.file)
     lean = plate.model.add_plane("Lean", toward_x=30)
     side = plate.part.add_sketch("Side", on=lean)
-    with pytest.raises(SketchError, match="isn't round"):
+    with pytest.raises(SketchError, match=r"sketch\.quarters\(edge\)"):
         side.project(plate.edge(plate.hole.circle_id))
     with pytest.raises(SketchError, match="straight up"):
         plate.top.project(plate.edge("l1", "l2"))

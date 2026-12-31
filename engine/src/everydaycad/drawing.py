@@ -30,6 +30,7 @@ from everydaycad.places import (
     face_plane,
     is_hollow,
 )
+from everydaycad.quarters import halves, is_ring
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import Found, NameLost
 from everydaycad.sides import turned
@@ -209,6 +210,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
                 )
                 if bow
                 else None,
+                ring=_ring(edge.exact),
                 closed=not edge.ends,
                 names=found.points,
                 faces=found.faces,
@@ -330,6 +332,14 @@ def draw_loft(id: str, lines: Iterable[MeetingLine]) -> mt.LoftShape:
         pin = line.pin or None
         drawn.append(mt.MeetingLine(places=(one, other), at=at, match=pin))
     return mt.LoftShape(id=id, lines=drawn)
+
+
+def _ring(edge: Edge) -> mt.EdgeRing | None:
+    """Exactly, as which way an ellipse is longest can hang on very little."""
+    if not is_ring(edge):
+        return None
+    center, long, short = ((it.X + 0.0, it.Y + 0.0, it.Z + 0.0) for it in halves(edge))
+    return mt.EdgeRing(center=center, long=long, short=short)
 
 
 def _cone(face: Face) -> mt.FaceCone | None:

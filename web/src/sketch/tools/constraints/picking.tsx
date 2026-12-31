@@ -18,6 +18,7 @@ import { cornersOf, squareAt, squareOf } from "@/sketch/originPlanes";
 import {
   edgeCalled,
   isOutside,
+  namesToProject,
   partsToTie,
   piecesOf,
   seenFrom,
@@ -26,11 +27,10 @@ import {
   whyNotMarker,
   whyNotTie,
   whyNotWhole,
-  WHOLE,
 } from "@/sketch/outside";
 import { toSketch, toSpace } from "@/sketch/plane";
 import { flat } from "@/sketch/Planes";
-import { withProjected } from "@/sketch/projecting";
+import { withAll } from "@/sketch/projecting";
 import { sidesOf, type Stretch } from "@/sketch/sides";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
@@ -415,11 +415,10 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
 /** The same for all of an edge or line, as it would be projected. */
 export function LitEdge({ name, isDashed }: { name: string; isDashed?: boolean }) {
   const sketch = useOpenSketch();
-  const seen = sketch && edgeCalled(sketch, name + WHOLE);
   const file = openFile();
-  if (!seen || !file) return null;
+  if (!sketch || !file) return null;
   const empty = { ...sketch, points: [], shapes: [], constraints: [], dimensions: [] };
-  const { points, shapes } = withProjected(file, empty, name, seen).sketch;
+  const { points, shapes } = withAll(file, empty, namesToProject(sketch, name)) ?? empty;
   const places = new Map(points.map(({ id, at }) => [id, at]));
   const drawn = linesOf({ ...empty, points, shapes }, { points: places, radii: new Map() });
   return drawn.map((line) => (

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -88,8 +88,11 @@ const under = () =>
 const drawn = () => shownSketches().length;
 const ids = () => [...useHiding.getState().hidden];
 const row = () => screen.getByRole("button", { name: "Lid" });
-/** The row of the lid, once it says what used it. */
-const piece = () => screen.getByRole("button", { name: /^Lid ?Used by/ });
+/** The row of the lid, once it is inside the combine that used it. */
+const piece = () =>
+  within(screen.getByRole("region", { name: "Lid, used by Joined" })).getByRole("button", {
+    name: "Lid",
+  });
 const press = (code: KeyboardEventInit) =>
   onKeyDown(new KeyboardEvent("keydown", { key: "v", ...code }));
 /** Opens a sketch, without turning the view to it. */

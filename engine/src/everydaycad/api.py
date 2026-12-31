@@ -78,6 +78,7 @@ from everydaycad.placing import AXES, DRAWN, Placing, in_wholes, moving, turning
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
     from build123d import Compound, Solid, Vector
+    from build123d import Edge as ExactEdge
     from build123d import Plane as ExactPlane
 
     from everydaycad.areas import SketchAreas
@@ -6867,9 +6868,10 @@ type Edged = "Edge | str"
 def _edges(
     home: ft.EcadDocument, edges: "Edged | Iterable[Edged]", *, with_sides: bool = False
 ) -> list[str]:
-    """`with_sides` takes side lines of round faces as well, which only a sketch can."""
+    """`with_sides` takes side lines of round faces and quarters of tilted circles as
+    well, which only a sketch can."""
     from everydaycad.measure import Edge
-    from everydaycad.told import read_side
+    from everydaycad.told import read_quarter, read_side
 
     # A script can pass anything.
     is_one = isinstance(edges, str | Edge) or not isinstance(edges, Iterable)
@@ -6882,7 +6884,7 @@ def _edges(
             message = f"Pass edges, or their names, not {type(each).__name__}"
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
-        is_side = with_sides and read_side(name)
+        is_side = with_sides and (read_side(name) or read_quarter(name))
         # `project` says itself what is wrong with a plane.
         if (format.is_plane(name) and not with_sides) or (
             not is_side and format.kind_of(home, name) == "face"
@@ -8116,7 +8118,7 @@ class Edited:
     shapes: list[str]
     """The ids of what the line, arc or curve is now. Empty after `remove_items`."""
     point: str | None
-    """The id of the point that `split` added."""
+    """The id of the point that `split` added, or that `join` or `separate` left."""
     lost: list[str]
     """The constraints and dimensions that went too, as they aren't true any more."""
     moved: list[str]
@@ -8298,6 +8300,58 @@ class Sketch(Step[ft.Sketch]):
         except NameLost as error:
             raise NotFound(str(error)) from error
         return side_names(built.places[self.id].plane, found, name)
+
+    def quarters(self, edge: "Edged") -> list[str]:
+        """The names of the four parts of a circle or ellipse that is tilted, as seen
+        from this sketch, for `project`: `sketch.project(sketch.quarters(edge))`. It is
+        an ellipse then, and each part is a conic. They meet where the ellipse is widest
+        and narrowest, and go on smoothly there. A circle of an earlier sketch goes by
+        its `line_name`.
+
+        In a name such as `peg/o1 & peg/top[quarter x and z]`, the words say which way
+        from the middle that part is, by the axes of the document. Raises `SketchError`
+        for anything that isn't a tilted circle or ellipse."""
+        from everydaycad.places import all_of
+        from everydaycad.quarters import TILTED, quarter_names
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        name = format.with_ids(self._home, _one_edge(self._home, edge))
+        plane, found = self._edge_until_here(name)
+        if all_of(plane, found) != TILTED:
+            message = f"Seen from this sketch, {name} isn't a tilted circle or ellipse"
+            raise SketchError(f"{message}. Pass it to project as it is.")
+        return quarter_names(plane, found, name)
+
+    def _edge_until_here(self, name: str) -> tuple["ExactPlane", "ExactEdge"]:
+        """The plane of this sketch, and an edge or a line of an earlier sketch as it is
+        where this one is made."""
+        from everydaycad.rebuild import edge_drawn
+        from everydaycad.relations import SketchError
+        from everydaycad.shapes import NameLost, find_edge
+
+        built = self._built_until_here()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        plane = built.places[self.id].plane
+        id, _, item = name.partition("/")
+        steps = [step.id for step in self._home.steps]
+        source = next((it for it in self._home.steps if it.id == id), None)
+        if not isinstance(source, ft.Sketch):
+            try:
+                return plane, find_edge(name, built.parts.values())[0]
+            except NameLost as error:
+                raise NotFound(str(error)) from error
+        if steps.index(id) >= steps.index(self.id):
+            message = f'"{name}" is made after this sketch.'
+            raise SketchError(f"{message} Project one that was made before it.")
+        if all(shape.id != item for shape in source.shapes):
+            shapes = [shape.id for shape in source.shapes]
+            message = f'Sketch "{id}" has no shape "{item}".'
+            raise NotFound(f"{message} {instead(item, shapes)}")
+        if id not in built.sketches:
+            raise SketchError(f'Sketch "{id}" has a problem. Fix that first.')
+        return plane, edge_drawn(built.sketches[id], item)
 
     def _built_until_here(self) -> "Rebuild":
         """Every part as it is where this sketch is made. A copy is that of a finished
@@ -8779,6 +8833,55 @@ class Sketch(Step[ft.Sketch]):
             joined=(kept, gone),
         )
 
+    def join(self, a: str, b: str) -> Edited:
+        """Make one point of two ends of lines, arcs, curves or conics, as a corner of a
+        `path` or `rectangle` is. They come together the way `coincident` does it, but
+        there is no constraint. All that used either point goes on with the one that
+        stays, which is `point` of what this gives back. The other id is gone.
+
+        `a` stays, unless later steps only go by `b`, as in the edge `plate/p2`. If they
+        go by both, all of them follow. What says the same twice then goes, and is in
+        `lost`. Raises `SketchError` if the two can't come together. Then nothing
+        changes."""
+        from everydaycad.joining import join
+
+        for id in (a, b):
+            _ = self.point_name(id)  # says so if it isn't there
+        self._check_here()
+        self._motion()  # If it can't be solved as it is, this says so.
+        kept, gone = a, b
+        file, home = self._model.file, self._home
+        if renaming.uses_point(file, home, self.id, b) and not renaming.uses_point(
+            file, home, self.id, a
+        ):
+            kept, gone = b, a
+        self._keep_sides()
+        done = join(self.data, file.variables, self._outside(), kept, gone)
+        shapes = [shape.id for shape, _ in bending.ends_at(done.sketch, kept)]
+        return self._edit(done.sketch, done.place, shapes, kept, merged=(gone, kept))
+
+    def separate(self, point: str) -> Edited:
+        """Give every shape that shares a point an end of its own, in the same spot, so
+        that each can be moved away. The one that comes first in the sketch keeps the
+        point, with its constraints and dimensions, and the names that later steps
+        have for it. The `shapes` of what this gives back are the others, which have
+        new points. A `regular` shape isn't held regular any more."""
+        from everydaycad.joining import separate
+
+        _ = self.point_name(point)
+        self._check_here()
+        self._keep_sides()
+        new_id = format.item_ids(self._model.file, self.data)
+        done = separate(
+            self.data,
+            self._model.file.variables,
+            self._outside(),
+            point,
+            lambda: new_id("p"),
+        )
+        shapes = [*dict.fromkeys(done.ends.values())]
+        return self._edit(done.sketch, done.place, shapes, point)
+
     def bend(self, line: str) -> Edited:
         """Make a curve of a line. It is still straight, with handles to pull on, unless
         a point at its end is smooth. Its corners become "free" points."""
@@ -8935,10 +9038,12 @@ class Sketch(Step[ft.Sketch]):
         *,
         split: tuple[str, str] | None = None,
         joined: tuple[str, str] | None = None,
+        merged: tuple[str, str] | None = None,
     ) -> Edited:
         """Take over the points and lines of `new`. `place` is where everything was.
         `split` are the halves of what was one, and `joined` the one that is left and
-        the one that went into it. Sweeps go on along those."""
+        the one that went into it. Sweeps go on along those. `merged` are a point that
+        went into another one, and that one."""
         self._check_here()
         before = self._model._with_problems()
         left = {rule.id for rule in (*new.constraints, *new.dimensions)}
@@ -8950,6 +9055,8 @@ class Sketch(Step[ft.Sketch]):
         self.data.dimensions = new.dimensions
         if place:
             self._put(place)
+        if merged:
+            renaming.follow_point(self._model.file, self._home, self.id, *merged)
         made: set[str] = set()
         for step in self._home.steps:
             for _, it in _made_from(step, self.id):
@@ -9125,7 +9232,8 @@ class Sketch(Step[ft.Sketch]):
         """Hold two points together, a point on a line, circle or curve, or two lines in
         line. A point on a curve can slide along it, but not past its ends.
         For two circles or arcs, their centers. For an edge that goes through the
-        sketch, the place where it does."""
+        sketch, the place where it does. Two ends stay two points. To make one of them,
+        use `join`."""
         rounds = {
             shape.id: shape.center
             for shape in self.data.shapes
@@ -9522,13 +9630,14 @@ class Sketch(Step[ft.Sketch]):
         straight up. A round one that lies flat becomes a circle or an arc, and one
         along a curve of a sketch a curve. One along a conic of a sketch, or that looks
         like less than half of an ellipse from there, becomes a conic. Raises
-        `SketchError` for anything else, and then nothing changes. A `projected`
+        `SketchError` for anything else, and then nothing changes. A whole circle or
+        ellipse that is tilted comes in as four conics, with `quarters`. A `projected`
         constraint holds each of them. If that is taken out, it is a shape by itself.
         """
         from everydaycad.measure import Edge
         from everydaycad.projecting import add_projected
         from everydaycad.relations import SketchError
-        from everydaycad.told import is_same_side
+        from everydaycad.told import is_same_side, read_quarter
 
         def is_same_edge(a: str, b: str) -> bool:
             return _faces_of(a) == _faces_of(b) or is_same_side(a, b)
@@ -9558,25 +9667,43 @@ class Sketch(Step[ft.Sketch]):
                 raise SketchError(f"{name} is in this sketch already.")
             there.append(name)
         seen = self._all_of(names)
+        # A quarter can go by other words since the circle turned a bit.
+        parts = {
+            (part.faces, tuple(seen[each].points))
+            for each in there
+            if each not in names and each in seen and (part := read_quarter(each))
+        }
+        for name in names:
+            if part := read_quarter(name):
+                if (place := (part.faces, tuple(seen[name].points))) in parts:
+                    raise SketchError(f"{name} is in this sketch already.")
+                parts.add(place)
         new_id = format.item_ids(self._model.file, self.data)
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
         return ids[0] if isinstance(edges, str | Edge) else ids
 
     def project_face(self, face: "Faced") -> list[str]:
         """Add all edges around a face of an earlier part as shapes of this sketch, also
-        those of its holes. Each follows its own edge, as with `project`. Gives back
-        their ids.
+        those of its holes. Each follows its own edge, as with `project`, and a tilted
+        circle comes in as its four `quarters`. Gives back their ids.
 
         It goes by how the face is where this sketch is made, without what comes after
         it. An edge that is added to the face later doesn't come along by itself. Those
         that are in this sketch already stay as they are. If one of the others can't be
         in it, `SketchError` says which ones and why, and then nothing changes."""
+        from everydaycad.places import all_of
+        from everydaycad.quarters import TILTED, quarter_names, quarters, which_quarters
         from everydaycad.relations import SketchError
-        from everydaycad.shapes import NameLost, find, find_shapes
+        from everydaycad.shapes import NameLost, find, find_edge, find_shapes
+        from everydaycad.told import read_quarter
 
         self._check_here()
         name = format.with_ids(self._home, _name(self._home, face))
-        solids = [find_shapes(it) for it in self._built_until_here().parts.values()]
+        built = self._built_until_here()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        plane = built.places[self.id].plane
+        solids = [find_shapes(it) for it in built.parts.values()]
         every = [(shapes, at) for shapes in solids for at in range(len(shapes.faces))]
         try:
             found = find("face", name, [shapes.faces[at] for shapes, at in every])
@@ -9587,19 +9714,34 @@ class Sketch(Step[ft.Sketch]):
         if not around:
             raise SketchError(f"There are no edges around {name}.")
         # The same edge can go by a longer or a shorter name since it was projected.
-        there = set[int]()
+        there: dict[int, list[str]] = {}
         for rule in self.data.constraints:
             if rule.kind == "projected":
+                part = read_quarter(rule.items[1])
+                called, toward = (
+                    (part.edge, part.toward) if part else (rule.items[1], "")
+                )
                 with suppress(NameLost):
-                    there.add(id(around[find("edge", rule.items[1], around)]))
-        names = [edge.name for edge in around if id(edge) not in there]
+                    at = find("edge", called, around)
+                    there.setdefault(at, []).append(toward)
+        names = list[str]()
+        for at, edge in enumerate(around):
+            if all_of(plane, edge.shape) != TILTED:
+                names += [] if "" in there.get(at, []) else [edge.name]
+                continue
+            exact = find_edge(edge.name, built.parts.values())[0]
+            parts = quarters(plane, exact)
+            known = which_quarters(parts, [it for it in there.get(at, []) if it])
+            four = quarter_names(plane, exact, edge.name)
+            names += [it for number, it in enumerate(four) if number not in known]
         if not names:
             message = f"All edges around {name} are in this sketch already."
             raise SketchError(message)
         return self.project(names)
 
     def _all_of(self, edges: Sequence[str]) -> "Outside":
-        """These edges as the sketch sees them. A rebuild only looks for what is
+        """These edges as the sketch sees them, and those that are projected already
+        for as far as they are still there. A rebuild only looks for what is
         mentioned, so this mentions them for a moment."""
         from everydaycad.relations import SketchError
 
@@ -9632,7 +9774,11 @@ class Sketch(Step[ft.Sketch]):
             each = "".join(f"\n- {name}: {why}" for name, why in lost.items())
             message = f"This sketch can't have {len(lost)} of these {len(rules)} edges,"
             raise SketchError(f"{message} so none were added.{each}")
-        return {name: outside[f"{name}{format.WHOLE}"] for name in edges}
+        return {
+            name.removesuffix(format.WHOLE): seen
+            for name, seen in outside.items()
+            if name.endswith(format.WHOLE)
+        }
 
     def _go(
         self,

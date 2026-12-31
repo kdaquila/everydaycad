@@ -63,6 +63,7 @@ from everydaycad.message_types import (
     Grab,
     HoldPart,
     HoldTurn,
+    Join,
     ListVersions,
     Look,
     LookJoints,
@@ -84,6 +85,7 @@ from everydaycad.message_types import (
     Save,
     SaveCopy,
     SaveDraft,
+    Separate,
     ServerMessage,
     Shift,
     ShowAfter,
@@ -522,6 +524,8 @@ class Server:
                 | Sway()
                 | WorkOut()
                 | Trim()
+                | Join()
+                | Separate()
             ):
                 # Not in the worker, where a drag would wait for the solids.
                 return await asyncio.to_thread(page.sketching.answer, message)

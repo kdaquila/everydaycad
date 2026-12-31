@@ -14,8 +14,16 @@ import { Said } from "@/pieces/Said";
 
 import { Icon, type IconName } from "./Icon";
 
-const INDENT = ["", "pl-4", "pl-9", "pl-14"];
-const UNDER_NAME = ["ml-7", "ml-7", "ml-7", "ml-7"];
+const INDENT = [0, 16, 36, 56]; // pixels
+const DEEPER = 12; // for each one after that, so that there is still room for the names
+
+const ROOMY = 230; // pixels. In a list that is narrower than this, the rows are indented less.
+
+/** How far a row starts from the left with this many around it, and with some more on top. */
+export function indentOf(depth: number, more = 0) {
+  const wide = INDENT[depth] ?? INDENT.at(-1)! + (depth - INDENT.length + 1) * DEEPER;
+  return `calc(min(${wide}px, ${((wide / ROOMY) * 100).toFixed(1)}%) + ${more}px)`;
+}
 
 /** Shows what something is when you hover over it. Without a description there is no card at all. */
 function Described({
@@ -85,7 +93,7 @@ export function ListRow({
   /** For the first row of a group. */
   isHeading?: boolean;
   /** How many rows this one is inside. */
-  depth?: 0 | 1 | 2 | 3;
+  depth?: number;
   /** For a row that can hide the ones inside it. */
   fold?: { isFolded: boolean; onFold: () => void };
   isSelected?: boolean;
@@ -130,12 +138,12 @@ export function ListRow({
     <div
       className={cn(
         "group/row relative flex rounded-control hover:bg-raised",
-        INDENT[depth],
-        tag && "@container/row",
+        (tag || depth > 2) && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
       )}
+      style={{ paddingLeft: indentOf(depth) }}
       onContextMenu={onContextMenu}
       onPointerEnter={onPoint && (() => onPoint(true))}
       onPointerLeave={onPoint && (() => onPoint(false))}
@@ -174,6 +182,8 @@ export function ListRow({
             onDoubleClick={onDoubleClick}
           >
             <span
+              // That deep there is little room for the name once the actions are beside it.
+              title={depth > 2 && whyNot === undefined && !description?.trim() ? name : undefined}
               className={cn(
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.
@@ -230,7 +240,7 @@ export function ListRow({
         {fix && (
           <Button
             variant="link"
-            className={cn("mb-1", UNDER_NAME[depth])}
+            className="mb-1 ml-7"
             aria-label={`${fix.name}: ${name}`}
             onClick={fix.run}
           >

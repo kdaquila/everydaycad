@@ -85,6 +85,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - The tools panel has the everyday tools in sight. The rarely used ones of a section are behind "More", in a flap-out that opens beside the panel on a click. Reference geometry (Plane, Axis, Point in space and UCS) is a flap-out of its own. While every tool in one is grey, its row is grey too, but it still opens, so that each can say why. New tools start in one, and all of them stay in the menus at the top.
 - **Customize**, the last line of every flap-out, chooses which tools of that section are in sight, and in which order. That is why the row of a flap-out always stays, even with nothing in it. A tool never leaves its section, so everyone finds it under the same heading. The browser keeps the choice, as it does layouts, and it is the same for every document. A tool that is new in a later version shows up in its default place.
 - Outline is the parts and steps list, grouped by part. Rename and group steps.
+- **A part that a Combine uses up is listed inside that Combine,** with its own steps under it, so that the list reads in the order in which things are made. It can be folded, renamed and edited there. With "Keep the used parts too" on, it stays in the list as a part of its own. Only the list does this: the file and Python have the same parts as before.
 - **Reference geometry** is at the top of the Outline. It has the **Origin**, folded at first: the origin point, the X, Y and Z axis, and the XY, XZ and YZ plane. Then come **Sketches**, with the sketches that are in no part, if there are any, and the planes, axes, points and coordinate systems that are in none. So the Outline has two kinds of things: what is in parts, and what isn't. What is made inside a part stays under that part.
 - **A sketch that only one part uses is in that part,** right before the first step that uses it, also if it was drawn in none. Once a second part uses it, or nothing does any more, it is under Sketches again. What goes with the part goes with it too: hiding, moving and deleting. This is worked out from what uses it and isn't in the file, and Python says the same.
 - What is under Origin is always there. It isn't in the file, and can't be deleted, renamed, grouped or changed. It has the names that files and scripts use: `origin`, `X` and `XY`.
@@ -156,6 +157,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Mirror, copy and paste, project outside edges, and trace a picture.
 - Constraints, dimensions and Project can use the points and lines of an earlier sketch, as they can with edges of parts. Only an earlier one, so nothing goes round in a circle.
 - Project takes one edge, or all edges around a face in one click. Each then follows its own edge, and the file says nothing of the face, so a hole that comes later doesn't come in by itself. If one of them can't be in the sketch, none come in.
+- A circle or ellipse that a sketch sees at a slant comes in as four conics, joined smoothly where it is longest and shortest. A sketch has no ellipse of its own. If it turns so much that it isn't clear which of the four is which, it is flagged, and picking it again replaces all four.
 - Constraints and dimensions can also use corners of parts, and planes, axes, points and coordinate systems made before the sketch. A plane has to stand straight up from it, and is a line there. A coordinate system is only its point. These show while a tool can use them, and one that can't be used says why.
 - A distance to a line outside the sketch, such as an edge, or a horizontal or vertical one to a point there, stays on its side of that when the part changes. If that can't be, it is flagged, and it never jumps over.
 - Pictures to trace stay beside the file, in a folder called `pictures`. The file only has their name and place, so it stays small. Whoever moves the file has to take that folder along.
@@ -177,6 +179,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 ### Constraints
 
 - Coincident covers midpoint, concentric, collinear and pierce, decided by what you click.
+  - On two ends of lines, arcs, curves or conics it makes one point of them, without a constraint. Separate, in the panel of a point, takes it apart again. The line that was drawn first keeps what held the point.
 - Also Horizontal / Vertical, Tangent, Equal, Parallel, Perpendicular, Symmetry and Polygon. Polygon keeps a closed shape's sides equally long and its corners equal.
 - One Dimension tool works out horizontal, vertical or direct distance, radius, diameter and angle.
 - Every constraint has an icon you can click, and every dimension is drawn in full.
