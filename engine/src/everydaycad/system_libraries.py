@@ -29,15 +29,21 @@ class MissingLibraries(ImportError):
 
 def explained(error: ImportError) -> MissingLibraries | None:
     """The same in plain words, if it is about one of those. Otherwise nothing."""
-    text = str(error)
-    if "cannot open shared object file" not in text:
-        return None
-    if not any(text.startswith(f"{name}:") for name in NEEDED):
-        return None
+    cause: BaseException | None = error
+    while cause:
+        if isinstance(cause, MissingLibraries):
+            return cause
+        first = str(cause).partition(": cannot open shared object file")[0]
+        if first in NEEDED and first != str(cause):
+            return _in_words(first)
+        # The CAD libraries only say that they couldn't start, because of the real one.
+        cause = cause.__cause__
+    return None
+
+
+def _in_words(first: str) -> MissingLibraries:
     # Python stops at the first one, so look for the others too.
-    missing = [
-        name for name in NEEDED if text.startswith(f"{name}:") or not _is_there(name)
-    ]
+    missing = [name for name in NEEDED if name == first or not _is_there(name)]
     message = (
         "The CAD libraries need some system libraries that aren't on this computer: "
         f"{', '.join(missing)}."

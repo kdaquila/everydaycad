@@ -72,6 +72,19 @@ def test_leaves_other_errors_alone(text: str):
     assert explained(ImportError(text)) is None
 
 
+def test_finds_it_behind_other_errors(monkeypatch: pytest.MonkeyPatch):
+    """On a real Linux, the CAD libraries put an error of their own around it. That can
+    also happen to the one in plain words, as they load each other."""
+    on(monkeypatch, {"ID": "debian"})
+    outer = ImportError("Encountered an error while initializing the extension.")
+    outer.__cause__ = ImportError(NO_X11)
+    plain = explained(outer)
+    assert "apt install" in str(plain)
+
+    outer.__cause__ = plain
+    assert explained(outer) is plain
+
+
 SCRIPT = """
 import sys
 import everydaycad as ecad
@@ -86,15 +99,21 @@ part.volume
 @pytest.mark.parametrize(
     ("error", "said"),
     [
-        (NO_X11, "MissingLibraries: The CAD libraries need some system libraries"),
-        ("something else", "ImportError: something else"),
+        (
+            f"ImportError('It did not start') from ImportError({NO_X11!r})",
+            "MissingLibraries: The CAD libraries need some system libraries",
+        ),
+        (
+            "ImportError('It did not start') from ImportError('something else')",
+            "ImportError: something else",
+        ),
     ],
 )
 def test_a_script_that_measures_says_it(tmp_path: Path, error: str, said: str):
     """With CAD libraries that don't load, in place of the real ones."""
     for name in ("build123d", "nanocct"):
         (tmp_path / name).mkdir()
-        (tmp_path / name / "__init__.py").write_text(f"raise ImportError({error!r})")
+        (tmp_path / name / "__init__.py").write_text(f"raise {error}")
 
     script = subprocess.run(
         [sys.executable, "-c", SCRIPT, str(tmp_path)],
@@ -106,4 +125,4 @@ def test_a_script_that_measures_says_it(tmp_path: Path, error: str, said: str):
     assert script.returncode == 1
     assert said in script.stderr
     # Python's own words for it only stay where nothing better is known.
-    assert (error in script.stderr) is (error != NO_X11)
+    assert ("It did not start" in script.stderr) is ("something else" in error)
