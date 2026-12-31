@@ -451,7 +451,7 @@ test("the open sketch always shows, and an eye follows its step to a new id", ()
 });
 
 test("a sketch that only one part uses goes along with that, also in the view", () => {
-  const press: Step = {
+  const cutting: Step = {
     id: "press",
     name: "Press",
     kind: "extrude",
@@ -463,7 +463,7 @@ test("a sketch that only one part uses goes along with that, also in the view", 
   const moved = home.parts.map((it) =>
     it.id === "pin" ? { ...it, place: { moved: [0, 0, 50] as [number, number, number] } } : it,
   );
-  open({ ...file, documents: [{ ...home, parts: moved, steps: [sketch("loose"), press] }] });
+  open({ ...file, documents: [{ ...home, parts: moved, steps: [sketch("loose"), cutting] }] });
   const loose = thing("loose");
   expect(drawn()).toBe(0);
   switchHidden([loose]);

@@ -1,4 +1,4 @@
-import type { EcadDocument, Step } from "@/format";
+import type { EcadDocument, Joint, Step } from "@/format";
 
 import { usesOfStep } from "./removing";
 
@@ -16,32 +16,64 @@ export interface Belonging {
   before: string;
 }
 
-const known = new WeakMap<EcadDocument, ReadonlyMap<string, Belonging>>();
+interface Users {
+  /** The parts of what uses it, and nothing for what is in none. */
+  homes: Set<string | undefined>;
+  /** The first step that uses it. Without one, only joints do. */
+  first?: string;
+}
 
-/** The sketches in no part that only one part uses. Another sketch that uses one counts for the part that
- * it belongs to itself. What is in no part, such as an array of whole parts, keeps it out of all of them. */
-export function belongingIn(document: EcadDocument): ReadonlyMap<string, Belonging> {
+interface Known {
+  belonging: ReadonlyMap<string, Belonging>;
+  users: ReadonlyMap<string, Users>;
+}
+
+const known = new WeakMap<EcadDocument, Known>();
+
+/** Which part each place of a joint is on. A joint with only one has that on both. */
+const placesOf = (joint: Joint) => {
+  const places = "sides" in joint ? joint.sides : (joint.places ?? []);
+  return places.map((place, index) => ({
+    place,
+    on: places.length === 1 ? joint.parts : joint.parts.slice(index, index + 1),
+  }));
+};
+
+function workOut(document: EcadDocument): Known {
   const there = known.get(document);
   if (there) return there;
   const parts = new Set(document.parts.map(({ id }) => id));
   const found = new Map<string, Belonging>();
-  /** By the sketch: the parts of what uses it, and the first of those steps. */
-  const users = new Map<string, { homes: Set<string | undefined>; first: string }>();
+  const users = new Map<string, Users>();
+  for (const { place, on } of document.joints.flatMap(placesOf))
+    for (const id of usesOfStep(place))
+      users.set(id, { homes: new Set([...(users.get(id)?.homes ?? []), ...on]) });
   // From the end, so that what uses a sketch is known before the sketch itself.
   for (const step of document.steps.toReversed()) {
     const use = users.get(step.id);
     const [home, ...others] = use?.homes ?? [];
-    if (step.kind === "sketch" && step.part === undefined && use && home !== undefined)
-      if (!others.length && parts.has(home)) found.set(step.id, { part: home, before: use.first });
+    if (step.kind === "sketch" && step.part === undefined && use?.first !== undefined)
+      if (home !== undefined && !others.length && parts.has(home))
+        found.set(step.id, { part: home, before: use.first });
     const own = step.part ?? found.get(step.id)?.part;
     for (const id of usesOfStep(step)) {
       const homes = users.get(id)?.homes ?? new Set();
       users.set(id, { homes: homes.add(own), first: step.id });
     }
   }
-  known.set(document, found);
-  return found;
+  const all = { belonging: found, users };
+  known.set(document, all);
+  return all;
 }
+
+/** The sketches in no part that only one part uses, in its steps or on its side of a joint. Another sketch
+ * that uses one counts for the part that it belongs to itself. What is in no part, such as an array of
+ * whole parts, keeps it out of all of them. */
+export const belongingIn = (document: EcadDocument) => workOut(document).belonging;
+
+/** Whether any part uses a step already. */
+export const isUsedByPart = (id: string, document: EcadDocument) =>
+  [...(workOut(document).users.get(id)?.homes ?? [])].some((home) => home !== undefined);
 
 /** The part that a step is in, or belongs to. */
 export const homeOf = (

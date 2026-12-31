@@ -4218,8 +4218,9 @@ class Part(_Repeats["AnyStep"]):
         return Loft(self._model, step, self._home)
 
     def _take_along(self, sketch: "Sketch") -> None:
-        """What a part is made from is in that part, if it wasn't in one yet."""
-        if sketch.data.part is None:
+        """What a part is made from is in that part, if no other one has or uses it."""
+        others = belonging.parts_using(self._home, sketch.id) - {self.id}
+        if sketch.data.part is None and not others:
             sketch.data.part = self.id
 
     def _check_sketch(self, sketch: "Sketch") -> None:

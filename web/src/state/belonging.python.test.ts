@@ -5,8 +5,9 @@ import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import type { EcadDocument, EcadFile, Sketch, Step } from "../format";
+import type { EcadDocument, EcadFile, Joint, JointPlace, Sketch, Step } from "../format";
 import { belongingIn } from "./belonging";
+import { extrudePart } from "./edits";
 import { planRemoval } from "./removing";
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -39,6 +40,16 @@ const plane = (id: string, on: string, part?: string): Step => ({
   place: { kind: "lean", on, offset: 5 },
 });
 
+const at = (on: string): JointPlace => ({ at: { kind: "point", on: `${on}/p1` } });
+/** Its first place is on the base, and the second one on the arm. */
+const ball = (id: string, one: string, two: string): Joint => ({
+  id,
+  name: id,
+  kind: "ball",
+  parts: ["base", "arm"],
+  places: [at(one), at(two)],
+});
+
 const document: EcadDocument = {
   id: "d",
   name: "D",
@@ -69,8 +80,13 @@ const document: EcadDocument = {
     push("two", "base", "shared"),
     push("three", "arm", "shared"),
     push("four", "arm", "on-guide"),
+    sketch("own-side"),
+    sketch("other-side"),
+    sketch("only-joint"),
+    push("five", "base", "own-side"),
+    push("six", "arm", "other-side"),
   ],
-  joints: [],
+  joints: [ball("held", "own-side", "only-joint"), ball("crossed", "other-side", "only-joint")],
 };
 
 test("the app and Python agree on which part a sketch belongs to, and what goes with that", () => {
@@ -95,9 +111,23 @@ print(json.dumps([belonging_in(document), gone.steps, gone.freed]))`;
     early: "base",
     guide: "arm",
     "on-guide": "arm",
+    "own-side": "base",
     "under-inner": "arm",
   });
   expect(steps).toEqual(expect.arrayContaining(["guide", "on-guide", "under-inner"]));
   expect(JSON.parse(output)).toEqual([homes, steps, freed]);
   expect(belongingIn(document).get("early")?.before).toBe("one");
+});
+
+test("a new part takes a sketch along, unless another part uses that already", () => {
+  const file: EcadFile = { version: 2, variables: [], documents: [document] };
+  const homeAfter = (from: string) => {
+    const extent = { kind: "distance", distance: 5 } as const;
+    const made = extrudePart(file, "d", { partName: "New", name: "Up", sketch: from, extent });
+    const [after] = made.documents;
+    const step = after!.steps.find(({ id }) => id === from)!;
+    return [step.part, belongingIn(after!).get(from)?.part];
+  };
+  expect(homeAfter("unused")).toEqual(["new", undefined]);
+  expect(homeAfter("early")).toEqual([undefined, undefined]);
 });

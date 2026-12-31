@@ -1,4 +1,13 @@
-import type { Combine, EcadDocument, EcadFile, Part, RigidGroup, Step } from "@/format";
+import type {
+  Combine,
+  EcadDocument,
+  EcadFile,
+  JointPlace,
+  Part,
+  RelationshipSide,
+  RigidGroup,
+  Step,
+} from "@/format";
 import { isSame } from "@/isSame";
 import type { PlacedPart } from "@/server/messages";
 
@@ -52,10 +61,10 @@ export interface Removal {
 }
 
 /** Steps are never changed in place, so this is only worked out once for each. */
-const known = new WeakMap<Step, ReadonlySet<string>>();
+const known = new WeakMap<object, ReadonlySet<string>>();
 
-/** The ids of the steps that this one mentions: its sketch, and those in names. */
-export function usesOfStep(step: Step): ReadonlySet<string> {
+/** The ids of the steps that a step or a place of a joint mentions: its sketch, and those in names. */
+export function usesOfStep(step: Step | JointPlace | RelationshipSide): ReadonlySet<string> {
   const found = known.get(step);
   if (found) return found;
   const uses = new Set(
