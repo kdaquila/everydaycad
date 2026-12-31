@@ -223,6 +223,7 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
   return {
     id,
     Options,
+    isPicking: () => useDrawing.getState().placed.length < touches,
     Hint: () => {
       const count = useDrawing((state) => state.placed.length);
       return hints[count];

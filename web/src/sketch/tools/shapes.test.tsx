@@ -71,6 +71,7 @@ function sketch(): Sketch {
 }
 const places = () => sketch().points.map(({ at }) => at);
 const kinds = () => sketch().shapes.map(({ kind }) => kind);
+const guides = () => sketch().shapes.map(({ construction }) => construction === true);
 const ties = () => sketch().constraints.map(({ kind, items }) => [kind, ...items].join(" "));
 const isShown = (text: string) => screen.queryByText(text) !== null;
 
@@ -361,4 +362,69 @@ test("a selected conic can be dragged by its top, and its rho typed", async () =
   expect(document.activeElement).not.toBe(field);
   act(() => void undo());
   expect(rho()).toEqual([0.8]);
+});
+
+const lines = (...ends: [Position, Position][]) =>
+  act(() =>
+    changeSketch(useSketch.getState().open!.id, (now) => ({
+      ...now,
+      points: ends.flatMap(([a, b], index) => [
+        { id: `p${2 * index + 1}`, at: a },
+        { id: `p${2 * index + 2}`, at: b },
+      ]),
+      shapes: ends.map((_, index) => ({
+        id: `l${index + 1}`,
+        kind: "line",
+        start: `p${2 * index + 1}`,
+        end: `p${2 * index + 2}`,
+      })),
+    })),
+  );
+
+test("a circle that touches lines takes them by clicks on them, and nothing else", async () => {
+  lines([[-30, 0], [30, 0]], [[-30, -5], [-30, 30]]); // prettier-ignore
+  pick("touchTwoCircle");
+  await click([10, 20]);
+  expect(isShown("Click a line, arc or circle of this sketch.")).toBe(true);
+  await click([10, 0], [-10, 0]);
+  expect(isShown("That one is picked already.")).toBe(true);
+  await click([-30, 20], [-20, 10]);
+  expect(ties()).toEqual(["tangent l1 o1", "tangent l2 o1"]);
+  expect(sketch().shapes[2]).toMatchObject({ radius: 10 });
+  expect(places()[4]).toEqual([-20, 10]);
+});
+
+test("a tangent arc goes on from an end, and says so elsewhere", async () => {
+  lines([[-30, 0], [0, 0]]); // prettier-ignore
+  pick("tangentArc");
+  await click([-10, 20]);
+  expect(isShown("Click the end of a line or arc.")).toBe(true);
+  await click([0, 0], [20, 20]);
+  expect(sketch().shapes[1]).toMatchObject({ kind: "arc", start: "p2", end: "p3", center: "p4" });
+  expect(places().slice(2)).toEqual([
+    [20, 20],
+    [0, 20],
+  ]);
+  expect(ties()).toEqual(["tangent l1 a1"]);
+});
+
+test("a center arc goes the way that the mouse went, also the long way around", async () => {
+  pick("centerArc");
+  await click([0, 0], [20, 0]);
+  for (const at of [[0, 20], [-20, 0]] satisfies Position[]) await move(at); // prettier-ignore
+  await click([0, -20]);
+  // Counter-clockwise from the first end, for three quarters.
+  expect(sketch().shapes[0]).toMatchObject({ kind: "arc", start: "p2", end: "p3" });
+  await click([0, 0], [20, 0], [0, -20]);
+  expect(sketch().shapes[1]).toMatchObject({ kind: "arc", start: "p3", end: "p2" });
+});
+
+test("while Construction is on, the guides and the shape are all construction lines", async () => {
+  pick("centerRectangle");
+  await click([0, 0], [20, 10]);
+  expect(guides()).toEqual([false, false, false, false, true, true]);
+  await act(undo);
+  act(() => useSketch.setState({ isConstruction: true }));
+  await click([0, 0], [20, 10]);
+  expect(new Set(guides())).toEqual(new Set([true]));
 });

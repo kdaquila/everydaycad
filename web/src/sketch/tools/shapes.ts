@@ -175,6 +175,7 @@ export const tools: DrawingTool[] = [
     ],
     tooSmall: "Click closer to the slot, but not on its middle.",
     whyNot: shapes.whyNotBent,
+    guides: shapes.middleOfArcSlot,
     add: shapes.addArcSlot,
   }),
   byClicks<[Corner]>({

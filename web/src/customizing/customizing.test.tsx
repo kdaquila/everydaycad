@@ -83,11 +83,12 @@ test("dragging moves a tool to the other list and changes the order, and that is
     "Rectangle",
     "More in Sketch",
   ]);
-  drag("Pen", 300, 100 + TOOL * 0.5);
+  // Wherever it is dropped, it goes among the ways to draw a line.
+  drag("Pen", 300, 100 + TOOL * 4.5);
   letGo();
-  expect(namesIn(box).slice(0, 2)).toEqual(["Pen", "Arc"]);
+  expect(namesIn(box).slice(0, 3)).toEqual(["Midpoint line", "Pen", "Center rectangle"]);
   expect(kept().sketch.column).toEqual(["sketch", "circle", "rectangle"]);
-  expect(kept().sketch.flapOut.slice(0, 2)).toEqual(["pen", "arc"]);
+  expect(kept().sketch.flapOut.slice(0, 2)).toEqual(["midLine", "pen"]);
 
   await user.click(button("Close"));
   expect(screen.queryByRole("dialog")).toBeNull();

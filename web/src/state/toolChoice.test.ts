@@ -47,6 +47,19 @@ test("a new tool goes after its neighbor by default, in the column or the flap-o
   });
 });
 
+test("what was kept before there were labels stays, with each tool in its own group", () => {
+  const before = { column: ["slot", "pen"], flapOut: ["mirror", "arc", "rectangle", "circle"] };
+  const { column, flapOut } = listsFrom(before, defaultOf("sketch"));
+  expect(column).toEqual(["sketch", "slot", "pen"]);
+  expect(flapOut.slice(0, 4)).toEqual([
+    "midLine",
+    "centerRectangle",
+    "threeRectangle",
+    "rectangle",
+  ]);
+  expect(flapOut.at(-1)).toBe("trace");
+});
+
 test("tools that are gone, from another section or there twice are left out", () => {
   const kept = {
     column: ["arc", "lathe", "extrude", "arc", 7],

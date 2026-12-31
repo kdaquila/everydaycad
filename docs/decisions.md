@@ -130,8 +130,10 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 
 ### Other shapes
 
-- Rectangle, circle, arc, polygon, slot, point and conic curve, with one way to draw each. Constraints do the rest.
-- A shape tool adds only the constraints that keep its own shape. It never adds dimensions, or ties to other things.
+- Rectangle, circle, arc, polygon, slot, point and conic curve. All but the last two have several ways to draw them, and so does a line, such as a rectangle from its center or a circle through three points.
+- These ways are only shortcuts. They leave the points, lines, construction lines and constraints that someone could have added by hand, and nothing new in the file. Every piece can be changed or deleted afterwards.
+- Each way is a tool of its own, with its own name and icon. They are together in the one "More" menu, under a label for each shape, and the Create menu has a submenu for each.
+- A shape tool adds only the constraints that keep its own shape, and none that says the same twice. It never adds dimensions. It is tied to other things only where they were clicked: a point it goes through, or a line, arc or circle that it touches or goes on from.
 - Construction lines only, with no separate centerline. Dimensioning to one offers the diameter.
 - Mirror, copy and paste, project outside edges, and trace a picture.
 - Constraints, dimensions and Project can use the points and lines of an earlier sketch, as they can with edges of parts. Only an earlier one, so nothing goes round in a circle.

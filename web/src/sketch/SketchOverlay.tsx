@@ -43,7 +43,8 @@ function MarkDot() {
   const isPicking = toolCalled(useSketch((state) => state.tool))?.isPicking;
   // Without a tool, nothing lands anywhere until something is dragged.
   const isDrawing = useSketch((state) => state.tool !== undefined);
-  if (!mark || isPicking || !(isDrawing || isPressTaken())) return null;
+  const isPickingNow = typeof isPicking === "function" ? isPicking() : isPicking;
+  if (!mark || isPickingNow || !(isDrawing || isPressTaken())) return null;
   const { name, pixel } = mark;
   return (
     <div className="absolute" style={{ left: pixel.x, top: pixel.y }} aria-hidden="true">

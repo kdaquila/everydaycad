@@ -21,7 +21,7 @@ const I = {
   revolve: '<path d="M10 2v16"/><path class="f" d="M12 5h4v10h-4z"/><path d="M7 5c-5 2-5 8 0 10"/>',
   sweep: '<path d="M3 16C3 8 9 9 16 4"/><circle class="f" cx="3.5" cy="15" r="2"/>', loft: '<path d="M3 16h14M7 5h6M3 16L7 5M17 16L13 5"/>',
   shell: '<path d="M3 5h14v11H3z"/><path d="M6 5v8h8V5"/>', pattern: '<path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/>',
-  mirror: '<path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z"/>', chamfer: '<path d="M4 17v-7l6-6h7"/>', line: '<path d="M4 16L16 4"/>', arc: '<path d="M4 15a11 11 0 0112-11"/>', spline: '<path d="M3 14c4-14 9 10 14-8"/>',
+  mirror: '<path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z"/>', chamfer: '<path d="M4 17v-7l6-6h7"/>', line: '<path d="M4 16L16 4"/>', arc: '<path d="M4 15a11 11 0 0112-11"/>', slot: '<path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z"/>', polygon: '<path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z"/>', spline: '<path d="M3 14c4-14 9 10 14-8"/>',
   coin: '<path d="M3 15L15 3"/><circle class="f" cx="9" cy="9" r="2.6"/>', hv: '<path d="M3 16h9M16 3v9"/><circle class="f" cx="3.5" cy="16" r="1.7"/><circle class="f" cx="16" cy="3.5" r="1.7"/>',
   mate: '<circle class="f" cx="10" cy="10" r="2"/><path d="M10 10V3M10 10l6 4M10 10l-6 4"/>', part: box, insert: box, undo: '<path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9"/>', redo: '<path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3"/>',
   del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M1.8 9.8L10 3l8.2 6.8M4.5 8v9h11V8"/><path class="f" d="M8.25 17v-5.5h3.5V17z"/>',
@@ -109,6 +109,7 @@ function useField(r) { if (!r.make) return r.src; file().vars.push({ id: uid(), 
 
 /* ---------- actions ---------- */
 const stub = (id, name, menu, icon = id) => ({ id, name, menu, icon, stub: 1 });
+const way = (shape, id, name, icon) => ({ ...stub(id, name, 'Create', icon), shape });
 const A = [
   { id: 'newdoc', name: 'New document', where: 'Documents', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } }, { ...stub('saveas', 'Save as…', 'File', 'save'), key: 'Ctrl Shift S' }, '-',
   stub('import', 'Import from another file…', 'File', 'insert'), '-', stub('step', 'Export STEP…', 'File', 'file'), stub('gltf', 'Export glTF…', 'File', 'file'), stub('stl', 'Export STL or 3MF…', 'File', 'file'),
@@ -117,7 +118,13 @@ const A = [
   { id: 'sketch', name: 'New sketch', menu: 'Create', key: 'S', run: () => newSketch(), desc: 'Starts a 2D drawing on a plane or a flat face.', how: 'Pick the XY, XZ or YZ plane, or click a flat face.' },
   { id: 'rect', name: 'Rectangle', menu: 'Create', key: 'R', run: () => draw('rect'), desc: 'Draws a rectangle from two opposite corners.', how: 'Click one corner, then the other.' },
   { id: 'circle', name: 'Circle', menu: 'Create', key: 'C', run: () => draw('circle'), desc: 'Draws a circle from its center.', how: 'Click the center, then move out to set the radius.' },
-  stub('line', 'Line', 'Create'), stub('arc', 'Arc', 'Create'), stub('spline', 'Spline', 'Create'), '-',
+  // Each way to draw a shape is a tool of its own. In the app these are in the More menu of the tools panel, under the same labels, and Create has a submenu for each shape.
+  way('Line', 'line', 'Line'), way('Line', 'midline', 'Midpoint line', 'line'), way('Line', 'spline', 'Spline'),
+  way('Rectangle', 'centerrect', 'Center rectangle', 'rect'), way('Rectangle', 'rect3', '3-point rectangle', 'rect'),
+  way('Circle', 'circle2', '2-point circle', 'circle'), way('Circle', 'circle3', '3-point circle', 'circle'), way('Circle', 'touch2', '2-tangent circle', 'circle'), way('Circle', 'touch3', '3-tangent circle', 'circle'),
+  way('Arc', 'arc', 'Arc'), way('Arc', 'centerarc', 'Center arc', 'arc'), way('Arc', 'tangentarc', 'Tangent arc', 'arc'),
+  way('Slot', 'slot', 'Slot'), way('Slot', 'centerslot', 'Center slot', 'slot'), way('Slot', 'endslot', 'End-to-end slot', 'slot'), way('Slot', 'arcslot', 'Arc slot', 'slot'),
+  way('Polygon', 'polygon', 'Polygon'), way('Polygon', 'midpolygon', 'Mid-side polygon', 'polygon'), way('Polygon', 'edgepolygon', 'Edge polygon', 'polygon'), '-',
   { id: 'extrude', name: 'Extrude', menu: 'Create', key: 'E', run: () => extrude('Add'), desc: 'Pushes a sketch out into a solid.', how: 'Pick a sketch, then drag the arrow or type a distance.' },
   stub('revolve', 'Revolve', 'Create'), stub('sweep', 'Sweep', 'Create'), stub('loft', 'Loft', 'Create'),
   { id: 'cut', name: 'Cut', menu: 'Modify', key: 'X', run: () => extrude('Remove'), desc: 'Pushes a sketch into a solid to remove material.', how: 'Pick a sketch, then drag the arrow inward or type a depth.' },
@@ -885,7 +892,7 @@ P.actions.el.onclick = e => { const s = e.target.closest('[data-shut]'); if (s) 
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b.dataset.act); });
 document.addEventListener('contextmenu', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); hideCard(); const id = b.dataset.act, g = S.pins.find(p => p[1].includes(id));
-  popup(e.clientX, e.clientY, [{ n: g ? 'Remove from sidebar' : 'Add to sidebar', f: () => { if (g) g[1].splice(g[1].indexOf(id), 1); else { const m = act(id).menu; let t = S.pins.find(p => p[0] === (m === 'Create' && ['line', 'arc', 'spline'].includes(id) ? 'Sketch' : ['Create', 'Modify'].includes(m) ? 'Solid' : m)); if (!t) S.pins.push(t = [m, []]); t[1].push(id); } drawActions(); } }]);
+  popup(e.clientX, e.clientY, [{ n: g ? 'Remove from sidebar' : 'Add to sidebar', f: () => { if (g) g[1].splice(g[1].indexOf(id), 1); else { const m = act(id).menu; let t = S.pins.find(p => p[0] === (act(id).shape ? 'Sketch' : ['Create', 'Modify'].includes(m) ? 'Solid' : m)); if (!t) S.pins.push(t = [m, []]); t[1].push(id); } drawActions(); } }]);
 });
 const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate' };
 function drawModel() {
@@ -1061,7 +1068,7 @@ addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbt
 const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(a) - ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(b));
 $('#menus').innerHTML = MENUS.map(m => `<button data-menu="${m}" aria-haspopup="true">${m}</button>`).join('');
 function menu(b) {
-  closePop(); const m = b.dataset.menu, out = []; let last = false; for (const a of A) { if (a === '-') { if (last) out.push('-'); continue; } last = a.menu === m; if (last) out.push({ n: a.name + (a.stub ? '' : ''), i: a.icon || a.id, a: a.id, k: a.key, stub: a.stub || why(a.id) }); } if (out[out.length - 1] === '-') out.pop();
+  closePop(); const m = b.dataset.menu, out = []; let last = false, shape; for (const a of A) { if (a === '-') { if (last) out.push('-'); continue; } last = a.menu === m; if (last && a.shape && a.shape !== shape) out.push({ cap: shape = a.shape }); if (last) out.push({ n: a.name + (a.stub ? '' : ''), i: a.icon || a.id, a: a.id, k: a.key, stub: a.stub || why(a.id) }); } if (out[out.length - 1] === '-') out.pop();
   const r = b.getBoundingClientRect(); popup(r.left, r.bottom + 2, out); b.classList.add('on');
 }
 $('#menus').onclick = e => { const b = e.target.closest('button'); if (b) b.classList.contains('on') ? closePop() : menu(b); };

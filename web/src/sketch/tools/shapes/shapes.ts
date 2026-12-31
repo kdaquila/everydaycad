@@ -1,5 +1,6 @@
 import type { Position } from "@/format";
 
+import { around } from "../../lines";
 import { type Ends, hasBend, rhoThrough } from "../../conic";
 import type { Corner, Draft } from "./draft";
 import { throughThree, touchingThree, touchingTwo } from "./touching";
@@ -245,12 +246,12 @@ export function addPolygon(draft: Draft, [center, first]: [Corner, Corner], side
   if (radius < NOTHING) return false;
   const angle = Math.atan2(first.at[1] - center.at[1], first.at[0] - center.at[0]);
   const middle = draft.point(center);
-  draft.regular(around(draft, center.at, radius, angle, sides, [first]), middle);
+  draft.regular(sidesAround(draft, center.at, radius, angle, sides, [first]), middle);
   return true;
 }
 
 /** The sides of a polygon, counter-clockwise from an angle. The first corners can be there already. */
-function around(
+function sidesAround(
   draft: Draft,
   [x, y]: Position,
   radius: number,
@@ -273,7 +274,7 @@ export function addMidSidePolygon(draft: Draft, [center, side]: [Corner, Corner]
   const half = Math.PI / sides;
   const angle = Math.atan2(side.at[1] - center.at[1], side.at[0] - center.at[0]);
   const middle = draft.point(center);
-  const lines = around(draft, center.at, short / Math.cos(half), angle - half, sides);
+  const lines = sidesAround(draft, center.at, short / Math.cos(half), angle - half, sides);
   const on = draft.point(side);
   draft.guide(middle, on);
   draft.regular(lines, middle);
@@ -302,7 +303,7 @@ export function addEdgePolygon(
   ];
   const angle = Math.atan2(from.at[1] - middle[1], from.at[0] - middle[0]);
   const center = draft.point({ at: middle });
-  const lines = around(draft, middle, long / 2 / Math.sin(half), angle, sides, [from, to]);
+  const lines = sidesAround(draft, middle, long / 2 / Math.sin(half), angle, sides, [from, to]);
   draft.regular(lines, center);
   return true;
 }
@@ -366,6 +367,17 @@ export function whyNotBent([a, b, through]: Corner[]) {
   const round = throughThree(a.at, b.at, through.at);
   if (round && round.radius <= apart(a.at, b.at) / FLAT) return undefined;
   return "Click further away from the line between the ends, so that the slot bends.";
+}
+
+/** The arc that it is bent along, as soon as three places say which. */
+export function middleOfArcSlot([a, b, through]: Corner[]): Position[][] {
+  const round = a && b && through && throughThree(a.at, b.at, through.at);
+  if (!round || whyNotBent([a, b, through])) return [];
+  const angle = (at: Position) => Math.atan2(at[1] - round.center[1], at[0] - round.center[0]);
+  const [from, to] = beside(through.at, a.at, b.at) < 0 ? [a, b] : [b, a];
+  const start = angle(from.at);
+  const turn = (angle(to.at) - start + 2 * Math.PI) % (2 * Math.PI);
+  return [around(round.center, round.radius, start, start + turn)];
 }
 
 /** Between the centers of both round ends, through a third place. The fourth is on its side. */

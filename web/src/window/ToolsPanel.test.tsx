@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -10,6 +10,7 @@ import { openForTest } from "@/state/openForTest";
 import { choosePanel, noteSqueezed, startingWindow, useWindow } from "@/state/window";
 
 import { ToolsPanel } from "./ToolsPanel";
+import { TopBar } from "./TopBar";
 
 const user = userEvent.setup({ delay: null });
 
@@ -133,9 +134,31 @@ test("a flap-out works with only the keyboard", async () => {
   openSketch();
   act(() => row("More in Sketch").focus());
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Circle/));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Midpoint line"));
   await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
-  expect(useSketch.getState().tool).toBe("polygon");
+  expect(useSketch.getState().tool).toBe("circle");
+});
+
+const inGroup = (name: string) =>
+  within(screen.getByRole("group", { name }))
+    .getAllByRole("menuitem")
+    .map((each) => each.querySelector("span")?.textContent);
+test("the ways to draw each shape are together under its label", async () => {
+  await openRow("More in Sketch");
+  expect(inGroup("Line")).toEqual(["Midpoint line"]);
+  expect(inGroup("Arc")).toEqual(["Arc", "Center arc", "Tangent arc"]);
+  expect(inGroup("Other")[0]).toBe("Conic curve");
+});
+
+test("Create has a menu for each shape, and picking a tool there closes both", async () => {
+  openSketch();
+  render(<TopBar />);
+  await user.click(screen.getByRole("menuitem", { name: "Create" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Slot" }));
+  // Without places on the page, a mouse on its way there would count as going away.
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Arc slot" }));
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  expect(useSketch.getState().tool).toBe("arcSlot");
 });
 
 test("Reference geometry is one row without a heading", async () => {

@@ -68,7 +68,7 @@ export function DropdownMenuItem({
 /** Lines that belong together, under a heading. */
 export function DropdownMenuGroup({ label, children }: { label?: ReactNode; children: ReactNode }) {
   return (
-    <MenuPrimitive.Group className="break-inside-avoid">
+    <MenuPrimitive.Group className="break-inside-avoid not-last:pb-1.5">
       {label && (
         <MenuPrimitive.GroupLabel className="px-2 py-1 text-small text-muted">
           {label}

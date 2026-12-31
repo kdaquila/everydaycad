@@ -10,6 +10,7 @@ import { useWindow } from "@/state/window";
 import { commandOf, commands, runCommand } from "./commands";
 import { searchCommands } from "./search";
 import { keyOf } from "./shortcuts";
+import { SHAPE_TOOLS } from "./toolPlaces";
 
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
@@ -21,7 +22,13 @@ const found = (typed: string) => searchCommands(typed).map((command) => command.
 const names = () => openFile()?.documents.map((document) => document.name);
 
 test("the joint tool is found by what it took the place of", () => {
-  for (const typed of ["Align", "Center", "Relationship"]) expect(found(typed)[0]).toBe("Joint");
+  for (const typed of ["Align", "Relationship"]) expect(found(typed)[0]).toBe("Joint");
+  expect(found("Center")).toContain("Joint");
+});
+
+test("every way to draw a shape is found by its own name", () => {
+  for (const id of SHAPE_TOOLS.flatMap(({ tools }) => tools))
+    expect(found(commandOf(id).name)[0]).toBe(commandOf(id).name);
 });
 
 test("a command that can't be used right now says why instead of running", () => {
