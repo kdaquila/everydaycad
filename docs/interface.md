@@ -156,7 +156,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `wholeParts()` in `section/shown.ts` are the parts that aren't hidden, not cut. Zoom to fit, the light and the frame of a section go by those.
   - What is in a hidden part goes with it: its planes, axes, points, and the sketches that nothing uses yet. Selected in the list, they still show. A tool that picks from them goes through `notHidden()`.
   - Hiding lets go of the part and all that was selected on it, or the next tool would start with something that nobody sees.
-- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in. That one says **Move by** and **Turn by**, with ΔX, ΔY and ΔZ, as what is typed is an amount and not a place.
+- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in. That one says **Move by** and **Turn by**, as what is typed is an amount and not a place.
   - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
   - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.
   - Joints can put a part somewhere else than the file says, such as after a size changed. The engine then sends its place in `placed`, and `model/open.ts` uses that until the file has a new place for that part.
