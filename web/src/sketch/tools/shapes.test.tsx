@@ -394,6 +394,32 @@ test("a circle that touches lines takes them by clicks on them, and nothing else
   expect(places()[4]).toEqual([-20, 10]);
 });
 
+test("a line that is gone after it was picked is said, and the tool starts again", async () => {
+  lines([[-30, 0], [30, 0]]); // prettier-ignore
+  pick("touchTwoCircle");
+  await click([10, 0]);
+  await act(undo);
+  await click([20, 10]);
+  expect(isShown("What you picked is gone. Start again.")).toBe(true);
+  lines([[-30, 0], [30, 0]], [[-30, -5], [-30, 30]]); // prettier-ignore
+  await click([10, 0], [-30, 20], [-20, 10]);
+  expect(ties()).toEqual(["tangent l1 o1", "tangent l2 o1"]);
+});
+
+test("a circle in the middle between two lines gets only the tangent that it needs", async () => {
+  const looked = { kind: "looked", reply_to: 1, loose: [], clashing: [], adds_nothing: true };
+  type Ask = ReturnType<typeof useServer.getState>["askSketch"];
+  const askSketch = vi
+    .spyOn(useServer.getState(), "askSketch")
+    .mockImplementation(() => Promise.resolve(looked));
+  lines([[-30, 0], [30, 0]], [[-30, 20], [30, 20]], [[0, 10], [20, 10]]); // prettier-ignore
+  pick("touchTwoCircle");
+  await click([10, 0], [10, 20], [0, 10]);
+  expect(askSketch.mock.lastCall).toMatchObject(["look", { new: ["c2"] }]);
+  expect(ties()).toEqual(["tangent l1 o1"]);
+  expect(kinds().at(-1)).toBe("circle");
+});
+
 test("a tangent arc goes on from an end, and says so elsewhere", async () => {
   lines([[-30, 0], [0, 0]]); // prettier-ignore
   pick("tangentArc");

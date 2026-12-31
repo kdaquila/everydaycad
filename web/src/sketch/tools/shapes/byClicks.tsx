@@ -1,16 +1,20 @@
 import type { ComponentType } from "react";
 import { create } from "zustand";
 
-import type { Position, Sketch } from "@/format";
+import type { EcadFile, Position, Sketch } from "@/format";
+import { useServer } from "@/server/store";
 import { itemIds } from "@/state/edits";
-import { changeSketch } from "@/state/file";
+import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 import { Dot } from "@/view/Parts";
 import { SLIP } from "@/view/useMouse";
 import { WideLine } from "@/view/WideLine";
 
+import { inLine, watchIds } from "../../adding";
 import { solvedIn } from "../../built";
 import { linesOf } from "../../lines";
+import { isSameSketch } from "../../sameSketch";
+import { aboutSketch } from "../../solving";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "../../state";
 import type { DrawingTool, Spot } from "../../tools";
 import { itemUnder, onNewItemIds } from "../editing/editing";
@@ -181,17 +185,54 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
     useDrawing.setState({ next: typeof next === "string" ? undefined : next });
   }
 
+  const drawn = (sketch: Sketch, file: EcadFile, places: Places) => {
+    const draft = new Draft(sketch, itemIds(file, sketch));
+    add(draft, places);
+    return draft.sketch;
+  };
+  const draw = (open: string, places: Places, isLastNeeded = true) =>
+    changeSketch(open, (sketch, file) => {
+      const next = drawn(sketch, file, places);
+      const constraints = isLastNeeded ? next.constraints : next.constraints.slice(0, -1);
+      return drawnNow(sketch, { ...next, constraints });
+    });
+
+  /** Leaves out its last constraint if the others say that already. Only the engine knows. */
+  async function drawWithoutRepeat(open: string, places: Places) {
+    const [file, sketch, isStale] = [openFile(), openSketch(), watchIds()];
+    if (!file || sketch?.id !== open) return;
+    const next = drawn(sketch, file, places);
+    const last = next.constraints.slice(-1).map((constraint) => constraint.id);
+    const looked = await useServer
+      .getState()
+      .askSketch("look", { ...aboutSketch(next), new: last });
+    const now = openSketch();
+    if (isStale() || !now || !isSameSketch(now, sketch)) {
+      say("The sketch was changed meanwhile. Try that again.");
+      return;
+    }
+    draw(open, places, typeof looked === "string" || !looked.adds_nothing);
+  }
+
   function place(spot: Spot) {
     const { open } = useSketch.getState();
     const drawnOn = openSketch();
     if (!open || !drawnOn) return;
-    const { placed } = useDrawing.getState();
+    const placed = placesIn(drawnOn, useDrawing.getState().placed);
+    // Undo, or someone else, can take away what was picked before.
+    const isGone =
+      placed.slice(0, touches).some(({ on }) => !on) || (goesOn && placed[0] && !placed[0].id);
+    if (isGone) {
+      forget();
+      say("What you picked is gone. Start again.");
+      return;
+    }
     const corner = placeUnder(drawnOn, spot);
     if (typeof corner === "string") {
       say(corner);
       return;
     }
-    const places = placesIn(drawnOn, [...placed, corner]);
+    const places = [...placed, ...placesIn(drawnOn, [corner])];
     if (!isComplete(places)) {
       const [last, now] = places.slice(-2);
       // Twice in the same place, such as a double click, is once.
@@ -206,11 +247,9 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
       return;
     }
     forget();
-    changeSketch(open.id, (sketch, file) => {
-      const draft = new Draft(sketch, itemIds(file, sketch));
-      add(draft, places);
-      return drawnNow(sketch, draft.sketch);
-    });
+    // From the middle between two lines, a circle that touches one of them touches the other too.
+    if (touches && places.at(-1)?.id) void inLine(() => drawWithoutRepeat(open.id, places));
+    else draw(open.id, places);
   }
 
   function stop() {

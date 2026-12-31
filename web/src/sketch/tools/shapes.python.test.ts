@@ -316,3 +316,16 @@ for (const [name, { start = EMPTY, draw, freedoms, size, right }] of Object.entr
     const sized: Sketch = { ...sketch, dimensions: [{ ...size, id: "d1" }] };
     right(seen(sized, await look(sized)));
   });
+
+test("between two sides of a rectangle, from its center, a second tangent says nothing new", async () => {
+  const start = drawnOn(EMPTY, (draft) => shapes.addCenterRectangle(draft, [at(0, 0), at(30, 10)]));
+  const sketch = drawnOn(start, (draft) =>
+    shapes.addTouchTwoCircle(draft, [
+      touch(start, "l1", 5, -10),
+      touch(start, "l3", 5, 10),
+      on(start, "p5"),
+    ]),
+  );
+  // The tool asks the same, and leaves it out.
+  expect((await look(sketch, [sketch.constraints.at(-1)!.id])).adds_nothing).toBe(true);
+});
