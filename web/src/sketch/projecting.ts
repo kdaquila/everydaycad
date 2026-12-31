@@ -8,7 +8,7 @@ import { edgeCalled, WHOLE } from "./outside";
 import { tidySpot } from "./tools/editing/reshape";
 
 /*
- * Edges of earlier parts that are projected into a sketch as shapes of their own. A constraint holds
+ * Edges of earlier parts, and lines of earlier sketches, that are projected into a sketch as shapes of their own. A constraint holds
  * the points of such a shape where those of the edge are. Nothing solves the handles of a curve or the
  * rho of a conic, so `keepProjected` sets those. `projecting.py` does the same in Python, and `edits.python.test.ts`
  * compares them.
@@ -41,7 +41,7 @@ export function followingEdges(sketch: Sketch): ReadonlySet<string> {
   return found;
 }
 
-export const IS_THERE = "That edge is in the sketch already.";
+export const IS_THERE = "That is in the sketch already.";
 
 const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
 

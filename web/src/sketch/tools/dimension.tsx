@@ -11,7 +11,7 @@ import { isSame } from "@/isSame";
 import { say } from "@/state/window";
 
 import { type Kind, pickOf } from "./constraints/pairing";
-import { Lit, pickUnder } from "./constraints/picking";
+import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
 import { clearEditing, hoverItem, selectItems, useEditing } from "./editing/editing";
 import { ItemMenu } from "./editing/Menus";
 
@@ -64,11 +64,16 @@ function onPress(spot: Spot) {
     if (!problem) set({ mouse: spot.exact });
     return true;
   }
-  if (!picks.length) return false;
+  const sayWhy = () => {
+    const why = whyNotUnder(sketch, spot);
+    if (why) say(why);
+    return why !== undefined;
+  };
+  if (!picks.length) return sayWhy();
   const [first] = picks;
   const draft = newDraft(sketch, { picks, mouse: spot.exact });
   // A point has no size, and nothing in this sketch can change one that is outside.
-  if (!draft || (picks.length === 1 && first !== undefined && isFixed(first))) return false;
+  if (!draft || (picks.length === 1 && first !== undefined && isFixed(first))) return sayWhy();
   placed = draft;
   return true;
 }

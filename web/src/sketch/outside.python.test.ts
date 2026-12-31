@@ -6,20 +6,25 @@ import path from "node:path";
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import type { EcadFile } from "@/format";
 import { fits } from "@/model/fits";
 import type { OutsideShape } from "@/server/messages";
 import { readShapes } from "@/server/shapes";
 
-import { seenAsFace, seenFrom, wholeFrom } from "./outside";
+import { useBuilt } from "./built";
+import { alongIn } from "./others";
+import { seenAlong, seenAsFace, seenFrom, wholeAlong, wholeFrom } from "./outside";
 import type { Plane } from "./plane";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const script = `
 import base64, json, math
 import everydaycad as ecad
-from build123d import Plane
-from everydaycad.drawing import draw
-from everydaycad.places import all_of, seen_as_face, seen_from
+from build123d import Plane, Vector
+from everydaycad.drawing import draw, draw_sketch
+from everydaycad.faces import edge_in_space
+from everydaycad.flat import read_shapes
+from everydaycad.places import all_of, lifted, seen_as_face, seen_as_point, seen_from
 from everydaycad.rebuild import rebuild
 from everydaycad.worker import Build, pack
 
@@ -119,6 +124,34 @@ def plain(fixed):
         return fixed
     return fixed and {"points": fixed.points, "radius": fixed.radius, "rho": fixed.rho}
 
+# A sketch with one of each, on planes that lie, lean and stand. It is taken as it was solved.
+tied = ecad.new("Tied")
+part = tied.add_part("Part")
+leaning = part.add_plane("Leaning", offset=4, toward_x=25, toward_y=10)
+for number, on in enumerate(("XY", "XZ", leaning)):
+    drawing = part.add_sketch(f"Each {number}", on=on)
+    drawing.circle(7.3, at=(4, 9))
+    drawing.arc((10, 1 / 3), (3, 12), 11)
+    drawing.path([(0, 0), (30, 5), ecad.PathPoint(30, 25, ahead=(4, 9)), (12, 40)])
+    drawing.conic((50, 0), (30, 3), (35, 18), 0.4)
+    drawing.path([(-20, 0), (-20, 5), (-32, 5)])
+done = rebuild(tied.file)
+drawn = []
+for sketch in tied.file.documents[0].steps:
+    if sketch.kind != "sketch":
+        continue
+    place, result = done.places[sketch.id], done.sketches[sketch.id]
+    flats = read_shapes(result.flat.source, result.solved, guides=True)
+    things = {id: lifted(place.plane, at, 0) for id, at in result.solved.points.items()}
+    things |= {id: edge_in_space(flat, place.plane) for id, flat in flats.items()}
+    drawn.append((draw_sketch(sketch.id, place, result), things))
+
+def in_sketch(see, plane, thing):
+    """As the engine has it for a shape of an earlier sketch, or a point."""
+    if isinstance(thing, Vector):
+        return None if see is all_of else seen_as_point(plane, thing)
+    return see(plane, thing)
+
 seen = [
     {
         "at": tuple(plane.origin),
@@ -128,17 +161,22 @@ seen = [
         "faces": [[plain(seen_as_face(plane, f)) for f in map(exact, d.measured.faces)] for d in drawings],
         "wholes": [[plain(all_of(plane, e)) for e in map(exact, d.measured.edges)] for d in drawings],
         "edges": [[plain(seen_from(plane, e)) for e in map(exact, d.measured.edges)] for d in drawings],
+        "drawn": [
+            {id: [plain(in_sketch(see, plane, it)) for see in (seen_from, all_of)] for id, it in things.items()}
+            for _, things in drawn
+        ],
     }
-    for plane in planes
+    for plane in planes + [place.plane for place in done.places.values()]
 ]
-message = base64.b64encode(pack(Build("a.ecad.json", "r", b""), drawings + housings, [])).decode()
-print(json.dumps({"seen": seen, "fits": fits, "message": message}))`;
+message = base64.b64encode(pack(Build("a.ecad.json", "r", b""), drawings + housings, [], [shape for shape, _ in drawn])).decode()
+print(json.dumps({"seen": seen, "fits": fits, "message": message, "file": tied.file.model_dump(mode="json", exclude_none=True)}))`;
 
 type Place = [number, number, number];
 type Seen = (OutsideShape | null)[][];
 type Kind = "faces" | "edges" | "corners";
 interface Answer {
   message: string;
+  file: EcadFile;
   /** For each housing, the places of the things that a name fits. */
   fits: Record<Kind, Record<string, number[]>>[];
   seen: {
@@ -149,6 +187,8 @@ interface Answer {
     faces: Seen;
     edges: Seen;
     wholes: (OutsideShape | string)[][];
+    /** For each sketch, how its points and shapes are seen, and then all of them. */
+    drawn: Record<string, [OutsideShape | null, OutsideShape | string | null]>[];
   }[];
 }
 
@@ -180,7 +220,9 @@ const answer: Answer = JSON.parse(
     timeout: 60_000,
   }),
 );
-const { parts } = readShapes(new Uint8Array(Buffer.from(answer.message, "base64")).buffer);
+const { parts, sketches } = readShapes(
+  new Uint8Array(Buffer.from(answer.message, "base64")).buffer,
+);
 
 test("a name fits the same things here as in the engine", () => {
   const housings = parts.filter(({ id }) => id.startsWith("housings-"));
@@ -242,3 +284,42 @@ test("edges and faces are seen from a sketch as the engine sees them", () => {
   expect(count.arcs).toBeGreaterThan(9);
   expect(count.conics).toBeGreaterThan(20);
 }, 60_000);
+
+type Answered = OutsideShape | string | null | undefined;
+
+/** Nothing here is rounded, so these are the same but for the last digits. */
+function isExact(ours: Answered, theirs: Answered) {
+  if (typeof ours === "string" || typeof theirs === "string") return ours === theirs;
+  if (!ours || !theirs) return !ours && !theirs;
+  const others = numbersOf(theirs);
+  return numbersOf(ours).every((value, index) => Math.abs(value - others[index]!) < 1e-6);
+}
+
+test("points and shapes of another sketch are seen as the engine sees them, and exactly", () => {
+  useBuilt.setState({
+    file: answer.file,
+    sketches: new Map(sketches.map((each) => [each.id, each])),
+  });
+  const others = answer.file.documents[0]!.steps.filter((step) => step.kind === "sketch");
+  const wrong: unknown[] = [];
+  const count = { seen: 0, wholes: 0 };
+  for (const { at, x, y, out, drawn } of answer.seen) {
+    const [a, b, c, d] = [at, x, y, out].map((place) => new Vector3(...place));
+    const plane: Plane = { at: a!, x: b!, y: c!, out: d! };
+    for (const [index, other] of others.entries())
+      for (const [id, [seen, whole]] of Object.entries(drawn[index]!)) {
+        const along = alongIn(other, id)!;
+        const ours = seenAlong(plane, along);
+        if (!isExact(ours, seen)) wrong.push([`${other.id}/${id}`, ours, seen]);
+        if (ours) count.seen++;
+        if (whole === null) continue; // A point can't be projected.
+        const all = wholeAlong(plane, along);
+        if (!isExact(all, whole)) wrong.push([`all of ${other.id}/${id}`, all, whole]);
+        if (typeof all !== "string") count.wholes++;
+      }
+  }
+  expect(others).toHaveLength(3);
+  expect(wrong).toEqual([]);
+  expect(count.seen).toBeGreaterThan(100);
+  expect(count.wholes).toBeGreaterThan(100);
+});

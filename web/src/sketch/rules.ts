@@ -3,6 +3,7 @@ import { stepsIn } from "@/model/names";
 import type { IconName } from "@/pieces/Icon";
 
 import { AXES, isAxis } from "./axes";
+import { drawnCalled, kindCalled } from "./others";
 import { isOutside } from "./outside";
 import { itemsOf } from "./tools/editing/reshape";
 
@@ -38,6 +39,12 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
   if (id === "origin") return "origin";
   if (isAxis(id)) return AXES[id].name;
   if (isOutside(id)) {
+    const drawn = drawnCalled(document, id);
+    if (drawn) {
+      const { other, item } = drawn;
+      const shape = other.shapes.find((each) => each.id === item);
+      return `${shape?.name ?? kindCalled(drawn) ?? "line"} of ${other.name}`;
+    }
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
     return step ? `edge of ${step.name}` : "outside edge";
   }

@@ -1,4 +1,5 @@
 import type { Position, Sketch } from "@/format";
+import { offLine, pixelOf, shownSketches } from "@/plane/pickBase";
 import { visibleSolids } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -6,7 +7,16 @@ import { axisNear } from "@/sketch/axes";
 import { solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
-import { edgeCalled, isOutside, partsToTie, whyNotTie, WHOLE } from "@/sketch/outside";
+import {
+  edgeCalled,
+  isOutside,
+  partsToTie,
+  whyNotDrawn,
+  whyNotTie,
+  whyNotWhole,
+  WHOLE,
+} from "@/sketch/outside";
+import { toSpace } from "@/sketch/plane";
 import { flat } from "@/sketch/Planes";
 import { withProjected } from "@/sketch/projecting";
 import { useOpenSketch, useSketch } from "@/sketch/state";
@@ -14,7 +24,7 @@ import type { Spot } from "@/sketch/tools";
 import { currentDocument, openFile } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { Dot } from "@/view/Parts";
-import { pick as pickThing } from "@/view/pick";
+import { CORNER_REACH, EDGE_REACH, pick as pickThing } from "@/view/pick";
 import { WideLine } from "@/view/WideLine";
 
 import { itemUnder, LINE_REACH } from "../editing/editing";
@@ -39,9 +49,10 @@ function middleOf(sketch: Sketch, id: string): Position | undefined {
 }
 
 /**
- * What the mouse is on, of these kinds. Those of the sketch win over edges of parts, and those over
- * the axes, which can be clicked somewhere else too. Faces come last, as they are big. With
- * `hasMiddles`, the middle of a line is something else than the line.
+ * What the mouse is on, of these kinds. Those of the sketch win over those of other sketches, which
+ * are drawn over the parts. Then come edges of parts, and those win over the axes, which can be clicked
+ * somewhere else too. Faces come last, as they are big. With `hasMiddles`, the middle of a line is
+ * something else than the line.
  */
 export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles = false) {
   const fits = (pick: Pick | undefined) => pick && kinds.includes(pick.kind);
@@ -59,6 +70,11 @@ export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles 
     return { id: "origin", kind: "point" } satisfies Pick;
   const inside = hit && pickOf(sketch, hit.id);
   if (inside && fits(inside)) return withMiddle(inside);
+  const [drawn] = drawnUnder(spot).flatMap((name) => {
+    const pick = whyNotTie(currentDocument(), sketch, name) ? undefined : pickOf(sketch, name);
+    return pick && fits(pick) ? [pick] : [];
+  });
+  if (drawn) return withMiddle(drawn);
   const thing = outsideUnder(sketch, spot);
   const outside = thing && pickOf(sketch, thing.name);
   const found = outside && fits(outside) ? withMiddle(outside) : undefined;
@@ -68,15 +84,61 @@ export function pickUnder(sketch: Sketch, spot: Spot, kinds: Kind[], hasMiddles 
   return found;
 }
 
-/** The edge under the mouse, and why this sketch can't have it if that is so. */
+/** The names of what is within reach, the nearest first. */
+const near = (things: { name: string; off: number }[], reach: number) =>
+  things
+    .filter(({ off }) => off < reach)
+    .toSorted((a, b) => a.off - b.off)
+    .map(({ name }) => name);
+
+/** What is under the mouse in other sketches, by name. Points come first, and then what is nearest. */
+function drawnUnder({ event }: Spot, hasPoints = true): string[] {
+  const { element } = useSketch.getState();
+  if (!element) return [];
+  const { x, y } = pixelIn(element, event);
+  const lens = lensOf(element);
+  const shown = shownSketches();
+  const points = shown.flatMap(({ sketch, plane }) =>
+    [...solvedIn(sketch).points].map(([id, at]) => {
+      const pixel = pixelOf(toSpace(plane, at), lens);
+      return { name: `${sketch.id}/${id}`, off: Math.hypot(pixel.x - x, pixel.y - y) };
+    }),
+  );
+  const lines = shown.flatMap(({ sketch, plane }) =>
+    linesOf(sketch).map(({ id, points: along }) => {
+      const pixels = along.map((at) => pixelOf(toSpace(plane, at), lens));
+      const off = pixels.slice(1).map((pixel, index) => offLine(x, y, pixels[index]!, pixel));
+      return { name: `${sketch.id}/${id}`, off: Math.min(...off) };
+    }),
+  );
+  return [...(hasPoints ? near(points, CORNER_REACH) : []), ...near(lines, EDGE_REACH)];
+}
+
+/** Why a constraint or dimension can't use what is under the mouse in another sketch, or nothing. */
+export function whyNotUnder(sketch: Sketch, spot: Spot): string | undefined {
+  if (itemUnder(sketch, spot)) return undefined;
+  const [name] = drawnUnder(spot);
+  if (name === undefined) return undefined;
+  return whyNotTie(currentDocument(), sketch, name) ?? whyNotDrawn(sketch, name);
+}
+
+/** The edge or line of another sketch under the mouse, and why this sketch can't have it if that is so. */
 export function edgeUnder(
   sketch: Sketch,
   spot: Spot,
 ): { name: string; problem?: string } | undefined {
   const { element } = useSketch.getState();
   if (!element) return undefined;
+  // With nothing else there, a click on a point says that it isn't a line.
+  const drawn = [...drawnUnder(spot, false), ...drawnUnder(spot)].map((name) => ({
+    name,
+    problem: whyNotTie(currentDocument(), sketch, name) ?? whyNotWhole(sketch, name),
+  }));
+  const usable = drawn.find(({ problem }) => problem === undefined);
+  if (usable) return usable;
   const thing = outsideUnder(sketch, spot);
   if (thing?.kind === "edge") return { name: thing.name };
+  if (drawn[0]) return drawn[0];
   const { x, y } = pixelIn(element, spot.event);
   const other = pickThing(visibleSolids(), lensOf(element), x, y, true, false);
   const problem = other?.kind === "edge" && whyNotTie(currentDocument(), sketch, other.name);
@@ -135,7 +197,7 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
   });
 }
 
-/** The same for all of an edge, as it would be projected. */
+/** The same for all of an edge or line, as it would be projected. */
 export function LitEdge({ name }: { name: string }) {
   const sketch = useOpenSketch();
   const seen = sketch && edgeCalled(sketch, name + WHOLE);

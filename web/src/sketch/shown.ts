@@ -38,10 +38,16 @@ const isPath = (id: string, document: EcadDocument | undefined) =>
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
   isOutline(id, document) || isPath(id, document);
 
-/** Whether a plane, axis, point or UCS is measured from its lines, or a revolve, a helix or an array goes by one. */
+/**
+ * Whether a plane, axis, point or UCS is measured from its lines, a revolve, a helix or an array goes by
+ * one, or another sketch is tied to them.
+ */
 export const holdsOthers = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some(
     (step) =>
+      (step.kind === "sketch" &&
+        step.id !== id &&
+        namesIn(step).some((name) => name.startsWith(`${id}/`))) ||
       (isMarker(step) && namesIn(step.place).some((name) => name.startsWith(`${id}/`))) ||
       (step.kind === "revolve" && step.axis.startsWith(`${id}/`)) ||
       (step.kind === "array" && "axis" in step.shape && step.shape.axis?.startsWith(`${id}/`)) ||
@@ -136,7 +142,8 @@ export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | 
 /**
  * Whether a sketch that isn't open is in the view: nothing was made from it yet, it is selected, or
  * the tool that is open needs its lines. `kept` is from `keptSketches`. Those of a hidden part only
- * show if they are asked for by name.
+ * show if they are asked for by name. While a later sketch is open, that can be tied to this one, so it
+ * goes by what was made before that one.
  */
 export const isShown = (
   { id, part = "" }: Sketch,
@@ -144,10 +151,18 @@ export const isShown = (
   selected: Picked[],
   kept: string | undefined,
   hidden: ReadonlySet<string>,
+  open?: string,
 ) =>
   kept?.split(" ").includes(id) ||
   selected.some(({ kind, name }) => kind === "step" && name === id) ||
   (!hidden.has(part) &&
     (kept === EVERY ||
       (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
-      !isUsed(id, document)));
+      !isUsed(id, open === undefined ? document : asOf(open, id, document))));
+
+/** The document as it was when the turn of the open sketch came, for one that is before it. */
+function asOf(open: string, id: string, document: EcadDocument): EcadDocument {
+  const at = document.steps.findIndex((step) => step.id === open);
+  const steps = document.steps.slice(0, at);
+  return steps.some((step) => step.id === id) ? { ...document, steps } : document;
+}

@@ -15,10 +15,10 @@ import { currentDocument } from "@/state/file";
 import { workOut } from "@/state/workOut";
 
 import type { Kind, Pick } from "./constraints/pairing";
-import { edgeUnder, Lit, LitEdge, pickUnder } from "./constraints/picking";
+import { edgeUnder, Lit, LitEdge, pickUnder, whyNotUnder } from "./constraints/picking";
 import { clearEditing, hoverItem, onNewItemIds, selectItems } from "./editing/editing";
 
-/* Picking something else for a constraint or dimension that was tied to an edge or face that is gone. */
+/* Picking something else for a constraint or dimension that was tied to something outside that is gone. */
 
 const { getState: get, setState: set } = usePickAgain;
 const EVERY: Kind[] = ["point", "line", "round"];
@@ -37,7 +37,13 @@ function onPress(spot: Spot) {
   const sketch = openSketch();
   const { rule: id } = get();
   const hit = sketch && under(sketch, spot);
-  if (!sketch || !hit || id === undefined) return false;
+  if (!sketch || id === undefined) return false;
+  if (!hit) {
+    const isWhole = ruleIn(sketch, id)?.kind === "projected";
+    const why = isWhole ? edgeUnder(sketch, spot)?.problem : whyNotUnder(sketch, spot);
+    if (why) say(why);
+    return why !== undefined;
+  }
   void tieTo(sketch, id, hit.id);
   return true;
 }
@@ -54,7 +60,7 @@ async function tieTo(sketch: Sketch, id: string, name: string) {
   }
   if (projected && lostIn(next, projected) !== undefined) {
     const shape = next.shapes.find((each) => each.id === projected.items[0]);
-    say(`That edge can't be a ${shape?.kind ?? "shape"} in this sketch. Pick another one.`);
+    say(`That can't be a ${shape?.kind ?? "shape"} in this sketch. Pick another one.`);
     return;
   }
   const dimension = next.dimensions.find((each) => each.id === id);

@@ -20,7 +20,7 @@ import {
   whyNotPick,
   withRules,
 } from "./constraints/pairing";
-import { Lit, pickUnder } from "./constraints/picking";
+import { Lit, pickUnder, whyNotUnder } from "./constraints/picking";
 import { changeType } from "./editing/Menus";
 import { clearEditing, hoverItem, onNewItemIds, selectItems, useEditing } from "./editing/editing";
 
@@ -36,7 +36,7 @@ function under(tool: ToolId, sketch: Sketch, spot: Spot): Pick | undefined {
   // Two lines go in line with each other, so then a middle means nothing.
   const hasMiddles = MIDDLES.includes(tool) && picks[0]?.kind !== "line";
   const hit = pickUnder(sketch, spot, wanted(tool, picks), hasMiddles);
-  // An edge of a part can't be turned level.
+  // An edge of a part or a line of another sketch can't be turned level.
   return tool === "level" && hit?.kind === "line" && isOutside(hit.id) ? undefined : hit;
 }
 
@@ -58,7 +58,11 @@ function take(tool: ToolId, spot: Spot) {
   if (!sketch) return false;
   if (useSolving.getState().holding.length) useSolving.setState({ holding: [] });
   const hit = under(tool, sketch, spot);
-  if (!hit) return false;
+  if (!hit) {
+    const why = whyNotUnder(sketch, spot);
+    if (why) say(why);
+    return why !== undefined;
+  }
   const { picks } = get();
   if (picks.some(({ id }) => id === hit.id)) {
     keep(picks.filter(({ id }) => id !== hit.id)); // Once more takes it back.
