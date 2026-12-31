@@ -17,8 +17,8 @@ from time import monotonic, sleep
 from typing import Any
 
 import psutil
-from build123d import Cone, Cylinder, Pos, Rot
 from asking import Found, Groups, Shape, attempt, is_sound, stop
+from build123d import Cone, Cylinder, Pos, Rot
 from looking import Look, Run, picked_apart
 from parts import BASES, DOWN, FAR, mixed, pyramid, wedge
 
