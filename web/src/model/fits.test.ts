@@ -62,18 +62,18 @@ test("where an edge starts and ends has to be true, and which way it goes too", 
   expect(fits(name, closed, faces)).toBe(false);
 });
 
-test("on a copy, only the engine knows which one it is if it ends at other faces", () => {
+test("on a copy, an edge can be split, or end at a face that isn't copied", () => {
   const { faces, one, two } = twoEnds();
-  const copy = goingAlongX("plate/bottom", "plate/l2");
+  const name = goingAlongX("plate/bottom", "plate/l2");
   const both = [one, two];
-  expect(fittingOnCopy(copy, goingAlongX("a/bottom", "a/l2"), both, faces, [])).toEqual([one]);
-  // In a mirror, left is right.
-  expect(fittingOnCopy(copy, goingAlongX("a/bottom", "a/l2"), both, faces, ["plate/"])).toEqual([
-    two,
-  ]);
-  // `ate/` only looks like it is in there, so that isn't a mirror of this.
-  expect(
-    fittingOnCopy(copy, goingAlongX("a/bottom", "a/l2"), both, faces, ["plate/", "ate/"]),
-  ).toEqual([two]);
-  expect(fittingOnCopy(copy, goingAlongX("plate/bottom", "a/l2"), both, faces, [])).toEqual([]);
+  const copied = goingAlongX("a/bottom", "a/l2");
+  expect(fittingOnCopy(name, copied, both, faces)).toEqual([one]);
+  // Something cuts it in two, so each piece has only one of its ends.
+  const start = { ...one, run: { ...one.run, end: [4] } };
+  const end = { ...one, run: { ...one.run, start: [4] } };
+  expect(fittingOnCopy(name, copied, [start, two, end], faces)).toEqual([start, end]);
+  // With other faces at both ends, it is only sure if those aren't copied.
+  const other = goingAlongX("plate/l3", "plate/l4");
+  expect(fittingOnCopy(other, other, both, faces)).toEqual([one]);
+  expect(fittingOnCopy(other, copied, both, faces)).toEqual([]);
 });

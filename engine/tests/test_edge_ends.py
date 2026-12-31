@@ -3,7 +3,7 @@ which way they go: the two ends of a blade, and the long edges of a bar in a pla
 
 import random
 from collections import Counter
-from math import cos, radians, sin
+from math import cos, radians, sin, sqrt
 
 import pytest
 from build123d import Axis, Edge, Face, Plane, Vector, Vertex, Wire
@@ -15,6 +15,7 @@ from everydaycad.format import parse, to_text
 from everydaycad.measure import Edge as Measured
 from everydaycad.naming import NamedSolid, combine, extrude
 from everydaycad.shapes import Found, NameLost, find, find_shapes
+from everydaycad.told import along
 
 RIM = "bar/o1 & bar/top"
 LONG = "plate/top & bar/o1"
@@ -233,6 +234,117 @@ def test_a_fillet_goes_along_with_copies_of_copies():
         middle = face.exact.center()
         assert min((middle - it).length for it in spots) < 1, (face.name, middle)
     assert len(made) == 4
+
+
+def bars(kind: str) -> tuple[Model, Part, str, str, list[Vector]]:
+    """A bar in a big plate and a copy of it. With the name of one edge, what that is
+    on the copy, and where both are."""
+    model = ecad.new("Test")
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(120, 120, at=(-60, -60))
+    part.extrude(outline, 6, name="Plate")
+    circle = part.add_sketch("Circle", on=part.add_plane("Plane", "YZ", offset=15))
+    circle.circle(10, at=(20, 7))
+    bar = part.extrude(circle, 20, name="Bar")
+    name = f"{LONG}[from bar/bottom, to bar/top, along x]"
+    was = part.edge(name).exact.position_at(0.5)
+    if kind == "half a turn":
+        called = part.array_circle(bar, "Z", count=2, name="Row").called(name, 2)
+        now = Vector(-was.X, -was.Y, was.Z)
+    elif kind == "a quarter":
+        row = part.array_circle(bar, "Z", count=2, angle=90, name="Row")
+        called, now = row.called(name, 2), Vector(-was.Y, was.X, was.Z)
+    elif kind == "a line":
+        row = part.array_line(bar, "Y", 25, count=2, name="Row")
+        called, now = row.called(name, 2), was + Vector(0, 25, 0)
+    else:
+        flip = part.mirror("YZ" if kind == "a mirror" else "XZ", bar, name="Row")
+        called = flip.called(name)
+        x, y = (-1, 1) if kind == "a mirror" else (1, -1)
+        now = Vector(x * was.X, y * was.Y, was.Z)
+    return model, part, name, called, [was, now]
+
+
+@pytest.mark.parametrize(
+    "kind", ["half a turn", "a quarter", "a line", "a mirror", "a mirror across"]
+)
+def test_what_a_copy_calls_an_edge_is_that_very_edge(kind: str):
+    _, part, _, called, [_, there] = bars(kind)
+    edge = part.edge(called)
+    assert edge.name == called
+    assert (edge.exact.position_at(0.5) - there).length < 1e-6
+
+
+@pytest.mark.parametrize("plane", ["YZ", "XZ"])
+def test_a_mirrored_half_calls_an_edge_what_it_is(plane: str):
+    model = ecad.new("Test")
+    part = model.add_part("Blade")
+    outline = part.add_sketch("Outline")
+    outline.circle(16, at=(20, 10))
+    part.extrude(outline, 30, name="Bar")
+    sides = part.add_sketch("Sides", on="bar/top")
+    for low in (13, -13):
+        sides.rectangle(40, 20, at=(0, low))
+    part.cut(sides, 20, name="Cut")
+    foot = part.add_sketch("Foot outline")
+    foot.rectangle(20, 10)
+    part.extrude(foot, 5, name="Foot")
+    was = {it.name: it.exact.position_at(0.5) for it in alike(part, RIM)}
+    flip = part.mirror(plane, name="Flip")
+    x, y = (-1, 1) if plane == "YZ" else (1, -1)
+    assert len(was) == 2
+    for name, at in was.items():
+        there = part.edge(flip.called(name)).exact.position_at(0.5)
+        assert (there - Vector(x * at.X, y * at.Y, at.Z)).length < 1e-6
+
+
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("kind", ["mirrored", "turned"])
+def test_a_copy_that_is_combined_keeps_its_names(kind: str, keep: bool):
+    model, part = blade()
+    base = model.add_part("Base")
+    outline = base.add_sketch("Outline")
+    outline.rectangle(60, 60, at=(-30, -30))
+    base.extrude(outline, 4, name="Base")
+    if kind == "mirrored":
+        copy = part.mirrored_copy("YZ", name="Copy")
+    else:
+        copy = model.insert_part(part, name="Copy")
+        copy.turn(180)
+    names = [copy.called(it.name) for it in alike(part, RIM)]
+    were = [copy.edge(it).exact.position_at(0.5) for it in names]
+    whole = base.combine(copy, keep=keep, name="Weld")
+    assert model.problems == [] and len(names) == 2
+    for name, at in zip(names, were, strict=True):
+        there = base.edge(whole.called(name)).exact.position_at(0.5)
+        assert (there - at).length < 1e-6
+
+
+def test_every_piece_of_a_split_edge_on_a_copy_is_rounded():
+    model, part, name, _, _ = bars("a line")
+    notch = part.add_sketch("Notch outline", on="plate/top")
+    notch.rectangle(4, 6, at=(22, 47))
+    part.cut(notch, 3, back=10, name="Notch")
+    part.fillet(name, 0.3, name="Soft")
+    assert model.problems == []
+    made = [it.exact.center() for it in part.faces if "soft/" in it.name]
+    assert sorted(round(it.Y) for it in made) == [25, 50, 50]
+
+
+def test_a_way_is_never_far_from_what_the_name_says_about_it():
+    dice = random.Random(1)
+    for _ in range(300):
+        way = Vector(*(dice.gauss(0, 1) for _ in range(3))).normalized()
+        said = Vector(0, 0, 0)
+        for each in along((way.X, way.Y, way.Z)).split(" and "):
+            said += {"x": Axis.X, "y": Axis.Y, "z": Axis.Z}[each[-1]].direction * (
+                -1 if each[0] == "-" else 1
+            )
+        assert way.get_angle(said) < 28
+    # Those halfway don't go back and forth with rounding errors.
+    half = sqrt(0.5)
+    assert {along((half + n * 1e-9, half, 0)) for n in (-1, 0, 1)} == {"x and y"}
 
 
 def test_a_copy_without_that_edge_never_takes_the_next_one():

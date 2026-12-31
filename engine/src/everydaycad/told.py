@@ -6,16 +6,13 @@ libraries, as the server looks at every file that it saves.
 
 import re
 from dataclasses import dataclass
-from math import hypot
+from math import hypot, sqrt
 
 from everydaycad.placing import Triple
 
 WITHIN = 0.5
-"""The cosine of 60 degrees. A way that a name is given for is at most 45 degrees from
-what the name says. In a plane it is at most 30, so what fits is never more than 90 from
-what it was."""
-IS_ALONG = 0.5 - 1e-6
-"""How much of a way of length 1 has to be along an axis for the name to have it."""
+"""The cosine of 60 degrees. A way that a name is given for is at most 28 degrees from
+what the name says, so what fits is never more than 90 from what it was."""
 ONE_FACE = r"[^,\[\]]+"
 TOLD = re.compile(
     rf"(.+?)\[from ({ONE_FACE}), to ({ONE_FACE}), "
@@ -53,9 +50,12 @@ def read(name: str) -> Told | None:
 
 
 def along(way: Triple) -> str:
-    """The axes that something goes along, the way that names say it."""
+    """The axes that something goes along, the way that names say it. That is one axis,
+    or halfway between two or three: whichever is closest."""
+    sizes = sorted(map(abs, way), reverse=True)
+    # A bit more than rounding error, so that those halfway don't go back and forth.
+    count = max((1, 2, 3), key=lambda n: sum(sizes[:n]) / sqrt(n) - n * 1e-6)
+    order = sorted(range(3), key=lambda at: -abs(way[at]))
     return " and ".join(
-        f"{'-' if size < 0 else ''}{axis}"
-        for axis, size in zip("xyz", way, strict=True)
-        if abs(size) >= IS_ALONG
+        f"{'-' if way[at] < 0 else ''}{'xyz'[at]}" for at in sorted(order[:count])
     )

@@ -12,7 +12,7 @@ can be missing. Then that copy goes without it.
 A mirror that repeats steps is made here too, as an array with one copy that is flipped.
 """
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 
@@ -30,6 +30,7 @@ from everydaycad.format_types import (
     Revolve,
     Sweep,
 )
+from everydaycad.frames import Frame, Frames
 from everydaycad.naming import (
     NamedSolid,
     adds_up,
@@ -40,7 +41,6 @@ from everydaycad.naming import (
 from everydaycad.placing import DRAWN, Placing
 from everydaycad.repeating import MIRRORED, on_repeat, renamed, spread
 from everydaycad.shapes import EdgeFinder, find_shapes
-from everydaycad.told import read
 
 
 class NotRepeated(ValueError):
@@ -83,6 +83,13 @@ class Item:
         for it in self.within:
             name = on_repeat(it.array, it.copy, name)
         return name
+
+    @property
+    def frames(self) -> Frames:
+        """For a solid that is only this."""
+        [start, _] = self.called("|").split("|")
+        within = tuple(f"{it.array}/{it.copy}" for it in reversed(self.within))
+        return Frames(by_start={start: Frame(self.placing, within)})
 
 
 @dataclass(frozen=True)
@@ -127,29 +134,14 @@ def edges_on_copy(
     original: str,
     copy: str,
     array: Laid | None,
-    place: Placing = DRAWN,
 ) -> list[Edge]:
     """The edges on a copy, by the name that they should have. On the other side of a
     mirror, a step can meet another face than it does here: a peg on the left end is on
     the right end there. So then it goes by where that is. `array` is what made the
-    copy, if that is all that did. `place` is where that is, seen from the original."""
-    found = finder.on_copy(copy, place, original)
+    copy, if that is all that did."""
+    found = finder.on_copy(copy, original)
     if not found and array and array.flip:
         found = finder.across(original, copy, array.flip.undone)
-    return found
-
-
-def placed(names: Iterable[str], arrays: Sequence[Laid]) -> dict[str, Placing]:
-    """Where the copies of these edges are, by all the names that `spread` gives. Only
-    for those whose name says which way they go, as nothing else needs it."""
-    found = {name: DRAWN for name in names if read(name)}
-    for array in arrays:
-        for name, place in list(found.items()):
-            for copy, by in zip(array.copies, array.placings, strict=True):
-                other = renamed(name, array.inside, array.id, copy)
-                if other is None:
-                    break
-                found.setdefault(other, place.then(by))
     return found
 
 
@@ -286,6 +278,7 @@ class Making:
             raw_names=names(solid.raw_names),
             raw_edges=names(solid.raw_edges),
             steps=(self.laid.id,),
+            frames=item.frames,
         )
 
     def _loose(self, changed: NamedSolid) -> str:
@@ -317,16 +310,13 @@ class Making:
         for group in step.groups:
             size = group.radius if isinstance(group, FilletGroup) else group.distance
             names = spread(group.edges, [it.for_spread for it in self.before])
-            places = placed(group.edges, [*self.before, self.laid])
             edges: dict[Edge, str] = {}
             for copy in self.laid.copies:
                 for name in names:
                     own = renamed(name, self.laid.inside, self.laid.id, copy)
                     if not own:
                         continue
-                    for edge in edges_on_copy(
-                        finder, name, own, self.laid, places.get(own, DRAWN)
-                    ):
+                    for edge in edges_on_copy(finder, name, own, self.laid):
                         if edge not in taken:
                             edges.setdefault(edge, own)
             taken.update(edges)
@@ -383,6 +373,9 @@ def other_half(
         raw_names=names(image.raw_names),
         raw_edges=names(image.raw_edges),
         steps=(id,),
+        frames=image.frames.renamed(
+            f"{id}/{MIRRORED}", lambda it: f"{id}/{MIRRORED}({it}"
+        ),
     )
     keep_going()
     try:

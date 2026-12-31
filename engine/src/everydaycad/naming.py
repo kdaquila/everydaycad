@@ -36,6 +36,7 @@ from nanocct.TopLoc import TopLoc_Location
 
 from everydaycad.doubting import WrongResult, check, is_doubtful
 from everydaycad.format import age, on_copy
+from everydaycad.frames import AS_DRAWN, Frames
 from everydaycad.placing import DRAWN, Placing
 from everydaycad.whole import whole_edges
 
@@ -61,9 +62,8 @@ class NamedSolid:
     kept: tuple[Edge, ...] = ()
     """The lines to keep in `shape` between faces that lie flush, as long as they still
     keep two faces apart."""
-    place: Placing = DRAWN
-    """Where a copy of a part is, seen from what it is a copy of. Which way an edge goes
-    is told as it is there, so a name is true for the same edge on both."""
+    frames: Frames = AS_DRAWN
+    """Where the copies on it are, or all of it if it is a copy itself."""
 
     @cached_property
     def _merged(self) -> "_Merged":
@@ -138,7 +138,7 @@ class NamedSolid:
             self.steps,
             {edge(old): [*names] for old, names in self.raw_edges.items()},
             tuple(map(edge, self.kept)),
-            self.place,
+            self.frames,
         )
 
     def as_copy(
@@ -174,7 +174,9 @@ class NamedSolid:
             steps,
             {edge(old): own for old, own in names(self.raw_edges).items()},
             tuple(map(edge, self.kept)),
-            self.place.then(place),
+            self.frames.renamed(step, lambda it: on_copy(step, it) or f"{step}/").moved(
+                place
+            ),
         )
         # Working out what is flush takes a while, and it is the same for every copy.
         merged = self._merged
@@ -455,7 +457,7 @@ def combine(
         tuple(dict.fromkeys(step for solid in every for step in solid.steps)),
         {edge: names for edge, names in edge_names.items() if names},
         tuple(edge for edge in kept if edge in lines),
-        first.place,
+        first.frames.with_others([it.frames for it in others]),
     )
 
 

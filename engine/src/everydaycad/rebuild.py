@@ -51,7 +51,6 @@ from everydaycad.arraying import (
     edges_on_copy,
     moved,
     other_half,
-    placed,
 )
 from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_after
 from everydaycad.closest import instead, quoted
@@ -3370,14 +3369,11 @@ class _Blending:
         for (_, _, names), group, own in zip(
             self._groups(), groups, called, strict=True
         ):
-            places = placed(names, self.arrays)
             for place, name in enumerate(names, 1):
                 for copy in spread([name], arrays):
                     if copy == name:
                         continue
-                    for edge in edges_on_copy(
-                        finder, name, copy, made_by.get(copy), places.get(copy, DRAWN)
-                    ):
+                    for edge in edges_on_copy(finder, name, copy, made_by.get(copy)):
                         if edge not in taken:
                             taken.add(edge)
                             group.edges.append(edge)

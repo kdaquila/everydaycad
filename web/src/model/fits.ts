@@ -46,19 +46,28 @@ function endsOf({ base }: Told, { run, faces: own = [] }: Named, faces: Face[]) 
   return isTurned ? { start: end, end: start, way } : { start, end, way };
 }
 
-/** Whether it starts and ends there. A face that is at both ends says nothing about that. */
-const isBetween = (told: Told, start: Set<string>, end: Set<string>) =>
-  start.has(told.start) && !end.has(told.start) && end.has(told.end) && !start.has(told.end);
+/** Whether a face is only at this end. One that is at both says nothing about which way it goes. */
+const isOnlyIn = (name: string, here: Set<string>, there: Set<string>) =>
+  here.has(name) && !there.has(name);
 
-/** `runs.py` follows the same rule: within 60 degrees of what the name says. */
-function goes(told: Told, thing: Named, faces: Face[]) {
-  const found = endsOf(told, thing, faces);
-  if (!found || !isBetween(told, found.start, found.end)) return false;
+/** Whether it goes within 60 degrees of what the name says, as in `told.py`. */
+function isWay({ along }: Told, way: number[]) {
   const said = [0, 0, 0];
-  for (const each of told.along.split(" and "))
+  for (const each of along.split(" and "))
     said["xyz".indexOf(each.at(-1)!)] = each.startsWith("-") ? -1 : 1;
-  const dot = said.reduce((sum, size, at) => sum + size * found.way[at]!, 0);
+  const dot = said.reduce((sum, size, at) => sum + size * way[at]!, 0);
   return dot > 0.5 * Math.hypot(...said);
+}
+
+/** `runs.py` follows the same rule. */
+function goes(told: Told, thing: Named, faces: Face[]) {
+  const ends = endsOf(told, thing, faces);
+  return (
+    ends !== undefined &&
+    isOnlyIn(told.start, ends.start, ends.end) &&
+    isOnlyIn(told.end, ends.end, ends.start) &&
+    isWay(told, ends.way)
+  );
 }
 
 /** `plate/top[near plate/l4]` is `plate/top`, near `plate/l4`, which can be a piece in the same way. */
@@ -116,34 +125,30 @@ export function fits(name: string, thing: Named, faces: Face[]) {
   );
 }
 
-/** Whether a name has this start of one in it. `flip/2(` isn't in `my-flip/2(peg/top)`. */
-function isIn(start: string, name: string) {
-  for (let at = name.indexOf(start); at >= 0; at = name.indexOf(start, at + 1))
-    if (!/[\w-]/.test(name[at - 1] ?? "")) return true;
-  return false;
-}
-
 /**
- * The same as `fitting`, for a name that says where the edge goes on the original. If both faces at its
- * ends are on the copy too, they are enough. Otherwise only the engine knows which one it is, so then
- * this finds none. `flips` are the mirrors, by how the names of what they made start.
+ * The things on a copy that a name on it stands for, given what that is on the original. `_going` in
+ * `shapes.py` follows the same rule: something can split an edge there, or it can end at another face.
  */
 export function fittingOnCopy<Thing extends Named>(
   name: string,
   original: string,
   things: Thing[],
   faces: Face[],
-  flips: string[],
 ) {
   const [told, was] = [read(name), read(original)];
   if (!told || !was) return fitting(name, things, faces);
-  if (told.start === was.start || told.end === was.end) return [];
-  // The other way round in a mirror, and back again in the mirror of that.
-  const isFlipped = flips.filter((start) => isIn(start, told.start)).length % 2 === 1;
-  const seen = isFlipped ? { ...told, start: told.end, end: told.start } : told;
-  const found = things.filter((each) => {
-    const ends = endsOf(seen, each, faces);
-    return ends && isBetween(seen, ends.start, ends.end);
+  const going = things.flatMap((thing) => {
+    const ends = endsOf(told, thing, faces);
+    if (!ends || !isWay(told, ends.way)) return [];
+    const isFrom = isOnlyIn(told.start, ends.start, ends.end);
+    const isTo = isOnlyIn(told.end, ends.end, ends.start);
+    return [{ thing, count: Number(isFrom) + Number(isTo) }];
   });
-  return found.length === 1 ? found : [];
+  const having = (least: number) =>
+    going.flatMap(({ thing, count }) => (count === least ? [thing] : []));
+  const only = (found: Thing[]) => (found.length === 1 ? found : []);
+  if (having(2).length) return only(having(2));
+  if (having(1).length) return having(1);
+  // A face that isn't copied can be another one there, but not one that is.
+  return told.start === was.start && told.end === was.end ? only(having(0)) : [];
 }

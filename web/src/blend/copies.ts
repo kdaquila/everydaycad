@@ -55,11 +55,10 @@ export function useOnCopies(names: string[], draft: Draft | undefined) {
     // There can be a thousand of them, so most have to be found by their exact names.
     const { edges = [], faces = [] } = solidOf(part) ?? {};
     const byName = new Map(edges.map((edge) => [edge.name, edge]));
-    const mirrors = document.steps.filter(isMirror).map((step) => `${step.id}/${MIRRORED}(`);
     return [...spread([...picked], arrays)].flatMap(([name, original]) => {
       if (picked.has(name)) return [];
       const edge = byName.get(name);
-      const found = edge ? [edge] : fittingOnCopy(name, original, edges, faces, mirrors);
+      const found = edge ? [edge] : fittingOnCopy(name, original, edges, faces);
       return found.map((each) => ({ name: each.name, line: each.line }));
     });
   }, [document, solids, key, id, part]);

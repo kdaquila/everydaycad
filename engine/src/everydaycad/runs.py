@@ -9,7 +9,8 @@ their names are `bar/o1 & bar/top[from cut/l1, to cut/l5, along y]`, and the sam
 - What is on the left is the first face of the name, seen from outside the part.
 - `along` is about which way it goes, from its start straight to its end, by the axes of
   the document. If it is slanted, that is `along x and -y`. It has to be within 60
-  degrees of that. On a copy of a part, it is as on the original.
+  degrees of that. On a copy, what is on the left and which way it goes are as on the
+  original, also in a mirror: see `frames.py`.
 
 Only edges with a round or curved face beside them have such a name.
 
@@ -68,11 +69,9 @@ class Run:
 class Runs:
     """Works out where the edges of a part start and end."""
 
-    def __init__(self, around: Mapping[Vertex, Set[Face]], place: Placing) -> None:
-        """`around` has the faces at each corner. `place` is where the part is, seen
-        from what it is a copy of."""
+    def __init__(self, around: Mapping[Vertex, Set[Face]]) -> None:
+        """`around` has the faces at each corner."""
         self._around = around
-        self._place = place
         self._ways: dict[Face, dict[Edge, TopoDS.TopoDS_Edge]] = {}
         self._flat: dict[Face, bool] = {}
 
@@ -100,12 +99,11 @@ class Runs:
             return None
         way = way.normalized()
         own = set(faces)
-        run = Run(
+        return Run(
             frozenset(self._around.get(start, set[Face]()) - own),
             frozenset(self._around.get(end, set[Face]()) - own),
             (way.X, way.Y, way.Z),
         )
-        return run.before(self._place)
 
     def _is_flat(self, face: Face) -> bool:
         if face not in self._flat:

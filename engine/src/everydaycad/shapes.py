@@ -43,7 +43,7 @@ from nanocct.gp import gp_Pnt
 from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound, untagged
 from everydaycad.naming import NamedSolid
-from everydaycad.placing import DRAWN, Placing, Triple
+from everydaycad.placing import Placing, Triple
 from everydaycad.runs import Run, Runs
 from everydaycad.told import Told, along, read
 
@@ -79,13 +79,16 @@ class Found[T: (Face, Edge, Vertex)]:
     on_seam: bool = False
     """Whether it is a corner that only a seam makes, in the middle of an edge. Those
     are only there for the names in older files."""
-    find_run: Callable[[], Run | None] = lambda: None
+    meeting: str = ""
+    """The oldest names of its faces."""
+    run_as: Callable[[str], Run | None] = lambda _: None
+    """For an edge, where it starts and ends with the first of two faces on the left,
+    given as in a name, if that is certain. On a copy, it is as on the original."""
 
     @property
     def run(self) -> Run | None:
-        """For an edge, where it starts and ends with the first of its faces on the
-        left, if that is certain."""
-        return self.find_run()
+        """The same with the first of `faces` on the left."""
+        return self.run_as(self.meeting)
 
     def fits(self, name: str) -> bool:
         return bool(self.fitting(name))
@@ -152,7 +155,7 @@ def find_shapes(solid: NamedSolid, *, by_piece: bool = True) -> Shapes:
 
     places = {face: place for place, face in enumerate(names)}
     namer = _Namer(solid, names, next_to, by_piece=by_piece)
-    runs = Runs(around, solid.place)
+    runs = Runs(around)
 
     def of_points(pieces: Sequence[Edge]) -> list[str]:
         found = [name for it in pieces for name in edge_names.get(it, ())]
@@ -249,6 +252,7 @@ class _Namer:
         by_piece: bool,
     ) -> None:
         self._age = solid.age
+        self._frame_of = cache(solid.frames.of)
         self._names = names
         self._places = {face: place for place, face in enumerate(names)}
         self._next_to = next_to
@@ -316,7 +320,8 @@ class _Namer:
                     partial(self._fits, thing),
                     [(piece, self._at(beside)) for piece, beside in thing.pieces],
                     thing.on_seam,
-                    thing.run,
+                    meeting,
+                    partial(self._run_as, thing),
                 )
             )
         return found
@@ -355,8 +360,12 @@ class _Namer:
         return None
 
     def _run_as(self, thing: _Unnamed[Any], base: str) -> Run | None:
-        """Where it starts and ends, with the first face of this name on the left."""
-        return _run_as(thing.run(), base, [self._names[it] for it in thing.faces])
+        """Where it starts and ends, with the first face of this name on the left. On a
+        copy, it is as on the original."""
+        run = _run_as(thing.run(), base, [self._names[it] for it in thing.faces])
+        if run is None or (place := self._frame_of(base)) is None:
+            return None
+        return run.before(place)
 
     def _near(
         self, thing: _Unnamed[Any], others: list[_Unnamed[Any]]
@@ -574,7 +583,6 @@ class EdgeFinder:
     def __init__(self, solid: NamedSolid, shapes: Shapes) -> None:
         self._edges = shapes.edges
         self._names = solid.names
-        self._place = solid.place
         self._at: dict[str, set[int]] = {}
         faces = [solid.names[it.shape] for it in shapes.faces]
         self._faces = [*zip(shapes.faces, faces, strict=True)]
@@ -585,15 +593,12 @@ class EdgeFinder:
                 for name in faces[face]:
                     self._at.setdefault(name, set()).add(index)
 
-    def on_copy(
-        self, name: str, place: Placing = DRAWN, original: str = ""
-    ) -> list[Edge]:
+    def on_copy(self, name: str, original: str) -> list[Edge]:
         """The edges with this name. That can be several, as something can split what is
         one edge on the original. The other way around, what tells it apart there can be
-        missing here. Then it has to be the only one. `place` is where the copy is, seen
-        from the original, and `original` is the name there."""
-        if told := read(name):
-            return self._going(told, place, read(original))
+        missing here. Then it has to be the only one."""
+        if (told := read(name)) and (was := read(original)):
+            return self._going(told, was)
         base, near = _split(name)
         there = [self._at.get(it, set[int]()) for it in base.split(AND)]
         some = sorted(set.intersection(*there))
@@ -603,34 +608,31 @@ class EdgeFinder:
             found = found if len(found) == 1 else []
         return [self._edges[it].shape for it in found]
 
-    def _going(self, told: Told, place: Placing, was: Told | None) -> list[Edge]:
-        """The one that goes the same way on the copy. It can end at other faces there,
-        such as at the other side of a plate. It is known where the copy is, so then the
-        way is enough. But if a face at its ends is copied too, it has to be at one that
-        is, or this could be the next edge along."""
-        # Which way the original goes is told as it is on what the part is a copy of.
-        moved = self._place.then(place).then(self._place.undone)
+    def _going(self, told: Told, was: Told) -> list[Edge]:
+        """The one that goes the same way on the copy, or its pieces. It can end at
+        other faces there, such as at the other side of a plate. But if a face at its
+        ends is copied too, it has to be at one that is, or this could be the next edge
+        along."""
         there = [self._at.get(it, set[int]()) for it in told.base.split(AND)]
-        ways = [
-            (index, run.before(moved))
-            for index in sorted(set.intersection(*there))
-            if (run := self._run_as(index, told.base))
-        ]
-        found = [index for index, run in ways if run.fits(told, self._names)]
-        if len(found) != 1:
-            starts = {told.start} if was and told.start != was.start else set[str]()
-            ends = {told.end} if was and told.end != was.end else set[str]()
-            found: list[int] = []
-            for index, run in ways:
-                start, end = run.ends(self._names)
-                is_at_one = bool(starts & start or ends & end)
-                if told.is_way(run.way) and (is_at_one or not (starts or ends)):
-                    found.append(index)
-        return [self._edges[it].shape for it in found] if len(found) == 1 else []
-
-    def _run_as(self, index: int, base: str) -> Run | None:
-        edge = self._edges[index]
-        return _run_as(edge.run, base, [self._faces[at][1] for at in edge.faces])
+        fitting: list[int] = []
+        pieces: list[int] = []
+        going: list[int] = []
+        for index in sorted(set.intersection(*there)):
+            run = self._edges[index].run_as(told.base)
+            if run is None or not told.is_way(run.way):
+                continue
+            going.append(index)
+            start, end = run.ends(self._names)
+            if told.start in start and told.end in end:
+                fitting.append(index)
+            elif told.start in start or told.end in end:
+                pieces.append(index)
+        found = fitting or pieces
+        if not found and (told.start, told.end) == (was.start, was.end):
+            found = going
+        if found != pieces and len(found) != 1:
+            return []
+        return [self._edges[it].shape for it in found]
 
     def across(self, original: str, name: str, back: Placing) -> list[Edge]:
         """The same for the other side of a mirror, where the step can meet a face with

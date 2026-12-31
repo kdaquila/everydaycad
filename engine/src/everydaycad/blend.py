@@ -324,7 +324,7 @@ class Namer:
             tuple(dict.fromkeys((*self._solid.steps, self._step))),
             points,
             tuple(dict.fromkeys(kept)),
-            self._solid.place,
+            self._solid.frames,
         )
 
 

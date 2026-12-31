@@ -1199,7 +1199,7 @@ export interface EdgeConic {
   rho: number;
 }
 /**
- * Where an edge starts and ends, with the first of its faces on the left. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.
+ * Where an edge starts and ends, with the first of its faces on the left. On a copy in a mirror, left is right. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.
  */
 export interface EdgeRun {
   /**
@@ -1211,7 +1211,7 @@ export interface EdgeRun {
    */
   end: FacePlaces;
   /**
-   * From its start straight to its end, with a length of 1. On a copy of a part, as it is on the original.
+   * From its start straight to its end, with a length of 1. On a copy, as it is on the original.
    */
   way: Place;
 }
