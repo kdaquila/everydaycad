@@ -411,6 +411,8 @@ class _Writer:
             if is_thread and (coat := layers.get("KHR_materials_clearcoat")):
                 # Or a glossy coat would lie on the thread as on a smooth rod.
                 coat["clearcoatNormalTexture"] = material["normalTexture"]
+                shade = material["pbrMetallicRoughness"]["baseColorTexture"]
+                coat["clearcoatTexture"] = shade
             if dress.name:
                 material["extras"] = {"material": dress.name}
             self._materials.append(material)

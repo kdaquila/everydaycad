@@ -99,18 +99,17 @@ async function loadPattern(name: string) {
 
 /** For a render. Nothing if they can't be loaded. Then a thread is as smooth as its shape. */
 export function loadThread() {
-  threadAsked ??= Promise.all([loadPattern("thread-normal"), loadPattern("thread-shade")]).then(
-    ([normal, shade]) => {
+  threadAsked ??= Promise.all([loadPattern("thread-normal"), loadPattern("thread-shade")])
+    .then(([normal, shade]) => {
       shade.colorSpace = SRGBColorSpace; // As it is multiplied with a color.
       const pictures = { normal, shade };
       useThreadLoaded.setState({ pictures: { normal: fading(normal), shade: fading(shade) } });
       return pictures;
-    },
-    () => {
+    })
+    .catch(() => {
       threadAsked = undefined;
       return undefined;
-    },
-  );
+    });
   return threadAsked;
 }
 

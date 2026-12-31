@@ -674,6 +674,7 @@ def test_a_coat_follows_the_thread(tmp_path: Path):
     }
     assert "clearcoatNormalTexture" not in coats["Lacquer"]
     assert coats["Lacquer thread"]["clearcoatNormalTexture"]["texCoord"] == 1
+    assert coats["Lacquer thread"]["clearcoatTexture"]["texCoord"] == 1
 
 
 def test_a_mesh_has_no_round_faces(tmp_path: Path):
