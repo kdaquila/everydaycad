@@ -51,7 +51,19 @@ def _ties_sketches(file: EcadFile) -> bool:
     )
 
 
+def _has_fractions(file: EcadFile) -> bool:
+    """Whether a size is a fraction with a unit, such as 3/4 in, or 1 1/2."""
+    from everydaycad import format
+    from everydaycad.formulas import FRACTION
+
+    return any(
+        key in format.SIZES and re.search(FRACTION, text)
+        for _, key, text in format.strings(file.model_dump(warnings=False))
+    )
+
+
 BY_HAND: dict[str, Callable[[EcadFile], bool]] = {
+    "formula: fractions with a unit": _has_fractions,
     "names: something in another sketch, in a constraint or dimension": _ties_sketches,
 }
 """What can't be seen from which fields and kinds a file has, such as a limit that went

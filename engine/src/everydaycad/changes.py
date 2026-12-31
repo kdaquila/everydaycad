@@ -67,6 +67,7 @@ class Snapshot:
     def __init__(self, file: EcadFile) -> None:
         self.things: dict[Key, Fields] = {}
         self.orders: dict[Key, list[str]] = {}
+        self.unit = file.unit
         self._add(format.reread(file).model_dump(mode="json"), (), "")
 
     @cached_property
@@ -175,6 +176,10 @@ def compare(before: EcadFile, after: EcadFile) -> list[Change]:
 def differences(old: Snapshot, new: Snapshot) -> Iterator[Change]:
     """What changed, with a renamed variable as one removed and one added."""
     words = _Words(old, new)
+    if old.unit != new.unit:
+        name = {"mm": "millimeters", "in": "inches"}[new.unit]
+        text = f"The file is in {name} now. No size changed."
+        yield Change("changed", ("unit",), text, old.unit, new.unit)
     for path in old.things:
         if path not in new.things and path[:-2] in {(), *new.things} and len(path) < 6:
             yield words.removed(path)

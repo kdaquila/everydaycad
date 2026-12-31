@@ -328,3 +328,20 @@ def test_a_newer_version_in_the_history_says_so(tmp_path: Path, newer: str):
     ask = mt.GetVersion(kind="get_version", id=1, name=path.name, version=theirs.id)
     with pytest.raises(FormatError, match=NEEDS):
         files.version(ask)
+
+
+def test_a_file_says_that_it_is_in_inches_or_has_fractions():
+    has_fractions = since.BY_HAND["formula: fractions with a unit"]
+    model = ecad.new("Test")
+    model.set_variable("ply", "18 mm / 4 in")
+    assert model.unit == "mm" and not has_fractions(model.file)
+    model.set_variable("ply", "3/4 in")
+    assert has_fractions(model.file)
+
+    model.unit = "in"
+    file = parse(to_text(model.file))[0]
+    assert file.unit == "in" and "EcadFile.unit = in" in used_in(file, since.SINCE)
+    model.unit = "mm"
+    assert '"unit"' not in to_text(model.file)
+    with pytest.raises(ValueError, match='"mm" or "in", not "ft"'):
+        model.unit = "ft"  # pyright: ignore[reportAttributeAccessIssue]

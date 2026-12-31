@@ -52,7 +52,7 @@ model.export("wall-plate.step")
 model.picture("wall-plate.png")
 ```
 
-Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. A part's `material` is "plain", "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
+Sizes are in mm and angles in degrees. Each is a number, or a formula in text such as `"width / 2"`. That is so in every file, also if `model.unit` is `"in"`: then the app shows inches, but the number 2 in a script is still 2 mm. For inches, write `"2 in"`, `"3/4 in"` or `"1 1/2 in"`. A part's `material` is "plain", "steel", "cast iron", "brass", "aluminum", "wood", "felt", "plastic" or "acrylic".
 
 The material alone decides how a part looks, and new parts are all plain. For other colors, make your own, which several parts can share: `part.material = model.add_material("Red plastic", like="plastic", color="#c0392b")`. `model.picture` is shaded, and with `realistic=True` it shows shine, clear plastic and textures too, such as the grain of wood. A material keeps the texture of what it is `like`.
 
