@@ -21,8 +21,8 @@ from collections.abc import (
 from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
 from functools import cached_property
-from math import floor, inf, isfinite, log10
-from time import perf_counter
+from math import inf, isfinite
+from time import monotonic, perf_counter
 from typing import Any, Literal, NamedTuple, override
 
 from build123d import (
@@ -52,7 +52,22 @@ from everydaycad.arraying import (
     moved,
     other_half,
 )
-from everydaycad.blend import Group, NotBlended, bend_after, blend, sharp_end_after
+from everydaycad.blend import (
+    Group,
+    NotBlended,
+    Tries,
+    bend_after,
+    blend,
+    sharp_end_after,
+)
+from everydaycad.blend_reasons import (
+    Earlier,
+    Place,
+    Reason,
+    Search,
+    a_little_less,
+    same_edge,
+)
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.doubting import WrongResult
@@ -279,6 +294,7 @@ from everydaycad.revolve import (
 from everydaycad.shapes import (
     EdgeFinder,
     NameLost,
+    Shapes,
     find,
     find_corner,
     find_edge,
@@ -319,6 +335,12 @@ from everydaycad.threads import (
     turned_round,
 )
 from everydaycad.told import read_quarter, read_side
+
+TRYING = 4
+"""Seconds. How long it may try whether an earlier fillet can take an edge that fails
+after it. That builds a part of the model again."""
+
+INCH = 25.4  # mm
 
 SOON = 0.15
 """Seconds. What takes longer than this is worth ending early for someone who waits."""
@@ -364,6 +386,8 @@ class WrongFields(StepError):
         self.wrong = tuple(wrong)
         self.ran_out_of_time = False
         """Then it may work when the computer is less busy."""
+        self.goes_by_more = False
+        """Whether other steps were changed to find out why."""
 
 
 class _Astray(Exception):
@@ -497,7 +521,10 @@ def _rebuild(
     imports: ImportFiles,
     ending: _Ending,
     stumble: Callable[[str], None],
+    *,
+    is_trial: bool = False,
 ) -> Rebuild:
+    """In a trial, a fillet or chamfer that fails doesn't look for the reason."""
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
     for variable in file.variables:
@@ -506,7 +533,7 @@ def _rebuild(
         except FormulaError as error:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
-    bench = _Bench(memory, imports, stumble)
+    bench = _Bench(file, memory, imports, stumble, is_trial=is_trial)
     order = Order(file)
     homes = homes_of(file)
     builders = [
@@ -667,8 +694,16 @@ class _Bench:
     only the memory holds their solids."""
 
     def __init__(
-        self, memory: Memory, imports: ImportFiles, stumble: Callable[[str], None]
+        self,
+        file: EcadFile,
+        memory: Memory,
+        imports: ImportFiles,
+        stumble: Callable[[str], None],
+        *,
+        is_trial: bool,
     ) -> None:
+        self.file = file
+        self.is_trial = is_trial
         self.memory = memory
         self.imports = imports
         self.stumble = stumble
@@ -780,6 +815,7 @@ class _Builder:
         self._bench = bench
         self._memory = bench.memory
         self._steps = {step.id: step for step in document.steps}
+        self._places = {step.id: at for at, step in enumerate(document.steps)}
         self._parts = [part.id for part in document.parts]
         self._shaped: dict[str, _Shaped] = {}
         """What each step adds or cuts, for the arrays that repeat it."""
@@ -1062,7 +1098,9 @@ class _Builder:
     def _wrong_field(self, here: str, wrong: Wrong) -> Problem:
         where = f"{here}/{wrong.field}"
         if not wrong.lost:
-            return Problem(where, wrong.why)
+            return Problem(
+                where, wrong.why, about=wrong.about and f"{here}/{wrong.about}"
+            )
         if maker := self._broken_maker(wrong.lost):  # It may come back by itself.
             message = f'Step "{maker}" has a problem. Fix that first.'
             return Problem(where, message)
@@ -1952,10 +1990,87 @@ class _Builder:
             *(step, self._formulas, self._keep_going),
             lambda: self._bench.stumble(step.id),
             arrays,
+            None if self._bench.is_trial else self._earlier_at,
+            INCH if self._bench.file.unit == "in" else 1,
         )
-        refused = self._change(step, key, before, blending.build)
+        refused = self._change(
+            step, key, before, blending.build, more=lambda: self._all_before(key)
+        )
         if refused:
             raise WrongFields(refused.wrong)
+
+    def _all_before(self, key: Key) -> Key:
+        """For why a step fails. That can come from trying other steps in another way,
+        and it can have their names in it."""
+        steps = self._document.steps[: self._index]
+        return key_of(
+            *(key, "why", self._bench.file.unit),
+            tuple((step.name, self._text(step)) for step in steps),
+            tuple(made.key for _, made in self._made()),
+        )
+
+    def _earlier_at(self, failed: "_Failed") -> "list[_EarlierBlend]":
+        """The fillets and chamfers that end beside an edge, the last one first."""
+        ends = set(failed.edge.vertices())
+        steps: set[str] = set()
+        for face, names in failed.part.names.items():
+            if ends.isdisjoint(face.vertices()) or failed.edge in face.edges():
+                continue
+            steps |= {name.partition("/")[0] for name in names}
+        until = monotonic() + TRYING
+        return [
+            _EarlierBlend(self, at, step, failed, until)
+            for at, step in reversed([*enumerate(self._document.steps[: self._index])])
+            if isinstance(step, (Fillet, Chamfer))
+            and step.id in steps
+            and step.part == failed.step.part
+        ]
+
+    def steps_until(self, id: str) -> list[Step]:
+        """Those that come before this one."""
+        return self._document.steps[: self._places[id]]
+
+    def before(self, part: str, at: int) -> NamedSolid | None:
+        """A part as it is right before the step at this place in the list."""
+        version = self._bench.version((self._number, part), at)
+        return self._bench.solid(version[1]) if version else None
+
+    def works_with(self, news: Sequence[Step], until: float) -> bool | None:
+        """Whether all up to here works with these in place of the first steps. None if
+        that takes too long."""
+        file, home = self._bench.file, self._document
+        old = home.steps[: self._index + 1]
+        steps = [*news, *home.steps[self._index + 1 :]]
+        document = home.model_copy(update={"steps": steps})
+        documents = [document if it is home else it for it in file.documents]
+        changed = file.model_copy(update={"documents": documents})
+        here = f"documents/{home.id}/steps/"
+        own = {step.id for step in old}
+
+        def wrong(problems: Iterable[Problem]) -> set[str]:
+            found = {it.where for it in problems if it.where.startswith(here)}
+            return {it for it in found if it.removeprefix(here).split("/")[0] in own}
+
+        known = wrong(self._result.problems)
+        problems = check(changed)
+        if wrong(problems) - known:
+            return False
+        part = old[-1].part
+        last = next(it for it in reversed(news) if it.part == part)
+        ending = _Ending(None, (home.id, last.id), 0)
+        try:
+            built = _rebuild(
+                *(changed, lambda: self._is_outdated() or monotonic() > until),
+                *(self._memory, problems, self._bench.imports, ending),
+                lambda _: None,
+                is_trial=True,
+            )
+        except Outdated:
+            self._keep_going()
+            return None
+        except _Astray:
+            return False
+        return not wrong(built.problems) - known
 
     def _shell(self, step: Shell) -> None:
         before = self._part(step.part)
@@ -2547,17 +2662,22 @@ class _Builder:
         build: Callable[[NamedSolid | None], NamedSolid],
         brought: frozenset[str] = frozenset(),
         marks: Iterable[Mark] = (),
+        more: Callable[[], Key] | None = None,
     ) -> Refused | None:
         """Carry out a step that changes a part, or say why it can't be. `brought` are
         the steps of other parts whose names are on it from now on, and `marks` the
-        threads that come with them."""
+        threads that come with them. `more` is the key for a refusal that goes by more
+        than `key`."""
         steps = (before.steps if before else frozenset()) | brought | {step.id}
         had = before.marks if before else ()
         made = _Made(key, before, steps, build, add_marks(had, marks))
         solid = None
         has_run_out = False
+        why_key = None if key in self._memory.made or not more else more()
         if key in self._memory.made:
             refused = self._memory.made.get(key)
+        elif why_key and why_key in self._memory.made:
+            refused = self._memory.made.get(why_key)
         else:
             solid_before = self._bench.solid(before) if before else None
             try:
@@ -2566,6 +2686,7 @@ class _Builder:
             except WrongFields as error:
                 refused = Refused("", wrong=error.wrong)
                 has_run_out = error.ran_out_of_time
+                key = why_key if why_key and error.goes_by_more else key
             except WrongWidth as error:
                 _raise_if_too_deep(error)
                 refused = Refused("", wrong=(error.wrong,))
@@ -3420,6 +3541,11 @@ class _Blending:
     stumble: Callable[[], None]
     arrays: tuple[Laid, ...] = ()
     """Those on the part. An edge on an original stands for the ones on its copies."""
+    earlier_at: "Callable[[_Failed], Sequence[Earlier]] | None" = None
+    """What could be in the way of an edge. Without it, this is only a trial, and the
+    reason isn't looked for. What that finds goes by more than the key."""
+    unit: float = 1
+    """What the file counts in, in mm."""
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
@@ -3453,18 +3579,83 @@ class _Blending:
             self._add_copies(EdgeFinder(part, shapes), groups, called)
         try:
             looking = self.keep_going, self.stumble
-            return blend(self.step.id, self.step.kind, part, groups, *looking)
+            return blend(
+                *(self.step.id, self.step.kind, part, groups, *looking),
+                is_trial=self.earlier_at is None,
+            )
         except NotBlended as error:
-            wrong_one = self._explain(error, groups[error.group].size, called)
-            if error.is_hopeless(groups[error.group].size):
-                edge = groups[error.group].edges[error.edge]
-                named = [(it.name, it.shape) for it in shapes.edges]
-                more = bend_after(edge, named)
-                more = more or sharp_end_after(edge, (it for _, it in named))
-                wrong_one = replace(wrong_one, why=wrong_one.why + more)
-            refusal = WrongFields([wrong_one])
-            refusal.ran_out_of_time = error.ran_out_of_time
+            refusal = self._refuse(error, part, shapes, groups, called)
+            refusal.goes_by_more = True
             raise refusal from error
+
+    def _refuse(
+        self,
+        error: NotBlended,
+        part: NamedSolid,
+        shapes: Shapes,
+        groups: list[Group],
+        called: list[list[_Called]],
+    ) -> WrongFields:
+        size = groups[error.group].size
+        name, place = called[error.group][error.edge]
+        if self.earlier_at is None:
+            refusal = WrongFields([Wrong("groups", error.why)])
+            refusal.ran_out_of_time = True  # So that it isn't remembered.
+            return refusal
+        if error.is_explained:
+            refusal = WrongFields([self._explain(error, size, name, place)])
+            refusal.ran_out_of_time = error.ran_out_of_time
+            return refusal
+        g, edge = error.group, groups[error.group].edges[error.edge]
+        picked = [(g, e) for e, it in enumerate(called[g]) if it.place == place]
+        search = Search(
+            *(self.step.kind, part, groups, (g, error.edge), picked),
+            *(self.keep_going, self.unit),
+        )
+        original = groups[g].edges[place - 1]
+        places = [[it.place for it in own] for own in called]
+        failed = _Failed(self.step, part, edge, original, (g, place), size, places)
+        failed.keep_going = self.keep_going
+        reason = search.reason(self.earlier_at(failed))
+        wrong = self._say(reason, g, name, place, size)
+        if reason.is_hopeless(size):
+            named = [(it.name, it.shape) for it in shapes.edges]
+            more = bend_after(edge, named)
+            more = more or sharp_end_after(edge, (it for _, it in named))
+            wrong = replace(wrong, why=wrong.why + more)
+        refusal = WrongFields([wrong])
+        refusal.ran_out_of_time = (
+            error.ran_out_of_time or search.has_run_out or failed.has_run_out
+        )
+        return refusal
+
+    def _say(self, reason: Reason, g: int, name: str, place: int, size: float) -> Wrong:
+        """What to say about an edge that can't be done. Only what was tried."""
+        is_fillet = self.step.kind == "fillet"
+        do, done = ("round", "rounded") if is_fillet else ("bevel", "bevelled")
+        here = f"groups/item {g + 1}"
+        where = f"{here}/edges/item {place}"
+        together = " together with the other edges" if reason.is_together else ""
+        if reason.way_out == "size":
+            message = f'"{name}" can\'t be {done} by {size:g} mm'
+            message += f"{together} here. " if together else ". "
+            message += "All of them work" if together and reason.is_for_all else ""
+            message = message if message[-1] != " " else f"{message}It works"
+            message += f" up to about {reason.size:g} mm."
+            size_name = list(self._groups())[g][0]
+            return Wrong(f"{here}/{size_name}", message, about=where)
+        message = f'Open CASCADE can\'t {do} "{name}"'
+        if reason.earlier:
+            message += f" after {reason.earlier}, which ends beside it."
+        else:
+            message += f"{together} here."
+        message += {
+            "earlier step": f" It works if you add this edge to {reason.earlier} "
+            "instead.",
+            "own step": " It works in a step of its own after this one.",
+            "none": " No size that was tried works.",
+        }[reason.way_out]
+        return Wrong(where, message)
 
     def _add_copies(
         self, finder: EdgeFinder, groups: list[Group], called: list[list[_Called]]
@@ -3502,12 +3693,10 @@ class _Blending:
             else:
                 yield "distance", group.distance, group.edges
 
-    def _explain(
-        self, error: NotBlended, size: float, called: list[list[_Called]]
-    ) -> Wrong:
+    def _explain(self, error: NotBlended, size: float, name: str, place: int) -> Wrong:
+        """What to say where the cause is known, or why it can't be found out."""
         here = f"groups/item {error.group + 1}"
         size_name = list(self._groups())[error.group][0]
-        name, place = called[error.group][error.edge]
         done = "rounded" if self.step.kind == "fillet" else "bevelled"
         about = {
             "smooth": f'The faces beside "{name}" run on into each other, or all '
@@ -3525,26 +3714,117 @@ class _Blending:
             message = f'"{name}" can\'t be bevelled by {size:g} mm, as Open CASCADE '
             message += "makes that wider at one end than at the other. Draw the bevel "
             message += "in the sketch instead."
-            return Wrong(f"{here}/{size_name}", message)
+            return Wrong(f"{here}/edges/item {place}", message)
         if error.is_unsure:
             message = f'"{name}", or an edge before it in this step, can\'t be {done}. '
             message += "Finding out which takes too long, so try them one by one."
             return Wrong(f"{here}/edges/item {place}", message)
         if error.why == "slow":
             message = f'Open CASCADE takes too long when "{name}" is {done} by '
-            message += f"{size:g} mm, so it was stopped. Try another size."
-            return Wrong(f"{here}/{size_name}", message)
-        if error.why == "busy":
-            return Wrong(f"{here}/{size_name}", TOO_BUSY)
-        message = f'"{name}" can\'t be {done} by {size:g} mm'
-        if error.alone:
-            message += " together with the edges before it in this step, though it "
-            message += "works alone. Try another size, or a step of its own."
-        elif error.works:
-            message += f". It works up to about {_a_little_less(error.works)} mm."
-        else:
-            message += ". Try another size, or another edge."
-        return Wrong(f"{here}/{size_name}", message)
+            message += f"{size:g} mm, so it was stopped."
+            return Wrong(f"{here}/edges/item {place}", message)
+        assert error.why == "busy"
+        return Wrong(f"{here}/{size_name}", TOO_BUSY)
+
+
+@dataclass
+class _Failed:
+    """An edge that can't be rounded or bevelled, to find out what is in the way."""
+
+    step: Fillet | Chamfer
+    part: NamedSolid
+    """As it is right before the step."""
+    edge: Edge
+    original: Edge
+    """The one that the step names. The other can be one on a copy."""
+    place: Place
+    """The number of its group, and its place there as in the file, counted from 1."""
+    size: float
+    places: list[list[int]]
+    """The same place for every edge of each group, also for those on copies."""
+    keep_going: Callable[[], None] = lambda: None
+    has_run_out: bool = False
+
+
+@dataclass(frozen=True)
+class _EarlierBlend:
+    """A fillet or chamfer that ends beside an edge which fails after it."""
+
+    builder: _Builder
+    at: int
+    """Its place in the list of steps."""
+    step: Fillet | Chamfer
+    failed: _Failed
+    until: float
+
+    @property
+    def name(self) -> str:
+        return self.step.name
+
+    def can_take(self, others: Collection[Place]) -> bool:
+        failed, step = self.failed, self.failed.step
+        if self.step.kind != step.kind or not (before := self._before()):
+            return False
+        named = {it.shape: it.name for it in find_shapes(before).edges}
+        edge = same_edge(failed.original, named)
+        if not edge:
+            return False
+        kept = {(g, failed.places[g][e]) for g, e in others}
+        took, left = with_moved(self.step, step, failed.place, kept, named[edge])
+        steps = self.builder.steps_until(step.id)
+        news = [took if it is self.step else it for it in steps]
+        news += [left] if left else []
+        works = self.builder.works_with(news, self.until)
+        failed.has_run_out |= works is None
+        return bool(works)
+
+    def is_in_the_way(self) -> bool:
+        if not (before := self._before()):
+            return False
+        edges = [it.shape for it in find_shapes(before).edges]
+        edge = same_edge(self.failed.original, edges)
+        if not edge:
+            return False
+        tries = Tries(self.failed.step.kind, before, self.failed.keep_going)
+        works = tries.why_not([Group(self.failed.size, [edge])]) is None
+        self.failed.has_run_out |= tries.was_slow
+        return works
+
+    def _before(self) -> NamedSolid | None:
+        assert self.step.part is not None
+        return self.builder.before(self.step.part, self.at)
+
+
+def with_moved(
+    to: Fillet | Chamfer,
+    step: Fillet | Chamfer,
+    place: Place,
+    kept: Collection[Place],
+    name: str,
+) -> tuple[Fillet | Chamfer, Fillet | Chamfer | None]:
+    """Two steps of the same kind, with an edge moved over to the first one with its
+    size. The other one only has those that are `kept`, and is None without any."""
+
+    def filled(step: Fillet | Chamfer, groups: list[Any]) -> Fillet | Chamfer:
+        return step.model_copy(update={"groups": groups})
+
+    def with_edges(group: Any, edges: list[str]) -> Any:
+        return group.model_copy(update={"edges": edges})
+
+    moved = with_edges(step.groups[place[0]], [name])
+    took: list[Any] = [*to.groups]
+    for at, group in enumerate(took):
+        if with_edges(group, [name]) == moved:
+            took[at] = with_edges(group, [*group.edges, name])
+            break
+    else:
+        took.append(moved)
+    left: list[Any] = []
+    for g, group in enumerate(step.groups):
+        edges = [it for at, it in enumerate(group.edges, 1) if (g, at) in kept]
+        if edges:
+            left.append(with_edges(group, edges))
+    return filled(to, took), filled(step, left) if left else None
 
 
 @dataclass(frozen=True)
@@ -3645,7 +3925,7 @@ class _Hollowing:
                 message += f"Open {shut} too, or make the shell before the rounding."
                 return Wrong("open", message)
             case "room" if face and other and error.size is not None:
-                far = f"{_a_little_less(error.size, 3)} mm"
+                far = f"{a_little_less(error.size, digits=3):g} mm"
                 where = f"Across {name} there are only {far}"
                 if face != other:
                     where = f"Between {name} and {other_name} there are only {far}"
@@ -3656,7 +3936,8 @@ class _Hollowing:
                     both = f"walls of {wall:g} and {thickness[other]:g} mm"
                 return Wrong(field, f"{where}. That leaves no room for {both}.")
             case "round" if error.size is not None:
-                message = f"{name} has a radius of {_a_little_less(error.size, 3)} mm, "
+                radius = a_little_less(error.size, digits=3)
+                message = f"{name} has a radius of {radius:g} mm, "
                 message += f"which doesn't work with a wall of {wall:g} mm. "
                 message += "Make the wall clearly thinner, or the shell before the "
                 return Wrong(field, f"{message}rounding.{self._works(error, field)}")
@@ -3689,18 +3970,12 @@ class _Hollowing:
         if not error.works or self.step.walls or field != "thickness":
             return ""
         size = self.formulas.length(self.step.thickness) * error.works
-        return f" It works up to about {_a_little_less(size)} mm."
+        return f" It works up to about {a_little_less(size):g} mm."
 
 
 def _faces_in(step: Shell) -> list[tuple[str, str]]:
     texts = strings(step.model_dump(warnings=False, include={"open", "walls"}))
     return [(where, text) for where, key, text in texts if key in {"open", "faces"}]
-
-
-def _a_little_less(size: float, digits: int = 2) -> str:
-    """The first digits, without rounding up."""
-    last = 10.0 ** (floor(log10(size)) + 1 - digits)
-    return f"{floor(size / last * (1 + 1e-9)) * last:g}"
 
 
 def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:

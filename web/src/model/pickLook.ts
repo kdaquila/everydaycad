@@ -45,6 +45,8 @@ export interface LookState<Trouble> {
   /** The version that has to be built. Without a step, that is the one from before the step. */
   wanted?: { file: EcadFile; step?: string };
   look?: Look<Trouble>;
+  /** What the engine said doesn't work so far. It still looks for the reason. */
+  failing?: EcadFile;
   /** What there was before a step that is in the file already. */
   base?: { file: EcadFile; solids: Solids };
 }
@@ -53,15 +55,25 @@ export interface LookState<Trouble> {
 export interface Found {
   at: string[];
   message: string;
+  /** The place of what it is about, if `at` is only what to change. */
+  about?: string[];
   /** What to pick from instead, if something is lost. */
   choices: Thing[];
 }
 
 function foundIn(problems: Problem[], documentId: string, step: string): Found[] {
   const at = `documents/${documentId}/steps/${step}/`;
-  return problems.flatMap(({ where, message, choices }) =>
+  const placeOf = (where: string) => where.slice(at.length).split("/");
+  return problems.flatMap(({ where, message, about, choices }) =>
     where.startsWith(at)
-      ? [{ at: where.slice(at.length).split("/"), message, choices: choices ?? [] }]
+      ? [
+          {
+            at: placeOf(where),
+            message,
+            ...(about && { about: placeOf(about) }),
+            choices: choices ?? [],
+          },
+        ]
       : [],
   );
 }
@@ -163,6 +175,7 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
       return draft && changesOthers?.(draft) ? undefined : get().wanted?.step;
     },
     patience,
+    (failing) => set({ failing }),
   );
 
   /** What there is to pick from once a new step is saved is what there is now. */
@@ -220,6 +233,10 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     return look.troubles[0]?.message ?? look.problem;
   }
 
+  /** Whether it doesn't work so far as it is now, and the engine still looks for the reason. */
+  const isFailing = ({ wanted, look, failing }: LookState<Trouble> = get()) =>
+    failing !== undefined && failing === wanted?.file && look?.file !== failing;
+
   /** The solids to pick from. */
   function solidsBefore(): Solid[] {
     const { draft } = useDraft.getState();
@@ -259,5 +276,15 @@ export function makePickLook<Panel extends Draft, Trouble extends { message: str
     watch: useLook.subscribe,
   };
 
-  return { useLook, want, saving, problemNow, solidsBefore, solidOf, edgeCalled, faceCalled };
+  return {
+    useLook,
+    want,
+    saving,
+    problemNow,
+    isFailing,
+    solidsBefore,
+    solidOf,
+    edgeCalled,
+    faceCalled,
+  };
 }

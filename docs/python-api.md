@@ -1243,7 +1243,7 @@ print(len([face for face in block.faces if face.name.startswith("foot/")]))  # 5
 
 corners.resize(30, "slab/p1")
 print(model.problems[0].message)
-# "slab/p2" can't be rounded by 30 mm together with the edges before it in this step, though it works alone. Try another size, or a step of its own.
+# "slab/p2" can't be rounded by 30 mm together with the other edges here. It works up to about 29 mm.
 corners.resize(5, "slab/p1")
 print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & slab/top'])]
 ```
@@ -1253,8 +1253,10 @@ print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & sla
 - An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
 - `add_edges(edges, size)` and `remove_edges(edges)` change which edges it takes, `resize(size, edge)` changes the size, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
-- An edge that can't be done is a problem in `model.problems`, with the edge, its size and, if it finds one, a size that works. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
-- Finding out which edge is to blame takes up to a few seconds. So try a big list of edges with a small size first.
+- An edge that can't be done is a problem in `model.problems`. The part stays without that step, never with a broken solid. If an edge is lost, `choices` has the ones to pick from.
+- The message says what helps, if something does: adding the edge to an earlier fillet instead, a step of its own, or a smaller size. That was tried on this part, so it works. If nothing did, it says "No size that was tried works", and another size is no use.
+- `where` in the problem is the edge. If a smaller size is what helps, `where` is the size, and `about` is the edge.
+- Finding out which edge is to blame, and what helps, takes up to a few seconds. So try a big list of edges with a small size first.
 
 ## Hollow parts
 

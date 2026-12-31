@@ -1,6 +1,7 @@
 """Fillets and chamfers: sizes, messages, and never a broken solid."""
 
 import re
+from dataclasses import dataclass
 from itertools import repeat
 from math import pi, radians, sqrt, tan
 from typing import IO, Any
@@ -17,6 +18,7 @@ import everydaycad as ecad
 from everydaycad import helper
 from everydaycad.api import Extrude, Part, PathPoint
 from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
+from everydaycad.blend_reasons import Reason, Search
 from everydaycad.format import parse, to_text
 from everydaycad.helper import TookTooLong
 from everydaycad.measure import volume
@@ -184,6 +186,7 @@ def test_too_big():
     fillet.add_edges("plate/l3 & plate/top", 9)
     where, message = problem(model)
     assert where == "rim/groups/item 2/radius"
+    assert model.problems[0].about.endswith("rim/groups/item 2/edges/item 1")
     assert message.startswith('"plate/l3 & plate/top" can\'t be rounded by 9 mm. It ')
     works = float(message.rpartition("about ")[2].removesuffix(" mm."))
     assert 6 < works <= 8
@@ -195,12 +198,116 @@ def test_too_big():
     assert volume(built.shape) == pytest.approx(WIDE * DEEP * HIGH)
 
 
-def test_only_together_with_another():
+def test_too_big_only_together():
     model, part, _ = plate()
-    part.fillet(["plate/l1 & plate/top", "plate/l1 & plate/bottom"], 5, name="Rim")
+    edges = ["plate/l1 & plate/top", "plate/l1 & plate/bottom"]
+    rim = part.fillet(edges, 5, name="Rim")
     where, message = problem(model)
     assert where == "rim/groups/item 1/radius"
-    assert "together with the edges before it" in message
+    start = '"plate/l1 & plate/bottom" can\'t be rounded by 5 mm together with the '
+    start += "other edges here. All of them work up to about "
+    assert message.startswith(start)
+    rim.resize(float(message.removeprefix(start).removesuffix(" mm.")))
+    assert model.problems == []
+
+
+FOOT, UPRIGHT = "plate/top & block/l1", "block/p1"
+
+
+def stand() -> tuple[ecad.Model, Part]:
+    """A block on a plate."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(80, 60)
+    slab = part.extrude(outline, 8, name="Plate")
+    base = part.add_sketch("Base", on=slab.top)
+    base.rectangle(40, 30, at=(20, 15))
+    part.extrude(base, 20, name="Block")
+    return model, part
+
+
+def test_an_earlier_fillet_in_the_way_can_take_the_edge():
+    model, part = stand()
+    first = part.fillet(FOOT, 3, name="Soft foot")
+    second = part.fillet(["plate/p1", UPRIGHT], "1 + 2", name="Corners")
+    where, message = problem(model)
+    assert where == "corners/groups/item 1/edges/item 2"
+    assert message == (
+        f'Open CASCADE can\'t round "{UPRIGHT}" after Soft foot, which ends beside '
+        "it. It works if you add this edge to Soft foot instead."
+    )
+    first.rename("Foot")  # The message isn't remembered by the old name.
+    assert "add this edge to Foot instead" in problem(model)[1]
+    second.remove_edges(UPRIGHT)
+    first.add_edges(UPRIGHT, "1 + 2")
+    assert model.problems == []
+
+
+def test_an_earlier_fillet_is_not_advised_if_that_breaks_something():
+    """A line that is tied to the edge would lose it."""
+    model, part = stand()
+    first = part.fillet(FOOT, 3, name="Foot")
+    beside = part.add_sketch("Beside", on="XZ")
+    line = beside.project(UPRIGHT)
+    part.fillet(UPRIGHT, 3, name="Corner")
+    where, message = problem(model)
+    assert where == "corner/groups/item 1/radius"
+    assert message.startswith(f'"{UPRIGHT}" can\'t be rounded by 3 mm. It works up to ')
+    # Without that line, it does work.
+    beside.remove_items(line)
+    assert problem(model)[1].endswith("if you add this edge to Foot instead.")
+    assert first.sizes == [(3, [FOOT])]  # It was only tried.
+
+
+def test_only_a_step_of_its_own_helps():
+    model, part = stand()
+    rim = part.chamfer([FOOT, UPRIGHT], 3, name="Rim")
+    where, message = problem(model)
+    assert where == "rim/groups/item 1/edges/item 2"
+    assert message == (
+        f'Open CASCADE can\'t bevel "{UPRIGHT}" together with the other edges here. It '
+        "works in a step of its own after this one."
+    )
+    rim.remove_edges(UPRIGHT)
+    part.chamfer(UPRIGHT, 3, name="Corner")
+    assert model.problems == []
+
+
+@dataclass
+class InTheWay:
+    """An earlier fillet that can't take the edge."""
+
+    name: str
+    is_guilty: bool
+
+    def can_take(self, others: object) -> bool:
+        return False
+
+    def is_in_the_way(self) -> bool:
+        return self.is_guilty
+
+
+def test_an_earlier_step_is_only_named_if_the_edge_works_without_it():
+    model, _ = without_room()
+    [solid] = model.rebuild().parts.values()
+    edges = find_shapes(solid).edges
+    edge = edges[find("edge", NO_ROOM, edges)].shape
+    group = Group(2, [edge])
+    look = Search("chamfer", solid, [group], (0, 0), [(0, 0)], lambda: None)
+    ways = [InTheWay("Rim", is_guilty=False), InTheWay("Foot", is_guilty=True)]
+    assert look.reason(ways[:1]) == Reason("none")
+    assert look.reason(ways) == Reason("none", earlier="Foot")
+
+
+def test_a_size_is_a_round_one_in_the_unit_of_the_file():
+    model, part, _ = plate()
+    model.file.unit = "in"
+    part.fillet("plate/l1 & plate/top", 9)
+    found = re.search(r"up to about ([\d.]+) mm", problem(model)[1])
+    assert found
+    inches = float(found[1]) / 25.4
+    assert inches == pytest.approx(round(inches, 2), abs=1e-9)
 
 
 def test_two_sizes_that_run_on_into_each_other():
@@ -408,7 +515,7 @@ def test_a_bevel_is_as_wide_everywhere_or_refused(angle: float | None):
     part.chamfer("knob/p3", 1, name="Rim")
     if angle == 350:
         where, message = problem(model)
-        assert where == "rim/groups/item 1/distance"
+        assert where == "rim/groups/item 1/edges/item 1"
         assert "wider at one end" in message
     else:
         gone = (whole - size_of(model)) * 360 / (angle or 360)
@@ -690,13 +797,6 @@ def test_a_small_bend_is_said_where_it_matters(
     assert ("with a small bend" in problem(model)[1]) == is_said
 
 
-def test_a_small_bend_is_not_blamed_for_the_other_edges():
-    assert NotBlended("failed", 0, 0, None).is_hopeless(1)
-    together = NotBlended("failed", 0, 0, None)
-    together.alone = True
-    assert not together.is_hopeless(1)
-
-
 # Curves that end without a handle, as the pen makes them in a corner
 
 
@@ -809,7 +909,11 @@ def test_a_curve_without_a_handle_that_gets_smaller():
     assert size_of(model) < before
 
 
-def test_where_a_curve_without_a_handle_leaves_no_room():
+NO_ROOM = "arch/bottom & arch/s1"
+
+
+def without_room() -> tuple[ecad.Model, Part]:
+    """A shape where that edge can't be done with any size."""
     model = ecad.new("Test")
     part = model.add_part("Part")
     sketch = part.add_sketch("Outline")
@@ -817,13 +921,18 @@ def test_where_a_curve_without_a_handle_leaves_no_room():
     corners: list[Any] = [(0, 0), (40, 0), (40, 20), tip, (0, 20)]
     sketch.path(corners, closed=True)
     part.extrude(sketch, 10, name="Arch")
-    part.chamfer("arch/bottom & arch/s1", 2)
+    return model, part
+
+
+def test_where_a_curve_without_a_handle_leaves_no_room():
+    model, part = without_room()
+    part.chamfer(NO_ROOM, 2)
     where, message = problem(model)
-    assert where == "chamfer-1/groups/item 1/distance"
+    assert where == "chamfer-1/groups/item 1/edges/item 1"
     assert message == (
-        '"arch/bottom & arch/s1" can\'t be bevelled by 2 mm. Try another size, or '
-        "another edge. A curve ends here without a handle, or with a very short one, "
-        "so it bends sharply. Making that point smooth in the sketch may help."
+        'Open CASCADE can\'t bevel "arch/bottom & arch/s1" here. No size that was '
+        "tried works. A curve ends here without a handle, or with a very short one, "
+        "so it bends sharply."
     )
 
 
@@ -916,7 +1025,11 @@ def test_edges_that_are_in_each_others_way_are_refused():
     for sides in ((1, 2), (2, 1)):
         edges = [f"disc/top & square-2/l{side}" for side in sides]
         fillet = part.fillet(edges, 0.5, name="Soft")
-        assert "though it works alone" in problem(model)[1]
+        assert "a step of its own after this one" in problem(model)[1]
+        fillet.remove_edges(edges[1])
+        own = part.fillet(edges[1], 0.5, name="Own")
+        assert model.problems == []
+        own.remove()
         fillet.remove()
 
 

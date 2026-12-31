@@ -209,6 +209,11 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Shapes never join because they touch or line up. They only join when someone chooses to, with Add or Combine.
 - Faces that end up flush after an Add become one, unless you choose to keep the line where the shapes meet.
 - One Fillet / Chamfer tool, with a switch between the two that keeps the picked edges and sizes. In the file and in Python they are two kinds of step, and each is named after its kind: Fillet 1, Chamfer 1. A step that is there already can't be switched, as what goes by its faces could break or move without a word.
+- A fillet or chamfer that can't be made says honestly why, and that it is a limit of Open CASCADE.
+  - **Advice only shows if it was tried on this part and worked,** and a size only if exactly that one was tried, together with the other edges. A size isn't blamed where none that was tried works.
+  - What is better for the part goes first: adding the edge to the earlier fillet that is in the way, or a step of its own, and only then a smaller size.
+  - The message is right under the edge that fails, which is red. The size only turns red if a smaller one works.
+  - No fillet algorithms of our own, no other kernel, and no buttons that rearrange the steps.
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.

@@ -533,6 +533,7 @@ def to_messages(problems: Iterable[Problem]) -> list[mt.Problem]:
             where=problem.where,
             place=problem.place or None,
             message=problem.message,
+            about=problem.about or None,
             choices=[
                 mt.Thing(kind=it.kind, part=it.part, name=it.name)
                 for it in problem.choices

@@ -1641,6 +1641,10 @@ class Problem(BaseModel):
     The same place by its names in the model, such as: Plate, step Holes.
     """
     message: str
+    about: str | None = None
+    """
+    What it is about, if where is only the field to change, such as the edge that can't be rounded by a size. A path like where.
+    """
     choices: list[Thing] | None = None
     """
     When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.

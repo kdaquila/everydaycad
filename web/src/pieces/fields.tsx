@@ -46,11 +46,14 @@ type FieldProps = Omit<ComponentProps<typeof Input>, "onChange" | "value"> & {
   value: string;
   onChange: (typed: string) => void;
   problem?: string;
+  /** Whether it is red without a problem below it, as that is said elsewhere. */
+  isWrong?: boolean;
 };
 
 export function TextField({
   label,
   problem,
+  isWrong = false,
   onChange,
   unit,
   ...props
@@ -60,7 +63,7 @@ export function TextField({
     <LabelledRow label={label} problem={problem} problemId={problemId}>
       <span className="flex items-center gap-1.5 text-muted">
         <Input
-          aria-invalid={Boolean(problem)}
+          aria-invalid={isWrong || Boolean(problem)}
           aria-describedby={problem && problemId}
           onChange={(event) => onChange(event.target.value)}
           {...props}

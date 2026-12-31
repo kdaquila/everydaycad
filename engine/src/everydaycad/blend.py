@@ -90,26 +90,20 @@ class Group:
 class NotBlended(ValueError):
     """An edge that can't be rounded or bevelled."""
 
-    def __init__(self, why: Why, group: int, edge: int, works: float | None) -> None:
+    def __init__(self, why: Why, group: int, edge: int) -> None:
         super().__init__(why)
         self.why = why
         self.group = group
         self.edge = edge
-        self.works = works
-        """A smaller size that can be done, or None if there may not be one."""
-        self.alone = False
-        """Whether it would work without the edges before it."""
         self.is_unsure = False
         """Whether it can also be one of the edges before it."""
         self.ran_out_of_time = False
         """Whether it may go better when the computer is less busy."""
 
-    def is_hopeless(self, size: float) -> bool:
-        """Whether this edge can have next to nothing of that size, even by itself, and
-        nothing else says why."""
-        if self.why in {*CERTAIN, *STOPPED, "uneven"} or self.alone or self.is_unsure:
-            return False
-        return self.works is None or self.works < size / 10
+    @property
+    def is_explained(self) -> bool:
+        """Whether there is nothing more to find out about it."""
+        return self.is_unsure or self.why in {*CERTAIN, *STOPPED, "uneven"}
 
 
 def blend(
@@ -119,12 +113,15 @@ def blend(
     groups: Sequence[Group],
     keep_going: Callable[[], None] = lambda: None,
     stumble: Callable[[], None] = lambda: None,
+    *,
+    is_trial: bool = False,
 ) -> NamedSolid:
     """Round or bevel these edges, each with those that it runs on into smoothly.
 
     Raises `NotBlended` if the result wouldn't be a sound solid. Finding out why can
     take seconds, so `keep_going` is called along the way, and can raise to stop it.
     `stumble` is called once if it doesn't work in the usual way. It mostly fails then.
+    In a trial, nobody needs to know which edge it is, so any can be blamed.
     """
     has_stumbled = False
 
@@ -139,11 +136,36 @@ def blend(
     if isinstance(done, NamedSolid):
         return done
     stumble_once()
+    if is_trial:
+        raise NotBlended(done.why, 0, 0)
     try:
         return work.blame(groups, done)
     except NotBlended as error:
         error.ran_out_of_time = error.is_unsure or work.was_slow
         raise
+
+
+class Tries:
+    """Tries sizes and edges on a part, only to see whether they work."""
+
+    def __init__(
+        self, kind: Kind, solid: NamedSolid, keep_going: Callable[[], None]
+    ) -> None:
+        self._work = _Blend("try", kind, solid, keep_going)
+
+    @property
+    def was_slow(self) -> bool:
+        """Whether anything was stopped for taking too long."""
+        return self._work.was_slow
+
+    def why_not(self, groups: Sequence[Group]) -> Why | None:
+        no = self._work.look(groups)
+        return no.why if no else None
+
+    def solid(self, groups: Sequence[Group]) -> NamedSolid | None:
+        """What comes of it, if it works."""
+        found = self._work.attempt(groups)
+        return found if isinstance(found, NamedSolid) else None
 
 
 def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
@@ -163,7 +185,7 @@ def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
             if SMOOTH < bend < SLIGHT:
                 return (
                     f' It goes on into "{name}" with a small bend, of {bend:.2g} '
-                    "degrees. Where the two meet smoothly, a larger size may work."
+                    "degrees."
                 )
     return ""
 
@@ -177,7 +199,7 @@ def sharp_end_after(edge: Edge, others: Iterable[Edge]) -> str:
         if min((place - it).length for it in ends) <= SAME and _crawls(curve, end):
             return (
                 " A curve ends here without a handle, or with a very short one, so it "
-                "bends sharply. Making that point smooth in the sketch may help."
+                "bends sharply."
             )
     return ""
 
@@ -369,18 +391,25 @@ class _Tried:
     """What didn't work on a part and what did, for finding out why something fails.
 
     While someone picks one edge after the other, much of that is the same each time.
-    Only the last part is known, as it is the one that is worked on."""
+    Only the last few parts are known: the one that is worked on, and the same one
+    without a step, to see whether that is in the way."""
+
+    PARTS = 4
 
     def __init__(self) -> None:
-        self._solid: Callable[[], NamedSolid | None] = lambda: None
-        self._found: dict[object, _No | None] = {}
+        self._parts: list[tuple[ref[NamedSolid], dict[object, _No | None]]] = []
 
-    def on(self, solid: NamedSolid) -> "dict[object, _No | None]":
+    def on(self, solid: NamedSolid) -> dict[object, _No | None]:
         """By what was tried. None is for what works."""
-        if self._solid() is not solid:
-            self._solid = ref(solid)
-            self._found = {}
-        return self._found
+        for known in self._parts:
+            if known[0]() is solid:
+                self._parts.remove(known)
+                break
+        else:
+            found: dict[object, _No | None] = {}
+            known = ref(solid), found
+        self._parts = [*self._parts[1 - self.PARTS :], known]
+        return known[1]
 
 
 _tried = _Tried()
@@ -413,7 +442,7 @@ class _Blend(Namer):
             _tried.on(self._solid)[self._key(groups)] = no
         return found
 
-    def _try(self, groups: Sequence[Group]) -> _No | None:
+    def look(self, groups: Sequence[Group]) -> _No | None:
         """Why not, or None if it works."""
         known, key = _tried.on(self._solid), self._key(groups)
         if key in known:
@@ -500,11 +529,11 @@ class _Blend(Namer):
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
         """Raises `NotBlended` about the edge that can't be done."""
         if no.why == "busy":  # Then nothing says that it is about an edge.
-            raise NotBlended(no.why, 0, 0, None)
+            raise NotBlended(no.why, 0, 0)
         flat = [(g, e) for g, it in enumerate(groups) for e in range(len(it.edges))]
         if no.edge:
             g, e = next(it for it in flat if groups[it[0]].edges[it[1]] == no.edge)
-            raise NotBlended(no.why, g, e, None)
+            raise NotBlended(no.why, g, e)
 
         def only(places: Iterable[tuple[int, int]]) -> list[Group]:
             chosen: dict[int, list[Edge]] = {}
@@ -517,40 +546,16 @@ class _Blend(Namer):
         left = budget()
         while high - low > 1 and not left.is_spent:
             middle = (low + high) // 2
-            tried = self._try(only(flat[:middle]))
+            tried = self.look(only(flat[:middle]))
             if tried:
                 if tried.why == "busy":
-                    raise NotBlended(tried.why, 0, 0, None)
+                    raise NotBlended(tried.why, 0, 0)
                 high, no = middle, tried
             else:
                 low = middle
-        g, e = flat[high - 1]
-        if high - low > 1:
-            error = NotBlended(no.why, g, e, None)
-            error.is_unsure = True
-            raise error
-        alone = self._try(only([(g, e)])) if high > 1 else no
-        error = NotBlended(no.why, g, e, None)
-        if alone is None:
-            error.alone = True
-            raise error
-        if alone.why not in {*STOPPED, "crashed", "uneven"}:
-            error.works = self._largest(groups[g].size, groups[g].edges[e])
+        error = NotBlended(no.why, *flat[high - 1])
+        error.is_unsure = high - low > 1
         raise error
-
-    def _largest(self, size: float, edge: Edge) -> float | None:
-        """About the largest size that this edge can have, a little below it."""
-        low, high = 0.0, size
-        for _ in range(6):
-            middle = (low + high) / 2
-            tried = self._try([Group(middle, [edge])])
-            if tried is None:
-                low = middle
-            elif tried.why in {*STOPPED, "crashed"}:
-                return None
-            else:
-                high = middle
-        return low or None
 
 
 class Seams:

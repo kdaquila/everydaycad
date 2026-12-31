@@ -879,6 +879,10 @@ export interface Problem {
   place?: string;
   message: string;
   /**
+   * What it is about, if where is only the field to change, such as the edge that can't be rounded by a size. A path like where.
+   */
+  about?: string;
+  /**
    * When the name of a face or edge is lost, what there is to pick from at that step. A name goes in the field that where leads to.
    */
   choices?: Thing[];

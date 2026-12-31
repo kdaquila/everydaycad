@@ -162,6 +162,8 @@ test("F rounds the edges that are clicked, as soon as the view shows it", async 
   expect(openFile()).toEqual(base);
 });
 
+const looking = () => screen.queryByText("This doesn't work so far. Looking for the reason…");
+
 test("the next edge doesn't wait for the reason why the last one fails", async () => {
   const waiting: { failing?: () => void; reply: (solids: Solids) => void }[] = [];
   useServer.setState({
@@ -173,13 +175,14 @@ test("the next edge doesn't wait for the reason why the last one fails", async (
   press("f");
   edge(TOP);
   await settle();
-  const before = panel()!.textContent;
+  expect(looking()).toBeNull();
   act(() => waiting[0]!.failing!());
-  // Nothing is said until the reason is there.
-  expect(panel()!.textContent).toBe(before);
+  expect(looking()?.closest("li")?.textContent).toContain("Top of Slab");
   expect(looked).toHaveLength(1);
 
   edge(BOTTOM);
+  // That was about the other one.
+  expect(looking()).toBeNull();
   await settle();
   expect(looked).toHaveLength(2);
   // News of the older one changes nothing any more, and one that is picked by then goes first.
@@ -190,6 +193,11 @@ test("the next edge doesn't wait for the reason why the last one fails", async (
   expect(looked).toHaveLength(2);
   act(() => waiting[1]!.failing!());
   expect(looked).toHaveLength(3);
+  // With the reason there, nothing is looked for any more.
+  act(() => waiting[2]!.failing!());
+  expect(looking()).not.toBeNull();
+  await act(async () => waiting[2]!.reply(solidsWith()));
+  expect(looking()).toBeNull();
 });
 
 test("while edges are picked quickly, one that takes a while is still shown", async () => {
@@ -394,19 +402,29 @@ test("what a message lit up goes out along with the message", async () => {
   expect(useSelection.getState().hovered).toBeNull();
 });
 
-test("a size that can't be is said at its field", async () => {
+test("a size that can't be is said under its edge, and turns the field red", async () => {
   const where = "documents/d/steps/fillet-1/groups/item 1/radius";
+  const about = "documents/d/steps/fillet-1/groups/item 1/edges/item 2";
   const message = `"${TOP}" can't be rounded by 90 mm. It works up to about 9.9 mm.`;
   run("fillet");
   type("Radius", "0");
   expect(screen.getByText("It has to be more than 0.")).not.toBeNull();
-  answer = solidsWith([{ where, message }]);
+  answer = solidsWith([{ where, message, about }]);
   type("Radius", "90");
+  edge(BOTTOM);
   edge(TOP);
+  const scrolledTo: Element[] = [];
+  Element.prototype.scrollIntoView = function scroll() {
+    scrolledTo.push(this);
+  };
   await settle();
+  Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   const field = boxes("Radius")[0]!;
   expect(field.getAttribute("aria-invalid")).toBe("true");
-  const said = document.getElementById(field.getAttribute("aria-describedby")!)!;
+  expect(field.getAttribute("aria-describedby")).toBeNull();
+  const [, row] = within(panel()!).getAllByRole("listitem");
+  expect(scrolledTo).toEqual([row]);
+  const said = row!.querySelector("p")!;
   expect(said.textContent).toBe(message.replace(TOP, "Top of Slab"));
   // Pointing at a name in it lights that up in the view.
   const name = within(said).getByText("Top of Slab");

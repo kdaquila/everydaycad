@@ -12,6 +12,9 @@ export function BlendView() {
   const hovered = useSelection((state) => state.hovered);
   // Where they are changes with these.
   useLook((state) => state.base);
+  const troubles = useLook(({ look, wanted }) =>
+    look && look.file === wanted?.file ? look.troubles : undefined,
+  );
   useServer((state) => state.solids);
   const alsoPicked = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft);
   const isOnEdge = hovered?.kind === "edge" && hovered.part === (draft?.part ?? hovered.part);
@@ -24,13 +27,21 @@ export function BlendView() {
   const aimed = hovered?.kind === "edge" ? edgeCalled(hovered.name, hovered.part) : undefined;
   return (
     <>
-      {draft.groups.flatMap(({ edges }) =>
-        edges.map((name) => {
+      {draft.groups.flatMap(({ edges }, at) =>
+        edges.map((name, place) => {
           const edge = edgeCalled(name, draft.part);
+          const isWrong = troubles?.some((it) => it.group === at && it.edge === place);
           return (
             edge &&
             edge !== aimed && (
-              <WideLine key={name} points={edge.line} color="selected" width={4} onTop />
+              <WideLine
+                key={name}
+                points={edge.line}
+                color={isWrong ? "error" : "selected"}
+                width={4}
+                order={isWrong ? 2 : 1}
+                onTop
+              />
             )
           );
         }),

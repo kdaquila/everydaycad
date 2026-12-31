@@ -118,6 +118,10 @@
           "description": "The same place by its names in the model, such as: Plate, step Holes."
         },
         "message": { "type": "string" },
+        "about": {
+          "type": "string",
+          "description": "What it is about, if where is only the field to change, such as the edge that can't be rounded by a size. A path like where."
+        },
         "choices": {
           "type": "array",
           "items": { "$ref": "#/$defs/Thing" },

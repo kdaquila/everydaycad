@@ -97,6 +97,8 @@ class Wrong:
     why: str
     lost: str = ""
     """The name in it, if that can't be found."""
+    about: str = ""
+    """The field that is to blame, if another one is the way out."""
 
 
 @dataclass(frozen=True)

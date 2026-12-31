@@ -20,7 +20,7 @@ import {
   whyNotKind,
   whyNotReady,
 } from "./choices";
-import { type Trouble, useLook } from "./look";
+import { isFailing, type Trouble, useLook } from "./look";
 import {
   addSize,
   chooseEdge,
@@ -66,10 +66,14 @@ interface GroupProps {
   group: Group;
   at: number;
   troubles: Trouble[];
+  /** The place of the edge that was picked last, while the engine looks for why it fails. */
+  waiting?: number;
 }
 
+const LOOKING = "This doesn't work so far. Looking for the reason…";
+
 /** One size, with the edges that get it. */
-function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
+function GroupRows({ draft, document, group, at, troubles, waiting }: GroupProps) {
   const { edges, size } = group;
   const isActive = draft.active === at && !draft.replacing;
   const isAlone = draft.groups.length === 1;
@@ -93,6 +97,8 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
                     describe({ kind: "edge", part: draft.part ?? "", name: each }, document)
                   }
                   trouble={troubles.find(({ edge }) => edge === place)}
+                  note={waiting === place ? LOOKING : undefined}
+                  comesIntoView
                   isReplacing={draft.replacing?.group === at && draft.replacing.edge === place}
                   onRemove={() => removeEdge(at, place)}
                   onPickAgain={() => pickAgain(at, place)}
@@ -115,6 +121,7 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
         label={sizeName}
         value={size}
         problem={sizeProblem(group) ?? own}
+        isWrong={troubles.some(({ isSize }) => isSize)}
         onChange={(typed) => chooseSize(at, typed)}
       />
       {!isAlone && (
@@ -132,15 +139,24 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
 
 const NONE: Trouble[] = [];
 
+/** New edges go at the end of the size that is active. */
+function lastPicked(draft: Draft) {
+  const used = usedGroups(draft);
+  const group = used.find(({ place }) => place === draft.active) ?? used.at(-1);
+  return group && { group: group.place, edge: group.edges.length - 1 };
+}
+
 /** The panel of the fillet or chamfer that is being made or changed. */
 export function BlendTool() {
   const draft = useBlend((state) => state.draft);
   const document = useBaseDocument();
-  const { look, wanted } = useLook();
+  const now = useLook();
+  const { look, wanted } = now;
   useServer((state) => state.solids);
   const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
   if (!draft || !document) return null;
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
+  const picked = isFailing(now) ? lastPicked(draft) : undefined;
   const troubles = look && look.file === wanted?.file ? look.troubles : NONE;
   return (
     <ToolPanel
@@ -162,6 +178,7 @@ export function BlendTool() {
           group={group}
           at={at}
           troubles={troubles.filter((each) => each.group === at)}
+          waiting={picked?.group === at ? picked.edge : undefined}
         />
       ))}
       <button

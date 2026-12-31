@@ -137,6 +137,9 @@ class Problem:
     place: str = field(default="", compare=False)
     """The same place by its names in the model, such as `Plate, step Holes`. `in_words`
     fills it in."""
+    about: str = ""
+    """What it is about, if `where` is only the field to change, such as the edge that
+    can't be rounded by a size. A path like `where`."""
 
     def __str__(self) -> str:
         if not self.where:
@@ -582,7 +585,8 @@ def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:
 
     return [
         Problem(
-            _whole(it.where), _whole(it.message), it.choices, _whole(place(it.where))
+            *(_whole(it.where), _whole(it.message), it.choices),
+            *(_whole(place(it.where)), _whole(it.about)),
         )
         for it in problems
     ]

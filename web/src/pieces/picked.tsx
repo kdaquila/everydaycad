@@ -12,6 +12,10 @@ interface RowProps {
   describe: (name: string) => string;
   /** What is wrong with it, and what to pick from instead if it is lost. */
   trouble?: { message: string; choices: Thing[] };
+  /** Something to know about it, while nothing is wrong yet. */
+  note?: string;
+  /** Scrolls to what is said about it, for a panel with many of these. */
+  comesIntoView?: boolean;
   /** Whether the next click is for this one. */
   isReplacing: boolean;
   onRemove: () => void;
@@ -25,12 +29,17 @@ interface RowProps {
  */
 export function PickedRow(props: RowProps) {
   const { thing, describe, trouble, isReplacing, onRemove, onPickAgain, onChoose } = props;
+  const { note, comesIntoView } = props;
   const { kind, name } = thing;
   const isLost = Boolean(trouble?.choices.length);
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (isReplacing) row.current?.scrollIntoView?.({ block: "nearest" });
   }, [isReplacing]);
+  const said = comesIntoView ? (trouble?.message ?? note) : undefined;
+  useEffect(() => {
+    if (said) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [said]);
   return (
     <li ref={row} className="flex flex-col gap-1">
       <div
@@ -59,6 +68,7 @@ export function PickedRow(props: RowProps) {
           <Said text={trouble.message} />
         </p>
       )}
+      {note && !trouble && <p className="text-small text-muted">{note}</p>}
       {isLost && (
         <button
           type="button"

@@ -12,12 +12,14 @@ const PATIENCE = 300;
  * be by now, and `take` gets what came of it, or why it couldn't be tried. `first` is the step that
  * someone waits for. An answer can end there, and `take` gets the rest once that is saved and built.
  * `patience` is how long an answer may take before something newer goes first, in milliseconds.
+ * `onFailing` hears of a version that doesn't work so far, while the engine looks for the reason.
  */
 export function makeAsker(
   wanted: () => EcadFile | undefined,
   take: (file: EcadFile, answer: Solids | string) => void,
   first: () => string | undefined = () => undefined,
   patience = PATIENCE,
+  onFailing: (file: EcadFile) => void = () => undefined,
 ) {
   /** What was only built up to a step. */
   let early: EcadFile | undefined;
@@ -43,7 +45,8 @@ export function makeAsker(
         if (asked !== mine) return;
         // There is nothing to see of it soon, so something newer needn't wait.
         mine.at = -Infinity;
-        ask();
+        if (wanted() === file) onFailing(file);
+        else ask();
       })
       .then((answer) => {
         if (asked !== mine) return;
