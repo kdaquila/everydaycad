@@ -144,6 +144,9 @@ test("what can't be used says why", async () => {
   await start("tangent");
   await click(CURVE);
   expect(said()).toMatch(/can only be projected/);
+  await start("level");
+  await click(LEVEL);
+  expect(said()).toMatch(/can turn that line/);
   await start("project");
   await click([10, 10]);
   expect(said()).toMatch(/Use Coincident for a point/);

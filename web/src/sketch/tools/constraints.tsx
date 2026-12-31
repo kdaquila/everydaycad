@@ -40,6 +40,14 @@ function under(tool: ToolId, sketch: Sketch, spot: Spot): Pick | undefined {
   return tool === "level" && hit?.kind === "line" && isOutside(hit.id) ? undefined : hit;
 }
 
+const CANT_TURN = "Nothing in this sketch can turn that line, as it is outside. Click two points.";
+
+/** Whether the mouse is on a line outside the sketch, and the tool would have to turn it. */
+const isHeldLine = (tool: ToolId, sketch: Sketch, spot: Spot) =>
+  tool === "level" &&
+  !get().picks.length &&
+  isOutside(pickUnder(sketch, spot, wanted(tool, []))?.id ?? "");
+
 function hover(hovered: Pick | undefined) {
   const before = get().hovered;
   if (before?.id === hovered?.id && before?.isMiddle === hovered?.isMiddle) return;
@@ -59,7 +67,7 @@ function take(tool: ToolId, spot: Spot) {
   if (useSolving.getState().holding.length) useSolving.setState({ holding: [] });
   const hit = under(tool, sketch, spot);
   if (!hit) {
-    const why = whyNotUnder(sketch, spot);
+    const why = isHeldLine(tool, sketch, spot) ? CANT_TURN : whyNotUnder(sketch, spot);
     if (why) say(why);
     return why !== undefined;
   }

@@ -8,8 +8,9 @@ import { edgeCalled, WHOLE } from "./outside";
 import { tidySpot } from "./tools/editing/reshape";
 
 /*
- * Edges of earlier parts, and lines of earlier sketches, that are projected into a sketch as shapes of their own. A constraint holds
- * the points of such a shape where those of the edge are. Nothing solves the handles of a curve or the
+ * Edges of earlier parts, and lines of earlier sketches, that are projected into a sketch as shapes of
+ * their own. Both are called edges here. A constraint holds the points of such a shape where those of
+ * the edge are. Nothing solves the handles of a curve or the
  * rho of a conic, so `keepProjected` sets those. `projecting.py` does the same in Python, and `edits.python.test.ts`
  * compares them.
  */
