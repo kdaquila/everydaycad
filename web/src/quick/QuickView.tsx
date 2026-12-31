@@ -7,7 +7,7 @@ import { useWorth, valueOf } from "@/model/worth";
 import { useMadePlanes } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { around } from "@/sketch/lines";
-import { type OnMade, planeSquares } from "@/sketch/originPlanes";
+import { planeSquares } from "@/sketch/originPlanes";
 import { flat, OnPlane, Planes, Square } from "@/sketch/Planes";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -16,7 +16,7 @@ import { WideLine } from "@/view/WideLine";
 import { PathView } from "@/sweep/PathView";
 
 import { baseOf, quickArrows } from "./arrows";
-import { askFor, asksForBase, planeOn, planesBefore } from "./choices";
+import { askFor, asksForBase, isFromBefore, linesAround, planeOn, planesBefore } from "./choices";
 import { type Base, type Draft, type Spot, useQuick } from "./state";
 
 const sizeOf = (typed: string) => Math.max(valueOf(typed) ?? 0, 0);
@@ -81,11 +81,23 @@ function NextMiddle({ spot }: { spot: Spot }) {
   );
 }
 
-/** The square of the plane that was chosen, while a place on it is. A face shows by itself. */
-function Chosen({ base, made }: { base: Base; made: OnMade[] }) {
+/**
+ * What was chosen, while a place on it is: the square of a plane, or the lines around a face. They show
+ * through what is in front, and also for a plane that is hidden.
+ */
+function Chosen({ base }: { base: Base }) {
   const pose = useView((view) => view.pose);
-  const square = planeSquares(pose, made).find(({ on }) => on === base.on);
-  return square && <Square square={square} look="faint" />;
+  const square = planeSquares(pose, planesBefore()).find(({ on }) => on === base.on);
+  if (square) return <Square square={square} look="faint" />;
+  const plane = planeOn(base);
+  if (!plane) return null;
+  return (
+    <OnPlane plane={plane}>
+      {linesAround(base).map((points) => (
+        <WideLine key={String(points)} points={flat(points)} color="plane-edge" width={2} onTop />
+      ))}
+    </OnPlane>
+  );
 }
 
 /** The planes to pick from, then the outline that follows the mouse, then the arrows that size it. */
@@ -99,8 +111,7 @@ export function QuickView() {
   const isAtArrow = useArrow(({ isAimed, isHeld }) => isAimed || isHeld);
   if (!draft) return null;
   const { spot, base } = draft;
-  const before = new Set(planesBefore().map(({ on }) => on));
-  const made = all.filter(({ on }) => before.has(on));
+  const made = all.filter(isFromBefore);
   const next = aimed?.at && { ...aimed, at: aimed.at };
   if (draft.kind === "pipe")
     return (
@@ -114,7 +125,7 @@ export function QuickView() {
   if (base && askFor(draft))
     return (
       <>
-        <Chosen base={base} made={made} />
+        <Chosen base={base} />
         {next && <Outline draft={draft} spot={next} color="hovered" />}
       </>
     );

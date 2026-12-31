@@ -19,7 +19,7 @@ import { isAfter, isInView, pickOf } from "@/plane/bases";
 import { choose as chooseForPlane, whyNotChoose } from "@/plane/mode";
 import { spotIn } from "@/plane/reading";
 import { type Taken, usePlane } from "@/plane/state";
-import { asksForBase, PICK_START, planesBefore } from "@/quick/choices";
+import { askFor as askForQuick, isFromBefore, PICK_START, planesBefore } from "@/quick/choices";
 import { chooseBase as chooseForQuick } from "@/quick/mode";
 import { useQuick } from "@/quick/state";
 import { axisOf } from "@/revolve/pickAxis";
@@ -96,9 +96,13 @@ function takerNow(): Taker | undefined {
       : undefined;
   const quick = useQuick.getState().draft;
   if (quick)
-    return asksForBase(quick)
+    // Until it has a place, another plane can still be chosen for it.
+    return askForQuick(quick)
       ? {
-          read: flat(PICK_START),
+          read(thing) {
+            const taken = flat(PICK_START)(thing);
+            return typeof taken === "object" && !isFromBefore(taken) ? TOO_LATE : taken;
+          },
           take: ({ on }) =>
             chooseForQuick({ on, home: planesBefore().find((each) => each.on === on)?.part }),
         }

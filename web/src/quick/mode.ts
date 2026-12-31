@@ -170,9 +170,9 @@ export function chooseOtherBase() {
   const { draft } = get();
   if (!draft) return;
   stopAiming();
-  const next = { base: undefined, isChoosingBase: true };
   // It has no face to go into then, so it is turned round only if someone did that.
-  choose({ ...next, ...(!draft.spot && { reverse: isTurned(draft) }) });
+  const purpose = { ...purposeOf(draft, undefined), reverse: isTurned(draft) };
+  choose({ base: undefined, isChoosingBase: true, ...(!draft.spot && purpose) });
 }
 
 /** Puts it on a plane or a face, or somewhere else on the same one. */

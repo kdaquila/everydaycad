@@ -6,6 +6,7 @@ import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { searchCommands } from "@/commands/search";
 import type { EcadFile, Extrude, Position, Sketch } from "@/format";
+import { useHiding } from "@/hiding/state";
 import { takeListed } from "@/list/taking";
 import { usePreview } from "@/model/preview";
 import { useLastClick } from "@/model/lastClick";
@@ -26,7 +27,7 @@ import { axes, HOME } from "@/view/orbit";
 import { useView } from "@/view/view";
 
 import { quickArrows } from "./arrows";
-import { planesBefore } from "./choices";
+import { linesAround, planesBefore } from "./choices";
 import { chooseBase, closeQuick, choosePath, putAt } from "./mode";
 import { startOfPath } from "./pipe";
 import { isQuick, useQuick } from "./state";
@@ -386,6 +387,14 @@ test("another plane or face can be chosen, and until it has a place there, it st
   expect(pushed()).toMatchObject({ operation: "add", part: "plate" });
 });
 
+test("going back from a face, it is a new part again", () => {
+  start("quickBox");
+  act(() => chooseBase(top));
+  expect(draft().operation).toBe("add");
+  press("Escape");
+  expect(draft().operation).toBe("new");
+});
+
 test("a cut still goes into the next face after going back to choose it", () => {
   start("quickBox");
   act(() => chooseBase(top));
@@ -411,6 +420,22 @@ test("a plane that a coil made for itself isn't one to put it on", async () => {
     }),
   );
   expect(planesBefore()).toEqual([]);
+  fireEvent.click(button("Choose something else"));
+  act(() => void takeListed({ kind: "step", part: "part-1", name: "plane-1" }));
+  expect(draft().base).toBeUndefined();
+  expect(useWindow.getState().notice).toMatch(/^That was made by this step/);
+});
+
+test("a chosen face shows by its lines, and stays there with all bodies switched off", () => {
+  start("quickBox");
+  act(() => useView.setState({ pose: { ...useView.getState().pose, distance: 20 } }));
+  act(() => chooseBase(top));
+  expect(linesAround(top)).not.toEqual([]);
+  expect(linesAround({ on: "XY" })).toEqual([]);
+  act(() => useHiding.setState({ off: new Set(["bodies"]) }));
+  click([7, 7], 10);
+  act(() => useHiding.setState(useHiding.getInitialState(), true));
+  expect(draft().spot).toMatchObject(top);
 });
 
 test("what is selected when it opens counts as the first click", () => {
@@ -429,6 +454,10 @@ test("a plane that is clicked in the list is only chosen", () => {
   start("quickBox");
   act(() => void takeListed({ kind: "origin", part: "", name: "YZ" }));
   expect(draft()).toMatchObject({ base: { on: "YZ" } });
+  // Also when one was chosen already.
+  act(() => void takeListed({ kind: "origin", part: "", name: "XZ" }));
+  expect(draft()).toMatchObject({ base: { on: "XZ" } });
+  expect(useSelection.getState().selected).toEqual([]);
   expect(draft().spot).toBeUndefined();
 });
 

@@ -53,11 +53,16 @@ export function asksForBase(draft: Draft | undefined) {
   return ask !== undefined && ask !== PICK_PLACE;
 }
 
-/** The planes to choose from: not one that this made itself, such as that of a coil. */
-export function planesBefore() {
-  const steps = new Set(baseDocument()?.steps.map(({ id }) => id));
-  return drawnPlanes().filter(({ id }) => steps.has(id));
-}
+/** Whether this didn't make it itself, such as the plane of a coil. */
+export const isFromBefore = ({ on }: Base) =>
+  on in ORIGIN_PLANES || Boolean(baseDocument()?.steps.some(({ id }) => id === on.split("/")[0]));
+
+/** The planes to choose from. */
+export const planesBefore = () => drawnPlanes().filter(isFromBefore);
+
+/** The lines around a face, on its plane. */
+export const linesAround = ({ on, home }: Base) =>
+  placeOn({ on, part: home })?.place.outline.map(({ points }) => points) ?? [];
 
 const number = (size: number) => {
   const lengths = lengthsNow();
