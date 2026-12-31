@@ -16,6 +16,7 @@ import { sidesIn, withOldSides } from "@/sketch/whichSide";
 import { currentDocument, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
+import { selectItems } from "./editing/editing";
 import { click, openInPage, sketchNow, user } from "./editing/mouseForTest";
 import { line, sketchForTest } from "./editing/sketchForTest";
 
@@ -308,6 +309,30 @@ test("an older file gets the sides once its sketch is changed", async () => {
     dimensions: bare.dimensions.map((each) => ({ ...each, items: ["p4", "other/p1"] })),
   };
   expect(withOldSides(bare, retied)).toBe(retied);
+});
+
+test("an old distance says its side before its point becomes another one", async () => {
+  const old: Sketch = {
+    ...sketchForTest(
+      { p1: [-40, 25], p2: [-10, 32], p3: [-40, -15], p4: [-60, -30] },
+      [line("l1", "p1", "p2"), line("l2", "p3", "p4")],
+      { id: "mine", name: "Mine" },
+    ),
+    dimensions: [{ id: "d1", kind: "distance", items: ["p3", "other/l1"], value: 5 }],
+  };
+  cleanup();
+  await openInPage(old);
+  putIn([other]);
+  await act(settled);
+  const points = Object.fromEntries(old.points.map(({ id, at }) => [id, at]));
+  act(() => {
+    const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
+    const shape = { id: old.id, plane, outline: [], points, radii: {}, outside: {} };
+    useBuilt.setState({ sketches: new Map([[old.id, shape]]) });
+    selectItems(["p1", "p3"]);
+  });
+  await start("coincident");
+  expect(sketchNow().dimensions).toMatchObject([{ items: ["p1", "other/l1"], side: "-y" }]);
 });
 
 type Dimension = Sketch["dimensions"][number];

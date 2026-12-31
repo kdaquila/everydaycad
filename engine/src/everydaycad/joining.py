@@ -113,6 +113,12 @@ def separate(
     uses = _uses(sketch, point)
     if len(uses) < 2:
         raise SketchError(f"Only one line ends at {point}, so there is nothing to do.")
+    apart = {shape for shape, _ in uses}
+    drawings = {it.id: it.drawing for it in sketch.shapes}
+    held = [drawing for shape, _ in uses if (drawing := drawings[shape])]
+    if len({*held}) < len(held):
+        message = f"{point} is in a drawing that is held as one piece. Let go of it"
+        raise SketchError(f"{message} first.")
     place = look_at(sketch, variables, outside).start
     # Less will hold them, and then they would go back to where they were drawn.
     new = write_down(_as_shown(sketch, place), place, tied_to(sketch, point))
@@ -129,7 +135,6 @@ def separate(
     new = new.model_copy(update={"points": points, "shapes": [*shapes.values()]})
     for id in (point, *ends):
         new = bending.with_type(new, id, bending.type_of(new, id))
-    apart = {shape for shape, _ in uses}
     # A polygon goes round from one side to the next.
     new = _with(
         new,
@@ -150,6 +155,8 @@ def separate(
         ]
         new = _with(new, smooth)
         there = look_at(new, variables, outside).start
+    if has_jumped(place, there):
+        raise SketchError("Taken apart, these would move the rest of the sketch.")
     left = {it.id for it in _rules(new)}
     lost = [it.id for it in _rules(sketch) if it.id not in left]
     return Separated(new, there, lost, ends)

@@ -301,3 +301,27 @@ def test_separate_takes_a_polygon_and_a_smooth_run_apart():
     sketch.data.constraints.clear()
     tie = sketch.tangent("k1", "k2")
     assert sketch.separate("p2").lost == [tie]
+
+
+def test_a_drawing_that_is_one_piece_is_not_taken_apart():
+    sketch = ecad.new("A").add_sketch("S")
+    sketch.path([(0, 0), (30, 0), (15, 26)])
+    first, second = sketch.data.shapes
+    first.drawing = second.drawing = "gasket"
+    with pytest.raises(SketchError, match="held as one piece. Let go of it first"):
+        sketch.separate("p2")
+    # Two that only touch there can go their own ways.
+    second.drawing = "other"
+    assert sketch.separate("p2").shapes == ["l2"]
+
+
+def test_separate_never_moves_the_rest(monkeypatch: pytest.MonkeyPatch):
+    from everydaycad import joining
+
+    sketch = ecad.new("A").add_sketch("S")
+    sketch.path([(0, 0), (30, 0), (15, 26)])
+    monkeypatch.setattr(joining, "has_jumped", lambda *_: True)
+    before = sketch.data.model_dump()
+    with pytest.raises(SketchError, match="would move the rest"):
+        sketch.separate("p2")
+    assert sketch.data.model_dump() == before

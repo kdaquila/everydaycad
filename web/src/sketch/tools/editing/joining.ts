@@ -4,6 +4,7 @@ import { inLine, watchIds, whyNot } from "@/sketch/adding";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { aboutSketch, useSolving } from "@/sketch/solving";
 import { openSketch } from "@/sketch/state";
+import { withOldSides } from "@/sketch/whichSide";
 import { itemIds, usesPoint } from "@/state/edits";
 import { changeSketch, currentDocument, openFile, putJoined } from "@/state/file";
 import { say } from "@/state/window";
@@ -18,11 +19,22 @@ import { selectItems, useEditing } from "./editing";
 
 const FIELDS = ["start", "end", "center", "corner"];
 
+const usesIn = (shape: Sketch["shapes"][number], point: string) =>
+  Object.entries(shape).filter(([field, id]) => id === point && FIELDS.includes(field));
+
 /** How many lines, arcs, circles and curves are drawn with a point. One that closes there counts twice. */
 export const sharing = (sketch: Sketch, point: string) =>
-  sketch.shapes
-    .flatMap((shape) => Object.entries(shape))
-    .filter(([field, id]) => id === point && FIELDS.includes(field)).length;
+  sketch.shapes.flatMap((shape) => usesIn(shape, point)).length;
+
+/** Why a point can't be taken apart. A drawing that is one piece would hold every new end where it is. */
+export function whyNotSeparate(sketch: Sketch, point: string) {
+  const drawings = sketch.shapes
+    .filter(({ drawing }) => drawing !== undefined)
+    .flatMap((shape) => usesIn(shape, point).map(() => shape.drawing));
+  return new Set(drawings).size < drawings.length
+    ? "This is in a drawing that is held as one piece. Let go of it first."
+    : undefined;
+}
 
 /** How often to try again when someone else changes the sketch in the meantime. */
 const TRIES = 3;
@@ -62,7 +74,8 @@ export const joinEnds = (a: string, b: string) =>
     const [kept, gone] = isUsed(b) && !isUsed(a) ? [b, a] : [a, b];
     const reply = await useServer
       .getState()
-      .askSketch("join", { ...aboutSketch(sketch), kept, gone });
+      // A distance can be to another point after this, so it says its side first.
+      .askSketch("join", { ...aboutSketch(withOldSides(sketch, sketch)), kept, gone });
     if (typeof reply === "string") return reply;
     const { sketch: next, clashing, problem } = reply;
     if (!next) {

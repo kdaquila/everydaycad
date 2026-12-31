@@ -166,3 +166,14 @@ test("Separate gives each line its own end, and the first keeps what held the po
   act(() => void undo());
   expect(sketchNow()).toEqual(before);
 });
+
+test("a drawing that is one piece has to be let go of before Separate", async () => {
+  const shapes = tied.shapes.map((shape) => ({ ...shape, drawing: "gasket" }));
+  await openInPage({ ...tied, shapes });
+  const before = sketchNow();
+  act(() => selectItems(["p2"]));
+  expect(panel().getByRole("button", { name: "Separate" }).ariaDisabled).toBe("true");
+  await choose(/^Separate/);
+  await act(settled);
+  expect(sketchNow()).toBe(before);
+});
