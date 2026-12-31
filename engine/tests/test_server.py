@@ -1237,9 +1237,10 @@ class Showing:
 
 
 def width_of(head: Message) -> float:
-    """The longest edge runs between two corners that are rounded by 5 mm."""
+    """The longest edge runs between two corners that are rounded by 5 mm. On a slow
+    computer, a preview can end at the plate, before the step that rounds them."""
     longest = max(edge["length"] for edge in head["parts"][0]["edges"])
-    return round(longest + 2 * 5, 6)
+    return round(longest + (0 if head.get("ends_at") == "plate" else 2 * 5), 6)
 
 
 def said(head: Message) -> list[str]:
