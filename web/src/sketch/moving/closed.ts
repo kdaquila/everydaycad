@@ -65,14 +65,24 @@ function piecesIn(points: Position[], [x0, y0]: Position, [x1, y1]: Position) {
 const SAME_CORNER = 1e-4;
 const isSamePlace = (a: Position, b: Position) =>
   Math.abs(a[0] - b[0]) < SAME_CORNER && Math.abs(a[1] - b[1]) < SAME_CORNER;
-const haveCorner = (one: Position[], other: Position[]) =>
-  one.some((a) => other.some((b) => isSamePlace(a, b)));
 
-/** Whether two pieces cross, other than in a corner that they have in common. */
+/** Whether two pieces cross. In a corner that both have, neither goes on beyond the other. */
 const isCrossed = ([a, b]: Piece, [c, d]: Piece) =>
   isLeft(a, b, c) !== isLeft(a, b, d) &&
   isLeft(c, d, a) !== isLeft(c, d, b) &&
-  !haveCorner([a, b], [c, d]);
+  !cornerOfBoth([a, b], [c, d]);
+
+const cornerOfBoth = (one: Piece, other: Piece) =>
+  one.find((a) => other.some((b) => isSamePlace(a, b)));
+
+/** Whether two lines cross or touch at these pieces of them, other than where their ends meet. */
+function doMeet(one: Piece, other: Piece, lines: [Position[], Position[]]) {
+  const corner = cornerOfBoth(one, other);
+  if (!corner) return isCrossed(one, other);
+  return !lines.every((points) =>
+    [points[0]!, points.at(-1)!].some((end) => isSamePlace(end, corner)),
+  );
+}
 
 /** Whether a curve goes back on itself, without which it can't cross itself. */
 function turnsBack(points: Position[]) {
@@ -117,7 +127,11 @@ function findCrossing(lines: Around) {
   for (const { points, isCurve, ...box } of boxes) {
     if (isCurve && turnsBack(points)) {
       const all = piecesIn(points, box.low, box.high);
-      if (all.some((piece, at) => all.slice(at + 2).some((each) => isCrossed(piece, each))))
+      if (
+        all.some((piece, at) =>
+          all.slice(at + 2).some((each) => doMeet(piece, each, [points, points])),
+        )
+      )
         return true;
     }
     open = open.filter((other) => other.high[0] >= box.low[0]);
@@ -129,7 +143,11 @@ function findCrossing(lines: Around) {
       ];
       if (from[1] > to[1]) continue;
       const beside = piecesIn(other.points, from, to);
-      if (piecesIn(points, from, to).some((piece) => beside.some((each) => isCrossed(piece, each))))
+      if (
+        piecesIn(points, from, to).some((piece) =>
+          beside.some((each) => doMeet(piece, each, [points, other.points])),
+        )
+      )
         return true;
     }
     open.push({ points, isCurve, ...box });
@@ -147,13 +165,16 @@ export function closedShapes(sketch: Sketch, eye?: Eye): Closed[] {
 }
 
 function loopsIn(sketch: Sketch, eye?: Eye) {
-  const lines = finely(linesOf(sketch, solvedIn(sketch)), eye);
-  const found = known.get(lines) ?? findLoops(sketch, lines);
+  const base = linesOf(sketch, solvedIn(sketch));
+  const lines = finely(base, eye);
+  const found = known.get(lines) ?? findLoops(sketch, lines, base);
   known.set(lines, found);
   return found;
 }
 
-function findLoops(sketch: Sketch, lines: DrawnLine[]): Loops {
+/** Whether a loop crosses itself goes by the `base` lines, so that it is the same at any zoom. */
+function findLoops(sketch: Sketch, lines: DrawnLine[], base: DrawnLine[]): Loops {
+  const plain = new Map(base.map((line) => [line.id, line.points]));
   const drawn = new Map(lines.map((line) => [line.id, line.points]));
   const cornerOf = joined(sketch);
   const found: Closed[] = [];
@@ -200,7 +221,7 @@ function findLoops(sketch: Sketch, lines: DrawnLine[]): Loops {
     const isLoop = corner === start.from && corners.every((each) => at.get(each)?.length === 2);
     if (!isLoop) continue;
     const crosses = haveCrossing(
-      around.map(({ id, isCurve }) => ({ points: drawn.get(id)!, isCurve })),
+      around.map(({ id, isCurve }) => ({ points: plain.get(id)!, isCurve })),
     );
     (crosses ? crossing : found).push({ ids, outline, key: ids.join() });
   }
@@ -219,7 +240,17 @@ function crossingOf([a, b]: Piece, [c, d]: Piece): Position {
 }
 
 /** A loop that crosses itself, cut into loops that don't. */
-export function cutApart(outline: Position[]): Position[][] {
+export function cutApart(around: Position[]): Position[][] {
+  // Places that it comes through more than once are the same one from here on, and it is cut there too.
+  const places = new Map<string, Position>();
+  const cutAt = new Set<Position>();
+  const outline = around.map((spot) => {
+    const key = spot.map((value) => Math.round(value / SAME_CORNER)).join(" ");
+    const first = places.get(key);
+    if (first) cutAt.add(first);
+    else places.set(key, spot);
+    return first ?? spot;
+  });
   const pieces = outline
     .map((to, index): Piece => [outline.at(index - 1)!, to])
     .map((piece, index) => ({
@@ -245,7 +276,7 @@ export function cutApart(outline: Position[]): Position[][] {
   });
   // Where it crosses, it goes on along the other line. So the parts touch there and never overlap.
   const after = path.map((_, index) => (index + 1) % path.length);
-  const cutAt = new Set([...cuts.values()].flat());
+  for (const spot of [...cuts.values()].flat()) cutAt.add(spot);
   const first = new Map<Position, number>();
   for (const [index, spot] of path.entries()) {
     if (!cutAt.has(spot)) continue;

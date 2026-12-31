@@ -29,6 +29,11 @@ const more = sketchForTest({ p1: [0, 0], p2: [40, 1], p3: [80, 0] }, [
   curve("s1", "p1", "p2", [10, 20], [-10, -20]),
   curve("s2", "p2", "p3", [10, 20], [-10, -20]),
 ]);
+/** One and its mirror image. They cross in the middle of both, at a place that both are drawn through. */
+const mirrored = sketchForTest({ p1: [0, 0], p2: [40, 0] }, [
+  curve("s1", "p1", "p2", [10, 20], [-10, -20]),
+  curve("s2", "p1", "p2", [10, -20], [-10, 20]),
+]);
 
 const script = `
 import json, sys
@@ -48,7 +53,7 @@ beforeAll(() => {
   const answer = execFileSync("uv", ["run", "python", "-c", script], {
     cwd: path.resolve(import.meta.dirname, "../../../../engine"),
     encoding: "utf8",
-    input: JSON.stringify([once, more].map(fileWith)),
+    input: JSON.stringify([once, more, mirrored].map(fileWith)),
   });
   found = JSON.parse(answer);
 }, 60_000);
@@ -130,4 +135,13 @@ test("a star is cut into what is around it and its middle, which it goes around 
   });
   const corners = cutApart(star).map(({ length }) => length);
   expect(corners.toSorted((a, b) => a - b)).toEqual([5, 10]);
+});
+
+test("two curves that cross in the middle of both have an area on either side", () => {
+  show(mirrored, found[2]!);
+  expect(closedShapes(mirrored)).toEqual([]);
+  for (const isMoving of [false, true]) {
+    const sizes = fillings(mirrored, isMoving).map(({ outline }) => sizeOf(outline));
+    expect(sizes.map(Math.round)).toEqual([150, 150]);
+  }
 });
