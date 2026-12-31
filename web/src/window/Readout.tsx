@@ -4,9 +4,7 @@ import { factsOf, isApproximate, show, unitOf, useGap } from "@/model/readout";
 import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { useSketch } from "@/sketch/state";
-import { useWindow } from "@/state/window";
 import { useLengths } from "@/units/now";
-import { useView } from "@/view/view";
 
 import { ThingName } from "./ThingName";
 
@@ -18,9 +16,7 @@ export function Readout() {
   const facts = factsOf(selected, solids, useGap(selected));
   const isSketching = useSketch((state) => state.open !== undefined);
   const mark = useSketch((state) => state.mark);
-  const showGrid = useWindow((state) => state.showGrid);
   const lengths = useLengths();
-  const step = useView((view) => lengths.grid(view.pose.distance).step);
   return (
     <section
       aria-label="Measurements"
@@ -74,7 +70,6 @@ export function Readout() {
           <span className="text-text">{lengths.size(mark.at[1], true)}</span> {lengths.unit}
         </span>
       )}
-      {showGrid && <span className="px-2.5 py-1.5">Grid {lengths.full(step)}</span>}
     </section>
   );
 }

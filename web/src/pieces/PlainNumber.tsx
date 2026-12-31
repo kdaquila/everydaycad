@@ -14,6 +14,7 @@ export function PlainNumber({
   problemWith,
   onDone,
   isFirst,
+  isDisabled,
 }: {
   label: string;
   unit: string;
@@ -22,6 +23,7 @@ export function PlainNumber({
   onDone: (value: number) => void;
   /** Whether to type in it right away. */
   isFirst?: boolean;
+  isDisabled?: boolean;
 }) {
   const [typed, setTyped] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
@@ -54,6 +56,7 @@ export function PlainNumber({
       inputMode={isInches ? "text" : "decimal"}
       value={shown}
       ref={field}
+      disabled={isDisabled}
       onChange={setTyped}
       onBlur={finish}
       problem={typed === undefined || isEmpty ? undefined : problem(numberIn(typed))}
