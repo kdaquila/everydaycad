@@ -44,7 +44,8 @@ from everydaycad.closest import MOST, closest, listing
 from everydaycad.format import NotFound, untagged
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import DRAWN, Placing, Triple
-from everydaycad.runs import Run, Runs, Told, along, read
+from everydaycad.runs import Run, Runs
+from everydaycad.told import Told, along, read
 
 AND = " & "
 

@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
 import type { EcadFile } from "@/format";
+import { shortName } from "@/model/names";
 import { hover, type Picked } from "@/model/selection";
 import type { Thing } from "@/server/messages";
 import { Said } from "@/pieces/Said";
@@ -40,7 +41,9 @@ export function PickedRow(props: RowProps) {
       >
         <span className="min-w-0 flex-1 wrap-anywhere">
           {describe(name)}
-          <span className={cn("block text-small", !trouble && "text-muted")}>{name}</span>
+          <span className={cn("block text-small", !trouble && "text-muted")}>
+            {shortName(name)}
+          </span>
         </span>
         <button
           type="button"
@@ -86,7 +89,9 @@ export function PickedRow(props: RowProps) {
               onClick={() => onChoose(choice)}
             >
               {describe(choice.name)}
-              <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
+              <span className="block text-small wrap-anywhere text-muted">
+                {shortName(choice.name)}
+              </span>
             </button>
           ))}
         </fieldset>

@@ -139,6 +139,12 @@ export function describe(
 
 const END = /\/(top|bottom|start|end|ledge)(?:\(|$)/;
 
+/**
+ * The engine's name, short enough to read: `bar/o1 & bar/top, along y`, without the faces where that
+ * edge starts and ends. Copy name still gives all of it.
+ */
+export const shortName = (name: string) => name.replace(/\[from .+, (along [^,\]]+)\]$/, ", $1");
+
 /** What to call an edge, such as "Top of Base" for one around the top, or "Corner of Base". */
 export function describeEdge(called: string, document: EcadDocument | undefined): string {
   const name = onOther(called);

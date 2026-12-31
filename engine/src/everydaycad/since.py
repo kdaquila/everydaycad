@@ -63,9 +63,9 @@ def _has_fractions(file: EcadFile) -> bool:
 
 
 def _says_where_an_edge_goes(file: EcadFile) -> bool:
-    """Whether a name says where an edge starts and ends: see `runs.py`."""
+    """Whether a name says where an edge starts and ends: see `told.py`."""
     from everydaycad import format
-    from everydaycad.runs import read
+    from everydaycad.told import read
 
     return any(
         key in format.GEOMETRY and read(text)

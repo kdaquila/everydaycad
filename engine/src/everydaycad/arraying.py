@@ -39,8 +39,8 @@ from everydaycad.naming import (
 )
 from everydaycad.placing import DRAWN, Placing
 from everydaycad.repeating import MIRRORED, on_repeat, renamed, spread
-from everydaycad.runs import read
 from everydaycad.shapes import EdgeFinder, find_shapes
+from everydaycad.told import read
 
 
 class NotRepeated(ValueError):
