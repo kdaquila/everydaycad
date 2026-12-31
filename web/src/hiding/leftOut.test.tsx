@@ -20,7 +20,7 @@ import { useWindow } from "@/state/window";
 import { LeftOut } from "@/window/LeftOut";
 import { PartsList } from "@/window/PartsList";
 
-import { eyesNow, isGone } from "./eyes";
+import { eyesNow, isGone, whyNotStep } from "./eyes";
 import { keepUpWithLeftOut } from "./keepUp";
 import { useEarlier } from "./leftOut";
 import { useHiding } from "./state";
@@ -200,6 +200,38 @@ test("a part that is combined into another one has all of its steps in there", a
   };
   act(() => useServer.setState({ file: fileWith([...home.steps, join]) }));
   expect(useHiding.getState().until.size).toBe(0);
+});
+
+test("what a combine used up is grey in the list while that is left out", () => {
+  const join: Step = {
+    id: "join",
+    name: "join",
+    kind: "combine",
+    part: "base",
+    operation: "join",
+    others: [{ part: "lid" }],
+  };
+  openForTest(fileWith([...home.steps, join]));
+  const lost = () => [
+    isGone({ kind: "part", part: "lid", name: "" }, eyesNow()),
+    isGone(step("top", "lid"), eyesNow()),
+  ];
+  const close = (id: string) =>
+    act(() => {
+      select(step(id));
+      runCommand(commandOf("hidePart"));
+    });
+  expect(lost()).toEqual([false, false]);
+  close("join");
+  expect(lost()).toEqual([true, true]);
+  expect(whyNotStep(step("top", "lid"), eyesNow())).toBe(
+    "Lid is in join, which is left out now. Show that first.",
+  );
+  close("join");
+  expect(lost()).toEqual([false, false]);
+  // An earlier step takes the combine along.
+  close("one");
+  expect(lost()).toEqual([true, true]);
 });
 
 test("the list has the eyes, V works, and the view says what is left out", async () => {

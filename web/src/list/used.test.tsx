@@ -172,6 +172,22 @@ test("a folded row stands out for what is deep inside it, and counts its problem
   expect(useSelection.getState().selected[0]?.name).toBe("needle");
 });
 
+/** Gives these steps a problem, and no others. */
+const show = (...ids: string[]) => {
+  const problems = ids.map((id) => ({ where: `documents/d/steps/${id}`, message: "No size." }));
+  act(() => useServer.setState({ solids: { ...useServer.getState().solids!, problems } }));
+};
+
+test("a new problem unfolds what hides it, once", () => {
+  fold("part base", "part pin", "part lid");
+  show("needle", "plate");
+  // The lid isn't used by anything, so its row only has a mark, as always.
+  expect(folded()).toEqual(["part lid"]);
+  fold("part pin");
+  show("needle");
+  expect(folded()).toEqual(["part pin"]);
+});
+
 test("picking in the view and deleting unfold what hides it, and clicks in the list don't", () => {
   fold("part base", "part pin", "part lid");
   act(() => select({ kind: "face", part: "base", name: "needle/top" }));
@@ -195,5 +211,7 @@ test("a click on a folded group in a used part selects its steps and leaves it f
   fold("group pin Tip");
   fireEvent.click(row("Tip")!);
   expect(useSelection.getState().selected).toHaveLength(1);
+  fireEvent.click(row("Lid")!, { shiftKey: true });
+  expect(useSelection.getState().selected).toHaveLength(2);
   expect(folded()).toEqual(["group pin Tip"]);
 });

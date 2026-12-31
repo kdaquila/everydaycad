@@ -1,5 +1,13 @@
 import { cn } from "cn";
-import { type ComponentProps, Fragment, memo, type MouseEvent, useEffect, useMemo } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  memo,
+  type MouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import { isMoved } from "@/move/placing";
 import { editCombine } from "@/combining/mode";
@@ -730,14 +738,25 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   // Without one, Tab goes back to where you were.
   const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
 
+  const wasSelected = useRef<Picked[]>([]);
   useEffect(() => {
+    // The others were there before, and may have been folded since.
+    const added = selected.filter((thing) => !isIn(wasSelected.current, thing));
+    wasSelected.current = selected;
     unfoldUsed([
-      ...madeBy(selected).flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
-      ...selected.flatMap(({ kind, part, name }) =>
+      ...madeBy(added).flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
+      ...added.flatMap(({ kind, part, name }) =>
         kind === "part" ? [partKey(part)] : kind === "step" ? [stepKey(name)] : [],
       ),
     ]);
   }, [selected]);
+  const wasWrong = useRef<ReadonlyMap<string, Problem[]>>(new Map());
+  useEffect(() => {
+    // Only for a new one, so that the part can be folded while the problem lasts.
+    const added = [...wrong.keys()].filter((key) => !wasWrong.current.has(key));
+    wasWrong.current = wrong;
+    unfoldUsed(added);
+  }, [wrong]);
   useEffect(() => {
     unfoldUsed([...[...doomed].map(stepKey), ...(doomedParts ?? []).map(partKey)]);
   }, [doomed, doomedParts]);
