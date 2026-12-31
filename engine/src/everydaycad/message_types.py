@@ -1817,45 +1817,25 @@ class FaceShape(BaseModel):
     """
 
 
-class EdgeShape(BaseModel):
+class EdgeRun(BaseModel):
+    """
+    Where an edge starts and ends, with the first of its faces on the left. On a copy in a mirror, left is right. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.
+    """
+
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: ShapeName
-    points: int
+    start: FacePlaces
     """
-    How many points it is drawn with.
+    The other faces at its start.
     """
-    length: float
-    radius: float | None = None
-    center: Place | None = None
+    end: FacePlaces
     """
-    Of a circle, or part of one.
+    The other faces at its end.
     """
-    poles: tuple[Place, Place, Place, Place] | None = None
+    way: Place
     """
-    Of a curve that a sketch could draw as one: its ends, with its handles in between.
-    """
-    conic: EdgeConic | None = None
-    closed: bool
-    """
-    Whether it goes all the way round.
-    """
-    names: list[str]
-    """
-    The names it has from the sketch points that made it.
-    """
-    faces: FacePlaces
-    """
-    The two that meet there.
-    """
-    beside: FacePlaces
-    """
-    The others at its ends.
-    """
-    pieces: list[FacePlaces] | None = None
-    """
-    Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
+    From its start straight to its end, with a length of 1. On a copy, as it is on the original.
     """
 
 
@@ -2061,40 +2041,6 @@ class JointSeat(BaseModel):
     """
 
 
-class PartShape(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    id: str
-    key: str
-    """
-    Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again.
-    """
-    volume: float
-    """
-    In cubic mm.
-    """
-    middle: Place
-    """
-    The exact middle of the box around it. The triangles don't reach as far as a round face does, so they don't give this.
-    """
-    points: int
-    """
-    How many points its faces have.
-    """
-    faces: list[FaceShape]
-    edges: list[EdgeShape]
-    corners: list[CornerShape]
-    mesh: MeshShape | None = None
-    """
-    Only there if it is a mesh from an STL or OBJ file. All of it is one face then, and it has no edges or corners.
-    """
-    threaded: bool | None = None
-    """
-    Whether any of its faces has a thread. Left out if not.
-    """
-
-
 class LoftShape(BaseModel):
     """
     Which places on the outlines of a loft meet.
@@ -2111,6 +2057,49 @@ class LoftShape(BaseModel):
     """
     From every outline to the next. What meets in a point isn't here.
     """
+
+
+class EdgeShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: ShapeName
+    points: int
+    """
+    How many points it is drawn with.
+    """
+    length: float
+    radius: float | None = None
+    center: Place | None = None
+    """
+    Of a circle, or part of one.
+    """
+    poles: tuple[Place, Place, Place, Place] | None = None
+    """
+    Of a curve that a sketch could draw as one: its ends, with its handles in between.
+    """
+    conic: EdgeConic | None = None
+    closed: bool
+    """
+    Whether it goes all the way round.
+    """
+    names: list[str]
+    """
+    The names it has from the sketch points that made it.
+    """
+    faces: FacePlaces
+    """
+    The two that meet there.
+    """
+    beside: FacePlaces
+    """
+    The others at its ends.
+    """
+    pieces: list[FacePlaces] | None = None
+    """
+    Only if the seam of a round face splits it: the others at the ends of each piece. What tells the edge apart has to be true for one of them.
+    """
+    run: EdgeRun | None = None
 
 
 class Pictures(BaseModel):
@@ -2355,6 +2344,40 @@ class SyncedCopies(BaseModel):
     The ids of parts. Each goes with the step that makes it.
     """
     added: list[AddedCopy]
+
+
+class PartShape(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    key: str
+    """
+    Stands for everything here and all its numbers. If a part has the same key as before, it is the same in every way, and needn't be drawn again.
+    """
+    volume: float
+    """
+    In cubic mm.
+    """
+    middle: Place
+    """
+    The exact middle of the box around it. The triangles don't reach as far as a round face does, so they don't give this.
+    """
+    points: int
+    """
+    How many points its faces have.
+    """
+    faces: list[FaceShape]
+    edges: list[EdgeShape]
+    corners: list[CornerShape]
+    mesh: MeshShape | None = None
+    """
+    Only there if it is a mesh from an STL or OBJ file. All of it is one face then, and it has no edges or corners.
+    """
+    threaded: bool | None = None
+    """
+    Whether any of its faces has a thread. Left out if not.
+    """
 
 
 class Shapes(BaseModel):

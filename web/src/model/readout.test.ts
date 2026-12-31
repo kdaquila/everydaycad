@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { EcadDocument } from "@/format";
 
-import { describe, describeEdge, stepsIn } from "./names";
+import { describe, describeEdge, shortName, stepsIn } from "./names";
 import { factsOf, pairOf, show } from "./readout";
 import type { Picked } from "./selection";
 import { solidForTest } from "./solidForTest";
@@ -90,4 +90,11 @@ test("names are put in plain words", () => {
   expect(describeEdge("plate/p1(w1)", document)).toBe("Corner of Slab");
   expect(words(edge)).toBe("Edge of Base plate");
   expect(stepsIn("hole/c1 & plate/top[near plate/l4]")).toEqual(["hole", "plate", "plate"]);
+});
+
+test("a name that says where an edge starts and ends is shown without that", () => {
+  const name = "bar/o1 & bar/top[from cut/l1, to cut/l5, along x and -y]";
+  expect(shortName(name)).toBe("bar/o1 & bar/top, along x and −y");
+  const near = "plate/top & housing/o1[near plate/top[near plate/l4]]";
+  expect(shortName(near)).toBe(near);
 });

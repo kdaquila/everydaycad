@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 
-import { fits, fitting } from "./fits";
+import { fits, fitting, fittingOnCopy } from "./fits";
 import { solidForTest } from "./solidForTest";
 
 test("what tells a split edge apart has to be true for one of its pieces", () => {
@@ -33,4 +33,47 @@ test("a name on the original stands for every piece of it on a copy", () => {
   const gone = `${name}[near other/l9]`;
   expect(fitting(gone, [one!], faces)).toEqual([one]);
   expect(fitting(gone, [one!, two!], faces)).toEqual([]);
+});
+
+/** Two edges between the same faces, which go opposite ways. */
+function twoEnds() {
+  const { faces, edges } = solidForTest();
+  const [TOP, BOTTOM, L1, L2] = [0, 1, 2, 3];
+  const edge = { ...edges[0]!, faces: [TOP, L1], beside: [BOTTOM, L2] };
+  const one = { ...edge, run: { start: [BOTTOM], end: [L2], way: [0.6, 0.8, 0] as Place } };
+  const two = { ...edge, run: { start: [L2], end: [BOTTOM], way: [-0.6, -0.8, 0] as Place } };
+  return { faces, one, two };
+}
+type Place = [number, number, number];
+
+const goingAlongX = (start: string, end: string) =>
+  `plate/top & plate/l1[from ${start}, to ${end}, along x]`;
+
+test("where an edge starts and ends has to be true, and which way it goes too", () => {
+  const { faces, one, two } = twoEnds();
+  const ends = "from plate/bottom, to plate/l2";
+  const name = `plate/top & plate/l1[${ends}, along x and y]`;
+  expect(fitting(name, [one, two], faces)).toEqual([one]);
+  // The other face is on the left here, so this is the way back.
+  expect(fitting(`plate/l1 & plate/top[${ends}, along x and y]`, [one, two], faces)).toEqual([two]);
+  for (const wrong of ["-x and -y", "-y", "z", "x and -y"])
+    expect(fits(`plate/top & plate/l1[${ends}, along ${wrong}]`, one, faces)).toBe(false);
+  const { run: _, ...closed } = one;
+  expect(fits(name, closed, faces)).toBe(false);
+});
+
+test("on a copy, an edge can be split, or end at a face that isn't copied", () => {
+  const { faces, one, two } = twoEnds();
+  const name = goingAlongX("plate/bottom", "plate/l2");
+  const both = [one, two];
+  const copied = goingAlongX("a/bottom", "a/l2");
+  expect(fittingOnCopy(name, copied, both, faces)).toEqual([one]);
+  // Something cuts it in two, so each piece has only one of its ends.
+  const start = { ...one, run: { ...one.run, end: [4] } };
+  const end = { ...one, run: { ...one.run, start: [4] } };
+  expect(fittingOnCopy(name, copied, [start, two, end], faces)).toEqual([start, end]);
+  // With other faces at both ends, it is only sure if those aren't copied.
+  const other = goingAlongX("plate/l3", "plate/l4");
+  expect(fittingOnCopy(other, other, both, faces)).toEqual([one]);
+  expect(fittingOnCopy(other, copied, both, faces)).toEqual([]);
 });

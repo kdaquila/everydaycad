@@ -154,7 +154,10 @@ def test_an_edge_like_it_keeps_the_name_it_had():
 
 def test_a_name_that_only_counts_says_why_it_cannot_be_used():
     model, part = slotted(-30)
-    name = f"{FLOOR} (1 of 2)"
+    hole = part.add_sketch("Hole outline", on="XZ")
+    hole.circle(2, at=(0, 2.5))
+    part.cut(hole, 30, back=30, name="Hole")
+    name = "disc/o1 & hole/o1 (1 of 2)"
     assert name in {edge.name for edge in part.edges}
     with pytest.raises(NameLost, match="only counts edges that nothing tells") as error:
         part.edge(name)
