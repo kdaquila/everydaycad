@@ -1,7 +1,7 @@
 import { Box2, MathUtils, Vector2, Vector3 } from "three";
 
 import { shownParts } from "@/model/open";
-import { wholeParts } from "@/section/shown";
+import { partsAround } from "@/section/shown";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { drawnPlanes, madePlanes } from "@/plane/bases";
 import type { Solid } from "@/server/shapes";
@@ -187,7 +187,7 @@ function boxOf(place: Place) {
   // Nothing of its own yet, so show the parts it will have to fit.
   add([0, 0]);
   const point = new Vector3();
-  for (const { solid } of wholeParts()) {
+  for (const { solid } of partsAround()) {
     for (let i = 0; i < solid.positions.length; i += 3)
       add(toSketch(place.plane, point.fromArray(solid.positions, i)));
   }
