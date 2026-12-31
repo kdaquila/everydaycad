@@ -16,7 +16,11 @@ test("a surface can get another look without being made again", () => {
   const surface = realMaterial(steel);
   expect(surface).toMatchObject({ metalness: 1, clearcoat: 0, sheen: 0, transparent: false });
   wear(surface, layered);
-  expect(surface).toMatchObject({ clearcoat: 0.5, clearcoatRoughness: 0.2 });
+  expect(surface).toMatchObject({
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.2,
+    specularIntensity: 0.5,
+  });
   expect(surface).toMatchObject({ sheen: 0.25, sheenRoughness: 0.75 });
   // Halfway from the color of the material to white.
   expect(surface.sheenColor).toEqual(linear("#d480ff"));

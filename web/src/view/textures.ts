@@ -33,6 +33,7 @@ export interface Maps {
   roughnessMap?: Picture;
   anisotropy?: number;
   anisotropyRotation?: number;
+  anisotropyMap?: Picture;
 }
 
 interface Layer {
@@ -51,6 +52,8 @@ const surfaces: Record<
     /** How much fine lines from left to right stretch what is mirrored, up and down. Unlike the lines, that can also
      * be seen from far away. */
     stretch?: number;
+    /** Which way the lines run at each spot, where that isn't always from left to right. */
+    ways?: Layer;
   }
 > = numbers.surfaces;
 
@@ -65,9 +68,9 @@ async function loadLayer({ picture, size }: Layer) {
 }
 
 async function loadMaps(name: Surface): Promise<Maps> {
-  const { color, normal, roughness, stretch } = surfaces[name];
-  const [map, normalMap, roughnessMap] = await Promise.all(
-    [color, normal, roughness].map(async (layer) => layer && (await loadLayer(layer))),
+  const { color, normal, roughness, stretch, ways } = surfaces[name];
+  const [map, normalMap, roughnessMap, anisotropyMap] = await Promise.all(
+    [color, normal, roughness, ways].map(async (layer) => layer && (await loadLayer(layer))),
   );
   if (map) map.colorSpace = SRGBColorSpace;
   return {
@@ -75,6 +78,7 @@ async function loadMaps(name: Surface): Promise<Maps> {
     ...(normalMap && { normalMap, normalScale: new Vector2().setScalar(normal?.strength ?? 1) }),
     ...(roughnessMap && { roughnessMap }),
     ...(stretch && { anisotropy: stretch, anisotropyRotation: Math.PI / 2 }),
+    ...(anisotropyMap && { anisotropyMap }),
   };
 }
 

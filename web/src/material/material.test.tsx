@@ -139,7 +139,9 @@ test("a search finds materials by name, kind and look, and Enter picks the first
   type("oak");
   expect(listed()).toEqual({ Wood: ["Oak", "Oiled oak", "Varnished oak"] });
   type("varnish");
-  expect(listed()).toEqual({ Wood: ["Varnished maple", "Varnished oak", "Varnished walnut"] });
+  expect(listed()).toEqual({
+    Wood: ["Varnished spruce", "Varnished maple", "Varnished oak", "Varnished walnut"],
+  });
   type("  Shiny METAL ");
   expect(Object.keys(listed())).toEqual(["Painted", "Metal"]);
   expect(listed()["Painted"]).toEqual(["Metallic paint"]);
@@ -182,7 +184,7 @@ test("the arrow keys go through the groups, and Esc changes nothing", async () =
   press("ArrowRight");
   expect(document.activeElement).toBe(ball("Steel"));
   press("ArrowDown");
-  expect(document.activeElement).toBe(ball("Brushed aluminum"));
+  expect(document.activeElement).toBe(ball("Aluminum"));
   press("ArrowUp");
   press("ArrowUp");
   press("ArrowUp");
@@ -258,11 +260,11 @@ test("another finish changes every part that has it, and keeps the colors", () =
   expect(picker.queryByRole("button", { name: "Red plastic" })).toBeNull();
   expect(picker.queryByRole("button", { name: "Custom material" })).toBeNull();
   expect(picker.getByRole("button", { name: "Plastic" }).ariaPressed).toBe("true");
-  fireEvent.click(picker.getByRole("button", { name: "Varnished oak" }));
-  expect(own()).toEqual([{ ...red, finish: "varnished oak" }]);
+  fireEvent.click(picker.getByRole("button", { name: "Varnished spruce" }));
+  expect(own()).toEqual([{ ...red, finish: "varnished spruce" }]);
   expect(parts()).toEqual([base, arm, leg]);
-  const { color, texture, coat } = lookOf(openFile(), "red");
-  expect({ color, texture }).toEqual({ color: "#c0392b", texture: "oak" });
+  const { color, surface, coat } = lookOf(openFile(), "red");
+  expect({ color, surface }).toEqual({ color: "#c0392b", surface: "spruce" });
   expect(coat.amount).toBe(1);
   act(() => void undo());
   expect(own()).toEqual([red]);
@@ -489,6 +491,7 @@ test("dark parts are known", () => {
     "oiled walnut",
     "varnished walnut",
     "plastic",
+    "carbon fiber",
     "velvet",
     "rubber",
   ];

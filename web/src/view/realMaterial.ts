@@ -33,6 +33,8 @@ const paler = (color: string) =>
 export const layersOf = ({ color, coat, sheen }: Look) => ({
   clearcoat: coat.amount,
   clearcoatRoughness: coat.roughness,
+  // Under lacquer, paint and wood hardly mirror anything themselves, or black would turn gray.
+  specularIntensity: 1 - coat.amount,
   sheen: sheen.amount,
   sheenRoughness: sheen.roughness,
   sheenColor: linear(paler(color)),

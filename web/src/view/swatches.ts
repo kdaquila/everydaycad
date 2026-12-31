@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import {
   BufferAttribute,
+  CanvasTexture,
+  CircleGeometry,
   DirectionalLight,
   LinearSRGBColorSpace,
   Mesh,
+  MeshBasicMaterial,
   PerspectiveCamera,
   Scene,
   SphereGeometry,
@@ -54,6 +57,20 @@ function makeBall() {
   return ball.setAttribute("uv", new BufferAttribute(uvs, 2));
 }
 
+/** Light and dark squares, to see how clear something is that they are behind. */
+function makeSquares(blur: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const draw = canvas.getContext("2d")!;
+  draw.filter = `blur(${blur}px)`;
+  for (let at = 0; at < 64; at++) {
+    const [column, row] = [at % 8, Math.floor(at / 8)];
+    draw.fillStyle = (column + row) % 2 ? "#f4f4f4" : "#3c4046";
+    draw.fillRect(column * 16, row * 16, 16, 16);
+  }
+  return new CanvasTexture(canvas);
+}
+
 /** A canvas of its own in the light of the studio, and what draws one ball there. */
 function makeStudio() {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -70,13 +87,16 @@ function makeStudio() {
   camera.position.copy(FROM);
   camera.lookAt(0, 0, 0);
   const ball = makeBall();
-  scene.add(lamp);
+  const [sharp, blurred] = [makeSquares(0), makeSquares(9)];
+  const board = new Mesh(new CircleGeometry(0.96, 48), new MeshBasicMaterial({ map: sharp }));
+  board.lookAt(FROM);
+  scene.add(lamp, board);
   return {
     async draw(look: Look) {
       const maps = look.surface && (await loadSurface(look.surface));
-      // As clear as acrylic really is, there would be almost nothing to see on its own.
-      const opacity = look.opacity < 1 ? 0.35 + 0.65 * look.opacity : 1;
-      const material = realMaterial({ ...look, opacity }, maps || {});
+      const material = realMaterial(look, maps || {});
+      board.visible = look.opacity < 1;
+      board.material.map = look.roughness > 0.5 ? blurred : sharp;
       const mesh = new Mesh(ball, material);
       scene.add(mesh);
       renderer.render(scene, camera);
@@ -86,6 +106,10 @@ function makeStudio() {
     },
     dispose() {
       ball.dispose();
+      board.geometry.dispose();
+      board.material.dispose();
+      sharp.dispose();
+      blurred.dispose();
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

@@ -1517,9 +1517,9 @@ Every part has a material, and that alone decides how it looks. These are built 
 | Kind | `part.material` |
 | --- | --- |
 | Painted | `"plain"`, `"matte paint"`, `"glossy paint"`, `"metallic paint"` |
-| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"aluminum"`, `"brushed aluminum"`, `"blasted aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"chrome"`, `"gold"` |
-| Wood | `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
-| Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"` |
+| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"galvanized steel"`, `"aluminum"`, `"brushed aluminum"`, `"anodized aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"nickel"`, `"chrome"`, `"gold"` |
+| Wood | `"spruce"`, `"varnished spruce"`, `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
+| Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"`, `"carbon fiber"` |
 | Acrylic and glass | `"acrylic"`, `"frosted acrylic"`, `"tinted acrylic"`, `"solid acrylic"`, `"glass"` |
 | Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
 | Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
