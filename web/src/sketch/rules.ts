@@ -7,6 +7,7 @@ import { inField } from "@/units/typing";
 import { AXES, isAxis } from "./axes";
 import { drawnCalled, kindCalled } from "./others";
 import { isOutside } from "./outside";
+import { readSide } from "./sides";
 import { itemsOf } from "./tools/editing/reshape";
 
 /* What constraints and dimensions are called. */
@@ -52,7 +53,8 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
       return called ? `${called} of ${other.name}` : `something in ${other.name}`;
     }
     const step = document?.steps.find((each) => each.id === stepsIn(id)[0]);
-    return step ? `edge of ${step.name}` : "outside edge";
+    const kind = readSide(id) ? "side" : "edge";
+    return step ? `${kind} of ${step.name}` : `outside ${kind}`;
   }
   const shape = sketch.shapes.find((each) => each.id === id);
   return shape ? (shape.name ?? shape.kind) : "point";

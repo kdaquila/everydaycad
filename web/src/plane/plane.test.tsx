@@ -31,6 +31,7 @@ import { lensOf } from "@/view/lens";
 import { axes, HOME } from "@/view/orbit";
 import { heading, useView } from "@/view/view";
 
+import { nameOf } from "./bases";
 import { editPlaced, isLost } from "./mode";
 import { usePlane } from "./state";
 
@@ -200,6 +201,22 @@ test("what is selected is where it starts from", () => {
   act(() => select({ kind: "face", part: "plate", name: "plate/top" }));
   start();
   expect(base()?.on).toBe("plate/top");
+  // It has only words, so the view shows which one is meant.
+  const picked = screen.getByRole("button", { name: /^Take out Top of / });
+  expect(picked.parentElement?.textContent).not.toContain("/");
+  fireEvent.focus(picked);
+  expect(useSelection.getState().hovered).toMatchObject({ kind: "face", name: "plate/top" });
+  fireEvent.blur(picked);
+  expect(useSelection.getState().hovered).toBeNull();
+});
+
+test("the middle or center of something has words that make a sentence", () => {
+  const document = currentDocument();
+  const both = [cube, { ...cube, id: "hole", name: "Hole" }];
+  const at = (which: "middle" | "center", on: string) =>
+    nameOf({ as: "spot", at: which, on, part: "plate" }, { ...document!, steps: both });
+  expect(at("center", "hole/o1 & plate/top")).toMatch(/^Center of the edge between Hole and \w+/);
+  expect(at("middle", "plate/l1 & plate/top")).toMatch(/^Middle of Top of /);
 });
 
 test("a problem is shown under its field, and the file keeps the last one that worked", async () => {

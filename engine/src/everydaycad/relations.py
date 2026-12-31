@@ -42,6 +42,9 @@ FAR = 1000.0
 an angle to it counts for as much as the line is long."""
 AXIS_ENDS: dict[str, Spot] = {"x-axis|end": (FAR, 0.0), "y-axis|end": (0.0, FAR)}
 """An axis goes from the origin through one of these. No id in a file has a |."""
+HARDLY = 0.1
+"""How much of the way that a side goes has to be left, seen along the shortest way to
+a line. Less than that is within 6 degrees of running along it."""
 AXES: dict[str, Segment] = {
     axis: (ORIGIN, f"{axis}|end") for axis in sorted(SKETCH_AXES)
 }
@@ -54,6 +57,12 @@ def is_fixed(id: str) -> bool:
     """Whether nothing can move this: the origin and the axes, and whatever is outside
     the sketch."""
     return id == ORIGIN or id in AXES or id in AXIS_ENDS or "/" in id
+
+
+def toward(id: str) -> str:
+    """What the way that this dimension goes from what is outside is called. It is a
+    point, as seen from the origin. `outside.py` puts it in."""
+    return f"{id}/toward"
 
 
 class SketchError(ValueError):
@@ -779,6 +788,7 @@ class _Reader:
     # Dimensions
 
     def _dimension(self, dimension: Dimension) -> Iterator[Relation]:
+        self._check_side(dimension)
         kind, items = dimension.kind, dimension.items
         if len(items) == 2:  # What is round outside has no point to name its center by.
             items = [
@@ -822,18 +832,43 @@ class _Reader:
             size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
             # To an axis it is the same either way, so that can always be the line.
             line, *others = _axis_first(*reversed(ends))
+            if others and toward(dimension.id) in self._place.points:
+                # Its side goes from the one outside.
+                line, *others = sorted(ends, key=lambda it: not is_fixed(it[0]))
             if others:  # The distance between lines needs them to be parallel.
                 yield self._parallel(others[0], line)
             point = points[0] if points else others[0][0]
-            yield _beside(point, line, size * self._side(point, line))
+            yield _beside(point, line, size * self._side(point, line, dimension))
             return
         raise _not_yet(dimension)
 
-    def _side(self, point: str, line: Segment) -> Literal[-1, 1]:
+    def _side(self, point: str, line: Segment, rule: Dimension) -> Literal[-1, 1]:
         (x, y), (ax, ay), (bx, by) = (
             self._place.points[id] for id in (point, line[0], line[1])
         )
+        if way := self._place.points.get(toward(rule.id)):
+            up = ((bx - ax) * way[1] - (by - ay) * way[0]) / (
+                math.dist((ax, ay), (bx, by)) or 1
+            )
+            if abs(up) <= HARDLY:
+                raise _turned_away(rule)
+            return 1 if up > 0 else -1
         return 1 if (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 else -1
+
+    def _check_side(self, rule: Dimension) -> None:
+        """Only the way from a line outside says where something goes."""
+        if toward(rule.id) not in self._place.points:
+            return
+        to_line = any(it in self._lines and "/" in it for it in rule.items)
+        is_ours = any(not is_fixed(it) for it in rule.items)
+        if rule.kind in {"distance", "diameter"} and to_line and is_ours:
+            return
+        message = (
+            f"{rule.id} has a side, but only a distance to a line outside the sketch "
+            "can have one. Take it out, or measure to a line."
+        )
+        plain = "Only a distance to a line outside the sketch can say its side."
+        raise SketchError(message, [rule.id], plain=plain)
 
     def _along(self, axis: Literal[0, 1], pair: Segment, size: float) -> Gap:
         """Hold two points apart along x or y, on the sides where they are drawn."""
@@ -847,6 +882,15 @@ class _Reader:
         if size <= 0:
             raise SketchError(f"{dimension.id} has to be more than 0.")
         return size
+
+
+def _turned_away(rule: Dimension) -> SketchError:
+    message = (
+        f"What {rule.id} measures to runs another way now, so its side "
+        f'"{rule.side}" doesn\'t say where to go. Measure it again.'
+    )
+    plain = "What this measures to runs another way now. Measure it again."
+    return SketchError(message, [rule.id], plain=plain)
 
 
 def _axis_first(*lines: Segment) -> list[Segment]:

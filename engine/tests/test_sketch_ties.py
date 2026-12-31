@@ -363,11 +363,14 @@ def test_a_problem_in_the_other_sketch_is_said(hood: Hood):
     assert messages == ['Sketch "below" has a problem. Fix that first.']
 
 
-def test_a_circle_that_is_seen_from_the_side_later_is_a_problem(hood: Hood):
+def test_a_circle_that_is_seen_at_an_angle_later_is_a_problem(hood: Hood):
     line = hood.square()[0]
     hood.above.tangent(line, "below/o1")
     before = hood.above.places
-    hood.above.data.on = "XZ"
+    lean = hood.model.add_plane("Lean", toward_x=30)
+    steps = hood.model.file.documents[0].steps
+    steps.insert(0, steps.pop())
+    hood.above.data.on = lean.plane
     [problem] = hood.model.problems
     assert "lies flat in it" in problem.message
     assert hood.above.places == before

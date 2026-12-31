@@ -49,12 +49,13 @@ export function Targets({
             <input
               type="radio"
               name="target"
+              onFocus={() => hover(choice)}
+              onBlur={() => hover(null)}
               className="sr-only"
               checked={name === draft.target}
               onChange={() => chooseTarget(name)}
             />
             {describe(choice, document)}
-            <span className="block text-small wrap-anywhere text-muted">{name}</span>
           </label>
         );
       })}

@@ -237,7 +237,7 @@ test("a line of the sketch, also when something was made from that before", () =
   start("bare");
   clickAt(10, 0, 5);
   expect(draft()).toMatchObject({ target: "bare/l4", isPickingTarget: false });
-  expect(button(/^Around/).textContent).toBe("Line of Barebare/l4");
+  expect(button(/^Around/).textContent).toBe("Line of Bare");
 });
 
 test("an axis that a step made, the axes of the origin and an edge", () => {
@@ -378,10 +378,10 @@ test("a lost axis can be picked again, from the list as well", async () => {
     lost: "plate/l1 & plate/l9",
     isPickingTarget: true,
   });
-  expect(screen.getByText(/It turned around plate\/l1 & plate\/l9, which isn't/)).toBeTruthy();
+  expect(screen.getByText(/Edge of Plate push, which it turned around, isn't there/)).toBeTruthy();
   await settle();
   expect(looked.at(-1)?.documents[0]?.steps.map(({ id }) => id)).not.toContain("groove");
-  fireEvent.click(screen.getByRole("radio", { name: /plate\/top/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Top of Plate push" }));
   press("Enter");
   expect(last()).toMatchObject({ id: "groove", axis: "plate/l1 & plate/top", reverse: true });
 });

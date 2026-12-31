@@ -7,6 +7,7 @@ import { iconOf } from "@/pieces/stepIcon";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { homeOf } from "@/state/belonging";
 import { useCurrentDocument } from "@/state/file";
 import { Said } from "@/pieces/Said";
 
@@ -38,7 +39,7 @@ function StepLine({
 }) {
   const part = isElsewhere
     ? document.name
-    : document.parts.find(({ id }) => id === step.part)?.name;
+    : document.parts.find(({ id }) => id === homeOf(step, document))?.name;
   return (
     <li className="flex gap-2 py-0.5">
       <Icon name={iconOf(step)} />

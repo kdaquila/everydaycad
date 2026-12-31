@@ -17,12 +17,12 @@ import { PICK_EDGES } from "@/blend/choices";
 import { goesRound, useExtrude } from "@/extrude/state";
 import { PICK_SPOT } from "@/hole/choices";
 import { useHole } from "@/hole/state";
-import { PICK_START } from "@/quick/choices";
+import { askFor as askForQuick } from "@/quick/choices";
 import { useQuick } from "@/quick/state";
 import { askFor as askForPlace } from "@/joint/mode";
 import { useJoint } from "@/joint/state";
 import { useGrouping } from "@/grouping/state";
-import { useSelection } from "@/model/selection";
+import { isSame, useSelection } from "@/model/selection";
 import { askFor } from "@/plane/mode";
 import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
@@ -38,6 +38,7 @@ import { Said } from "@/pieces/Said";
 
 import { Readout } from "./Readout";
 import { ScriptLabel } from "./ScriptAtWork";
+import { LeftOut } from "./LeftOut";
 import { ThingName } from "./ThingName";
 
 const USES = { extrude: "push", revolve: "turn", sweep: "sweep" };
@@ -59,8 +60,12 @@ function useIsLong(isGoingOn: boolean) {
 
 /** What the mouse is over, else what just happened, else what is going on. */
 function Message() {
-  const hovered = useSelection((state) => state.hovered);
-  const said = useWindow((state) => state.hovered || state.notice);
+  // What is selected by itself is at the right already, with its measurements.
+  const hovered = useSelection(({ hovered: thing, selected: [only, ...others] }) =>
+    only && !others.length && isSame(thing, only) ? null : thing,
+  );
+  const pointed = useWindow((state) => state.hovered);
+  const said = useWindow((state) => state.notice);
   const exact = useWindow((state) => state.exactNotice);
   const isFirst = useServer(({ file, solids }) => Boolean(file && !solids));
   const isSlow = useIsLong(useServer((state) => state.isBuilding));
@@ -84,6 +89,12 @@ function Message() {
   const isSketching = useSketch((state) => state.isPicking || state.open !== undefined);
 
   if (hovered) return <ThingName thing={hovered} />;
+  if (pointed)
+    return (
+      <span className="block truncate">
+        <Said text={pointed} />
+      </span>
+    );
   if (said) return <span>{said === exact ? said : <Said text={said} />}</span>;
   if (picking) return `${askFor(picking)} Esc closes the panel.`;
   const isTurned = goesRound(extruding);
@@ -117,9 +128,9 @@ function Message() {
       ? "Click lines, curves or edges to go along, or one of them to take it out."
       : "Drag the arrow to change the diameter. Enter closes the panel.";
   if (quick)
-    return quick.spot
-      ? "Drag an arrow to change a size, or click somewhere else to move it."
-      : PICK_START;
+    return (
+      askForQuick(quick) ?? "Drag an arrow to change a size, or click somewhere else to move it."
+    );
   if (jointing) return askForPlace(jointing) ?? "Enter closes the panel.";
   if (grouping)
     return grouping.parts.length < 2
@@ -162,6 +173,9 @@ export function Footer() {
       <div className="max-w-full">
         <ScriptLabel />
         <AsDrawn />
+        <div aria-live="polite">
+          <LeftOut />
+        </div>
         <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 wrap-anywhere empty:hidden">
           <Message />
         </output>

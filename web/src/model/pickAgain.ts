@@ -1,5 +1,3 @@
-import { create } from "zustand";
-
 import type { Thing } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
@@ -7,6 +5,7 @@ import { addPanel, mustWait } from "@/saving/panels";
 import { currentDocument, putOn, useFile } from "@/state/file";
 import { say } from "@/state/window";
 
+import { usePickAgain } from "./again";
 import { fits } from "./fits";
 import { shownParts } from "./open";
 import { hover, isOnlyCounted, isSame, type Picked, select } from "./selection";
@@ -16,8 +15,6 @@ import { hover, isOnlyCounted, isSame, type Picked, select } from "./selection";
  * Those are the faces at that step, and later steps may have changed what the view shows since.
  */
 
-/** The field that needs another name, as the problem says it. Empty when nothing is being picked. */
-export const usePickAgain = create<{ where: string }>(() => ({ where: "" }));
 const { getState: get, setState: set } = usePickAgain;
 
 export const isPickingAgain = () => get().where !== "";

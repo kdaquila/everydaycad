@@ -51,12 +51,30 @@ const isOnlyIn = (name: string, here: Set<string>, there: Set<string>) =>
   here.has(name) && !there.has(name);
 
 /** Whether it goes within 60 degrees of what the name says, as in `told.py`. */
-function isWay({ along }: Told, way: number[]) {
+export function isWay(words: string, way: number[], least = 0.5) {
   const said = [0, 0, 0];
-  for (const each of along.split(" and "))
+  for (const each of words.split(" and "))
     said["xyz".indexOf(each.at(-1)!)] = each.startsWith("-") ? -1 : 1;
   const dot = said.reduce((sum, size, at) => sum + size * way[at]!, 0);
-  return dot > 0.5 * Math.hypot(...said);
+  return dot > least * Math.hypot(...said);
+}
+
+/**
+ * The axes that something goes along, the way that names say it, as in `told.py`. That is one axis, or
+ * halfway between two or three: whichever is closest.
+ */
+export function wordsFor(way: number[]) {
+  const order = [0, 1, 2].toSorted((a, b) => Math.abs(way[b]!) - Math.abs(way[a]!));
+  // A bit less for more of them, so that those halfway don't go back and forth.
+  const fit = (count: number) =>
+    order.slice(0, count).reduce((sum, at) => sum + Math.abs(way[at]!), 0) / Math.sqrt(count) -
+    count * 1e-6;
+  const count = [1, 2, 3].reduce((best, each) => (fit(each) > fit(best) ? each : best));
+  return order
+    .slice(0, count)
+    .toSorted((a, b) => a - b)
+    .map((at) => `${way[at]! < 0 ? "-" : ""}${"xyz"[at]}`)
+    .join(" and ");
 }
 
 /** `runs.py` follows the same rule. */
@@ -66,7 +84,7 @@ function goes(told: Told, thing: Named, faces: Face[]) {
     ends !== undefined &&
     isOnlyIn(told.start, ends.start, ends.end) &&
     isOnlyIn(told.end, ends.end, ends.start) &&
-    isWay(told, ends.way)
+    isWay(told.along, ends.way)
   );
 }
 
@@ -139,7 +157,7 @@ export function fittingOnCopy<Thing extends Named>(
   if (!told || !was) return fitting(name, things, faces);
   const going = things.flatMap((thing) => {
     const ends = endsOf(told, thing, faces);
-    if (!ends || !isWay(told, ends.way)) return [];
+    if (!ends || !isWay(told.along, ends.way)) return [];
     const isFrom = isOnlyIn(told.start, ends.start, ends.end);
     const isTo = isOnlyIn(told.end, ends.end, ends.start);
     return [{ thing, count: Number(isFrom) + Number(isTo) }];

@@ -5,7 +5,7 @@ import { problemNow, useLook } from "@/extrude/look";
 import { choose, chooseFollows } from "@/extrude/mode";
 import type { Draft, Follows, Measures, Piece } from "@/extrude/state";
 import type { EcadDocument } from "@/format";
-import { describeEdge } from "@/model/names";
+import { describe } from "@/model/names";
 import { hover } from "@/model/selection";
 import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 import { ToolGroup } from "@/pieces/ToolButton";
@@ -30,7 +30,9 @@ const MEASURES: [Measures, string][] = [
 ];
 
 const called = (on: string, document: EcadDocument) =>
-  itemIn(on, document) ? nameOf({ on }, document) : describeEdge(on, document);
+  itemIn(on, document)
+    ? nameOf({ on }, document)
+    : describe({ kind: "edge", part: "", name: on }, document);
 
 const NONE: Thing[] = [];
 
@@ -70,13 +72,12 @@ function PieceRow({ piece: { id, on }, draft, document, choices, onChoose }: Pie
         onPointerEnter={() => showPiece(on)}
         onPointerLeave={() => showPiece(undefined)}
       >
-        <span className="min-w-0 flex-1 wrap-anywhere">
-          {called(on, document)}
-          <span className={cn("block text-small", !choices && "text-muted")}>{on}</span>
-        </span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{called(on, document)}</span>
         <button
           type="button"
-          aria-label={`Remove ${on}`}
+          aria-label={`Remove ${called(on, document)}`}
+          onFocus={() => showPiece(on)}
+          onBlur={() => showPiece(undefined)}
           title="Take this out of the path"
           className="self-start rounded-control px-1.5 hover:bg-raised"
           onClick={() => removePiece(id)}
@@ -108,7 +109,6 @@ function PieceRow({ piece: { id, on }, draft, document, choices, onChoose }: Pie
               onClick={() => chooseEdge(choice)}
             >
               {called(choice.name, document)}
-              <span className="block text-small wrap-anywhere text-muted">{choice.name}</span>
             </button>
           ))}
         </fieldset>

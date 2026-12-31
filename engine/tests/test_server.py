@@ -40,7 +40,16 @@ from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.worker import Build, Built, Loaded, Worker, _Desk, work
+from everydaycad.worker import (
+    After,
+    Answer,
+    Build,
+    Built,
+    Loaded,
+    Worker,
+    _Desk,
+    work,
+)
 
 ROOT = Path(__file__).parents[2]
 BRACKET = (ROOT / "examples" / "bracket.ecad.json").read_text(encoding="utf-8")
@@ -1412,6 +1421,28 @@ def test_a_slow_build_gets_longer_each_time(monkeypatch: pytest.MonkeyPatch):
     asyncio.run(test())
 
 
+def test_says_so_if_a_part_up_to_a_step_crashes_the_engine():
+    class GonePipe:
+        def send(self, obj: object, /) -> None: ...
+        def recv(self) -> None: ...
+        def poll(self, timeout: float, /) -> bool:
+            raise EOFError
+
+    heard: list[object] = []
+    at = mt.StepAt(document="d", step="s")
+    ask = mt.ShowAfter(kind="show_after", id=5, name=NAME, revision="1", at=at)
+
+    async def test() -> None:
+        engine = Worker(lambda: None, heard.append, lambda _: True)
+        job = After(1, ask, Build(NAME, "1", b"{}"))
+        assert not await engine._do(job, GonePipe())
+        [answer] = heard
+        assert isinstance(answer, Answer) and isinstance(answer.reply, mt.Previewed)
+        assert answer.reply.problem == "Building this crashes the CAD engine."
+
+    asyncio.run(test())
+
+
 def test_measures_whatever_is_shown(tmp_path: Path):
     names = [f"{letter}.ecad.json" for letter in "abcde"]
     for name in names:
@@ -1431,10 +1462,23 @@ def test_measures_whatever_is_shown(tmp_path: Path):
         await asyncio.sleep(0.1)
         await page.widen(int(width))
         assert await page.distance() == width
+        # The part as it was after its first step comes from the same shapes.
+        document = page.file["documents"][0]
+        first = next(it["id"] for it in document["steps"] if it["kind"] == "extrude")
+        at = {"document": document["id"], "step": first}
+        ask = {"kind": "show_after", "id": 300, "name": page.name, "at": at}
+        await page.ws.send_json({**ask, "revision": page.revision})
+        while (head := (await shapes(page.ws))[0]).get("reply_to") != 300:
+            pass
+        assert (head["ends_at"], head["revision"]) == (first, page.revision)
+        assert [part["id"] for part in head["parts"]] == ["plate"]
         # For what isn't shown any more, the answer comes too, without a distance.
         page.last_id += 1
         page.revision = "0" * 64
         assert await page.distance() is None
+        page.last_id = 301
+        await page.ws.send_json({**ask, "id": 301, "revision": page.revision})
+        assert await page.reply() == {"kind": "previewed", "reply_to": 301}
 
     run(tmp_path, test, strange_engine)
 

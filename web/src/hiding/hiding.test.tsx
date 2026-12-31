@@ -134,7 +134,7 @@ test("what was selected on it is let go, so that no tool starts with it", () => 
 });
 
 test("all others can be hidden, and all shown again", () => {
-  expect(whyNot("hideOthers")).toBe("Select a part, sketch, plane, axis or point first.");
+  expect(whyNot("hideOthers")).toBe("Select a part, step, sketch, plane, axis or point first.");
   expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
   select(part("pin"));
   run("hideOthers");
@@ -450,6 +450,33 @@ test("the open sketch always shows, and an eye follows its step to a new id", ()
   expect(useHiding.getState().eyes.size).toBe(0);
 });
 
+test("a sketch that only one part uses goes along with that, also in the view", () => {
+  const cutting: Step = {
+    id: "press",
+    name: "Press",
+    kind: "extrude",
+    part: "pin",
+    operation: "cut",
+    sketch: "loose",
+    extent: { kind: "distance", distance: 5 },
+  };
+  const moved = home.parts.map((it) =>
+    it.id === "pin" ? { ...it, place: { moved: [0, 0, 50] as [number, number, number] } } : it,
+  );
+  open({ ...file, documents: [{ ...home, parts: moved, steps: [sketch("loose"), cutting] }] });
+  const loose = thing("loose");
+  expect(drawn()).toBe(0);
+  switchHidden([loose]);
+  // It lies where its part is now, and not where that was drawn.
+  expect(shownSketches().map((each) => each.plane.at.z)).toEqual([50]);
+  switchHidden([part("pin")]);
+  expect(drawn()).toBe(0);
+  expect(closed(loose)).toEqual(["loose"]);
+  // Shown by its own eye, it stays without its part.
+  switchHidden([loose]);
+  expect(drawn()).toBe(1);
+});
+
 test("the rows that hold others have an eye for all that is in them", () => {
   open(many);
   render(<PartsList />);
@@ -466,8 +493,8 @@ test("the rows that hold others have an eye for all that is in them", () => {
   run("hidePart");
   expect(selected()).toEqual([]);
   expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
-  // An extrude goes by its part.
-  expect(eye("Hide Disk")).toBeNull();
+  // An extrude has one too, which is about its part.
+  expect(eye("Hide Disk")?.title).toBe("Leave out Disk and all later steps of the part");
 });
 
 const flip = (id: "showBodies" | "showSketches" | "showReference") =>

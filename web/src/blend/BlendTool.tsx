@@ -1,7 +1,7 @@
 import { cn } from "cn";
 
 import type { EcadDocument } from "@/format";
-import { describeEdge } from "@/model/names";
+import { describe } from "@/model/names";
 import { NumberField } from "@/pieces/fields";
 import { Outcome, PickedRow } from "@/pieces/picked";
 import { Tip } from "@/pieces/Tip";
@@ -89,7 +89,9 @@ function GroupRows({ draft, document, group, at, troubles }: GroupProps) {
                 <PickedRow
                   key={name}
                   thing={{ kind: "edge", part: draft.part ?? "", name }}
-                  describe={(each) => describeEdge(each, document)}
+                  describe={(each) =>
+                    describe({ kind: "edge", part: draft.part ?? "", name: each }, document)
+                  }
                   trouble={troubles.find(({ edge }) => edge === place)}
                   isReplacing={draft.replacing?.group === at && draft.replacing.edge === place}
                   onRemove={() => removeEdge(at, place)}

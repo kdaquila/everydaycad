@@ -830,6 +830,10 @@ class _Words:
             return f"Moved the label of {thing}."
         if field == "reverse" and path[-2] == "dimensions":
             return f"{_capital(thing)} now measures the angle beside it."
+        if field == "side" and path[-2] == "dimensions":
+            if b is None:
+                return f"{_capital(thing)} no longer says which side it is on."
+            return f'{_capital(thing)} is now on the side "{b}" of what it measures to.'
         if field == "reverse" and path[-2] == "joints":
             way = "the opposite way" if b else "the usual way"
             return f"{_capital(thing)} now holds its parts {way} round."

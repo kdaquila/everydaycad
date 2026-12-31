@@ -288,6 +288,55 @@ def test_the_same_line_comes_in_once():
     lines = read_lines("a.dxf", dxf(line(0, 0, 10, 0), line(10, 0, 0, 0)))
     assert kinds(lines) == {"line": 1}
     assert lines.warnings[0] == "Left out: 1 shape that is there twice."
+    # Both start at the corner of the first one, a bit to either side of it.
+    off = 0.09
+    corner = line(0, 0, 0, 1000)
+    pair = line(-off, 0, 10, 0), line(off, 0, 10, 0)
+    lines = read_lines("a.dxf", dxf(corner, *pair))
+    assert kinds(lines) == {"line": 2}
+
+
+S: list[tuple[float, float]] = [(0, 0), (10, 20), (30, -20), (40, 0)]
+"""A curve that crosses the straight line between its ends in the middle."""
+
+
+def bent(places: list[tuple[float, float]]) -> list[Code]:
+    knots: list[Code] = [(40, knot) for knot in (0, 0, 0, 0, 1, 1, 1, 1)]
+    codes: list[Code] = [(70, 8), (71, 3), (72, 8), (73, 4), (74, 0), *knots]
+    for x, y in places:
+        codes += [(10, x), (20, y), (30, 0)]
+    return entity("SPLINE", *codes)
+
+
+def test_a_curve_across_a_line_with_its_ends_comes_in_from_a_dxf():
+    both = [line(0, 0, 40, 0), bent(S)]
+    lines = read_lines("a.dxf", dxf(*both))
+    assert (kinds(lines), lines.warnings) == ({"line": 1, "curve": 1}, [])
+    # Its mirror image has the same ends and the same middle too.
+    lines = read_lines("a.dxf", dxf(*both, bent([(x, -y) for x, y in S])))
+    assert (kinds(lines), lines.warnings) == ({"line": 1, "curve": 2}, [])
+    lines = read_lines("a.dxf", dxf(*both, bent(S), bent(S[::-1])))
+    assert kinds(lines) == {"line": 1, "curve": 1}
+    assert lines.warnings == ["Left out: 2 shapes that are there more than once."]
+
+
+def test_a_curve_across_a_line_with_its_ends_comes_in_from_an_svg():
+    both = '<path d="M0 0H40"/><path d="M0 0C10 20 30-20 40 0"/>'
+    lines = read_lines("a.svg", svg(both))
+    assert (kinds(lines), lines.warnings) == ({"line": 1, "curve": 1}, [])
+    again = '<path d="M0 0C10 20 30-20 40 0"/><path d="M40 0C30-20 10 20 0 0"/>'
+    lines = read_lines("a.svg", svg(both + again))
+    assert kinds(lines) == {"line": 1, "curve": 1}
+    assert lines.warnings == ["Left out: 2 shapes that are there more than once."]
+
+
+def test_an_arc_and_a_curve_along_it_are_the_same():
+    k = 0.5522847498  # how far the handles go for a quarter of a circle
+    arc = '<path d="M10 0A10 10 0 0 1 0 10"/>'
+    curve = f'<path d="M0 10C{10 * k} 10 10 {10 * k} 10 0"/>'
+    lines = read_lines("a.svg", svg(arc + curve))
+    assert kinds(lines) == {"arc": 1}
+    assert lines.warnings[0] == "Left out: 1 shape that is there twice."
 
 
 # Files that are no good

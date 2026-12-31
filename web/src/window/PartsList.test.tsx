@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { onKeyDown } from "@/commands/shortcuts";
+import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, Step } from "@/format";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
@@ -174,8 +175,13 @@ test("the selection is named beside its numbers, and the mouse has its own label
   hover(edge);
   render(<Footer />);
   const measured = screen.getByRole("region", { name: "Measurements" });
-  expect(measured.textContent).toMatch(/^Top of Slabplate\/topArea 100 mm²/);
-  expect(screen.getByRole("status").textContent).toBe("Edge of Plate partplate/l1 & plate/top");
+  expect(measured.textContent).toMatch(/^Top of SlabArea 100 mm²/);
+  expect(screen.getByRole("status").textContent).toBe("Top of Slab");
+  // With the mouse on what is selected, it isn't there twice.
+  act(() => hover(top));
+  expect(screen.getByRole("status").textContent).toBe("");
+  act(() => select(edge, true));
+  expect(screen.getByRole("status").textContent).toBe("Top of Slab");
   act(() => hover(null));
   expect(screen.getByRole("status").textContent).toBe("");
 });
@@ -205,12 +211,13 @@ test("clicking a number copies it", async () => {
   await vi.waitFor(() => expect(useWindow.getState().notice).toBe("Copied 100."));
 });
 
-test("clicking the name copies it, and the message has it letter for letter", async () => {
+test("a copied name is in the message letter for letter, and nowhere else", async () => {
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   select(top);
   render(<Footer />);
-  fireEvent.click(screen.getByTitle("Click to copy the name"));
+  expect(document.body.textContent).not.toContain(top.name);
+  act(() => runCommand(commandOf("copyName")));
   vi.unstubAllGlobals();
   expect(writeText).toHaveBeenCalledWith(top.name);
   expect(await screen.findByText(`Copied ${top.name}.`)).toBeTruthy();

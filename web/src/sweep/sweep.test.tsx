@@ -7,7 +7,7 @@ import { hideAreas } from "@/area/mode";
 import { commandOf, runCommand } from "@/commands/commands";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Sketch, Step, Sweep } from "@/format";
-import { describe, describeEdge } from "@/model/names";
+import { describe } from "@/model/names";
 import { select } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
 import { pixelOf } from "@/plane/pickBase";
@@ -254,12 +254,15 @@ test("what is changed while lines are still picked is kept", () => {
   expect(last()).toMatchObject({ path: { corners: "round" } });
 });
 
+/** The lines all have the same words, so these go by their place. */
+const removers = () => screen.getAllByRole("button", { name: /^Remove Line of / });
+
 test("another click takes a line out, and an edge can go in", () => {
   run("sweep");
   clickAt(-30, 0, 10);
   clickAt(-20, 0, 40);
   expect(names()).toEqual(["s1 route/l1", "s2 route/l2"]);
-  fireEvent.click(button("Remove route/l2"));
+  fireEvent.click(removers()[1]!);
   act(switchAxes); // They would be in the way.
   clickAt(5, 0, 0);
   expect(names()).toEqual(["s1 route/l1", "s2 plate/l1 & plate/bottom"]);
@@ -319,11 +322,11 @@ test("a piece that goes and comes back keeps its id, and no id is used twice", (
   };
   edit(pipe, soft);
   fireEvent.click(button("Change the path"));
-  fireEvent.click(button("Remove route/l1"));
+  fireEvent.click(removers()[0]!);
   clickAt(-30, 0, 10);
   // The rest of the route comes along.
   expect(names()).toEqual(["s2 route/l2", "s1 route/l1", "s3 route/l3"]);
-  fireEvent.click(button("Remove route/l3"));
+  fireEvent.click(removers()[2]!);
   act(switchAxes); // They would be in the way.
   act(() => useExtrude.setState({ draft: { ...draft(), path: [{ id: "s3", on: "route/l1" }] } }));
   clickAt(5, 0, 0);
@@ -362,7 +365,7 @@ test("a lost piece can be picked again, in its place and with its id", async () 
   await settle();
   expect(looked.at(-1)?.documents[0]?.steps.map(({ id }) => id)).not.toContain("pipe");
   const list = screen.getByRole("group", { name: "Edges to pick from" });
-  fireEvent.click(within(list).getByRole("button", { name: /plate\/top/ }));
+  fireEvent.click(within(list).getByRole("button", { name: /^Top of / }));
   expect(draft()).toMatchObject({ replacing: undefined, isPickingPath: false });
   press("Enter");
   expect(last()).toMatchObject({
@@ -398,13 +401,23 @@ test("it follows new ids and new names of variables", () => {
 test("its path is hidden once it is used, and is there again while one is picked", () => {
   const home = withSteps(pipe).documents[0]!;
   const isSeen = (kept: string | undefined) =>
-    isShown(route, home, [], kept, { hidden: new Set(), eyes: new Map(), switched: new Set() });
+    isShown(route, home, [], kept, {
+      hidden: new Set(),
+      eyes: new Map(),
+      switched: new Set(),
+      belonging: new Map(),
+    });
   expect(isUsed("route", home)).toBe(true);
   expect(isSeen(undefined)).toBe(false);
   expect(isSeen("route")).toBe(true);
   expect(isSeen("+paths")).toBe(true);
   expect(
-    isShown(ring, home, [], "+paths", { hidden: new Set(), eyes: new Map(), switched: new Set() }),
+    isShown(ring, home, [], "+paths", {
+      hidden: new Set(),
+      eyes: new Map(),
+      switched: new Set(),
+      belonging: new Map(),
+    }),
   ).toBe(false);
   const around = { ...spring, path: { ...spring.path, axis: "route/l1" } } as Sweep;
   expect(holdsOthers("route", withSteps(around).documents[0])).toBe(true);
@@ -429,5 +442,7 @@ test("its faces and edges have names to read", () => {
     "Side of Pipe",
     "Side of Pipe",
   ]);
-  expect(describeEdge("pipe/end & pipe/o1(s2)", home)).toBe("End of Pipe");
+  expect(describe({ kind: "edge", part: "plate", name: "pipe/end & pipe/o1(s2)" }, home)).toBe(
+    "End of Pipe",
+  );
 });

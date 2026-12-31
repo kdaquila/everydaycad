@@ -9,8 +9,9 @@ import { useAreasOf, useIsUpToDate } from "@/area/areas";
 import { countGone } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { EcadDocument, Extrude } from "@/format";
-import { describe } from "@/model/names";
+import { describe, isKnown } from "@/model/names";
 import { Icon } from "@/pieces/Icon";
+import { lit } from "@/pieces/lit";
 import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
@@ -131,16 +132,15 @@ function FaceRow({ draft, document }: { draft: Draft; document: EcadDocument }) 
           aria-pressed={isPickingTarget}
           className="min-h-control rounded-control bg-well px-2 py-1 text-left wrap-anywhere hover:bg-raised aria-pressed:bg-accent aria-pressed:text-on-accent"
           onClick={() => choose({ isPickingTarget: !isPickingTarget || !target })}
+          {...lit(target ? { kind: "face", part: "", name: target } : undefined)}
         >
           {isPickingTarget ? "Click a face in the view" : target ? nameOf(target) : "Pick a face"}
-          {target && !isPickingTarget && (
-            <span className="block text-small text-muted">{target}</span>
-          )}
         </button>
       </div>
       {lost && !target && (
         <p className="text-small wrap-anywhere text-error-text">
-          It went up to {lost}, which isn't there any more. Pick what it should be now.
+          {isKnown(lost, document) ? `${nameOf(lost)}, which it went up to,` : "What it went up to"}{" "}
+          isn't there any more. Pick what it should be now.
         </p>
       )}
       <Targets draft={draft} document={document} label="Faces" />

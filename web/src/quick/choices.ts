@@ -3,6 +3,7 @@ import type { AlongPath, EcadDocument, EcadFile, PlanePlace, Position, Sketch } 
 import { placeOn } from "@/hole/look";
 import { lengthProblem, valueOf } from "@/model/worth";
 import { drawnPlanes } from "@/plane/bases";
+import { baseDocument } from "@/saving/made";
 import { ORIGIN_PLANES, type Plane } from "@/sketch/plane";
 import { tidy } from "@/sketch/snap";
 import { Draft as Drawing } from "@/sketch/tools/shapes/draft";
@@ -24,18 +25,44 @@ import { lengthsNow } from "@/units/now";
 
 import { type NewItem, pinned, withGuide } from "./guide";
 import { runOf, startOfPath } from "./pipe";
-import { type Draft, SIZES, type Sizes, type Spot } from "./state";
+import { type Base, type Draft, SIZES, type Sizes } from "./state";
 
 /* What the choices in the panel come to, and what the file would be with them. */
 
 export const PICK_START = "Click a plane or a flat face.";
+export const PICK_PLACE = "Click where it goes.";
 export const LOST = "That is gone. Click another plane or face.";
 
 /** Where a plane or a face is, unless it is gone. */
-export const planeOn = ({ on, home }: Pick<Spot, "on" | "home">): Plane | undefined =>
+export const planeOn = ({ on, home }: Base): Plane | undefined =>
   ORIGIN_PLANES[on] ??
   drawnPlanes().find((each) => each.on === on)?.plane ??
   placeOn({ on, part: home })?.place.plane;
+
+/** What the next click is for, or nothing once it stands somewhere. A pipe has its path for that. */
+export function askFor({ kind, base, spot, isChoosingBase }: Draft) {
+  if (kind === "pipe") return undefined;
+  if (base) return planeOn(base) ? PICK_PLACE : LOST;
+  if (isChoosingBase || !spot) return PICK_START;
+  return planeOn(spot) ? undefined : LOST;
+}
+
+/** Whether the next click chooses the plane or the face, and not yet the place on it. */
+export function asksForBase(draft: Draft | undefined) {
+  const ask = draft && askFor(draft);
+  return ask !== undefined && ask !== PICK_PLACE;
+}
+
+/** Whether this didn't make it itself, such as the plane of a coil. */
+export const isFromBefore = ({ on }: Base) =>
+  on in ORIGIN_PLANES || Boolean(baseDocument()?.steps.some(({ id }) => id === on.split("/")[0]));
+
+/** The planes to choose from. */
+export const planesBefore = () => drawnPlanes().filter(isFromBefore);
+
+/** The lines around a face, on its plane. */
+export const linesAround = ({ on, home }: Base) =>
+  placeOn({ on, part: home })?.place.outline.map(({ points }) => points) ?? [];
 
 const number = (size: number) => {
   const lengths = lengthsNow();
@@ -104,13 +131,13 @@ export const problemsIn = (draft: Draft): Partial<Record<keyof Sizes, string>> =
   Object.fromEntries(SIZES[draft.kind].map((name) => [name, problemIn(draft, name)]));
 
 /** What is wrong with where it goes, or nothing. */
-function whyNotThere({ kind, path, spot }: Draft) {
+function whyNotThere(draft: Draft) {
+  const { kind, path, spot } = draft;
   if (kind === "pipe") {
     const start = path.length ? startOfPath(path) : PICK_PATH;
     return typeof start === "string" ? start : undefined;
   }
-  if (!spot) return PICK_START;
-  return planeOn(spot) ? undefined : LOST;
+  return spot && planeOn(spot) ? undefined : askFor(draft);
 }
 
 /** What still has to be chosen, or nothing when that is all of it. */
@@ -344,20 +371,22 @@ export function fileWith(draft: Draft, file: EcadFile, document: EcadDocument) {
   const push = { ...pushed, name: nextName(document, NAMES[STEPS[draft.kind]]), sketch };
   const next = part
     ? addExtrude(drawn, document.id, { ...push, part, operation })
-    : withPlane(extrudePart(drawn, document.id, { ...push, partName }), plane, sketch);
+    : inItsPart(extrudePart(drawn, document.id, { ...push, partName }), plane, sketch);
   const step = documentIn(next, document.id)?.steps.at(-1)?.id;
   return step ? { file: next, plane, sketch, step } : undefined;
 }
 
-/** Puts the plane in the same part as the sketch on it, which can be a new one. */
-const withPlane = (file: EcadFile, plane: string | undefined, sketch: string): EcadFile => ({
+/** Puts the sketch that was drawn for a new part in that, unless it is on another one, and its plane too. */
+const inItsPart = (file: EcadFile, plane: string | undefined, sketch: string): EcadFile => ({
   ...file,
   documents: file.documents.map((document) => {
-    const part = sketchIn(document, sketch)?.part;
+    const own = sketchIn(document, sketch);
+    const part = own && (own.part ?? document.steps.at(-1)?.part);
+    if (!part) return document;
     const steps = document.steps.map((step) =>
-      step.id === plane && part && step.kind === "plane" ? { ...step, part } : step,
+      (step.id === plane && step.kind === "plane") || step.id === sketch ? { ...step, part } : step,
     );
-    return part && plane ? { ...document, steps } : document;
+    return { ...document, steps };
   }),
 });
 

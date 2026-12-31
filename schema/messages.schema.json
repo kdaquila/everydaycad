@@ -13,6 +13,7 @@
         { "$ref": "#/$defs/SaveDraft" },
         { "$ref": "#/$defs/SaveCopy" },
         { "$ref": "#/$defs/Measure" },
+        { "$ref": "#/$defs/ShowAfter" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/Export" },
         { "$ref": "#/$defs/StopExport" },
@@ -440,7 +441,38 @@
           "items": { "$ref": "#/$defs/Thing" },
           "minItems": 2,
           "maxItems": 2
+        },
+        "after": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/StepAt" },
+          "description": "Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after."
         }
+      }
+    },
+    "StepAt": {
+      "type": "object",
+      "description": "A step, as two documents can have steps with the same id.",
+      "additionalProperties": false,
+      "required": ["document", "step"],
+      "properties": {
+        "document": { "type": "string" },
+        "step": { "type": "string" }
+      }
+    },
+    "ShowAfter": {
+      "type": "object",
+      "description": "Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "revision", "at"],
+      "properties": {
+        "kind": { "const": "show_after" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": {
+          "$ref": "#/$defs/Revision",
+          "description": "The one that came with the shapes."
+        },
+        "at": { "$ref": "#/$defs/StepAt" }
       }
     },
     "Thing": {
@@ -594,12 +626,12 @@
         "name": { "$ref": "#/$defs/FileName" },
         "reply_to": {
           "type": "integer",
-          "description": "The preview that these are for. Then the revision is empty. Left out for what is saved."
+          "description": "The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved."
         },
         "revision": { "$ref": "#/$defs/Revision" },
         "ends_at": {
           "type": "string",
-          "description": "The step that was asked for first, if the rest would have taken too long. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is."
+          "description": "The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is."
         },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/PartShape" } },
         "sketches": {
@@ -1090,6 +1122,20 @@
       "type": "string",
       "description": "Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild."
     },
+    "FaceCone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "axis", "radius", "slope"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Place", "description": "On its axis, halfway along the face." },
+        "axis": { "$ref": "#/$defs/Place" },
+        "radius": { "type": "number", "description": "How wide it is there." },
+        "slope": {
+          "type": "number",
+          "description": "How much its radius grows for each mm along the axis. Less than 0 if it gets narrower."
+        }
+      }
+    },
     "FaceShape": {
       "type": "object",
       "additionalProperties": false,
@@ -1120,6 +1166,7 @@
           "type": "boolean",
           "description": "Only for a cylinder: whether it is the wall of a hole. Left out if not."
         },
+        "cone": { "$ref": "#/$defs/FaceCone", "description": "Only a cone has one." },
         "threads": {
           "type": "array",
           "items": { "type": "string" },
@@ -1548,6 +1595,13 @@
         "rho": {
           "type": "number",
           "description": "Of a conic."
+        },
+        "axes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Place" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count."
         }
       }
     },

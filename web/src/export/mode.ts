@@ -2,7 +2,7 @@ import { addPanel, mustWait } from "@/saving/panels";
 import { awake } from "@/state/combining";
 import type { EcadDocument, Part } from "@/format";
 import { describe } from "@/model/names";
-import { shownParts } from "@/model/open";
+import { partsAtEnd } from "@/model/open";
 import { lengthsNow } from "@/units/now";
 import { type Picked, useSelection } from "@/model/selection";
 import { whyNotAs, whyNotWith } from "@/model/works";
@@ -69,7 +69,7 @@ export function outlineOf(document: EcadDocument, selected: Picked[]): Outlined 
   const whyNot = whyNotWith(only.part, "exportOutline");
   if (whyNot) return whyNot;
   if (only.kind !== "face") return "Select a flat face in the view, or a sketch in the list.";
-  const solid = shownParts().find((each) => each.solid.id === only.part)?.solid;
+  const solid = partsAtEnd().find((each) => each.solid.id === only.part)?.solid;
   const face = solid?.faces.find(({ name }) => name === only.name);
   if (face && !face.plane) return "That face is round. Pick a flat one.";
   return { kind: "face", part: only.part, name: only.name };

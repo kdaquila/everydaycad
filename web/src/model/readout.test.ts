@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 
 import type { EcadDocument } from "@/format";
 
-import { describe, describeEdge, shortName, stepsIn } from "./names";
+import { describe, stepsIn } from "./names";
 import { factsOf, pairOf, show } from "./readout";
 import type { Picked } from "./selection";
 import { solidForTest } from "./solidForTest";
@@ -86,15 +86,58 @@ test("names are put in plain words", () => {
   expect(words({ ...face, name: "hole/c1(w1)" })).toBe("Wall of Hole");
   expect(words({ ...face, name: "plate/l1(back)" })).toBe("felt seat of Slab");
   expect(words({ ...face, name: "hole/ledge(w1)[near hole/c1]" })).toBe("Ledge of Hole");
-  expect(describeEdge("hole/c1(w1) & hole/ledge(w1)", document)).toBe("Ledge of Hole");
-  expect(describeEdge("plate/p1(w1)", document)).toBe("Corner of Slab");
-  expect(words(edge)).toBe("Edge of Base plate");
   expect(stepsIn("hole/c1 & plate/top[near plate/l4]")).toEqual(["hole", "plate", "plate"]);
 });
 
-test("a name that says where an edge starts and ends is shown without that", () => {
-  const name = "bar/o1 & bar/top[from cut/l1, to cut/l5, along x and -y]";
-  expect(shortName(name)).toBe("bar/o1 & bar/top, along x and −y");
-  const near = "plate/top & housing/o1[near plate/top[near plate/l4]]";
-  expect(shortName(near)).toBe(near);
+const extrude = {
+  kind: "extrude",
+  part: "plate",
+  sketch: "s",
+  operation: "add",
+  extent: { kind: "distance", distance: 10 },
+} as const;
+
+test("an edge says where it is, without what tells it apart from others", () => {
+  const document: EcadDocument = {
+    id: "d",
+    name: "D",
+    parts: [{ id: "plate", name: "Base plate" }],
+    steps: [
+      { ...extrude, id: "plate", name: "Slab" },
+      { ...extrude, id: "hole", name: "Hole", operation: "cut" },
+      {
+        id: "rim",
+        name: "Rim",
+        kind: "fillet",
+        part: "plate",
+        groups: [{ edges: [""], radius: 1 }],
+      },
+    ],
+    joints: [],
+  };
+  const words = (name: string) => describe({ kind: "edge", part: "plate", name }, document);
+  expect(words("plate/l1 & plate/top")).toBe("Top of Slab");
+  expect(words("plate/l1 & plate/l2")).toBe("Edge of Slab");
+  expect(words("plate/p1(w1)")).toBe("Corner of Slab");
+  expect(words("hole/c1(w1) & hole/ledge(w1)")).toBe("Ledge of Hole");
+  expect(words("hole/o1 & plate/top (1 of 2)")).toBe("Between Hole and Slab");
+  expect(words("plate/o1 & plate/top[from hole/l1, to hole/l5, along x and -y]")).toBe(
+    "Top of Slab",
+  );
+  // What is in brackets can have edges in it too, and each side can have its own.
+  expect(words("rim/side(hole/o1 & plate/top) & plate/l1[near rim/side(a & b)]")).toBe(
+    "Between Rim and Slab",
+  );
+  expect(words("plate/top[near plate/l4] & hole/o1[near plate/l1]")).toBe("Between Slab and Hole");
+});
+
+test("what only an open panel shows so far has words too", () => {
+  const document: EcadDocument = { id: "d", name: "D", parts: [], steps: [], joints: [] };
+  const words = (kind: "face" | "edge" | "corner" | "part", name: string) =>
+    describe({ kind, part: "extrude-1", name }, document);
+  expect(words("face", "extrude-1/top")).toBe("Top");
+  expect(words("edge", "extrude-1/l1 & extrude-1/top")).toBe("Edge");
+  expect(words("corner", "extrude-1/l1 & extrude-1/l2 & extrude-1/top")).toBe("Corner");
+  expect(words("part", "")).toBe("New part");
+  expect(words("face", "array-1/2(extrude-1/top)")).toBe("Top, on a copy");
 });

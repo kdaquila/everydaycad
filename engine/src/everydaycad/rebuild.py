@@ -220,11 +220,12 @@ from everydaycad.places import (
     round_axis,
     seen_as_face,
     seen_as_point,
+    seen_as_side,
     seen_from,
     square_plane,
     touching_plane,
 )
-from everydaycad.placing import DRAWN, Placing, in_wholes, mirroring
+from everydaycad.placing import DRAWN, Placing, Triple, in_wholes, mirroring
 from everydaycad.projecting import NOT_ALIKE, fits, seen_as
 from everydaycad.reach import (
     MISSES,
@@ -278,6 +279,7 @@ from everydaycad.shapes import (
     find_shapes,
 )
 from everydaycad.shell import NotHollowed, Walls, hollow
+from everydaycad.sides import IN_PIECES, NoSide, side_line
 from everydaycad.solver import SketchError, SolvedSketch, solve
 from everydaycad.sweep import (
     PLACES,
@@ -309,6 +311,7 @@ from everydaycad.threads import (
     sizes_for,
     turned_round,
 )
+from everydaycad.told import read_side
 
 SOON = 0.15
 """Seconds. What takes longer than this is worth ending early for someone who waits."""
@@ -435,6 +438,7 @@ def rebuild(
     found: Iterable[Problem] | None = None,
     imports: ImportFiles | None = None,
     first: str | None = None,
+    only: tuple[str, str] | None = None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -445,16 +449,33 @@ def rebuild(
     `imports` finds the files that parts are imported from. Without it, none is there.
     `first` is a step that someone waits for. If all of it would take longer than
     `SOON`, this ends there, and `ends_at` says so.
+    `only` is a document and one of its steps to end at, however quick the rest is.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
     problems = check(file) if found is None else list(found)
     memory = Memory() if memory is None else memory
+    ending = _Ending(first, only, started)
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports, first, started)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """The step that a build can end at, and since when it goes on."""
+
+    first: str | None
+    only: tuple[str, str] | None
+    started: float
+
+    def is_at(self, document: str, step: str) -> bool:
+        return (document, step) == self.only if self.only else step == self.first
+
+    def is_due(self) -> bool:
+        return self.only is not None or perf_counter() - self.started > SOON
 
 
 def _rebuild(
@@ -463,8 +484,7 @@ def _rebuild(
     memory: Memory,
     found: list[Problem],
     imports: ImportFiles,
-    first: str | None,
-    started: float,
+    ending: _Ending,
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -488,14 +508,15 @@ def _rebuild(
     }
     asked: _Asked | None = None
     for number in order.building():
-        if asked and perf_counter() - started > SOON:
+        if asked and ending.is_due():
             break
         home = bisect_right(order.starts, number) - 1
         at = number - order.starts[home]
         builders[home].build(at)
-        if first and file.documents[home].steps[at].id == first:
-            asked = _Asked(first, home, at, len(result.problems))
-    if asked and perf_counter() - started > SOON:
+        document = file.documents[home]
+        if ending.is_at(document.id, step := document.steps[at].id):
+            asked = _Asked(step, home, at, len(result.problems))
+    if asked and ending.is_due():
         return _end_at(asked, file, builders[asked.home], bench, result, len(found))
     for builder, document in zip(builders, file.documents, strict=True):
         builder.finish()
@@ -1210,6 +1231,8 @@ class _Builder:
                 # A constraint on something that is gone is left out, so this also has
                 # to say which of them were found.
                 tied = [(it, _spots(fixed)) for it, fixed in outside.items()]
+                if any(size.side for size in step.dimensions):
+                    tied.append(("axes", tuple(_axes(place.plane))))
                 key = key_of(self._text(step), *tied)
                 flat = self._solve(step, outside, key)
                 self._result.sketches[step.id] = SketchResult(place.plane, flat, step)
@@ -1343,8 +1366,11 @@ class _Builder:
                     # Once a piece is trimmed off, it is only on the line of the edge.
                     with suppress(StepError):
                         plain = name.removesuffix(WHOLE)
-                        found.setdefault(plain, self._seen_from(plane, plain))
-                found[name] = seen
+                        along = replace(
+                            self._seen_from(plane, plain), axes=_axes(plane)
+                        )
+                        found.setdefault(plain, along)
+                found[name] = replace(seen, axes=_axes(plane))
         return found
 
     def _seen_from(self, plane: Plane, name: str) -> Fixed:
@@ -1395,14 +1421,21 @@ class _Builder:
             raise StepError(f"{message}it, and use what that gives.")
         raise StepError(
             "A sketch can be tied to a straight line of another one that runs along "
-            "it or goes through it, or to a circle or arc that lies flat in it."
+            "it or goes through it, or to a circle or arc that lies flat in it "
+            "or stands straight up from it."
         )
 
     def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
         is_whole = name.endswith(WHOLE)
         name = name.removesuffix(WHOLE)
+        side = read_side(name)
         is_face = kind_of(self._document, name) == "face"
         try:
+            if side:
+                stretches = side_line(plane, find_face(side.face, solids), side)
+                if is_whole and len(stretches) > 1:
+                    raise StepError(f"{IN_PIECES} Delete this, and use one of those.")
+                return seen_as_side(plane, stretches)
             if is_face and is_whole:
                 raise StepError("Only an edge can be projected, and this is a face.")
             if is_whole:
@@ -1414,6 +1447,9 @@ class _Builder:
                 fixed = seen_as_face(plane, find_face(name, solids))
             else:
                 fixed = seen_from(plane, find_edge(name, solids)[0])
+        except NoSide as error:
+            message = f"{error} Remove this, or tie it to something else."
+            raise StepError(message) from error
         except NameLost as error:
             if step := self._broken_maker(name):
                 message = f'Step "{step}" has a problem. Fix that first.'
@@ -1430,7 +1466,8 @@ class _Builder:
                 "A sketch can be tied to a straight edge that lies along it or goes "
             )
             raise StepError(
-                f"{message}through it, or a round one that lies flat in it."
+                f"{message}through it, or a round one that lies flat in it or "
+                "stands straight up from it."
             )
         return fixed
 
@@ -3594,6 +3631,11 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, fixed.rho, tuple(fixed.points)
+
+
+def _axes(plane: Plane) -> tuple[Triple, Triple]:
+    x, y = plane.x_dir, plane.y_dir
+    return (x.X, x.Y, x.Z), (y.X, y.Y, y.Z)
 
 
 def _raise_if_too_deep(error: Exception) -> None:

@@ -1,21 +1,18 @@
 import { useMemo } from "react";
 
-import type { EcadDocument, Step } from "@/format";
+import type { EcadDocument } from "@/format";
 import { atWork, partsAt, useAtWork } from "@/model/twins";
+import { type Belonging, belongingIn } from "@/state/belonging";
 import { usedUp, wholeOf } from "@/state/combining";
-import { isMarker } from "@/state/edits";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
 import { type Eye, type Kind, useHiding } from "./state";
+import { kindOf } from "./steps";
 
 /*
  * What to leave out of the view right now. A part that the open tool or sketch works on always
  * shows, or you couldn't see what you do. It is hidden again once that is finished.
  */
-
-/** Which switch a step goes by. What makes a part goes by that of the parts. */
-export const kindOf = (step: Step | undefined): Kind =>
-  step?.kind === "sketch" ? "sketches" : step && isMarker(step) ? "reference" : "bodies";
 
 /** The parts that this work is about, and what they are pieces of. */
 const worked = (document: EcadDocument, work: string) =>
@@ -99,6 +96,8 @@ export interface HidingNow {
   eyes: ReadonlyMap<string, Eye>;
   /** The ids of the steps whose whole kind is switched off. */
   switched: ReadonlySet<string>;
+  /** The sketches that go along with a part without being in it. */
+  belonging: ReadonlyMap<string, Belonging>;
 }
 
 const NO_STEPS: ReadonlySet<string> = new Set();
@@ -113,6 +112,9 @@ function switchedIn(off: ReadonlySet<Kind>, document: EcadDocument | undefined) 
 }
 
 const NONE: ReadonlyMap<string, Eye> = new Map();
+const NO_SKETCHES: ReadonlyMap<string, Belonging> = new Map();
+const goingAlong = (document: EcadDocument | undefined) =>
+  document ? belongingIn(document) : NO_SKETCHES;
 
 /** Those of this document and of the origin. */
 export function eyesIn(eyes: ReadonlyMap<string, Eye>, documentId: string | undefined) {
@@ -132,6 +134,7 @@ export function hidingNow(): HidingNow {
     hidden: hiddenByEye(),
     eyes: eyesIn(eyes, document?.id),
     switched: switchedIn(off, document),
+    belonging: goingAlong(document),
   };
 }
 
@@ -141,7 +144,12 @@ export function useHidingNow(): HidingNow {
   const off = useHiding((state) => state.off);
   const document = useCurrentDocument();
   return useMemo(
-    () => ({ hidden, eyes: eyesIn(all, document?.id), switched: switchedIn(off, document) }),
+    () => ({
+      hidden,
+      eyes: eyesIn(all, document?.id),
+      switched: switchedIn(off, document),
+      belonging: goingAlong(document),
+    }),
     [hidden, all, off, document],
   );
 }
@@ -152,13 +160,14 @@ export function useHidingNow(): HidingNow {
  */
 export const notHidden = <Thing extends { id: string; part?: string }>(
   things: Thing[],
-  { hidden, eyes, switched } = hidingNow(),
+  { hidden, eyes, switched, belonging } = hidingNow(),
 ): Thing[] =>
   hidden.size || eyes.size || switched.size
     ? things.filter(({ id, part }) => {
         const eye = eyes.get(id);
         if (switched.has(id)) return false;
         if (eye === "hidden") return false;
-        return eye === "alone" || part === undefined || !hidden.has(part);
+        const home = part ?? belonging.get(id)?.part;
+        return eye === "alone" || home === undefined || !hidden.has(home);
       })
     : things;

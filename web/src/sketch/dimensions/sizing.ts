@@ -9,6 +9,8 @@ import { useSolving } from "@/sketch/solving";
 import { openSketch, useSketch } from "@/sketch/state";
 import { onNewItemIds } from "@/sketch/tools/editing/editing";
 import { finder } from "@/sketch/where";
+import { solvedIn } from "@/sketch/built";
+import { withSides } from "@/sketch/whichSide";
 import { useServer } from "@/server/store";
 import { newItemId, toSize, valueProblem } from "@/state/edits";
 import { changeSketch } from "@/state/file";
@@ -169,7 +171,12 @@ export function withSize(
       ...(reverse && { reverse }),
       ...(label && { label }),
     };
-    return { ...sketch, dimensions: [...sketch.dimensions, added] };
+    // It goes to the side where it is shown now.
+    return withSides(
+      { ...sketch, dimensions: [...sketch.dimensions, added] },
+      solvedIn(sketch).points,
+      [added.id],
+    );
   }
   return {
     ...sketch,

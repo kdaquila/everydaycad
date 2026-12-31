@@ -9,7 +9,9 @@ from dataclasses import dataclass
 
 from everydaycad.format import WHOLE, goes_outside
 from everydaycad.format_types import Circle, Conic, Line, Point, Sketch
-from everydaycad.relations import Spot
+from everydaycad.placing import Triple
+from everydaycad.relations import Spot, toward
+from everydaycad.told import said_way
 
 
 @dataclass(frozen=True)
@@ -25,10 +27,16 @@ class Fixed:
     radius: float | None = None
     rho: float | None = None
     """Of a conic."""
+    axes: tuple[Triple, Triple] | None = None
+    """Which ways x and y of the sketch point in the document."""
 
     @property
     def is_point(self) -> bool:
         return self.radius is None and len(self.points) == 1
+
+    @property
+    def is_line(self) -> bool:
+        return self.radius is None and self.rho is None and len(self.points) == 2
 
 
 TOP = "|top"
@@ -82,6 +90,17 @@ def with_outside(sketch: Sketch, outside: Outside) -> Sketch:
                 id=name, kind="circle", center=ids[0], radius=fixed.radius
             )
         )
+    # Which side a dimension is on, as a point that is that way from the origin.
+    for rule in sketch.dimensions:
+        if rule.side is None or not outside.keys() >= goes_outside(rule):
+            continue
+        for name in goes_outside(rule):
+            if axes := outside[name].axes:
+                way = said_way(rule.side)
+                x, y = (sum(a * b for a, b in zip(way, it, strict=True)) for it in axes)
+                id = toward(rule.id)
+                points.append(Point.model_construct(id=id, at=(x, y)))
+                break
     # How far a conic goes towards its corner is nothing to solve, so it is put in here.
     bows = {
         rule.items[0]: rhos[edge]

@@ -41,6 +41,7 @@ from pydantic import BaseModel, ValidationError
 
 from everydaycad import (
     apart,
+    belonging,
     bending,
     disk,
     duplicating,
@@ -114,6 +115,8 @@ HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
 
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
+SIDED = {"distance", "diameter"}
+"""The dimensions that go one way or the other from a line outside a sketch."""
 
 
 class BuildError(ValueError):
@@ -2307,7 +2310,12 @@ class Model(_Repeats["Part | Array"]):
         removal = removing.plan(home, steps, parts)
         copies = removing.copies(self.file, parts, home, steps)
         if dependents == "refuse":
-            inside = [f'step "{s.id}"' for s in home.steps if s.part in parts]
+            belongs = belonging.belonging_in(home)
+            inside = [
+                f'step "{s.id}"'
+                for s in home.steps
+                if (s.part or belongs.get(s.id)) in parts
+            ]
             others = [it for it in removing.named(home, removal) if it not in inside]
             named = removing.named_copies(copies, home)
             _refuse_if_used(what, [*inside, *others, *named])
@@ -3737,8 +3745,14 @@ class Part(_Repeats["AnyStep"]):
 
     @property
     def steps(self) -> Lookup["AnyStep"]:
-        """The steps that are in it, in the order in which they are built."""
-        steps = (step for step in self._home.steps if step.part == self.id)
+        """The steps that are in it, in the order in which they are built. Sketches that
+        only this part uses are among them."""
+        belongs = belonging.belonging_in(self._home)
+        steps = (
+            step
+            for step in self._home.steps
+            if (step.part or belongs.get(step.id)) == self.id
+        )
         return _steps(self._model, self._home, steps)
 
     @property
@@ -4080,8 +4094,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            self._take_along(sketch)
         return Revolve(self._model, step, self._home)
 
     def sweep(
@@ -4140,8 +4152,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            self._take_along(sketch)
         return Sweep(self._model, step, self._home)
 
     def loft(
@@ -4200,15 +4210,7 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if first:
-            for id in format.sketches_of(step):
-                self._take_along(self._model.sketches[id])
         return Loft(self._model, step, self._home)
-
-    def _take_along(self, sketch: "Sketch") -> None:
-        """What a part is made from is in that part, if it wasn't in one yet."""
-        if sketch.data.part is None:
-            sketch.data.part = self.id
 
     def _check_sketch(self, sketch: "Sketch") -> None:
         if sketch._model is not self._model or not sketch._is_here():
@@ -4336,8 +4338,6 @@ class Part(_Repeats["AnyStep"]):
             keep_lines=keep_lines,
         )
         self._home.steps.append(step)
-        if operation == "new":
-            self._take_along(sketch)
         return Extrude(self._model, step, self._home)
 
     def fillet(
@@ -5541,8 +5541,10 @@ class Step[T: ft.Step]:
 
     @property
     def part(self) -> Part | None:
-        """The part it is in, if any."""
-        return None if self.data.part is None else self._model.parts[self.data.part]
+        """The part it is in, if any. A sketch that was made in none belongs to the part
+        that uses it, while no other part does."""
+        home = belonging.home_of(self._home, self.data)
+        return None if home is None else self._model.parts[home]
 
     @property
     def group(self) -> str | None:
@@ -6997,8 +6999,12 @@ class Loft(_Solid[ft.Loft]):
 type Edged = "Edge | str"
 
 
-def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]:
+def _edges(
+    home: ft.EcadDocument, edges: "Edged | Iterable[Edged]", *, with_sides: bool = False
+) -> list[str]:
+    """`with_sides` takes side lines of round faces as well, which only a sketch can."""
     from everydaycad.measure import Edge
+    from everydaycad.told import read_side
 
     # A script can pass anything.
     is_one = isinstance(edges, str | Edge) or not isinstance(edges, Iterable)
@@ -7011,7 +7017,10 @@ def _edges(home: ft.EcadDocument, edges: "Edged | Iterable[Edged]") -> list[str]
             message = f"Pass edges, or their names, not {type(each).__name__}"
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
-        if format.is_plane(name) or format.kind_of(home, name) == "face":
+        is_side = with_sides and read_side(name)
+        if format.is_plane(name) or (
+            not is_side and format.kind_of(home, name) == "face"
+        ):
             message = f'"{name}" isn\'t an edge. An edge goes by the two faces beside'
             raise ValueError(
                 f'{message} it, such as "plate/l1 & plate/top". For all around a '
@@ -8366,6 +8375,7 @@ def _many_ids[**P, R](draw: Callable[P, R]) -> Callable[P, R]:
         sketch = args[0]
         assert isinstance(sketch, Sketch)
         sketch._check_here()
+        sketch._keep_sides()
         sketch._ids = format.item_ids(sketch._model.file, sketch.data)
         try:
             return draw(*args, **kwargs)
@@ -8398,6 +8408,42 @@ class Sketch(Step[ft.Sketch]):
             message = f'Sketch "{self.id}" has no point "{point}".'
             raise NotFound(f"{message} {instead(point, points)}")
         return f"{self.id}/{point}"
+
+    def side_lines(self, face: "Faced") -> list[str]:
+        """The names of the lines where a cylinder or cone curves out of sight, as seen
+        straight onto this sketch, such as `head/o1[side x]` and `head/o1[side -x]`.
+        There is no edge there, but constraints, dimensions and `project` take them like
+        one, and they follow the part.
+
+        The word after `side` is which way from the axis it is, by the axes of the
+        document. Empty if the sketch looks along the axis, or if that side was cut
+        away. It goes by how the part is where this sketch is made, without what comes
+        after it."""
+        from everydaycad.shapes import NameLost, find_face
+        from everydaycad.sides import side_names
+
+        self._check_here()
+        name = format.with_ids(self._home, _name(self._home, face))
+        built = self._built_until_here()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        try:
+            found = find_face(name, built.parts.values())
+        except NameLost as error:
+            raise NotFound(str(error)) from error
+        return side_names(built.places[self.id].plane, found, name)
+
+    def _built_until_here(self) -> "Rebuild":
+        """Every part as it is where this sketch is made."""
+        steps, model = self._home.steps, self._model
+        kept = model._built, model._built_from
+        until = [step.id for step in steps].index(self.id) + 1
+        self._home.steps = steps[:until]
+        try:
+            return model.rebuild()
+        finally:
+            self._home.steps = steps
+            model._built, model._built_from = kept
 
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
@@ -8596,6 +8642,7 @@ class Sketch(Step[ft.Sketch]):
         """Make all shapes of a drawing loose, so that each can be changed and moved by
         itself."""
         self._check_here()
+        self._keep_sides()
         shapes = self.drawings[drawing]
         for shape in self.data.shapes:
             if shape.id in shapes:
@@ -8617,6 +8664,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.relations import SketchError
 
         self._check_here()
+        self._keep_sides()
         shapes = self.drawings[drawing]
         now = math.dist(a, b)
         if now < 1e-6 or not distance > 0:
@@ -8673,6 +8721,7 @@ class Sketch(Step[ft.Sketch]):
         """Name a line or circle, and the side it makes. None takes the name away. The
         id stays, so nothing else changes."""
         self._check_here()
+        self._keep_sides()
         shape = self.shape(id)
         if name is not None and (wrong := format.shape_name_problem(name)):
             raise ValueError(wrong)
@@ -8739,6 +8788,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.trim import NewIds, as_areas, trim
 
         self._check_here()
+        self._keep_sides()
         old = self.shape(shape)
 
         letters = {"line": "l", "arc": "a", "circle": "a", "curve": "s", "conic": "k"}
@@ -8947,6 +8997,7 @@ class Sketch(Step[ft.Sketch]):
             raise ValueError(f"{shape.id} isn't a conic curve, so it has no rho.")
         self._check_own(shape.id)
         _check_rho(rho, self._model)
+        self._keep_sides()
         new = bending.with_shape(
             self.data,
             shape.model_copy(
@@ -8966,6 +9017,7 @@ class Sketch(Step[ft.Sketch]):
         with `construction=False`. Such a one never becomes part of a solid."""
         _yes(construction)
         ids = [self.shape(shape).id for shape in shapes]
+        self._keep_sides()
         new = self.data.model_copy(deep=True)
         for shape in new.shapes:
             if shape.id in ids:
@@ -9060,18 +9112,34 @@ class Sketch(Step[ft.Sketch]):
             elif gone in there:
                 items[there[gone]].on = kept
 
-    def set_dimension(self, id: str, value: Size) -> None:
-        """Change a dimension."""
+    def set_dimension(self, id: str, value: Size, side: str | None = None) -> None:
+        """Change a dimension.
+
+        A distance to a line outside the sketch, such as an edge, stays on its side of
+        that. `side` puts it on the other one: which way to go from there, by the axes
+        of the document, such as "-x", or "x and z"."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
+        if side is not None:
+            names = format.goes_outside(dimension)
+            outside = self._outside() if names else {}
+            # One that is lost could be a line again.
+            is_other = any(it in outside and not outside[it].is_line for it in names)
+            if dimension.kind not in SIDED or not names or is_other:
+                message = f"{id} isn't a distance to a line outside the sketch, so it "
+                raise ValueError(f"{message}has no side.")
         fields = {**dimension.model_dump(warnings=False), "value": value}
+        fields |= {"side": side} if side is not None else {}
         _make(ft.Dimension, **fields)  # refuses what can't be in a file
+        self._keep_sides()
         dimension.value = value
+        dimension.side = side or dimension.side
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app
         find a place with None. `at` is from the middle of what it measures."""
         dimension = self._dimension_called(id)
+        self._keep_sides()
         spot = None if at is None else self._spot(at)
         dimension.label = spot and (_tidy(spot[0]), _tidy(spot[1]))
 
@@ -9113,6 +9181,7 @@ class Sketch(Step[ft.Sketch]):
         from everydaycad.outside import with_outside
         from everydaycad.relations import centers
         from everydaycad.sizes import size_of
+        from everydaycad.whichside import sides_in
 
         self._check_here()
         names = [self._outside_by_id(item) for item in items]
@@ -9146,6 +9215,7 @@ class Sketch(Step[ft.Sketch]):
             rule.reverse = size.reverse
             rule.value = _tidy(size.value) if value is None else value
             self._check_size(rule.kind, "This", rule.value)
+            rule.side = sides_in(self.data, outside, place).get(rule.id)
 
         return self._hold(rule, self.data.dimensions, finish)
 
@@ -9558,27 +9628,32 @@ class Sketch(Step[ft.Sketch]):
     @overload
     def project(self, edges: "Iterable[Edged]") -> list[str]: ...
     def project(self, edges: "Edged | Iterable[Edged]") -> str | list[str]:
-        """Add edges of earlier parts as shapes of this sketch, or lines of earlier
-        sketches by their `line_name`. They are as seen straight from above it, and
-        follow the part or the other sketch when it changes. Gives back their ids.
+        """Add edges of earlier parts as shapes of this sketch, lines of earlier
+        sketches by their `line_name`, or sides of round faces by their `side_lines`.
+        They are as seen straight from above it, and follow the part or the other sketch
+        when it changes. Gives back their ids.
 
-        A straight one becomes a line, a round one that lies flat a circle or an arc,
-        and one along a curve of a sketch a curve. One along a conic of a sketch, or
-        that looks like less than half of an ellipse from there, becomes a conic. Raises
+        A straight one becomes a line, and so does a side and a round one that stands
+        straight up. A round one that lies flat becomes a circle or an arc, and one
+        along a curve of a sketch a curve. One along a conic of a sketch, or that looks
+        like less than half of an ellipse from there, becomes a conic. Raises
         `SketchError` for anything else, and then nothing changes. A `projected`
         constraint holds each of them. If that is taken out, it is a shape by itself.
         """
         from everydaycad.measure import Edge
         from everydaycad.projecting import add_projected
         from everydaycad.relations import SketchError
+        from everydaycad.told import is_same_side
+
+        def is_same_edge(a: str, b: str) -> bool:
+            return _faces_of(a) == _faces_of(b) or is_same_side(a, b)
 
         self._check_here()
-        names = _edges(self._home, edges)
-        there = {
-            _faces_of(rule.items[1])
-            for rule in self.data.constraints
-            if rule.kind == "projected"
-        }
+        self._keep_sides()
+        names = _edges(self._home, edges, with_sides=True)
+        there = [
+            rule.items[1] for rule in self.data.constraints if rule.kind == "projected"
+        ]
         steps = [step.id for step in self._home.steps]
         for name in names:
             if "/" not in name:
@@ -9594,9 +9669,9 @@ class Sketch(Step[ft.Sketch]):
                 if steps.index(step) > steps.index(self.id):
                     message = f'"{name}" is made after this sketch.'
                     raise SketchError(f"{message} Project one that was made before it.")
-            if _faces_of(name) in there:
+            if any(is_same_edge(name, each) for each in there):
                 raise SketchError(f"{name} is in this sketch already.")
-            there.add(_faces_of(name))
+            there.append(name)
         seen = self._all_of(names)
         new_id = format.item_ids(self._model.file, self.data)
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
@@ -9706,6 +9781,7 @@ class Sketch(Step[ft.Sketch]):
     def _put(self, place: "Place", *, follow: bool = True) -> None:
         """Write down where everything is. What didn't move stays as it was written.
         Curves that mirror others go along if they `follow`."""
+        self._say_sides(self.data.dimensions, place)
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -9718,6 +9794,31 @@ class Sketch(Step[ft.Sketch]):
         if follow:
             alike = keep_mirrored(self.data, _complex(place))
             self.data.points, self.data.shapes = alike.points, alike.shapes
+
+    def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
+        """Let these say which side of a line outside they are on, when everything is at
+        these places."""
+        from everydaycad.whichside import sides_in
+
+        sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]
+        if sizes:
+            sides = sides_in(self.data, self._outside(), place)
+            for size in sizes:
+                size.side = sides.get(size.id, size.side)
+
+    def _keep_sides(self) -> None:
+        """Before the sketch changes, let each dimension that doesn't say its side yet
+        say where it is now. An older file has those."""
+        sizes = [
+            it
+            for it in self.data.dimensions
+            if it.side is None
+            and it.value != 0
+            and it.kind in SIDED
+            and format.goes_outside(it)
+        ]
+        if sizes and (result := self._model.rebuild().sketches.get(self.id)):
+            self._say_sides(sizes, result.solved)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()
@@ -10085,6 +10186,7 @@ class Sketch(Step[ft.Sketch]):
     def _new_id(self, prefix: str) -> str:
         if self._ids:
             return self._ids(prefix)
+        self._keep_sides()
         return self._new_id_in(self.data, prefix)
 
     def _new_id_in(self, sketch: ft.Sketch, prefix: str) -> str:

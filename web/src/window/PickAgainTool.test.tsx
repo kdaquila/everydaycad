@@ -73,8 +73,20 @@ afterEach(() => {
   cleanup();
 });
 
+/** Two of them have the same words, so these go by their place. */
+const choice = (at: number) => screen.getAllByRole("radio")[at]!;
+
+test("a choice lights up in the view, as others can have the same words", () => {
+  const words = screen.getAllByRole("radio").map((each) => each.closest("label")?.textContent);
+  expect(words).toEqual(["Top of Plate", "Bottom of Plate", "Top of Plate"]);
+  fireEvent.focus(choice(1));
+  expect(useSelection.getState().hovered).toEqual(face("plate/bottom"));
+  fireEvent.blur(choice(1));
+  expect(useSelection.getState().hovered).toBeNull();
+});
+
 test("a face picked from the list goes into the sketch, and can be undone", () => {
-  fireEvent.click(screen.getByRole("radio", { name: /plate\/top$/ }));
+  fireEvent.click(choice(0));
   expect(sketchNow()).toEqual({ ...sketch, on: "plate/top" });
   expect(isPickingAgain()).toBe(false);
   act(() => void undo());
@@ -108,7 +120,7 @@ test("a face that is two of the choices joined is refused", () => {
 });
 
 test("a face that later steps took away can still be picked from the list", () => {
-  fireEvent.click(screen.getByRole("radio", { name: /near slot/ }));
+  fireEvent.click(choice(2));
   expect(selected()).toEqual([]);
   expect(sketchNow()).toMatchObject({ on: inside.name });
 });

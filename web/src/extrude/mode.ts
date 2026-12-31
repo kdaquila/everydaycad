@@ -6,7 +6,7 @@ import { useAreas } from "@/area/state";
 import type { EcadFile, Extrude, Sketch } from "@/format";
 import { isSame } from "@/isSame";
 import { fits } from "@/model/fits";
-import { shownParts } from "@/model/open";
+import { partsAtEnd } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
@@ -29,6 +29,7 @@ import {
   renameInFormulas,
   withNewIds,
 } from "@/state/edits";
+import { homeOf } from "@/state/belonging";
 import { wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
@@ -139,7 +140,7 @@ export function editExtrude(id: string | undefined) {
     trouble?.choices?.some(({ name }) => name === target) ||
     (step.kind !== "extrude"
       ? straightAt(target) !== undefined
-      : shownParts().some(({ solid }) =>
+      : partsAtEnd().some(({ solid }) =>
           solid.faces.some((each) => fits(target, each, solid.faces)),
         ));
   const isLost = trouble && !isThere;
@@ -256,7 +257,8 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
-  const home = sketch.part && document ? wholeOf(document, sketch.part) : undefined;
+  const its = homeOf(sketch, document);
+  const home = its !== undefined && document ? wholeOf(document, its) : undefined;
   const own = made.find((part) => part.id === home);
   // A sketch that isn't on a part is most likely for the next one.
   const operation = own ? "add" : "new";
@@ -349,7 +351,7 @@ function sideOf(name: string) {
   const outline = (taken ?? areas[0])?.outlines[0] ?? [[0, 0]];
   const from = new Vector3();
   for (const at of outline) from.addScaledVector(toSpace(plane, at), 1 / outline.length);
-  for (const { solid } of shownParts()) {
+  for (const { solid } of partsAtEnd()) {
     const face = solid.faces.find((each) => fits(name, each, solid.faces));
     if (!face) continue;
     const spot = new Vector3();

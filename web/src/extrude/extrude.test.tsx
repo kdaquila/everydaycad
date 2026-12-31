@@ -200,7 +200,7 @@ test("a sketch on a part adds to it, with a formula, as one step to undo", async
   expect(openFile()).toEqual(base);
 });
 
-test("a loose sketch makes a part, and goes along with it", () => {
+test("a loose sketch makes a part, and is offered for that part from then on", () => {
   start("loose");
   expect(draft().operation).toBe("new");
   press("Enter");
@@ -209,7 +209,11 @@ test("a loose sketch makes a part, and goes along with it", () => {
     { id: "part-1", name: "Part 1", material: "plain" },
   ]);
   expect(last()).toMatchObject({ operation: "new", part: "part-1", sketch: "loose" });
-  expect(steps()[3]).toMatchObject({ id: "loose", part: "part-1" });
+  // It goes along with that part while no other one uses it, so the file needn't say so.
+  expect(steps()[3]).toMatchObject({ id: "loose" });
+  expect(steps()[3]).not.toHaveProperty("part");
+  start("loose");
+  expect(draft()).toMatchObject({ operation: "add", part: "part-1" });
 });
 
 test("a cut from a face goes into the part, and through everything only when it cuts", () => {
@@ -438,14 +442,14 @@ test("it scales about a point that is clicked, which goes along with the end siz
   expect(draft().isPickingAbout).toBe(false);
   fireEvent.click(button("More"));
   act(() => choose({ about: "boss/p1", isPickingAbout: false }));
-  expect(about().textContent).toContain("Center in Boss");
+  expect(about().textContent).toBe("Center in Boss");
   press("Enter");
   expect(last()).toMatchObject({ end_size: 90, about: "boss/p1" });
 
   open(openFile()!);
   pickStep("extrude-1");
   run("editExtrude");
-  expect(about().textContent).toContain("boss/p1");
+  expect(about().textContent).toBe("Center in Boss");
   fireEvent.click(button("Back to the middle"));
   press("Enter");
   expect(last()).toMatchObject({ end_size: 90 });
@@ -546,11 +550,13 @@ test("a lost face can be picked again, from the list as well", async () => {
   open(withStep(cut), [{ where, message: "There's no plate/bottom.", choices: [...choices] }]);
   fireEvent.click(button(/^Pick again/));
   expect(draft()).toMatchObject({ id: "cut", lost: "plate/bottom", isPickingTarget: true });
-  expect(screen.getByText(/It went up to plate\/bottom, which isn't there any more/)).toBeTruthy();
+  expect(
+    screen.getByText(/Bottom of Plate push, which it went up to, isn't there any more/),
+  ).toBeTruthy();
   await settle();
   // To pick from, the view shows the parts as they were before the step.
   expect(looked.at(-1)?.documents[0]?.steps.map(({ id }) => id)).not.toContain("cut");
-  fireEvent.click(screen.getByRole("radio", { name: /plate\/top/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Top of Plate push" }));
   press("Enter");
   expect(last()).toMatchObject({ id: "cut", extent: { kind: "face", face: "plate/top" } });
 });

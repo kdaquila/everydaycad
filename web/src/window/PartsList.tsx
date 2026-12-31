@@ -57,7 +57,8 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { hasEye, isGone, switchOf, turnOn, useEyes } from "@/hiding/eyes";
+import { hasEye, hidesAlone, isGone, switchOf, turnOn, useEyes, whyNotStep } from "@/hiding/eyes";
+import { restOn } from "@/hiding/keepUp";
 import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
@@ -215,12 +216,15 @@ function Eye({
   name,
   isHidden,
   switchedOff,
+  meaning,
 }: {
   things: Picked[];
   name: string;
   isHidden: boolean;
-  /** Which switch hides it, whatever this eye says. */
+  /** What hides it, whatever this eye says, such as a switch in the view options. */
   switchedOff?: string;
+  /** What it does, if that is more than its name says. */
+  meaning?: string;
 }) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
@@ -229,7 +233,7 @@ function Eye({
       tabIndex={-1}
       aria-label={label}
       aria-disabled={switchedOff !== undefined}
-      title={switchedOff ?? label}
+      title={switchedOff ?? meaning ?? label}
       className={cn(
         "aria-disabled:text-unavailable aria-disabled:hover:bg-transparent",
         !isHidden && "hidden group-hover/row:inline-flex",
@@ -283,6 +287,9 @@ function RowActions({
   );
 }
 
+type Depth = NonNullable<ComponentProps<typeof ListRow>["depth"]>;
+const DEEPER = { 0: 1, 1: 2, 2: 3 } as const;
+
 interface RowState {
   isSelected: boolean;
   isRelated: boolean;
@@ -312,7 +319,7 @@ const StepRow = memo(function StepRow({
   detail,
   isRenaming,
   ...state
-}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
   if (problems.length)
     return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
   return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
@@ -335,7 +342,7 @@ function PlainRow({
 }: RowState &
   StepState & {
     step: Step;
-    depth: 0 | 1 | 2;
+    depth: Depth;
     detail?: string;
     problems?: string[];
     fix?: { name: string; run: () => void };
@@ -362,14 +369,30 @@ function PlainRow({
       onClick={(event) => {
         if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);
       }}
-      onPoint={isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined}
+      onPoint={
+        isMarker(step)
+          ? (isOn) => pointAt(isOn ? things[0] : undefined)
+          : hidesAlone(step)
+            ? undefined
+            : (isOn) => restOn(isOn ? step.id : undefined)
+      }
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
       actions={
         <>
           <RowActions name={step.name} things={things} rowKey={key} onEdit={open} />
           {isHidden !== undefined && (
-            <Eye {...{ things, isHidden, switchedOff }} name={step.name} />
+            <Eye
+              {...{ things, isHidden, switchedOff }}
+              name={step.name}
+              meaning={
+                hidesAlone(step)
+                  ? undefined
+                  : isHidden
+                    ? `Show the part up to ${step.name}`
+                    : `Leave out ${step.name} and all later steps of the part`
+              }
+            />
           )}
         </>
       }
@@ -382,7 +405,7 @@ function FlaggedRow({
   step,
   problems,
   ...rest
-}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
   useBuilt();
   const lost = problems.find((problem) => canPickAgain(problem, step));
   return (
@@ -496,7 +519,7 @@ const HeadingRow = memo(function HeadingRow({
   isStaying?: boolean;
   /** The kind of file that it comes from, such as `STL`. */
   importedAs?: string;
-  depth: 0 | 1;
+  depth: Depth;
   problems?: Problem[];
   /** How many steps in it have a problem. */
   flags: number;
@@ -725,14 +748,15 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     const isHidden = isGone(thing, eyes);
     const whyNot = isReference ? whyNotTake?.(thing) : undefined;
     const isFaint = isReference && isAsking ? whyNot !== undefined : isHidden;
-    return { isHidden, whyNot, isFaint, switchedOff: turnOn(switchOf(thing, eyes)) };
+    const switchedOff = turnOn(switchOf(thing, eyes)) ?? whyNotStep(thing, eyes);
+    return { isHidden, whyNot, isFaint, switchedOff };
   };
   const lookOf = (step: Step) =>
     hasEye(step)
       ? eyeOf(stepThing(step), isMarker(step))
       : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
-  const stepRow = (step: Step, depth: 0 | 1 | 2) => {
-    const homes = alsoUsedBy(step, users.get(step.id), parts);
+  const stepRow = (step: Step, depth: Depth) => {
+    const homes = alsoUsedBy(step, users.get(step.id), parts, document);
     return (
       <StepRow
         key={step.id}
@@ -755,7 +779,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     // What stands out inside it can't be seen then.
     isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
   });
-  const groupRows = (group: Group, depth: 0 | 1) => {
+  const groupRows = (group: Group, depth: 0 | 1 | 2) => {
     const { key, name, steps } = group;
     const isFolded = folded.has(key);
     return (
@@ -770,12 +794,12 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           {...heading(steps, isFolded)}
           {...stateOf(key)}
         />
-        {!isFolded && steps.map((step) => stepRow(step, depth === 0 ? 1 : 2))}
+        {!isFolded && steps.map((step) => stepRow(step, DEEPER[depth]))}
       </fieldset>
     );
   };
 
-  const contentOf = (items: Section["items"], depth: 0 | 1) =>
+  const contentOf = (items: Section["items"], depth: 0 | 1 | 2) =>
     items.map((item) => (item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth)));
   /** The row above what is in no part. */
   const fixedRow = (
@@ -800,7 +824,10 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         }
         isDoomed={false}
         isFaint={areHidden(things, eyes)}
-        switchedOff={turnOn(things[0] && switchOf(things[0], eyes))}
+        // The sketches in the reference geometry have a switch of their own.
+        switchedOff={turnOn(
+          things.every((thing) => switchOf(thing, eyes)) ? switchOf(things[0]!, eyes) : undefined,
+        )}
         {...stateOf(rowKey)}
       />
     );
@@ -830,16 +857,21 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
                   {...stateOf(originKey(name))}
                 />
               ))}
+            {sections.sketches.length > 0 && (
+              <section aria-label="Sketches">
+                {fixedRow(SKETCHES, {
+                  name: "Sketches",
+                  icon: "group",
+                  depth: 1,
+                  things: ofSketches,
+                })}
+                {!folded.has(SKETCHES) && contentOf(sections.sketches, 2)}
+              </section>
+            )}
             {contentOf(sections.reference, 1)}
           </>
         )}
       </section>
-      {sections.sketches.length > 0 && (
-        <section aria-label="Sketches" className="mb-2">
-          {fixedRow(SKETCHES, { name: "Sketches", icon: "group", depth: 0, things: ofSketches })}
-          {!folded.has(SKETCHES) && contentOf(sections.sketches, 1)}
-        </section>
-      )}
       {sections.rest.map(({ part, items }) => {
         if (!part)
           return (

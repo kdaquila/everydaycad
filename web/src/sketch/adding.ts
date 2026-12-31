@@ -8,6 +8,7 @@ import { rulesInWords, rulesOf } from "./rules";
 import { isSameSketch } from "./sameSketch";
 import { aboutSketch, useSolving } from "./solving";
 import { openSketch } from "./state";
+import { withSides } from "./whichSide";
 import { itemsOf, tiedTo, writeDown } from "./tools/editing/reshape";
 
 /* Adding and changing constraints and dimensions on purpose. The engine tries them first, so nothing breaks. */
@@ -124,7 +125,8 @@ async function tryNow(
     };
     const items = added.flatMap(itemsOf);
     useSolving.setState({ holding: [] });
-    changeSketch(sketch.id, () => finish(writeDown(next, solved, tiedTo(next, items)), sketch));
+    const written = writeDown(next, solved, tiedTo(next, items));
+    changeSketch(sketch.id, () => finish(withSides(written, solved.points), sketch));
     return undefined;
   }
   return "The sketch was changed meanwhile. Try that again.";

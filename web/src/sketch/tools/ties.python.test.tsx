@@ -3,12 +3,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 
 import { commands, runCommand } from "@/commands/commands";
 import type { Position, Sketch } from "@/format";
+import type { SketchPlane } from "@/server/messages";
 import { useServer } from "@/server/store";
+import { tryRules } from "@/sketch/adding";
+import { useBuilt } from "@/sketch/built";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSketch } from "@/sketch/state";
 import { itemName } from "@/sketch/rules";
 import { holdsOthers, isShown } from "@/sketch/shown";
+import { sidesIn, withOldSides } from "@/sketch/whichSide";
 import { currentDocument, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
@@ -223,10 +227,116 @@ test("a sketch that this one is tied to is needed, and stays in the view once it
   const document = { ...currentDocument()!, steps: [other, tied, push] };
   expect(holdsOthers("other", document)).toBe(true);
   expect(holdsOthers("mine", document)).toBe(false);
-  const none = { hidden: new Set<string>(), eyes: new Map(), switched: new Set<string>() };
+  const none = {
+    hidden: new Set<string>(),
+    eyes: new Map(),
+    switched: new Set<string>(),
+    belonging: new Map(),
+  };
   expect(isShown(other, document, [], undefined, none)).toBe(false);
   expect(isShown(other, document, [], undefined, none, "mine")).toBe(true);
   // One that was made into a part before gives edges of that.
   const before = { ...document, steps: [other, push, tied] };
   expect(isShown(other, before, [], undefined, none, "mine")).toBe(false);
+});
+
+/** Gives the other sketch another place for some of its points. */
+function moveOther(places: Record<string, Position>) {
+  act(() => {
+    const { file } = useServer.getState();
+    const [document] = file!.documents;
+    const steps = document!.steps.map((step) =>
+      step.id === "other" && step.kind === "sketch"
+        ? {
+            ...step,
+            points: step.points.map((point) => ({ ...point, at: places[point.id] ?? point.at })),
+          }
+        : step,
+    );
+    useServer.setState({ file: { ...file!, documents: [{ ...document!, steps }] } });
+  });
+}
+const pointAt = (id: string) => sketchNow().points.find((point) => point.id === id)!.at;
+
+/** Measures from the loose point to the line, and changes that to 5. */
+async function measure() {
+  await start("dimension");
+  for (const place of [[-45, -30], LEVEL, [-52, -20]] satisfies Position[]) await click(place);
+  await user.keyboard("{Enter}");
+  await act(settled);
+  await changeValue(5);
+}
+async function changeValue(value: number) {
+  await act(async () => {
+    await tryRules((sketch) => withValue(sketch, value));
+  });
+}
+const withValue = (sketch: Sketch, value: number): Sketch => ({
+  ...sketch,
+  dimensions: sketch.dimensions.map((each) => ({ ...each, value })),
+});
+
+test("a distance to a line outside says its side, and stays there", async () => {
+  await measure();
+  expect(sketchNow().dimensions[0]).toMatchObject({ value: 5, side: "-y" });
+  expect(pointAt("p4")[1]).toBeCloseTo(-15, 4);
+  // The line goes past it.
+  moveOther({ p2: [-40, -22], p3: [-20, -22] });
+  await changeValue(6);
+  expect(sketchNow().dimensions[0]).toMatchObject({ value: 6, side: "-y" });
+  expect(pointAt("p4")[1]).toBeCloseTo(-28, 4);
+});
+
+const rename = (now: Sketch) => ({ ...now, description: "Changed" });
+
+test("an older file gets the sides once its sketch is changed", async () => {
+  await measure();
+  const bare = { ...sketchNow() };
+  bare.dimensions = bare.dimensions.map((each) => ({ ...each, side: undefined }));
+  // It isn't known where things are before it is built, so nothing is guessed.
+  expect(withOldSides(bare, rename(bare)).dimensions).toEqual(bare.dimensions);
+  const points = Object.fromEntries(bare.points.map(({ id, at }) => [id, at]));
+  act(() => {
+    const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
+    const shape = { id: bare.id, plane, outline: [], points, radii: {}, outside: {} };
+    useBuilt.setState({ sketches: new Map([[bare.id, shape]]) });
+  });
+  expect(withOldSides(bare, rename(bare)).dimensions[0]).toMatchObject({ side: "-y" });
+  // What it is tied to by then is another thing.
+  const retied: Sketch = {
+    ...bare,
+    dimensions: bare.dimensions.map((each) => ({ ...each, items: ["p4", "other/p1"] })),
+  };
+  expect(withOldSides(bare, retied)).toBe(retied);
+});
+
+type Dimension = Sketch["dimensions"][number];
+
+const sized = (items: Dimension["items"], kind: Dimension["kind"] = "distance"): Dimension => ({
+  id: `d${items.join()}${kind}`,
+  kind,
+  items,
+  value: 1,
+});
+
+test("sides go by the axes of the document", async () => {
+  const dimensions = [
+    sized(["p4", "other/l1"]),
+    sized(["other/p1", "p1"], "horizontal"),
+    sized(["other/p1", "p1"], "vertical"),
+    sized(["other/p1", "p1"]),
+    sized(["l1", "other/p1"]),
+    sized(["p4", "origin"]),
+    sized(["p4", "p1"]),
+  ];
+  // Only those to a line have one.
+  const none = Array.from({ length: 6 }, () => undefined);
+  const sidesOn = (on: string) => {
+    const sketch: Sketch = { ...mine, on, dimensions };
+    const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
+    const sides = sidesIn(sketch, places);
+    return dimensions.map(({ id }) => sides.get(id));
+  };
+  expect(sidesOn("XY")).toEqual(["-y", ...none]);
+  expect(sidesOn("XZ")).toEqual(["-z", ...none]);
 });

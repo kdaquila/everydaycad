@@ -1,16 +1,18 @@
 import type { Position, Sketch } from "@/format";
 import { offLine, pixelOf, shownSketches } from "@/plane/pickBase";
-import { visibleSolids } from "@/section/shown";
+import type { Cut } from "@/section/cut";
+import { cutNow, visibleParts, visibleSolids } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { axisNear } from "@/sketch/axes";
-import { solvedIn } from "@/sketch/built";
+import { placeOf, solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
 import { linesOf } from "@/sketch/lines";
 import {
   edgeCalled,
   isOutside,
   partsToTie,
+  piecesOf,
   whyNotDrawn,
   whyNotTie,
   whyNotWhole,
@@ -19,12 +21,13 @@ import {
 import { toSpace } from "@/sketch/plane";
 import { flat } from "@/sketch/Planes";
 import { withProjected } from "@/sketch/projecting";
+import { sidesOf, type Stretch } from "@/sketch/sides";
 import { useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
 import { currentDocument, openFile } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { Dot } from "@/view/Parts";
-import { CORNER_REACH, EDGE_REACH, pick as pickThing } from "@/view/pick";
+import { CORNER_REACH, EDGE_REACH, type Lens, pick as pickThing, screenOf } from "@/view/pick";
 import { WideLine } from "@/view/WideLine";
 
 import { itemUnder, LINE_REACH } from "../editing/editing";
@@ -137,7 +140,7 @@ export function edgeUnder(
   const usable = drawn.find(({ problem }) => problem === undefined);
   if (usable) return usable;
   const thing = outsideUnder(sketch, spot);
-  if (thing?.kind === "edge") return { name: thing.name };
+  if (thing?.kind === "edge" || thing?.kind === "side") return { name: thing.name };
   if (drawn[0]) return drawn[0];
   const { x, y } = pixelIn(element, spot.event);
   const other = pickThing(visibleSolids(), lensOf(element), x, y, true, false);
@@ -145,26 +148,86 @@ export function edgeUnder(
   return other && problem ? { name: other.name, problem } : undefined;
 }
 
+/** The side lines that the sketch could be tied to, as far as a section view leaves them. */
+function sidesToTie(sketch: Sketch): { name: string; stretches: Stretch[] }[] {
+  const plane = placeOf(sketch)?.plane;
+  if (!plane) return [];
+  const document = currentDocument();
+  const cut = cutNow();
+  return visibleParts().flatMap(({ whole }) =>
+    whole.faces.flatMap((face) =>
+      sidesOf(plane, whole, face)
+        .filter(({ name }) => !whyNotTie(document, sketch, name))
+        .map(({ name, stretches }) => ({
+          name,
+          stretches: cut ? stretches.flatMap((each) => cutStretch(each, cut)) : stretches,
+        })),
+    ),
+  );
+}
+
+/** What is left of a straight line where a section view cuts. */
+function cutStretch([from, to]: Stretch, { at, out }: Cut): Stretch[] {
+  const [a, b] = [from.clone().sub(at).dot(out), to.clone().sub(at).dot(out)];
+  if (a >= 0 && b >= 0) return [];
+  if (a <= 0 && b <= 0) return [[from, to]];
+  const crossing = from.clone().lerp(to, a / (a - b));
+  return [a < 0 ? [from, crossing] : [crossing, to]];
+}
+
+/** The side line that is nearest to the mouse, if one is in reach. */
+function sideUnder(sides: ReturnType<typeof sidesToTie>, lens: Lens, x: number, y: number) {
+  const { cut } = screenOf(lens);
+  const all = sides.flatMap(({ name, stretches }) =>
+    stretches.flatMap(([from, to]) => {
+      const ends = cut(from, to);
+      return ends ? [{ name, off: offLine(x, y, ...ends) }] : [];
+    }),
+  );
+  return near(all, EDGE_REACH)[0];
+}
+
 /** The parts without edges that the sketch can't be tied to. Worked out again only for new ones. */
 let known:
-  | { solids: unknown; seen: Solid[]; sketch: string; parts: ReturnType<typeof partsToTie> }
+  | {
+      solids: unknown;
+      seen: Solid[];
+      sketch: string;
+      plane?: string;
+      parts: ReturnType<typeof partsToTie>;
+      sides: ReturnType<typeof sidesToTie>;
+    }
   | undefined;
 
-/** The edge under the mouse, or the face if it stands straight up from the sketch. */
+/** The edge under the mouse, or else the side line, or the face if it stands straight up from the sketch. */
 function outsideUnder(sketch: Sketch, { event }: Spot) {
   const { element } = useSketch.getState();
   const { solids } = useServer.getState();
   if (!element || !solids) return undefined;
   const seen = visibleSolids(); // A section view can be moved meanwhile.
+  const place = placeOf(sketch)?.plane;
+  // It is another object each time.
+  const plane = place && [place.at, place.out].flatMap((each) => each.toArray()).join();
   const isKnown =
+    known?.plane === plane &&
     known?.solids === solids &&
     known.sketch === sketch.id &&
     known.seen.length === seen.length &&
     known.seen.every((solid, index) => solid === seen[index]);
   if (!known || !isKnown)
-    known = { solids, seen, sketch: sketch.id, parts: partsToTie(seen, sketch) };
+    known = {
+      solids,
+      seen,
+      sketch: sketch.id,
+      plane,
+      parts: partsToTie(seen, sketch),
+      sides: sidesToTie(sketch),
+    };
   const { x, y } = pixelIn(element, event);
-  const thing = pickThing(known.parts, lensOf(element), x, y, true, false);
+  const lens = lensOf(element);
+  const thing = pickThing(known.parts, lens, x, y, true, false);
+  const side = thing?.kind === "edge" ? undefined : sideUnder(known.sides, lens, x, y);
+  if (side !== undefined) return { kind: "side" as const, name: side };
   if (thing?.kind === "face" && whyNotTie(currentDocument(), sketch, thing.name)) return undefined;
   return thing;
 }
@@ -181,11 +244,14 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
     const middle = pick.isMiddle && middleOf(sketch, pick.id);
     const shape = isOutside(pick.id) ? edgeCalled(sketch, pick.id) : undefined;
     const [at, end] = shape?.points ?? [];
+    const lines = at && end ? (piecesOf(sketch, pick.id) ?? [[at, end]]) : [];
     return (
       <group key={`${pick.id} ${color}`}>
         {middle && <Dot at={[...middle, 0]} color={color} size={12} />}
         {pick.id === "origin" && <Dot at={[0, 0, 0]} color={color} size={14} />}
-        {at && end && <WideLine points={flat([at, end])} color={color} width={3} onTop />}
+        {lines.map((line, index) => (
+          <WideLine key={index} points={flat(line)} color={color} width={3} onTop />
+        ))}
         {at && !end && shape?.radius === undefined && (
           <Dot at={[...at, 0]} color={color} size={12} />
         )}

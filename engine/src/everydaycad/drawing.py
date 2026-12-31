@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from build123d import Axis, Compound, Edge, Face, Plane, Solid, Vector, Vertex
+from build123d import Axis, Compound, Edge, Face, GeomType, Plane, Solid, Vector, Vertex
 from nanocct.BRep import BRep_Tool
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from nanocct.BRepTools import BRepTools
@@ -32,6 +32,7 @@ from everydaycad.places import (
 )
 from everydaycad.rebuild import SketchResult
 from everydaycad.shapes import Found, NameLost
+from everydaycad.sides import turned
 from everydaycad.solver import SketchError
 from everydaycad.thread_pattern import lay_threads
 from everydaycad.threads import Mark, threads_on
@@ -188,6 +189,7 @@ def draw(id: str, solid: NamedSolid, marks: tuple[Mark, ...] = ()) -> Drawing:
                 else None,
                 center=triple(center) if (center := face_center(face.exact)) else None,
                 hollow=(axis is not None and is_hollow(face.exact)) or None,
+                cone=_cone(face.exact),
                 threads=[it.mark.step for it in threads_on(face.exact, marks)] or None,
                 beside=found.beside,
             )
@@ -328,6 +330,19 @@ def draw_loft(id: str, lines: Iterable[MeetingLine]) -> mt.LoftShape:
         pin = line.pin or None
         drawn.append(mt.MeetingLine(places=(one, other), at=at, match=pin))
     return mt.LoftShape(id=id, lines=drawn)
+
+
+def _cone(face: Face) -> mt.FaceCone | None:
+    thing = turned(face) if face.geom_type == GeomType.CONE else None
+    if thing is None:
+        return None
+    far = thing.halfway(face)
+    return mt.FaceCone(
+        at=triple(thing.at + thing.axis * far),
+        axis=tuple(thing.axis),
+        radius=thing.radius + thing.slope * far,
+        slope=thing.slope,
+    )
 
 
 def _plane(plane: Plane) -> mt.SketchPlane:

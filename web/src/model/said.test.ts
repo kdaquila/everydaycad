@@ -106,7 +106,7 @@ test.each([
   ["block/top (1 of 2)", "Top of Block", "face"],
   ["block/felt seat", "Side of Block", "face"],
   ["motor/flat z 4.5 at 1 -2 4.5 size 20", "Flat face of Body", "face"],
-  ["motor/edge at 0 0 4 size 20", "Edge of Motor", "edge"],
+  ["motor/edge at 0 0 4 size 20", "Edge of Body", "edge"],
 ])("the name %s in quotes and in a sentence", (name, words, kind) => {
   expect(said(`It is "${name}".`)).toBe(`It is "${words}".`);
   expect(said(`Fillet on ${name}.`)).toBe(`Fillet on ${words}.`);
