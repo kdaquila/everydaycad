@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { type ComponentProps, memo, type MouseEvent, useEffect, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
@@ -56,7 +57,7 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { hasEye, isOff, useEyes } from "@/hiding/eyes";
+import { hasEye, isGone, switchOf, turnOn, useEyes } from "@/hiding/eyes";
 import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
@@ -209,15 +210,30 @@ function openMenu(event: MouseEvent, key: string, things: Picked[]) {
  * Takes things out of the 3D view, and shows them again. For what is hidden it is always there. It is the
  * last one in every row, so that all of them are in one column.
  */
-function Eye({ things, name, isHidden }: { things: Picked[]; name: string; isHidden: boolean }) {
+function Eye({
+  things,
+  name,
+  isHidden,
+  switchedOff,
+}: {
+  things: Picked[];
+  name: string;
+  isHidden: boolean;
+  /** Which switch hides it, whatever this eye says. */
+  switchedOff?: string;
+}) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
     <Button
       size="icon"
       tabIndex={-1}
       aria-label={label}
-      title={label}
-      className={isHidden ? undefined : "hidden group-hover/row:inline-flex"}
+      aria-disabled={switchedOff !== undefined}
+      title={switchedOff ?? label}
+      className={cn(
+        "aria-disabled:text-unavailable aria-disabled:hover:bg-transparent",
+        !isHidden && "hidden group-hover/row:inline-flex",
+      )}
       onClick={() => {
         const problem = whyNotSwitch(things);
         if (problem) say(problem);
@@ -284,6 +300,8 @@ interface StepState {
   isHidden?: boolean;
   /** Why the open tool can't use it. */
   whyNot?: string;
+  /** Which switch of the view options hides it. */
+  switchedOff?: string;
 }
 
 /** Everything it is given stays the same object while nothing about this step changes. */
@@ -312,6 +330,7 @@ function PlainRow({
   problems,
   fix,
   isHidden,
+  switchedOff,
   ...rest
 }: RowState &
   StepState & {
@@ -349,7 +368,9 @@ function PlainRow({
       actions={
         <>
           <RowActions name={step.name} things={things} rowKey={key} onEdit={open} />
-          {isHidden !== undefined && <Eye things={things} name={step.name} isHidden={isHidden} />}
+          {isHidden !== undefined && (
+            <Eye {...{ things, isHidden, switchedOff }} name={step.name} />
+          )}
         </>
       }
     />
@@ -464,10 +485,13 @@ const HeadingRow = memo(function HeadingRow({
   isStaying,
   importedAs,
   detail,
+  switchedOff,
   ...state
 }: RowState & {
   of: Part | Group;
   detail?: string;
+  /** Which switch of the view options hides it. */
+  switchedOff?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
   /** The kind of file that it comes from, such as `STL`. */
@@ -525,7 +549,7 @@ const HeadingRow = memo(function HeadingRow({
         <>
           <RowActions name={name} things={things} rowKey={key} />
           {"id" in of && detail === undefined && (
-            <Eye things={things} name={name} isHidden={state.isFaint} />
+            <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
           )}
         </>
       }
@@ -537,6 +561,7 @@ const HeadingRow = memo(function HeadingRow({
 const OriginRow = memo(function OriginRow({
   of,
   isHidden,
+  switchedOff,
   ...state
 }: RowState & StepState & { of: string }) {
   const [key, thing] = [originKey(of), originThing(of)];
@@ -557,7 +582,7 @@ const OriginRow = memo(function OriginRow({
       actions={
         <>
           <RowActions name={name} things={[thing]} rowKey={key} />
-          <Eye things={[thing]} name={name} isHidden={isHidden === true} />
+          <Eye things={[thing]} {...{ name, switchedOff }} isHidden={isHidden === true} />
         </>
       }
     />
@@ -573,6 +598,7 @@ const FixedRow = memo(function FixedRow({
   things,
   flags,
   isFolded,
+  switchedOff,
   ...state
 }: RowState & {
   rowKey: string;
@@ -582,6 +608,7 @@ const FixedRow = memo(function FixedRow({
   things: Picked[];
   flags: number;
   isFolded: boolean;
+  switchedOff?: string;
 }) {
   return (
     <ListRow
@@ -597,7 +624,7 @@ const FixedRow = memo(function FixedRow({
       actions={
         <>
           <RowActions name={name} things={things} rowKey={rowKey} />
-          <Eye things={things} name={name} isHidden={state.isFaint} />
+          <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
         </>
       }
     />
@@ -639,7 +666,6 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
   const eyes = useEyes();
-  const { hidden } = eyes;
   const whyNotTake = useWhyNot();
   const isAsking = whyNotTake !== undefined;
   useEffect(() => {
@@ -696,14 +722,15 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
   /** While a tool asks for something, it is grey if that can't use it, and not if it is hidden. */
   const eyeOf = (thing: Picked, isReference: boolean) => {
-    const [isGone, whyNot] = [isOff(thing, eyes), isReference ? whyNotTake?.(thing) : undefined];
-    const isFaint = isReference && isAsking ? whyNot !== undefined : isGone;
-    return { isHidden: isGone, whyNot, isFaint };
+    const isHidden = isGone(thing, eyes);
+    const whyNot = isReference ? whyNotTake?.(thing) : undefined;
+    const isFaint = isReference && isAsking ? whyNot !== undefined : isHidden;
+    return { isHidden, whyNot, isFaint, switchedOff: turnOn(switchOf(thing, eyes)) };
   };
   const lookOf = (step: Step) =>
     hasEye(step)
       ? eyeOf(stepThing(step), isMarker(step))
-      : { isFaint: hidden.has(step.part ?? "") };
+      : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
   const stepRow = (step: Step, depth: 0 | 1 | 2) => {
     const homes = alsoUsedBy(step, users.get(step.id), parts);
     return (
@@ -773,6 +800,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         }
         isDoomed={false}
         isFaint={areHidden(things, eyes)}
+        switchedOff={turnOn(things[0] && switchOf(things[0], eyes))}
         {...stateOf(rowKey)}
       />
     );
@@ -838,7 +866,8 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={chosenParts.has(part.id)}
               isDoomed={doomedParts?.includes(part.id) ?? false}
               isStaying={staying.has(part.id)}
-              isFaint={hidden.has(part.id)}
+              isFaint={isGone(partThing(part.id), eyes)}
+              switchedOff={turnOn(switchOf(partThing(part.id), eyes))}
               importedAs={imported.get(part.id)}
               detail={usedBy(part.id)}
               {...heading(steps, isFolded)}

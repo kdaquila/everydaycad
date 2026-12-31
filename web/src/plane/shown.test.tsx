@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { Sketch, Step } from "@/format";
-import { showAll, switchHidden } from "@/hiding/mode";
+import { showAll, switchHidden, switchKind } from "@/hiding/mode";
 import { pointAt } from "@/hiding/pointed";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -14,6 +14,7 @@ import { openForTest } from "@/state/openForTest";
 import { useView } from "@/view/view";
 
 import { PlaneView } from "./PlaneView";
+import { type Draft, usePlane } from "./state";
 
 vi.mock("@/sketch/Planes", () => ({
   AXIS_COLORS: [],
@@ -99,4 +100,28 @@ test("a plane that is in no part still shows with a sketch on it", () => {
 test("while a sketch is open, no plane shows", () => {
   act(() => useSketch.setState({ open: { id: "empty", place, view } }));
   expect(shown()).toEqual([]);
+});
+
+test("with reference geometry switched off, only the plane that is being changed shows", () => {
+  act(() => switchKind("reference"));
+  expect(shown()).toEqual([]);
+  // With a formula, only the engine knows where it is.
+  const typed = { towardX: "0", towardY: "0", x: "0", y: "0", angle: "0", turn: "0" };
+  const draft: Draft = {
+    ...typed,
+    offset: "height / 2",
+    kind: "plane",
+    id: "top",
+    documentId: useServer.getState().file!.documents[0]!.id,
+    picks: [{ as: "flat", on: "XY" }],
+    slot: 1,
+    reverse: false,
+    isTouched: false,
+  };
+  act(() => usePlane.setState({ draft }));
+  expect(shown()).toContain("top/plane plain");
+  expect(shown()).not.toContain("loose/plane plain");
+  act(() => usePlane.setState({ draft: undefined }));
+  expect(shown()).toEqual([]);
+  act(showAll);
 });

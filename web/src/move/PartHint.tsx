@@ -1,5 +1,6 @@
 import { useSelection } from "@/model/selection";
 import { useHidden } from "@/hiding/look";
+import { useHiding } from "@/hiding/state";
 import { useWholeParts } from "@/section/shown";
 
 import { useJoints } from "./joined";
@@ -11,10 +12,13 @@ export function PartHint() {
   const parts = useWholeParts();
   const freedoms = useJoints((state) => state.freedoms);
   const hidden = useHidden();
+  const areOff = useHiding(({ off }) => off.has("bodies"));
   const [first, ...others] = partsWith(selected);
   if (others.length) return "Click the one part to move.";
   if (first !== undefined && hidden.has(first))
-    return "This part is hidden. The eye in the Outline shows it again.";
+    return areOff
+      ? "All bodies are hidden. Turn on Bodies in View options."
+      : "This part is hidden. The eye in the Outline shows it again.";
   if (!partToMove(selected, parts)) {
     if (freedoms === undefined) return "Click a part to move it, or just drag it. Esc is done.";
     if (!freedoms) return "The joints hold every part with white edges. Esc is done.";

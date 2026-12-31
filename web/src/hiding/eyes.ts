@@ -6,11 +6,10 @@ import type { Picked } from "@/model/selection";
 import { baseDocument, useBaseDocument } from "@/saving/made";
 import { useSketch } from "@/sketch/state";
 import { hiddenAtFirst } from "@/sketch/shown";
-import { isMarker } from "@/state/edits";
 import { currentDocument, useCurrentDocument } from "@/state/file";
 
-import { eyesIn, withPieces } from "./look";
-import { type Eye, useHiding } from "./state";
+import { eyesIn, kindOf, withPieces } from "./look";
+import { type Eye, type Kind, useHiding } from "./state";
 
 /*
  * What the eyes in the list say, and what they do. That is what someone chose, while `look.ts` also has
@@ -26,12 +25,14 @@ export interface Eyes {
   atFirst: ReadonlySet<string>;
   /** The open sketch, which always shows. */
   open: string | undefined;
+  /** The kinds that are switched off in the view options. */
+  off: ReadonlySet<Kind>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 
 function read(
-  { hidden, eyes }: ReturnType<typeof useHiding.getState>,
+  { hidden, eyes, off }: ReturnType<typeof useHiding.getState>,
   document: EcadDocument | undefined,
   base: EcadDocument | undefined,
   open: string | undefined,
@@ -42,6 +43,7 @@ function read(
     eyes: eyesIn(eyes, document?.id),
     atFirst: base ? hiddenAtFirst(base, open) : NONE,
     open,
+    off,
   };
 }
 
@@ -59,7 +61,7 @@ export function useEyes() {
 
 /** Whether a step has an eye of its own. What makes a part goes by that of the part. */
 export const hasEye = (step: Step | undefined): boolean =>
-  step !== undefined && (step.kind === "sketch" || isMarker(step));
+  step !== undefined && kindOf(step) !== "bodies";
 
 const isHomeHidden = ({ hidden }: Eyes, part: string) => part !== "" && hidden.has(part);
 
@@ -80,13 +82,46 @@ export function isOff({ kind, part, name }: Picked, now: Eyes) {
   return eye === undefined && now.atFirst.has(name);
 }
 
-/** What of the origin shows, by its name. */
-const shownIn = (eyes: ReadonlyMap<string, Eye>) =>
-  ORIGIN_NAMES.filter((name) => showsOrigin(name, eyes));
+const KINDS: Record<Kind, string> = {
+  bodies: "Bodies",
+  sketches: "Sketches",
+  reference: "Reference geometry",
+};
 
-export const shownOrigin = () => shownIn(useHiding.getState().eyes);
+const known = new WeakMap<EcadDocument, Map<string, Step>>();
+/** Every row of the list asks, so this doesn't go through all steps each time. */
+function stepIn(document: EcadDocument, id: string) {
+  const steps = known.get(document) ?? new Map(document.steps.map((step) => [step.id, step]));
+  known.set(document, steps);
+  return steps.get(id);
+}
+
+/** The switch that hides something, if one does, whatever its own eye says. */
+export function switchOf({ kind, name }: Picked, { off, open, document }: Eyes): Kind | undefined {
+  if (!off.size || (kind === "step" && name === open)) return undefined;
+  const own =
+    kind === "origin"
+      ? "reference"
+      : kindOf(kind === "step" && document ? stepIn(document, name) : undefined);
+  return off.has(own) ? own : undefined;
+}
+
+/** What to do about a switch that hides something. */
+export const turnOn = (kind: Kind | undefined) =>
+  kind && `Turn on ${KINDS[kind]} in View options first.`;
+
+/** Whether something is out of the view, by its own eye or by a switch. */
+export const isGone = (thing: Picked, now: Eyes) =>
+  switchOf(thing, now) !== undefined || isOff(thing, now);
+
+/** What of the origin shows, by its name. */
+const shownIn = ({ eyes, off }: Pick<Eyes, "eyes" | "off">) =>
+  off.has("reference") ? [] : ORIGIN_NAMES.filter((name) => showsOrigin(name, eyes));
+
+export const shownOrigin = () => shownIn(useHiding.getState());
 
 export function useShownOrigin() {
   const eyes = useHiding((state) => state.eyes);
-  return useMemo(() => shownIn(eyes), [eyes]);
+  const off = useHiding((state) => state.off);
+  return useMemo(() => shownIn({ eyes, off }), [eyes, off]);
 }
