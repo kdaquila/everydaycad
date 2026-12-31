@@ -1397,7 +1397,8 @@ class _Builder:
             message = f"{name} is part of a tilted circle, and that can only be "
             raise StepError(f"{message}projected. Project it, and use what that gives.")
         id, _, item = (among.edge if among else plain).partition("/")
-        more = plane_key(plane), among and (among.towards, among.at)
+        which: Plain = (among.towards, among.at) if among else None
+        more: Plain = plane_key(plane), which
         if isinstance(source := self._steps.get(id), Sketch):
             self._solved(id)  # Its key is only from this build if it was solved in it.
             key = key_of(name, more, self._bench.sketch_keys[id])
