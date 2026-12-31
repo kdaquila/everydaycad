@@ -70,7 +70,7 @@ Blender shows `extras` as custom properties. Its importer turns the model Z up a
 A [thread](python-api.md#threads) is only marked, so in the file it is a plain cylinder with a picture on it. It shows in Blender as it does in the app.
 
 - The triangles with a thread are a second primitive of the mesh. Its material has the name of the part's own, with "thread" behind it, such as `steel thread`. In Blender that is a second material of the object, so if you change the color of a part, change both.
-- The pictures of the thread are a normal map and an occlusion map. They go by a second UV map, where 1 is one turn of the thread. The first one is that of the part, as for all other faces.
+- The pictures of the thread are a normal map, and one that makes the color dark in the root of the thread. They go by a second UV map, where 1 is one turn of the thread. The first one is that of the part, as for all other faces.
 
 ## Textures
 

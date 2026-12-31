@@ -16,7 +16,6 @@ import {
   RepeatWrapping,
   RGBAFormat,
   Scene,
-  type Texture as Picture,
   Vector3,
 } from "three";
 import { ExpressionNode, MeshPhysicalNodeMaterial } from "three/webgpu";
@@ -28,7 +27,7 @@ import type { Light } from "@/view/looks";
 import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
-import { loadThread } from "@/view/threadPictures";
+import { loadThread, onThread, type ThreadPictures } from "@/view/threadPictures";
 
 import { clearFor, lightFor, pictureOfRoom } from "./room";
 
@@ -52,15 +51,16 @@ export interface Subject {
  */
 function surfaceOf(
   look: Look,
-  /** Which way a thread seems to lean, for what has one. */
-  thread?: Picture,
+  /** For what has one. */
+  thread?: ThreadPictures,
 ) {
-  const { color, roughness, metalness, opacity } = look;
+  const { color, metalness, opacity } = look;
   return new MeshPhysicalMaterial({
     color: linear(color),
-    normalMap: thread ?? null,
-    clearcoatNormalMap: thread ?? null,
-    roughness,
+    map: thread?.shade ?? null,
+    normalMap: thread?.normal ?? null,
+    clearcoatNormalMap: thread?.normal ?? null,
+    roughness: (thread ? onThread(look) : look).roughness,
     metalness,
     ...layersOf(look),
     side: DoubleSide,
@@ -174,9 +174,9 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
   return camera;
 }
 
-/** The picture of a thread, if a part has one. */
+/** The pictures of a thread, if a part has one. */
 export const threadFor = async ({ parts }: Subject) =>
-  parts.some(({ solid }) => solid.turns) ? (await loadThread())?.normal : undefined;
+  parts.some(({ solid }) => solid.turns) ? await loadThread() : undefined;
 
 /** The look that a clear part needs in a render, to come out as in the 3D view. */
 function seenThrough(look: Look, onGround: Color, behind: Color): Look {
@@ -193,7 +193,7 @@ function seenThrough(look: Look, onGround: Color, behind: Color): Look {
 }
 
 /** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
-export function makeScene(subject: Subject, thread?: Picture) {
+export function makeScene(subject: Subject, thread?: ThreadPictures) {
   const { parts, light, around, background } = subject;
   const scene = new Scene();
   const camera = cameraOf(subject);

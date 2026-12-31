@@ -11,7 +11,7 @@ import struct
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from itertools import pairwise
 from typing import Literal, cast, override
@@ -44,7 +44,14 @@ from everydaycad.meshes import Mesh
 from everydaycad.meshing import read_mesh
 from everydaycad.overlaps import run
 from everydaycad.placing import Placing
-from everydaycad.thread_pattern import STEEPEST, lay_threads, lean_at, light_at, uphill
+from everydaycad.thread_pattern import (
+    SMOOTHEST,
+    STEEPEST,
+    lay_threads,
+    lean_at,
+    light_at,
+    uphill,
+)
 from everydaycad.threads import Mark
 
 type Array = NDArray[np.float64]
@@ -769,6 +776,7 @@ def _on_threads(
     shades = [flat.copy() for _ in LEANS]
     if on.any():
         out, up = normals[on], turns[on, 2:]
+        look = replace(look, roughness=max(look.roughness, SMOOTHEST))
         for shade, by in zip(shades, LEANS, strict=True):
             leaning = out * math.cos(by) + up * math.sin(by)
             shade[on] = lamps.lit(leaning, look, views[on])

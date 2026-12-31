@@ -41,7 +41,7 @@ import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
-import { type ThreadPictures, useThreadPictures } from "./threadPictures";
+import { onThread, type ThreadPictures, useThreadPictures } from "./threadPictures";
 import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -94,7 +94,10 @@ function paint(
   for (const each of [plain, lighter, cut, thread, lighterThread]) {
     each?.color.copy(color);
     // X-ray makes everything see-through that isn't yet.
-    if (each instanceof MeshPhysicalMaterial) wear(each, look, seenThrough(isXray));
+    if (each instanceof MeshPhysicalMaterial) {
+      const isThread = each === thread || each === lighterThread;
+      wear(each, isThread ? onThread(look) : look, seenThrough(isXray));
+    }
   }
   // Only a little lighter would be hard to see through a box that is drawn over it.
   const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
@@ -133,7 +136,7 @@ function makeMaterials(
       ...(thread && {
         normalMap: thread.normal,
         clearcoatNormalMap: thread.normal,
-        aoMap: thread.shade,
+        map: thread.shade,
       }),
     };
     return [

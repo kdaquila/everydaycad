@@ -36,7 +36,7 @@ from everydaycad.meshes import PartMesh
 from everydaycad.meshing import Fineness, cut_into_triangles, read_mesh
 from everydaycad.naming import NamedSolid
 from everydaycad.placing import ORIGIN, Placing, moving
-from everydaycad.thread_pattern import lay_threads, pictures
+from everydaycad.thread_pattern import SMOOTHEST, lay_threads, pictures
 from everydaycad.threads import Mark
 from everydaycad.unrolling import Unroller
 
@@ -393,12 +393,14 @@ class _Writer:
             }
             if is_thread:
                 normal, shade = pictures()
+                rough = max(look.roughness, SMOOTHEST)
+                material["pbrMetallicRoughness"]["roughnessFactor"] = rough
                 # Both go by the second UV map, where 1 is a turn of the thread.
                 material["normalTexture"] = {
                     "index": self._texture("thread normal", normal),
                     "texCoord": 1,
                 }
-                material["occlusionTexture"] = {
+                material["pbrMetallicRoughness"]["baseColorTexture"] = {
                     "index": self._texture("thread shade", shade),
                     "texCoord": 1,
                 }

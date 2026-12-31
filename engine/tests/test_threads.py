@@ -20,7 +20,14 @@ from everydaycad.measure import FaceThread, volume
 from everydaycad.memory import Memory
 from everydaycad.meshing import cut_into_triangles, read_mesh
 from everydaycad.rebuild import rebuild
-from everydaycad.thread_pattern import lay_threads, lean_at, pictures, uphill
+from everydaycad.thread_pattern import (
+    SMOOTHEST,
+    lay_threads,
+    lean_at,
+    light_at,
+    pictures,
+    uphill,
+)
 from everydaycad.threads import COMMON, sizes_for
 
 ROD = "rod/o1"
@@ -573,6 +580,18 @@ def test_the_pictures_are_what_the_numbers_say():
     assert shade.startswith(b"\x89PNG")
 
 
+def test_a_thread_has_flat_sides_and_sharp_edges():
+    """Or it looks like wire that is wound around a rod."""
+    across = np.arange(1000) / 1000
+    leans, light = np.degrees(lean_at(across)), light_at(across)
+    is_flat = np.isclose(abs(leans), abs(leans).max())
+    assert is_flat.mean() > 0.85
+    assert leans[250] == -leans[750] != 0
+    # Only a thin line in the root is dark.
+    assert light[500] < 0.1
+    assert (light > 0.6).mean() > 0.85
+
+
 def test_what_the_page_gets():
     model, part = rod()
     plain = drawing.draw(part.id, model.rebuild().parts[part.id])
@@ -593,7 +612,7 @@ def test_what_the_page_gets():
 
 def test_a_glb_has_it_as_a_second_piece(tmp_path: Path):
     model, part = rod()
-    part.material = "steel"
+    part.material = "polished steel"
     part.thread(ROD, "M6", length=8, start="rod/top", left_handed=True)
     model.add_part("Pin")
     glb = Glb(model.export(tmp_path / "bolt.glb", parts=[part]))
@@ -605,16 +624,15 @@ def test_a_glb_has_it_as_a_second_piece(tmp_path: Path):
     material = glb.json["materials"][thread["material"]]
     usual = glb.json["materials"][plain["material"]]
     assert "normalTexture" not in usual
-    assert material["pbrMetallicRoughness"] == usual["pbrMetallicRoughness"]
-    names = {
-        kind: glb.json["images"][material[kind]["index"]]["name"]
-        for kind in ("normalTexture", "occlusionTexture")
-    }
-    assert names == {
-        "normalTexture": "thread normal",
-        "occlusionTexture": "thread shade",
-    }
-    assert material["normalTexture"]["texCoord"] == 1
+    surface = material["pbrMetallicRoughness"]
+    shade = surface.pop("baseColorTexture")
+    assert surface == {**usual["pbrMetallicRoughness"], "roughnessFactor": SMOOTHEST}
+    names = [
+        glb.json["images"][it["index"]]["name"]
+        for it in (material["normalTexture"], shade)
+    ]
+    assert names == ["thread normal", "thread shade"]
+    assert material["normalTexture"]["texCoord"] == shade["texCoord"] == 1
     counts = [
         glb.json["accessors"][it["indices"]]["count"] // 3 for it in (plain, thread)
     ]

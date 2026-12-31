@@ -1,6 +1,8 @@
 import { useEffect } from "react";
-import { RepeatWrapping, type Texture as Picture, TextureLoader } from "three";
+import { RepeatWrapping, SRGBColorSpace, type Texture as Picture, TextureLoader } from "three";
 import { create } from "zustand";
+
+import type { Look } from "@/state/materials";
 
 /*
  * What a thread looks like in Realistic and in renders. Its two pictures are in the engine, and pictures from Python and
@@ -21,6 +23,13 @@ export interface ThreadPictures {
   shade: Picture;
 }
 
+/** If its sides mirrored the room like a polished rod, a thread would look like wire. `thread_pattern.py` has
+ * the same number. */
+export const onThread = (look: Look): Look => ({
+  ...look,
+  roughness: Math.max(look.roughness, 0.3),
+});
+
 const useThreadLoaded = create<{ pictures?: ThreadPictures }>(() => ({}));
 let threadAsked: Promise<ThreadPictures | undefined> | undefined;
 
@@ -38,6 +47,7 @@ async function loadPattern(name: string) {
 export function loadThread() {
   threadAsked ??= Promise.all([loadPattern("thread-normal"), loadPattern("thread-shade")]).then(
     ([normal, shade]) => {
+      shade.colorSpace = SRGBColorSpace; // As it is multiplied with a color.
       const pictures = { normal, shade };
       useThreadLoaded.setState({ pictures });
       return pictures;
