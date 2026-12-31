@@ -139,6 +139,21 @@ Random parts of boxes and rods were filleted and chamfered, changed, and blended
 
 **Not tested:** real parts with hundreds of rounded edges, and curves drawn with handles beyond a few shapes.
 
+### Edges that only work another way
+
+Built for [issue 360](https://github.com/kdaquila/everydaycad/issues/360). On a round bar with both sides cut flat, down to a round foot, Open CASCADE gave up on edges that there is room for. It wasn't the size or the shape, but how it goes about it:
+
+- **Edges that run on into each other are followed in the direction of the first one.** The rounding around the top of the blade failed in one direction for each size from 0.1 to 0.5 mm, and worked for each of them in the other, on the same solid. Moving, turning, scaling or mirroring the part, other tolerances, and the three kinds of fillet that Open CASCADE has made no difference.
+- **Edges that are apart can be too much at once.** The feet and rims of both sides failed together in any order, and either side alone worked.
+- **Which edge comes first can matter** where several meet. A rim before the foot beside it left gaps, and the foot before the rim didn't.
+
+So after everything else has failed, it is tried in the other direction, in the opposite order, and one half after the other. Only edges that don't share a corner are taken apart. Those can't change each other, so the result is that of one step. Taking the foot before the rim it touches as a step of its own is something else, as the rim then runs on into the upright edges. Each half has to pass all the checks.
+
+- **Names are those of one step.** For names, Open CASCADE is asked which edge each new face came from. It gets one wrong in each stretch of faces that it can't make exactly: what belongs to the last edge, it says of the one before. In the other direction that is the first one. So the answers are turned into those of the usual direction, and if that isn't certain, as on a closed loop, the step is refused.
+- **Checked:** 129 random single picks that worked in both directions came out with the same faces from the same edges. Of 320 random blends of several edges that worked both at once and one after another, all had the same volume. 15 blends that had been refused were compared with the next sizes up and down: 14 had a volume in between, and for one of them there was only one other size to compare with.
+- **What it costs:** nothing where the first try works. On the real part, the end of the blade takes 0.4 to 0.7 s with a size that works. Before, the refusal took 0.3 to 1.5 s. With 2 mm it is still refused, which took 2.6 to 3.9 s and now takes 3.4 to 4.4 s, but the message says that about 0.53 mm works. On a small blade like it, a refusal went from 5.0 to 1.4 s, as finding a size that works ends sooner.
+- **What still can't be done:** more than about 0.5 mm there, where the edges before it were rounded by 0.5 mm. The new rounding has to go around those corners, and they are no larger.
+
 ### Beside a curve without a handle
 
 Built for [issue 179](https://github.com/kdaquila/everydaycad/issues/179). The pen makes such a curve in a corner, as in an arch. It stands still at that end and is infinitely bent there, and Open CASCADE refuses every edge beside it.

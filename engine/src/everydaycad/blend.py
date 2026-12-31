@@ -59,6 +59,8 @@ type Why = Literal[
 CERTAIN = {"smooth", "clash", "twice", "touching"}
 """Those are about one edge, whatever else is in the step."""
 STOPPED = {"slow", "busy"}
+MAYBE_OTHERWISE = {"failed", "broken", "open", "loose", "crosses", "unsaved"}
+"""Those can come from how Open CASCADE goes about it, so another way may do."""
 
 SAME = 1e-5  # mm
 SMOOTH, SLIGHT = 0.01, 15  # degrees
@@ -370,17 +372,35 @@ class _Blend(Namer):
                 if piece in whole.get(edge, [edge])
             )
             found = _No(found.why, edge)
+        if found.why in CERTAIN | STOPPED:
+            return found
         has_seams = len(solid.raw_names) > len(solid.names)
-        if found.why in CERTAIN | STOPPED or not has_seams:
-            return found
-        joined = self._ask(solid.shape, groups)
-        if isinstance(joined, _No):
-            return found
-        return Seams(self, solid, joined).put_back() or found
+        joined = self._ask(solid.shape, groups) if has_seams else None
+        if isinstance(joined, Yes) and (done := self._put_back(joined)):
+            return done
+        # Only now, so that nothing that works without it has to wait for it.
+        if found.why in MAYBE_OTHERWISE:
+            other = self._ask(solid.raw, raw_groups, otherwise=True)
+            if isinstance(other, Yes):
+                return self.named(other)
+        if isinstance(joined, _No) and joined.why in MAYBE_OTHERWISE:
+            other = self._ask(solid.shape, groups, otherwise=True)
+            if isinstance(other, Yes) and (done := self._put_back(other)):
+                return done
+        return found
 
-    def _ask(self, shape: Solid | Compound, groups: Sequence[Group]) -> Yes | _No:
+    def _put_back(self, joined: Yes) -> NamedSolid | None:
+        return Seams(self, self._solid, joined).put_back()
+
+    def _ask(
+        self,
+        shape: Solid | Compound,
+        groups: Sequence[Group],
+        *,
+        otherwise: bool = False,
+    ) -> Yes | _No:
         self._keep_going()
-        found = _ask(self._kind, shape, groups)
+        found = _ask(self._kind, shape, groups, otherwise=otherwise)
         self.was_slow |= isinstance(found, _No) and found.why in STOPPED
         return found
 
@@ -570,7 +590,14 @@ def budget() -> Budget:
     return Budget(_helper, BUDGET)
 
 
-def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | _No:
+def _ask(
+    kind: Kind,
+    shape: Solid | Compound,
+    groups: Iterable[Group],
+    *,
+    otherwise: bool = False,
+) -> Yes | _No:
+    """`otherwise` is another way, for after it failed: see `blending.py`."""
     edges = numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
     places = {edge: place for place, edge in enumerate(edges)}
     job = {
@@ -582,6 +609,8 @@ def _ask(kind: Kind, shape: Solid | Compound, groups: Iterable[Group]) -> Yes | 
         "edges": len(edges),
     }
     seconds = PATIENCE + len(edges) / 20
+    if otherwise:
+        job["is_otherwise"] = True
     found = ask(job, shape, seconds)
     if isinstance(found, Yes):
         return found

@@ -87,6 +87,7 @@ from nanocct.TopoDS import (
     TopoDS_Shape,
     TopoDS_Shell,
     TopoDS_Solid,
+    TopoDS_Vertex,
 )
 
 FACE = TopAbs_ShapeEnum.TopAbs_FACE
@@ -127,6 +128,8 @@ def carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
         return hollow(job, _read(data))
     if job.get("is_soft"):
         return _blend_soft(job, data)
+    if job.get("is_otherwise"):
+        return _blend_otherwise(job, data)
     try:
         return blend(job, _read(data))
     except Failed as failure:
@@ -346,6 +349,286 @@ def _way(edge: TopoDS_Edge, sign: int) -> gp_Vec:
     curve.D1(curve.FirstParameter() if sign > 0 else curve.LastParameter(), at, way)
     size = way.Magnitude()
     return way.Multiplied(sign / size) if size > 1e-12 else way
+
+
+# Another way to the same result. Open CASCADE follows edges that run on into each other
+# from the one it is given, in the direction of that one. It can fail in one direction
+# and do the same edges in the other. Where several of those meet, it can depend on
+# which one it is given first. It can also fail at edges that are apart from each other,
+# although it can do them one after another.
+
+
+@dataclass(frozen=True)
+class _Run:
+    """Edges that run on into each other, and get the same size."""
+
+    size: float
+    edges: tuple[int, ...]
+    """In the order that Open CASCADE follows them."""
+    is_closed: bool
+    start: int
+    """The one that Open CASCADE is given."""
+    other_start: int | None
+    """One that makes it go the other way along them, if there is one."""
+
+
+def _blend_otherwise(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
+    """After `blend` failed. The reply is as if it had been done at once."""
+    solid = _read(data)
+    apart = _apart_from_each_other(solid, _runs(job, solid))
+    return _in_turn(job["kind"], data, apart, has_failed=True)
+
+
+def _runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[_Run]:
+    edges = number(solid, EDGE)
+    is_fillet = job["kind"] == "fillet"
+    work = (BRepFilletAPI_MakeFillet if is_fillet else BRepFilletAPI_MakeChamfer)(solid)
+    runs: list[_Run] = []
+    for group in job["groups"]:
+        for start in group["edges"]:
+            edge = TopoDS.Edge(edges.FindKey(start + 1))
+            if work.Contour(edge):
+                continue
+            work.Add(group["size"], edge)
+            contour = work.Contour(edge)
+            if not contour:
+                raise Failed("failed")
+            ways: dict[int, TopAbs_Orientation] = {}
+            for place in range(1, work.NbEdges(contour) + 1):
+                one = work.Edge(contour, place)
+                ways[edges.FindIndex(one) - 1] = one.Orientation()
+            others = [at for at, way in ways.items() if way != ways[start]]
+            other = others[0] if others else None
+            closed = work.Closed(contour)
+            runs.append(_Run(group["size"], (*ways,), closed, start, other))
+    return runs
+
+
+def _apart_from_each_other(solid: TopoDS_Shape, runs: list[_Run]) -> list[list[_Run]]:
+    """Those that share a corner stay together. The others can't change each other, so
+    it makes no difference which is done first."""
+    edges, corners = number(solid, EDGE), number(solid, VERTEX)
+    sets: list[tuple[list[_Run], set[int]]] = []
+    for run in runs:
+        together, touched = [run], set[int]()
+        for at in run.edges:
+            for corner in each(number(edges.FindKey(at + 1), VERTEX)):
+                touched.add(corners.FindIndex(corner))
+        for other in [it for it in sets if it[1] & touched]:
+            sets.remove(other)
+            together = other[0] + together
+            touched |= other[1]
+        sets.append((together, touched))
+    return [together for together, _ in sets]
+
+
+def _in_turn(
+    kind: str, data: bytes, sets: list[list[_Run]], *, has_failed: bool = False
+) -> tuple[Reply, TopoDS_Shape]:
+    """All at once if that works, and otherwise one half after the other."""
+    runs = [run for together in sets for run in together]
+    ways = [[(run, run.start) for run in runs]]
+    if len(sets) == 1:
+        if any(run.other_start is not None for run in runs):
+            other = [run.other_start for run in runs]
+            ways.append(
+                [
+                    (run, run.start if it is None else it)
+                    for run, it in zip(runs, other, strict=True)
+                ]
+            )
+        if len(runs) > 1:
+            ways += [way[::-1] for way in ways]
+    for way in ways[1:] if has_failed else ways:
+        try:
+            return _blend_runs(kind, _read(data), way)
+        except Exception:  # Any of Open CASCADE's too
+            continue
+    if len(sets) == 1:
+        raise Failed("failed")
+
+    half = len(sets) // 2
+    first, between = _in_turn(kind, data, sets[:half])
+    became = first["edges"]
+    later: list[list[_Run]] = []
+    for together in sets[half:]:
+        if any(len(became[at]) != 1 for run in together for at in run.edges):
+            raise Failed("failed")
+        later.append(
+            [
+                _Run(
+                    run.size,
+                    tuple(became[at][0] for at in run.edges),
+                    run.is_closed,
+                    became[run.start][0],
+                    None if run.other_start is None else became[run.other_start][0],
+                )
+                for run in together
+            ]
+        )
+    second, result = _in_turn(kind, BinTools.Write_s(between), later)
+    return _as_one(first, second), result
+
+
+def _blend_runs(
+    kind: str, solid: TopoDS_Shape, way: list[tuple[_Run, int]]
+) -> tuple[Reply, TopoDS_Shape]:
+    """In this order, and each from that edge of it."""
+    job = {
+        "kind": kind,
+        "groups": [{"size": run.size, "edges": [start]} for run, start in way],
+        "edges": number(solid, EDGE).Extent(),
+    }
+    # What was done before mustn't make one of them run on any further.
+    if [{*it.edges} for it in _runs(job, solid)] != [{*it.edges} for it, _ in way]:
+        raise Failed("failed")
+    reply, result = blend(job, solid)
+    for run, start in way:
+        if start != run.start:
+            _credit_as_usual(run, reply, solid, result)
+    corners = number(result, VERTEX)
+    reply["corners"] = [
+        corners.FindIndex(corner) - 1 for corner in each(number(solid, VERTEX))
+    ]
+    return reply, result
+
+
+EXACT = {
+    GeomAbs_SurfaceType.GeomAbs_Plane,
+    GeomAbs_SurfaceType.GeomAbs_Cylinder,
+    GeomAbs_SurfaceType.GeomAbs_Cone,
+    GeomAbs_SurfaceType.GeomAbs_Sphere,
+    GeomAbs_SurfaceType.GeomAbs_Torus,
+}
+CUT_BACK = 1e-4
+"""mm. What Open CASCADE takes for the same place along the edges."""
+
+
+def _credit_as_usual(
+    run: _Run, reply: Reply, solid: TopoDS_Shape, result: TopoDS_Shape
+) -> None:
+    """Make `by_edge` say what it would if these edges had been followed the usual way,
+    as names come from that.
+
+    Where a new face is exact, such as a cylinder, Open CASCADE makes it for one edge.
+    What is in between, it does in one stretch, which can begin and end a bit inside of
+    those edges. It then says that what belongs to the last edge of a stretch came from
+    the one before that. The other way, the last one is the first one.
+    """
+    made: dict[int, list[int]] = dict(reply["by_edge"])
+    faces, edges = number(result, FACE), number(solid, EDGE)
+
+    def face(at: int) -> TopoDS_Face:
+        return TopoDS.Face(faces.FindKey(at + 1))
+
+    def edge(at: int) -> TopoDS_Edge:
+        return TopoDS.Edge(edges.FindKey(at + 1))
+
+    exact: dict[int, list[int]] = {}
+    free: dict[int, list[int]] = {}
+    for at in run.edges:
+        for new in made.pop(at, []):
+            is_exact = BRepAdaptor_Surface(face(new)).GetType() in EXACT
+            (exact if is_exact else free).setdefault(at, []).append(new)
+    usual = {at: set(own) for at, own in exact.items()}
+    # A closed one is cut somewhere, and that depends on where it starts.
+    if free and run.is_closed:
+        raise Failed("failed")
+
+    def between(at: int, beside: int) -> gp_Pnt:
+        corner = TopoDS_Vertex()
+        if not TopExp.CommonVertex_s(edge(at), edge(beside), corner):
+            raise Failed("failed")
+        return BRep_Tool.Pnt_s(corner)
+
+    def is_cut_back(at: int, beside: int) -> bool:
+        """Whether the exact faces of this edge end before it meets the next one."""
+        corner = between(at, beside)
+        ends = [
+            _along([edge(at)], place)[1].Distance(corner)
+            for new in exact[at]
+            for place in _corners(face(new))
+        ]
+        return min(ends) > CUT_BACK
+
+    stretches: list[list[int]] = [[]]
+    for before, at, after in zip(
+        (None, *run.edges), run.edges, (*run.edges[1:], None), strict=False
+    ):
+        if at not in exact:
+            stretches[-1].append(at)
+            continue
+        if before is not None and is_cut_back(at, before):
+            stretches[-1].append(at)
+        stretches.append([])
+        if after is not None and is_cut_back(at, after):
+            stretches[-1].append(at)
+
+    for stretch in stretches:
+        if len(stretch) == 1:
+            [at] = stretch
+            usual.setdefault(at, set()).update(free.pop(at, []))
+        for place, at in enumerate(stretch[1:], 1):
+            for new in free.pop(at, []):
+                own = {place}
+                if place == 1:  # It can be of the first one, or of both.
+                    two = [edge(stretch[0]), edge(at)]
+                    corner = between(stretch[0], at)
+                    feet = [_along(two, it) for it in _corners(face(new))]
+                    own = {
+                        which for which, it in feet if it.Distance(corner) > CUT_BACK
+                    }
+                for which in own:
+                    said = stretch[min(which, len(stretch) - 2)]
+                    usual.setdefault(said, set()).add(new)
+    if free:  # So it isn't as said above.
+        raise Failed("failed")
+    made |= {at: sorted(own) for at, own in usual.items() if own}
+    reply["by_edge"] = sorted(made.items())
+
+
+def _corners(face: TopoDS_Face) -> list[gp_Pnt]:
+    return [BRep_Tool.Pnt_s(TopoDS.Vertex(it)) for it in each(number(face, VERTEX))]
+
+
+def _along(edges: list[TopoDS_Edge], place: gp_Pnt) -> tuple[int, gp_Pnt]:
+    """Which of these edges is nearest to a place, and where on it that is."""
+    corner = BRepBuilderAPI_MakeVertex(place).Vertex()
+    found = [BRepExtrema_DistShapeShape(corner, edge) for edge in edges]
+    far = [it.Value() for it in found]
+    nearest = far.index(min(far))
+    return nearest, found[nearest].PointOnShape2(1)
+
+
+def _as_one(first: Reply, second: Reply) -> Reply:
+    """What the second one did to what came of the first one, told as one."""
+
+    def through(places: list[int], became: list[list[int]]) -> list[int]:
+        return sorted({after for at in places for after in became[at]})
+
+    def before(what: str, olds: list[list[int]]) -> list[tuple[int, list[int]]]:
+        """What the second one made, by the numbers from before the first one."""
+        was = {at: place for place, news in enumerate(olds) for at in news}
+        if any(at not in was for at, _ in second[what]):
+            raise Failed("failed")
+        return [(was[at], made) for at, made in second[what]]
+
+    def both(what: str, olds: list[list[int]]) -> list[tuple[int, list[int]]]:
+        made = [(at, through(news, second["faces"])) for at, news in first[what]]
+        if not all(news for _, news in made):
+            raise Failed("swallows")
+        return sorted(made + before(what, olds))
+
+    corners = [[at] if at >= 0 else [] for at in first["corners"]]
+    return {
+        "faces": [through(news, second["faces"]) for news in first["faces"]],
+        "edges": [through(news, second["edges"]) for news in first["edges"]],
+        "by_edge": both("by_edge", first["edges"]),
+        "by_corner": both("by_corner", corners),
+        "corners": [
+            second["corners"][at] if at >= 0 else -1 for at in first["corners"]
+        ],
+    }
 
 
 # Curves that end without a handle. Those are infinitely bent there, and stand still, so
