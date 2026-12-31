@@ -13,7 +13,7 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { fileWith, line, sketchForTest } from "@/sketch/tools/editing/sketchForTest";
 
-import { closedShapes, fillings, middleAt } from "./closed";
+import { closedShapes, cutApart, fillings, middleAt } from "./closed";
 
 const curve = (id: string, start: string, end: string, out: Position, back: Position) =>
   ({ id, kind: "curve", start, end, start_handle: out, end_handle: back }) as const;
@@ -108,4 +108,26 @@ test("a loop that doesn't cross itself is still one shape", () => {
     curve("s1", "p1", "p2", [10, 20], [-10, 20]),
   ]);
   expect(closedShapes(bow).map(({ ids }) => ids)).toEqual([["l1", "s1"]]);
+});
+
+const inOrder = (filled: ReturnType<typeof fillings>) =>
+  filled.map(({ outline }) => sizeOf(outline)).toSorted((a, b) => a - b);
+
+test("while it is dragged, the page fills the same areas itself", () => {
+  show(once, found[0]!);
+  const sizes = fillings(once, true).map(({ outline }) => sizeOf(outline));
+  expect(sizes.map(Math.round)).toEqual([75, 75]);
+  show(more, found[1]!);
+  const [moving, still] = [true, false].map((isMoving) => inOrder(fillings(more, isMoving)));
+  expect(moving).toHaveLength(4);
+  moving!.forEach((size, index) => expect(size).toBeCloseTo(still![index]!, 0));
+});
+
+test("a star is cut into what is around it and its middle, which it goes around twice", () => {
+  const star = [0, 2, 4, 1, 3].map((tip): Position => {
+    const angle = (tip * 2 * Math.PI) / 5;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+  const corners = cutApart(star).map(({ length }) => length);
+  expect(corners.toSorted((a, b) => a - b)).toEqual([5, 10]);
 });

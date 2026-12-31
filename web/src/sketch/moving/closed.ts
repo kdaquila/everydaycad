@@ -37,7 +37,9 @@ function joined(sketch: Sketch) {
   return first;
 }
 
-const known = new WeakMap<DrawnLine[], Closed[]>();
+/** The closed shapes, and the loops that cross themselves. */
+type Loops = { closed: Closed[]; crossing: Closed[] };
+const known = new WeakMap<DrawnLine[], Loops>();
 
 /** Which side of a line from a to b a place is on. On the line counts as one of them. */
 const isLeft = (a: Position, b: Position, [x, y]: Position) =>
@@ -141,16 +143,21 @@ function findCrossing(lines: Around) {
  * always give the same. With an eye, they are as smooth as they have to be from there.
  */
 export function closedShapes(sketch: Sketch, eye?: Eye): Closed[] {
+  return loopsIn(sketch, eye).closed;
+}
+
+function loopsIn(sketch: Sketch, eye?: Eye) {
   const lines = finely(linesOf(sketch, solvedIn(sketch)), eye);
-  const found = known.get(lines) ?? findClosed(sketch, lines);
+  const found = known.get(lines) ?? findLoops(sketch, lines);
   known.set(lines, found);
   return found;
 }
 
-function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
+function findLoops(sketch: Sketch, lines: DrawnLine[]): Loops {
   const drawn = new Map(lines.map((line) => [line.id, line.points]));
   const cornerOf = joined(sketch);
   const found: Closed[] = [];
+  const crossing: Closed[] = [];
   const at = new Map<string, { id: string; from: string; to: string; isCurve: boolean }[]>();
   const edges = sketch.shapes.flatMap((shape) => {
     const outline = drawn.get(shape.id);
@@ -191,14 +198,91 @@ function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
     }
     const corners = around.flatMap(({ from, to }) => [from, to]);
     const isLoop = corner === start.from && corners.every((each) => at.get(each)?.length === 2);
-    if (
-      isLoop &&
-      !haveCrossing(around.map(({ id, isCurve }) => ({ points: drawn.get(id)!, isCurve })))
-    )
-      found.push({ ids, outline, key: ids.join() });
+    if (!isLoop) continue;
+    const crosses = haveCrossing(
+      around.map(({ id, isCurve }) => ({ points: drawn.get(id)!, isCurve })),
+    );
+    (crosses ? crossing : found).push({ ids, outline, key: ids.join() });
   }
-  return found;
+  return { closed: found, crossing };
 }
+
+/** With more points than this, cutting a loop apart in every picture of a drag takes too long. */
+const MOST_TO_CUT = 3000;
+
+/** Where two pieces cross. */
+function crossingOf([a, b]: Piece, [c, d]: Piece): Position {
+  const [x, y] = [b[0] - a[0], b[1] - a[1]];
+  const [u, v] = [d[0] - c[0], d[1] - c[1]];
+  const part = ((c[0] - a[0]) * v - (c[1] - a[1]) * u) / (x * v - y * u);
+  return [a[0] + x * part, a[1] + y * part];
+}
+
+/** A loop that crosses itself, cut into loops that don't. */
+export function cutApart(outline: Position[]): Position[][] {
+  const pieces = outline
+    .map((to, index): Piece => [outline.at(index - 1)!, to])
+    .map((piece, index) => ({
+      piece,
+      index,
+      low: Math.min(piece[0][0], piece[1][0]),
+      high: Math.max(piece[0][0], piece[1][0]),
+    }));
+  const cuts = new Map<number, Position[]>();
+  let open: typeof pieces = [];
+  for (const one of pieces.toSorted((a, b) => a.low - b.low)) {
+    open = open.filter(({ high }) => high >= one.low);
+    for (const other of open) {
+      if (!isCrossed(one.piece, other.piece)) continue;
+      const spot = crossingOf(one.piece, other.piece);
+      for (const { index } of [one, other]) cuts.set(index, [...(cuts.get(index) ?? []), spot]);
+    }
+    open.push(one);
+  }
+  const path = pieces.flatMap(({ piece: [[x, y], to], index }) => {
+    const away = (spot: Position) => Math.hypot(spot[0] - x, spot[1] - y);
+    return [...(cuts.get(index) ?? []).toSorted((a, b) => away(a) - away(b)), to];
+  });
+  // Where it crosses, it goes on along the other line. So the parts touch there and never overlap.
+  const after = path.map((_, index) => (index + 1) % path.length);
+  const cutAt = new Set([...cuts.values()].flat());
+  const first = new Map<Position, number>();
+  for (const [index, spot] of path.entries()) {
+    if (!cutAt.has(spot)) continue;
+    const before = first.get(spot);
+    if (before === undefined) first.set(spot, index);
+    else [after[before], after[index]] = [after[index]!, after[before]!];
+  }
+  const seen = new Set<number>();
+  return path.flatMap((_, start) => {
+    const loop: Position[] = [];
+    for (let index = start; !seen.has(index); index = after[index]!) {
+      seen.add(index);
+      loop.push(path[index]!);
+    }
+    return loop.length > 2 ? [loop] : [];
+  });
+}
+
+/** What to fill of loops that cross themselves while they move, as the engine's areas don't follow. */
+export const crossingParts = (sketch: Sketch, eye?: Eye): Closed[] =>
+  loopsIn(sketch, eye).crossing.flatMap(({ ids, outline, key }) => {
+    if (outline.length > MOST_TO_CUT) return [];
+    const parts = cutApart(outline).map((part, index) => ({
+      ids,
+      outline: part,
+      key: `${key} ${index}`,
+    }));
+    // One that lies in another is in its filling already.
+    return parts.filter(
+      (part) =>
+        !parts.some(
+          (other) =>
+            sizeOf(other) > sizeOf(part) &&
+            isInside(other, part.outline[Math.floor(part.outline.length / 2)]!),
+        ),
+    );
+  });
 
 export const isInside = ({ outline }: Pick<Closed, "outline">, spot: Position) =>
   areaAt([{ around: [], size: 0, is_in_whole: true, outlines: [outline] }], spot) !== undefined;
@@ -291,5 +375,5 @@ export function fillings(sketch: Sketch, isMoving: boolean, eye?: Eye): Closed[]
   const inner = outermost(sketch, eye);
   const outer = closedShapes(sketch, eye).filter((shape) => !inner.has(shape));
   // What the engine found is where things were before the drag.
-  return isMoving ? outer : [...outer, ...otherAreas(sketch, eye)];
+  return [...outer, ...(isMoving ? crossingParts : otherAreas)(sketch, eye)];
 }

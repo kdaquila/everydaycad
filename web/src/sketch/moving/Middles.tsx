@@ -7,7 +7,14 @@ import { useEye } from "@/sketch/eye";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { themeColor } from "@/view/themeColor";
 
-import { closedShapes, type Closed, fillings, otherAreas, outermost } from "./closed";
+import {
+  closedShapes,
+  type Closed,
+  crossingParts,
+  fillings,
+  otherAreas,
+  outermost,
+} from "./closed";
 import { useMoving } from "./state";
 
 /** How each filling looks: its color, and how solid that is. */
@@ -49,7 +56,7 @@ export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolea
     () => ({
       filled: fillings(sketch, isMoving, eye),
       inner: outermost(sketch, eye),
-      all: [...closedShapes(sketch, eye), ...(isMoving ? [] : otherAreas(sketch, eye))],
+      all: [...closedShapes(sketch, eye), ...(isMoving ? crossingParts : otherAreas)(sketch, eye)],
       // Not used here, but where things are and which areas there are comes from it.
       built,
     }),
