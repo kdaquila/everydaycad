@@ -94,7 +94,7 @@ export function ExtrudeView() {
   if (!aimed) return null;
   return (
     <OnPlane plane={planeOf(aimed.plane)}>
-      <Area area={aimed.area} look="aimed" />
+      <Area area={aimed.area} sketch={aimed.sketch} look="aimed" />
     </OnPlane>
   );
 }

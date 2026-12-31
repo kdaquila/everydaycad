@@ -3,6 +3,8 @@ import { shownSketches } from "@/plane/pickBase";
 import { flatScreenOf, CORNER_REACH, EDGE_REACH, type FlatBox, type Lens } from "@/view/pick";
 
 import { solvedIn } from "./built";
+import { eyeOn } from "./eye";
+import { finely } from "./fine";
 import { type DrawnLine, linesOf } from "./lines";
 import { pointsOf } from "./tools/editing/reshape";
 
@@ -66,7 +68,7 @@ export function sketchUnder(lens: Lens, x: number, y: number): Sketch | undefine
   for (const { sketch, plane } of shownSketches()) {
     const { canBeNear, offPoint, offLine } = flatScreenOf(lens, plane);
     let near: { off: number; depth: number } | undefined;
-    const lines = linesOf(sketch);
+    const lines = finely(linesOf(sketch), eyeOn(plane));
     const { all, each } = boxesOf(lines);
     if (lines.length && canBeNear(x, y, all, EDGE_REACH))
       for (const [index, { points }] of lines.entries()) {

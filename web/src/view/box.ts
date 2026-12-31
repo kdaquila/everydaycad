@@ -4,6 +4,8 @@ import { create } from "zustand";
 import type { Position, Sketch } from "@/format";
 import type { Solid } from "@/server/shapes";
 import { solvedIn } from "@/sketch/built";
+import { eyeOn } from "@/sketch/eye";
+import { finely } from "@/sketch/fine";
 import { linesOf } from "@/sketch/lines";
 import { type Plane, toSpace } from "@/sketch/plane";
 
@@ -82,7 +84,7 @@ export function itemsIn(box: Box, sketch: Sketch, plane: Plane, lens: Lens): str
     const spot = toScreen(place(at));
     return spot.w > nearest && isInside(box, spot) ? [id] : [];
   });
-  const shapes = linesOf(sketch, solved).filter(({ points: along }) => {
+  const shapes = finely(linesOf(sketch, solved), eyeOn(plane)).filter(({ points: along }) => {
     const places = along.map(place);
     if (!box.takesTouched)
       return places.map(toScreen).every((spot) => spot.w > nearest && isInside(box, spot));

@@ -3,6 +3,7 @@ import { DoubleSide, Shape, Vector2 } from "three";
 
 import type { Position, Sketch } from "@/format";
 import { useBuilt } from "@/sketch/built";
+import { useEye } from "@/sketch/eye";
 import { useEditing } from "@/sketch/tools/editing/editing";
 import { themeColor } from "@/view/themeColor";
 
@@ -39,19 +40,20 @@ const isAll = ({ ids }: Closed, those: ReadonlySet<string>) => ids.every((id) =>
 /** The filled middles of closed shapes, to drag them by. They lie under the lines. */
 export function Middles({ sketch, isMoving }: { sketch: Sketch; isMoving: boolean }) {
   const built = useBuilt();
+  const eye = useEye();
   const aimedAt = useMoving((state) => state.aimed);
   const chosen = useEditing((state) => state.selected);
   const aimed = useMemo(() => new Set(aimedAt), [aimedAt]);
   const selected = useMemo(() => new Set(chosen), [chosen]);
   const { filled, inner, all } = useMemo(
     () => ({
-      filled: fillings(sketch, isMoving),
-      inner: outermost(sketch),
-      all: [...closedShapes(sketch), ...(isMoving ? [] : otherAreas(sketch))],
+      filled: fillings(sketch, isMoving, eye),
+      inner: outermost(sketch, eye),
+      all: [...closedShapes(sketch, eye), ...(isMoving ? [] : otherAreas(sketch, eye))],
       // Not used here, but where things are and which areas there are comes from it.
       built,
     }),
-    [sketch, isMoving, built],
+    [sketch, isMoving, eye, built],
   );
   return (
     <>

@@ -10,6 +10,7 @@ import { themeColor } from "@/view/themeColor";
 import { useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
+import { PlaneContext } from "./eye";
 import { cornersOf, type OnMade, planeSquares, type PlaneSquare } from "./originPlanes";
 import { type Plane, turnOnto } from "./plane";
 
@@ -23,7 +24,7 @@ export const flat = (points: Position[]) => points.flatMap(([x, y]) => [x, y, 0]
 export function OnPlane({ plane, children }: { plane: Plane; children: ReactNode }) {
   return (
     <group position={plane.at} quaternion={turnOnto(plane)}>
-      {children}
+      <PlaneContext value={plane}>{children}</PlaneContext>
     </group>
   );
 }

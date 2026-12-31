@@ -13,6 +13,8 @@ import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { squareOf } from "@/sketch/originPlanes";
 import { type Plane, toSpace } from "@/sketch/plane";
+import { useEye } from "@/sketch/eye";
+import { finer } from "@/sketch/fine";
 import { linesOf } from "@/sketch/lines";
 import { AXIS_COLORS, Planes, Square } from "@/sketch/Planes";
 import { rulesOf } from "@/sketch/rules";
@@ -177,6 +179,7 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
   const { sketch, shape } = itemIn(on) ?? {};
   const plane = sketch && shownPlane(sketch);
   const drawn = shape && plane && linesOf(sketch).find(({ id }) => id === shape.id);
+  const eye = useEye(plane);
   const spot = spotIn(pick);
   // Corners of parts are lit up along with edges and faces, while the mouse is on them.
   const isDot = pick.as === "spot" || (shape && shape.kind !== "line" && spot);
@@ -200,7 +203,14 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
           onTop
         />
       ) : (
-        drawn && <WideLine points={line(plane, ...drawn.points)} color={color} width={5} onTop />
+        drawn && (
+          <WideLine
+            points={line(plane, ...finer(drawn.points, eye))}
+            color={color}
+            width={5}
+            onTop
+          />
+        )
       )}
       {isPicked &&
         outlineOf(on).map((points) => (

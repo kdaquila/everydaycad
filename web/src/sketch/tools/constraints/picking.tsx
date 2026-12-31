@@ -13,7 +13,10 @@ import { useServer } from "@/server/store";
 import { axisNear } from "@/sketch/axes";
 import { placeOf, solvedIn } from "@/sketch/built";
 import { lengthOf, minus } from "@/sketch/handles";
-import { linesOf } from "@/sketch/lines";
+import { eyeOn } from "@/sketch/eye";
+import { finely } from "@/sketch/fine";
+import { around, linesOf } from "@/sketch/lines";
+import { RoundLine } from "@/sketch/RoundLine";
 import { cornersOf, squareAt, squareOf } from "@/sketch/originPlanes";
 import {
   edgeCalled,
@@ -136,7 +139,7 @@ function drawnUnder(
     }),
   );
   const lines = shown.flatMap(({ sketch, plane }) =>
-    linesOf(sketch).map(({ id, points: along }) => {
+    finely(linesOf(sketch), eyeOn(plane)).map(({ id, points: along }) => {
       const pixels = along.map((at) => pixelOf(toSpace(plane, at), lens));
       const off = pixels.slice(1).map((pixel, index) => offLine(x, y, pixels[index]!, pixel));
       return { name: `${sketch.id}/${id}`, off: Math.min(...off) };
@@ -405,7 +408,12 @@ export function Lit({ picks, hovered }: { picks: Pick[]; hovered?: Pick }) {
           <Dot at={[...at, 0]} color={color} size={12} />
         )}
         {at && shape?.radius !== undefined && (
-          <WideLine points={flat(circle(at, shape.radius))} color={color} width={3} onTop />
+          <RoundLine
+            points={around(at, shape.radius, 0, 2 * Math.PI)}
+            color={color}
+            width={3}
+            onTop
+          />
         )}
       </group>
     );
@@ -422,9 +430,9 @@ export function LitEdge({ name, isDashed }: { name: string; isDashed?: boolean }
   const places = new Map(points.map(({ id, at }) => [id, at]));
   const drawn = linesOf({ ...empty, points, shapes }, { points: places, radii: new Map() });
   return drawn.map((line) => (
-    <WideLine
+    <RoundLine
       key={line.id}
-      points={flat(line.points)}
+      points={line.points}
       color="hovered"
       width={3}
       onTop
@@ -432,9 +440,3 @@ export function LitEdge({ name, isDashed }: { name: string; isDashed?: boolean }
     />
   ));
 }
-
-const circle = ([x, y]: Position, radius: number) =>
-  Array.from({ length: 65 }, (_, index): Position => {
-    const angle = (index / 64) * 2 * Math.PI;
-    return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
-  });

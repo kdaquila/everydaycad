@@ -2,6 +2,7 @@ import type { Position, Sketch } from "@/format";
 
 import type { Place } from "./built";
 import { solvedIn } from "./built";
+import { nearestOn } from "./fine";
 import { linesOf } from "./lines";
 
 /** How near the mouse has to be, in pixels. */
@@ -86,19 +87,10 @@ const clamp = (value: number, a: number, b: number) =>
   Math.min(Math.max(value, Math.min(a, b)), Math.max(a, b));
 
 /** The place on a line that is nearest. On a level or upright line it also keeps to the grid. */
-function nearestOn({ points, center }: SnapLine, at: Position, round: (value: number) => number) {
-  let best: { at: Position; off: number } | undefined;
-  points.slice(1).forEach((b, index) => {
-    const a = points[index]!;
-    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    const along = ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
-    const part = clamp(along, 0, 1);
-    const found: Position = [a[0] + dx * part, a[1] + dy * part];
-    const off = Math.hypot(found[0] - at[0], found[1] - at[1]);
-    if (!best || off < best.off) best = { at: found, off };
-  });
+function landOn({ points, center }: SnapLine, at: Position, round: (value: number) => number) {
+  const best = nearestOn(points, at);
   const [start, end] = [points[0], points[1]];
-  if (!best || !start || !end) return undefined;
+  if (!start || !end) return undefined;
   if (points.length === 2) {
     if (Math.abs(start[1] - end[1]) < 1e-6)
       return [clamp(round(at[0]), start[0], end[0]), start[1]] satisfies Position;
@@ -106,7 +98,7 @@ function nearestOn({ points, center }: SnapLine, at: Position, round: (value: nu
       return [start[0], clamp(round(at[1]), start[1], end[1])] satisfies Position;
   }
   if (!center) return best.at;
-  // The pieces of a round line cut its corners, so go out to its real radius.
+  // The pieces of a round edge cut its corners, so go out to its real radius.
   const radius = Math.hypot(start[0] - center[0], start[1] - center[1]);
   const [dx, dy] = [best.at[0] - center[0], best.at[1] - center[1]];
   const stretch = radius / (Math.hypot(dx, dy) || 1);
@@ -151,8 +143,8 @@ export function snap(
     let nearest: { off: number; at: Position; name: string } | undefined;
     for (const line of targets.lines) {
       // By how far away the line itself is, however far along it the grid moves the point.
-      const free = nearestOn(line, at, (value) => value);
-      const spot = nearestOn(line, at, round);
+      const free = landOn(line, at, (value) => value);
+      const spot = landOn(line, at, round);
       if (!free || !spot) continue;
       const off = offBy(free);
       if (off < Math.min(LINE_REACH, nearest?.off ?? Infinity))

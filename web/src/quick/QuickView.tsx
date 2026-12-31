@@ -8,6 +8,7 @@ import { useMadePlanes } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { around } from "@/sketch/lines";
 import { planeSquares } from "@/sketch/originPlanes";
+import { RoundLine } from "@/sketch/RoundLine";
 import { flat, OnPlane, Planes, Square } from "@/sketch/Planes";
 import { Dot } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -42,14 +43,14 @@ function outlineOf({ kind, width, depth, diameter }: Draft, [x, y]: Position): P
 }
 
 function Outline({ draft, spot, color }: { draft: Draft; spot: Spot; color: string }) {
-  const points = flat(outlineOf(draft, spot.at));
+  const points = outlineOf(draft, spot.at);
   const middle = useMemo((): [number, number, number] => [...spot.at, 0], [spot]);
   const plane = planeOn(spot);
   if (!plane) return null;
   return (
     <OnPlane plane={plane}>
       <Dot at={middle} color={color} size={8} />
-      {points.length > 0 && <WideLine points={points} color={color} width={3} onTop />}
+      {points.length > 0 && <RoundLine points={points} color={color} width={3} onTop />}
     </OnPlane>
   );
 }
@@ -57,11 +58,11 @@ function Outline({ draft, spot, color }: { draft: Draft; spot: Spot; color: stri
 /** The outline of a pipe, where it starts. */
 function PipeStart({ draft }: { draft: Draft }) {
   const base = baseOf(draft);
-  const points = flat(outlineOf(draft, [0, 0]));
+  const points = outlineOf(draft, [0, 0]);
   if (!base || !points.length) return null;
   return (
     <OnPlane plane={base.plane}>
-      <WideLine points={points} color="selected" width={3} onTop />
+      <RoundLine points={points} color="selected" width={3} onTop />
     </OnPlane>
   );
 }

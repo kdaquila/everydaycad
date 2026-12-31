@@ -17,6 +17,8 @@ import { pipeOf, useQuick } from "@/quick/state";
 import { openedUp } from "@/section/shown";
 import type { Solid } from "@/server/shapes";
 import { solvedIn } from "@/sketch/built";
+import { eyeOn } from "@/sketch/eye";
+import { finely, finer } from "@/sketch/fine";
 import { linesOf } from "@/sketch/lines";
 import { toSpace } from "@/sketch/plane";
 import { newWidthId } from "@/state/edits";
@@ -108,7 +110,8 @@ export function lineOf(on: string, draft: PathDraft): number[] | Float32Array | 
   if (!sketch || !shape) return edgeCalled(on, solidsBefore(draft))?.line;
   const plane = shownPlane(sketch);
   const line = linesOf(sketch).find(({ id }) => id === shape.id);
-  return plane && line?.points.flatMap((at) => toSpace(plane, at).toArray());
+  if (!plane || !line) return undefined;
+  return finer(line.points, eyeOn(plane)).flatMap((at) => toSpace(plane, at).toArray());
 }
 
 const CLOSE = 1e-6;
@@ -147,7 +150,7 @@ function shapeUnder({ id: own, sketch: outline }: PathDraft, lens: Lens, x: numb
   const drawn = shownSketches()
     .filter(({ sketch }) => sketch.id !== outline && !isAfter({ on: `${sketch.id}/` }, own))
     .flatMap(({ sketch, plane }) =>
-      linesOf(sketch).flatMap(({ id, points }) => {
+      finely(linesOf(sketch), eyeOn(plane)).flatMap(({ id, points }) => {
         const pixels = points.map((at) => pixelOf(toSpace(plane, at), lens));
         return pixels
           .slice(1)

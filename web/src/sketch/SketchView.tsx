@@ -21,6 +21,7 @@ import { WideSegments } from "@/view/WideSegments";
 
 import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
+import { useFinely } from "./eye";
 import { type DrawnLine, linesOf } from "./lines";
 import { loosePoints } from "./pickClosed";
 import { PictureView } from "./PictureView";
@@ -49,9 +50,9 @@ function Lines({
   colorOf: (id: string) => string;
   width: number;
 }) {
+  const lines = useFinely(useMemo(() => linesOf(sketch, solvedIn(sketch, built)), [sketch, built]));
   const { loose, held } = useMemo(() => {
     const ofDrawing = new Set(sketch.shapes.flatMap(({ id, drawing }) => (drawing ? [id] : [])));
-    const lines = linesOf(sketch, solvedIn(sketch, built));
     const isHeld = ({ id, isConstruction }: DrawnLine) => ofDrawing.has(id) && !isConstruction;
     return {
       loose: lines
@@ -59,7 +60,7 @@ function Lines({
         .map((line) => ({ ...line, flat: flat(line.points) })),
       held: lines.filter(isHeld),
     };
-  }, [sketch, built]);
+  }, [sketch, lines]);
   return (
     <>
       {held.length > 0 && <HeldLines lines={held} colorOf={colorOf} width={width} />}

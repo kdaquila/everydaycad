@@ -2,15 +2,16 @@ import type { Position, Sketch } from "@/format";
 
 import { type Solved, solvedIn } from "./built";
 import { conicAt, endsOf, rhoOf } from "./conic";
+import { sampled } from "./fine";
 import { handleAt } from "./handles";
 import { asDrawn } from "./mirroring";
 
-const PIECES = 64; // in a whole circle, or a curve
+const PIECES = 64; // in a whole circle, or a curve. The engine uses the same number.
 
 /** A shape of a sketch, ready to draw or to snap to. */
 export interface DrawnLine {
   id: string;
-  /** Two for a straight line, and close together along anything else. */
+  /** Two for a straight line, and evenly along anything else. `finely` adds more where that shows. */
   points: Position[];
   /** Of a circle or an arc. */
   center?: Position;
@@ -20,10 +21,10 @@ export interface DrawnLine {
 /** From one angle to another, both in radians. */
 export function around([x, y]: Position, radius: number, from: number, to: number): Position[] {
   const count = Math.max(2, Math.ceil((Math.abs(to - from) / (2 * Math.PI)) * PIECES));
-  return Array.from({ length: count + 1 }, (_, index) => {
-    const angle = from + ((to - from) * index) / count;
+  return sampled((t) => {
+    const angle = from + (to - from) * t;
     return [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
-  });
+  }, count);
 }
 
 /** A cubic curve, with its handles measured from their own points. */
@@ -34,8 +35,7 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
     [to[0] + back[0], to[1] + back[1]],
     to,
   ] as const;
-  return Array.from({ length: PIECES + 1 }, (_, index): Position => {
-    const t = index / PIECES;
+  return sampled((t) => {
     const parts = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3] as const;
     const along = (axis: 0 | 1) =>
       held[0][axis] * parts[0] +
@@ -43,7 +43,7 @@ function bend(from: Position, to: Position, out: Position, back: Position) {
       held[2][axis] * parts[2] +
       held[3][axis] * parts[3];
     return [along(0), along(1)];
-  });
+  }, PIECES);
 }
 
 /** Without the rhos, those are as they are written. */
@@ -93,10 +93,8 @@ function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
     if (shape.kind === "conic") {
       const ends = endsOf(points, shape);
       if (!ends) return [];
-      const along = Array.from({ length: PIECES + 1 }, (_, index) =>
-        conicAt(ends, rhoOf(shape, solved), index / PIECES),
-      );
-      return [{ ...line, points: along }];
+      const rho = rhoOf(shape, solved);
+      return [{ ...line, points: sampled((t) => conicAt(ends, rho, t), PIECES) }];
     }
     const center = points.get(shape.center);
     if (!center) return [];

@@ -2,7 +2,7 @@ import { notHidden } from "@/hiding/look";
 import { Vector3 } from "three";
 import { create } from "zustand";
 
-import { areaAt, areasOf } from "@/area/areas";
+import { areaSeenAt } from "@/area/drawn";
 import type { OutlinePlace, OutlineSection, Position } from "@/format";
 import { hover } from "@/model/selection";
 import { isAfter, nameOf, pickOf } from "@/plane/bases";
@@ -10,6 +10,8 @@ import { baseUnder, closest, offLine, pixelOf } from "@/plane/pickBase";
 import { spotIn } from "@/plane/reading";
 import type { AreaShape } from "@/server/messages";
 import { solvedIn, useBuilt } from "@/sketch/built";
+import { eyeOn } from "@/sketch/eye";
+import { finely } from "@/sketch/fine";
 import { type DrawnLine, linesOf } from "@/sketch/lines";
 import { meet, planeOf, toSpace } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
@@ -63,8 +65,9 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
   const found = notHidden(baseDocument()?.steps ?? []).flatMap((step) => {
     const shape = step.kind === "sketch" ? sketches.get(step.id) : undefined;
     if (!shape || isAfter({ on: `${step.id}/` }, draft.id)) return [];
-    const spot = meet(planeOf(shape.plane), ray);
-    const area = spot && areaAt(areasOf(step.id), spot.at);
+    const plane = planeOf(shape.plane);
+    const spot = meet(plane, ray);
+    const area = spot && areaSeenAt(step.id, spot.at, eyeOn(plane));
     return area && !area.problem ? [{ sketch: step.id, area, distance: spot.distance }] : [];
   });
   // The sketches are all drawn over the parts, so the closest one is the one to take. Of those in one
@@ -85,11 +88,12 @@ function drawnAround(section: OutlineSection) {
   const ids = new Set(
     areasIn(section).flatMap(({ around }) => around.map((name) => name.replace(/^-/, ""))),
   );
+  const plane = planeOf(shape.plane);
   return {
     sketch,
-    plane: planeOf(shape.plane),
+    plane,
     shapes: sketch.shapes.filter(({ id }) => ids.has(id)),
-    lines: linesOf(sketch).filter(({ id }) => ids.has(id)),
+    lines: finely(linesOf(sketch), eyeOn(plane)).filter(({ id }) => ids.has(id)),
   };
 }
 

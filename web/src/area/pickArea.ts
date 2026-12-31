@@ -1,10 +1,11 @@
 import type { AreaShape } from "@/server/messages";
 import { useBuilt } from "@/sketch/built";
+import { eyeOn } from "@/sketch/eye";
 import { meet, planeOf } from "@/sketch/plane";
 import { lensOf, pixelIn } from "@/view/lens";
 import { rayAt } from "@/view/pick";
 
-import { areaAt, areasOf } from "./areas";
+import { areaSeenAt } from "./drawn";
 import { aimAt, toggleArea } from "./mode";
 import { useAreas } from "./state";
 
@@ -14,8 +15,10 @@ function under(element: HTMLElement, mouse: { x: number; y: number }) {
   const sketch = useAreas.getState().picking?.sketch;
   const shape = useBuilt.getState().sketches.get(sketch ?? "");
   const { x, y } = pixelIn(element, mouse);
-  const spot = shape && meet(planeOf(shape.plane), rayAt(lensOf(element), x, y));
-  return spot && areaAt(areasOf(sketch), spot.at);
+  if (!shape) return undefined;
+  const plane = planeOf(shape.plane);
+  const spot = meet(plane, rayAt(lensOf(element), x, y));
+  return spot && areaSeenAt(sketch, spot.at, eyeOn(plane));
 }
 
 /** What the mouse was on here. The list lights areas up as well. */

@@ -1,6 +1,9 @@
 import { areaAt, areasOf, isUpToDate } from "@/area/areas";
+import { outlinesFrom, shapesAround } from "@/area/drawn";
 import type { Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
+import { openEye } from "@/sketch/eye";
+import { type Eye, finely } from "@/sketch/fine";
 import { endsAt } from "@/sketch/handles";
 import { type DrawnLine, linesOf } from "@/sketch/lines";
 
@@ -36,12 +39,59 @@ function joined(sketch: Sketch) {
 
 const known = new WeakMap<DrawnLine[], Closed[]>();
 
+/** For each first line of a loop, all lines of that loop as they were, and the answer. */
+const crossed = new WeakMap<Position[], { lines: Position[][]; crosses: boolean }>();
+
+function crossesItself(lines: Position[][], outline: Position[]) {
+  const last = crossed.get(lines[0]!);
+  const isKnown =
+    last?.lines.length === lines.length && lines.every((line, index) => line === last.lines[index]);
+  if (isKnown) return last.crosses;
+  const crosses = hasCrossing(outline);
+  crossed.set(lines[0]!, { lines, crosses });
+  return crosses;
+}
+
+/** Which side of a line from a to b a place is on. On the line counts as one of them. */
+const isLeft = (a: Position, b: Position, [x, y]: Position) =>
+  (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
+
+/** Whether an outline crosses itself. From left to right, each piece is held against those beside it. */
+function hasCrossing(outline: Position[]) {
+  const count = outline.length;
+  const pieces = outline.map((b, index) => {
+    const a = outline[(index || count) - 1]!;
+    return { index, a, b, from: Math.min(a[0], b[0]), to: Math.max(a[0], b[0]) };
+  });
+  pieces.sort((one, other) => one.from - other.from);
+  let open: typeof pieces = [];
+  for (const piece of pieces) {
+    const { index, a, b, from } = piece;
+    const [low, high] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    const beside: typeof pieces = [];
+    for (const other of open) {
+      if (other.to < from) continue;
+      beside.push(other);
+      const { a: c, b: d } = other;
+      if ((c[1] < low && d[1] < low) || (c[1] > high && d[1] > high)) continue;
+      const apart = Math.abs(index - other.index);
+      // Neighbors have a corner in common.
+      if (apart === 1 || apart === count - 1) continue;
+      if (isLeft(a, b, c) !== isLeft(a, b, d) && isLeft(c, d, a) !== isLeft(c, d, b)) return true;
+    }
+    beside.push(piece);
+    open = beside;
+  }
+  return false;
+}
+
 /**
- * Circles, and lines that go round in one loop without anything else joined to them. The last
- * answer is remembered, as the same lines always give the same.
+ * Circles, and lines that go round in one loop without anything else joined to them. One that crosses
+ * itself has more than one middle, and those are areas. The last answer is remembered, as the same lines
+ * always give the same. With an eye, they are as smooth as they have to be from there.
  */
-export function closedShapes(sketch: Sketch): Closed[] {
-  const lines = linesOf(sketch, solvedIn(sketch));
+export function closedShapes(sketch: Sketch, eye?: Eye): Closed[] {
+  const lines = finely(linesOf(sketch, solvedIn(sketch)), eye);
   const found = known.get(lines) ?? findClosed(sketch, lines);
   known.set(lines, found);
   return found;
@@ -83,7 +133,14 @@ function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
       edge = at.get(corner)?.find(({ id }) => !seen.has(id));
     }
     const corners = around.flatMap(({ from, to }) => [from, to]);
-    if (corner === start.from && corners.every((each) => at.get(each)?.length === 2))
+    const isLoop = corner === start.from && corners.every((each) => at.get(each)?.length === 2);
+    if (
+      isLoop &&
+      !crossesItself(
+        ids.map((id) => drawn.get(id)!),
+        outline,
+      )
+    )
       found.push({ ids, outline, key: ids.join() });
   }
   return found;
@@ -113,22 +170,26 @@ function allJoined(sketch: Sketch, ids: string[]) {
 }
 
 /** The areas that lines cut out where no closed shape is, such as in a box with a line across it. */
-export const otherAreas = (sketch: Sketch): Closed[] => {
+export const otherAreas = (sketch: Sketch, eye?: Eye): Closed[] => {
   if (!isUpToDate(sketch.id)) return [];
   const closed = new Set(closedShapes(sketch).flatMap(({ ids }) => ids));
-  return areasOf(sketch.id).flatMap(({ around, outlines: [outline] }) => {
-    const ids = [...new Set(around.map((name) => name.replace(/^-/, "")))];
+  const lines = linesOf(sketch, solvedIn(sketch));
+  return areasOf(sketch.id).flatMap((area) => {
+    const ids = [...shapesAround(area)];
+    const [outline] = area.outlines;
     if (!outline || ids.every((id) => closed.has(id))) return [];
-    return [{ ids, outline, key: [...ids, ...outline.slice(0, 2)].join() }];
+    const [fine = outline] = outlinesFrom(area, lines, eye);
+    return [{ ids, outline: fine, key: [...ids, ...outline.slice(0, 2)].join() }];
   });
 };
 
 /** The shapes whose middle this place is in. The smallest one wins, as it lies on the others. */
 export function middleAt(sketch: Sketch, spot: Position): string[] | undefined {
-  const within = closedShapes(sketch).filter((shape) => isInside(shape, spot));
+  const eye = openEye();
+  const within = closedShapes(sketch, eye).filter((shape) => isInside(shape, spot));
   const smallest = within.toSorted((a, b) => sizeOf(a) - sizeOf(b))[0];
   if (smallest) return smallest.ids;
-  const area = otherAreas(sketch).find((each) => isInside(each, spot));
+  const area = otherAreas(sketch, eye).find((each) => isInside(each, spot));
   return area && allJoined(sketch, area.ids);
 }
 
@@ -145,10 +206,10 @@ function boxOf({ outline }: Closed) {
 }
 
 /** The outermost shape that each closed shape is in, for those that are inside another one. */
-export function outermost(sketch: Sketch): Map<Closed, Closed> {
+export function outermost(sketch: Sketch, eye?: Eye): Map<Closed, Closed> {
   const outer: { shape: Closed; size: number; box: ReturnType<typeof boxOf> }[] = [];
   const found = new Map<Closed, Closed>();
-  const all = closedShapes(sketch).map((shape) => ({
+  const all = closedShapes(sketch, eye).map((shape) => ({
     shape,
     size: sizeOf(shape),
     box: boxOf(shape),
@@ -172,9 +233,9 @@ export function outermost(sketch: Sketch): Map<Closed, Closed> {
 }
 
 /** What to fill in. A shape inside another one is in its filling already. */
-export function fillings(sketch: Sketch, isMoving: boolean): Closed[] {
-  const inner = outermost(sketch);
-  const outer = closedShapes(sketch).filter((shape) => !inner.has(shape));
+export function fillings(sketch: Sketch, isMoving: boolean, eye?: Eye): Closed[] {
+  const inner = outermost(sketch, eye);
+  const outer = closedShapes(sketch, eye).filter((shape) => !inner.has(shape));
   // What the engine found is where things were before the drag.
-  return isMoving ? outer : [...outer, ...otherAreas(sketch)];
+  return isMoving ? outer : [...outer, ...otherAreas(sketch, eye)];
 }

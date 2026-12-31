@@ -13,6 +13,8 @@ import { PLANE_NAMES } from "@/model/origin";
 import { visibleSolids } from "@/section/shown";
 import { useWindow } from "@/state/window";
 import { solvedIn } from "@/sketch/built";
+import { eyeOn } from "@/sketch/eye";
+import { finely } from "@/sketch/fine";
 import { linesOf } from "@/sketch/lines";
 import { squareAt } from "@/sketch/originPlanes";
 import { meet, toSpace } from "@/sketch/plane";
@@ -139,7 +141,7 @@ export function lineUnder(
   fits: (on: string) => boolean = () => true,
 ) {
   const drawn = shownSketches().flatMap(({ sketch, plane }) =>
-    linesOf(sketch).flatMap(({ id, points }) => {
+    finely(linesOf(sketch), eyeOn(plane)).flatMap(({ id, points }) => {
       const on = `${sketch.id}/${id}`;
       const thing = fits(on) ? pickInSketch(kind, on, homeOf(sketch, baseDocument())) : undefined;
       if (!thing) return [];
