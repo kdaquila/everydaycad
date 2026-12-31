@@ -1,3 +1,4 @@
+import { lastSaved } from "@/saving/lastSaved";
 import { create } from "zustand";
 
 import { isHolding, judge, stopHolding } from "@/extrude/look";
@@ -7,9 +8,7 @@ import { isSameShape } from "@/model/isSameShape";
 import { shownNow } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { useServer } from "@/server/store";
-import { baseDocument, baseFile, lastSaved, withMade } from "@/saving/made";
-import { builtBefore } from "@/saving/solidsBefore";
-import { useFile } from "@/state/file";
+import { useFile, currentDocument, openFile } from "@/state/file";
 
 import { fileWith } from "./choices";
 import { useInsert } from "./state";
@@ -32,15 +31,15 @@ export const copiesMade = () => copies;
 /** The file with what is in the panel, or else as it was saved last. */
 function want(): LookState["wanted"] {
   const { draft } = useInsert.getState();
-  const [file, document] = [baseFile(), baseDocument()];
+  const [file, document] = [openFile(), currentDocument()];
   if (!draft || !file || document?.id !== draft.documentId) return undefined;
   const there = new Set(document.parts.map(({ id }) => id));
   const made = fileWith(draft, file, document, {
-    solids: builtBefore()?.parts ?? [],
+    solids: useServer.getState().solids?.parts ?? [],
     there: shownNow().flatMap(({ solid }) => (there.has(solid.id) ? [solid] : [])),
   });
   if (!made) return lastSaved(draft.id);
-  const next = withMade(made);
+  const next = made;
   const parts = next.file.documents.find(({ id }) => id === document.id)?.parts ?? [];
   copies = draft.id ? made.parts : parts.flatMap(({ id }) => (there.has(id) ? [] : [id]));
   return next;

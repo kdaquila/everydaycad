@@ -1,4 +1,4 @@
-import { useBaseDocument } from "@/saving/made";
+import { useCurrentDocument } from "@/state/file";
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
 
@@ -21,6 +21,7 @@ import { Said } from "@/pieces/Said";
 import { isResting, nameOfPlace, nameOfSection, PICK_POINT, whyNotReady } from "./choices";
 import { type Trouble, useLook, useMeeting } from "./look";
 import {
+  useOk,
   addOutline,
   canTurn,
   choose,
@@ -360,8 +361,9 @@ function Corners({
 
 /** The panel of the loft that is being made or changed. */
 export function LoftTool() {
+  const ok = useOk();
   const draft = useLoft((state) => state.draft);
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   const { look, wanted } = useLook();
   useIsUpToDate(undefined); // Whether a sketch has areas changes with this.
   if (!draft || !document) return null;
@@ -372,6 +374,7 @@ export function LoftTool() {
       key={draft.id ?? ""}
       title={name ?? "Loft"}
       onClose={closeLoft}
+      ok={ok}
       needs={whyNotReady(draft, document)}
       scrolls
       keepsFocus

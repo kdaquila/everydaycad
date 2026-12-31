@@ -1,3 +1,4 @@
+import { useCurrentDocument } from "@/state/file";
 import { cn } from "cn";
 
 import type { EcadDocument } from "@/format";
@@ -7,7 +8,6 @@ import { Outcome, PickedRow } from "@/pieces/picked";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 
 import { useOnCopies } from "./copies";
@@ -22,6 +22,7 @@ import {
 } from "./choices";
 import { type Trouble, useLook } from "./look";
 import {
+  useOk,
   addSize,
   chooseEdge,
   chooseKind,
@@ -132,8 +133,9 @@ const NONE: Trouble[] = [];
 
 /** The panel of the fillet or chamfer that is being made or changed. */
 export function BlendTool() {
+  const ok = useOk();
   const draft = useBlend((state) => state.draft);
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
   const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
@@ -145,6 +147,7 @@ export function BlendTool() {
       key={draft.id ?? ""}
       title={name ?? TOOL}
       onClose={closeBlend}
+      ok={ok}
       needs={whyNotReady(draft)}
       scrolls
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}

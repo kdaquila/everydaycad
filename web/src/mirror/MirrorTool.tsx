@@ -1,3 +1,4 @@
+import { useCurrentDocument } from "@/state/file";
 import { Choices, Problem, picker, row } from "@/array/ArrayTool";
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
@@ -8,14 +9,13 @@ import { iconOf } from "@/pieces/stepIcon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { nameOf, pickOrigin } from "@/plane/bases";
-import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { ORIGIN_PLANES } from "@/sketch/plane";
 
 import { hasCoil, whyNotReady } from "./choices";
 import { type Trouble, useLook } from "./look";
-import { chooseAcross, chooseNew, chooseOf, closeMirror, leaveOut, pickFor } from "./mode";
+import { useOk, chooseAcross, chooseNew, chooseOf, closeMirror, leaveOut, pickFor } from "./mode";
 import { aimAt } from "./pick";
 import { type Draft, useAimedPlane, useMirroring } from "./state";
 
@@ -200,8 +200,9 @@ const NONE: Trouble[] = [];
 
 /** The panel that mirrors a part, or features of one. */
 export function MirrorTool() {
+  const ok = useOk();
   const draft = useMirroring((state) => state.draft);
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   const { look, wanted } = useLook();
   // All that the panel says goes by these.
   useServer((state) => state.solids);
@@ -217,6 +218,7 @@ export function MirrorTool() {
       key={id ?? ""}
       title={name ?? "Mirror"}
       onClose={closeMirror}
+      ok={ok}
       needs={whyNotReady(draft)}
       scrolls
       keepsFocus

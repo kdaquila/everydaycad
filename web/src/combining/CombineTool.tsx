@@ -1,3 +1,4 @@
+import { openFile, useCurrentDocument } from "@/state/file";
 import { cn } from "cn";
 
 import { listed, namesOf } from "@/deleting/words";
@@ -7,7 +8,6 @@ import { CheckField, LabelledRow, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { baseFile, useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
 import { Said } from "@/pieces/Said";
@@ -15,6 +15,7 @@ import { Said } from "@/pieces/Said";
 import { movedSince, OPERATIONS, partsFor, type Resting, restingWith } from "./choices";
 import { lookNow, useLook } from "./look";
 import {
+  useOk,
   chooseOperation,
   choosePart,
   closeCombine,
@@ -116,7 +117,7 @@ function Others({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** What becomes of all that is about the parts that go into the other one. */
 function WhatRests({ draft, document }: { draft: Draft; document: EcadDocument }) {
-  const file = baseFile();
+  const file = openFile();
   if (!file || draft.keep || !draft.others.length) return null;
   const rests: Resting = restingWith(draft, file, document);
   const { joints, groups, smaller, repainted } = rests;
@@ -220,17 +221,19 @@ function Panel({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** The panel that joins whole parts, cuts one with others, or keeps what they share. */
 export function CombineTool() {
+  const ok = useOk();
   const { draft } = useCombine();
   useServer((state) => state.connection);
   useServer((state) => state.engine);
   useBuilt();
   useLook();
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   if (!draft || !document) return null;
   return (
     <ToolPanel
       title={draft.before?.name ?? "Combine"}
       onClose={closeCombine}
+      ok={ok}
       needs={whyNotReady(draft)}
       keepsFocus
       scrolls

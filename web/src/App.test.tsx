@@ -114,16 +114,17 @@ test("shortcuts stay out of the way while typing", async () => {
   expect(useView.getState().pose).toEqual(HOME);
 });
 
-test("Esc keeps a variable that has all it needs, and makes nothing of a name alone", async () => {
+test("Enter makes a variable, and Esc gives it up", async () => {
   act(startVariable);
 
-  await user.type(screen.getByLabelText("Name"), "wall{Escape}");
+  await user.type(screen.getByLabelText("Name"), "wall");
+  await user.type(screen.getByLabelText(/^Value/), "3{Escape}");
   expect(useNewVariable.getState().draft).toBeUndefined();
   expect(variables()).toEqual([]);
 
   act(startVariable);
   await user.type(screen.getByLabelText("Name"), "wall");
-  await user.type(screen.getByLabelText(/^Value/), "3{Escape}");
+  await user.type(screen.getByLabelText(/^Value/), "3{Enter}");
   expect(useNewVariable.getState().draft).toBeUndefined();
   expect(variables()).toEqual(["wall = 3"]);
 });
@@ -294,13 +295,13 @@ test("a mouse click doesn't leave the keyboard on a button", async () => {
 
 const isAsked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-test("leaving saves a new variable, and asks while that is on its way", () => {
+test("leaving asks first while there is something in the panel for a new variable", () => {
   act(startVariable);
   expect(isAsked()).toBe(false);
 
   act(() => type({ name: "wall", value: "3" }));
-  act(() => void isAsked());
-  expect(variables()).toEqual(["wall = 3"]);
+  expect(isAsked()).toBe(true);
+  expect(variables()).toEqual([]);
 });
 
 test("leaving asks first while the open file isn't saved", () => {

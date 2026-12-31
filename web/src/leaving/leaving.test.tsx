@@ -186,13 +186,27 @@ const panels = {
   },
 };
 const each = Object.entries(panels);
+/** Those that make something new, which is only there after OK. */
+const makes = (name: string) => name === "hole" || name === "box";
 const goToLid = () => act(() => showDocument({ id: "lid", name: "Lid" }));
 
-test.each(each)("a changed %s is kept, and its panel closes", (_, panel) => {
+test.each(each.filter(([name]) => !makes(name)))(
+  "a changed %s is kept, and its panel closes",
+  (_, panel) => {
+    act(panel.begin);
+    act(panel.change);
+    goToLid();
+    expect(panel.saved()).toMatchObject(panel.done);
+    expect(shown()).toBe("Lid");
+    expect(panel.now()).toBeUndefined();
+  },
+);
+
+test.each(each.filter(([name]) => makes(name)))("a new %s is given up", (_, panel) => {
   act(panel.begin);
   act(panel.change);
   goToLid();
-  expect(panel.saved()).toMatchObject(panel.done);
+  expect(openFile()).toBe(file);
   expect(shown()).toBe("Lid");
   expect(panel.now()).toBeUndefined();
 });
@@ -276,12 +290,12 @@ test("what can't be used is said, and the file keeps the last one that could", (
   expect(useWindow.getState().notice).toContain("The last change wasn't kept.");
 });
 
-test("a new variable is saved too", () => {
+test("a new variable is given up", () => {
   act(startVariable);
   act(() => typeVariable({ name: "wall" }));
   act(() => typeVariable({ value: "3" }));
   act(() => showFile("other.ecad.json"));
-  expect(openFile()?.variables).toMatchObject([{ name: "wall", value: 3 }]);
+  expect(openFile()?.variables).toEqual([]);
   expect(useNewVariable.getState().draft).toBeUndefined();
   expect(open).toHaveBeenCalledWith("other.ecad.json");
 });

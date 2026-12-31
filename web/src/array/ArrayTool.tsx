@@ -8,10 +8,9 @@ import { iconOf } from "@/pieces/stepIcon";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { isLine, itemIn, nameOf, ORIGIN_AXES, pickOrigin } from "@/plane/bases";
-import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
-import { sketchIn } from "@/state/file";
+import { sketchIn, useCurrentDocument } from "@/state/file";
 import { PathRow } from "@/sweep/SweepFields";
 import { arrayAs } from "@/sweep/pickPath";
 import { Said } from "@/pieces/Said";
@@ -19,6 +18,7 @@ import { Said } from "@/pieces/Said";
 import { ASK_WHAT, isEmpty, SHAPES, sizeProblem, whyNotReady } from "./choices";
 import { type Trouble, type TroubleField, useLook } from "./look";
 import {
+  useOk,
   choose,
   chooseAxis,
   chooseKind,
@@ -473,8 +473,9 @@ const NONE: Trouble[] = [];
 
 /** The panel that repeats features of a part, or whole parts. */
 export function ArrayTool() {
+  const ok = useOk();
   const draft = useArray((state) => state.draft);
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   const { look, wanted } = useLook();
   // All that the panel says goes by these.
   useServer((state) => state.solids);
@@ -488,6 +489,7 @@ export function ArrayTool() {
       key={id ?? ""}
       title={name ?? "Array"}
       onClose={closeArray}
+      ok={ok}
       needs={whyNotReady(draft)}
       scrolls
       keepsFocus

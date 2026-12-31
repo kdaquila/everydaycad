@@ -1,4 +1,4 @@
-import type { StoreApi, UseBoundStore } from "zustand";
+import { create, type StoreApi, type UseBoundStore } from "zustand";
 
 import { holdPreview } from "@/extrude/look";
 import type { EcadFile } from "@/format";
@@ -9,23 +9,25 @@ import { useServer } from "@/server/store";
 import * as files from "@/state/file";
 import { say } from "@/state/window";
 
-import { followMadeIds, isTampered, type Made, madeNow, noteMade, setMade } from "./made";
 import { addPanel } from "./panels";
 import { forgetTyping, isHeld, typingLeft, whenFinished } from "./typing";
 
 /*
- * Saves what is in the panel of a tool as it changes. There is no OK, so undo is what takes something
- * back. The rules:
+ * What every panel has in common that makes or changes something.
+ *
+ * Something new is only shown until OK or Enter, which put it in the file as one step to undo and close
+ * the panel. Closing it in any other way gives it up, also when another tool takes over.
+ *
+ * Something that is there already has no OK. Each change is saved as it is made:
  *
  * - The engine looks at it first. Something that can't work isn't saved, and the panel says why.
  * - What is typed waits for a short pause, and what is dragged until the mouse lets go.
  * - Leaving in any way saves the rest at once.
- * - Each time is one step to undo. After that, the panel shows what it had then. If that takes back
- *   the making of the step itself, there is nothing left to change, so the panel closes.
+ * - Each time is one step to undo. After that, the panel shows what it had then.
  */
 
 interface Draft {
-  /** The step, joint or group, if it was there already when the panel opened. */
+  /** The step, joint or group that is changed. Something new has none. */
   id?: string;
   /** Whether something was changed here that isn't saved yet. */
   isTouched: boolean;
@@ -41,12 +43,7 @@ interface Tool<Panel extends Draft> {
   /** What Esc does, if the panel doesn't close at once. */
   escape?: () => void;
   useDraft: UseBoundStore<StoreApi<{ draft?: Panel }>>;
-  /**
-   * Whether it has all it needs as soon as it opens. Then it waits for a choice, or for Enter, as
-   * opening a panel shouldn't make anything.
-   */
-  waitsForChoice?: boolean;
-  /** What the file has to be, from `withMade`. */
+  /** What the file has to be. */
   want: () => Wanted | undefined;
   /** Whether the engine has looked at this version, and what it found wrong. */
   isChecked: (file: EcadFile) => boolean;
@@ -64,17 +61,8 @@ interface Tool<Panel extends Draft> {
   isWaiting?: () => boolean;
   /** Called once a change is in the file. */
   saved?: () => void;
-  /** Goes on with what was made as something that is there already, as someone else changed it too.
-   * Without this, the panel closes. */
-  settle?: (id: string) => void;
   /** Selects what was made or changed, when the panel closes. */
   pick?: (id: string) => void;
-}
-
-/** Whether something with this id is in the document that is shown. */
-function isInDocument(id: string) {
-  const { steps = [], joints = [], rigid_groups: groups = [] } = files.currentDocument() ?? {};
-  return [...steps, ...joints, ...groups].some((each) => each.id === id);
 }
 
 const pickStep = (id: string) => {
@@ -88,7 +76,7 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
   const { useDraft, want, isChecked, problem, clear, remember, pick = pickStep } = tool;
 
   /** What the panel had when the file was like this. */
-  let shown = new WeakMap<EcadFile, { draft: Panel; bringBack?: () => void; made?: Made }>();
+  let shown = new WeakMap<EcadFile, { draft: Panel; bringBack?: () => void }>();
   /** Whether it didn't work when the panel opened. Then a part of the repair is worth saving too. */
   let wasBroken = false;
   let isSaving = false;
@@ -96,12 +84,24 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   const draftNow = () => useDraft.getState().draft;
 
-  const isUntouched = (draft: Panel) => Boolean(tool.waitsForChoice && !draft.id && !madeNow());
+  const isNew = (draft = draftNow()) => draft !== undefined && !draft.id;
 
-  /** What isn't saved yet. */
-  function unsaved() {
+  /** Why OK can't make something new, if it can't. */
+  const useRefusal = create<{ whyNot?: string }>(() => ({}));
+  function whyNotMade(draft: Panel) {
+    const reason = tool.whyNotReady(draft);
+    const next = reason ? undefined : want();
+    return reason ?? (next && isWrong(next.file) ? problem() : undefined);
+  }
+  function noteRefusal() {
     const draft = draftNow();
-    if (!draft || ((draft.id || isUntouched(draft)) && !draft.isTouched)) return undefined;
+    const whyNot = draft && isNew(draft) ? whyNotMade(draft) : undefined;
+    if (whyNot !== useRefusal.getState().whyNot) useRefusal.setState({ whyNot });
+  }
+
+  /** What was changed about something that is there, and isn't saved yet. */
+  function unsaved() {
+    if (!draftNow()?.id || !draftNow()?.isTouched) return undefined;
     const next = want();
     if (!next?.step || isSame(next.file, files.openFile())) return undefined;
     return { file: next.file, step: next.step };
@@ -109,22 +109,15 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   function note() {
     const [file, draft] = [files.openFile(), draftNow()];
-    // Undoing the making of something closes the panel, so there is nothing to go back to.
-    if (file && draft && (draft.id || madeNow()))
-      shown.set(file, { draft, bringBack: remember?.(), made: madeNow() });
+    if (file && draft?.id) shown.set(file, { draft, bringBack: remember?.() });
   }
 
   function save(next: { file: EcadFile; step: string }) {
-    const before = madeNow();
     const file = holdPreview(next.file, next.step);
     isSaving = true;
-    if (!draftNow()?.id) noteMade(next.file, file, next.step);
     files.saveExtrude(() => file);
     isSaving = false;
-    if (files.openFile() !== file) {
-      setMade(before); // It was refused.
-      return;
-    }
+    if (files.openFile() !== file) return; // It was refused.
     const draft = draftNow();
     if (draft?.isTouched) useDraft.setState({ draft: { ...draft, isTouched: false } });
     tool.saved?.();
@@ -136,11 +129,10 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   /** What goes on once the engine has answered, such as closing the panel. */
   let afterwards: (() => void) | undefined;
-  /** Whether that is going on now. Then it says what went wrong, as nobody could see it before. */
-  let hasWaited = false;
 
   function waitsFor(then: () => void) {
-    if (!draftNow() || !tool.isWaiting?.()) return false;
+    // Something new is given up, so there is nothing to wait for.
+    if (isNew() || !draftNow() || !tool.isWaiting?.()) return false;
     afterwards = then;
     return true;
   }
@@ -149,13 +141,12 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     if (!afterwards || tool.isWaiting?.()) return;
     const then = afterwards;
     afterwards = undefined;
-    hasWaited = true;
     then();
-    hasWaited = false;
   }
 
   function check() {
     clearTimeout(timer);
+    noteRefusal();
     goOn();
     if (isSaving || isHeld() || !draftNow()) return;
     const next = unsaved();
@@ -180,35 +171,66 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     clearTimeout(timer);
     afterwards = undefined;
     forgetTyping();
-    setMade(undefined);
     shown = new WeakMap();
     notePanel();
   }
 
-  function close(isGivingWay = false) {
-    const draft = draftNow();
-    if (!draft || (!isGivingWay && waitsFor(() => close()))) return;
-    const isThere = draft.id !== undefined || madeNow() !== undefined;
-    const lost =
-      flush() ?? ((isThere || hasWaited) && draft.isTouched ? tool.whyNotReady(draft) : undefined);
-    const id = draft.id ?? madeNow()?.id;
+  /** The view keeps showing the file as it is, without what was tried. */
+  function closePanel() {
     const file = files.openFile();
     if (file) holdPreview(file);
     clear();
-    if (lost) say(`The last change wasn't kept. ${lost}`);
-    if (!isGivingWay && id) pick(id);
   }
 
-  /** Enter also closes it, but first says what is missing or wrong, so that it can be put right. */
+  function close(isGivingWay = false) {
+    const draft = draftNow();
+    if (!draft) return;
+    if (isNew(draft)) {
+      clear();
+      return;
+    }
+    if (!isGivingWay && waitsFor(() => close())) return;
+    const lost = flush() ?? (draft.isTouched ? tool.whyNotReady(draft) : undefined);
+    closePanel();
+    if (lost) say(`The last change wasn't kept. ${lost}`);
+    if (!isGivingWay && draft.id) pick(draft.id);
+  }
+
+  /** Puts something new in the file, or says why that can't be. */
+  function finish() {
+    const draft = draftNow();
+    if (!draft || !isNew(draft)) return;
+    const reason = whyNotMade(draft);
+    if (reason) {
+      say(reason);
+      return;
+    }
+    // What it starts with is as good as chosen now.
+    if (!draft.isTouched) useDraft.setState({ draft: { ...draft, isTouched: true } });
+    if (tool.isWaiting?.()) {
+      afterwards = finish;
+      return;
+    }
+    const next = want();
+    if (!next?.step) return;
+    const file = holdPreview(next.file, next.step);
+    clear(); // First, or it would follow its own change.
+    files.saveExtrude(() => file);
+    if (files.openFile() === file) pick(next.step);
+  }
+
+  /** Enter does what OK does. Without one it closes the panel, but first says what is wrong. */
   function enter() {
     const draft = draftNow();
     if (!draft) return;
-    if (isUntouched(draft)) useDraft.setState({ draft: { ...draft, isTouched: true } });
+    if (isNew(draft)) {
+      finish();
+      return;
+    }
     const next = unsaved();
-    const isOpen = draft.isTouched || !(draft.id ?? madeNow());
     const reason =
       (next && isWrong(next.file) ? problem() : undefined) ??
-      (isOpen ? tool.whyNotReady(draft) : undefined);
+      (draft.isTouched ? tool.whyNotReady(draft) : undefined);
     if (reason) say(reason);
     else close();
   }
@@ -249,11 +271,8 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
   function goBack(file: EcadFile, before: EcadFile | null) {
     const then = shown.get(file);
     if (then) {
-      setMade(then.made);
       then.bringBack?.();
       useDraft.setState({ draft: { ...then.draft, isTouched: false } });
-    } else if (madeNow()) {
-      clear();
     } else if (draftNow()?.id) {
       // It was opened later than that. What is in the file goes over what it had at the last save.
       const last = before && shown.get(before);
@@ -266,34 +285,31 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
   useServer.subscribe((now, was) => {
     if (now.file === was.file || !now.file || isSaving || !draftNow()) return;
     if (now.name !== was.name) return; // The tool closes by itself.
-    if (now.newIds && now.newIds !== was.newIds) {
-      followMadeIds(now.newIds, now.file);
-      return;
-    }
+    if (now.newIds && now.newIds !== was.newIds) return;
     if (files.isGoingBack()) {
       goBack(now.file, was.file);
       return;
     }
-    const [made, last] = [madeNow(), was.file && shown.get(was.file)];
-    if (!made || !isTampered(now.file, made)) {
-      // Going back to this version brings back the panel as it was saved the last time.
-      if (last) shown.set(now.file, { ...last, made });
-      return;
-    }
-    const { id } = made;
-    setMade(undefined);
-    const isThere = isInDocument(id);
-    if (isThere && tool.settle) tool.settle(id);
-    else clear();
+    // Going back to this version brings back the panel as it was saved the last time.
+    const last = was.file && shown.get(was.file);
+    if (last) shown.set(now.file, last);
   });
+  // Whether it can be made can change with the file, and with what the engine says about that.
+  useServer.subscribe(noteRefusal);
 
   addPanel({
     isOpen: () => draftNow() !== undefined,
     close,
     waitsFor,
-    isWaiting: tool.isWaiting,
+    isUnsaved: () => Boolean(isNew() ? draftNow()?.isTouched : tool.isWaiting?.()),
     enter,
     escape: tool.escape,
   });
-  return { close, flush };
+  /** What the panel's OK does with something new. What is there already has no OK. */
+  function useOk() {
+    const isShown = useDraft(({ draft }) => isNew(draft));
+    const { whyNot } = useRefusal();
+    return isShown ? { run: finish, whyNot } : undefined;
+  }
+  return { close, finish, useOk };
 }

@@ -1,3 +1,4 @@
+import { useCurrentDocument } from "@/state/file";
 import { Operation } from "@/extrude/ExtrudeTool";
 import type { EcadDocument } from "@/format";
 import { useWorth } from "@/model/worth";
@@ -6,13 +7,12 @@ import { Outcome } from "@/pieces/Outcome";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { nameOf } from "@/plane/bases";
 import { useServer } from "@/server/store";
-import { useBaseDocument } from "@/saving/made";
 import { CORNERS, PathRow } from "@/sweep/SweepFields";
 import { Said } from "@/pieces/Said";
 
 import { LOST, PICK_START, planeOn, problemsIn, whyNotReady } from "./choices";
 import { problemAt, problemNow, useLook } from "./look";
-import { choose, chooseOperation, choosePath, closeQuick, isTurned } from "./mode";
+import { useOk, choose, chooseOperation, choosePath, closeQuick, isTurned } from "./mode";
 import { type Guide, startOfPath } from "./pipe";
 import { type Draft, type Kind, SIZES, type Sizes, useQuick } from "./state";
 
@@ -85,8 +85,9 @@ function On({ spot, document }: { spot: Draft["spot"]; document: EcadDocument })
 
 /** The panel of the quick solid that is being made. */
 export function QuickTool() {
+  const ok = useOk();
   const draft = useQuick((state) => state.draft);
-  const document = useBaseDocument();
+  const document = useCurrentDocument();
   const state = useLook(); // What the engine found.
   useWorth(); // And what formulas come to.
   useServer(({ solids }) => solids); // The face can be gone.
@@ -97,6 +98,7 @@ export function QuickTool() {
     <ToolPanel
       title={TITLES[kind]}
       onClose={closeQuick}
+      ok={ok}
       needs={whyNotReady(draft)}
       // The click in the view comes first, and then the sizes.
       keepsFocus={kind === "pipe" || !isPlaced}

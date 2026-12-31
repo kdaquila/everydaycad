@@ -12,11 +12,13 @@ import { Tip } from "./Tip";
 
 interface Props {
   title: string;
-  /** Closes it. What was done is saved already, so this takes nothing back. */
+  /** Closes it. Changes are saved already, so this takes nothing back, unless there is an OK. */
   onClose: () => void;
+  /** For something new, which is only made by OK. Then closing it is Cancel. */
+  ok?: { run: () => void; whyNot?: string };
   /** For something that is done once, such as an export. It gets a button, and Enter does it too. */
   action?: { name: string; run: () => void; whyNot?: string };
-  /** What still has to be chosen before there is anything to save. */
+  /** What still has to be chosen before there is anything to save. OK says that by itself. */
   needs?: string;
   /** Leaves the keyboard with the view, instead of going to the first field. */
   keepsFocus?: boolean;
@@ -61,7 +63,8 @@ function showsProblem(content: HTMLElement) {
 
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
-  const { title, onClose, needs, action } = props;
+  const { title, onClose, ok, needs, action } = props;
+  const done = ok ?? action;
   const { keepsFocus, isSecond, scrolls, children } = props;
   const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
@@ -69,7 +72,7 @@ export function ToolPanel(props: Props) {
   const content = useRef<HTMLDivElement>(null);
   /** Why Enter did nothing, until the next thing you do. */
   const [refusal, setRefusal] = useState<{ text: string; reason?: string }>();
-  const reason = action ? action.whyNot : needs;
+  const reason = done ? done.whyNot : needs;
   if (refusal && refusal.reason !== reason) setRefusal(undefined);
   const isRefused = useWindow(({ notice }) => Boolean(notice) && notice === refusal?.text);
   useEffect(
@@ -90,7 +93,7 @@ export function ToolPanel(props: Props) {
     first?.select();
   }, [keepsFocus]);
 
-  const isSaving = !action;
+  const isSaving = !done;
   useEffect(() => {
     const element = form.current;
     if (!element || !isSaving) return undefined;
@@ -162,10 +165,10 @@ export function ToolPanel(props: Props) {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (action?.whyNot) {
-          say(action.whyNot);
+        if (done?.whyNot) {
+          say(done.whyNot);
           afterEnter();
-        } else action?.run();
+        } else done?.run();
       }}
     >
       <header
@@ -175,11 +178,27 @@ export function ToolPanel(props: Props) {
         onDoubleClick={() => setPlace(startingPlace(isSecond))}
       >
         <span className="mr-auto">{title}</span>
-        <Tip name="Close" shortcut="Esc">
+        {ok && (
+          <Tip name="OK" shortcut="Enter" whyNot={ok.whyNot}>
+            <button
+              type="submit"
+              aria-label="OK"
+              className="flex h-full w-10 items-center justify-center bg-ok text-on-accent hover:brightness-110 aria-disabled:bg-raised aria-disabled:text-unavailable"
+            >
+              <Icon name="check" />
+            </button>
+          </Tip>
+        )}
+        <Tip name={ok ? "Cancel" : "Close"} shortcut="Esc">
           <button
             type="button"
-            aria-label="Close"
-            className="flex h-full w-10 items-center justify-center text-muted hover:bg-raised hover:text-text"
+            aria-label={ok ? "Cancel" : "Close"}
+            className={cn(
+              "flex h-full w-10 items-center justify-center",
+              ok
+                ? "text-error-text hover:bg-error hover:text-on-accent"
+                : "text-muted hover:bg-raised hover:text-text",
+            )}
             onClick={onClose}
           >
             <Icon name="close" />
@@ -201,7 +220,7 @@ export function ToolPanel(props: Props) {
             </p>
           )}
           {children}
-          {needs && (
+          {needs && !ok && (
             // What is wrong with a field comes first, and is mostly the same.
             <p className="text-small text-muted group-has-[p.text-error-text]/content:hidden">
               {needs}

@@ -11,7 +11,6 @@ import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select } from "@/model/selection";
 import { isAfter, isInFile, straightAt } from "@/plane/bases";
 import type { AreaShape } from "@/server/messages";
-import { baseDocument, madeNow } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
@@ -57,7 +56,8 @@ const HELIX = { pitch: "5", coils: "5", height: "25" };
 
 // Starting
 
-const sketches = () => baseDocument()?.steps.filter((step) => step.kind === "sketch") ?? [];
+const sketches = () =>
+  files.currentDocument()?.steps.filter((step) => step.kind === "sketch") ?? [];
 
 export const whyNotExtrude = () =>
   files.whyNoDocument() ??
@@ -66,7 +66,7 @@ export const whyNotExtrude = () =>
 /** Starts with the sketch that is selected, or else with the only one that nothing uses yet. */
 const start = (kind: Draft["kind"]) => () => {
   if (mustWait(start(kind))) return;
-  const document = baseDocument();
+  const document = files.currentDocument();
   const selected = files.sketchIn(document, selectedStep());
   const canBe = ({ id }: Sketch) => kind !== "sweep" || areasOf(id).length > 0;
   const [unused, ...others] = sketches().filter(
@@ -110,7 +110,7 @@ function begin(draft: Draft) {
 
 /** Without a kind, either will do. */
 export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) {
-  const step = files.extrudeIn(baseDocument(), id);
+  const step = files.extrudeIn(files.currentDocument(), id);
   const isRight = step && (!kind || step.kind === kind);
   const what = kind === "revolve" || kind === "sweep" ? `a ${kind}` : "an extrude";
   return files.whyNoDocument() ?? (isRight ? undefined : `Select ${what} in the list first.`);
@@ -120,7 +120,7 @@ export function whyNotEditExtrude(id: string | undefined, kind?: Draft["kind"]) 
 export function editExtrude(id: string | undefined) {
   if (mustWait(() => editExtrude(id))) return;
   const problem = whyNotEditExtrude(id);
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.extrudeIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -251,7 +251,7 @@ function axisFor({ target, sketch: before }: Draft, sketch: Sketch) {
 /** Takes another sketch, whole or only one area of it. */
 export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== undefined) {
   const { draft } = get();
-  const document = baseDocument();
+  const document = files.currentDocument();
   const sketch = files.sketchIn(document, id);
   if (!draft || !sketch) return;
   const made = madeBefore(document);
@@ -288,7 +288,7 @@ export function chooseSketch(id: string, area?: AreaShape, isTouched = area !== 
 
 export function chooseOperation(operation: Extrude["operation"]) {
   const { draft } = get();
-  const document = baseDocument();
+  const document = files.currentDocument();
   if (!draft) return;
   const problem = whyNotOperation(operation, draft, document);
   if (problem) {
@@ -316,7 +316,7 @@ export function chooseGoes(goes: Goes) {
 export function chooseFollows(follows: Draft["follows"]) {
   const { draft } = get();
   if (!draft || draft.follows === follows) return;
-  const sketch = files.sketchIn(baseDocument(), draft.sketch);
+  const sketch = files.sketchIn(files.currentDocument(), draft.sketch);
   const isHelix = follows === "helix";
   const target = isHelix && sketch ? (draft.target ?? axisFor(draft, sketch)) : draft.target;
   choose({
@@ -338,7 +338,7 @@ function turnToFace() {
 /** Whether a face is on the side that the sketch faces, or on neither. */
 function sideOf(name: string) {
   const { draft } = get();
-  const sketch = files.sketchIn(baseDocument(), draft?.sketch);
+  const sketch = files.sketchIn(files.currentDocument(), draft?.sketch);
   const place = sketch && placeOf(sketch);
   if (!place) return 0;
   const { plane } = place;
@@ -413,12 +413,12 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close } = makeSaver({
+const { close, finish, useOk } = makeSaver({
   useDraft: useExtrude,
   want: wantSaved,
   isChecked,
   problem: problemNow,
-  whyNotReady: (draft) => whyNotReady(draft, baseDocument()),
+  whyNotReady: (draft) => whyNotReady(draft, files.currentDocument()),
   watch: (check) => useLook.subscribe(check),
   remember() {
     const { picking } = useAreas.getState();
@@ -428,23 +428,18 @@ const { close } = makeSaver({
   /** From then on the areas are those in the file, so that someone else can change them too. */
   saved() {
     const { picking } = useAreas.getState();
-    const id = get().draft?.id ?? madeNow()?.id;
+    const id = get().draft?.id;
     const step = files.extrudeIn(files.currentDocument(), id);
     if (step && picking?.isChanged)
       useAreas.setState({ picking: { ...picking, chosen: listed(step), isChanged: false } });
   },
-  settle(id) {
-    const { draft } = get();
-    const step = files.extrudeIn(baseDocument(), id);
-    if (!draft || !step) return;
-    // As if it had been opened from the list, with what was chosen here since.
-    set({ draft: { ...draftOf(step, draft.documentId), isTouched: false } });
-    showAreas(step.sketch, listed(step));
-  },
 });
 
-/** Closes the panel. All that was done stays. */
+/** Closes the panel. Changes to something that was there stay, and something new is given up. */
 export const closeExtrude = () => close();
+/** Makes what is new. */
+export const finishExtrude = () => finish();
+export { useOk };
 
 // An area that is picked or left out is a change like any other.
 useAreas.subscribe(({ picking }, { picking: before }) => {
@@ -461,7 +456,7 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.extrudeIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
     clear();
@@ -495,7 +490,7 @@ function follow() {
 function findAgain() {
   const { draft } = get();
   const { solids, isBuilding } = useServer.getState();
-  const step = files.extrudeIn(baseDocument(), draft?.id);
+  const step = files.extrudeIn(files.currentDocument(), draft?.id);
   if (!draft?.lost || draft.target || !solids || isBuilding || !step) return;
   const at = `documents/${draft.documentId}/steps/${step.id}`;
   const isWrong = solids.problems.some(({ where }) => `${where}/`.startsWith(`${at}/`));

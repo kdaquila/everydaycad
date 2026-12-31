@@ -6,10 +6,8 @@ import { partsWith } from "@/move/mode";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { type NewId, newId, newIdOf, putRigidGroup } from "@/state/edits";
-import { baseDocument, baseFile, withMade } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
-import { builtBefore } from "@/saving/solidsBefore";
 import { useBuilt } from "@/sketch/built";
 import { settled } from "@/state/removing";
 import * as files from "@/state/file";
@@ -87,9 +85,9 @@ export function togglePart(id: string | undefined) {
 
 export function whyNotDone({ id, parts }: Draft) {
   if (parts.length < 2) return "Pick at least two parts.";
-  const same = baseDocument()?.rigid_groups?.find(
-    (group) => group.id !== id && isSame(inOrder(group.parts), parts),
-  );
+  const same = files
+    .currentDocument()
+    ?.rigid_groups?.find((group) => group.id !== id && isSame(inOrder(group.parts), parts));
   return same ? `${same.name} holds these together already.` : whyNotPlaced();
 }
 
@@ -103,7 +101,7 @@ function nextName(groups: RigidGroup[] = []) {
 /** The file with it. What is held together goes by where the parts are, so that is written down too. */
 function want() {
   const { draft } = get();
-  const [file, document] = [baseFile(), baseDocument()];
+  const [file, document] = [files.openFile(), files.currentDocument()];
   if (!draft || !file || document?.id !== draft.documentId) return undefined;
   if (whyNotDone(draft) || isUnbuilt()) return undefined;
   const group = files.rigidGroupIn(document, draft.id);
@@ -111,12 +109,12 @@ function want() {
   const id = group?.id ?? newId(file, "rigid_group", name);
   // Those that a combine used up are out of it for now, but come back into it.
   const resting = group?.parts.filter((part) => usedUp(document).has(part)) ?? [];
-  const placed = settled(file, document.id, builtBefore()?.placed ?? []);
+  const placed = settled(file, document.id, useServer.getState().solids?.placed ?? []);
   const next = { ...group, id, name, parts: [...draft.parts, ...resting] };
-  return withMade({ file: putRigidGroup(placed, document.id, next), step: id });
+  return { file: putRigidGroup(placed, document.id, next), step: id };
 }
 
-const { close } = makeSaver({
+const { close, finish, useOk } = makeSaver({
   useDraft: useGrouping,
   want,
   isChecked: () => true,
@@ -128,15 +126,14 @@ const { close } = makeSaver({
   },
   watch: (check) => void useBuilt.subscribe(check),
   clear,
-  settle(id) {
-    const group = files.rigidGroupIn(files.currentDocument(), id);
-    if (group) begin(inOrder(group.parts), { id, before: group });
-  },
   pick: (id) => select({ kind: "rigid_group", part: "", name: id }),
 });
 
-/** Closes the panel. All that was done stays. */
+/** Closes the panel. Changes to something that was there stay, and something new is given up. */
 export const closeRigidGroup = () => close();
+/** Makes what is new. */
+export const finishRigidGroup = () => finish();
+export { useOk };
 
 function clear() {
   if (!isGrouping()) return;

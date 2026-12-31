@@ -4,14 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import { App } from "@/App";
 import { startExtrude } from "@/extrude/mode";
 import type { Variable } from "@/format";
-import { showVersion } from "@/leaving/moves";
 import { newFile } from "@/state/edits";
 import { type ServerState, useServer } from "@/server/store";
-import { openFile, undo } from "@/state/file";
+import { openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { closeVariable, startVariable, useNewVariable } from "./newVariable";
+import { finishVariable, startVariable, useNewVariable } from "./newVariable";
 
 /* The New variable panel, which saves as it goes. The engine here knows no name but `pi`. */
 
@@ -29,7 +28,7 @@ beforeEach(() => {
   const askSketch = async (_: string, { variables, formulas }: Asked) => {
     await new Promise<void>((resolve) => answers.push(resolve));
     const results = formulas.map((name: string) => {
-      const value = String(variables.find((each) => each.name === name)?.value ?? "");
+      const value = String(variables.find((each) => each.name === name)?.value ?? name);
       return value.includes("zzz") ? { problem: "zzz isn't a variable." } : { value: 1 };
     });
     return { kind: "worked_out", results };
@@ -57,54 +56,34 @@ const wait = async () => {
 const inFile = () => openFile()?.variables.map(({ name, value }) => `${name} = ${value}`);
 const isAsked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-test("a formula that can't work is said, and the last value that did stays", async () => {
-  type("Name", "wall");
-  type("Value", "5");
-  await wait();
-  type("Value", "5 + zzz");
-  await wait();
-  expect(screen.getByRole("form").textContent).toContain("zzz isn't a variable.");
-  expect(inFile()).toEqual(["wall = 5"]);
-  act(() => void undo()); // Only what was typed.
-  expect(field("Value").value).toBe("5");
-  expect(inFile()).toEqual(["wall = 5"]);
-  type("Value", "5 + zzz");
-  await wait();
-  act(closeVariable);
-  expect(useWindow.getState().notice).toBe("The last change wasn't kept. zzz isn't a variable.");
-  expect(inFile()).toEqual(["wall = 5"]);
-});
-
-test("another tool and the page itself wait for what the engine is looking at", async () => {
+test("a variable is there after OK, and not before", async () => {
   type("Name", "wall");
   type("Value", "pi * 2");
-  act(startExtrude);
-  expect(isAsked()).toBe(true);
+  await wait();
   expect(inFile()).toEqual([]);
-  await letAnswer();
+  expect(isAsked()).toBe(true);
+  act(finishVariable);
   expect(inFile()).toEqual(["wall = pi * 2"]);
   expect(useNewVariable.getState().draft).toBeUndefined();
 });
 
-test("another name from elsewhere doesn't make it two variables", async () => {
+test("a formula that can't work is said, and isn't made", async () => {
   type("Name", "wall");
+  type("Value", "5 + zzz");
+  await wait();
+  expect(screen.getByRole("form").textContent).toContain("zzz isn't a variable.");
+  act(finishVariable);
+  expect(useWindow.getState().notice).toBe("zzz isn't a variable.");
+  expect(inFile()).toEqual([]);
   type("Value", "5");
-  await wait();
-  type("Value", "12 +");
-  await wait();
-  act(() => useServer.setState({ file: { ...openFile()!, variables: [{ name: "w", value: 5 }] } }));
-  type("Value", "13");
-  await wait();
-  expect(inFile()).toEqual(["w = 13"]);
+  act(finishVariable);
+  expect(inFile()).toEqual(["wall = 5"]);
 });
 
-test("going back to an old version waits too", async () => {
+test("another tool gives up a new variable", () => {
   type("Name", "wall");
-  type("Value", "pi * 2");
-  const go = vi.fn<() => void>();
-  act(() => showVersion(go));
-  expect(go).not.toHaveBeenCalled();
-  await letAnswer();
-  expect(inFile()).toEqual(["wall = pi * 2"]);
-  expect(go).toHaveBeenCalledOnce();
+  type("Value", "5");
+  act(startExtrude);
+  expect(useNewVariable.getState().draft).toBeUndefined();
+  expect(inFile()).toEqual([]);
 });

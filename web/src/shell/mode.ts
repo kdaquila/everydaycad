@@ -7,7 +7,6 @@ import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
 import { awake } from "@/state/combining";
-import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -32,7 +31,7 @@ export const whyNotShell = () =>
 export function startShell() {
   if (mustWait(() => startShell())) return;
   const { selected } = useSelection.getState();
-  const document = baseDocument();
+  const document = files.currentDocument();
   const parts = shownParts().map(({ solid }) => solid.id);
   const [one, ...others] = new Set(selected.map(({ part }) => part).filter(Boolean));
   const picked = others.length ? undefined : one;
@@ -61,13 +60,13 @@ function begin(draft: Draft) {
 
 export const whyNotEditShell = (id: string | undefined) =>
   files.whyNoDocument() ??
-  (files.shellIn(baseDocument(), id) ? undefined : "Select a shell in the list first.");
+  (files.shellIn(files.currentDocument(), id) ? undefined : "Select a shell in the list first.");
 
 /** Opens a shell. If a face of it is lost, it asks for another one. */
 export function editShell(id: string | undefined) {
   if (mustWait(() => editShell(id))) return;
   const problem = whyNotEditShell(id);
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.shellIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -182,7 +181,7 @@ export function chooseFace(thing: Picked | null) {
   if (kind !== "face") say(askForFace(draft));
   else if (isOnlyCounted(name)) say(TWINS);
   else if (part !== draft.part && (draft.id || hasFaces(draft))) {
-    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is a face of another part. This shell is for ${own ?? "one part"}.`);
   } else takeFace({ ...draft, part }, name);
 }
@@ -222,21 +221,18 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close } = makeSaver({
+const { close, finish, useOk } = makeSaver({
   useDraft: useShell,
   ...saving,
-  waitsForChoice: true, // The only part would be hollow right away.
   whyNotReady: (draft) => whyNotReady(draft),
   clear,
-  settle(id) {
-    const { draft } = get();
-    const step = files.shellIn(baseDocument(), id);
-    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
-  },
 });
 
-/** Closes the panel. All that was done stays. */
+/** Closes the panel. Changes to something that was there stay, and something new is given up. */
 export const closeShell = () => close();
+/** Makes what is new. */
+export const finishShell = () => finish();
+export { useOk };
 
 // Keeping up with the file
 
@@ -254,7 +250,7 @@ const chosen = (draft: Draft) => ({
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.shellIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
     clear();

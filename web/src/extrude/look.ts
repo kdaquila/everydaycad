@@ -1,9 +1,9 @@
+import { lastSaved } from "@/saving/lastSaved";
 import { create } from "zustand";
 
 import { useAreas } from "@/area/state";
 import type { EcadDocument, EcadFile } from "@/format";
 import { isSame } from "@/isSame";
-import { baseDocument, baseFile, lastSaved, madeNow, withMade } from "@/saving/made";
 import { knownBefore } from "@/model/before";
 import { builtNow } from "@/model/early";
 import { makeAsker } from "@/model/asking";
@@ -58,21 +58,21 @@ export const before = (file: EcadFile, home: string, id: string): EcadFile => ({
 /** What the file has to be with what is in the panel. */
 export function wantSaved() {
   const { draft } = useExtrude.getState();
-  const [file, document] = [baseFile(), baseDocument()];
+  const [file, document] = [openFile(), currentDocument()];
   if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
   const next = fileWith(draft, file, document);
-  return next ? withMade(next) : lastSaved(draft.id);
+  return next ?? lastSaved(draft.id);
 }
 
 /** What has to be in the view. What it goes up to or along is picked from what was there before it. */
 function want(): LookState["wanted"] {
   const { draft } = useExtrude.getState();
-  const [file, document] = [baseFile(), baseDocument()];
+  const [file, document] = [openFile(), currentDocument()];
   if (!draft || !file || document?.id !== draft.documentId) return undefined;
   if (draft.id && (draft.isPickingTarget || draft.isPickingPath))
     return { file: before(file, document.id, draft.id) };
   // The lines for a new sweep are found without what is in the view.
-  if (draft.isPickingTarget) return madeNow() ? { file } : undefined;
+  if (draft.isPickingTarget) return undefined;
   return wantSaved();
 }
 

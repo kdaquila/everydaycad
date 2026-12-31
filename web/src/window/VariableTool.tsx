@@ -1,9 +1,10 @@
 import { NumberField, TextField } from "@/pieces/fields";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useSketch } from "@/sketch/state";
+import { nameProblem } from "@/state/file";
 import {
   closeVariable,
-  nameProblemIn,
+  finishVariable,
   type,
   useNewVariable,
   valueProblemIn,
@@ -11,27 +12,27 @@ import {
 } from "@/variables/newVariable";
 
 export function VariableTool() {
-  const { draft } = useNewVariable(); // All of it, as the engine's answer comes in later.
+  const { draft } = useNewVariable();
   const isSketch = useSketch(({ isPicking, open }) => isPicking || open !== undefined);
   if (!draft) return null;
-  const { name, value, description, made } = draft;
+  const { name, value, description } = draft;
   return (
     <ToolPanel
       title="New variable"
       onClose={closeVariable}
-      needs={whyNotMade(draft)}
+      ok={{ run: finishVariable, whyNot: whyNotMade(draft) }}
       isSecond={isSketch}
     >
       <TextField
         label="Name"
         value={name}
-        problem={name || made !== undefined ? nameProblemIn(draft) : undefined}
+        problem={name ? nameProblem(name) : undefined}
         onChange={(typed) => type({ name: typed })}
       />
       <NumberField
         label="Value"
         value={value}
-        problem={value || made !== undefined ? valueProblemIn(draft) : undefined}
+        problem={value ? valueProblemIn(draft) : undefined}
         onChange={(typed) => type({ value: typed })}
       />
       <TextField

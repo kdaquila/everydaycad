@@ -4,8 +4,7 @@ import { itemIn, shownPlane } from "@/plane/bases";
 import { closest, pixelOf } from "@/plane/pickBase";
 import { solvedIn } from "@/sketch/built";
 import { toSpace } from "@/sketch/plane";
-import { baseDocument } from "@/saving/made";
-import { sketchIn } from "@/state/file";
+import { sketchIn, currentDocument } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { CORNER_REACH } from "@/view/pick";
@@ -39,7 +38,7 @@ export function nameOfPoint(about: string) {
 
 /** Every point that can be picked, and where it is in the view. */
 export function pointsOf(draft: Draft | undefined) {
-  const sketch = sketchIn(baseDocument(), draft?.sketch);
+  const sketch = sketchIn(currentDocument(), draft?.sketch);
   const plane = sketch && shownPlane(sketch);
   if (!plane) return [];
   return [...solvedIn(sketch).points].map(([id, at]) => ({

@@ -18,7 +18,7 @@ import { JointTool } from "@/joint/JointTool";
 import { GroupTool } from "@/grouping/GroupTool";
 import { browser } from "@/leaving/folders";
 import { isBringing } from "@/sketch/bringing/state";
-import { isPanelWaiting } from "@/saving/panels";
+import { isPanelUnsaved } from "@/saving/panels";
 import * as files from "@/state/file";
 import { DraftDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
@@ -64,7 +64,7 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
   finishField();
   files.finish();
   // The lines of a drawing that is being brought in aren't in the file yet.
-  const isTyping = isBringing() || isPanelWaiting() || hasUnusableText();
+  const isTyping = isBringing() || isPanelUnsaved() || hasUnusableText();
   // A size that was just typed is tried first, and saved after that.
   const isTrying = isAdding() || useSizing.getState().box !== undefined;
   // The server keeps a draft while it runs, but nobody finds it there after closing the page for good.

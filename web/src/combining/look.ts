@@ -1,3 +1,4 @@
+import { lastSaved } from "@/saving/lastSaved";
 import { create } from "zustand";
 
 import { isWaiting } from "@/duplicating/look";
@@ -7,11 +8,10 @@ import { isSame } from "@/isSame";
 import { makeAsker } from "@/model/asking";
 import { jointOf, stepOf } from "@/model/effects";
 import { usePreview } from "@/model/preview";
-import { baseDocument, baseFile, lastSaved, madeNow, withMade } from "@/saving/made";
 import type { PlacedPart, Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
-import { useFile } from "@/state/file";
+import { useFile, currentDocument, openFile } from "@/state/file";
 
 import { fileWith } from "./choices";
 import { useCombine } from "./state";
@@ -39,15 +39,15 @@ export const useLook = create<LookState>(() => ({}));
 const { getState: get, setState: set } = useLook;
 
 /**
- * Where joints had put the parts when the engine last built them. Once the step is saved, the parts
- * that it used aren't in the model any more, so nothing newer says where they were.
+ * Where joints had put the parts when the engine last built them. Once a change is saved, the parts
+ * that it uses aren't in the model any more, so nothing newer says where they were.
  */
 let placed: PlacedPart[] | undefined;
 
 /** Until the engine is done with the open file, nobody knows where its joints put the parts. */
 function notePlaces() {
   if (!useCombine.getState().draft) placed = undefined;
-  else if (!isWaiting() && !madeNow()) placed = useServer.getState().solids?.placed ?? [];
+  else if (!isWaiting()) placed = useServer.getState().solids?.placed ?? [];
 }
 
 /** Whether it isn't known yet where the parts are. */
@@ -56,10 +56,10 @@ export const isUnplaced = () => placed === undefined;
 /** The file with what is in the panel, or else as it was saved last. */
 function want(): LookState["wanted"] {
   const { draft } = useCombine.getState();
-  const file = baseFile();
-  if (!draft || !file || !placed || baseDocument()?.id !== draft.documentId) return undefined;
+  const file = openFile();
+  if (!draft || !file || !placed || currentDocument()?.id !== draft.documentId) return undefined;
   const made = fileWith(draft, file, placed);
-  return made ? withMade(made) : lastSaved(draft.id);
+  return made ?? lastSaved(draft.id);
 }
 
 const { ask, forget } = makeAsker(

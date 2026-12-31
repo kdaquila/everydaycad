@@ -6,7 +6,6 @@ import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
-import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -33,7 +32,7 @@ export function startBlend() {
   const { selected } = useSelection.getState();
   begin({
     kind: "fillet",
-    documentId: baseDocument()?.id ?? "",
+    documentId: files.currentDocument()?.id ?? "",
     groups: [{ edges: [], size: SIZE }],
     active: 0,
     isTouched: false,
@@ -52,7 +51,7 @@ function begin(draft: Draft) {
 
 export const whyNotEditBlend = (id: string | undefined) =>
   files.whyNoDocument() ??
-  (files.roundsIn(baseDocument(), id)
+  (files.roundsIn(files.currentDocument(), id)
     ? undefined
     : "Select a fillet or a chamfer in the list first.");
 
@@ -60,7 +59,7 @@ export const whyNotEditBlend = (id: string | undefined) =>
 export function editBlend(id: string | undefined) {
   if (mustWait(() => editBlend(id))) return;
   const problem = whyNotEditBlend(id);
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.roundsIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -175,7 +174,7 @@ export function chooseEdge(thing: Picked | null) {
   if (kind !== "edge") say(PICK_EDGES[draft.kind]);
   else if (isOnlyCounted(name)) say(TWINS);
   else if (part !== draft.part && (draft.id || !isEmpty)) {
-    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is an edge of another part. This ${draft.kind} is for ${own ?? "one part"}.`);
   } else takeEdge({ ...draft, part }, name);
 }
@@ -218,20 +217,18 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close } = makeSaver({
+const { close, finish, useOk } = makeSaver({
   useDraft: useBlend,
   ...saving,
   whyNotReady: (draft) => whyNotReady(draft),
   clear,
-  settle(id) {
-    const { draft } = get();
-    const step = files.roundsIn(baseDocument(), id);
-    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
-  },
 });
 
-/** Closes the panel. All that was done stays. */
+/** Closes the panel. Changes to something that was there stay, and something new is given up. */
 export const closeBlend = () => close();
+/** Makes what is new. */
+export const finishBlend = () => finish();
+export { useOk };
 
 // Keeping up with the file
 
@@ -241,7 +238,7 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = baseDocument();
+  const document = files.currentDocument();
   const step = files.roundsIn(document, draft.id);
   const isGone = draft.id && step?.kind !== draft.kind;
   if (document?.id !== draft.documentId || isGone) {

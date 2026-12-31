@@ -12,6 +12,7 @@ import { Said } from "@/pieces/Said";
 import { canGoHalfway, hasTurn, warningsOf, isNamed, KINDS, saysOf } from "./choice";
 import { isLooked, movedParts } from "./look";
 import {
+  useOk,
   askFor,
   change,
   chooseKind,
@@ -177,12 +178,7 @@ function Moved() {
   const moved = movedParts();
   return (
     <output className="text-small wrap-anywhere text-text empty:hidden">
-      {moved.length > 0 && (
-        <p>
-          It moved {listed(moved.map(({ name }) => name))}. Ctrl+Z puts{" "}
-          {moved.length > 1 ? "them" : "it"} back.
-        </p>
-      )}
+      {moved.length > 0 && <p>It moves {listed(moved.map(({ name }) => name))}.</p>}
     </output>
   );
 }
@@ -320,6 +316,7 @@ function Panel({ draft }: { draft: Draft }) {
 
 /** The panel of the joint that is being made or changed. */
 export function JointTool() {
+  const ok = useOk();
   const draft = useJoint((state) => state.draft);
   const document = useCurrentDocument();
   useJoint((state) => state.look);
@@ -332,6 +329,7 @@ export function JointTool() {
       key={draft.id ?? "new"}
       title={name ?? "New joint"}
       onClose={closeJoint}
+      ok={ok}
       // Clicking the places comes first, and Enter works from the view too.
       keepsFocus
       scrolls
