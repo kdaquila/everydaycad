@@ -167,7 +167,7 @@ def test_circles():
     ("size", "message"),
     [
         (("distance", "l1", 0), "d1 has to be more than 0"),
-        (("horizontal", "origin p1", -5), "d1 is -5, and can't be less than 0"),
+        (("horizontal", "origin p1", -5), "d1 is -5 mm, and can't be less than 0"),
         (("distance", "l1", "3 deg"), "d1: This needs a length"),
         (("angle", "l1 l2", "9 mm"), "d1: This needs an angle"),
         (("distance", "p1 plate/l1", 5), "d1 can't be solved yet"),
