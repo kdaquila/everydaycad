@@ -53,7 +53,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
 - `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
 - The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
-- The panel of a tool always opens in the same place.
+- The panel of a tool always opens in the same place: beside the view cube, or under it if the view is narrow. Either way it is to the right of the middle, where the origin of a new sketch is (`startingPlace` in `pieces/ToolPanel.tsx`).
 
 ## The top bar
 
