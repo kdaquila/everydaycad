@@ -832,6 +832,9 @@ class _Reader:
             size = self._above_zero(dimension) / (1 if kind == "distance" else 2)
             # To an axis it is the same either way, so that can always be the line.
             line, *others = _axis_first(*reversed(ends))
+            if others and toward(dimension.id) in self._place.points:
+                # Its side goes from the one outside.
+                line, *others = sorted(ends, key=lambda it: not is_fixed(it[0]))
             if others:  # The distance between lines needs them to be parallel.
                 yield self._parallel(others[0], line)
             point = points[0] if points else others[0][0]

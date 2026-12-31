@@ -129,6 +129,27 @@ def test_flats_on_both_sides_go_along_with_the_head(shift: float):
     assert around(side, boxes[1]) == near((shift - 15, shift - 7, 36, 44))
 
 
+@pytest.mark.parametrize("is_outside_first", [True, False])
+def test_everything_changes_at_once_whichever_is_named_first(is_outside_first: bool):
+    head = Head()
+    side = head.side
+    box = flat_box(side, 4, 36)
+    side.dimension(box.left_line, "y-axis", value=4)
+    for line, name, size in (
+        (box.right_line, "head/o1[side x]", 2),
+        (box.bottom_line, LOW, 6),
+        (box.top_line, HIGH, 2),
+    ):
+        items = (name, line) if is_outside_first else (line, name)
+        side.dimension(*items, value=size)
+    assert sides(side) == [None, "x", "z", "z"]
+    for across, high, low in ((26, 20, 30), (12, 20, 30), (40, 30, 60), (26, 9, 5)):
+        head.change(across=across, high=high, low=low)
+        assert head.model.problems == []
+        here = 4, across / 2 + 2, low + 6, low + high + 2
+        assert around(side, box) == near(here)
+
+
 def test_an_ordinary_edge_that_goes_past_it():
     plate = Plate()
     box = flat_box(plate.sketch, 42, 5)
