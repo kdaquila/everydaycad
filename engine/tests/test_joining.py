@@ -344,3 +344,19 @@ def test_a_size_of_an_arc_goes_when_the_next_one_has_it_too():
         sketch.dimension(id, value=10)
     assert len(sketch.join("p3", "p4").lost) == 1
     assert len(sketch.data.dimensions) == 1
+
+
+def test_a_joint_on_the_edge_follows():
+    model, part, sketch = outline()
+    dot(part.add_sketch("Keeps"), "outline/p5")
+    lid = model.add_part("Lid")
+    top = lid.add_sketch("Lid outline")
+    top.rectangle(40, 30)
+    lid.extrude(top, 5, name="Lid")
+    model.add_joint("Hinge", part, lid, ("plate/p1", "lid/p1"), turns="z")
+    assert model.problems == []
+    edited = sketch.join("p5", "p1")
+    assert (edited.point, edited.broken, model.problems) == ("p5", [], [])
+    names = format.to_text(model.file)
+    assert "plate/p1" not in names
+    assert '"plate/p5"' in names
