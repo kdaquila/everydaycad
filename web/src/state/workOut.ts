@@ -47,6 +47,10 @@ export async function workOut(formula: string) {
   return typeof found === "string" ? undefined : found?.value;
 }
 
+/** For where only a length can be, so that a plain number is one too: it is in mm. */
+export const asLength = (found: Quantity): Quantity =>
+  lengthsNow().isInches && !found.length && !found.angle ? { ...found, length: 1 } : found;
+
 /** Such as "40 mm" or "30°", with a length in the unit of the file. A plain number, such as 2 * 3, can be used as either, so it stays one. */
 export function inWords({ value, length = 0, angle = 0 }: Quantity) {
   if (value === undefined) return undefined;

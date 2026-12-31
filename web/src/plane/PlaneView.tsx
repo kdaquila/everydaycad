@@ -36,7 +36,7 @@ import {
 } from "./bases";
 import { ends } from "./looks";
 import type { Line } from "./maths";
-import { isPlain, ownId, previewOf, wayOf } from "./mode";
+import { isPlain, numberOf, ownId, previewOf, wayOf } from "./mode";
 import { directionOf, pickNext, spotIn } from "./reading";
 import { type Draft, type Taken, usePlane } from "./state";
 
@@ -128,7 +128,8 @@ function Preview({ draft }: { draft: Draft }) {
   const { base, plane, line: axis, spot } = preview;
   if (draft.kind === "ucs") return plane && <Directions plane={plane} reach={REACH} />;
   const far = REACH * distance;
-  const at: Position = plane || spot ? [Number(draft.x), Number(draft.y)] : [0, 0];
+  const at: Position =
+    plane || spot ? [numberOf(draft, "x") ?? 0, numberOf(draft, "y") ?? 0] : [0, 0];
   const foot = base && toSpace(base, at);
   const middle = plane?.at ?? foot;
   return (

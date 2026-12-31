@@ -17,7 +17,7 @@ const isLength = (units: Units) => units !== undefined && units[0] === 1 && !uni
 
 type Node = { end: number; units: Units } & (
   | { kind: "number"; isWhole: boolean; isBare: boolean; value: number }
-  | { kind: "variable" }
+  | { kind: "variable"; name: string }
   | { kind: "pi" }
   | { kind: "brackets" | "sign"; inside: Node; isMinus?: boolean }
   | { kind: "call"; name: string; values: Node[] }
@@ -96,7 +96,7 @@ function parse(text: string, unitsOf: (name: string) => Units, hasFractions: boo
       const { name } = token;
       const isCall = SAME.has(name) || FROM_ANGLE.has(name) || TO_ANGLE.has(name);
       if (!isCall && !MOST.has(name) && name !== "sqrt")
-        return { kind: "variable", end: token.end, units: unitsOf(name) };
+        return { kind: "variable", name, end: token.end, units: unitsOf(name) };
       if (!take("(")) throw new NotRead();
       const values = [sum()];
       while (take(",")) values.push(sum());
@@ -220,6 +220,32 @@ function unitsIn(variables: readonly Variable[]) {
 
 const hasVariable = (node: Node): boolean =>
   node.kind === "variable" || partsOf(node).some(hasVariable);
+
+/**
+ * The variables that a formula for a length shows to be one, such as `width` in `width / 2 + 3`, and
+ * all that it uses. In `count * 25` nobody can tell.
+ */
+export function wantedAsLength(text: string, variables: readonly Variable[]) {
+  const [wanted, used] = [new Set<string>(), new Set<string>()];
+  const node = reading(text, unitsIn(variables));
+  function want(each: Node): void {
+    if (each.kind === "variable") wanted.add(each.name);
+    else if (each.kind === "over") {
+      // Not in `60 / count`, or in `area / width`.
+      if (isPlain(each.b.units)) want(each.a);
+    } else if (each.kind === "call" ? SAME.has(each.name) || MOST.has(each.name) : true)
+      if (each.kind !== "power" && each.kind !== "times") partsOf(each).forEach(want);
+  }
+  function note(each: Node): void {
+    if (each.kind === "variable") used.add(each.name);
+    partsOf(each).forEach(note);
+  }
+  if (node) {
+    want(node);
+    note(node);
+  }
+  return { wanted, used };
+}
 
 /** What is multiplied in this, without what it is divided by. */
 function factorsOf(node: Node): Node[] {

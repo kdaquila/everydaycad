@@ -11,6 +11,8 @@ import { shortName, takeMine } from "@/state/file";
 import { capital, sumUp, whoMade } from "@/state/who";
 import { showPanel, useWindow } from "@/state/window";
 import { Said } from "@/pieces/Said";
+import { lengthsNow } from "@/units/now";
+import { inUnit } from "@/units/said";
 
 /** Whether the open file is a draft, which has no history. */
 const isUnsaved = () => isDraft(useServer.getState().name);
@@ -19,7 +21,7 @@ const isUnsaved = () => isDraft(useServer.getState().name);
 const inWords = ({ where, place, message }: Problem) =>
   where ? `${place ? `${place} (${where})` : where}: ${message}` : message;
 
-const list = (problems: Problem[]) => problems.map(inWords).join(" ");
+const list = (problems: Problem[]) => inUnit(problems.map(inWords).join(" "), lengthsNow());
 
 function textOfNews({ by, note, changes, earlier, warning }: OutsideNews) {
   const isYou = by.length > 0 && by.every(({ kind }) => kind === "you");

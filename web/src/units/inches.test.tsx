@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile } from "@/format";
+import { numberFor } from "@/move/mode";
+import { numberOf } from "@/plane/mode";
 import { DRAFT } from "@/server/drafts";
 import { useServer } from "@/server/store";
 import { labelText } from "@/sketch/dimensions/geometry";
@@ -14,6 +16,7 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
 import { changeSettings, restoreSettings } from "./settings";
+import { forFile, isWithoutUnit } from "./typing";
 
 /* Inches in the page: the Units menu, the Settings window, and what shows and takes sizes. */
 
@@ -75,6 +78,53 @@ test("a variable keeps being a length, or a number without a unit", () => {
   expect(openFile()?.variables.map(({ value }) => value)).toEqual(["3/4 in", 4]);
   act(() => runCommand(commandOf("unitMillimeters")));
   expect(field("Value of wide").value).toBe("3/4 in");
+});
+
+test("a plain number from a file in mm is a length where it is used as one", () => {
+  const variables = [
+    { name: "width", value: 600 },
+    { name: "deep", value: 254 },
+    { name: "half", value: "deep / 2" },
+    { name: "many", value: 3 },
+    { name: "tilt", value: 30 },
+    { name: "spare", value: 7 },
+  ];
+  const sizes = [
+    { id: "d1", kind: "distance", items: ["l1"], value: "width / many - 2" },
+    { id: "d2", kind: "distance", items: ["l2"], value: "half" },
+    { id: "d3", kind: "angle", items: ["l1", "l2"], value: "tilt" },
+  ];
+  const [document] = file.documents;
+  const steps = [{ id: "s", kind: "sketch", name: "S", on: "XY", dimensions: sizes }];
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only what is looked at.
+  const documents = [{ ...document, steps }] as unknown as EcadFile["documents"];
+  const old: EcadFile = { ...file, variables, documents, unit: "in" };
+  openForTest(old);
+  expect(variables.filter((each) => !isWithoutUnit(each)).map(({ name }) => name)).toEqual([
+    "width",
+    "deep",
+    "half",
+  ]);
+  expect(forFile("width * 2 + 1")).toBe("width * 2 + 1 in");
+});
+
+test("what is typed in inches is as big in the preview, and an angle can't be a length", async () => {
+  inInches();
+  const typed = { towardX: "0", towardY: "2 in", x: "3/4 in", y: "0", offset: "2 in", angle: "0" };
+  const draft = { ...typed, turn: "30" };
+  const numbers = (["x", "offset", "turn", "towardY"] as const).map((each) =>
+    numberOf(draft, each),
+  );
+  expect(numbers.map((each) => each?.toFixed(3))).toEqual([
+    "19.050",
+    "50.800",
+    "30.000",
+    undefined,
+  ]);
+  expect(await numberFor("2 in", false)).toBe(50.8);
+  // For the engine to refuse.
+  const asked = new Promise((done) => setTimeout(done, 0, "asked"));
+  expect(await Promise.race([numberFor("2 in", true), asked])).toBe("asked");
 });
 
 const labels = () => [

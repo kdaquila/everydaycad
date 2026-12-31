@@ -6,6 +6,7 @@ import { toSize } from "@/state/edits";
 import { baseDocument } from "@/saving/made";
 import { sketchIn } from "@/state/file";
 import { plainSize } from "@/units/formula";
+import { whyUnclear } from "@/units/typing";
 
 import type { Draft, TypedWidth } from "./state";
 
@@ -76,6 +77,7 @@ export function shapeFor(draft: Draft): Pick<Extrude, "taper" | "end_size" | "ab
 
 const sizeProblem = (typed: string) => {
   const size = plainSize(typed);
+  if (whyUnclear(typed)) return whyUnclear(typed);
   return size !== undefined && size <= 0 ? "It has to be more than 0." : undefined;
 };
 

@@ -128,7 +128,8 @@ export function switchBox() {
   const sketch = openSketch();
   const draft = box && sketch && switchedIn(sketch, box.draft);
   if (!box || box.isBusy || !draft) return;
-  const size = box.exact ?? toSize(box.typed);
+  const size =
+    box.exact ?? (draft.kind === "angle" ? toSize(box.typed) : plainSize(forFile(box.typed)));
   const by = draft.kind === "diameter" ? 2 : 0.5;
   const isUntouched = box.typed === box.start && typeof size === "number";
   const { typed, exact } = isUntouched ? startWith(draft.kind, size * by) : box;

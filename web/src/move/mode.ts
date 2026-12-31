@@ -262,8 +262,8 @@ export async function numberFor(
 ): Promise<number | undefined | string> {
   const text = typed.trim();
   if (!text) return undefined;
-  const size = plainSize(text);
-  if (size !== undefined) return size;
+  const size = isAngle ? edits.toSize(text) : plainSize(text);
+  if (typeof size === "number") return size;
   const unclear = whyUnclear(text);
   if (unclear) return unclear;
   const found = await quantityOf(text);

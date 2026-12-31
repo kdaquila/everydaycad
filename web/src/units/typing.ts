@@ -1,13 +1,21 @@
 import { useState } from "react";
 
+import type { Variable } from "@/format";
 import { useServer } from "@/server/store";
 import { toSize } from "@/state/edits";
 
-import { clearly, inchesIn, toFile, UNCLEAR, WHY_UNCLEAR } from "./formula";
+import { clearly, hasNoUnit, inchesIn, toFile, UNCLEAR, WHY_UNCLEAR } from "./formula";
 import type { Lengths } from "./lengths";
 import { lengthsNow, useLengths } from "./now";
+import { variablesOf } from "./variables";
 
-const variablesNow = () => useServer.getState().file?.variables ?? [];
+const variablesNow = () => variablesOf(useServer.getState().file);
+
+/** Whether this variable has no unit, such as how many there are of something. */
+export function isWithoutUnit({ name, value }: Variable, file = useServer.getState().file) {
+  const variables = variablesOf(file);
+  return hasNoUnit(variables.find((each) => each.name === name)?.value ?? value, variables);
+}
 
 /** What goes into the file for a length that someone typed in the open file. */
 export const forFile = (typed: string) => toFile(typed, lengthsNow().unit, variablesNow());

@@ -8,7 +8,7 @@ import { keepClear, usePanelIn } from "@/sketch/clear";
 import { useBuilt } from "@/sketch/built";
 import { toPixel } from "@/sketch/plane";
 import type { Sketch } from "@/format";
-import { inWords, useWorkedOut } from "@/state/workOut";
+import { asLength, inWords, useWorkedOut } from "@/state/workOut";
 import { lensOf } from "@/view/lens";
 import { useView } from "@/view/view";
 
@@ -91,7 +91,8 @@ function Field({ box, saved, spot }: { box: Box; saved: Sketch; spot: Pixel }) {
     if (refusals) input.current?.focus();
   }, [refusals]);
 
-  const answer = unclear ?? (result && (result.problem ?? `= ${inWords(result)}`));
+  const answer =
+    unclear ?? (result && (result.problem ?? `= ${inWords(isInches ? asLength(result) : result)}`));
   return (
     <div
       className="pointer-events-auto absolute z-20 w-[150px]"

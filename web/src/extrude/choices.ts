@@ -20,6 +20,7 @@ import {
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
 import { plainSize } from "@/units/formula";
+import { whyUnclear } from "@/units/typing";
 
 import { type Draft, goesRound, type Typed } from "./state";
 import { shapeFor, whyNotWidths } from "./tapering";
@@ -129,7 +130,7 @@ export function problemsIn(draft: Draft): Partial<Record<keyof Typed, string>> {
   if (goes !== "distance") return {};
   return {
     distance: valueProblem(distance) ?? lengthProblem(distance),
-    back: back.trim() ? lengthProblem(back) : undefined,
+    back: back.trim() ? (whyUnclear(back) ?? lengthProblem(back)) : undefined,
   };
 }
 

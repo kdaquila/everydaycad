@@ -12,11 +12,10 @@ import { useServer } from "@/server/store";
 import { toSize, usesOf, valueProblem } from "@/state/edits";
 import { changeVariable, nameProblem, rowKey, useVariables } from "@/state/file";
 import { removeVariable } from "@/state/window";
-import { inWords, useWorkedOut } from "@/state/workOut";
+import { asLength, inWords, useWorkedOut } from "@/state/workOut";
 import { Said } from "@/pieces/Said";
-import { hasNoUnit } from "@/units/formula";
 import { useLengths } from "@/units/now";
-import { forFile, inField, whyUnclear } from "@/units/typing";
+import { forFile, inField, isWithoutUnit, whyUnclear } from "@/units/typing";
 
 /** Keeps what is typed when you leave it. If that can't be used, it stays there and says why. */
 function Cell({
@@ -123,7 +122,7 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
   const [isIn, setIn] = useState(false);
   const lengths = useLengths();
   // One without a unit stays without, such as how many there are of something.
-  const isPlain = useServer(({ file }) => hasNoUnit(value, file?.variables ?? []));
+  const isPlain = useServer(({ file }) => isWithoutUnit(variable, file));
   const inFile = (typed: string) => (isPlain ? typed : forFile(typed));
   const uses = useServer(({ file }) => (file ? usedIn(usesOf(file, name)) : ""));
   return (
@@ -157,7 +156,12 @@ function VariableRow({ variable, result }: { variable: Variable; result?: Quanti
           result?.problem && "text-small text-error-text",
         )}
       >
-        {result && (result.problem ? <Said text={result.problem} /> : inWords(result))}
+        {result &&
+          (result.problem ? (
+            <Said text={result.problem} />
+          ) : (
+            inWords(isPlain ? result : asLength(result))
+          ))}
       </td>
       <td
         className={cn(

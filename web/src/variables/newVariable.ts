@@ -7,8 +7,7 @@ import type { Variable } from "@/format";
 import { addVariable, changeVariable, toSize, valueProblem } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
-import { hasNoUnit } from "@/units/formula";
-import { forFile, inField } from "@/units/typing";
+import { forFile, inField, isWithoutUnit } from "@/units/typing";
 
 /*
  * Making a variable. It is there as soon as it has a name and a value, and then the panel goes on
@@ -174,8 +173,9 @@ export function closeVariable() {
 }
 
 /** Shows what is in the file. */
-function showSaved({ name, value, description = "" }: Variable) {
-  const isPlain = hasNoUnit(value, files.openFile()?.variables ?? []);
+function showSaved(variable: Variable) {
+  const { name, value, description = "" } = variable;
+  const isPlain = isWithoutUnit(variable);
   set({
     draft: { name, value: String(value), description, isPlain, made: name, isTouched: false },
   });
