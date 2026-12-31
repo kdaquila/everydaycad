@@ -3,16 +3,18 @@ import { Vector3 } from "three";
 import { create } from "zustand";
 
 import type { Sketch } from "@/format";
+import { fitting } from "@/model/fits";
 import { hover, isOnlyCounted, useSelection } from "@/model/selection";
 import { isMadeByCut } from "@/section/cut";
 import { visibleSolids } from "@/section/shown";
 import type { Edge } from "@/server/shapes";
+import { useServer } from "@/server/store";
 import { tryAdding } from "@/sketch/adding";
 import { placeOf } from "@/sketch/built";
 import { WHOLE, edgeCalled, whyNotTie, wholeFrom } from "@/sketch/outside";
-import { BUSY, askBefore, partBefore, useBefore } from "@/sketch/partBefore";
+import { BUSY, askBefore, exactlyBefore, useBefore } from "@/sketch/partBefore";
 import type { Plane } from "@/sketch/plane";
-import { isProjected, withProjected } from "@/sketch/projecting";
+import { isProjected, projectedIn, withProjected } from "@/sketch/projecting";
 import { edgesOf } from "@/sketch/sides";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
@@ -51,23 +53,35 @@ const CHANGED =
   "Later steps changed that face, so it can't be found as it was where this sketch is made. Click its edges instead.";
 
 function around(sketch: Sketch, { part, name }: Named): Around[] | string | undefined {
-  const solid = partBefore(sketch.id, part);
+  const now = useServer.getState().solids?.parts.find(({ id }) => id === part);
+  if (now?.mesh) return "That is a mesh, so it has no edges to project.";
+  const solids = exactlyBefore(sketch.id);
   const plane = placeOf(sketch)?.plane;
-  if (typeof solid !== "object") return solid;
+  if (typeof solids !== "object") return solids;
   if (!plane) return undefined;
   const document = currentDocument();
   const late = isOnlyCounted(name) ? undefined : whyNotTie(document, sketch, name);
   if (late) return late;
-  const face = solid.faces.find((each) => each.name === name);
-  if (!face) return CHANGED;
-  if (solid.mesh) return "That is a mesh, so it has no edges to project.";
+  const all = solids.flatMap((solid) => solid.faces.map((face) => ({ solid, face })));
+  // A later step can have cut it in pieces since, or a combine can have put it on another part.
+  const exact = all.filter(({ face }) => face.name === name);
+  const like = solids.flatMap((solid) =>
+    fitting(name, solid.faces, solid.faces).map((face) => ({ solid, face })),
+  );
+  const [found, ...others] = exact.length ? exact : like;
+  if (!found || others.length) return CHANGED;
+  const { solid, face } = found;
   const edges = edgesOf(solid, face);
   if (!edges.length) return "There are no edges around that face.";
+  // The same edge can go by a longer or a shorter name since it was projected.
+  const there = new Set(
+    [...projectedIn(sketch).values()].flatMap((each) => fitting(each, edges, solid.faces)),
+  );
   return edges.map((edge) => {
     const whole = wholeFrom(plane, edge);
     const problem =
       whyNotTie(document, sketch, edge.name) ?? (typeof whole === "string" ? whole : undefined);
-    return { edge, problem, isThere: isProjected(sketch, edge.name) };
+    return { edge, problem, isThere: there.has(edge) || isProjected(sketch, edge.name) };
   });
 }
 
@@ -95,7 +109,7 @@ export function move(spot: Spot) {
   const aimed = sketch && faceUnder(spot);
   const { element } = useSketch.getState();
   if (element) element.style.cursor = aimed ? "pointer" : "";
-  if (sketch && aimed) void askBefore(sketch.id, aimed.part);
+  if (sketch && aimed) void askBefore(sketch.id);
   const { aimed: before, refused } = useWhole.getState();
   const isSame = isSameFace(before, aimed);
   // The name of the face would hide why it was refused.
@@ -123,17 +137,15 @@ export function press(spot: Spot) {
 async function add(face: Named) {
   const id = openSketch()?.id;
   if (id === undefined) return;
-  const solid = await askBefore(id, face.part);
+  const solid = await askBefore(id);
   const sketch = openSketch();
   if (sketch?.id !== id) return;
   const found = typeof solid === "string" ? solid : around(sketch, face);
   if (found === undefined) return;
   const names = typeof found === "string" ? found : toAdd(found);
   if (typeof names === "string") {
-    if (isSameFace(useWhole.getState().aimed, face)) {
-      hover(null);
-      useWhole.setState({ refused: names });
-    }
+    hover(null);
+    useWhole.setState({ aimed: face, refused: names });
     say(names);
     return;
   }

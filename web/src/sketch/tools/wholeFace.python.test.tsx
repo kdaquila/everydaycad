@@ -9,7 +9,7 @@ import { useServer } from "@/server/store";
 import { settled, stopEngine, useEngine } from "@/sketch/engineForTest";
 import { useBefore } from "@/sketch/partBefore";
 import { outsideOf } from "@/sketch/outside";
-import { undo } from "@/state/file";
+import { changeSketch, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { click, move, openInPage, sketchNow, user } from "./editing/mouseForTest";
@@ -49,12 +49,19 @@ const [A, B, C, D]: Place[] = [
 /** The top of a cube with these edges. */
 function solidWith(lines: [string, Place, Place][]): Solid {
   const solid = solidForTest();
+  const sides = ["plate/l3", "plate/l4", "pocket/l1"].map((name) => ({
+    ...solid.faces[3]!,
+    name,
+    names: [name],
+  }));
+  const faces = [...solid.faces, ...sides];
   const edges = lines.map(([side, from, to]): Edge => ({
     ...solid.edges[0]!,
     name: `${side} & plate/top`,
+    faces: [faces.findIndex(({ name }) => name === side), 0],
     line: new Float32Array([...from, ...to]),
   }));
-  return { ...solid, edges, corners: [] };
+  return { ...solid, faces, edges, corners: [] };
 }
 const AROUND: [string, Place, Place][] = [
   ["plate/l1", A!, B!],
@@ -68,7 +75,7 @@ function putIn(solid: Solid, after: Step[] = []) {
     const { file, solids } = useServer.getState();
     const [document] = file!.documents;
     const steps = [outline, block, ...document!.steps, ...after];
-    const parts = [{ id: "plate", name: "Plate" }];
+    const parts = ["plate", "whole"].map((id) => ({ id, name: id }));
     useServer.setState({
       file: { ...file!, documents: [{ ...document!, parts, steps }] },
       solids: { ...solids!, parts: [solid] },
@@ -156,7 +163,7 @@ test("a face that was changed later is taken as it was where the sketch is made"
   await startWhole();
   await move(MIDDLE);
   await click(MIDDLE);
-  expect(showAfter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ step: "plate" }));
+  expect(showAfter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ step: "mine" }));
   expect(said()).toBe("");
   expect(edgesIn()).toEqual(all);
   // The edge that the later step took away still holds its line, also after the next rebuild.
@@ -166,4 +173,54 @@ test("a face that was changed later is taken as it was where the sketch is made"
   await act(settled);
   expect(showAfter).toHaveBeenCalledTimes(2);
   expect(Object.keys(outsideOf(mineNow()))).toContain(lost);
+});
+
+/** What the engine says about how the parts were where the sketch is made. */
+function lets(parts: Solid[]) {
+  const showAfter = vi.fn<Shown>(async () => ({ ...useServer.getState().solids!, parts }));
+  useServer.setState({ showAfter });
+}
+
+test("half of a face that was cut in two later brings in all of it as it was", async () => {
+  const now = solidWith(AROUND);
+  const [top, ...others] = now.faces;
+  const half = { ...top!, name: "plate/top[near plate/l2]", names: ["plate/top"] };
+  putIn({ ...now, faces: [half, ...others], edges: [] }, [pocket]);
+  lets([solidWith(AROUND)]);
+  await startWhole();
+  await click(MIDDLE);
+  expect(said()).toBe("");
+  expect(edgesIn()).toEqual(all);
+});
+
+test("a face of a part that a later step put on another one can still come in", async () => {
+  putIn({ ...solidWith(AROUND), id: "whole" }, [pocket]);
+  lets([solidWith(AROUND)]);
+  await startWhole();
+  await click(MIDDLE);
+  expect(said()).toBe("");
+  expect(edgesIn()).toEqual(all);
+});
+
+test("an edge that goes by another name now doesn't come in twice", async () => {
+  const longer = "plate/l1 & plate/top[near plate/l2]";
+  act(() =>
+    changeSketch("mine", (sketch) => ({
+      ...sketch,
+      points: [
+        ...sketch.points,
+        { id: "p8", at: [0, 0], type: "corner" },
+        { id: "p9", at: [10, 0], type: "corner" },
+      ],
+      shapes: [...sketch.shapes, { id: "l9", kind: "line", start: "p8", end: "p9" }],
+      constraints: [{ id: "c9", kind: "projected", items: ["l9", longer] }],
+    })),
+  );
+  const solid = solidWith(AROUND);
+  const [first, ...others] = solid.edges;
+  putIn({ ...solid, edges: [{ ...first!, beside: [3] }, ...others] });
+  await startWhole();
+  await click(MIDDLE);
+  expect(said()).toBe("");
+  expect(edgesIn()).toEqual([["projected", longer], ...all.slice(1)]);
 });

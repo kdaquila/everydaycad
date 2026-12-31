@@ -8436,16 +8436,25 @@ class Sketch(Step[ft.Sketch]):
         return side_names(built.places[self.id].plane, found, name)
 
     def _built_until_here(self) -> "Rebuild":
-        """Every part as it is where this sketch is made."""
-        steps, model = self._home.steps, self._model
-        kept = model._built, model._built_from
-        until = [step.id for step in steps].index(self.id) + 1
-        self._home.steps = steps[:until]
+        """Every part as it is where this sketch is made. A copy is that of a finished
+        part, also if that part is finished further down the list."""
+        from everydaycad.memory import Memory
+        from everydaycad.rebuild import Rebuild, rebuild
+
+        model = self._model
+        model.rebuild()  # Arrays get their copies.
         try:
-            return model.rebuild()
-        finally:
-            self._home.steps = steps
-            model._built, model._built_from = kept
+            file, found = format.parse(format.to_text(model.file))
+        except FormatError as error:
+            return Rebuild(problems=list(error.problems))
+        model._memory = model._memory or Memory()
+        return rebuild(
+            file,
+            memory=model._memory,
+            found=found,
+            imports=model._import_files,
+            only=(self._home.id, self.id),
+        )
 
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
@@ -9702,11 +9711,6 @@ class Sketch(Step[ft.Sketch]):
 
         self._check_here()
         name = format.with_ids(self._home, _name(self._home, face))
-        there = [
-            _faces_of(rule.items[1])
-            for rule in self.data.constraints
-            if rule.kind == "projected"
-        ]
         solids = [find_shapes(it) for it in self._built_until_here().parts.values()]
         every = [(shapes, at) for shapes in solids for at in range(len(shapes.faces))]
         try:
@@ -9714,10 +9718,16 @@ class Sketch(Step[ft.Sketch]):
         except NameLost as error:
             raise NotFound(str(error)) from error
         shapes, at = every[found]
-        around = [edge.name for edge in shapes.edges if at in edge.faces]
+        around = [edge for edge in shapes.edges if at in edge.faces]
         if not around:
             raise SketchError(f"There are no edges around {name}.")
-        names = [each for each in around if _faces_of(each) not in there]
+        # The same edge can go by a longer or a shorter name since it was projected.
+        there = set[int]()
+        for rule in self.data.constraints:
+            if rule.kind == "projected":
+                with suppress(NameLost):
+                    there.add(id(around[find("edge", rule.items[1], around)]))
+        names = [edge.name for edge in around if id(edge) not in there]
         if not names:
             message = f"All edges around {name} are in this sketch already."
             raise SketchError(message)

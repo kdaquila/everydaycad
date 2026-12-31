@@ -732,3 +732,36 @@ def test_a_crowded_face_comes_in_too():
     sketch = part.add_sketch("On top", on=sieve.top)
     assert len(sketch.project_face(sieve.top)) == 29
     assert model.problems == []
+
+
+def test_a_face_of_a_copy_is_that_of_the_finished_part(plate: Plate):
+    copy = plate.model.insert_part(plate.part, name="Copy")
+    top = copy.called(plate.plate.top)
+    lid = plate.model.add_part("Lid")
+    sketch = lid.add_sketch("On copy", on=top)
+    small = plate.part.add_sketch("Small", on=plate.plate.top)
+    small.circle(6, at=(60, 30))
+    plate.part.cut(small, 4, name="Late")
+    assert len(sketch.project_face(top)) == 6
+    lid.extrude(sketch, 3, name="Lid")
+    assert lid.volume == pytest.approx(copy.face(top).area * 3)
+
+
+def test_an_edge_with_another_name_by_now_does_not_come_in_twice():
+    model = ecad.new("Plate")
+    model.set_variable("long", 50)
+    part = model.add_part("Plate")
+    outline = part.add_sketch("Outline")
+    outline.rectangle(80, 50)
+    plate = part.extrude(outline, 10, name="Plate")
+    groove = part.add_sketch("Groove", on=plate.top)
+    groove.rectangle(10, "long", at=(35, 0))
+    part.cut(groove, 3, name="Groove")
+    sketch = model.add_part("Lid").add_sketch("Lid")
+    sketch.project_face("plate/top[near plate/l2]")
+    model.set_variable("long", 40)  # Now the top is in one piece.
+    edges = [rule.items[1] for rule in sketch.data.constraints]
+    assert "plate/l3 & plate/top[near plate/l2]" in edges
+    sketch.project_face(plate.top)
+    edges = [rule.items[1] for rule in sketch.data.constraints]
+    assert "plate/l3 & plate/top" not in edges
