@@ -117,26 +117,22 @@ const RIM = 2; // pixels of dark around the lines, or they can't be seen on a pa
 
 function Lines({ drawing, look }: { drawing: Drawing; look: Look }) {
   const [main, ...leaders] = drawing.lines.toReversed();
-  const lines = [
-    ...leaders.map((points) => ({ points, width: 1 })),
-    ...(main ? [{ points: main, width: look === "plain" ? 1.5 : 2.5 }] : []),
-  ];
+  const width = look === "plain" ? 1.5 : 2.5;
   const arrows = drawing.arrows.map(arrowPoints);
   return (
     <>
-      {/* All of the rim first, so that it covers none of the lines. */}
+      {/* None around the thin lines: they can run along the sketch, and it would hide that. */}
       <g className="stroke-hold" strokeLinejoin="round">
-        {lines.map(({ points, width }) => (
-          <Line key={wordsOf(points)} points={points} width={width + RIM} />
-        ))}
+        {main && <Line points={main} width={width + RIM} />}
         {arrows.map((points) => (
           <polygon key={points} points={points} strokeWidth={RIM} />
         ))}
       </g>
       <g className={LINES[look]}>
-        {lines.map(({ points, width }) => (
-          <Line key={wordsOf(points)} points={points} width={width} />
+        {leaders.map((points) => (
+          <Line key={wordsOf(points)} points={points} width={1} />
         ))}
+        {main && <Line points={main} width={width} />}
         {arrows.map((points) => (
           <polygon key={points} points={points} className="stroke-none" />
         ))}

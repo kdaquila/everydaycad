@@ -295,7 +295,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - Before the label is placed, the hint of the tool says which dimension it would be, from the same draft as the preview. It also says so when two lines look parallel but aren't quite, as they get an angle.
 - An axis that a click could take gives way to the label when it runs square through the line that is picked, or when there is nothing to measure to it. In a drawing centered on the origin, the axes are right where labels go.
 - `sizing.ts` holds what is being measured, the size box and a label that is being dragged. Only `keepBox` puts a size in the file, after the engine tried it. If it is refused, the box stays open and says why.
-- `DimensionLabels.tsx` draws them all, with gray lines that have a thin dark rim, so that they can be seen on a part, and `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
+- `DimensionLabels.tsx` draws them all, in gray. The line with the arrows has a thin dark rim, so that it can be seen on a part. The thin lines beside it have none, as they can run along the sketch and would hide it. `SizeBox.tsx` is the field. Esc keeps what was typed, like in every field, and puts the box away if it can't be used.
 - `state/workOut.ts` asks the engine what formulas come to, for the size box and the variables grid. The page never works one out itself.
 
 ## Tool panels
