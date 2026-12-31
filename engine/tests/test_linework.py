@@ -296,7 +296,7 @@ def test_the_same_line_comes_in_once():
     assert kinds(lines) == {"line": 2}
 
 
-S = [(0, 0), (10, 20), (30, -20), (40, 0)]
+S: list[tuple[float, float]] = [(0, 0), (10, 20), (30, -20), (40, 0)]
 """A curve that crosses the straight line between its ends in the middle."""
 
 
