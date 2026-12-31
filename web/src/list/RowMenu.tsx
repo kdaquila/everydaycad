@@ -69,10 +69,7 @@ function GoToOriginal({ original }: { original: string }) {
   );
 }
 
-/**
- * The menu of the row that was right-clicked, or whose button was clicked. A sketch in the 3D view has the
- * same one, so it is there without the Outline too.
- */
+/** The menu of the row that was right-clicked, or whose button was clicked. */
 export function RowMenu() {
   const menu = useList((state) => state.menu);
   const folded = useList((state) => state.folded);

@@ -29,6 +29,7 @@ import {
   showMenu,
   stopRename,
 } from "@/list/actions";
+import { RowMenu } from "@/list/RowMenu";
 import {
   alsoUsedBy,
   type Group,
@@ -897,6 +898,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         </section>
       )}
       <Flagged rows={flaggedRows(rows, problems)} />
+      <RowMenu />
     </>
   );
 }

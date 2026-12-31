@@ -20,7 +20,6 @@ import { browser } from "@/leaving/folders";
 import { isBringing } from "@/sketch/bringing/state";
 import { isPanelWaiting } from "@/saving/panels";
 import * as files from "@/state/file";
-import { RowMenu } from "@/list/RowMenu";
 import { DraftDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
 import { RenderBar, RenderView } from "@/render/RenderView";
@@ -135,7 +134,6 @@ export function App() {
         </PanelGroup>
       </div>
       <PanelContents />
-      <RowMenu />
       <SketchPanel />
       <PlaneTool />
       <VariableTool />
