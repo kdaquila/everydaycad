@@ -1218,6 +1218,7 @@ export interface EdgeShape {
    */
   poles?: [Place, Place, Place, Place];
   conic?: EdgeConic;
+  ring?: EdgeRing;
   /**
    * Whether it goes all the way round.
    */
@@ -1252,6 +1253,20 @@ export interface EdgeConic {
    */
   points: [Place, Place, Place];
   rho: number;
+}
+/**
+ * A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.
+ */
+export interface EdgeRing {
+  center: Place;
+  /**
+   * From the center to where it is farthest. On a circle, to anywhere on it.
+   */
+  long: Place;
+  /**
+   * From the center to it, square to that.
+   */
+  short: Place;
 }
 /**
  * Where an edge starts and ends, with the first of its faces on the left. On a copy in a mirror, left is right. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.

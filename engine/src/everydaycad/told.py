@@ -1,8 +1,8 @@
 """Reads names that say where an edge starts and ends, and which way it goes, and those
 that say a side of a round face or a quarter of a tilted circle.
 
-What they mean is in `runs.py`, `sides.py` and `quarters.py`. This only needs the text, and doesn't
-use the CAD libraries, as the server looks at every file that it saves.
+What they mean is in `runs.py`, `sides.py` and `quarters.py`. This only needs the text,
+and doesn't use the CAD libraries, as the server looks at every file that it saves.
 """
 
 import re
@@ -92,8 +92,8 @@ def _is_one_way(words: str) -> bool:
 
 
 NEARER = 0.35
-"""How much better than the next one a way has to fit. The ways are square to each other,
-and in words for one of them, that one always fits at least 0.42 better."""
+"""How much better than the next one a way has to fit. The ways are square to each
+other, and in words for one of them, that one always fits at least 0.42 better."""
 
 
 def which_way(words: str, ways: Sequence[Triple]) -> int | None:

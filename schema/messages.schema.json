@@ -1191,6 +1191,23 @@
         "rho": { "type": "number" }
       }
     },
+    "EdgeRing": {
+      "type": "object",
+      "description": "A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.",
+      "additionalProperties": false,
+      "required": ["center", "long", "short"],
+      "properties": {
+        "center": { "$ref": "#/$defs/Place" },
+        "long": {
+          "$ref": "#/$defs/Place",
+          "description": "From the center to where it is farthest. On a circle, to anywhere on it."
+        },
+        "short": {
+          "$ref": "#/$defs/Place",
+          "description": "From the center to it, square to that."
+        }
+      }
+    },
     "EdgeShape": {
       "type": "object",
       "additionalProperties": false,
@@ -1209,6 +1226,7 @@
           "description": "Of a curve that a sketch could draw as one: its ends, with its handles in between."
         },
         "conic": { "$ref": "#/$defs/EdgeConic" },
+        "ring": { "$ref": "#/$defs/EdgeRing" },
         "closed": { "type": "boolean", "description": "Whether it goes all the way round." },
         "names": {
           "type": "array",

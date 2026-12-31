@@ -11,10 +11,11 @@ import type { Edge } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { tryAdding } from "@/sketch/adding";
 import { placeOf } from "@/sketch/built";
-import { WHOLE, edgeCalled, whyNotTie, wholeFrom } from "@/sketch/outside";
+import { quartersCalled, whyNotAll, whyNotTie, wholeFrom } from "@/sketch/outside";
 import { BUSY, askBefore, exactlyBefore, useBefore } from "@/sketch/partBefore";
 import type { Plane } from "@/sketch/plane";
-import { isProjected, projectedIn, withProjected } from "@/sketch/projecting";
+import { isProjected, projectedIn, withAll } from "@/sketch/projecting";
+import { readQuarter, whichQuarter } from "@/sketch/quarters";
 import { edgesOf } from "@/sketch/sides";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "@/sketch/state";
 import type { Spot } from "@/sketch/tools";
@@ -46,7 +47,8 @@ interface Around {
   edge: Edge;
   /** Why the sketch can't have it. */
   problem?: string;
-  isThere: boolean;
+  /** What isn't in the sketch yet: itself, or quarters of it if it is a tilted circle. */
+  names: string[];
 }
 
 const CHANGED =
@@ -74,23 +76,29 @@ function around(sketch: Sketch, { part, name }: Named): Around[] | string | unde
   const edges = edgesOf(solid, face);
   if (!edges.length) return "There are no edges around that face.";
   // The same edge can go by a longer or a shorter name since it was projected.
-  const there = new Set(
-    [...projectedIn(sketch).values()].flatMap((each) => fitting(each, edges, solid.faces)),
-  );
+  const there = [...projectedIn(sketch).values()].flatMap((each) => {
+    const quarter = readQuarter(each);
+    return fitting(quarter?.edge ?? each, edges, solid.faces).map((edge) => ({ edge, quarter }));
+  });
   return edges.map((edge) => {
-    const whole = wholeFrom(plane, edge);
-    const problem =
-      whyNotTie(document, sketch, edge.name) ?? (typeof whole === "string" ? whole : undefined);
-    return { edge, problem, isThere: there.has(edge) || isProjected(sketch, edge.name) };
+    const problem = whyNotTie(document, sketch, edge.name) ?? whyNotAll(wholeFrom(plane, edge));
+    const mine = there.filter((each) => each.edge === edge);
+    const isThere = mine.some(({ quarter }) => !quarter) || isProjected(sketch, edge.name);
+    const four = quartersCalled(sketch, edge.name);
+    const quarters = four?.map(({ quarter }) => quarter) ?? [];
+    const known = mine.map(({ quarter }) => quarter && whichQuarter(quarters, quarter.toward));
+    const missing = four?.filter(({ quarter }) => !known.includes(quarter));
+    const names = missing?.map((each) => each.name) ?? [edge.name];
+    return { edge, problem, names: isThere ? [] : names };
   });
 }
 
 /** What a click there would bring in, or why it brings in nothing. */
 function toAdd(found: Around[]): string[] | string {
-  const news = found.filter(({ isThere }) => !isThere);
+  const news = found.filter(({ names }) => names.length);
   if (!news.length) return "All edges of that face are in the sketch already.";
   const wrong = news.filter(({ problem }) => problem !== undefined);
-  if (!wrong.length) return news.map(({ edge }) => edge.name);
+  if (!wrong.length) return news.flatMap(({ names }) => names);
   const why = [...new Set(wrong.map(({ problem }) => problem))].join(" ");
   const many = wrong.length === found.length ? "any" : String(wrong.length);
   return `This sketch can't have ${many} of the ${found.length} edges of that face, so none came in. They are red. ${why}`;
@@ -153,15 +161,9 @@ async function add(face: Named) {
   let isLost = false;
   await tryAdding(
     (now, file) => {
-      let next = now;
-      for (const name of names) {
-        const seen = edgeCalled(next, name + WHOLE);
-        isLost = !seen;
-        if (!seen) return now; // All of them, or none.
-        // Two quick clicks are only one face.
-        if (!isProjected(next, name)) next = withProjected(file, next, name, seen).sketch;
-      }
-      return next === now ? now : drawnNow(now, next, isConstruction);
+      const next = withAll(file, now, names);
+      isLost = !next;
+      return next && next !== now ? drawnNow(now, next, isConstruction) : now;
     },
     { keepRepeats: true },
   );
@@ -193,15 +195,15 @@ export function Preview() {
   const plane = sketch && placeOf(sketch)?.plane;
   if (!found || typeof found === "string" || !plane) return null;
   const isAdding = typeof toAdd(found) !== "string";
-  return found.map(({ edge, problem, isThere }) => (
+  return found.map(({ edge, problem, names }) => (
     <group key={edge.name}>
       <WideLine
         points={inSketch(plane, edge.line)}
-        color={problem !== undefined && !isThere ? "error" : "hovered"}
+        color={problem !== undefined && names.length ? "error" : "hovered"}
         width={4}
         onTop
       />
-      {isAdding && !isThere && <LitEdge name={edge.name} isDashed={isDashed} />}
+      {isAdding && names.length > 0 && <LitEdge name={edge.name} isDashed={isDashed} />}
     </group>
   ));
 }

@@ -13,6 +13,15 @@ import { readMarker, seenAsMarker } from "./markers";
 import { alongIn, drawnCalled, isBefore, kindCalled } from "./others";
 import { partsBefore } from "./partBefore";
 import { type Plane, planeOf } from "./plane";
+import {
+  quarterNames,
+  quartersOf,
+  readQuarter,
+  type Ring,
+  TILTED,
+  whichQuarter,
+  wholeRing,
+} from "./quarters";
 import { IN_PIECES, readSide, sideCalled, type Stretch } from "./sides";
 import { tidySpot } from "./snap";
 
@@ -44,6 +53,8 @@ export interface Along {
   radius?: number;
   closed?: boolean;
   conic?: { points: Vector3[]; rho: number };
+  /** Of a whole circle or ellipse. */
+  ring?: Ring;
   /** The ends of a curve with its handles in between. */
   poles?: Vector3[];
   /** Whether these are not rounded to draw them. */
@@ -80,7 +91,13 @@ const alongEdge = (edge: Edge): Along => ({
   closed: edge.closed,
   conic: edge.conic && { points: vectors(edge.conic.points), rho: edge.conic.rho },
   poles: edge.poles && vectors(edge.poles),
+  ring: edge.ring && ringOf(edge.ring, edge.radius !== undefined),
 });
+
+function ringOf({ center, long, short }: NonNullable<Edge["ring"]>, isCircle: boolean): Ring {
+  const [at, one, other] = vectors([center, long, short]);
+  return { center: at!, long: one!, short: other!, isCircle };
+}
 
 /** The center of something round. The engine sends that itself, so it is exact. */
 function centerOf(plane: Plane, { center, isExact }: Along): Position | undefined {
@@ -209,6 +226,12 @@ export function wholeAlong(plane: Plane, thing: Along): OutsideShape | string {
   if (!first || !last) return "That can't be found.";
   if (along.length === 1)
     return "Only lines, circles, arcs and curves can be projected. Use Coincident for a point.";
+  if (thing.ring) {
+    const whole = wholeRing(plane, thing.ring);
+    if (typeof whole === "string") return whole;
+    const [a, b] = whole.points.map((at) => (thing.isExact ? at : tidySpot(at)));
+    return b ? pointing(a!, b) : { ...whole, points: [a!] };
+  }
   const { radius } = thing;
   if (radius !== undefined) {
     const flat = seenAlong(plane, thing);
@@ -348,6 +371,7 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
   if (!place) return undefined;
   const isWhole = name.endsWith(WHOLE);
   const plain = isWhole ? name.slice(0, -WHOLE.length) : name;
+  if (readQuarter(plain)) return isWhole ? quarterCalled(sketch, plain) : undefined;
   const drawn = drawnBefore(sketch, plain);
   const along = drawn && alongIn(drawn.other, drawn.item);
   if (along && !isWhole) return seenAlong(place.plane, along);
@@ -383,6 +407,56 @@ export function edgeCalled(sketch: Sketch, name: string): OutsideShape | undefin
   return undefined;
 }
 
+/** An edge of a part as it was where the sketch is made, or a line of an earlier sketch. */
+function alongCalled(sketch: Sketch, name: string): Along | undefined {
+  const drawn = drawnBefore(sketch, name);
+  if (drawn) return alongIn(drawn.other, drawn.item);
+  for (const { edges } of partsBefore(sketch.id)) {
+    const edge = edges.find((each) => each.name === name);
+    if (edge) return alongEdge(edge);
+  }
+  return undefined;
+}
+
+/** The whole circle or ellipse that has this name, if it is tilted as this sketch sees it. */
+function tiltedCalled(sketch: Sketch, name: string): { plane: Plane; ring: Ring } | undefined {
+  const plane = placeOf(sketch)?.plane;
+  const ring = plane && alongCalled(sketch, name)?.ring;
+  return ring && wholeRing(plane, ring) === TILTED ? { plane, ring } : undefined;
+}
+
+/** A quarter of a tilted circle, as `quarter` in the engine has it. */
+function quarterCalled(sketch: Sketch, name: string): OutsideShape | undefined {
+  const { edge, toward } = readQuarter(name)!;
+  const tilted = tiltedCalled(sketch, edge);
+  if (!tilted) return undefined;
+  const quarters = quartersOf(tilted.plane, tilted.ring);
+  const found = whichQuarter(quarters, toward);
+  // Two names of one circle can end up at the same quarter of it. Only the first one has that.
+  for (const { kind, items } of sketch.constraints) {
+    if (kind !== "projected") continue;
+    if (items[1] === name) break;
+    const other = readQuarter(items[1]);
+    if (!found || other?.edge !== edge) continue;
+    const isMine = sketch.constraints.some((it) => it.kind === kind && it.items[1] === name);
+    if (isMine && whichQuarter(quarters, other.toward) === found) return undefined;
+  }
+  return found?.seen;
+}
+
+/** The four quarters of a circle or ellipse that is tilted as this sketch sees it, with their names. */
+export function quartersCalled(sketch: Sketch, name: string) {
+  const tilted = tiltedCalled(sketch, name);
+  if (!tilted) return undefined;
+  const { plane, ring } = tilted;
+  const names = quarterNames(plane, ring, name);
+  return quartersOf(plane, ring).map((quarter, index) => ({ name: names[index]!, quarter }));
+}
+
+/** What to project for all of an edge or line: itself, or its four quarters if it is a tilted circle. */
+export const namesToProject = (sketch: Sketch, name: string) =>
+  quartersCalled(sketch, name)?.map((each) => each.name) ?? [name];
+
 /** Why a constraint or dimension can't use something in an earlier sketch, or nothing. */
 export function whyNotDrawn(sketch: Sketch, name: string) {
   const drawn = drawnBefore(sketch, name);
@@ -395,14 +469,13 @@ export function whyNotDrawn(sketch: Sketch, name: string) {
   return "Seen from this sketch, that isn't round.";
 }
 
-/** Why all of an edge or line can't be a shape of this sketch, or nothing. */
+/** Why all of an edge or line can't be in this sketch, or nothing. */
 export function whyNotWhole(sketch: Sketch, name: string) {
   const place = placeOf(sketch);
   const drawn = drawnBefore(sketch, name);
   const along = drawn && alongIn(drawn.other, drawn.item);
   if (place && along) {
-    const seen = wholeAlong(place.plane, along);
-    return typeof seen === "string" ? seen : undefined;
+    return whyNotAll(wholeAlong(place.plane, along));
   }
   if (readSide(name)) {
     const stretches = sideNow(sketch, name);
@@ -413,9 +486,12 @@ export function whyNotWhole(sketch: Sketch, name: string) {
     .flatMap(({ edges }) => edges)
     .find((each) => each.name === name);
   if (!place || !edge) return "That can't be found.";
-  const whole = wholeFrom(place.plane, edge);
-  return typeof whole === "string" ? whole : undefined;
+  return whyNotAll(wholeFrom(place.plane, edge));
 }
+
+/** The same for what `wholeFrom` says. A tilted circle can come in, as four. */
+export const whyNotAll = (whole: OutsideShape | string) =>
+  typeof whole === "string" && whole !== TILTED ? whole : undefined;
 
 /** Why a plane isn't a line here, or nothing. */
 export function whyNotMarker(sketch: Sketch, name: string) {

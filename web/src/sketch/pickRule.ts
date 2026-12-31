@@ -5,6 +5,8 @@ import type { Sketch } from "@/format";
 import { type Dimension, spanOf } from "./dimensions/geometry";
 import { useSizing } from "./dimensions/sizing";
 import { lostIn } from "./lost";
+import { quartersCalled } from "./outside";
+import { pairQuarters, readQuarter } from "./quarters";
 import { type Rule, rulesOf } from "./rules";
 import { openSketch, useSketch } from "./state";
 import type { Pick } from "./tools/constraints/pairing";
@@ -31,6 +33,41 @@ export function pickRuleAgain(id: string) {
   useSketch.setState({ tool: "pickAgain" });
   usePickAgain.setState({ rule: id });
   selectItems([id]);
+}
+
+/** The projected quarters of the same tilted circle as this one, with itself, or nothing if it isn't one. */
+export function quartersWith(sketch: Sketch, rule: Rule | undefined) {
+  const mine = rule?.kind === "projected" ? readQuarter(rule.items[1]) : undefined;
+  if (!mine) return undefined;
+  return sketch.constraints.flatMap((each) =>
+    each.kind === "projected" && readQuarter(each.items[1])?.edge === mine.edge
+      ? [{ id: each.id, shape: each.items[0], name: each.items[1] }]
+      : [],
+  );
+}
+
+/**
+ * The sketch with quarters of this tilted circle in place of all those that come from the same one as this
+ * constraint. They came in together, so one click is for all of them. Nothing if it isn't tilted here.
+ */
+export function withQuartersOf(sketch: Sketch, id: string, picked: string): Sketch | undefined {
+  const old = quartersWith(sketch, ruleIn(sketch, id));
+  const four = quartersCalled(sketch, picked);
+  if (!old || !four) return undefined;
+  const { names } = pairQuarters(
+    old.slice(0, four.length).map(({ name }) => name),
+    four,
+  );
+  const next = new Map(names.map((name, index) => [old[index]!.id, name]));
+  return {
+    ...sketch,
+    constraints: sketch.constraints.map((each) => {
+      const name = next.get(each.id);
+      return each.kind === "projected" && name !== undefined
+        ? { ...each, items: [each.items[0], name] }
+        : each;
+    }),
+  };
 }
 
 /** The same angle can be named in four ways. This is the one that is nearest to its size. */

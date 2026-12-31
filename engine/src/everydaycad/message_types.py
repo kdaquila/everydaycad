@@ -594,6 +594,25 @@ class EdgeConic(BaseModel):
     rho: float
 
 
+class EdgeRing(BaseModel):
+    """
+    A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    center: Place
+    long: Place
+    """
+    From the center to where it is farthest. On a circle, to anywhere on it.
+    """
+    short: Place
+    """
+    From the center to it, square to that.
+    """
+
+
 type FacePlaces = list[int]
 """
 Places in the part's list of faces, starting at 0.
@@ -2144,6 +2163,7 @@ class EdgeShape(BaseModel):
     Of a curve that a sketch could draw as one: its ends, with its handles in between.
     """
     conic: EdgeConic | None = None
+    ring: EdgeRing | None = None
     closed: bool
     """
     Whether it goes all the way round.

@@ -5,6 +5,7 @@ import { itemIds } from "@/state/edits";
 import { LEAST, MOST } from "./conic";
 import { minus } from "./handles";
 import { edgeCalled, WHOLE } from "./outside";
+import { readQuarter } from "./quarters";
 import { isSameSide } from "./sides";
 import { tidySpot } from "./tools/editing/reshape";
 
@@ -45,13 +46,41 @@ export function followingEdges(sketch: Sketch): ReadonlySet<string> {
 
 export const IS_THERE = "That is in the sketch already.";
 
+/** Two spots closer than this, in millimeters, are the same one. */
+const SAME = 1e-6;
+
+/** Whether two names mean the same quarter of a tilted circle. The words can change when that turns a bit. */
+function isSameQuarter(sketch: Sketch, a: string, b: string) {
+  const [one, other] = [readQuarter(a), readQuarter(b)];
+  if (!one || !other || facesOf(one.edge) !== facesOf(other.edge)) return false;
+  if (one.toward === other.toward) return true;
+  const [here, there] = [a, b].map((name) => edgeCalled(sketch, name + WHOLE)?.points[1]);
+  return here && there ? Math.hypot(...minus(here, there)) < SAME : false;
+}
+
 const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
 
 /** Whether a shape of this sketch, other than `but`, is projected from this edge. */
 export const isProjected = (sketch: Sketch, edge: string, but?: string) =>
   [...projectedIn(sketch)].some(
-    ([id, each]) => id !== but && (facesOf(each) === facesOf(edge) || isSameSide(each, edge)),
+    ([id, each]) =>
+      id !== but &&
+      (facesOf(each) === facesOf(edge) ||
+        isSameSide(each, edge) ||
+        isSameQuarter(sketch, each, edge)),
   );
+
+/** The sketch with all of these, or nothing if one of them can't be found. */
+export function withAll(file: EcadFile, sketch: Sketch, names: string[]): Sketch | undefined {
+  let next = sketch;
+  for (const name of names) {
+    const seen = edgeCalled(sketch, name + WHOLE);
+    if (!seen) return undefined;
+    // Two quick clicks are only one edge.
+    if (!isProjected(next, name)) next = withProjected(file, next, name, seen).sketch;
+  }
+  return next;
+}
 
 /** Whether a shape can be this edge. `seen` is all of the edge. */
 export function fitsEdge({ kind }: Shape, { points, radius, rho }: OutsideShape) {

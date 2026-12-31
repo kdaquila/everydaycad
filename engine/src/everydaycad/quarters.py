@@ -1,6 +1,6 @@
-"""Circles and ellipses that a sketch sees at a slant. Such a one is an ellipse there, and
-a conic of a sketch is less than half of one. So it comes in as four, which meet where
-the ellipse is widest and narrowest, and go on smoothly there.
+"""Circles and ellipses that a sketch sees at a slant. Such a one is an ellipse there,
+and a conic of a sketch is less than half of one. So it comes in as four, which meet
+where the ellipse is widest and narrowest, and go on smoothly there.
 
 The name of one is that of the edge, and which way from the middle it is, by the axes of
 the document: `peg/o1 & peg/top[quarter x and z]`. That way is halfway between the long
@@ -21,14 +21,14 @@ from everydaycad.told import OnQuarter, along, which_way
 RHO = sqrt(2) - 1
 """Of a conic that is a quarter of an ellipse, from one axis to the other."""
 LOOKS_ROUND = 1e-8
-"""How much longer than wide an ellipse can be, for its size, and still count as a circle.
-Less than that, and which way it is longest is only rounding error."""
+"""How much longer than wide an ellipse can be, for its size, and still count as a
+circle. Less than that, and which way it is longest is only rounding error."""
 UPRIGHT = 1e-6  # how narrow it looks, for its length, when it stands straight up
 NARROWEST = 1e-4  # mm
 
 TILTED = (
     "Seen from this sketch, that circle or ellipse is tilted, so it has to come in as "
-    "four conics. In Python, those are sketch.quarters(edge)."
+    "four conics."
 )
 """What `places.all_of` says to one that this is for."""
 STANDS_UP = "That stands straight up from this sketch, so nothing of it is round."
@@ -64,9 +64,13 @@ class Quarter:
     seen: Fixed
 
 
+def is_ring(edge: Edge) -> bool:
+    return edge.is_closed and edge.geom_type in {GeomType.CIRCLE, GeomType.ELLIPSE}
+
+
 def ring(plane: Plane, edge: Edge) -> Ring | None:
     """None for all but whole circles and ellipses."""
-    if not edge.is_closed or edge.geom_type not in {GeomType.CIRCLE, GeomType.ELLIPSE}:
+    if not is_ring(edge):
         return None
 
     def flat(way: Vector) -> complex:
@@ -148,8 +152,8 @@ def which_quarter(found: list[Quarter], toward: str) -> int | None:
 
 
 def quarter(plane: Plane, edge: Edge, whole: Fixed | str, toward: str) -> Fixed:
-    """The one that a name says. `whole` is what `places.all_of` says to the edge. Raises
-    `NoQuarter` if there is none."""
+    """The one that a name says. `whole` is what `places.all_of` says to the edge.
+    Raises `NoQuarter` if there is none."""
     if whole != TILTED:
         if not edge.is_closed:
             why = "isn't a whole circle or ellipse any more"

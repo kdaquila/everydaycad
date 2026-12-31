@@ -231,6 +231,7 @@ from everydaycad.places import (
 )
 from everydaycad.placing import DRAWN, Placing, Triple, in_wholes, mirroring
 from everydaycad.projecting import NOT_ALIKE, fits, seen_as
+from everydaycad.quarters import TILTED, TURNED, NoQuarter, quarter
 from everydaycad.reach import (
     MISSES,
     ClosesUp,
@@ -315,7 +316,7 @@ from everydaycad.threads import (
     sizes_for,
     turned_round,
 )
-from everydaycad.told import read_side
+from everydaycad.told import OnQuarter, read_quarter, read_side
 
 SOON = 0.15
 """Seconds. What takes longer than this is worth ending early for someone who waits."""
@@ -1356,6 +1357,7 @@ class _Builder:
         here = f"documents/{self._document.id}/steps/{sketch.id}"
         rules = [("constraints", rule) for rule in sketch.constraints]
         rules += [("dimensions", rule) for rule in sketch.dimensions]
+        quarters: dict[tuple[str, tuple[tuple[float, float], ...]], str] = {}
         for kind, rule in rules:
             where = f"{here}/{kind}/{rule.id}"
             for name in sorted(goes_outside(rule)):
@@ -1370,6 +1372,16 @@ class _Builder:
                 if wrong := why_not_endless(rule, {name: seen}):
                     self._result.problems.append(Problem(where, wrong))
                     continue
+                if part := read_quarter(name.removesuffix(WHOLE)):
+                    # Two names of one circle can end up at the same quarter of it.
+                    place = part.edge, tuple(seen.points)
+                    if rule.kind == "projected" and (
+                        quarters.setdefault(place, name) != name
+                    ):
+                        self._result.problems.append(
+                            Problem(where, f"{TURNED} {AGAIN}")
+                        )
+                        continue
                 if rule.kind == "projected":
                     shape = next(it for it in sketch.shapes if it.id == rule.items[0])
                     seen = seen_as(shape, seen)
@@ -1387,14 +1399,19 @@ class _Builder:
         return found
 
     def _seen_from(self, plane: Plane, name: str) -> Fixed:
-        id, _, item = name.removesuffix(WHOLE).partition("/")
+        plain = name.removesuffix(WHOLE)
+        part = read_quarter(plain)
+        if part and plain == name:
+            message = f"{name} is part of a tilted circle, and that can only be "
+            raise StepError(f"{message}projected. Project it, and use what that gives.")
+        id, _, item = (part.edge if part else plain).partition("/")
         if isinstance(source := self._steps.get(id), Sketch):
             self._solved(id)  # Its key is only from this build if it was solved in it.
             key = key_of(name, plane_key(plane), self._bench.sketch_keys[id])
             seen = self._memory.outside.get(key)
             if seen is None:
                 is_whole = name.endswith(WHOLE)
-                seen = self._drawn_as(plane, source.id, item, is_whole)
+                seen = self._drawn_as(plane, source.id, item, is_whole, part)
                 self._memory.outside.put(key, seen)
             return seen
         if isinstance(source, MARKERS):
@@ -1426,7 +1443,14 @@ class _Builder:
                 at = self._made_by(on, self._result.ucs).origin
         return seen_as_point(plane, at)
 
-    def _drawn_as(self, plane: Plane, id: str, item: str, is_whole: bool) -> Fixed:
+    def _drawn_as(
+        self,
+        plane: Plane,
+        id: str,
+        item: str,
+        is_whole: bool,
+        part: OnQuarter | None = None,
+    ) -> Fixed:
         """What a point or shape of an earlier sketch is to one on this plane. The
         same as an edge that is just as long, so it goes by one."""
         sketch = self._solved(id)
@@ -1435,20 +1459,14 @@ class _Builder:
             if is_whole:
                 raise StepError(f"{name} is a point. {NOT_A_POINT}")
             return seen_as_point(plane, lifted(sketch.plane, at, 0))
-        source = sketch.flat.source
-        shape = next(it for it in source.shapes if it.id == item)  # as `check` said
-        alone = source.model_copy(update={"shapes": [shape]})
         try:
-            flat = read_shapes(alone, sketch.solved, guides=True)[item]
+            edge = edge_drawn(sketch, item)
         except SketchError as error:
             message = f'In sketch "{id}": {error} Fix that first.'
             raise StepError(message) from error
-        edge = edge_in_space(flat, sketch.plane)
         if is_whole:
-            seen = all_of(plane, edge)
-            if isinstance(seen, str):
-                raise StepError(f"{seen} Delete this, or project something else.")
-            return seen
+            return _whole(plane, edge, part)
+        shape = next(it for it in sketch.flat.source.shapes if it.id == item)
         if fixed := seen_from(plane, edge):
             return fixed
         if isinstance(shape, Curve | Conic):
@@ -1464,6 +1482,8 @@ class _Builder:
         is_whole = name.endswith(WHOLE)
         name = name.removesuffix(WHOLE)
         side = read_side(name)
+        part = read_quarter(name)
+        name = part.edge if part else name
         is_face = kind_of(self._document, name) == "face"
         try:
             if side:
@@ -1478,10 +1498,7 @@ class _Builder:
             if is_face and is_whole:
                 raise StepError("Only an edge can be projected, and this is a face.")
             if is_whole:
-                seen = all_of(plane, find_edge(name, solids)[0])
-                if isinstance(seen, str):
-                    raise StepError(f"{seen} Delete this, or project something else.")
-                return seen
+                return _whole(plane, find_edge(name, solids)[0], part)
             if is_face:
                 fixed = seen_as_face(plane, find_face(name, solids))
             else:
@@ -3670,6 +3687,34 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, fixed.rho, fixed.endless, tuple(fixed.points)
+
+
+AGAIN = "Pick it again, or delete this and project it again."
+
+
+def _whole(plane: Plane, edge: Edge, part: OnQuarter | None) -> Fixed:
+    """All of an edge for `projected`, or a quarter of it if it is a tilted circle."""
+    seen = all_of(plane, edge)
+    if part:
+        try:
+            return quarter(plane, edge, seen, part.toward)
+        except NoQuarter as error:
+            raise StepError(f"{error} {AGAIN}") from error
+    if seen == TILTED:
+        message = f"{TILTED} Delete this, and project it again. In Python, those four "
+        raise StepError(f"{message}are sketch.quarters(edge).")
+    if isinstance(seen, str):
+        raise StepError(f"{seen} Delete this, or project something else.")
+    return seen
+
+
+def edge_drawn(sketch: SketchResult, item: str) -> Edge:
+    """A shape of a solved sketch in space. Raises `SketchError` if it has a problem."""
+    source = sketch.flat.source
+    shape = next(it for it in source.shapes if it.id == item)
+    alone = source.model_copy(update={"shapes": [shape]})
+    flat = read_shapes(alone, sketch.solved, guides=True)[item]
+    return edge_in_space(flat, sketch.plane)
 
 
 def _why_not_whole(step: Marker) -> str:
