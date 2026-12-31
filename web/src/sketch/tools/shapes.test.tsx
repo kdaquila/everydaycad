@@ -338,7 +338,7 @@ test("a selected conic can be dragged by its top, and its rho typed", async () =
   pick("conic");
   await click([0, 0], [20, 0], [10, 20], [10, 10]);
   expect(rho()).toEqual([0.5]);
-  pick("select");
+  await user.keyboard("{Escape}");
   await click([4.32, 5.76]);
   await move([10, 10]);
   down([10, 10]);
