@@ -8252,7 +8252,7 @@ class Edited:
     shapes: list[str]
     """The ids of what the line, arc or curve is now. Empty after `remove_items`."""
     point: str | None
-    """The id of the point that `split` added."""
+    """The id of the point that `split` added, or that `join` or `separate` left."""
     lost: list[str]
     """The constraints and dimensions that went too, as they aren't true any more."""
     moved: list[str]
@@ -8906,6 +8906,54 @@ class Sketch(Step[ft.Sketch]):
             joined=(kept, gone),
         )
 
+    def join(self, a: str, b: str) -> Edited:
+        """Make one point of two ends of lines, arcs, curves or conics, as a corner of a
+        `path` or `rectangle` is. They come together the way `coincident` does it, but
+        there is no constraint. All that used either point goes on with the one that
+        stays, which is `point` of what this gives back. The other id is gone.
+
+        `a` stays, unless later steps only go by `b`, as in the edge `plate/p2`. If they
+        go by both, all of them follow. What says the same twice then goes, and is in
+        `lost`. Raises `SketchError` if the two can't come together. Then nothing
+        changes."""
+        from everydaycad.joining import join
+
+        for id in (a, b):
+            _ = self.point_name(id)  # says so if it isn't there
+        self._check_here()
+        kept, gone = a, b
+        file, home = self._model.file, self._home
+        if renaming.uses_point(file, home, self.id, b) and not renaming.uses_point(
+            file, home, self.id, a
+        ):
+            kept, gone = b, a
+        self._keep_sides()
+        done = join(self.data, file.variables, self._outside(), kept, gone)
+        shapes = [shape.id for shape, _ in bending.ends_at(done.sketch, kept)]
+        return self._edit(done.sketch, done.place, shapes, kept, merged=(gone, kept))
+
+    def separate(self, point: str) -> Edited:
+        """Give every shape that shares a point an end of its own, in the same spot, so
+        that each can be moved away. The one that comes first in the sketch keeps the
+        point, with its constraints and dimensions, and the names that later steps
+        have for it. The `shapes` of what this gives back are the others, which have
+        new points. A `regular` shape isn't held regular any more."""
+        from everydaycad.joining import separate
+
+        _ = self.point_name(point)
+        self._check_here()
+        self._keep_sides()
+        new_id = format.item_ids(self._model.file, self.data)
+        done = separate(
+            self.data,
+            self._model.file.variables,
+            self._outside(),
+            point,
+            lambda: new_id("p"),
+        )
+        shapes = [*dict.fromkeys(done.ends.values())]
+        return self._edit(done.sketch, done.place, shapes, point)
+
     def bend(self, line: str) -> Edited:
         """Make a curve of a line. It is still straight, with handles to pull on, unless
         a point at its end is smooth. Its corners become "free" points."""
@@ -9062,10 +9110,12 @@ class Sketch(Step[ft.Sketch]):
         *,
         split: tuple[str, str] | None = None,
         joined: tuple[str, str] | None = None,
+        merged: tuple[str, str] | None = None,
     ) -> Edited:
         """Take over the points and lines of `new`. `place` is where everything was.
         `split` are the halves of what was one, and `joined` the one that is left and
-        the one that went into it. Sweeps go on along those."""
+        the one that went into it. Sweeps go on along those. `merged` are a point that
+        went into another one, and that one."""
         self._check_here()
         before = self._model._with_problems()
         left = {rule.id for rule in (*new.constraints, *new.dimensions)}
@@ -9077,6 +9127,8 @@ class Sketch(Step[ft.Sketch]):
         self.data.dimensions = new.dimensions
         if place:
             self._put(place)
+        if merged:
+            renaming.follow_point(self._model.file, self._home, self.id, *merged)
         made: set[str] = set()
         for step in self._home.steps:
             for _, it in _made_from(step, self.id):

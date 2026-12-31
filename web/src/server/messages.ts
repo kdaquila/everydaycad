@@ -38,6 +38,8 @@ export type PageMessage =
   | Sway
   | WorkOut
   | Trim
+  | Join
+  | Separate
   | LookJoints
   | MeetJoint
   | DriveJoint
@@ -122,6 +124,8 @@ export type ServerMessage =
   | Swayed
   | WorkedOut
   | Trimmed
+  | Joined
+  | Separated
   | JointsLooked
   | JointMet
   | JointDriven
@@ -621,6 +625,42 @@ export interface NewItemIds {
  */
 export interface AreaPicks {
   [k: string]: string[][];
+}
+/**
+ * Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.
+ */
+export interface Join {
+  kind: "join";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The point that stays.
+   */
+  kept: string;
+  /**
+   * The one that goes into it.
+   */
+  gone: string;
+}
+/**
+ * Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.
+ */
+export interface Separate {
+  kind: "separate";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The first shape keeps it, with all that holds it.
+   */
+  point: string;
+  /**
+   * Ids that nothing in the file has or mentions, one for each of the other ends.
+   */
+  new_ids: string[];
 }
 /**
  * Ask what the joints of a document leave free. The reply is joints_looked or failed.
@@ -1950,6 +1990,27 @@ export interface TrimCut {
    * The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
    */
   picks: AreaPicks;
+}
+export interface Joined {
+  kind: "joined";
+  reply_to: number;
+  /**
+   * Left out if the two can't come together.
+   */
+  sketch?: SketchContent;
+  /**
+   * Why they can't, in plain words.
+   */
+  problem?: string;
+  /**
+   * The constraints and dimensions that keep them apart.
+   */
+  clashing: string[];
+}
+export interface Separated {
+  kind: "separated";
+  reply_to: number;
+  sketch: SketchContent;
 }
 export interface JointsLooked {
   kind: "joints_looked";

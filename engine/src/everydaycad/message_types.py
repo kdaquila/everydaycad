@@ -1366,6 +1366,81 @@ The areas of a sketch that each extrude, revolve or sweep takes, by the id of th
 """
 
 
+class Join(BaseModel):
+    """
+    Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["join"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    kept: str
+    """
+    The point that stays.
+    """
+    gone: str
+    """
+    The one that goes into it.
+    """
+
+
+class Joined(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joined"]
+    reply_to: int
+    sketch: SketchContent | None = None
+    """
+    Left out if the two can't come together.
+    """
+    problem: str | None = None
+    """
+    Why they can't, in plain words.
+    """
+    clashing: list[str]
+    """
+    The constraints and dimensions that keep them apart.
+    """
+
+
+class Separate(BaseModel):
+    """
+    Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separate"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    point: str
+    """
+    The first shape keeps it, with all that holds it.
+    """
+    new_ids: list[str]
+    """
+    Ids that nothing in the file has or mentions, one for each of the other ends.
+    """
+
+
+class Separated(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separated"]
+    reply_to: int
+    sketch: SketchContent
+
+
 class Trim(BaseModel):
     """
     Ask for the piece of a line, arc, circle or curve between the nearest crossings, and what the sketch is without it. Nothing changes until the page saves that. The reply is trimmed or failed.
@@ -2367,6 +2442,8 @@ type PageMessage = (
     | Sway
     | WorkOut
     | Trim
+    | Join
+    | Separate
     | LookJoints
     | MeetJoint
     | DriveJoint
@@ -2548,6 +2625,8 @@ type ServerMessage = (
     | Swayed
     | WorkedOut
     | Trimmed
+    | Joined
+    | Separated
     | JointsLooked
     | JointMet
     | JointDriven
