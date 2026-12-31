@@ -183,7 +183,9 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - `label` is where the label was put, from the middle of what it measures. It only says how to draw it, so moving one never rebuilds anything.
   - An angle is more than 0 and less than 360 degrees. It goes counter-clockwise from the first line to the second. `"reverse": true` takes the second line the other way round, which gives the angle beside it.
   - A distance to a line outside the sketch has a `side`: `{ "id": "d3", "kind": "distance", "items": ["p2", "plate/l2 & plate/top"], "value": 2, "side": "x" }`. That is the way from the line to what is in the sketch, by the axes of the document, in the same words as `along` in the name of an edge. Here p2 is 2 mm past the edge, toward x. It stays so when the plate grows past the place where p2 was drawn, and also if the sketch looks from behind. That needs release 0.2.
-    - It goes with `distance` and `diameter`, to a straight edge, a side line, or a rim, face or line of another sketch that is a line there. A distance to a point or the middle of a circle has none, and neither has one within the sketch, or to its origin or axes. Those go by where the sketch is drawn.
+    - It goes with `distance` and `diameter`, to anything outside that is a line there: a straight edge, a side line, a rim, a face, a plane, an axis, or a line of another sketch.
+    - `horizontal` and `vertical` have one too, to a point outside or the middle of something round there. A plain `distance` to a point has none, as what it holds can be anywhere around that point. So if the point can move past what you draw, use a horizontal or vertical one.
+    - Nothing within the sketch has one, and neither has a distance to its origin or axes. Those go by where the sketch is drawn. A distance of 0 needs none.
     - If the sketch can't be solved on that side, that is a problem. It never goes to the other one. It is one as well if the edge has turned so far that it runs along the way that `side` says, to within 6 degrees.
     - To put it on the other side by hand, change `side`. Where the points are drawn doesn't matter then.
     - Without it, the side is where the sketch is drawn, as in older files. The app and Python add it once the dimension or its sketch is changed, and not when a file is only opened.
@@ -191,7 +193,14 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
   - It can be a point, line, circle or arc of an earlier sketch too, by the same names as in the path of a sweep: `"items": ["l1", "round-top/o1"]`, or `round-top/p1` for a point. Construction lines count as well. A line has to run along the sketch or go through it, and a circle or an arc has to lie flat in it, as with edges.
   - A circle or arc that stands straight up from the sketch, such as the rim of a cylinder seen from beside it, is a line there. A whole circle is as long as its diameter. That goes for edges and for other sketches.
-  - The other sketch has to come before this one in the steps, so that nothing goes round in a circle.
+  - A corner of a part is a point: `"items": ["p2", "plate/l1 & plate/l2 & plate/top"]`. Its name has all the faces that meet there. Where only two do, that is the name of the edge between them, so it means the edge. An edge that goes through the sketch is a point as well, and its name lasts longer than that of the corner at its end.
+  - So can planes, axes, points and coordinate systems that a step made, by the same names as everywhere: `wall/plane`, `beam/axis`, `tip/point` and `frame/ucs`.
+    - A plane that stands straight up from the sketch is a line. If it leans or lies flat, that is a problem.
+    - An axis is a line if it runs along the sketch, and otherwise the point where it goes through.
+    - A point is a point, seen straight onto the sketch. A coordinate system is only its 0, 0, 0. For one of its directions, make an axis there.
+    - These lines have no ends, like the sketch's own axes. So nothing can be as long as one, it has no middle, and it can't be `projected`.
+  - Corners, planes, axes, points and coordinate systems need release 0.2.
+  - All of these have to come before the sketch in the steps, so that nothing goes round in a circle.
   - A version from before this can't open a file that has one. Other files stay as they were.
 - **A sketch can have a picture behind it** to draw over, which is never part of a solid: `"picture": { "file": "side-view-3f9a1c2b.png", "at": [0, 0], "size": [120, 80], "turn": 5, "fade": 0.5 }`.
   - The picture itself is in a folder called `pictures` beside the file, so take that along when you move or send the file. `file` is only its name there. A path that leads anywhere else is refused.
