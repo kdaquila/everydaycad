@@ -464,6 +464,27 @@ def test_says_that_it_fails_before_it_looks_for_the_reason(
     assert vars(again) == vars(first)
 
 
+def test_what_takes_too_long_fails_before_the_reason_is_known(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    part = box("plate", 20, 20, 8)
+    edges = [found.shape for found in find_shapes(part).edges]
+    heard: list[str] = []
+
+    def ask(*_: Any) -> Any:
+        heard.append("asked")
+        raise TookTooLong
+
+    monkeypatch.setattr(_helper, "ask", ask)
+    with pytest.raises(NotBlended):
+        blend(
+            *("soft", "fillet", part, [Group(1, edges)]),
+            stumble=lambda: heard.append("fails"),
+        )
+    assert heard[:3] == ["asked", "fails", "asked"]
+    assert heard.count("fails") == 1
+
+
 def test_one_edge_by_two_names():
     model, part, _ = plate()
     soft = part.fillet("plate/l1 & plate/l2", 3, name="Soft")

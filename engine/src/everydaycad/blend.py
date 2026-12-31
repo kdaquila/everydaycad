@@ -125,10 +125,19 @@ def blend(
     take seconds, so `keep_going` is called along the way, and can raise to stop it.
     `stumble` is called once if it doesn't work in the usual way. It mostly fails then.
     """
+    has_stumbled = False
+
+    def stumble_once() -> None:
+        nonlocal has_stumbled
+        if not has_stumbled:
+            has_stumbled = True
+            stumble()
+
     work = _Blend(step, kind, solid, keep_going)
-    done = work.attempt(groups, stumble)
+    done = work.attempt(groups, stumble_once)
     if isinstance(done, NamedSolid):
         return done
+    stumble_once()
     try:
         return work.blame(groups, done)
     except NotBlended as error:
