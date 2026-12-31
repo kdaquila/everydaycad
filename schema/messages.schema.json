@@ -2019,7 +2019,7 @@
     "Rattled": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "reply_to", "freedoms"],
+      "required": ["kind", "reply_to", "freedoms", "stuck"],
       "properties": {
         "kind": {
           "const": "rattled"
@@ -2030,6 +2030,16 @@
         "freedoms": {
           "type": "array",
           "description": "The points, circles and arcs that move with each one.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "stuck": {
+          "type": "array",
+          "description": "The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.",
           "items": {
             "type": "array",
             "items": {

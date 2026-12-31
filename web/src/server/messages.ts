@@ -1927,6 +1927,10 @@ export interface Rattled {
    * The points, circles and arcs that move with each one.
    */
   freedoms: string[][];
+  /**
+   * The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.
+   */
+  stuck: string[][];
 }
 export interface Swayed {
   kind: "swayed";
