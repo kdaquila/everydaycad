@@ -170,12 +170,28 @@ const WAYS = [
   [true, "Stay", "The parts stay where they are now, and the joint goes on the first place."],
 ] as const;
 
+/** What making the joint moved. It is right below what was clicked for it, as the panel is long. */
+function Moved() {
+  useJoint((state) => state.look);
+  useServer((state) => state.solids);
+  const moved = movedParts();
+  return (
+    <output className="text-small wrap-anywhere text-text empty:hidden">
+      {moved.length > 0 && (
+        <p>
+          It moved {listed(moved.map(({ name }) => name))}. Ctrl+Z puts{" "}
+          {moved.length > 1 ? "them" : "it"} back.
+        </p>
+      )}
+    </output>
+  );
+}
+
 /** What the engine says, or what is still to be done. */
 function Outcome({ draft }: { draft: Draft }) {
   const look = useJoint((state) => state.look);
   useServer((state) => state.solids);
   const asked = askFor(draft);
-  const moved = movedParts();
   const warnings = warningsOf(draft);
   const problem = asked
     ? undefined
@@ -187,12 +203,6 @@ function Outcome({ draft }: { draft: Draft }) {
       {problem && (
         <p className="text-error-text">
           <Said text={problem} />
-        </p>
-      )}
-      {!asked && !problem && moved.length > 0 && (
-        <p>
-          It moved {listed(moved.map(({ name }) => name))}. Ctrl+Z puts{" "}
-          {moved.length > 1 ? "them" : "it"} back.
         </p>
       )}
       {!asked && !problem && look?.left && <p>{leftInWords(look.left)}</p>}
@@ -300,6 +310,7 @@ function Panel({ draft }: { draft: Draft }) {
           ))}
         </ToolGroup>
       )}
+      <Moved />
       {isSpecial ? <SpecialPlacing draft={draft} /> : hasFields && <Placing draft={draft} />}
       <Movement draft={draft} />
       <Outcome draft={draft} />
