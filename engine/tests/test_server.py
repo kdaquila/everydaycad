@@ -1099,10 +1099,6 @@ async def shapes(ws: ClientWebSocketResponse) -> tuple[Message, bytes]:
     return json.loads(message.data[4 : 4 + length]), message.data[4 + length :]
 
 
-def part_area(part: dict[str, Any]) -> float:
-    return sum(face["area"] for face in part["faces"])
-
-
 def test_sends_shapes_that_match_their_measures(tmp_path: Path):
     async def test(browser: Browser) -> None:
         (tmp_path / NAME).write_bytes(TWO_PLATES.read_bytes())
@@ -1118,17 +1114,12 @@ def test_sends_shapes_that_match_their_measures(tmp_path: Path):
             take: list[Any] = []
             for rows, kind, wide in (
                 *((part["points"], "<f4", 3), (part["points"], "<f4", 3)),
-                (part["points"], "<f4", 2),
                 *((count, "<u4", 3), (along, "<f4", 3)),
             ):
                 size = rows * wide
                 take.append(np.frombuffer(numbers, kind, size).reshape(-1, wide))
                 numbers = numbers[size * 4 :]
-            points, normals, uvs, triangles, line = take
-            # A texture on it has its real size.
-            p, q, r = (uvs[triangles[:, i]] for i in range(3))
-            flat = abs(np.linalg.det(np.stack((q - p, r - p), axis=1))) / 2
-            assert abs(flat.sum() / part_area(part) - 1) < 0.01
+            points, normals, triangles, line = take
             a, b, c = (points[triangles[:, i]] for i in range(3))
             across = np.cross(b - a, c - a)
             # Every triangle faces out, the way its normals say.

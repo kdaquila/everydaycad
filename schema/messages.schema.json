@@ -32,6 +32,8 @@
         { "$ref": "#/$defs/Sway" },
         { "$ref": "#/$defs/WorkOut" },
         { "$ref": "#/$defs/Trim" },
+        { "$ref": "#/$defs/Join" },
+        { "$ref": "#/$defs/Separate" },
         { "$ref": "#/$defs/LookJoints" },
         { "$ref": "#/$defs/MeetJoint" },
         { "$ref": "#/$defs/DriveJoint" },
@@ -55,6 +57,7 @@
         { "$ref": "#/$defs/Measured" },
         { "$ref": "#/$defs/Shapes" },
         { "$ref": "#/$defs/Previewed" },
+        { "$ref": "#/$defs/Failing" },
         { "$ref": "#/$defs/Exported" },
         { "$ref": "#/$defs/NotExported" },
         { "$ref": "#/$defs/Renamed" },
@@ -77,6 +80,8 @@
         { "$ref": "#/$defs/Swayed" },
         { "$ref": "#/$defs/WorkedOut" },
         { "$ref": "#/$defs/Trimmed" },
+        { "$ref": "#/$defs/Joined" },
+        { "$ref": "#/$defs/Separated" },
         { "$ref": "#/$defs/JointsLooked" },
         { "$ref": "#/$defs/JointMet" },
         { "$ref": "#/$defs/JointDriven" },
@@ -461,7 +466,7 @@
     },
     "ShowAfter": {
       "type": "object",
-      "description": "Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.",
+      "description": "Get a part of the open file as it is right after one of its steps, without the later ones. For a sketch, that is all parts of its document, as they are where it is made. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.",
       "additionalProperties": false,
       "required": ["kind", "id", "name", "revision", "at"],
       "properties": {
@@ -534,6 +539,16 @@
           "type": "string",
           "description": "What went wrong. Left out when it was no longer needed."
         }
+      }
+    },
+    "Failing": {
+      "type": "object",
+      "description": "The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to"],
+      "properties": {
+        "kind": { "const": "failing" },
+        "reply_to": { "type": "integer" }
       }
     },
     "Export": {
@@ -618,7 +633,7 @@
     },
     "Shapes": {
       "type": "object",
-      "description": "The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.",
+      "description": "The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.",
       "additionalProperties": false,
       "required": ["kind", "name", "revision", "parts", "sketches", "problems"],
       "properties": {
@@ -631,7 +646,7 @@
         "revision": { "$ref": "#/$defs/Revision" },
         "ends_at": {
           "type": "string",
-          "description": "The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is."
+          "description": "The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, or all parts for a sketch with show_after, as it is right after that step, with what is wrong up to there and the loft or the array that this step is."
         },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/PartShape" } },
         "sketches": {
@@ -1191,6 +1206,23 @@
         "rho": { "type": "number" }
       }
     },
+    "EdgeRing": {
+      "type": "object",
+      "description": "A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.",
+      "additionalProperties": false,
+      "required": ["center", "long", "short"],
+      "properties": {
+        "center": { "$ref": "#/$defs/Place" },
+        "long": {
+          "$ref": "#/$defs/Place",
+          "description": "From the center to where it is farthest. On a circle, to anywhere on it."
+        },
+        "short": {
+          "$ref": "#/$defs/Place",
+          "description": "From the center to it, square to that."
+        }
+      }
+    },
     "EdgeShape": {
       "type": "object",
       "additionalProperties": false,
@@ -1209,6 +1241,7 @@
           "description": "Of a curve that a sketch could draw as one: its ends, with its handles in between."
         },
         "conic": { "$ref": "#/$defs/EdgeConic" },
+        "ring": { "$ref": "#/$defs/EdgeRing" },
         "closed": { "type": "boolean", "description": "Whether it goes all the way round." },
         "names": {
           "type": "array",
@@ -2015,7 +2048,7 @@
     "Rattled": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "reply_to", "freedoms"],
+      "required": ["kind", "reply_to", "freedoms", "stuck"],
       "properties": {
         "kind": {
           "const": "rattled"
@@ -2026,6 +2059,16 @@
         "freedoms": {
           "type": "array",
           "description": "The points, circles and arcs that move with each one.",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "stuck": {
+          "type": "array",
+          "description": "The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.",
           "items": {
             "type": "array",
             "items": {
@@ -2176,6 +2219,111 @@
         "items": {
           "type": "array",
           "items": { "type": "string" }
+        }
+      }
+    },
+    "Join": {
+      "type": "object",
+      "description": "Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "kept", "gone"],
+      "properties": {
+        "kind": {
+          "const": "join"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "kept": {
+          "type": "string",
+          "description": "The point that stays."
+        },
+        "gone": {
+          "type": "string",
+          "description": "The one that goes into it."
+        }
+      }
+    },
+    "Joined": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "clashing"],
+      "properties": {
+        "kind": {
+          "const": "joined"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent",
+          "description": "Left out if the two can't come together."
+        },
+        "problem": {
+          "type": "string",
+          "description": "Why they can't, in plain words."
+        },
+        "clashing": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The constraints and dimensions that keep them apart."
+        }
+      }
+    },
+    "Separate": {
+      "type": "object",
+      "description": "Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "sketch", "variables", "point", "new_ids"],
+      "properties": {
+        "kind": {
+          "const": "separate"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
+        },
+        "variables": {
+          "$ref": "#/$defs/Variables"
+        },
+        "outside": {
+          "$ref": "#/$defs/Outside"
+        },
+        "point": {
+          "type": "string",
+          "description": "The first shape keeps it, with all that holds it."
+        },
+        "new_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ids that nothing in the file has or mentions, one for each of the other ends."
+        }
+      }
+    },
+    "Separated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reply_to", "sketch"],
+      "properties": {
+        "kind": {
+          "const": "separated"
+        },
+        "reply_to": {
+          "type": "integer"
+        },
+        "sketch": {
+          "$ref": "#/$defs/SketchContent"
         }
       }
     },

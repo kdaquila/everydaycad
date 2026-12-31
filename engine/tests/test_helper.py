@@ -77,6 +77,32 @@ def test_ctrl_c_is_heard_right_away(asked: Helper):
     asked.ask({"seconds": 60}, b"")  # It doesn't get the reply of the other one.
 
 
+class Unwanted(Exception):
+    pass
+
+
+def no_longer() -> None:
+    raise Unwanted
+
+
+def test_what_nobody_wants_any_more_is_stopped(asked: Helper):
+    start = time.monotonic()
+    with pytest.raises(Unwanted):
+        asked.ask({"sleeps": 60, "seconds": 60}, b"", no_longer)
+    assert time.monotonic() - start < 5
+    asked.ask({"seconds": 60}, b"")  # It doesn't get the reply of the other one.
+
+
+def test_what_is_over_soon_goes_on(asked: Helper, monkeypatch: pytest.MonkeyPatch):
+    # Starting the process again would take longer.
+    monkeypatch.setattr(helper, "GRACE", 30)
+    pid = asked.ask({"seconds": 60}, b"")[0]["pid"]
+    job = {"sleeps": 0.4, "seconds": 60}
+    with pytest.raises(Unwanted):
+        asked.ask(job, b"", no_longer)
+    assert asked.ask({"seconds": 60}, b"")[0]["pid"] == pid
+
+
 def test_a_crash_is_no_lack_of_time(asked: Helper):
     with pytest.raises(EOFError):
         asked.ask({"sleeps": 0.3, "crashes": True, "seconds": 0.1}, b"")

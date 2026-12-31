@@ -4,9 +4,9 @@ import type { Position } from "@/format";
 import { useWorth } from "@/model/worth";
 import { useServer } from "@/server/store";
 import { around } from "@/sketch/lines";
-import { flat, OnPlane } from "@/sketch/Planes";
+import { OnPlane } from "@/sketch/Planes";
 import { Dot } from "@/view/Parts";
-import { WideLine } from "@/view/WideLine";
+import { RoundLine } from "@/sketch/RoundLine";
 
 import { radiusOf } from "./choices";
 import { placeOn } from "./look";
@@ -14,12 +14,12 @@ import { useHole } from "./state";
 
 /** One hole, drawn on its face. Without a number for its size, that is only its middle. */
 function Ring({ at, radius, color }: { at: Position; radius?: number; color: string }) {
-  const points = useMemo(() => radius && flat(around(at, radius, 0, 2 * Math.PI)), [at, radius]);
+  const points = useMemo(() => radius && around(at, radius, 0, 2 * Math.PI), [at, radius]);
   const middle = useMemo((): [number, number, number] => [...at, 0], [at]);
   return (
     <>
       <Dot at={middle} color={color} size={8} />
-      {points && <WideLine points={points} color={color} width={3} onTop />}
+      {points && <RoundLine points={points} color={color} width={3} onTop />}
     </>
   );
 }

@@ -243,7 +243,7 @@ class StepAt(BaseModel):
 
 class ShowAfter(BaseModel):
     """
-    Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+    Get a part of the open file as it is right after one of its steps, without the later ones. For a sketch, that is all parts of its document, as they are where it is made. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
     """
 
     model_config = ConfigDict(
@@ -326,6 +326,18 @@ class Previewed(BaseModel):
     """
     What went wrong. Left out when it was no longer needed.
     """
+
+
+class Failing(BaseModel):
+    """
+    The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["failing"]
+    reply_to: int
 
 
 class Outlined(BaseModel):
@@ -592,6 +604,25 @@ class EdgeConic(BaseModel):
     Its start, corner and end.
     """
     rho: float
+
+
+class EdgeRing(BaseModel):
+    """
+    A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    center: Place
+    long: Place
+    """
+    From the center to where it is farthest. On a circle, to anywhere on it.
+    """
+    short: Place
+    """
+    From the center to it, square to that.
+    """
 
 
 type FacePlaces = list[int]
@@ -1273,6 +1304,10 @@ class Rattled(BaseModel):
     """
     The points, circles and arcs that move with each one.
     """
+    stuck: list[list[str]]
+    """
+    The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.
+    """
 
 
 class Sway(BaseModel):
@@ -1364,6 +1399,81 @@ type AreaPicks = dict[str, list[list[str]]]
 """
 The areas of a sketch that each extrude, revolve or sweep takes, by the id of that step. An area goes by the shapes around it.
 """
+
+
+class Join(BaseModel):
+    """
+    Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["join"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    kept: str
+    """
+    The point that stays.
+    """
+    gone: str
+    """
+    The one that goes into it.
+    """
+
+
+class Joined(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["joined"]
+    reply_to: int
+    sketch: SketchContent | None = None
+    """
+    Left out if the two can't come together.
+    """
+    problem: str | None = None
+    """
+    Why they can't, in plain words.
+    """
+    clashing: list[str]
+    """
+    The constraints and dimensions that keep them apart.
+    """
+
+
+class Separate(BaseModel):
+    """
+    Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separate"]
+    id: int
+    sketch: SketchContent
+    variables: Variables
+    outside: Outside | None = None
+    point: str
+    """
+    The first shape keeps it, with all that holds it.
+    """
+    new_ids: list[str]
+    """
+    Ids that nothing in the file has or mentions, one for each of the other ends.
+    """
+
+
+class Separated(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["separated"]
+    reply_to: int
+    sketch: SketchContent
 
 
 class Trim(BaseModel):
@@ -2144,6 +2254,7 @@ class EdgeShape(BaseModel):
     Of a curve that a sketch could draw as one: its ends, with its handles in between.
     """
     conic: EdgeConic | None = None
+    ring: EdgeRing | None = None
     closed: bool
     """
     Whether it goes all the way round.
@@ -2367,6 +2478,8 @@ type PageMessage = (
     | Sway
     | WorkOut
     | Trim
+    | Join
+    | Separate
     | LookJoints
     | MeetJoint
     | DriveJoint
@@ -2448,7 +2561,7 @@ class PartShape(BaseModel):
 
 class Shapes(BaseModel):
     """
-    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
+    The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
     """
 
     model_config = ConfigDict(
@@ -2463,7 +2576,7 @@ class Shapes(BaseModel):
     revision: Revision
     ends_at: str | None = None
     """
-    The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+    The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, or all parts for a sketch with show_after, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
     """
     parts: list[PartShape]
     sketches: list[SketchShape]
@@ -2526,6 +2639,7 @@ type ServerMessage = (
     | Measured
     | Shapes
     | Previewed
+    | Failing
     | Exported
     | NotExported
     | Renamed
@@ -2548,6 +2662,8 @@ type ServerMessage = (
     | Swayed
     | WorkedOut
     | Trimmed
+    | Joined
+    | Separated
     | JointsLooked
     | JointMet
     | JointDriven

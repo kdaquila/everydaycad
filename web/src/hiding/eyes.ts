@@ -86,14 +86,30 @@ function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
   return eye === undefined ? AXIS_NAMES.includes(name) : eye !== "hidden";
 }
 
+/**
+ * The combine that a used up part is in, if the view leaves that out. Then what the part brought to the
+ * whole is out of the view too.
+ */
+function lostWith(part: string, { document, leftOut }: Eyes) {
+  if (!document || !leftOut.size) return undefined;
+  const used = usedUp(document);
+  const seen = new Set<string>(); // A file by hand could go around in a circle.
+  for (let by = used.get(part); by && !seen.has(by.id); by = used.get(by.part)) {
+    if (leftOut.has(by.id)) return by;
+    seen.add(by.id);
+  }
+  return undefined;
+}
+
 /** Whether the eye of something is closed: of a part, a step that shapes one, a sketch, or a plane, axis, point or UCS. */
 export function isOff(thing: Picked, now: Eyes) {
   const { kind, part, name } = thing;
-  if (kind === "part") return now.hidden.has(part);
+  if (kind === "part") return now.hidden.has(part) || lostWith(part, now) !== undefined;
   const eye = now.eyes.get(name);
   if (kind === "origin") return !showsOrigin(name, now.eyes);
   if (name === now.open) return false;
   if (now.leftOut.has(name)) return true;
+  if (lostWith(part, now) && now.document && isShaping(stepIn(now.document, name))) return true;
   if (eye === "alone") return false;
   if (eye === "hidden" || now.hidden.has(homeOfThing(thing, now))) return true;
   return eye === undefined && now.atFirst.has(name);
@@ -123,16 +139,24 @@ export function switchOf({ kind, name }: Picked, { off, open, document }: Eyes):
   return off.has(own) ? own : undefined;
 }
 
+/** What to do about a part that a combine has used up, as it has no eye of its own. */
+export function whyNotPiece(part: string, now: Eyes) {
+  const { document } = now;
+  if (!document || !usedUp(document).has(part)) return undefined;
+  const nameOf = (id: string) => document.parts.find((each) => each.id === id)?.name ?? id;
+  const by = lostWith(part, now);
+  if (by) return `${nameOf(part)} is in ${by.name}, which is left out now. Show that first.`;
+  return `${nameOf(part)} is a piece of ${nameOf(wholeOf(document, part))} now. Hide or show that instead.`;
+}
+
 /** What to do first about a step that shapes a part, as its eye does nothing while all of that is hidden. */
 export function whyNotStep({ kind, part, name }: Picked, now: Eyes) {
   const { document, hidden } = now;
   if (kind !== "step" || !document || !isShaping(stepIn(document, name))) return undefined;
-  const nameOf = (id: string) => document.parts.find((each) => each.id === id)?.name ?? id;
-  if (usedUp(document).has(part)) {
-    const whole = nameOf(wholeOf(document, part));
-    return `${nameOf(part)} is a piece of ${whole} now. Hide or show that instead.`;
-  }
-  return hidden.has(part) ? `${nameOf(part)} is hidden. Show that first.` : undefined;
+  const piece = whyNotPiece(part, now);
+  if (piece) return piece;
+  const own = document.parts.find(({ id }) => id === part)?.name ?? part;
+  return hidden.has(part) ? `${own} is hidden. Show that first.` : undefined;
 }
 
 /** What to do about a switch that hides something. */

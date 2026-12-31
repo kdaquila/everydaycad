@@ -21,7 +21,9 @@ import { WideSegments } from "@/view/WideSegments";
 
 import { AXES, type AxisId } from "./axes";
 import { type Built, type Place, placeOf, solvedIn, useBuilt, useShownBuilt } from "./built";
-import { type DrawnLine, linesOf } from "./lines";
+import { useFinely } from "./eye";
+import { type DrawnLine, edgeLine, linesOf } from "./lines";
+import { RoundLine } from "./RoundLine";
 import { loosePoints } from "./pickClosed";
 import { PictureView } from "./PictureView";
 import type { Plane } from "./plane";
@@ -49,9 +51,9 @@ function Lines({
   colorOf: (id: string) => string;
   width: number;
 }) {
+  const lines = useFinely(useMemo(() => linesOf(sketch, solvedIn(sketch, built)), [sketch, built]));
   const { loose, held } = useMemo(() => {
     const ofDrawing = new Set(sketch.shapes.flatMap(({ id, drawing }) => (drawing ? [id] : [])));
-    const lines = linesOf(sketch, solvedIn(sketch, built));
     const isHeld = ({ id, isConstruction }: DrawnLine) => ofDrawing.has(id) && !isConstruction;
     return {
       loose: lines
@@ -59,7 +61,7 @@ function Lines({
         .map((line) => ({ ...line, flat: flat(line.points) })),
       held: lines.filter(isHeld),
     };
-  }, [sketch, built]);
+  }, [sketch, lines]);
   return (
     <>
       {held.length > 0 && <HeldLines lines={held} colorOf={colorOf} width={width} />}
@@ -146,7 +148,7 @@ function References({
   place: Place;
   colorOf: (id: string) => string;
 }) {
-  const edges = useMemo(() => outline.map(({ points }) => flat(points)), [outline]);
+  const edges = useMemo(() => outline.map(edgeLine), [outline]);
   // Neighboring edges share a corner, and can run in either direction.
   const corners = new Map<string, [number, number, number]>(
     outline
@@ -158,7 +160,7 @@ function References({
       <Axis id="x-axis" plane={plane} look={colorOf("x-axis")} />
       <Axis id="y-axis" plane={plane} look={colorOf("y-axis")} />
       {edges.map((points) => (
-        <WideLine
+        <RoundLine
           key={points.join()}
           points={points}
           color="reference"

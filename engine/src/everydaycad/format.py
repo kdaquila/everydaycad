@@ -103,6 +103,7 @@ from everydaycad.format_types import (
     UcsStep,
 )
 from everydaycad.freeing import is_all_free, named
+from everydaycad.told import read_quarter
 
 type Json = dict[str, Any]
 type Kind = Literal["document", "part", "step", "joint", "group", "camera", "material"]
@@ -282,6 +283,7 @@ def _read_text(text: str | bytes) -> EcadFile:
     data = upgrade(data)
     _take_out(data)
     _describe(data)
+    materials.without_settings(data)
     file = _fit_schema(data)
     materials.fill_in(file)
     file.needs = None  # Only for opening it. `to_text` works it out again.
@@ -2591,6 +2593,8 @@ def _check_sketch(
         elif key in {"items", "about"} and "/" in text:
             id, _, item = text.removesuffix(WHOLE).partition("/")
             other = earlier.get(id)
+            if isinstance(other, Sketch) and (part := read_quarter(item)):
+                item = part.edge
             if is_corner(text):
                 kinds[text] = "p"
             if wrong := _wrong_marker(other, item):

@@ -10,7 +10,6 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
-  type Texture,
 } from "three";
 
 import { useDeleting } from "@/deleting/state";
@@ -42,7 +41,7 @@ import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
-import { type ThreadPictures, useTexture, useThreadPictures } from "./textures";
+import { onThread, type ThreadPictures, useThreadPictures } from "./threadPictures";
 import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
@@ -95,7 +94,10 @@ function paint(
   for (const each of [plain, lighter, cut, thread, lighterThread]) {
     each?.color.copy(color);
     // X-ray makes everything see-through that isn't yet.
-    if (each instanceof MeshPhysicalMaterial) wear(each, look, seenThrough(isXray));
+    if (each instanceof MeshPhysicalMaterial) {
+      const isThread = each === thread || each === lighterThread;
+      wear(each, isThread ? onThread(look) : look, seenThrough(isXray));
+    }
   }
   // Only a little lighter would be hard to see through a box that is drawn over it.
   const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
@@ -103,13 +105,8 @@ function paint(
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
-function makeCutMaterials(
-  isXray: boolean,
-  shading: View["shading"],
-  leansBack: boolean,
-  map: Texture | undefined,
-) {
-  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0, map);
+function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: boolean) {
+  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0);
   return [plain!, selected!, doomed!].map((each) => {
     each.visible = shading !== "wireframe";
     return striped(each, leansBack);
@@ -122,7 +119,6 @@ function makeMaterials(
   isXray: boolean,
   shading: View["shading"],
   wires: number,
-  map: Texture | undefined,
   thread?: ThreadPictures,
 ) {
   const isWireframe = shading === "wireframe";
@@ -137,11 +133,13 @@ function makeMaterials(
   if (shading === "realistic") {
     const surface = {
       ...options,
-      ...(map && { map }),
       ...(thread && {
         normalMap: thread.normal,
         clearcoatNormalMap: thread.normal,
-        aoMap: thread.shade,
+        map: thread.shade,
+        // Or lacquer and black plastic would shine in the root too.
+        clearcoatMap: thread.shade,
+        specularColorMap: thread.shade,
       }),
     };
     return [
@@ -192,12 +190,11 @@ const makeAllMaterials = (
   shading: View["shading"],
   index: number,
   wires: number,
-  map?: Texture,
   thread?: ThreadPictures,
 ) => [
-  ...makeMaterials(isXray, shading, wires, map),
-  ...makeCutMaterials(isXray, shading, index % 2 === 1, map),
-  ...(thread ? makeMaterials(isXray, shading, wires, map, thread).slice(0, 2) : []),
+  ...makeMaterials(isXray, shading, wires),
+  ...makeCutMaterials(isXray, shading, index % 2 === 1),
+  ...(thread ? makeMaterials(isXray, shading, wires, thread).slice(0, 2) : []),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -274,11 +271,10 @@ function applyStates(
   });
 }
 
-function makeFaces({ positions, normals, uvs, turns, triangles }: Solid) {
+function makeFaces({ positions, normals, turns, triangles }: Solid) {
   const faces = new BufferGeometry()
     .setAttribute("position", new BufferAttribute(positions, 3))
     .setAttribute("normal", new BufferAttribute(normals, 3))
-    .setAttribute("uv", new BufferAttribute(uvs, 2))
     .setIndex(new BufferAttribute(triangles, 1));
   if (turns) faces.setAttribute("uv1", new BufferAttribute(turns, 2));
   return faces;
@@ -350,12 +346,11 @@ const Body = memo(function Body(part: BodyProps) {
   const isOutlined = isReal && isWhole;
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
   const look = tried ?? saved;
-  const map = useTexture(isReal ? look.texture : undefined);
   const thread = useThreadPictures(isReal && solid.turns !== undefined);
-  // The look is painted on, so that changing it makes nothing anew, except for another texture.
+  // The look is painted on, so that changing it makes nothing anew.
   const materials = useMemo(
-    () => makeAllMaterials(isXray, shading, index, wires, map, thread),
-    [isXray, shading, index, wires, map, thread],
+    () => makeAllMaterials(isXray, shading, index, wires, thread),
+    [isXray, shading, index, wires, thread],
   );
   // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
   const showsBehind = useView(

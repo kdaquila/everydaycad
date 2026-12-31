@@ -95,6 +95,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - With the corner on the straight line between the ends, it is a line. In line with them but beyond one, it would fold back, which is a problem.
   - Two of them can mirror each other, as curves can. Then the second one gets the `rho` of the first.
 - **Things can be held to a curve or conic.** A `coincident` constraint with a point and a curve keeps the point on it, never past its ends. A `tangent` one lets a line, circle or arc touch it: at the end they share, or else somewhere along it. Two conics can be `tangent` at an end that they share. The file doesn't say where along the curve it is, as that is always the nearest place. A version from before this opens the file, but calls the constraint a problem. Curves and conics have no dimensions of their own.
+- **Shapes that meet share a point.** Then nothing has to hold them together. Two points in the same spot with a `coincident` constraint between them work as well. Files that have those stay as they are until someone selects both with a box and uses Coincident on them again, or `join` in Python. An edge that comes from such a spot goes by the point that is listed first.
 - **Shapes with the same `drawing` are held as one piece**, such as `"drawing": "gasket"` on every line of a drawing that was [imported](#lines-from-dxf-and-svg). They keep their shape, their size and their places beside each other, so the whole piece only moves and turns. The solver never turns it by itself.
   - Any of it can be used: its points and shapes in constraints and dimensions, and its areas in steps. A dimension between two places in it has to be true already, or the sketch has a problem.
   - Take `drawing` off a shape to let go of it. The rest stays one piece. A version from before this doesn't open a file that has it.
@@ -178,6 +179,10 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
     - It means the side that is toward x, and not a spot on the part. If the part is turned, it is another line of the surface, which is on that side by then.
     - It is as long as the face. If a slot or a hole cuts it in pieces, all of them have this name. A constraint or dimension goes by the line that they are on, and `projected` refuses them.
     - It is a problem if the sketch looks along the axis, if that side is cut away, or if the words fit both sides or none. Balls, rings and other curved faces have no side lines.
+  - A whole circle or ellipse that a sketch sees at a slant is an ellipse there, and a conic can only be less than half of one. So it is projected as four conics, and each has a `projected` constraint with a name of its own: `peg/o1 & peg/top[quarter x and z]`, or `ring/o1[quarter x and y]` for a circle of an earlier sketch. Such a name only goes in `projected`, and needs release 0.2. To write them by hand:
+    - The four meet where the ellipse is longest and shortest. After `quarter` comes the way from the middle to that quarter, halfway between those two axes, by the axes of the document and in the same words as `along` above.
+    - A name is for the quarter that is nearest to what it says, and all that a sketch has of one circle decide together. If they could about as well be for others, all of them are a problem. If two come to the same quarter, one of them is.
+    - It is also a problem if the circle comes to lie flat in the sketch or to stand straight up from it, or if something is cut out of its edge.
 - **Shapes never join because they touch or line up**, only when a step adds one to a part. Flush faces then become one. With `"keep_lines": true` on that step, they stay apart, with a line where the new shape meets the part. Where the two overlap, the face counts as the part's. A line lasts while it keeps two faces apart: a later step without `keep_lines` that lies flush with both sides, past the line's end, makes them one.
 - **Dimensions** are never negative. A horizontal or vertical one keeps its two points on the sides where they are drawn.
   - `label` is where the label was put, from the middle of what it measures. It only says how to draw it, so moving one never rebuilds anything.
@@ -191,6 +196,13 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
     - Without it, the side is where the sketch is drawn, as in older files. The app and Python add it once the dimension or its sketch is changed, and not when a file is only opened.
   - A `diameter` between something and a line is twice the distance, as if it went all the way around that line. The line comes last.
 - **A constraint or dimension can go outside its sketch**, to an edge that an earlier step made, or a face that stands straight up from the sketch: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l4 & plate/top"] }`. It is seen straight onto the sketch, and it never moves. If it can't be found, that is a problem, and the shapes stay where they are.
+  - A `tangent` to something outside has a `side` too, in the same words as a distance: `{ "id": "c5", "kind": "tangent", "items": ["o1", "plate/l2 & plate/top"], "side": "x" }`. So o1 stays past the edge, toward x, when the plate grows. That needs release 0.2.
+    - From a line outside, it is the way to the center of a circle or arc, or the way that a curve or conic bends away from it. From something round outside, it is the way from its center to the line, to the place where a curve or conic touches it, or to the center of the other circle or arc.
+    - Between two circles or arcs there is `touches` as well, about the one in the sketch: `"outside"` if they are side by side, `"inside"` if it lies in the one outside, and `"around"` if it goes around that. Two of the same size on one center have neither.
+    - If the sketch can't be solved that way, that is a problem, and nothing jumps over.
+    - Next to the side of something round there can be `toward`, such as `[0.9801, 0.1987, 0]`: the exact way, where the side only says `"x"`. If two answers are both on that side, the one nearest to it counts. More than 90 degrees from there is a problem. It is ignored if the side says something else, so you can leave it out, or change the side by hand.
+    - Without them, it goes by where the sketch is drawn, as in older files. The app and Python add them when the sketch is changed, and write them again when you roll something along a circle yourself.
+    - A tangent within the sketch has neither. Neither has one to a shape that was projected, such as the four conics of a tilted circle, as that is in the sketch.
   - It can be a point, line, circle or arc of an earlier sketch too, by the same names as in the path of a sweep: `"items": ["l1", "round-top/o1"]`, or `round-top/p1` for a point. Construction lines count as well. A line has to run along the sketch or go through it, and a circle or an arc has to lie flat in it, as with edges.
   - A circle or arc that stands straight up from the sketch, such as the rim of a cylinder seen from beside it, is a line there. A whole circle is as long as its diameter. That goes for edges and for other sketches.
   - A corner of a part is a point: `"items": ["p2", "plate/l1 & plate/l2 & plate/top"]`. Its name has all the faces that meet there. Where only two do, that is the name of the edge between them, so it means the edge. An edge that goes through the sketch is a point as well, and its name lasts longer than that of the corner at its end.
@@ -208,7 +220,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - It is a PNG, JPEG or WebP, of 20 MB and 100 million pixels at most. The end of its name comes from what is in it, so another picture never has the same name.
   - One that is missing is no problem: the file opens and builds as always. Nothing deletes pictures, as older versions of the file may need them. You can delete those that you don't need yourself.
 - **An edge can be projected into a sketch**, as a shape with a `projected` constraint: `{ "id": "c6", "kind": "projected", "items": ["l5", "plate/l4 & plate/top"] }`. The shape comes first, then the edge. A line, circle, arc, curve or conic of an earlier sketch works in place of the edge: `["l5", "round-top/o1"]`. A point doesn't.
-  - The shape is all of the edge, ends included, as seen straight onto the sketch, and it follows the edge. A straight edge is a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic is a conic, and so is any edge that looks like less than half of an ellipse from there, such as an arc that leans. No other edges can be projected.
+  - The shape is all of the edge, ends included, as seen straight onto the sketch, and it follows the edge. A straight edge is a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic is a conic, and so is any edge that looks like less than half of an ellipse from there, such as an arc that leans. A whole circle or ellipse that leans is four conics, with names as above: `peg/o1 & peg/top[quarter x and z]`. No other edges can be projected.
   - Handles of a projected curve and the `rho` of a projected conic are in the file, but the ones that count come from the edge. A line, curve or conic keeps the direction it is drawn in.
   - An edge that is gone, or has become another kind, is a problem at the constraint. The shape stays where it is. Without the constraint, it is a shape by itself.
   - A version from before this can't open a file that has one. Files without them stay as they were.
@@ -358,35 +370,37 @@ Which way each sketch plane faces, and where its 0, 0 is, is written under `on` 
 
 ## Materials
 
-The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file: `plain`, `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`.
+The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file:
+
+- Painted: `plain`, `matte paint`, `glossy paint`, `metallic paint`
+- Metal: `steel`, `polished steel`, `brushed steel`, `blackened steel`, `galvanized steel`, `aluminum`, `brushed aluminum`, `anodized aluminum`, `brass`, `aged brass`, `copper`, `aged copper`, `bronze`, `cast iron`, `nickel`, `chrome`, `gold`
+- Wood: `spruce`, `varnished spruce`, `maple`, `oiled maple`, `varnished maple`, `oak`, `oiled oak`, `varnished oak`, `walnut`, `oiled walnut`, `varnished walnut`
+- Plastic: `matte plastic`, `plastic`, `glossy plastic`, `carbon fiber`
+- Acrylic and glass: `acrylic`, `frosted acrylic`, `tinted acrylic`, `solid acrylic`, `glass`
+- Cloth and leather: `felt`, `wool`, `velvet`, `leather`
+- Rubber, stone and ceramic: `rubber`, `concrete`, `marble`, `ceramic`, `terracotta`
 
 ```json
 "materials": [
   {
-    "id": "red-plastic",
-    "name": "Red plastic",
-    "shaded": { "color": "#d04a3c" },
-    "realistic": { "color": "#c0392b", "roughness": 0.38, "metallic": 0, "opacity": 1 }
+    "id": "red-felt",
+    "name": "Red felt",
+    "finish": "felt",
+    "color": "#c0392b",
+    "shaded_color": "#d04a3c"
   }
 ]
 ```
 
 - **`plain` is what every new part gets.** It says nothing about what the part is made of, so exports don't name it.
 - **Only a copy of another part can have no `material`.** It then has that of its original, and follows it. If you leave it out anywhere else, the part is plain.
-- **The two sections are named after the ways to show parts.** `shaded` is for Shaded, with and without edges, for plain pictures and for STEP. `realistic` is for Realistic, pictures that ask for it, and glTF. If `shaded` is left out, its color is the same as in `realistic`.
-- **Colors** are always `#` and six digits or small letters. `roughness`, `metallic` and `opacity` go from 0 to 1, and all of them have to be there.
-- **`texture`** in `realistic` is the pattern on the surface. It can be left out, and is one of `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`, called after the built-in material that has it. Its light and dark spots are multiplied with the color.
-- **`coat` and `sheen`** in `realistic` can be left out, and then there are none. A coat is a clear, shiny layer on top, and a sheen a soft glow at the edges. One that is there has all of its fields, and its numbers go from 0 to 1 too. With an `amount` of 0 nothing shows, but the rest is remembered:
-
-  ```json
-  "coat": { "amount": 0.8, "roughness": 0.1 },
-  "sheen": { "amount": 0.5, "roughness": 0.5, "color": "#ffffff" }
-  ```
-
+- **`finish`** is one of those that are built in. A material of your own looks like that one in all but its color: how much it shines, how clear it is, a coat of varnish. There are no other settings.
+- **`color`** is for Realistic, pictures that ask for it, and glTF. **`shaded_color`** is for Shaded, with and without edges, for plain pictures and for STEP. If it is left out, it is the same as `color`. Both are always `#` and six digits or small letters.
 - **Those that are built in** aren't in the file, and can't be changed. What they look like is in `engine/src/everydaycad/looks.json`. None of your own can have such a name as its id.
 - A part with a material that isn't there is a problem at `material`, and looks plain until you pick another one. The file still opens.
 - There are no physical properties, such as density, yet.
-- **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it.
+- **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it. `wood` becomes `oak`.
+- **Files from between release 0.1 and 0.2** can have materials with `shaded` and `realistic`, and a roughness and the like in there. They still open. Such a material keeps its colors. Its finish is the built-in one whose texture it had, or else `plain`, and its other settings are gone. The next save writes it the new way.
 
 ## Copies of a part
 

@@ -49,7 +49,7 @@ def model() -> ecad.Model:
     model.set_variable("reach", 60)
     bar(model, "Frame", "action")
     hammer = bar(model, "Hammer", "action", at=20)
-    hammer.material, hammer.description = "wood", "Along the grain"
+    hammer.material, hammer.description = "oak", "Along the grain"
     jack = model.insert_part(
         bar(model, "Bar", "library"), document="action", name="Jack"
     )
@@ -92,7 +92,7 @@ def test_a_mix_of_parts_moves_like_the_originals(model: ecad.Model):
     assert model.problems == []
     hammer, jack = made.parts["hammer"], made.parts["jack"]
     assert [it.name for it in (hammer, jack)] == ["Hammer 2", "Jack 2"]
-    assert (hammer.material, hammer.description) == ("wood", "Along the grain")
+    assert (hammer.material, hammer.description) == ("oak", "Along the grain")
     # The jack follows the bar in the library, and the hammer has steps of its own.
     assert jack.original is not None
     assert jack.original.id == "bar"

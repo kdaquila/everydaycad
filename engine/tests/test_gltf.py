@@ -387,34 +387,46 @@ def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
 
 
 def test_coat_and_sheen_are_extensions_that_programs_can_leave_out(tmp_path: Path):
-    model, [a, _] = plates("A", "B")
-    a.material = own = model.add_material("Velvet", coat=0.5, coat_roughness=0.2)
-    own.sheen, own.sheen_roughness, own.sheen_color = 0.5, 0.7, "#ffffff"
+    model, [a, b, _] = plates("A", "B", "C")
+    a.material = model.add_material("Cherry", finish="glossy paint", color="#990011")
+    b.material = model.add_material("Curtain", finish="velvet", color="#010101")
     glb = Glb(model.export(tmp_path / "a.glb")).json
-    names = ["KHR_materials_clearcoat", "KHR_materials_sheen"]
-    assert glb["extensionsUsed"] == names
+    names = [
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+    ]
+    assert sorted(glb["extensionsUsed"]) == names
     assert "extensionsRequired" not in glb
-    velvet, plain = glb["materials"]
+    paint, velvet, plain = glb["materials"]
+    assert paint["extensions"] == {
+        names[0]: {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 0.03},
+        names[2]: {"specularFactor": 0},
+    }
+    # Halfway to white is 128 of 255 on a screen, and glTF wants the amount of light.
+    glow = pytest.approx([0.2159] * 3, abs=1e-3)
     assert velvet["extensions"] == {
-        names[0]: {"clearcoatFactor": 0.5, "clearcoatRoughnessFactor": 0.2},
-        names[1]: {"sheenColorFactor": [0.5] * 3, "sheenRoughnessFactor": 0.7},
+        names[1]: {"sheenColorFactor": glow, "sheenRoughnessFactor": 0.35},
     }
     assert "extensions" not in plain
-    own.coat = own.sheen = 0
-    glb = Glb(model.export(tmp_path / "a.glb")).json
-    assert "extensionsUsed" not in glb and "extensions" not in glb["materials"][0]
 
 
-def test_a_texture_and_a_coat_go_together(tmp_path: Path):
-    model, [a] = plates("A")
-    a.material = own = model.add_material("Varnished", like="wood", coat=0.8)
-    own.roughness = 0.6
-    glb = Glb(model.export(tmp_path / "a.glb")).json
-    used = ["KHR_materials_clearcoat", "KHR_texture_transform"]
-    assert glb["extensionsUsed"] == used
-    [varnished] = glb["materials"]
-    assert "baseColorTexture" in varnished["pbrMetallicRoughness"]
-    assert [*varnished["extensions"]] == used[:1]
+def test_every_part_has_a_uv_map_at_real_size_and_no_pictures(tmp_path: Path):
+    """So that textures fit on it in Blender."""
+    model, [_, b, _] = plates("A", "B", "C")
+    b.material = "oak"
+    glb = Glb(model.export(tmp_path / "plates.glb"))
+    for part in glb.parts:
+        points = glb.mesh(part)[0] * 1000
+        [piece] = glb.json["meshes"][glb.parts[part]["mesh"]]["primitives"]
+        flat = glb._list(piece["attributes"]["TEXCOORD_0"], np.float32, 2)
+        # Blender turns v into 1 - v, and has 0 at the part's origin then.
+        flat = (flat - (0, 1)) * 1000
+        assert len(flat) == len(points)
+        top = (points[:, 1] > 1.9) & (glb.mesh(part)[1][:, 1] > 0.9)
+        # Seen from above, it goes right along x and down along z, which is -y.
+        assert flat[top] == pytest.approx(points[top][:, [0, 2]], abs=1e-3)
+    assert not {"images", "textures", "samplers", "extensionsUsed"} & glb.json.keys()
 
 
 def test_a_broken_model_is_not_exported(tmp_path: Path):

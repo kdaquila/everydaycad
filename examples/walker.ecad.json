@@ -7,11 +7,11 @@
     { "name": "thickness", "value": 3 }
   ],
   "materials": [
-    { "id": "gray", "name": "Gray", "realistic": { "color": "#8a8f98", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
-    { "id": "red", "name": "Red", "realistic": { "color": "#c0392b", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
-    { "id": "yellow", "name": "Yellow", "realistic": { "color": "#d9a441", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
-    { "id": "brown", "name": "Brown", "realistic": { "color": "#9a6b45", "roughness": 0.45, "metallic": 0, "opacity": 1 } },
-    { "id": "cream", "name": "Cream", "realistic": { "color": "#d5cbb4", "roughness": 0.45, "metallic": 0, "opacity": 1 } }
+    { "id": "gray", "name": "Gray", "finish": "plain", "color": "#8a8f98" },
+    { "id": "red", "name": "Red", "finish": "plain", "color": "#c0392b" },
+    { "id": "yellow", "name": "Yellow", "finish": "plain", "color": "#d9a441" },
+    { "id": "brown", "name": "Brown", "finish": "plain", "color": "#9a6b45" },
+    { "id": "cream", "name": "Cream", "finish": "plain", "color": "#d5cbb4" }
   ],
   "documents": [
     {

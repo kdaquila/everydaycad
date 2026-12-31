@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
-from typing import Any
+from typing import Any, override
 
 import pytest
 from build123d import Vector, export_brep
@@ -19,13 +19,14 @@ from everydaycad import format_types as ft
 from everydaycad import message_types as mt
 from everydaycad import rebuild as module
 from everydaycad.areas import find_areas
+from everydaycad.format import to_text
 from everydaycad.format_types import EcadFile
 from everydaycad.formulas import Formulas
 from everydaycad.memory import Memory, Shelf
 from everydaycad.outside import with_outside
 from everydaycad.rebuild import Outdated, Rebuild, rebuild
 from everydaycad.solver import solve
-from everydaycad.worker import After, Answer, Build, Question, _Desk
+from everydaycad.worker import After, Answer, Build, Preview, Question, _Desk
 
 type Data = dict[str, Any]
 
@@ -48,6 +49,31 @@ class NoPipe:
 def sent(desk: _Desk, data: bytes) -> bytes:
     """What the page gets: every name, problem, measure, triangle, sketch and plane."""
     return desk._build(Build("a", "1", data)).message
+
+
+def test_says_at_once_that_the_step_someone_waits_for_fails():
+    heard: list[object] = []
+
+    class Pipe(NoPipe):
+        @override
+        def send(self, obj: object, /) -> None:
+            heard.append(obj)
+
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    sketch = part.add_sketch("Outline")
+    sketch.rectangle(20, 20)
+    part.extrude(sketch, 8, name="Plate")
+    part.fillet("plate/p1", 50, name="Soft")
+    build = Build("a", "1", to_text(model.file).encode())
+    for first, early in (("soft", 1), ("plate", 0), (None, 0)):
+        heard.clear()
+        answer = _Desk(Pipe())._do(Preview(1, 7, build, first))
+        assert isinstance(answer, Answer)
+        assert answer.is_last
+        assert [(it.reply, it.is_last) for it in heard if isinstance(it, Answer)] == [
+            (mt.Failing(kind="failing", reply_to=7), False)
+        ] * early
 
 
 def exact(built: Rebuild) -> dict[str, tuple[bytes, list[list[str]], tuple[str, ...]]]:

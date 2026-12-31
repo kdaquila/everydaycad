@@ -162,6 +162,55 @@ test("F rounds the edges that are clicked, as soon as the view shows it", async 
   expect(openFile()).toEqual(base);
 });
 
+test("the next edge doesn't wait for the reason why the last one fails", async () => {
+  const waiting: { failing?: () => void; reply: (solids: Solids) => void }[] = [];
+  useServer.setState({
+    showPreview: (file, _, failing) => {
+      looked.push(file);
+      return new Promise((reply) => waiting.push({ failing, reply }));
+    },
+  });
+  press("f");
+  edge(TOP);
+  await settle();
+  const before = panel()!.textContent;
+  act(() => waiting[0]!.failing!());
+  // Nothing is said until the reason is there.
+  expect(panel()!.textContent).toBe(before);
+  expect(looked).toHaveLength(1);
+
+  edge(BOTTOM);
+  await settle();
+  expect(looked).toHaveLength(2);
+  // News of the older one changes nothing any more, and one that is picked by then goes first.
+  act(() => waiting[0]!.failing!());
+  expect(looked).toHaveLength(2);
+  edge(BOTTOM);
+  await settle();
+  expect(looked).toHaveLength(2);
+  act(() => waiting[1]!.failing!());
+  expect(looked).toHaveLength(3);
+});
+
+test("while edges are picked quickly, one that takes a while is still shown", async () => {
+  const replies: ((solids: Solids) => void)[] = [];
+  useServer.setState({
+    showPreview: (file) => {
+      looked.push(file);
+      return new Promise((reply) => replies.push(reply));
+    },
+  });
+  press("f");
+  edge(TOP);
+  await act(() => new Promise((done) => setTimeout(done, 400)));
+  edge(BOTTOM);
+  await settle();
+  expect(looked).toHaveLength(1);
+  await act(async () => replies[0]!(solidsWith()));
+  expect(usePreview.getState().preview?.file).toBe(looked[0]);
+  expect(looked).toHaveLength(2);
+});
+
 test("a click on the number selects it, also after the view took the keyboard away", () => {
   run("fillet");
   edge(TOP);

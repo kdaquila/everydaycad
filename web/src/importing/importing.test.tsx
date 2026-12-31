@@ -21,7 +21,8 @@ import { type Found, useImport } from "./state";
 
 const redSteel = {
   name: "Red steel",
-  realistic: { color: "#ff0000", roughness: 0.32, metallic: 1, opacity: 1 },
+  finish: "steel" as const,
+  color: "#ff0000",
 };
 const solid = (name: string, more: Partial<FoundSolid> = {}): FoundSolid => ({
   name,

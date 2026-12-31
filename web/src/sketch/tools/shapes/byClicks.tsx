@@ -8,11 +8,13 @@ import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
 import { Dot } from "@/view/Parts";
 import { SLIP } from "@/view/useMouse";
-import { WideLine } from "@/view/WideLine";
 
 import { inLine, watchIds } from "../../adding";
 import { solvedIn } from "../../built";
+import { useEye } from "../../eye";
+import { type Eye, finely } from "../../fine";
 import { linesOf } from "../../lines";
+import { RoundLine } from "../../RoundLine";
 import { isSameSketch } from "../../sameSketch";
 import { aboutSketch } from "../../solving";
 import { drawnNow, openSketch, useOpenSketch, useSketch } from "../../state";
@@ -84,7 +86,6 @@ function drawnAlone<Places extends Corner[]>({ add }: ByClicks<Places>, places: 
   return add(draft, places) ? draft.sketch : undefined;
 }
 
-const flat = (points: Position[]) => points.flatMap(([x, y]) => [x, y, 0]);
 const isSame = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
 
 /**
@@ -118,7 +119,11 @@ function joined(lines: { points: Position[] }[]) {
 }
 
 /** The shape as it would be with a click right here, or else a line through the places so far. */
-export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, places: Corner[]) {
+export function previewOf<Places extends Corner[]>(
+  shape: ByClicks<Places>,
+  places: Corner[],
+  eye?: Eye,
+) {
   const isComplete = (each: Corner[]): each is Places => each.length === shape.hints.length;
   const sketch = isComplete(places) ? drawnAlone(shape, places) : undefined;
   const guides = shape.guides?.(places) ?? [];
@@ -130,7 +135,7 @@ export function previewOf<Places extends Corner[]>(shape: ByClicks<Places>, plac
     return { points, lines, dashed: [] };
   }
   const points = new Map(sketch.points.map(({ id, at }) => [id, at]));
-  const drawn = linesOf(sketch, { points, radii: new Map() });
+  const drawn = finely(linesOf(sketch, { points, radii: new Map() }), eye);
   const lines = joined(drawn.filter((line) => !line.isConstruction));
   const dashed = drawn.filter((line) => line.isConstruction).map((line) => line.points);
   return { points: [...points.values()], lines: [...lines, ...guides], dashed };
@@ -274,10 +279,11 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
       const { placed, next } = useDrawing();
       const sketch = useOpenSketch();
       const isConstruction = useSketch((state) => state.isConstruction);
+      const eye = useEye();
       // What would be picked lights up before the first click too.
       if (!sketch || (!placed.length && !(touches && next))) return null;
       const places = placesIn(sketch, next ? [...placed, next] : placed);
-      const { points, lines, dashed } = previewOf(shape, places);
+      const { points, lines, dashed } = previewOf(shape, places, eye);
       const touched = new Set(places.map(({ on }) => on?.id));
       return (
         <>
@@ -285,21 +291,15 @@ export function byClicks<Places extends Corner[]>(shape: ByClicks<Places>): Draw
             linesOf(sketch)
               .filter((line) => touched.has(line.id))
               .map((line) => (
-                <WideLine
-                  key={line.id}
-                  points={flat(line.points)}
-                  color="selected"
-                  width={3}
-                  onTop
-                />
+                <RoundLine key={line.id} points={line.points} color="selected" width={3} onTop />
               ))}
           {dashed.map((line, index) => (
-            <WideLine key={index} points={flat(line)} color="moving" width={2} onTop isDashed />
+            <RoundLine key={index} points={line} color="moving" width={2} onTop isDashed />
           ))}
           {lines.map((line, index) => (
-            <WideLine
+            <RoundLine
               key={index}
-              points={flat(line)}
+              points={line}
               color="moving"
               width={3}
               onTop

@@ -11,7 +11,7 @@ import struct
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from itertools import pairwise
 from typing import Literal, cast, override
@@ -23,7 +23,6 @@ from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from numpy.typing import NDArray
 
 from everydaycad.cutaway import AXES, Along, Cut, Opened, cut_away, find_clashes
-from everydaycad.flattening import from_its_sides, longest_first
 from everydaycad.looks import (
     LIGHTS,
     Lamps,
@@ -45,13 +44,18 @@ from everydaycad.meshes import Mesh
 from everydaycad.meshing import read_mesh
 from everydaycad.overlaps import run
 from everydaycad.placing import Placing
-from everydaycad.texturing import Texture, texture
-from everydaycad.thread_pattern import STEEPEST, lay_threads, lean_at, light_at, uphill
+from everydaycad.thread_pattern import (
+    SMOOTHEST,
+    STEEPEST,
+    lay_threads,
+    lean_at,
+    light_at,
+    uphill,
+)
 from everydaycad.threads import Mark
-from everydaycad.unrolling import Unroller
 
 type Array = NDArray[np.float64]
-type _Mesh = tuple[Array, Array, NDArray[np.bool_], Array, Array]
+type _Mesh = tuple[Array, Array, NDArray[np.bool_], Array]
 type View = Literal["corner", "front", "back", "left", "right", "top", "bottom"]
 
 # Where the viewer stands.
@@ -117,6 +121,10 @@ class _Flat:
         """Across, down, and how near. All in pixels."""
         moved = (points @ self.axes.T - self.middle) * self.scale
         return moved * (1, -1, 1) + (self.width / 2, self.height / 2, 0)
+
+    def to_viewer(self, points: Array) -> Array:
+        """Which way the viewer is from each of these."""
+        return np.tile(self.axes[2], (len(points), 1))
 
     def closer[T: (Array, float)](self, near: T, by: float) -> T:
         """How near something is that is this many pixels closer to the viewer."""
@@ -195,6 +203,10 @@ class _Perspective(_Flat):
     @override
     def to_pixels(self, points: Array) -> Array:
         return self._project(self._seen(points))
+
+    @override
+    def to_viewer(self, points: Array) -> Array:
+        return self.at - points
 
     @override
     def closer[T: (Array, float)](self, near: T, by: float) -> T:
@@ -329,7 +341,7 @@ def draw(
     what is in front of a place on an axis, or of a plane. `looks` says how each part
     looks, instead of taking `PART_COLORS` in order. With a `light` it is as in
     Realistic, and without one as in Shaded. `placings` is how each part was moved from
-    where it was drawn, as its texture moves along. With a `camera`, that says where to
+    where it was drawn, as its threads move along. With a `camera`, that says where to
     look from, how close and with or without perspective, so `view`, `close_up` and
     `across` are left out. `threads` are those on each part, where it was drawn. Their
     pattern only shows with a `light`.
@@ -364,14 +376,9 @@ def draw(
         )
     axes = np.array((right, up, toward))
 
-    textures = [texture(it.texture) if light and it.texture else None for it in looks]
-    unrollers = [
-        _Unrolling(part, placing, marks if light else ())
-        if pattern or (light and marks)
-        else None
-        for part, pattern, placing, marks in zip(
-            parts,
-            textures,
+    threaded = [
+        _Threads(placing, marks) if light and marks else None
+        for placing, marks in zip(
             placings or [Placing()] * len(parts),
             threads or [()] * len(parts),
             strict=True,
@@ -396,8 +403,8 @@ def draw(
         if close_up is None and across is None:
             # Fit everything in.
             meshes = [
-                _triangles(part, detail, unroller=unroller)
-                for part, unroller in zip(shown, unrollers, strict=True)
+                _triangles(part, detail, threads=each)
+                for part, each in zip(shown, threaded, strict=True)
             ]
             seen = np.concatenate([corners for corners, *_ in meshes]) @ axes.T
             start, end = seen.min(axis=0), seen.max(axis=0)
@@ -431,14 +438,14 @@ def draw(
             return [face] if is_near(face) else []
 
         trim = in_sight
-        for part, unroller in zip(shown, unrollers, strict=True):
+        for part, each in zip(shown, threaded, strict=True):
             # Fine enough for what is nearest, unless that is right at the camera.
             is_empty = isinstance(part, OpenedMesh) or not part.shape.faces()
             start, end = (low, high) if is_empty else _box([part.shape])
             away = math.dist(np.clip(lens.at, start, end), lens.at)
             scale = lens.scale / max(away, lens.distance / 20)
             fine = max(min(whole / 2000, 0.7 / scale), FINEST)
-            meshes.append(_triangles(part, fine, trim, unroller))
+            meshes.append(_triangles(part, fine, trim, each))
     elif not meshes:
         detail = max(min(detail, 0.7 / lens.scale), FINEST)
         # A little more than the picture shows, and as deep as everything.
@@ -460,8 +467,8 @@ def draw(
 
         trim = in_picture
         meshes = [
-            _triangles(part, detail, trim, unroller)
-            for part, unroller in zip(shown, unrollers, strict=True)
+            _triangles(part, detail, trim, each)
+            for part, each in zip(shown, threaded, strict=True)
         ]
     image = np.full((height, width, 3), screen_color(BACKGROUND))
     depth = np.full((height, width), -np.inf)
@@ -474,12 +481,11 @@ def draw(
 
     def paint(index: int) -> None:
         nonlocal image, depth
-        look, pattern = looks[index], textures[index]
-        corners, about, striped, places, turns = meshes[index]
+        look = looks[index]
+        corners, about, striped, turns = meshes[index]
         if len(turns):
-            about = np.hstack((about, places, turns))
-        elif pattern:
-            about = np.hstack((about, places))
+            about = np.hstack((about, turns))
+        about = np.hstack((about, lens.to_viewer(corners)))
         triangles, about, striped = lens.triangles(corners, about, striped)
         opacity = look.opacity if light else 1
         onto, near = image, solid
@@ -492,18 +498,14 @@ def draw(
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
         about = about.reshape(-1, 3, about.shape[1])[facing].reshape(-1, about.shape[1])
         normals = about[:, :3]
+        about, views = about[:, :-3], _units(about[:, -3:])
         finish = None
         if lamps and len(turns):
             weight = lens.weight(triangles[facing].reshape(-1, 3)[:, 2:])
-            shades = _on_threads(lamps, look, about, weight)
-            finish = partial(_threaded, pattern, lens)
-        elif lamps and pattern:
-            under = lamps.under_texture(normals, look)
-            weight = lens.weight(triangles[facing].reshape(-1, 3)[:, 2:])
-            shades = np.hstack((under, about[:, 3:] * weight, weight))
-            finish = partial(_textured, pattern, lens)
+            shades = _on_threads(lamps, look, about, views, weight)
+            finish = partial(_threaded, lens)
         elif lamps:
-            shades = lamps.on(normals, look)
+            shades = lamps.on(normals, look, views)
         else:
             shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
@@ -514,8 +516,9 @@ def draw(
             fill_many(onto, near, triangles[facing], colors, finish)
             for cap in part.caps:
                 way = cap.on[1][None]
+                middle = cap.outline.reshape(-1, 3).mean(axis=0, keepdims=True)
                 shade = (
-                    lamps.on(way, look)
+                    lamps.on(way, look, _units(lens.to_viewer(middle)))
                     if lamps
                     else _light(way) * screen_color(look.color)
                 )
@@ -654,14 +657,12 @@ def _triangles(
     part: Opened | OpenedMesh,
     detail: float,
     trim: Callable[[Face], list[Face]] = _all_of,
-    unroller: "_Unrolling | None" = None,
+    threads: "_Threads | None" = None,
 ) -> _Mesh:
     if isinstance(part, Opened):
-        return _mesh(part.shape, part.made, detail, trim, unroller)
+        return _mesh(part.shape, part.made, detail, trim, threads)
     corners, normals = part.corners.reshape(-1, 3), part.normals.reshape(-1, 3)
-    places = unroller.lay_out_mesh(corners) if unroller else np.zeros((0, 2))
-    none = np.zeros((0, 5))
-    return corners, normals, np.zeros(len(part.corners), bool), places, none
+    return corners, normals, np.zeros(len(part.corners), bool), np.zeros((0, 5))
 
 
 def _mesh(
@@ -669,20 +670,19 @@ def _mesh(
     made: Set[Face],
     detail: float,
     trim: Callable[[Face], list[Face]] = _all_of,
-    unroller: "_Unrolling | None" = None,
+    threads: "_Threads | None" = None,
 ) -> _Mesh:
     """The corners of every triangle, which way the surface faces at each, whether the
-    triangle is on a face that a cut made, where each corner is on a texture, and on a
-    thread: see `_Unrolling.on_threads`. `trim` says how much of a face to do."""
+    triangle is on a face that a cut made, and where each corner is on a thread: see
+    `_Threads.on`. `trim` says how much of a face to do."""
     faces = [(piece, face in made) for face in part.faces() for piece in trim(face)]
     none = np.zeros((0, 3))
-    nothing = none, none, np.zeros(0, bool), none[:, :2], np.zeros((0, 5))
+    nothing = none, none, np.zeros(0, bool), np.zeros((0, 5))
     if not faces:
         return nothing
     corners: list[Array] = []
     normals: list[Array] = []
     striped: list[NDArray[np.bool_]] = []
-    laid_out: list[Array] = []
     turns: list[Array] = []
     # build123d's own way takes `detail` as a share of each edge, not as mm.
     every = Compound([face for face, _ in faces]).wrapped
@@ -701,13 +701,11 @@ def _mesh(
             np.add.at(smooth, order[:, i], facing)
         lengths = np.linalg.norm(smooth, axis=1, keepdims=True)
         smooth /= np.maximum(lengths, 1e-30)
-        if unroller:
-            flat = unroller.lay_out(face)
-            if on := unroller.on_threads(face, np.hstack((places, smooth, flat))):
-                (places, smooth, flat), order, turn = on
+        if threads:
+            if on := threads.on(face, np.hstack((places, smooth))):
+                (places, smooth), order, turn = on
             else:
                 turn = np.zeros((len(places), 5))
-            laid_out.append(flat[order].reshape(-1, 2))
             turns.append(turn[order].reshape(-1, 5))
         corners.append(places[order].reshape(-1, 3))
         normals.append(smooth[order].reshape(-1, 3))
@@ -718,48 +716,29 @@ def _mesh(
         np.concatenate(corners),
         np.concatenate(normals),
         np.concatenate(striped),
-        np.concatenate(laid_out or [np.zeros((0, 2))]),
         np.concatenate(turns)
         if any(it[:, 0].any() for it in turns)
         else np.zeros((0, 5)),
     )
 
 
-class _Unrolling:
-    """Where a part is on its texture. That goes by how the part was drawn, so it stays
-    the same when the part is moved."""
+class _Threads:
+    """The threads of a part. They go by how the part was drawn, so they stay the same
+    when it is moved."""
 
-    def __init__(
-        self,
-        part: Solid | Compound | Mesh,
-        placing: Placing,
-        marks: Sequence[Mark] = (),
-    ) -> None:
+    def __init__(self, placing: Placing, marks: Sequence[Mark]) -> None:
         self._placing = placing
         self._marks = marks
         self._back = placing.undone
-        self._part = part
-        self._unroller = (
-            None if isinstance(part, Mesh) else Unroller(in_place(part, self._back))
-        )
 
-    def lay_out(self, face: Face) -> Array:
-        """For a face of the part, or a piece of one, that has its triangles."""
-        face = in_place(face, self._back)
-        mesh = read_mesh(face)
-        assert mesh is not None and self._unroller  # as it has some
-        return self._unroller.lay_out(face, mesh)
-
-    def on_threads(
+    def on(
         self, face: Face, values: Array
     ) -> tuple[list[Array], NDArray[np.int64], Array] | None:
         """The triangles of a face with a thread, or None if it has none. `values` are
-        the place, the normal and the texture's u and v of each point, and are given
-        back in the same way, as there can be more points. The third are five numbers
-        for each point: the turns of the thread there, or 0 without one, how many of
-        those go in a mm, and which way they go up."""
-        if not self._marks:
-            return None
+        the place and the normal of each point, and are given back in the same way, as
+        there can be more points. The third are five numbers for each point: the turns
+        of the thread there, or 0 without one, how many of those go in a mm, and which
+        way they go up."""
         face = in_place(face, self._back)
         mesh = read_mesh(face)
         assert mesh is not None  # as it has some
@@ -773,15 +752,11 @@ class _Unrolling:
             there = mark.moved(self._placing)
             turns[ours, 1] = 1 / mark.pitch
             turns[ours, 2:] = uphill(there, found.values[ours, :3])
-        return np.split(found.values, (3, 6), axis=1), found.triangles, turns
+        return np.split(found.values, 2, axis=1), found.triangles, turns
 
-    def lay_out_mesh(self, corners: Array) -> Array:
-        """For the corners of the triangles of a mesh, or what a cut left of them."""
-        assert isinstance(self._part, Mesh)
-        size = self._part.moved(self._back).size
-        drawn = corners @ np.array(self._back.matrix).T + self._back.moved
-        flat, _ = from_its_sides(drawn.reshape(-1, 3, 3), longest_first(size))
-        return flat.reshape(-1, 2)
+
+def _units(ways: Array) -> Array:
+    return ways / np.maximum(np.linalg.norm(ways, axis=1, keepdims=True), 1e-30)
 
 
 LEANS = np.linspace(-STEEPEST, STEEPEST, 5)
@@ -789,20 +764,23 @@ LEANS = np.linspace(-STEEPEST, STEEPEST, 5)
 mixed."""
 
 
-def _on_threads(lamps: Lamps, look: Look, about: Array, weight: Array) -> Array:
-    """All that `_threaded` needs for each corner, times its weight: what
-    `Lamps.under_texture` gives for each of `LEANS`, u and v on the texture, the turns
-    of the thread, how many of those are in a mm, and the weight."""
-    normals, places, turns = about[:, :3], about[:, 3:5], about[:, 5:]
+def _on_threads(
+    lamps: Lamps, look: Look, about: Array, views: Array, weight: Array
+) -> Array:
+    """All that `_threaded` needs for each corner, times its weight: the
+    light for each of `LEANS`, the turns of the thread, how many of those are in a mm,
+    and the weight."""
+    normals, turns = about[:, :3], about[:, 3:]
     on = turns[:, 0] > 0
-    flat = lamps.under_texture(normals, look)
+    flat = lamps.lit(normals, look, views)
     shades = [flat.copy() for _ in LEANS]
     if on.any():
         out, up = normals[on], turns[on, 2:]
+        look = replace(look, roughness=max(look.roughness, SMOOTHEST))
         for shade, by in zip(shades, LEANS, strict=True):
             leaning = out * math.cos(by) + up * math.sin(by)
-            shade[on] = lamps.under_texture(leaning, look)
-    return np.hstack((*shades, places, turns[:, :2], np.ones_like(weight))) * weight
+            shade[on] = lamps.lit(leaning, look, views[on])
+    return np.hstack((*shades, turns[:, :2], np.ones_like(weight))) * weight
 
 
 _ACROSS = np.arange(256) / 256
@@ -813,32 +791,22 @@ _USUAL = (_SHARES * light_at(_ACROSS)[:, None]).mean(axis=0)
 """How much each of `LEANS` adds to a thread that is too far away to see the turns."""
 
 
-def _threaded(pattern: Texture | None, lens: _Flat, shades: Array) -> Array:
+def _threaded(lens: _Flat, shades: Array) -> Array:
     """The colors for a screen of what `_on_threads` gives."""
     weight = shades[:, -1:]
     step = lens.step(weight[:, 0])
     shades = shades / weight
     turn, dense = shades[:, -3], shades[:, -2]
-    places = shades[:, -5:-3]
-    each = shades[:, :-5].reshape(len(shades), len(LEANS), 6)
+    each = shades[:, :-3].reshape(len(shades), len(LEANS), 3)
     at = np.floor(turn % 1 * len(_ACROSS)).astype(np.int64) % len(_ACROSS)
     seen = _SHARES[at] * light_at(_ACROSS)[at, None]
-    # Where a pixel covers a good part of a turn, the turns run together.
-    far = np.clip((step * dense - 0.25) / 0.35, 0, 1)[:, None]
+    # The turns run together before one is under two pixels of the finished picture, or
+    # there would be stripes that no thread has.
+    far = np.clip((step * dense * FINER - 0.25) / 0.25, 0, 1)[:, None]
     shares = np.where(
         turn[:, None] > 0.5, seen * (1 - far) + _USUAL * far, 1 / len(LEANS)
     )
-    mixed = (each * shares[:, :, None]).sum(axis=1)
-    through = pattern.light(places, step)[:, None] if pattern else 1
-    return to_screen(mixed[:, :3] + mixed[:, 3:] * through)
-
-
-def _textured(pattern: Texture, lens: _Flat, shades: Array) -> Array:
-    """The colors for a screen of what `Lamps.under_texture` gives, with u and v, both
-    times their weight, and that weight."""
-    weight = shades[:, 8:]
-    through = pattern.light(shades[:, 6:8] / weight, lens.step(weight[:, 0]))[:, None]
-    return to_screen(shades[:, :3] + shades[:, 3:6] * through)
+    return to_screen((each * shares[:, :, None]).sum(axis=1))
 
 
 def _edge_lines(part: Opened, lens: _Flat) -> Iterator[Array]:

@@ -231,6 +231,7 @@ from everydaycad.places import (
 )
 from everydaycad.placing import DRAWN, Placing, Triple, in_wholes, mirroring
 from everydaycad.projecting import NOT_ALIKE, fits, seen_as
+from everydaycad.quarters import TILTED, Among, NoQuarter, quarter
 from everydaycad.reach import (
     MISSES,
     ClosesUp,
@@ -315,7 +316,7 @@ from everydaycad.threads import (
     sizes_for,
     turned_round,
 )
-from everydaycad.told import read_side
+from everydaycad.told import read_quarter, read_side
 
 SOON = 0.15
 """Seconds. What takes longer than this is worth ending early for someone who waits."""
@@ -443,6 +444,7 @@ def rebuild(
     imports: ImportFiles | None = None,
     first: str | None = None,
     only: tuple[str, str] | None = None,
+    stumble: Callable[[str], None] = lambda _: None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -453,7 +455,10 @@ def rebuild(
     `imports` finds the files that parts are imported from. Without it, none is there.
     `first` is a step that someone waits for. If all of it would take longer than
     `SOON`, this ends there, and `ends_at` says so.
-    `only` is a document and one of its steps to end at, however quick the rest is.
+    `only` is a document and one of its steps to end at, however quick the rest is. For
+    a sketch, that gives every part as the sketch takes it.
+    `stumble` is called with a fillet or chamfer that doesn't work in the usual way, as
+    finding another way, or the reason, can take seconds.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
@@ -461,10 +466,10 @@ def rebuild(
     memory = Memory() if memory is None else memory
     ending = _Ending(first, only, started)
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports, ending)
+        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
 
 
 @dataclass(frozen=True)
@@ -489,6 +494,7 @@ def _rebuild(
     found: list[Problem],
     imports: ImportFiles,
     ending: _Ending,
+    stumble: Callable[[str], None],
 ) -> Rebuild:
     result = Rebuild(problems=list(found))
     formulas = Formulas(file.variables)
@@ -498,7 +504,7 @@ def _rebuild(
         except FormulaError as error:
             problem = Problem(f"variables/{variable.name}", str(error))
             result.problems.append(problem)
-    bench = _Bench(memory, imports)
+    bench = _Bench(memory, imports, stumble)
     order = Order(file)
     homes = homes_of(file)
     builders = [
@@ -567,10 +573,15 @@ def _end_at(
     result: Rebuild,
     start: int,
 ) -> Rebuild:
-    """Leave out all but the part of that step. What is wrong with the steps after it
+    """Leave out all but the part of that step, or for a sketch, all but the parts of
+    its document as they are where it is made. What is wrong with the steps after it
     isn't known yet for all of them, so that is left out as well."""
     builder.finish()
     step = file.documents[asked.home].steps[asked.at]
+    if isinstance(step, Sketch):
+        for there in file.documents[asked.home].parts:
+            if version := bench.version((asked.home, there.id), asked.at):
+                result.parts[there.id] = bench.solid(version[1])
     part = getattr(step, "part", None)
     version = bench.version((asked.home, part), asked.at + 1) if part else None
     if part and version:
@@ -653,9 +664,12 @@ class _Bench:
     they are at its place in there. So all versions stay. That takes next to nothing, as
     only the memory holds their solids."""
 
-    def __init__(self, memory: Memory, imports: ImportFiles) -> None:
+    def __init__(
+        self, memory: Memory, imports: ImportFiles, stumble: Callable[[str], None]
+    ) -> None:
         self.memory = memory
         self.imports = imports
+        self.stumble = stumble
         self.homes: dict[str, int] = {}
         """The number of the document that each part is in."""
         self.versions: dict[tuple[int, str], list[_Version]] = {}
@@ -1235,7 +1249,8 @@ class _Builder:
                 # A constraint on something that is gone is left out, so this also has
                 # to say which of them were found.
                 tied = [(it, _spots(fixed)) for it, fixed in outside.items()]
-                if any(size.side for size in step.dimensions):
+                rules = (*step.dimensions, *step.constraints)
+                if any(getattr(rule, "side", None) for rule in rules):
                     tied.append(("axes", tuple(_axes(place.plane))))
                 key = key_of(self._text(step), *tied)
                 flat = self._solve(step, outside, key)
@@ -1350,6 +1365,7 @@ class _Builder:
         here = f"documents/{self._document.id}/steps/{sketch.id}"
         rules = [("constraints", rule) for rule in sketch.constraints]
         rules += [("dimensions", rule) for rule in sketch.dimensions]
+        quarters = _quarters_in(sketch)
         for kind, rule in rules:
             where = f"{here}/{kind}/{rule.id}"
             for name in sorted(goes_outside(rule)):
@@ -1357,7 +1373,7 @@ class _Builder:
                 if any(p.where.startswith(f"{where}/") for p in self._result.problems):
                     continue
                 try:
-                    seen = self._seen_from(plane, name)
+                    seen = self._seen_from(plane, name, quarters.get(name))
                 except StepError as error:
                     self._result.problems.append(Problem(where, str(error)))
                     continue
@@ -1380,15 +1396,24 @@ class _Builder:
                 found[name] = replace(seen, axes=_axes(plane))
         return found
 
-    def _seen_from(self, plane: Plane, name: str) -> Fixed:
-        id, _, item = name.removesuffix(WHOLE).partition("/")
+    def _seen_from(self, plane: Plane, name: str, among: Among | None = None) -> Fixed:
+        """`among` is for a quarter that the sketch has already."""
+        plain = name.removesuffix(WHOLE)
+        if (told := read_quarter(plain)) and not among:
+            among = Among(told.edge, (told.toward,), 0)
+        if among and plain == name:
+            message = f"{name} is part of a tilted circle, and that can only be "
+            raise StepError(f"{message}projected. Project it, and use what that gives.")
+        id, _, item = (among.edge if among else plain).partition("/")
+        which: Plain = (among.towards, among.at) if among else None
+        more: Plain = plane_key(plane), which
         if isinstance(source := self._steps.get(id), Sketch):
             self._solved(id)  # Its key is only from this build if it was solved in it.
-            key = key_of(name, plane_key(plane), self._bench.sketch_keys[id])
+            key = key_of(name, more, self._bench.sketch_keys[id])
             seen = self._memory.outside.get(key)
             if seen is None:
                 is_whole = name.endswith(WHOLE)
-                seen = self._drawn_as(plane, source.id, item, is_whole)
+                seen = self._drawn_as(plane, source.id, item, is_whole, among)
                 self._memory.outside.put(key, seen)
             return seen
         if isinstance(source, MARKERS):
@@ -1398,8 +1423,8 @@ class _Builder:
         return self._look_up(
             self._memory.outside,
             name,
-            plane_key(plane),
-            lambda solids: self._find_outside(plane, name, solids),
+            more,
+            lambda solids: self._find_outside(plane, name, solids, among),
         )
 
     def _marker_as(self, plane: Plane, step: Marker) -> Fixed:
@@ -1420,7 +1445,14 @@ class _Builder:
                 at = self._made_by(on, self._result.ucs).origin
         return seen_as_point(plane, at)
 
-    def _drawn_as(self, plane: Plane, id: str, item: str, is_whole: bool) -> Fixed:
+    def _drawn_as(
+        self,
+        plane: Plane,
+        id: str,
+        item: str,
+        is_whole: bool,
+        among: Among | None = None,
+    ) -> Fixed:
         """What a point or shape of an earlier sketch is to one on this plane. The
         same as an edge that is just as long, so it goes by one."""
         sketch = self._solved(id)
@@ -1429,20 +1461,14 @@ class _Builder:
             if is_whole:
                 raise StepError(f"{name} is a point. {NOT_A_POINT}")
             return seen_as_point(plane, lifted(sketch.plane, at, 0))
-        source = sketch.flat.source
-        shape = next(it for it in source.shapes if it.id == item)  # as `check` said
-        alone = source.model_copy(update={"shapes": [shape]})
         try:
-            flat = read_shapes(alone, sketch.solved, guides=True)[item]
+            edge = edge_drawn(sketch, item)
         except SketchError as error:
             message = f'In sketch "{id}": {error} Fix that first.'
             raise StepError(message) from error
-        edge = edge_in_space(flat, sketch.plane)
         if is_whole:
-            seen = all_of(plane, edge)
-            if isinstance(seen, str):
-                raise StepError(f"{seen} Delete this, or project something else.")
-            return seen
+            return _whole(plane, edge, among)
+        shape = next(it for it in sketch.flat.source.shapes if it.id == item)
         if fixed := seen_from(plane, edge):
             return fixed
         if isinstance(shape, Curve | Conic):
@@ -1454,10 +1480,17 @@ class _Builder:
             "or stands straight up from it."
         )
 
-    def _find_outside(self, plane: Plane, name: str, solids: list[NamedSolid]) -> Fixed:
+    def _find_outside(
+        self,
+        plane: Plane,
+        name: str,
+        solids: list[NamedSolid],
+        among: Among | None = None,
+    ) -> Fixed:
         is_whole = name.endswith(WHOLE)
         name = name.removesuffix(WHOLE)
         side = read_side(name)
+        name = among.edge if among else name
         is_face = kind_of(self._document, name) == "face"
         try:
             if side:
@@ -1472,10 +1505,7 @@ class _Builder:
             if is_face and is_whole:
                 raise StepError("Only an edge can be projected, and this is a face.")
             if is_whole:
-                seen = all_of(plane, find_edge(name, solids)[0])
-                if isinstance(seen, str):
-                    raise StepError(f"{seen} Delete this, or project something else.")
-                return seen
+                return _whole(plane, find_edge(name, solids)[0], among)
             if is_face:
                 fixed = seen_as_face(plane, find_face(name, solids))
             else:
@@ -1916,7 +1946,11 @@ class _Builder:
         # The key of the part stands for the arrays on it as well.
         key = key_of(self._text(step), before.key)
         arrays = tuple(self._arrays_before(self._index, before))
-        blending = _Blending(step, self._formulas, self._keep_going, arrays)
+        blending = _Blending(
+            *(step, self._formulas, self._keep_going),
+            lambda: self._bench.stumble(step.id),
+            arrays,
+        )
         refused = self._change(step, key, before, blending.build)
         if refused:
             raise WrongFields(refused.wrong)
@@ -3373,6 +3407,7 @@ class _Blending:
     step: Fillet | Chamfer
     formulas: Formulas
     keep_going: Callable[[], None]
+    stumble: Callable[[], None]
     arrays: tuple[Laid, ...] = ()
     """Those on the part. An edge on an original stands for the ones on its copies."""
 
@@ -3407,7 +3442,8 @@ class _Blending:
         if self.arrays:
             self._add_copies(EdgeFinder(part, shapes), groups, called)
         try:
-            return blend(self.step.id, self.step.kind, part, groups, self.keep_going)
+            looking = self.keep_going, self.stumble
+            return blend(self.step.id, self.step.kind, part, groups, *looking)
         except NotBlended as error:
             wrong_one = self._explain(error, groups[error.group].size, called)
             if error.is_hopeless(groups[error.group].size):
@@ -3664,6 +3700,53 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, fixed.rho, fixed.endless, tuple(fixed.points)
+
+
+AGAIN = "Pick it again, or delete this and project it again."
+
+
+def _quarters_in(sketch: Sketch) -> dict[str, Among]:
+    """The quarters of tilted circles that are projected into it."""
+    circles: dict[frozenset[str], dict[str, str]] = {}
+    for rule in sketch.constraints:
+        name = rule.items[1] if rule.kind == "projected" else ""
+        if part := read_quarter(name):
+            circles.setdefault(part.faces, {})[name] = part.toward
+    found: dict[str, Among] = {}
+    for names in circles.values():
+        for at, name in enumerate(names):
+            if part := read_quarter(name):
+                towards = tuple(names.values())
+                found[f"{name}{WHOLE}"] = Among(part.edge, towards, at)
+    return found
+
+
+def _whole(plane: Plane, edge: Edge, among: Among | None) -> Fixed:
+    """All of an edge for `projected`, or a quarter of it if it is a tilted circle."""
+    seen = all_of(plane, edge)
+    if among:
+        try:
+            return quarter(plane, edge, seen, among)
+        except NoQuarter as error:
+            # Picking takes nothing but a tilted circle in place of another.
+            hint = "Delete these curves, and project it again."
+            hint = AGAIN if seen == TILTED else hint
+            raise StepError(f"{error} {hint}") from error
+    if seen == TILTED:
+        message = f"{TILTED} Delete this, and project it again. In Python, those four "
+        raise StepError(f"{message}are sketch.quarters(edge).")
+    if isinstance(seen, str):
+        raise StepError(f"{seen} Delete this, or project something else.")
+    return seen
+
+
+def edge_drawn(sketch: SketchResult, item: str) -> Edge:
+    """A shape of a solved sketch in space. Raises `SketchError` if it has a problem."""
+    source = sketch.flat.source
+    shape = next(it for it in source.shapes if it.id == item)
+    alone = source.model_copy(update={"shapes": [shape]})
+    flat = read_shapes(alone, sketch.solved, guides=True)[item]
+    return edge_in_space(flat, sketch.plane)
 
 
 def _why_not_whole(step: Marker) -> str:

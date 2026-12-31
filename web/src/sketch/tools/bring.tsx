@@ -4,7 +4,9 @@ import type { Position, Sketch } from "@/format";
 import { cancelBringing, clickEnd, patchBringing } from "@/sketch/bringing/bringing";
 import { BRING, intoFile, intoSketch, placingOf, useBringing } from "@/sketch/bringing/state";
 import { lengthOf, minus } from "@/sketch/handles";
-import { linesOf } from "@/sketch/lines";
+import { useEye } from "@/sketch/eye";
+import { eyeWithin, finely } from "@/sketch/fine";
+import { type DrawnLine, linesOf } from "@/sketch/lines";
 import type { DrawingTool, Spot } from "@/sketch/tools";
 import { useSketch } from "@/sketch/state";
 import { emptyFile, type Linework, middleOf, sizeOf, withLines } from "@/state/linework";
@@ -32,8 +34,8 @@ const EMPTY: Sketch = {
   dimensions: [],
 };
 
-/** Its lines around 0, 0, as pieces with two points each, and how many times too big those are. */
-function piecesOf(lines: Linework) {
+/** Its lines around 0, 0, and how many times too big those are. */
+function linesFrom(lines: Linework) {
   const by = DRAWN_SIZE / Math.max(...sizeOf(lines));
   const [x, y] = middleOf(lines);
   const { sketch } = withLines(emptyFile, EMPTY, lines, { scale: by, shift: [-x * by, -y * by] });
@@ -43,11 +45,16 @@ function piecesOf(lines: Linework) {
       sketch.shapes.flatMap((shape) => (shape.kind === "circle" ? [[shape.id, shape.radius]] : [])),
     ),
   });
-  const points = drawn.flatMap((line) =>
-    line.points.slice(1).flatMap((to, index) => [...line.points[index]!, 0, ...to, 0]),
-  );
-  return { points: new Float32Array(points), by };
+  return { drawn, by };
 }
+
+/** All of it as pieces with two points each. */
+const piecesOf = (drawn: DrawnLine[]) =>
+  new Float32Array(
+    drawn.flatMap((line) =>
+      line.points.slice(1).flatMap((to, index) => [...line.points[index]!, 0, ...to, 0]),
+    ),
+  );
 
 /** The end or center of something in the drawing near the mouse, or else where the mouse is. */
 function placeAt({ exact, pixel }: Spot): Position | undefined {
@@ -81,15 +88,19 @@ function Preview() {
   const draft = useBringing((state) => state.draft);
   const isConstruction = useSketch((state) => state.isConstruction);
   const lines = draft?.lines;
-  const pieces = useMemo(() => lines && piecesOf(lines), [lines]);
-  if (!draft || !pieces) return null;
-  const placing = placingOf(draft);
-  const [x, y] = intoSketch(middleOf(draft.lines), placing);
+  const made = useMemo(() => lines && linesFrom(lines), [lines]);
+  const eye = useEye();
+  const placing = draft && placingOf(draft);
+  const [x, y] = placing ? intoSketch(middleOf(draft.lines), placing) : [0, 0];
+  const scale = draft && made ? draft.scale / made.by : 1;
+  const fine = made && finely(made.drawn, eye && eyeWithin(eye, [x, y], scale));
+  const pieces = useMemo(() => fine && piecesOf(fine), [fine]);
+  if (!draft || !placing || !pieces) return null;
   const ends = draft.ends?.map((at) => intoSketch(at, placing)) ?? [];
   return (
     <>
-      <group position={[x, y, 0]} scale={draft.scale / pieces.by}>
-        <WideSegments points={pieces.points} color="hovered" width={2} isDashed={isConstruction} />
+      <group position={[x, y, 0]} scale={scale}>
+        <WideSegments points={pieces} color="hovered" width={2} isDashed={isConstruction} />
       </group>
       {ends.length > 1 && (
         <WideLine points={ends.flatMap((at) => [...at, 0])} color="selected" width={2} onTop />

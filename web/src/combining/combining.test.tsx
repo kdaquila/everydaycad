@@ -51,9 +51,9 @@ const file: EcadFile = {
       id: "bench",
       name: "Bench",
       parts: [
-        { id: "base", name: "Base", material: "wood", place: { moved: [0, 0, 5] } },
+        { id: "base", name: "Base", material: "oak", place: { moved: [0, 0, 5] } },
         { id: "peg", name: "Peg", material: "steel", place: { moved: [1, 2, 5] } },
-        { id: "pin", name: "Pin", material: "wood" },
+        { id: "pin", name: "Pin", material: "oak" },
         { id: "empty", name: "Nothing yet" },
       ],
       steps: [made("base"), made("peg"), made("pin")],
@@ -325,8 +325,8 @@ test("taking out the part that stays says which parts come back", async () => {
 
 test("a part that is used up is only a piece of another one for the other tools", async () => {
   open(withStep(joined));
-  const row = screen.getByRole("button", { name: /^Peg/ });
-  expect(row.textContent).toContain("Used by Combine 1");
+  const base = screen.getByRole("region", { name: "Base" });
+  expect(within(base).getByRole("region", { name: "Peg, used by Combine 1" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Hinge/ }).textContent).toContain("Off · ");
   expect(screen.getByRole("button", { name: /^Pair/ }).textContent).toContain("Off · ");
   expect(screen.getByRole("button", { name: /^All/ }).textContent).not.toContain("Off");

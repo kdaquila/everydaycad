@@ -38,6 +38,8 @@ export type PageMessage =
   | Sway
   | WorkOut
   | Trim
+  | Join
+  | Separate
   | LookJoints
   | MeetJoint
   | DriveJoint
@@ -100,6 +102,7 @@ export type ServerMessage =
   | Measured
   | Shapes
   | Previewed
+  | Failing
   | Exported
   | NotExported
   | Renamed
@@ -122,6 +125,8 @@ export type ServerMessage =
   | Swayed
   | WorkedOut
   | Trimmed
+  | Joined
+  | Separated
   | JointsLooked
   | JointMet
   | JointDriven
@@ -289,7 +294,7 @@ export interface StepAt {
   step: string;
 }
 /**
- * Get a part of the open file as it is right after one of its steps, without the later ones. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+ * Get a part of the open file as it is right after one of its steps, without the later ones. For a sketch, that is all parts of its document, as they are where it is made. The reply is shapes with reply_to, which end at that step, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
  */
 export interface ShowAfter {
   kind: "show_after";
@@ -621,6 +626,42 @@ export interface NewItemIds {
  */
 export interface AreaPicks {
   [k: string]: string[][];
+}
+/**
+ * Ask for the sketch with one point in place of two ends of lines, arcs or curves. Nothing changes until the page saves that. The reply is joined or failed.
+ */
+export interface Join {
+  kind: "join";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The point that stays.
+   */
+  kept: string;
+  /**
+   * The one that goes into it.
+   */
+  gone: string;
+}
+/**
+ * Ask for the sketch with an end for each shape that shares a point. Nothing changes until the page saves that. The reply is separated or failed.
+ */
+export interface Separate {
+  kind: "separate";
+  id: number;
+  sketch: SketchContent;
+  variables: Variables;
+  outside?: Outside;
+  /**
+   * The first shape keeps it, with all that holds it.
+   */
+  point: string;
+  /**
+   * Ids that nothing in the file has or mentions, one for each of the other ends.
+   */
+  new_ids: string[];
 }
 /**
  * Ask what the joints of a document leave free. The reply is joints_looked or failed.
@@ -1052,7 +1093,7 @@ export interface Measured {
   angle?: number;
 }
 /**
- * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), where each point is on a texture (2 floats, in mm: to the right, and down), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
+ * The solids of the open file, sent each time they have been rebuilt. This is a binary message. It starts with the length of this JSON, as 4 bytes, and the JSON itself, filled up with spaces so that the numbers after it start at a multiple of 4. The numbers follow part by part: the points and then the normals of its faces (3 floats each), the triangles (3 whole numbers each, counting points from 0 in each part), the points along its edges (3 floats each), for a mesh its lines (2 points of 3 floats each), and for a part with a thread, where each point is on the pattern of that (2 floats: the turns of the thread, and across those. Both are 0 where there is no thread, and the first is at least 1 where there is one). Every number takes 4 bytes, the lowest byte first.
  */
 export interface Shapes {
   kind: "shapes";
@@ -1063,7 +1104,7 @@ export interface Shapes {
   reply_to?: number;
   revision: Revision;
   /**
-   * The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
+   * The step that was asked for first, if the rest would have taken too long, or with show_after. Then only its part is here, or all parts for a sketch with show_after, as it is right after that step, with what is wrong up to there and the loft or the array that this step is.
    */
   ends_at?: string;
   parts: PartShape[];
@@ -1218,6 +1259,7 @@ export interface EdgeShape {
    */
   poles?: [Place, Place, Place, Place];
   conic?: EdgeConic;
+  ring?: EdgeRing;
   /**
    * Whether it goes all the way round.
    */
@@ -1252,6 +1294,20 @@ export interface EdgeConic {
    */
   points: [Place, Place, Place];
   rho: number;
+}
+/**
+ * A whole circle or ellipse, exactly. A sketch that sees it at a slant has it as four conics.
+ */
+export interface EdgeRing {
+  center: Place;
+  /**
+   * From the center to where it is farthest. On a circle, to anywhere on it.
+   */
+  long: Place;
+  /**
+   * From the center to it, square to that.
+   */
+  short: Place;
 }
 /**
  * Where an edge starts and ends, with the first of its faces on the left. On a copy in a mirror, left is right. Names such as bar/o1 & bar/top[from cut/l1, to cut/l5, along y] go by it. Left out if it is closed, or between two flat faces.
@@ -1522,6 +1578,13 @@ export interface Previewed {
    * What went wrong. Left out when it was no longer needed.
    */
   problem?: string;
+}
+/**
+ * The step that a preview is asked for first doesn't work so far. The engine still looks for another way, or for the reason. The reply to that preview follows.
+ */
+export interface Failing {
+  kind: "failing";
+  reply_to: number;
 }
 /**
  * The file that was asked for. This is a binary message, which starts in the same way as shapes. After the JSON comes the file itself.
@@ -1887,6 +1950,10 @@ export interface Rattled {
    * The points, circles and arcs that move with each one.
    */
   freedoms: string[][];
+  /**
+   * The same for those that are left out, as they only seem to move: the smallest real move would break a constraint.
+   */
+  stuck: string[][];
 }
 export interface Swayed {
   kind: "swayed";
@@ -1950,6 +2017,27 @@ export interface TrimCut {
    * The extrudes, revolves and sweeps whose areas go by other names then, with all the areas they take.
    */
   picks: AreaPicks;
+}
+export interface Joined {
+  kind: "joined";
+  reply_to: number;
+  /**
+   * Left out if the two can't come together.
+   */
+  sketch?: SketchContent;
+  /**
+   * Why they can't, in plain words.
+   */
+  problem?: string;
+  /**
+   * The constraints and dimensions that keep them apart.
+   */
+  clashing: string[];
+}
+export interface Separated {
+  kind: "separated";
+  reply_to: number;
+  sketch: SketchContent;
 }
 export interface JointsLooked {
   kind: "joints_looked";

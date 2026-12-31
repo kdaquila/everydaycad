@@ -512,6 +512,10 @@ export const putOn = (sketch: string, on: string) =>
 export const putTrimmed = (sketch: Sketch, picks: Record<string, string[][]>) =>
   change((file) => edits.putTrimmed(file, sketch, picks));
 
+/** One point in place of two ends, for all that went by either, as one step to undo. */
+export const putJoined = (sketch: Sketch, gone: string, kept: string) =>
+  change((file) => edits.putJoined(file, sketch, gone, kept));
+
 /**
  * Changes the lines of a sketch, and lets the extrudes that take some of its areas follow, and the
  * sweeps that go along a line that was split or joined.
@@ -689,7 +693,11 @@ export const removeCamera = (id: string) =>
 export const setMaterial = (parts: string[], material: Material | undefined) =>
   change((file) => materials.putMaterial(file, parts, material));
 
-/** Changes the material that some parts have, for every part that has it. */
+/** Makes a new one with default settings, and gives it to these parts. */
+export const customMaterial = (parts: string[]) =>
+  change((file) => materials.customMaterial(file, parts)[0]);
+
+/** Changes a material that someone made, for every part that has it. */
 export const changeMaterial = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 /** Gives these parts one that looks the same, but isn't shared with others. */

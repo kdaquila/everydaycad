@@ -118,21 +118,22 @@ async function tryNow(
       return whyNot(sketch, others, looked.clashing.length ? "" : looked.problem);
     }
     if (looked.adds_nothing && isNew && !keepRepeats) return "The sketch holds that already.";
-    const { points, radii } = looked.place;
+    const { points, radii, rhos } = looked.place;
     const solved = {
       points: new Map(Object.entries(points)),
       radii: new Map(Object.entries(radii)),
+      ...(rhos && { rhos: new Map(Object.entries(rhos)) }),
     };
     const items = added.flatMap(itemsOf);
     useSolving.setState({ holding: [] });
     const written = writeDown(next, solved, tiedTo(next, items));
-    changeSketch(sketch.id, () => finish(withSides(written, solved.points), sketch));
+    changeSketch(sketch.id, () => finish(withSides(written, solved), sketch));
     return undefined;
   }
   return "The sketch was changed meanwhile. Try that again.";
 }
 
-function whyNot(sketch: Sketch, others: string[], problem = "") {
+export function whyNot(sketch: Sketch, others: string[], problem = "") {
   // It was wrong before this already.
   if (useSolving.getState().problem) return "This sketch has a clash already. Fix that first.";
   return others.length

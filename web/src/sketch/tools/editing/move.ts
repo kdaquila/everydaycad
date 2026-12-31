@@ -80,7 +80,7 @@ export function withPlaces(
  */
 export function withAllPlaces(sketch: Sketch, moved: string[]) {
   const solved = solvedIn(sketch);
-  return withSides(writeDown(sketch, solved, tiedTo(sketch, moved)), solved.points);
+  return withSides(writeDown(sketch, solved, tiedTo(sketch, moved)), solved);
 }
 
 /** Moving less than this part of the way there isn't moving. */

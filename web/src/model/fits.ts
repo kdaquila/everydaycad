@@ -52,11 +52,17 @@ const isOnlyIn = (name: string, here: Set<string>, there: Set<string>) =>
 
 /** Whether it goes within 60 degrees of what the name says, as in `told.py`. */
 export function isWay(words: string, way: number[], least = 0.5) {
-  const said = [0, 0, 0];
+  return saidWay(words).reduce((sum, size, at) => sum + size * way[at]!, 0) > least;
+}
+
+/** The way that words such as `x and -y` say, with a length of 1. */
+export function saidWay(words: string): [number, number, number] {
+  const said: [number, number, number] = [0, 0, 0];
   for (const each of words.split(" and "))
     said["xyz".indexOf(each.at(-1)!)] = each.startsWith("-") ? -1 : 1;
-  const dot = said.reduce((sum, size, at) => sum + size * way[at]!, 0);
-  return dot > least * Math.hypot(...said);
+  const [x, y, z] = said;
+  const size = Math.hypot(x, y, z);
+  return [x / size, y / size, z / size];
 }
 
 /**

@@ -11,7 +11,7 @@ from everydaycad.api import Part, Rectangle, Sketch
 from everydaycad.outside import Fixed
 from everydaycad.relations import Place, SketchError
 from everydaycad.since import SINCE, used_in
-from everydaycad.whichside import sides_in
+from everydaycad.whichside import Said, sides_in
 
 LOW, HIGH = "head/o1 & head/bottom", "head/o1 & head/top"
 
@@ -306,7 +306,7 @@ def test_sides_go_by_the_axes_of_the_document():
     id = sketch.dimension(box.corners[0], plate.right, value=2)
     fixed = Fixed([(40, 0), (40, 20)], axes=((0, 0, 1), (0, 1, 0)))
     place = Place({box.corners[0]: (35, 5)}, {})
-    assert sides_in(sketch.data, {plate.right: fixed}, place) == {id: "-z"}
+    assert sides_in(sketch.data, {plate.right: fixed}, place) == {id: Said("-z")}
     assert json.loads(sketch.data.model_dump_json())["dimensions"][0]["side"] == "x"
 
 

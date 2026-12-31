@@ -172,11 +172,9 @@ export function withSize(
       ...(label && { label }),
     };
     // It goes to the side where it is shown now.
-    return withSides(
-      { ...sketch, dimensions: [...sketch.dimensions, added] },
-      solvedIn(sketch).points,
-      [added.id],
-    );
+    return withSides({ ...sketch, dimensions: [...sketch.dimensions, added] }, solvedIn(sketch), [
+      added.id,
+    ]);
   }
   return {
     ...sketch,

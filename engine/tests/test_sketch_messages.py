@@ -211,12 +211,25 @@ def test_plays_what_is_loose(tmp_path: Path):
         assert (await ask(ws, kind="sway", freedom=0))["kind"] == "failed"
         rattled = await ask(ws, kind="rattle", **sent(rectangle()))
         assert rattled["freedoms"] == [["p3", "p4"]]
+        assert rattled["stuck"] == []
         swayed = await ask(ws, kind="sway", freedom=0)
         assert len(swayed["frames"]) == 21
         rest = swayed["frames"][swayed["rest"]]
         assert rest["points"] == {"p3": [60, 40], "p4": [0, 40]}
         for freedom in (1, -1):
             assert (await ask(ws, kind="sway", freedom=freedom))["kind"] == "failed"
+
+        # Its middle seems to go sideways, but can't.
+        lever = Drawing()
+        p = [lever.point(x, 0) for x in (0, 10, 20)]
+        for n in (0, 1):
+            lever.size("distance", 10, lever.line(p[n], p[n + 1]))
+        lever.rule("coincident", p[0], "origin")
+        lever.rule("horizontal", p[0], p[2])
+        lever.size("horizontal", 20, p[0], p[2])
+        rattled = await ask(ws, kind="rattle", **sent(lever))
+        assert (rattled["freedoms"], rattled["stuck"]) == ([], [["p2"]])
+        assert (await ask(ws, kind="sway", freedom=0))["kind"] == "failed"
 
     run(tmp_path, test)
 

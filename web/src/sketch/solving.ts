@@ -6,6 +6,7 @@ import { useServer } from "@/server/store";
 
 import { useBuilt } from "./built";
 import { isOutside, outsideOf } from "./outside";
+import { keepBefore, useBefore } from "./partBefore";
 import { openSketch, useSketch } from "./state";
 import { useEditing } from "./tools/editing/editing";
 
@@ -81,8 +82,18 @@ function keep(sketch: Sketch, looked: Looked, time?: number) {
   set({ sketch, loose: new Set(looked.loose), freedoms, problem, clashing, look: time });
 }
 
+/** The parts as they were before the open sketch, where it needs them. */
+function keepUp() {
+  const sketch = openSketch();
+  if (sketch) keepBefore(sketch);
+}
+useBefore.subscribe(() => {
+  const sketch = openSketch();
+  if (sketch && Object.keys(outsideOf(sketch)).some(isOutside)) void look();
+});
 useServer.subscribe((now, before) => {
   if (!useSketch.getState().open) return;
+  if (now.solids !== before.solids) keepUp();
   if (now.file !== before.file || (now.connection !== before.connection && !isAsking)) void look();
 });
 useSketch.subscribe((now, before) => {
@@ -91,6 +102,7 @@ useSketch.subscribe((now, before) => {
   useBuilt.setState({ looked: undefined });
   set(useSolving.getInitialState(), true);
   void look();
+  keepUp();
 });
 /** What was lit up is old news once something is selected, or nothing is. */
 useEditing.subscribe((now, before) => {

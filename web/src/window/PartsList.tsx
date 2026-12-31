@@ -1,5 +1,13 @@
 import { cn } from "cn";
-import { type ComponentProps, memo, type MouseEvent, useEffect, useMemo } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  memo,
+  type MouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import { isMoved } from "@/move/placing";
 import { editCombine } from "@/combining/mode";
@@ -29,9 +37,11 @@ import {
   selectRow,
   showMenu,
   stopRename,
+  unfoldUsed,
 } from "@/list/actions";
 import { RowMenu } from "@/list/RowMenu";
 import {
+  allStepsOf,
   alsoUsedBy,
   type Group,
   jointKey,
@@ -72,7 +82,7 @@ import { editMirror } from "@/mirror/mode";
 import { isIn, type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
 import { Icon, type IconName } from "@/pieces/Icon";
-import { ListRow } from "@/pieces/ListRow";
+import { indentOf, ListRow } from "@/pieces/ListRow";
 import { RenameField } from "@/pieces/RenameField";
 import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
@@ -267,7 +277,8 @@ function RowActions({
         <Button
           variant="link"
           tabIndex={-1}
-          className="px-1"
+          // Deep in a narrow list there is no room for it. A double click does the same.
+          className="px-1 @max-[8rem]/row:hidden"
           aria-label={`Edit ${name}`}
           onClick={onEdit}
         >
@@ -286,9 +297,6 @@ function RowActions({
     </span>
   );
 }
-
-type Depth = NonNullable<ComponentProps<typeof ListRow>["depth"]>;
-const DEEPER = { 0: 1, 1: 2, 2: 3 } as const;
 
 interface RowState {
   isSelected: boolean;
@@ -319,7 +327,7 @@ const StepRow = memo(function StepRow({
   detail,
   isRenaming,
   ...state
-}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: number; problems: Problem[]; detail?: string }) {
   if (problems.length)
     return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
   return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
@@ -342,7 +350,7 @@ function PlainRow({
 }: RowState &
   StepState & {
     step: Step;
-    depth: Depth;
+    depth: number;
     detail?: string;
     problems?: string[];
     fix?: { name: string; run: () => void };
@@ -405,7 +413,7 @@ function FlaggedRow({
   step,
   problems,
   ...rest
-}: RowState & StepState & { step: Step; depth: Depth; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: number; problems: Problem[]; detail?: string }) {
   useBuilt();
   const lost = problems.find((problem) => canPickAgain(problem, step));
   return (
@@ -507,19 +515,20 @@ const HeadingRow = memo(function HeadingRow({
   isRenaming,
   isStaying,
   importedAs,
-  detail,
+  isUsed = false,
   switchedOff,
   ...state
 }: RowState & {
   of: Part | Group;
-  detail?: string;
+  /** Whether a combine has made it a piece of another part, which it is hidden and moved with. */
+  isUsed?: boolean;
   /** Which switch of the view options hides it. */
   switchedOff?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;
   /** The kind of file that it comes from, such as `STL`. */
   importedAs?: string;
-  depth: Depth;
+  depth: number;
   problems?: Problem[];
   /** How many steps in it have a problem. */
   flags: number;
@@ -550,12 +559,11 @@ const HeadingRow = memo(function HeadingRow({
       icon={group ? "group" : "part"}
       name={name}
       description={description}
-      detail={detail}
       isHeading={!group}
       tag={importedAs === undefined ? undefined : TAGS[importedAs]}
       marks={[
         ...(isStaying ? [{ icon: "ground" as const, name: "Stays still" }] : []),
-        ...("place" in of && detail === undefined && isMoved(of)
+        ...("place" in of && !isUsed && isMoved(of)
           ? [{ icon: "move" as const, name: "Moved from where it was drawn" }]
           : []),
       ]}
@@ -571,7 +579,7 @@ const HeadingRow = memo(function HeadingRow({
       actions={
         <>
           <RowActions name={name} things={things} rowKey={key} />
-          {"id" in of && detail === undefined && (
+          {"id" in of && !isUsed && (
             <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
           )}
         </>
@@ -730,17 +738,35 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   // Without one, Tab goes back to where you were.
   const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
 
+  const wasSelected = useRef<Picked[]>([]);
+  useEffect(() => {
+    // The others were there before, and may have been folded since.
+    const added = selected.filter((thing) => !isIn(wasSelected.current, thing));
+    wasSelected.current = selected;
+    unfoldUsed([
+      ...madeBy(added).flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
+      ...added.flatMap(({ kind, part, name }) =>
+        kind === "part" ? [partKey(part)] : kind === "step" ? [stepKey(name)] : [],
+      ),
+    ]);
+  }, [selected]);
+  const wasWrong = useRef<ReadonlyMap<string, Problem[]>>(new Map());
+  useEffect(() => {
+    // Only for a new one, so that the part can be folded while the problem lasts.
+    const added = [...wrong.keys()].filter((key) => !wasWrong.current.has(key));
+    wasWrong.current = wrong;
+    unfoldUsed(added);
+  }, [wrong]);
+  useEffect(() => {
+    unfoldUsed([...[...doomed].map(stepKey), ...(doomedParts ?? []).map(partKey)]);
+  }, [doomed, doomedParts]);
+
   const stateOf = (key: string) => ({
     isCurrent: key === current,
     isAt: isSeen && key === at,
     isRenaming: key === renaming,
   });
   const flagsIn = (steps: Step[]) => steps.filter(({ id }) => wrong.has(stepKey(id))).length;
-  /** One that a combine used up is only here for its steps, and for going back. */
-  const usedBy = (part: string) => {
-    const by = used.get(part);
-    return by && `Used by ${by.name}`;
-  };
   const isResting = (joint: string) =>
     document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
   /** While a tool asks for something, it is grey if that can't use it, and not if it is hidden. */
@@ -755,9 +781,9 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     hasEye(step)
       ? eyeOf(stepThing(step), isMarker(step))
       : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
-  const stepRow = (step: Step, depth: Depth) => {
+  const stepRow = (step: Step, depth: number) => {
     const homes = alsoUsedBy(step, users.get(step.id), parts, document);
-    return (
+    const row = (
       <StepRow
         key={step.id}
         step={step}
@@ -773,13 +799,22 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         {...stateOf(stepKey(step.id))}
       />
     );
+    const inside = sections.inside.get(step.id);
+    return inside ? (
+      <Fragment key={step.id}>
+        {row}
+        {inside.map(({ part, items }) => part && partRows(part, items, depth + 1, step))}
+      </Fragment>
+    ) : (
+      row
+    );
   };
   const heading = (steps: Step[], isFolded: boolean) => ({
     flags: flagsIn(steps),
     // What stands out inside it can't be seen then.
     isRelated: isFolded && steps.some(({ id }) => related.has(id) || chosen.has(id)),
   });
-  const groupRows = (group: Group, depth: 0 | 1 | 2) => {
+  const groupRows = (group: Group, depth: number) => {
     const { key, name, steps } = group;
     const isFolded = folded.has(key);
     return (
@@ -791,16 +826,57 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           isSelected={steps.every(({ id }) => chosen.has(id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
           isFaint={steps.every((step) => lookOf(step).isFaint)}
-          {...heading(steps, isFolded)}
+          {...heading(allStepsOf([group], sections.inside), isFolded)}
           {...stateOf(key)}
         />
-        {!isFolded && steps.map((step) => stepRow(step, DEEPER[depth]))}
+        {!isFolded && steps.map((step) => stepRow(step, depth + 1))}
       </fieldset>
     );
   };
 
-  const contentOf = (items: Section["items"], depth: 0 | 1 | 2) =>
+  const contentOf = (items: Section["items"], depth: number) =>
     items.map((item) => (item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth)));
+  /** A part with its steps, on its own or inside the combine that has used it up. */
+  function partRows(part: Part, items: Section["items"], depth: number, by?: Step) {
+    const key = partKey(part.id);
+    const isFolded = folded.has(key);
+    const thing = partThing(part.id);
+    return (
+      <section
+        key={part.id}
+        aria-label={by ? `${part.name}, used by ${by.name}` : part.name}
+        // The browser skips what is scrolled out of sight, which counts with 200 parts.
+        className={
+          by ? undefined : "mb-2 [contain-intrinsic-height:auto_100px] [content-visibility:auto]"
+        }
+      >
+        <HeadingRow
+          of={part}
+          depth={depth}
+          problems={wrong.get(key) ?? NONE}
+          isFolded={items.length ? isFolded : undefined}
+          isSelected={chosenParts.has(part.id)}
+          isDoomed={doomedParts?.includes(part.id) ?? false}
+          isStaying={staying.has(part.id)}
+          isFaint={isGone(thing, eyes)}
+          switchedOff={turnOn(switchOf(thing, eyes))}
+          importedAs={imported.get(part.id)}
+          isUsed={by !== undefined}
+          {...heading(allStepsOf(items, sections.inside), isFolded)}
+          {...stateOf(key)}
+        />
+        {!isFolded && contentOf(items, depth + 1)}
+        {!items.length && (
+          <p
+            className="py-1 pr-2 text-small text-muted"
+            style={{ paddingLeft: indentOf(depth, 36) }}
+          >
+            No steps yet
+          </p>
+        )}
+      </section>
+    );
+  }
   /** The row above what is in no part. */
   const fixedRow = (
     rowKey: string,
@@ -880,35 +956,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               {contentOf(items, 0)}
             </section>
           );
-        const key = partKey(part.id);
-        const isFolded = folded.has(key);
-        const steps = items.flatMap((item) => (item.kind === "group" ? item.steps : [item]));
-        return (
-          <section
-            key={part.id}
-            aria-label={part.name}
-            // The browser skips what is scrolled out of sight, which counts with 200 parts.
-            className="mb-2 [contain-intrinsic-height:auto_100px] [content-visibility:auto]"
-          >
-            <HeadingRow
-              of={part}
-              depth={0}
-              problems={wrong.get(key) ?? NONE}
-              isFolded={items.length ? isFolded : undefined}
-              isSelected={chosenParts.has(part.id)}
-              isDoomed={doomedParts?.includes(part.id) ?? false}
-              isStaying={staying.has(part.id)}
-              isFaint={isGone(partThing(part.id), eyes)}
-              switchedOff={turnOn(switchOf(partThing(part.id), eyes))}
-              importedAs={imported.get(part.id)}
-              detail={usedBy(part.id)}
-              {...heading(steps, isFolded)}
-              {...stateOf(key)}
-            />
-            {!isFolded && contentOf(items, 1)}
-            {!steps.length && <p className="px-9 py-1 text-small text-muted">No steps yet</p>}
-          </section>
-        );
+        return partRows(part, items, 0);
       })}
       {document.joints.length > 0 && (
         <section aria-label="Joints">

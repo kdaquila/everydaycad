@@ -1,4 +1,14 @@
-import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Texture, Vector2, Vector3 } from "three";
+import {
+  Color,
+  ColorManagement,
+  Mesh,
+  MeshPhysicalMaterial,
+  Raycaster,
+  Texture,
+  Vector2,
+  Vector3,
+} from "three";
+import { MeshPhysicalNodeMaterial } from "three/webgpu";
 import { expect, test } from "vite-plus/test";
 
 import { boxForTest } from "@/section/solidsForTest";
@@ -7,7 +17,7 @@ import { rodForTest } from "@/thread/rodForTest";
 import type { Light } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
-import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
+import { clearFor, lightFor, pictureOfRoom, toneMapped } from "./room";
 import { makeScene, type Subject } from "./scene";
 import { sizeOf } from "./size";
 import { nextPicture } from "./steps";
@@ -29,6 +39,11 @@ const meshes = ({ scene }: ReturnType<typeof makeScene>) =>
 const surface = (mesh?: Mesh) => {
   if (!(mesh?.material instanceof MeshPhysicalMaterial)) throw new Error("It has no surface.");
   return mesh.material;
+};
+const groundOf = (made: ReturnType<typeof makeScene>) => {
+  for (const mesh of meshes(made))
+    if (mesh.material instanceof MeshPhysicalNodeMaterial) return mesh.material;
+  throw new Error("There is no ground.");
 };
 /** How many of 255 steps of a screen two colors are apart. */
 const apart = (one: Color, two: Color) =>
@@ -82,12 +97,45 @@ test.each<Light>(["studio", "workshop", "outdoors"])(
   "in %s, the empty ground can't be told from the background",
   (light) => {
     const made = makeScene(subject({ light }));
-    const { color } = surface(meshes(made)[1]);
+    const { color } = groundOf(made);
     const lit = color
       .clone()
       .multiply(pictureOfRoom(light).onGround)
       .multiplyScalar(1 / Math.PI);
     expect(apart(toneMapped(lit), linear("#3b4045"))).toBeLessThan(1);
+  },
+);
+
+const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
+
+/** The light of the room from one way, as a part mirrors it. */
+function roomToward(light: Light, toward: Vector3) {
+  const { picture, width, height } = pictureOfRoom(light);
+  const row = Math.floor((Math.asin(toward.y) / Math.PI + 0.5) * height);
+  const column = Math.floor((Math.atan2(toward.z, toward.x) / (2 * Math.PI) + 0.5) * width);
+  return new Color().fromArray(picture, (row * width + (column % width)) * 4);
+}
+
+test.each<Light>(["studio", "workshop", "outdoors"])(
+  "in %s, an upright side of brass mirrors the room below and not the dark ground",
+  (light) => {
+    // Only what the camera looks at itself can be the ground. This can't be tried without a graphics
+    // chip, so here is only that it is set.
+    for (const isOrthographic of [true, false]) {
+      const ground = groundOf(makeScene(subject({ light, isOrthographic })));
+      expect(ground.opacityNode).toBeTruthy();
+      expect(ground.transparent).toBe(true);
+      expect(ground.opacity).toBeGreaterThan(0); // It would be left out, with its shadow.
+      expect(ground.opacity).toBeLessThan(0.01);
+    }
+
+    const { color } = lookOf(null, "brass");
+    for (const down of [0.2, 0.5, 0.8])
+      for (let turn = 0; turn < 6; turn++) {
+        const toward = new Vector3(Math.cos(turn), Math.sin(turn), -down).normalize();
+        const seen = screen(roomToward(light, toward).multiply(linear(color)));
+        expect(255 * seen.r).toBeGreaterThan(100);
+      }
   },
 );
 
@@ -115,16 +163,37 @@ test("clear parts are see-through, and light goes straight on in them", () => {
   });
 });
 
-const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
+test("a clear part keeps its color, as the 3D view turns off how three.js converts colors", () => {
+  const was = ColorManagement.enabled;
+  ColorManagement.enabled = false;
+  try {
+    const parts = [{ solid: box, look: lookOf(null, "tinted acrylic") }];
+    const { r, g, b } = surface(meshes(makeScene(subject({ parts })))[0]).color;
+    // Orange. Red has hardly any green in it.
+    expect(g / r).toBeGreaterThan(0.2);
+    expect(b).toBeLessThan(g);
+  } finally {
+    ColorManagement.enabled = was;
+  }
+});
 
 test("a clear surface comes out as when the colors are mixed on the screen", () => {
-  for (const gray of [0.02, 0.6]) {
-    const [clear, behind] = [new Color(gray, gray, gray), new Color(0.05, 0.05, 0.05)];
-    const opacity = opacityFor(0.25, clear, behind);
-    const wanted = screen(behind).lerp(screen(clear), 0.25);
-    expect(screen(behind.clone().lerp(clear, opacity)).r).toBeCloseTo(wanted.r, 2);
+  const behind = new Color(0.05, 0.05, 0.05);
+  const surfaces: [number, number, number][] = [
+    [0.02, 0.02, 0.02],
+    [0.6, 0.6, 0.6],
+    [0.7, 0.13, 0.02],
+  ];
+  for (const each of surfaces) {
+    const clear = new Color(...each);
+    // Through its back and its front.
+    const { opacity, light } = clearFor(0.25, clear, behind);
+    const wanted = screen(behind).lerp(screen(clear), 0.25).lerp(screen(clear), 0.25);
+    const seen = screen(behind.clone().lerp(light, opacity).lerp(light, opacity));
+    for (const part of ["r", "g", "b"] as const) expect(seen[part]).toBeCloseTo(wanted[part], 2);
   }
-  expect(opacityFor(0.25, new Color(0.1, 0.1, 0.1), new Color(0.1, 0.1, 0.1))).toBe(0.25);
+  const gray = new Color(0.1, 0.1, 0.1);
+  expect(clearFor(0.25, gray, gray)).toEqual({ opacity: 0.25, light: gray });
 });
 
 test("the tracer gets its own copy of the triangles, which it sorts", () => {
@@ -182,34 +251,32 @@ test("with Denoise there is a picture early, then after four times as many sampl
 test("a coat and a sheen are in a render, and only where a look has them", () => {
   const plain = lookOf(null, "plain");
   const coat = { amount: 0.8, roughness: 0.2 };
-  const sheen = { amount: 0.6, roughness: 0.4, color: "#ff8800" };
+  const sheen = { amount: 0.6, roughness: 0.4 };
   const parts = [plain, { ...plain, coat, sheen }].map((look) => ({ solid: box, look }));
-  const [without, layered] = meshes(makeScene(subject({ parts }))).map(surface);
+  const [without, layered] = meshes(makeScene(subject({ parts })))
+    .slice(0, 2)
+    .map(surface);
   expect(without).toMatchObject({ clearcoat: 0, sheen: 0 });
   expect(layered).toMatchObject({ clearcoat: 0.8, clearcoatRoughness: 0.2 });
   expect(layered).toMatchObject({ sheen: 0.6, sheenRoughness: 0.4 });
-  expect(layered?.sheenColor).toEqual(linear("#ff8800"));
-});
-
-test("each part has the texture of its material, where it is in the 3D view", () => {
-  const parts = (["wood", "plain"] as const).map((name) => ({
-    solid: box,
-    look: lookOf(null, name),
-  }));
-  const picture = new Texture();
-  const [wood, plain] = meshes(makeScene(subject({ parts }), new Map([["wood", picture]])));
-  expect(surface(wood).map).toBe(picture);
-  expect(wood!.geometry.getAttribute("uv").array).toEqual(box.uvs);
-  expect(surface(plain).map).toBeNull();
+  expect(layered?.sheenColor).toEqual(linear("#d4dde6"));
 });
 
 test.each([false, true])("a thread leans along its turns (left-handed: %s)", (isLeft) => {
   const solid = rodForTest("rod", "screw", isLeft);
-  const picture = new Texture();
-  const parts = [{ solid, look: lookOf(null, "steel") }];
-  const [smooth, threaded] = meshes(makeScene(subject({ parts }), new Map(), picture));
-  expect(surface(smooth).normalMap).toBeNull();
-  expect(surface(threaded).normalMap).toBe(picture);
+  const pictures = { normal: new Texture(), shade: new Texture() };
+  const parts = [{ solid, look: lookOf(null, "polished steel") }];
+  const [smooth, threaded] = meshes(makeScene(subject({ parts }), pictures));
+  expect(surface(smooth)).toMatchObject({ map: null, normalMap: null });
+  expect(surface(threaded).normalMap).toBe(pictures.normal);
+  expect(surface(threaded)).toMatchObject({
+    map: pictures.shade,
+    clearcoatMap: pictures.shade,
+    specularColorMap: pictures.shade,
+  });
+  // A thread that mirrors the room looks like wire.
+  expect(surface(smooth).roughness).toBeLessThan(0.3);
+  expect(surface(threaded).roughness).toBe(0.3);
   const { index } = threaded!.geometry;
   expect(smooth!.geometry.index!.count + index!.count).toBe(solid.triangles.length);
   const [tangents, normals] = ["tangent", "normal"].map((name) =>

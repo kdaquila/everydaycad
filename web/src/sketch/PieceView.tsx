@@ -2,6 +2,9 @@ import { useMemo } from "react";
 
 import { WideLine } from "@/view/WideLine";
 
+import { useEye } from "./eye";
+import { finerAlong } from "./fine";
+import { linesOf } from "./lines";
 import { flat } from "./Planes";
 import { useOpenSketch } from "./state";
 import { useEditing } from "./tools/editing/editing";
@@ -11,8 +14,14 @@ import { usePiece } from "./tools/editing/piece";
 
 /** Drawn over the rest of its line. */
 export function PieceLine() {
-  const points = usePiece(({ piece }) => piece?.cut?.piece);
-  const line = useMemo(() => points && flat(points), [points]);
+  const piece = usePiece((state) => state.piece);
+  const sketch = useOpenSketch();
+  const eye = useEye();
+  const line = useMemo(() => {
+    const points = piece?.cut?.piece;
+    const whole = points && sketch ? linesOf(sketch).filter(({ id }) => id === piece.id) : [];
+    return points && flat(finerAlong(points, whole, eye, false));
+  }, [piece, sketch, eye]);
   return line && <WideLine points={line} color="selected" width={3} onTop order={2} />;
 }
 

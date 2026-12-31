@@ -14,22 +14,67 @@ export type Size = number | string;
  */
 export type Id = string;
 /**
+ * A material that is always there, and that nobody can change. Each is also a finish, which a material that someone made can have in any color.
+ */
+export type BuiltInMaterial =
+  | "plain"
+  | "matte paint"
+  | "glossy paint"
+  | "metallic paint"
+  | "steel"
+  | "polished steel"
+  | "brushed steel"
+  | "blackened steel"
+  | "galvanized steel"
+  | "aluminum"
+  | "brushed aluminum"
+  | "anodized aluminum"
+  | "brass"
+  | "aged brass"
+  | "copper"
+  | "aged copper"
+  | "bronze"
+  | "cast iron"
+  | "nickel"
+  | "chrome"
+  | "gold"
+  | "spruce"
+  | "varnished spruce"
+  | "maple"
+  | "oiled maple"
+  | "varnished maple"
+  | "oak"
+  | "oiled oak"
+  | "varnished oak"
+  | "walnut"
+  | "oiled walnut"
+  | "varnished walnut"
+  | "matte plastic"
+  | "plastic"
+  | "glossy plastic"
+  | "carbon fiber"
+  | "acrylic"
+  | "frosted acrylic"
+  | "tinted acrylic"
+  | "solid acrylic"
+  | "glass"
+  | "felt"
+  | "wool"
+  | "velvet"
+  | "leather"
+  | "rubber"
+  | "concrete"
+  | "marble"
+  | "ceramic"
+  | "terracotta";
+/**
  * Red, green and blue, as written for a screen, such as #c0392b.
  */
 export type Color = string;
 /**
- * A pattern on the surface, called after the built-in material that has it. It darkens the color a little here and there, so it fits any color. It is at real size, on every part.
- */
-export type Texture = "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
-/**
  * What a part has: one that is built in, or the id of one in materials. It alone says how the part looks, and it changes no shape. Every part has one, and plain is what a new part gets, which says nothing about what it is made of. It is only left out for a copy of another part, which then has the one of its original.
  */
 export type Material = BuiltInMaterial | Id;
-/**
- * A material that is always there, and that nobody can change.
- */
-export type BuiltInMaterial =
-  "plain" | "steel" | "cast iron" | "brass" | "aluminum" | "wood" | "felt" | "plastic" | "acrylic";
 export type Step =
   | Sketch
   | PlaneStep
@@ -188,70 +233,23 @@ export interface Variable {
   description?: string;
 }
 /**
- * A material that someone made. Its two sections are called after the ways to show parts. Changing it changes every part that has it.
+ * A material that someone made. Changing it changes every part that has it.
  */
 export interface OwnMaterial {
   id: Id;
   name: string;
-  shaded?: ShadedLook;
-  realistic: RealisticLook;
-}
-/**
- * For the shaded view, with and without edges, and for plain pictures. Left out if its color is the same as the realistic one.
- */
-export interface ShadedLook {
-  color: Color;
-}
-/**
- * For the realistic view, renders and glTF files.
- */
-export interface RealisticLook {
+  /**
+   * The built-in material that it is like in everything but its color: how smooth, metallic and clear it is, and what is on its surface. Plain is satin paint.
+   */
+  finish: BuiltInMaterial;
+  /**
+   * For the realistic view, renders and glTF files.
+   */
   color: Color;
   /**
-   * From 0 for a mirror to 1 for felt.
+   * For the shaded view, with and without edges, and for plain pictures. Left out if it is the same as color.
    */
-  roughness: number;
-  /**
-   * 1 for metal and 0 for everything else.
-   */
-  metallic: number;
-  /**
-   * From 0 for nothing to see to 1 for nothing that shows through.
-   */
-  opacity: number;
-  /**
-   * Left out for an even color.
-   */
-  texture?: Texture;
-  coat?: Coat;
-  sheen?: Sheen;
-}
-/**
- * A clear, shiny layer on top, such as varnish on wood or clear coat on a car. Left out if there is none.
- */
-export interface Coat {
-  /**
-   * From 0 for none to 1 for all of it.
-   */
-  amount: number;
-  /**
-   * That of the layer alone. From 0 for a mirror to 1 for felt.
-   */
-  roughness: number;
-}
-/**
- * A soft glow where the surface turns away, as on velvet and other cloth. Left out if there is none.
- */
-export interface Sheen {
-  /**
-   * From 0 for none to 1 for all of it.
-   */
-  amount: number;
-  /**
-   * From 0 for a glow only at the very edge to 1 for one all over.
-   */
-  roughness: number;
-  color: Color;
+  shaded_color?: Color;
 }
 /**
  * Parts, the steps that build them, and the joints between them.
@@ -482,6 +480,21 @@ export interface PairConstraint {
    * @maxItems 2
    */
   items: [SketchReference, SketchReference];
+  /**
+   * Only for a tangent to something outside the sketch, such as an edge: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. From a line it is the way to the center of what is round, or to where a curve bends, and from something round it is the way from its center to the line, to the place where a curve touches it, or to the center of the other round one. So it stays on that side when what is outside moves or grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+   */
+  side?: string;
+  /**
+   * Only next to the side of a tangent to something round outside the sketch: the exact way that the side says roughly, by the axes of the document, 1 long. It tells apart two answers that are both on that side. It only counts if the side is still the word for it, so one that is changed by hand can leave it in.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  toward?: [number, number, number];
+  /**
+   * Only for a tangent between a circle or arc of the sketch and something round outside it: whether the one in the sketch touches that from the outside, lies inside it, or goes around it. So it stays that way when one of them grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
+   */
+  touches?: "outside" | "inside" | "around";
 }
 /**
  * Mirrors two things across a line.

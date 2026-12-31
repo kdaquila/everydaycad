@@ -21,7 +21,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from copy import deepcopy
-from dataclasses import KW_ONLY, asdict, dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from functools import wraps
 from itertools import chain, count, pairwise
 from pathlib import Path
@@ -78,6 +78,7 @@ from everydaycad.placing import AXES, DRAWN, Placing, in_wholes, moving, turning
 if TYPE_CHECKING:
     from build123d import Axis as ExactAxis
     from build123d import Compound, Solid, Vector
+    from build123d import Edge as ExactEdge
     from build123d import Plane as ExactPlane
 
     from everydaycad.areas import SketchAreas
@@ -764,53 +765,25 @@ class Model(_Repeats["Part | Array"]):
         self,
         name: str,
         *,
-        like: "Material | str" = "plain",
+        finish: ft.BuiltInMaterial = "plain",
         color: str | None = None,
         shaded_color: str | None = None,
-        roughness: float | None = None,
-        metallic: float | None = None,
-        opacity: float | None = None,
-        texture: ft.Texture | None = None,
-        coat: float | None = None,
-        coat_roughness: float | None = None,
-        sheen: float | None = None,
-        sheen_roughness: float | None = None,
-        sheen_color: str | None = None,
     ) -> "Material":
         """Make a material of your own, which any part in the file can have.
 
-        It starts as a copy of the one that it is `like`, with what you give here
-        instead: `add_material("Red plastic", like="plastic", color="#c0392b")`. See
-        `Material` for what each of these is."""
-        look = self._material(like)._look
-        shaded = look.shaded if color is None else color
-        if shaded_color is not None:
-            shaded = shaded_color
-        given: dict[str, float | str | None] = dict(
-            color=color,
-            roughness=roughness,
-            metallic=metallic,
-            opacity=opacity,
-            texture=texture,
-            coat=coat,
-            coat_roughness=coat_roughness,
-            sheen=sheen,
-            sheen_roughness=sheen_roughness,
-            sheen_color=sheen_color,
-        )
-        given = {name: it for name, it in given.items() if it is not None}
-        realistic = _realistic(look, given)
-        return self._add_material(name, realistic, _shaded(shaded, realistic))
-
-    def _add_material(
-        self,
-        name: str,
-        realistic: ft.RealisticLook,
-        shaded: ft.ShadedLook | None = None,
-    ) -> "Material":
+        `finish` is the built-in material that it is like in all but its color:
+        `add_material("Red felt", finish="felt", color="#c0392b")`. Without a color it
+        has that of its finish. See `Material` for what each of these is."""
+        if color is None:
+            color = looks.KNOWN[finish].look.color
         id = format.new_id(self.file, "material", name)
         own = _make(
-            ft.OwnMaterial, id=id, name=name, shaded=shaded, realistic=realistic
+            ft.OwnMaterial,
+            id=id,
+            name=name,
+            finish=finish,
+            color=color,
+            shaded_color=None if shaded_color == color else shaded_color,
         )
         self.file.materials = [*(self.file.materials or []), own]
         return Material(self, id)
@@ -1197,12 +1170,12 @@ class Model(_Repeats["Part | Array"]):
 
     def _found_material(self, found: "looks.Found") -> str:
         """The id of the material that an imported solid has, which can be a new one."""
-        if found.realistic is None:
+        if found.color is None:
             return found.material or looks.PLAIN
-        if same := looks.same_as(self.file, found.name, found.realistic):
+        if same := looks.same_as(self.file, found):
             return same.id
         name = self._free_material_name(found.name)
-        return self._add_material(name, found.realistic).id
+        return self.add_material(name, finish=found.finish, color=found.color).id
 
     def _free_material_name(self, name: str) -> str:
         own = {it.name for it in self.file.materials or []}
@@ -3302,16 +3275,12 @@ class Document:
 class Material:
     """What parts have, and all that decides how they look.
 
-    One that is built in can't be changed. Make one of your own from it with
+    One that is built in can't be changed. Make one of your own with its finish, with
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
-    `color` is for Realistic, which renders and `.glb` files show too, and so are
-    `roughness`, `metallic`, `opacity` and `texture`. `shaded_color` is for the shaded
-    views, plain pictures and STEP files.
-
-    `coat` is a clear, shiny layer on top, and `sheen` a soft glow at the edges. Both
-    are 0 at first, and show in the app and in `.glb` files, but not in pictures from
-    `Model.picture`.
+    `finish` is the built-in material that it is like in all but its color. `color` is
+    for Realistic, which renders and `.glb` files show too. `shaded_color` is for the
+    shaded views, plain pictures and STEP files.
     """
 
     def __init__(self, model: Model, id: str) -> None:
@@ -3337,9 +3306,19 @@ class Material:
 
     def rename(self, name: str) -> None:
         """Change the name. The id stays, so its parts keep it."""
-        own = self._changing()
-        _make(ft.OwnMaterial, id=own.id, name=name, realistic=own.realistic)
-        own.name = name
+        self._change(name=name)
+
+    @property
+    def finish(self) -> ft.BuiltInMaterial:
+        """The built-in material that it is like in all but its color, such as "felt" or
+        "glossy plastic". One that is built in is its own."""
+        if self._own is None:
+            return cast(ft.BuiltInMaterial, self._id)
+        return self._own.finish
+
+    @finish.setter
+    def finish(self, finish: ft.BuiltInMaterial) -> None:
+        self._change(finish=finish)
 
     @property
     def color(self) -> str:
@@ -3353,95 +3332,11 @@ class Material:
     @property
     def shaded_color(self) -> str | None:
         """Its color in the shaded views, or None if that is the same as `color`."""
-        own = self._own
-        return own.shaded.color if own is not None and own.shaded else None
+        return None if self._own is None else self._own.shaded_color
 
     @shaded_color.setter
     def shaded_color(self, color: str | None) -> None:
-        own = self._changing()
-        own.shaded = None if color is None else _make(ft.ShadedLook, color=color)
-
-    @property
-    def roughness(self) -> float:
-        """From 0 for a mirror to 1 for felt."""
-        return self._look.roughness
-
-    @roughness.setter
-    def roughness(self, roughness: float) -> None:
-        self._change(roughness=roughness)
-
-    @property
-    def metallic(self) -> float:
-        """1 for metal, and 0 for everything else."""
-        return self._look.metalness
-
-    @metallic.setter
-    def metallic(self, metallic: float) -> None:
-        self._change(metallic=metallic)
-
-    @property
-    def opacity(self) -> float:
-        """From 0 for nothing to see to 1 for nothing that shows through."""
-        return self._look.opacity
-
-    @opacity.setter
-    def opacity(self, opacity: float) -> None:
-        self._change(opacity=opacity)
-
-    @property
-    def texture(self) -> str | None:
-        """The pattern on its surface, called after the built-in material that has it,
-        such as "wood". None for an even color."""
-        return self._look.texture
-
-    @texture.setter
-    def texture(self, texture: ft.Texture | None) -> None:
-        self._change(texture=texture)
-
-    @property
-    def coat(self) -> float:
-        """How much of a clear, shiny layer is on top, such as varnish. From 0 to 1."""
-        return self._look.coat.amount
-
-    @coat.setter
-    def coat(self, coat: float) -> None:
-        self._change(coat=coat)
-
-    @property
-    def coat_roughness(self) -> float:
-        """That of the coat alone, from 0 for a mirror to 1 for felt."""
-        return self._look.coat.roughness
-
-    @coat_roughness.setter
-    def coat_roughness(self, coat_roughness: float) -> None:
-        self._change(coat_roughness=coat_roughness)
-
-    @property
-    def sheen(self) -> float:
-        """How much of a soft glow there is at the edges, as on velvet. From 0 to 1."""
-        return self._look.sheen.amount
-
-    @sheen.setter
-    def sheen(self, sheen: float) -> None:
-        self._change(sheen=sheen)
-
-    @property
-    def sheen_roughness(self) -> float:
-        """From 0 for a glow only at the very edge to 1 for one all over."""
-        return self._look.sheen.roughness
-
-    @sheen_roughness.setter
-    def sheen_roughness(self, sheen_roughness: float) -> None:
-        self._change(sheen_roughness=sheen_roughness)
-
-    @property
-    def sheen_color(self) -> str:
-        """The color of the sheen, such as "#ffffff"."""
-        return self._look.sheen.color
-
-    @sheen_color.setter
-    def sheen_color(self, sheen_color: str) -> None:
-        self._change(sheen_color=sheen_color)
+        self._change(shaded_color=color)
 
     @property
     def parts(self) -> "list[Part]":
@@ -3455,7 +3350,9 @@ class Material:
         if name is None:
             name = self._model._free_material_name(format.split_name(self.name)[0])
             name = name[:1].upper() + name[1:]
-        return self._model.add_material(name, like=self, shaded_color=self.shaded_color)
+        return self._model.add_material(
+            name, finish=self.finish, color=self.color, shaded_color=self.shaded_color
+        )
 
     def remove(self) -> "list[Part]":
         """Take it out of the file. Its parts get the plain one, and this gives back
@@ -3475,9 +3372,11 @@ class Material:
         own = self._own
         return looks.KNOWN[self._id].look if own is None else looks.look_of(own)
 
-    def _change(self, **values: float | str | None) -> None:
+    def _change(self, **values: str | None) -> None:
         own = self._changing()
-        own.realistic = _realistic(self._look, values)
+        _make(ft.OwnMaterial, **{**dict(own), **values})
+        for field, value in values.items():
+            setattr(own, field, value)
 
     def _changing(self) -> ft.OwnMaterial:
         """The data of it, unless it can't be changed."""
@@ -3485,7 +3384,7 @@ class Material:
         if self._own is None:
             message = f'"{self._id}" is built in, so it can\'t be changed. Make one of '
             message += f'your own from it: model.add_material("My {self._id}", '
-            raise ValueError(f'{message}like="{self._id}").')
+            raise ValueError(f'{message}finish="{self._id}").')
         return self._own
 
     def _check_here(self) -> None:
@@ -3493,40 +3392,6 @@ class Material:
             it is self._own for it in self._model.file.materials or []
         ):
             raise ValueError(f'Material "{self.id}" isn\'t in this model any more.')
-
-
-def _realistic(
-    look: "looks.Look", values: Mapping[str, float | str | None]
-) -> ft.RealisticLook:
-    """This look with some settings changed, by their names here."""
-    new = dict(values)
-
-    def layer[T: BaseModel](
-        model: type[T], name: str, now: looks.Coat | looks.Sheen
-    ) -> T:
-        names = {"amount": name, "roughness": f"{name}_roughness"}
-        names |= {"color": f"{name}_color"}
-        fields = {key: new.pop(names[key], was) for key, was in asdict(now).items()}
-        try:
-            return _make(model, **fields)
-        except ValueError as error:
-            # It has the name in the file, which here is that of another setting.
-            field, rest = str(error).split(" ", 1)
-            raise ValueError(f"{names.get(field, field)} {rest}") from None
-
-    coat = layer(ft.Coat, "coat", look.coat)
-    sheen = layer(ft.Sheen, "sheen", look.sheen)
-    changed = replace(
-        look,
-        coat=looks.Coat(**coat.model_dump()),
-        sheen=looks.Sheen(**sheen.model_dump()),
-    )
-    return _make(ft.RealisticLook, **{**dict(looks.realistic_of(changed)), **new})
-
-
-def _shaded(color: str, realistic: ft.RealisticLook) -> ft.ShadedLook | None:
-    """Left out if it is the same as in Realistic."""
-    return None if color == realistic.color else _make(ft.ShadedLook, color=color)
 
 
 @works.only_where_it_works
@@ -3568,10 +3433,10 @@ class Part(_Repeats["AnyStep"]):
     @property
     def material(self) -> str:
         """The id of its material, which alone decides how it looks, and changes no
-        shape. A new part has "plain", which says nothing about what it is made of. The
-        others that are built in are "steel", "cast iron", "brass", "aluminum", "wood",
-        "felt", "plastic" and "acrylic". For another color, make a material of your own
-        with `Model.add_material`.
+        shape. A new part has "plain", which says nothing about what it is made of. Many
+        others are built in, such as "steel", "varnished oak" and "felt", and
+        `Model.materials` has all of them. For another color, make a material of your
+        own with `Model.add_material`.
 
         Set it to an id, a name or a `Material`. A copy has that of its original until
         you give it another one, and again once you set it to None."""
@@ -7003,9 +6868,10 @@ type Edged = "Edge | str"
 def _edges(
     home: ft.EcadDocument, edges: "Edged | Iterable[Edged]", *, with_sides: bool = False
 ) -> list[str]:
-    """`with_sides` takes side lines of round faces as well, which only a sketch can."""
+    """`with_sides` takes side lines of round faces and quarters of tilted circles as
+    well, which only a sketch can."""
     from everydaycad.measure import Edge
-    from everydaycad.told import read_side
+    from everydaycad.told import read_quarter, read_side
 
     # A script can pass anything.
     is_one = isinstance(edges, str | Edge) or not isinstance(edges, Iterable)
@@ -7018,7 +6884,7 @@ def _edges(
             message = f"Pass edges, or their names, not {type(each).__name__}"
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
-        is_side = with_sides and read_side(name)
+        is_side = with_sides and (read_side(name) or read_quarter(name))
         # `project` says itself what is wrong with a plane.
         if (format.is_plane(name) and not with_sides) or (
             not is_side and format.kind_of(home, name) == "face"
@@ -8252,7 +8118,7 @@ class Edited:
     shapes: list[str]
     """The ids of what the line, arc or curve is now. Empty after `remove_items`."""
     point: str | None
-    """The id of the point that `split` added."""
+    """The id of the point that `split` added, or that `join` or `separate` left."""
     lost: list[str]
     """The constraints and dimensions that went too, as they aren't true any more."""
     moved: list[str]
@@ -8435,17 +8301,78 @@ class Sketch(Step[ft.Sketch]):
             raise NotFound(str(error)) from error
         return side_names(built.places[self.id].plane, found, name)
 
+    def quarters(self, edge: "Edged") -> list[str]:
+        """The names of the four parts of a circle or ellipse that is tilted, as seen
+        from this sketch, for `project`: `sketch.project(sketch.quarters(edge))`. It is
+        an ellipse then, and each part is a conic. They meet where the ellipse is widest
+        and narrowest, and go on smoothly there. A circle of an earlier sketch goes by
+        its `line_name`.
+
+        In a name such as `peg/o1 & peg/top[quarter x and z]`, the words say which way
+        from the middle that part is, by the axes of the document. Raises `SketchError`
+        for anything that isn't a tilted circle or ellipse."""
+        from everydaycad.places import all_of
+        from everydaycad.quarters import TILTED, quarter_names
+        from everydaycad.relations import SketchError
+
+        self._check_here()
+        name = format.with_ids(self._home, _one_edge(self._home, edge))
+        plane, found = self._edge_until_here(name)
+        if all_of(plane, found) != TILTED:
+            message = f"Seen from this sketch, {name} isn't a tilted circle or ellipse"
+            raise SketchError(f"{message}. Pass it to project as it is.")
+        return quarter_names(plane, found, name)
+
+    def _edge_until_here(self, name: str) -> tuple["ExactPlane", "ExactEdge"]:
+        """The plane of this sketch, and an edge or a line of an earlier sketch as it is
+        where this one is made."""
+        from everydaycad.rebuild import edge_drawn
+        from everydaycad.relations import SketchError
+        from everydaycad.shapes import NameLost, find_edge
+
+        built = self._built_until_here()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        plane = built.places[self.id].plane
+        id, _, item = name.partition("/")
+        steps = [step.id for step in self._home.steps]
+        source = next((it for it in self._home.steps if it.id == id), None)
+        if not isinstance(source, ft.Sketch):
+            try:
+                return plane, find_edge(name, built.parts.values())[0]
+            except NameLost as error:
+                raise NotFound(str(error)) from error
+        if steps.index(id) >= steps.index(self.id):
+            message = f'"{name}" is made after this sketch.'
+            raise SketchError(f"{message} Project one that was made before it.")
+        if all(shape.id != item for shape in source.shapes):
+            shapes = [shape.id for shape in source.shapes]
+            message = f'Sketch "{id}" has no shape "{item}".'
+            raise NotFound(f"{message} {instead(item, shapes)}")
+        if id not in built.sketches:
+            raise SketchError(f'Sketch "{id}" has a problem. Fix that first.')
+        return plane, edge_drawn(built.sketches[id], item)
+
     def _built_until_here(self) -> "Rebuild":
-        """Every part as it is where this sketch is made."""
-        steps, model = self._home.steps, self._model
-        kept = model._built, model._built_from
-        until = [step.id for step in steps].index(self.id) + 1
-        self._home.steps = steps[:until]
+        """Every part as it is where this sketch is made. A copy is that of a finished
+        part, also if that part is finished further down the list."""
+        from everydaycad.memory import Memory
+        from everydaycad.rebuild import Rebuild, rebuild
+
+        model = self._model
+        model.rebuild()  # Arrays get their copies.
         try:
-            return model.rebuild()
-        finally:
-            self._home.steps = steps
-            model._built, model._built_from = kept
+            file, found = format.parse(format.to_text(model.file))
+        except FormatError as error:
+            return Rebuild(problems=list(error.problems))
+        model._memory = model._memory or Memory()
+        return rebuild(
+            file,
+            memory=model._memory,
+            found=found,
+            imports=model._import_files,
+            only=(self._home.id, self.id),
+        )
 
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
@@ -8906,6 +8833,55 @@ class Sketch(Step[ft.Sketch]):
             joined=(kept, gone),
         )
 
+    def join(self, a: str, b: str) -> Edited:
+        """Make one point of two ends of lines, arcs, curves or conics, as a corner of a
+        `path` or `rectangle` is. They come together the way `coincident` does it, but
+        there is no constraint. All that used either point goes on with the one that
+        stays, which is `point` of what this gives back. The other id is gone.
+
+        `a` stays, unless later steps only go by `b`, as in the edge `plate/p2`. If they
+        go by both, all of them follow. What says the same twice then goes, and is in
+        `lost`. Raises `SketchError` if the two can't come together. Then nothing
+        changes."""
+        from everydaycad.joining import join
+
+        for id in (a, b):
+            _ = self.point_name(id)  # says so if it isn't there
+        self._check_here()
+        self._motion()  # If it can't be solved as it is, this says so.
+        kept, gone = a, b
+        file, home = self._model.file, self._home
+        if renaming.uses_point(file, home, self.id, b) and not renaming.uses_point(
+            file, home, self.id, a
+        ):
+            kept, gone = b, a
+        self._keep_sides()
+        done = join(self.data, file.variables, self._outside(), kept, gone)
+        shapes = [shape.id for shape, _ in bending.ends_at(done.sketch, kept)]
+        return self._edit(done.sketch, done.place, shapes, kept, merged=(gone, kept))
+
+    def separate(self, point: str) -> Edited:
+        """Give every shape that shares a point an end of its own, in the same spot, so
+        that each can be moved away. The one that comes first in the sketch keeps the
+        point, with its constraints and dimensions, and the names that later steps
+        have for it. The `shapes` of what this gives back are the others, which have
+        new points. A `regular` shape isn't held regular any more."""
+        from everydaycad.joining import separate
+
+        _ = self.point_name(point)
+        self._check_here()
+        self._keep_sides()
+        new_id = format.item_ids(self._model.file, self.data)
+        done = separate(
+            self.data,
+            self._model.file.variables,
+            self._outside(),
+            point,
+            lambda: new_id("p"),
+        )
+        shapes = [*dict.fromkeys(done.ends.values())]
+        return self._edit(done.sketch, done.place, shapes, point)
+
     def bend(self, line: str) -> Edited:
         """Make a curve of a line. It is still straight, with handles to pull on, unless
         a point at its end is smooth. Its corners become "free" points."""
@@ -9062,10 +9038,12 @@ class Sketch(Step[ft.Sketch]):
         *,
         split: tuple[str, str] | None = None,
         joined: tuple[str, str] | None = None,
+        merged: tuple[str, str] | None = None,
     ) -> Edited:
         """Take over the points and lines of `new`. `place` is where everything was.
         `split` are the halves of what was one, and `joined` the one that is left and
-        the one that went into it. Sweeps go on along those."""
+        the one that went into it. Sweeps go on along those. `merged` are a point that
+        went into another one, and that one."""
         self._check_here()
         before = self._model._with_problems()
         left = {rule.id for rule in (*new.constraints, *new.dimensions)}
@@ -9077,6 +9055,8 @@ class Sketch(Step[ft.Sketch]):
         self.data.dimensions = new.dimensions
         if place:
             self._put(place)
+        if merged:
+            renaming.follow_point(self._model.file, self._home, self.id, *merged)
         made: set[str] = set()
         for step in self._home.steps:
             for _, it in _made_from(step, self.id):
@@ -9143,6 +9123,20 @@ class Sketch(Step[ft.Sketch]):
         dimension.side = side or dimension.side
         if dimension.kind in {"horizontal", "vertical"}:
             self._keep_sides()  # It had none if it was 0 until now.
+        self._roll(id)
+
+    def _roll(self, id: str) -> None:
+        """Let what touches something round outside go all around that, once this has
+        another size. If that can't be, `problems` says why."""
+        from everydaycad.motion import try_new
+        from everydaycad.relations import SketchError
+        from everydaycad.whichside import let_go
+
+        if let_go(self.data) is None:
+            return
+        variables = self._model.file.variables
+        with suppress(SketchError):
+            self._put(try_new(self.data, [id], variables, self._outside()).start)
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app
@@ -9224,7 +9218,8 @@ class Sketch(Step[ft.Sketch]):
             rule.reverse = size.reverse
             rule.value = _tidy(size.value) if value is None else value
             self._check_size(rule.kind, "This", rule.value)
-            rule.side = sides_in(self.data, outside, place).get(rule.id)
+            said = sides_in(self.data, outside, place).get(rule.id)
+            rule.side = said.side if said else None
 
         return self._hold(rule, self.data.dimensions, finish)
 
@@ -9252,7 +9247,8 @@ class Sketch(Step[ft.Sketch]):
         """Hold two points together, a point on a line, circle or curve, or two lines in
         line. A point on a curve can slide along it, but not past its ends.
         For two circles or arcs, their centers. For an edge that goes through the
-        sketch, the place where it does."""
+        sketch, the place where it does. Two ends stay two points. To make one of them,
+        use `join`."""
         rounds = {
             shape.id: shape.center
             for shape in self.data.shapes
@@ -9289,6 +9285,42 @@ class Sketch(Step[ft.Sketch]):
                 f'Use set_point_type("{point}", "smooth").'
             )
         return self._tie_on_purpose("tangent", a, b)
+
+    def set_tangent(
+        self,
+        id: str,
+        *,
+        side: str | None = None,
+        touches: Literal["outside", "inside", "around"] | None = None,
+    ) -> None:
+        """Put a tangent to something outside the sketch, such as an edge, on another
+        side of that. It stays on its side when that moves or grows.
+
+        `side` is which way to go from there, by the axes of the document, such as "-x",
+        or "x and z". Between two circles or arcs, `touches` says whether the one in the
+        sketch touches the other from the "outside", lies "inside", or goes "around"."""
+        from everydaycad.relations import centers
+
+        self._check_here()
+        rule = self.constraints[id]  # says what there is, if this isn't
+        if rule.kind != "tangent" or not format.goes_outside(rule):
+            raise ValueError(f"{id} isn't a tangent to something outside the sketch.")
+        assert isinstance(rule, ft.PairConstraint)
+        if touches:
+            outside, own = self._outside(), centers(self.data)
+            fine = [
+                it in own or (it in outside and outside[it].radius is not None)
+                for it in rule.items
+            ]
+            if not all(fine):
+                raise ValueError(f"{id} isn't between two circles or arcs.")
+        fields = {**rule.model_dump(warnings=False)}
+        fields |= {"side": side} if side is not None else {}
+        fields |= {"touches": touches} if touches is not None else {}
+        _make(ft.PairConstraint, **fields)  # refuses what can't be in a file
+        self._keep_sides()
+        rule.side, rule.touches = side or rule.side, touches or rule.touches
+        rule.toward = None if side else rule.toward
 
     def equal(self, a: str, b: str) -> str:
         """Keep two lines equally long, or two circles or arcs the same size."""
@@ -9360,7 +9392,23 @@ class Sketch(Step[ft.Sketch]):
     ) -> str:
         items = self._outside_by_id(a), self._outside_by_id(b)
         id = self._new_id("c")
-        return self._constrain(_make(ft.PairConstraint, id=id, kind=kind, items=items))
+        rule = _make(ft.PairConstraint, id=id, kind=kind, items=items)
+
+        def finish(outside: "Outside") -> None:
+            """It goes to the side where it is now, wherever that was drawn."""
+            from everydaycad.motion import look_at
+            from everydaycad.whichside import sides_in
+
+            others = [it for it in self.data.constraints if it is not rule]
+            sketch = self.data.model_copy(update={"constraints": others})
+            place = look_at(sketch, self._model.file.variables, outside).start
+            if said := sides_in(self.data, outside, place).get(id):
+                rule.side, rule.touches = said.side, said.touches
+                rule.toward = said.toward
+
+        if kind == "tangent" and format.goes_outside(rule):
+            return self._hold(rule, self.data.constraints, finish)
+        return self._constrain(rule)
 
     def _level_on_purpose(
         self, kind: Literal["horizontal", "vertical"], items: Sequence[str]
@@ -9434,7 +9482,8 @@ class Sketch(Step[ft.Sketch]):
     @property
     def freedoms(self) -> list[list[str]]:
         """Each way that is left to move, as the points and circles that move with it.
-        Empty when everything is fixed."""
+        Empty when nothing can move, also if `loose` has something that only seems to: a
+        point between two arms that are pulled straight."""
         return self._motion().list_freedoms()
 
     def sway(self, freedom: int) -> "Sway":
@@ -9648,13 +9697,14 @@ class Sketch(Step[ft.Sketch]):
         straight up. A round one that lies flat becomes a circle or an arc, and one
         along a curve of a sketch a curve. One along a conic of a sketch, or that looks
         like less than half of an ellipse from there, becomes a conic. Raises
-        `SketchError` for anything else, and then nothing changes. A `projected`
+        `SketchError` for anything else, and then nothing changes. A whole circle or
+        ellipse that is tilted comes in as four conics, with `quarters`. A `projected`
         constraint holds each of them. If that is taken out, it is a shape by itself.
         """
         from everydaycad.measure import Edge
         from everydaycad.projecting import add_projected
         from everydaycad.relations import SketchError
-        from everydaycad.told import is_same_side
+        from everydaycad.told import is_same_side, read_quarter
 
         def is_same_edge(a: str, b: str) -> bool:
             return _faces_of(a) == _faces_of(b) or is_same_side(a, b)
@@ -9684,12 +9734,81 @@ class Sketch(Step[ft.Sketch]):
                 raise SketchError(f"{name} is in this sketch already.")
             there.append(name)
         seen = self._all_of(names)
+        # A quarter can go by other words since the circle turned a bit.
+        parts = {
+            (part.faces, tuple(seen[each].points))
+            for each in there
+            if each not in names and each in seen and (part := read_quarter(each))
+        }
+        for name in names:
+            if part := read_quarter(name):
+                if (place := (part.faces, tuple(seen[name].points))) in parts:
+                    raise SketchError(f"{name} is in this sketch already.")
+                parts.add(place)
         new_id = format.item_ids(self._model.file, self.data)
         ids = [add_projected(self.data, it, seen[it], new_id).id for it in names]
         return ids[0] if isinstance(edges, str | Edge) else ids
 
+    def project_face(self, face: "Faced") -> list[str]:
+        """Add all edges around a face of an earlier part as shapes of this sketch, also
+        those of its holes. Each follows its own edge, as with `project`, and a tilted
+        circle comes in as its four `quarters`. Gives back their ids.
+
+        It goes by how the face is where this sketch is made, without what comes after
+        it. An edge that is added to the face later doesn't come along by itself. Those
+        that are in this sketch already stay as they are. If one of the others can't be
+        in it, `SketchError` says which ones and why, and then nothing changes."""
+        from everydaycad.places import all_of
+        from everydaycad.quarters import TILTED, quarter_names, quarters, which_quarters
+        from everydaycad.relations import SketchError
+        from everydaycad.shapes import NameLost, find, find_edge, find_shapes
+        from everydaycad.told import read_quarter
+
+        self._check_here()
+        name = format.with_ids(self._home, _name(self._home, face))
+        built = self._built_until_here()
+        if self.id not in built.places:
+            raise ValueError("The plane of this sketch has a problem. Fix that first.")
+        plane = built.places[self.id].plane
+        solids = [find_shapes(it) for it in built.parts.values()]
+        every = [(shapes, at) for shapes in solids for at in range(len(shapes.faces))]
+        try:
+            found = find("face", name, [shapes.faces[at] for shapes, at in every])
+        except NameLost as error:
+            raise NotFound(str(error)) from error
+        shapes, at = every[found]
+        around = [edge for edge in shapes.edges if at in edge.faces]
+        if not around:
+            raise SketchError(f"There are no edges around {name}.")
+        # The same edge can go by a longer or a shorter name since it was projected.
+        there: dict[int, list[str]] = {}
+        for rule in self.data.constraints:
+            if rule.kind == "projected":
+                part = read_quarter(rule.items[1])
+                called, toward = (
+                    (part.edge, part.toward) if part else (rule.items[1], "")
+                )
+                with suppress(NameLost):
+                    at = find("edge", called, around)
+                    there.setdefault(at, []).append(toward)
+        names = list[str]()
+        for at, edge in enumerate(around):
+            if all_of(plane, edge.shape) != TILTED:
+                names += [] if "" in there.get(at, []) else [edge.name]
+                continue
+            exact = find_edge(edge.name, built.parts.values())[0]
+            parts = quarters(plane, exact)
+            known = which_quarters(parts, [it for it in there.get(at, []) if it])
+            four = quarter_names(plane, exact, edge.name)
+            names += [it for number, it in enumerate(four) if number not in known]
+        if not names:
+            message = f"All edges around {name} are in this sketch already."
+            raise SketchError(message)
+        return self.project(names)
+
     def _all_of(self, edges: Sequence[str]) -> "Outside":
-        """These edges as the sketch sees them. A rebuild only looks for what is
+        """These edges as the sketch sees them, and those that are projected already
+        for as far as they are still there. A rebuild only looks for what is
         mentioned, so this mentions them for a moment."""
         from everydaycad.relations import SketchError
 
@@ -9709,13 +9828,24 @@ class Sketch(Step[ft.Sketch]):
             problems = self._model.problems
         finally:
             self.data.constraints = own
+        lost: dict[str, str] = {}
         for name, rule in rules.items():
             if f"{name}{format.WHOLE}" in outside:
                 continue
             where = f"steps/{self.id}/constraints/{rule.id}"
             wrong = dict.fromkeys(p.message for p in problems if where in p.where)
-            raise SketchError(" ".join(wrong) or f'"{name}" can\'t be found.')
-        return {name: outside[f"{name}{format.WHOLE}"] for name in edges}
+            lost[name] = " ".join(wrong) or f'"{name}" can\'t be found.'
+        if len(rules) == 1 and lost:
+            raise SketchError(next(iter(lost.values())))
+        if lost:
+            each = "".join(f"\n- {name}: {why}" for name, why in lost.items())
+            message = f"This sketch can't have {len(lost)} of these {len(rules)} edges,"
+            raise SketchError(f"{message} so none were added.{each}")
+        return {
+            name.removesuffix(format.WHOLE): seen
+            for name, seen in outside.items()
+            if name.endswith(format.WHOLE)
+        }
 
     def _go(
         self,
@@ -9792,7 +9922,7 @@ class Sketch(Step[ft.Sketch]):
     def _put(self, place: "Place", *, follow: bool = True) -> None:
         """Write down where everything is. What didn't move stays as it was written.
         Curves that mirror others go along if they `follow`."""
-        self._say_sides(self.data.dimensions, place)
+        self._say_sides((*self.data.dimensions, *self.data.constraints), place)
         for point in self.data.points:
             x, y = place.points.get(point.id, point.at)  # one that is new is right
             if math.dist(point.at, (x, y)) > 1e-6:
@@ -9806,21 +9936,30 @@ class Sketch(Step[ft.Sketch]):
             alike = keep_mirrored(self.data, _complex(place))
             self.data.points, self.data.shapes = alike.points, alike.shapes
 
-    def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
+    def _say_sides(
+        self, rules: Iterable[ft.Constraint | ft.Dimension], place: "Place"
+    ) -> None:
         """Let these say which side of something outside they are on, when everything is
         at these places."""
-        from everydaycad.whichside import sides_in
+        from everydaycad.whichside import has_side, sides_in
 
-        sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]
-        if sizes:
+        rules = [it for it in rules if has_side(it) and format.goes_outside(it)]
+        if rules:
             sides = sides_in(self.data, self._outside(), place)
-            for size in sizes:
-                size.side = sides.get(size.id, size.side)
+            for rule in rules:
+                said = sides.get(rule.id)
+                if not said:
+                    continue
+                if isinstance(rule, ft.Dimension | ft.PairConstraint):
+                    rule.side = said.side or rule.side
+                if isinstance(rule, ft.PairConstraint):
+                    rule.toward = said.toward if said.side else rule.toward
+                    rule.touches = said.touches or rule.touches
 
     def _keep_sides(self) -> None:
-        """Before the sketch changes, let each dimension that doesn't say its side yet
-        say where it is now. An older file has those."""
-        sizes = [
+        """Before the sketch changes, let each dimension and tangent that doesn't say
+        its side yet say where it is now. An older file has those."""
+        rules: list[ft.Constraint | ft.Dimension] = [
             it
             for it in self.data.dimensions
             if it.side is None
@@ -9828,8 +9967,13 @@ class Sketch(Step[ft.Sketch]):
             and it.kind in SIDED
             and format.goes_outside(it)
         ]
-        if sizes and (result := self._model.rebuild().sketches.get(self.id)):
-            self._say_sides(sizes, result.solved)
+        rules += [
+            it
+            for it in self.data.constraints
+            if it.kind == "tangent" and it.side is None and format.goes_outside(it)
+        ]
+        if rules and (result := self._model.rebuild().sketches.get(self.id)):
+            self._say_sides(rules, result.solved)
 
     def _dimension_called(self, id: str) -> ft.Dimension:
         self._check_here()

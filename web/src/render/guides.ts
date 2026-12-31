@@ -4,11 +4,17 @@ import {
   HalfFloatType,
   Mesh,
   MeshPhysicalMaterial,
+  type Object3D,
   RenderTarget,
   Scene,
 } from "three";
 import { cameraViewMatrix, normalMap, normalWorld, texture, vec4 } from "three/tsl";
-import { MeshBasicMaterial, MeshBasicNodeMaterial, type WebGPURenderer } from "three/webgpu";
+import {
+  MeshBasicMaterial,
+  MeshBasicNodeMaterial,
+  MeshPhysicalNodeMaterial,
+  type WebGPURenderer,
+} from "three/webgpu";
 import { OIDNDenoiser } from "three-gpu-pathtracer/webgpu";
 
 /*
@@ -18,10 +24,40 @@ import { OIDNDenoiser } from "three-gpu-pathtracer/webgpu";
  * the ordinary way, which has none.
  */
 
-const plainOf = ({ color, map, transparent, opacity, side }: MeshPhysicalMaterial) =>
-  new MeshBasicMaterial({ color, map, transparent, opacity, side, depthWrite: !transparent });
+type Surface = MeshPhysicalMaterial | MeshPhysicalNodeMaterial;
 
-function facingOf({ transparent, opacity, side, normalMap: thread }: MeshPhysicalMaterial) {
+/** The surface of a part, or of the ground. */
+function surfaceOf(thing: Object3D): Surface | undefined {
+  if (!(thing instanceof Mesh)) return undefined;
+  const { material } = thing;
+  return material instanceof MeshPhysicalMaterial || material instanceof MeshPhysicalNodeMaterial
+    ? material
+    : undefined;
+}
+
+/** The ground is the only one with nodes. It is clear for light, but the camera sees it. */
+const opacityOf = (surface: Surface) =>
+  surface instanceof MeshPhysicalNodeMaterial ? 1 : surface.opacity;
+const isClear = (surface: Surface) => opacityOf(surface) < 1;
+
+function plainOf(surface: Surface) {
+  const { color, side, map } = surface;
+  const opacity = opacityOf(surface);
+  const transparent = isClear(surface);
+  return new MeshBasicMaterial({
+    color,
+    map,
+    transparent,
+    opacity,
+    side,
+    depthWrite: !transparent,
+  });
+}
+
+function facingOf(surface: Surface) {
+  const { side, normalMap: thread } = surface;
+  const opacity = opacityOf(surface);
+  const transparent = isClear(surface);
   const material = new MeshBasicNodeMaterial({ transparent, side, depthWrite: !transparent });
   const facing = thread
     ? normalMap(texture(thread)).transformDirection(cameraViewMatrix)
@@ -35,7 +71,7 @@ function draw(
   scene: Scene,
   camera: Camera,
   background: Color,
-  materialOf: (surface: MeshPhysicalMaterial) => MeshBasicMaterial | MeshBasicNodeMaterial,
+  materialOf: (surface: Surface) => MeshBasicMaterial | MeshBasicNodeMaterial,
 ) {
   const { width, height } = renderer.domElement;
   const target = new RenderTarget(width, height, { type: HalfFloatType, samples: 4 });
@@ -43,8 +79,9 @@ function draw(
   copy.background = background;
   scene.updateMatrixWorld();
   scene.traverse((from) => {
-    if (!(from instanceof Mesh && from.material instanceof MeshPhysicalMaterial)) return;
-    const mesh = new Mesh(from.geometry, materialOf(from.material));
+    const surface = surfaceOf(from);
+    if (!(surface && from instanceof Mesh)) return;
+    const mesh = new Mesh(from.geometry, materialOf(surface));
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(from.matrixWorld);
     copy.add(mesh);
@@ -55,20 +92,18 @@ function draw(
   return target;
 }
 
-const isClear = (scene: Scene) =>
-  scene.children.some(
-    (child) =>
-      child instanceof Mesh &&
-      child.material instanceof MeshPhysicalMaterial &&
-      child.material.transparent,
-  );
+const hasClear = (scene: Scene) =>
+  scene.children.some((child) => {
+    const surface = surfaceOf(child);
+    return surface && isClear(surface);
+  });
 
 export class Denoiser extends OIDNDenoiser {
   private guides: RenderTarget[] = [];
 
   /** Has to be called before the tracer gets the scene, as that sorts the triangles. */
   prepare(renderer: WebGPURenderer, scene: Scene, camera: Camera) {
-    if (!isClear(scene)) return;
+    if (!hasClear(scene)) return;
     this.guides = [
       draw(renderer, scene, camera, new Color(0, 0, 0), plainOf),
       draw(renderer, scene, camera, new Color(0.5, 0.5, 0.5), facingOf),

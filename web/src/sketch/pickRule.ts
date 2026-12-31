@@ -5,6 +5,8 @@ import type { Sketch } from "@/format";
 import { type Dimension, spanOf } from "./dimensions/geometry";
 import { useSizing } from "./dimensions/sizing";
 import { lostIn } from "./lost";
+import { isSameEdge, quartersCalled } from "./outside";
+import { pairQuarters, readQuarter } from "./quarters";
 import { type Rule, rulesOf } from "./rules";
 import { openSketch, useSketch } from "./state";
 import type { Pick } from "./tools/constraints/pairing";
@@ -33,6 +35,41 @@ export function pickRuleAgain(id: string) {
   selectItems([id]);
 }
 
+/** The projected quarters of the same tilted circle as this one, with itself, or nothing if it isn't one. */
+export function quartersWith(sketch: Sketch, rule: Rule | undefined) {
+  const mine = rule?.kind === "projected" ? readQuarter(rule.items[1]) : undefined;
+  if (!mine) return undefined;
+  return sketch.constraints.flatMap((each) =>
+    each.kind === "projected" && isSameEdge(readQuarter(each.items[1])?.edge ?? "", mine.edge)
+      ? [{ id: each.id, shape: each.items[0], name: each.items[1] }]
+      : [],
+  );
+}
+
+/**
+ * The sketch with quarters of this tilted circle in place of all those that come from the same one as this
+ * constraint. They came in together, so one click is for all of them. Nothing if it isn't tilted here.
+ */
+export function withQuartersOf(sketch: Sketch, id: string, picked: string): Sketch | undefined {
+  const old = quartersWith(sketch, ruleIn(sketch, id));
+  const four = quartersCalled(sketch, picked);
+  if (!old || !four) return undefined;
+  const { names } = pairQuarters(
+    old.slice(0, four.length).map(({ name }) => name),
+    four,
+  );
+  const next = new Map(names.map((name, index) => [old[index]!.id, name]));
+  return {
+    ...sketch,
+    constraints: sketch.constraints.map((each) => {
+      const name = next.get(each.id);
+      return each.kind === "projected" && name !== undefined
+        ? { ...each, items: [each.items[0], name] }
+        : each;
+    }),
+  };
+}
+
 /** The same angle can be named in four ways. This is the one that is nearest to its size. */
 function nearestAngle(rule: Dimension, find: Find, size: number | undefined): Dimension {
   const [a, b] = rule.items;
@@ -46,6 +83,15 @@ function nearestAngle(rule: Dimension, find: Find, size: number | undefined): Di
   ];
   const off = (each: Dimension) => Math.abs((spanOf(each, find)?.size ?? Infinity) - size);
   return options.toSorted((x, y) => off(x) - off(y))[0] ?? rule;
+}
+
+/** Its side was that of what is gone. */
+function withoutSide<Each extends Rule>(rule: Each): Each {
+  const next = { ...rule };
+  if ("side" in next) delete next.side;
+  if ("toward" in next) delete next.toward;
+  if ("touches" in next) delete next.touches;
+  return next;
 }
 
 /** The sketch with this in place of what is gone. `size` is what a formula for an angle comes to. */
@@ -68,12 +114,12 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
       : each;
   const next = {
     ...sketch,
-    constraints: sketch.constraints.map(change),
-    dimensions: sketch.dimensions.map((each) => {
-      // Its side was that of what is gone.
-      const { side: _, ...rest } = change(each);
-      return each.id === id ? rest : each;
-    }),
+    constraints: sketch.constraints.map((each) =>
+      each.id === id ? withoutSide(change(each)) : each,
+    ),
+    dimensions: sketch.dimensions.map((each) =>
+      each.id === id ? withoutSide(change(each)) : each,
+    ),
   };
   const find = finder(next);
   const instead = {
@@ -85,5 +131,5 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
     ),
   };
   // It goes to the side of that where it is shown now.
-  return withSides(instead, solvedIn(sketch).points, [id]);
+  return withSides(instead, solvedIn(sketch), [id]);
 }

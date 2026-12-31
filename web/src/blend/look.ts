@@ -18,6 +18,8 @@ export interface Trouble {
 export const { useLook, saving, problemNow, solidsBefore, solidOf, edgeCalled } = makePickLook({
   useDraft: useBlend,
   fileWith,
+  // Many edges take longer than usual. One that fails says so early, and is never waited for.
+  patience: 1000,
   troubleOf: ({ at: [list, group, field, item], message, choices }, draft): Trouble | undefined => {
     if (list !== "groups") return undefined;
     const place = usedGroups(draft)[Number(group?.replace("item ", "")) - 1]?.place;

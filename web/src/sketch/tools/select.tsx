@@ -9,7 +9,7 @@ import { Middles } from "@/sketch/moving/Middles";
 import { copyable, movable } from "@/sketch/moving/pieces";
 import { aimAtMiddle, isTurnLanding, landTurn } from "@/sketch/moving/state";
 import { TurnControls } from "@/sketch/moving/TurnControls";
-import { stopRattle } from "@/sketch/rattle";
+import { stopRattle, useRattle } from "@/sketch/rattle";
 import { rulesInWords, rulesOf } from "@/sketch/rules";
 import { isSameSketch } from "@/sketch/sameSketch";
 import { dim, useSolving } from "@/sketch/solving";
@@ -78,6 +78,25 @@ const allOf = (sketch: Sketch, id: string) => {
   return shape ? [id, ...pointsOf(shape)] : [id];
 };
 
+/** Closer than this, in millimeters, two points are in the same spot. */
+const SAME_SPOT = 1e-5;
+
+/**
+ * What is under the mouse. Of several points in one spot, one that can move, as that is the one to
+ * drag away. After Separate, the one that comes first can be held.
+ */
+function underMouse(sketch: Sketch, aim: Pick<Spot, "exact" | "pixel">) {
+  const hit = itemUnder(sketch, aim);
+  const { loose } = useSolving.getState();
+  if (hit?.kind !== "point" || loose.has(hit.id)) return hit;
+  const { points } = solvedIn(sketch);
+  const here = points.get(hit.id);
+  const other = [...points].find(
+    ([id, at]) => here && loose.has(id) && lengthOf(minus(at, here)) < SAME_SPOT,
+  );
+  return other ? { ...hit, id: other[0] } : hit;
+}
+
 /** What dragging this item takes hold of. Alone, the outside of a circle or arc changes its size. */
 function holdOn(sketch: Sketch, id: string, selected: string[]): Hold {
   const shape = sketch.shapes.find((each) => each.id === id);
@@ -112,7 +131,7 @@ function onPress(spot: Spot) {
     press = start(about, { kind: "bulge", conic: bulge.shape.id }, exact);
     return true;
   }
-  const hit = itemUnder(sketch, spot);
+  const hit = underMouse(sketch, spot);
   if (!hit) return pressMiddle(sketch, spot, selected);
   const { id } = hit;
   const isSelected = selected.includes(id);
@@ -161,7 +180,7 @@ function isOnSelected(spot: Spot) {
   if (!sketch || spot.event.shiftKey) return false;
   const { selected } = useEditing.getState();
   if (handleUnder(sketch, selected, spot) ?? bulgeUnder(sketch, selected, spot)) return false;
-  const hit = itemUnder(sketch, spot);
+  const hit = underMouse(sketch, spot);
   const items = hit ? [hit.id] : middleAt(sketch, spot.exact);
   return Boolean(items?.every((id) => selected.includes(id)));
 }
@@ -335,11 +354,12 @@ function Preview() {
   const moving = useEditing((state) => state.moving);
   const selected = useEditing((state) => state.selected);
   const pointAt = useAddPoint(({ at }) => at);
+  const played = useRattle((state) => state.shown);
   const sketch = moving ?? saved;
   return (
     sketch && (
       <>
-        <Middles sketch={sketch} isMoving={moving !== undefined} />
+        <Middles sketch={played ?? sketch} isMoving={(played ?? moving) !== undefined} />
         <HandleLines handles={handlesShown(sketch, selected)} />
         <BulgeLines bulges={bulgesShown(sketch, selected)} />
         {!moving && <PieceLine />}
@@ -378,7 +398,7 @@ export const tools: DrawingTool[] = [
       }
       const { selected } = useEditing.getState();
       const handle = handleUnder(sketch, selected, spot) ?? bulgeUnder(sketch, selected, spot);
-      const hit = handle ? undefined : itemUnder(sketch, spot);
+      const hit = handle ? undefined : underMouse(sketch, spot);
       hoverItem(hit?.id);
       const middle = handle || hit ? undefined : middleAt(sketch, spot.exact);
       aimAtMiddle(middle);
@@ -387,14 +407,14 @@ export const tools: DrawingTool[] = [
     click: () => selectItems([]),
     doubleClick(spot) {
       const sketch = openSketch();
-      const hit = sketch && itemUnder(sketch, spot);
+      const hit = sketch && underMouse(sketch, spot);
       dropPiece();
       if (sketch && hit?.kind === "shape") selectItems(wholeShape(sketch, hit.id));
     },
     rightClick(spot) {
       const sketch = openSketch();
       if (!sketch) return undefined;
-      const hit = itemUnder(sketch, spot);
+      const hit = underMouse(sketch, spot);
       return hit ? [hit.id] : middleAt(sketch, spot.exact);
     },
     stop: () => onRelease() || stopRattle() || stopAddingPoint(),

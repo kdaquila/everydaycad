@@ -23,6 +23,7 @@ const I = {
   shell: '<path d="M3 5h14v11H3z"/><path d="M6 5v8h8V5"/>', pattern: '<path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/>',
   mirror: '<path d="M10 2v16M8 5L3 15h5zM12 5l5 10h-5z"/>', chamfer: '<path d="M4 17v-7l6-6h7"/>', line: '<path d="M4 16L16 4"/>', arc: '<path d="M4 15a11 11 0 0112-11"/>', slot: '<path d="M6.5 6h7a4 4 0 010 8h-7a4 4 0 010-8z"/>', polygon: '<path d="M10 3l6.5 3.75v6.5L10 17l-6.5-3.75v-6.5z"/>', spline: '<path d="M3 14c4-14 9 10 14-8"/>',
   coin: '<path d="M3 15L15 3"/><circle class="f" cx="9" cy="9" r="2.6"/>', hv: '<path d="M3 16h9M16 3v9"/><circle class="f" cx="3.5" cy="16" r="1.7"/><circle class="f" cx="16" cy="3.5" r="1.7"/>',
+  combine: '<path class="f" d="M3 3h9v5h5v9H8v-5H3z"/><path d="M8 12V8h4" stroke-dasharray="1.5 1.5"/>',
   mate: '<circle class="f" cx="10" cy="10" r="2"/><path d="M10 10V3M10 10l6 4M10 10l-6 4"/>', part: box, insert: box, undo: '<path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9"/>', redo: '<path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3"/>',
   del: '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>', file: '<path d="M5 2h7l4 4v12H5zM12 2v4h4"/>', home: '<path d="M1.8 9.8L10 3l8.2 6.8M4.5 8v9h11V8"/><path class="f" d="M8.25 17v-5.5h3.5V17z"/>',
   shaded: '<path class="f" d="M3 7l7-4 7 4v7l-7 4-7-4z"/>', edges: box.replace('<path', '<path class="f"'), wire: box, preview: '<circle cx="10" cy="10" r="7"/><path class="f" d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z"/>',
@@ -52,12 +53,74 @@ const seed = () => ({
       sk('a', 1, 'p1', null, [-75, 55], [-3, 3], { e: { h: 'shank' }, cons: [Dx('k1', 'x', 's:0,m', 'o', 75, 1, 14), { ...Kx('k2', 's:0,m', 'o', 'align'), ax: 'y' }] }), { ...ex('A', 1, 'p1', 'a', 6), e: { depth: 'shank' } },
       sk('b', 2, 'p2', { ext: 'A', face: 'top' }, [30, 52], [-6, 6], { e: { h: 'head' }, cons: [Dx('k1', 'x', 's:1,m', 'f:1,m', 3, 1, 14), { ...Kx('k2', 's:m,m', 'f:m,m', 'align'), ax: 'y' }] }), ex('B', 2, 'p2', 'b', 40, 'New part'),
       { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p2', r: 5, edges: [{ ext: 'B', kind: 'top' }] },
-      { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] }] });
-// The material alone decides how a part looks. A part has the id of one, and plain without. `shaded` is its color outside Realistic, if that is another one.
-const mat = (name, color, rough, metal, dens, opacity = 1) => ({ id: name.toLowerCase().replace(/ /g, '-'), name, color, rough, metal, opacity, dens });
-// What a material has for a coat and a sheen that it doesn't say.
-const NONE = { coat: 0, coatRough: .1, sheen: 0, sheenRough: .5, sheenColor: '#ffffff' };
-const LIB = [mat('Plain', '#a9bccd', .45, 0), mat('Steel', '#a9adb2', .32, 1, 7.85), mat('Cast iron', '#54575b', .5, .75, 7.2), mat('Brass', '#d6a24a', .22, 1, 8.5), mat('Aluminum', '#d3d6d9', .4, 1, 2.7), mat('Maple', '#d9a566', .52, 0, .7), mat('Felt', '#e6e1d3', 1, 0, .35), mat('Black plastic', '#17181a', .38, 0, 1.24), mat('Clear acrylic', '#dfeef2', .06, 0, 1.18, .25)];
+      { id: 'M', type: 'mate', name: 'Head to Shank', part: 'mates', kind: 'Fixed', on: 'Head and Shank' }] },
+    { name: 'Coat hook', open: 'p1', parts: [{ id: 'p1', name: 'Plate' }, { id: 'p2', name: 'Peg' }, { id: 'p3', name: 'Pin' }], feats: [
+      sk('a', 1, 'p1', null, [-60, 60], [-40, 40]), ex('A', 1, 'p1', 'a', 12),
+      sk('b', 2, 'p2', null, [0, 0], [0, 0], { shape: 'circle', cx: -20, cy: 0, r: 14, lock: { r: 'dim' } }), ex('B', 2, 'p2', 'b', 45),
+      sk('c', 3, 'p3', null, [0, 0], [0, 0], { shape: 'circle', cx: -20, cy: 0, r: 5, lock: { r: 'dim' } }), ex('C', 3, 'p3', 'c', 70),
+      { id: 'J', type: 'combine', name: 'Combine 1', part: 'p2', others: ['p3'] }, { id: 'K', type: 'combine', name: 'Combine 2', part: 'p1', others: ['p2'] },
+      { id: 'F', type: 'fillet', name: 'Fillet 1', part: 'p1', r: 10, edges: [0, 1, 2, 3].map(i => ({ ext: 'A', kind: 'v', i })) }] }] });
+// The material alone decides how a part looks. A part has the id of one, and plain without. One that is built in has all of these numbers, which nobody can change.
+const mat = (group, name, color, rough, metal, dens, words, more) => ({ id: name.toLowerCase().replace(/ /g, '-'), group, name, color, rough, metal, opacity: 1, coat: 0, coatRough: .1, sheen: 0, sheenRough: .5, dens, words, ...more });
+const LIB = [
+  // Painted
+  mat('Painted', 'Plain', '#a9bccd', .45, 0, 0, 'paint painted satin smooth default'),
+  mat('Painted', 'Matte paint', '#7f9a7a', 1, 0, 0, 'painted flat dull rough'),
+  mat('Painted', 'Glossy paint', '#b3261e', .45, 0, 0, 'painted shiny lacquer enamel smooth', { coat: 1, coatRough: .03 }),
+  mat('Painted', 'Metallic paint', '#2f5f9e', .42, .75, 0, 'painted shiny car flakes sparkle', { coat: 1, coatRough: .05 }),
+  // Metal
+  mat('Metal', 'Steel', '#9da1a7', .36, 1, 7.85, 'metal satin stainless iron'),
+  mat('Metal', 'Polished steel', '#9a9fa6', .13, 1, 7.85, 'metal shiny smooth stainless mirror'),
+  mat('Metal', 'Brushed steel', '#b9bcbf', .45, 1, 7.85, 'metal satin stainless lines'),
+  mat('Metal', 'Blackened steel', '#3b3c42', .46, .85, 7.85, 'metal dark black oxide burnished gun'),
+  mat('Metal', 'Galvanized steel', '#a3acb2', .62, .9, 7.85, 'metal zinc spangle dull gray'),
+  mat('Metal', 'Aluminum', '#d9dbde', .25, 1, 2.7, 'aluminium metal smooth shiny satin'),
+  mat('Metal', 'Brushed aluminum', '#dcdee0', .5, 1, 2.7, 'aluminium metal satin lines'),
+  mat('Metal', 'Anodized aluminum', '#23727d', .42, 1, 2.7, 'aluminium metal satin dyed colored matte'),
+  mat('Metal', 'Brass', '#d6a24a', .2, 1, 8.5, 'metal shiny smooth yellow'),
+  mat('Metal', 'Aged brass', '#86703f', .56, 1, 8.5, 'metal antique old patina dull'),
+  mat('Metal', 'Copper', '#d98a63', .2, 1, 8.96, 'metal shiny smooth red'),
+  mat('Metal', 'Aged copper', '#7a4a33', .56, 1, 8.96, 'metal antique old patina dull brown'),
+  mat('Metal', 'Bronze', '#9a6b3a', .32, 1, 8.8, 'metal satin brown'),
+  mat('Metal', 'Cast iron', '#4c4f53', .72, .6, 7.2, 'metal rough dark sand'),
+  mat('Metal', 'Nickel', '#c8bda8', .13, 1, 8.9, 'metal shiny smooth warm plated'),
+  mat('Metal', 'Chrome', '#f0f3f6', .02, 1, 0, 'metal shiny smooth mirror'),
+  mat('Metal', 'Gold', '#ffcb45', .12, 1, 19.3, 'metal shiny smooth yellow'),
+  // Wood
+  mat('Wood', 'Spruce', '#ecd6a4', .85, 0, .45, 'wood wooden bare matte rough light pale yellow pine fir softwood piano soundboard'),
+  mat('Wood', 'Varnished spruce', '#dfae5c', .5, 0, .45, 'wood wooden varnish lacquer shiny glossy smooth light yellow pine fir softwood piano soundboard', { coat: 1, coatRough: .04 }),
+  mat('Wood', 'Maple', '#e6c79c', .85, 0, .7, 'wood wooden bare matte rough light pale beech birch'),
+  mat('Wood', 'Oiled maple', '#d2a058', .5, 0, .7, 'wood wooden satin oil light pale beech birch'),
+  mat('Wood', 'Varnished maple', '#cc8a3e', .5, 0, .7, 'wood wooden varnish lacquer shiny glossy smooth light pale beech birch', { coat: 1, coatRough: .04 }),
+  mat('Wood', 'Oak', '#c0925a', .85, 0, .7, 'wood wooden bare matte rough medium brown ash'),
+  mat('Wood', 'Oiled oak', '#aa7437', .5, 0, .7, 'wood wooden satin oil medium brown ash'),
+  mat('Wood', 'Varnished oak', '#9f6427', .5, 0, .7, 'wood wooden varnish lacquer shiny glossy smooth medium brown ash', { coat: 1, coatRough: .04 }),
+  mat('Wood', 'Walnut', '#6d4a32', .85, 0, .6, 'wood wooden bare matte rough dark brown'),
+  mat('Wood', 'Oiled walnut', '#543420', .5, 0, .6, 'wood wooden satin oil dark brown'),
+  mat('Wood', 'Varnished walnut', '#472716', .5, 0, .6, 'wood wooden varnish lacquer shiny glossy smooth dark brown', { coat: 1, coatRough: .04 }),
+  // Plastic
+  mat('Plastic', 'Matte plastic', '#5b6068', .72, 0, 1.24, 'rough dull nylon print'),
+  mat('Plastic', 'Plastic', '#17181a', .38, 0, 1.24, 'satin smooth abs'),
+  mat('Plastic', 'Glossy plastic', '#e9b51f', .12, 0, 1.24, 'shiny smooth abs'),
+  mat('Plastic', 'Carbon fiber', '#26272b', .45, .5, 1.6, 'fibre weave woven black shiny composite', { coat: 1, coatRough: .03 }),
+  // Acrylic and glass
+  mat('Acrylic and glass', 'Acrylic', '#dfeef2', .05, 0, 1.18, 'clear transparent see-through plastic shiny plexiglass', { opacity: .25 }),
+  mat('Acrylic and glass', 'Frosted acrylic', '#eef3f5', .75, 0, 1.18, 'matte satin translucent see-through plastic plexiglass milky', { opacity: .6 }),
+  mat('Acrylic and glass', 'Tinted acrylic', '#d9661f', .05, 0, 1.18, 'clear transparent see-through plastic shiny colored plexiglass orange', { opacity: .5 }),
+  mat('Acrylic and glass', 'Solid acrylic', '#1d4f8c', .05, 0, 1.18, 'shiny glossy opaque plastic plexiglass', { coat: 1, coatRough: 0 }),
+  mat('Acrylic and glass', 'Glass', '#8fb8a6', 0, 0, 2.5, 'clear transparent see-through shiny window', { opacity: .35 }),
+  // Cloth and leather
+  mat('Cloth and leather', 'Felt', '#e6e1d3', 1, 0, .35, 'cloth fabric soft wool matte', { sheen: .3, sheenRough: .8 }),
+  mat('Cloth and leather', 'Wool', '#6f7f93', 1, 0, 0, 'cloth fabric soft woven matte cotton canvas', { sheen: .4, sheenRough: .6 }),
+  mat('Cloth and leather', 'Velvet', '#5e1230', 1, 0, 0, 'cloth fabric soft plush', { sheen: 1, sheenRough: .35 }),
+  mat('Cloth and leather', 'Leather', '#74432a', .62, 0, 0, 'hide skin brown'),
+  // Rubber, stone and ceramic
+  mat('Rubber, stone and ceramic', 'Rubber', '#26282a', .95, 0, 0, 'matte black soft tire'),
+  mat('Rubber, stone and ceramic', 'Concrete', '#a3a19b', .95, 0, 0, 'stone cement gray rough matte'),
+  mat('Rubber, stone and ceramic', 'Marble', '#ecebe7', .3, 0, 0, 'stone polished shiny white smooth', { coat: 1, coatRough: .08 }),
+  mat('Rubber, stone and ceramic', 'Ceramic', '#f3f1ea', .35, 0, 0, 'porcelain glazed shiny glossy white smooth', { coat: 1, coatRough: .02 }),
+  mat('Rubber, stone and ceramic', 'Terracotta', '#b9653f', .95, 0, 0, 'clay ceramic pottery rough matte brick'),
+];
 
 const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars'], on: 'vars', closed: true } } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
@@ -222,7 +285,7 @@ function del() {
   doc().feats = doc().feats.filter(f => !d.has(f.id)); prune(); sel = []; all();
   say(`Deleted ${n}${d.size > 1 ? ` and ${d.size - 1} step${d.size > 2 ? 's' : ''} built on it` : ''}. Ctrl Z brings it back.`);
 }
-function prune() { const d = doc(); d.parts = d.parts.filter((p, i) => !i || d.feats.some(f => f.part === p.id)); if (!d.parts.some(p => p.id === d.open)) d.open = d.parts[0].id; }
+function prune() { const d = doc(); d.parts = d.parts.filter((p, i) => !i || d.feats.some(f => f.part === p.id)); d.feats = d.feats.filter(f => f.type !== 'combine' || (f.others = f.others.filter(id => d.parts.some(p => p.id === id))).length); if (!d.parts.some(p => p.id === d.open)) d.open = d.parts[0].id; }
 function newDoc() {
   const f = file(); touch(snapFile()); let n = f.docs.length + 1;
   f.docs.push({ name: 'Document ' + n, open: 'p1', parts: [{ id: 'p1', name: 'Part 1' }], feats: [] }); f.di = f.docs.length - 1; sel = []; all(); say('Empty document. Choose New sketch, then pick a plane.');
@@ -285,8 +348,9 @@ function envFor(r, k = 'Studio', rot = 0) {
   for (const [w, h, x, y, z, ...c] of L.p) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), side: 2 })); m.position.set(x, y, z); m.lookAt(0, 0, 0); g.add(m); }
   g.rotation.z = rot * Math.PI / 180; const p = new THREE.PMREMGenerator(r), t = p.fromScene(s, .03); p.dispose(); g.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); return t;
 }
-const real = (m, o) => new THREE.MeshPhysicalMaterial({ side: 2, color: lin(m.color), roughness: m.rough, metalness: m.metal, clearcoat: m.coat ?? 0, clearcoatRoughness: m.coatRough ?? NONE.coatRough, sheen: m.sheen ?? 0, sheenRoughness: m.sheenRough ?? NONE.sheenRough, sheenColor: lin(m.sheenColor || NONE.sheenColor), ...o, ...(m.opacity < 1 ? { transparent: true, opacity: m.opacity, depthWrite: false } : {}) });
-const mats = () => [...LIB, ...file().mats], matOf = id => { const m = doc().parts.find(p => p.id === id)?.mat; return mats().find(x => x.id === m) || LIB[0]; };
+const real = (m, o) => new THREE.MeshPhysicalMaterial({ side: 2, color: lin(m.color), roughness: m.rough, metalness: m.metal, clearcoat: m.coat, clearcoatRoughness: m.coatRough, sheen: m.sheen, sheenRoughness: m.sheenRough, sheenColor: lin(m.color).lerp(new THREE.Color('#ffffff'), .5), ...o, ...(m.opacity < 1 ? { transparent: true, opacity: m.opacity, depthWrite: false } : {}) });
+// One of your own has a name, a finish, which is one of those, and two colors. `shaded` is the one outside Realistic, if that is another one.
+const full = m => ({ ...LIB.find(x => x.id === m.finish), ...m, group: 'Custom' }), mats = () => [...file().mats.map(full), ...LIB], matOf = id => { const m = doc().parts.find(p => p.id === id)?.mat; return mats().find(x => x.id === m) || LIB[0]; };
 let env1, envKey = '';
 function relight() {
   const l = S.light, L = LIGHT[l.k], key = l.k + l.rot; if (key !== envKey) { env1?.dispose(); env1 = envFor(R, l.k, l.rot); envKey = key; }
@@ -295,7 +359,7 @@ function relight() {
 function rebuild() {
   recalc(); const d = doc(), k = edit ? d.feats.findIndex(f => f.id === edit.id) + 1 : d.feats.length;
   prisms = Model.replay(d.feats.slice(0, k));
-  const hid = new Set(d.parts.filter(p => p.hidden).map(p => p.id)), vis = new Map([...prisms].filter(([, p]) => !hid.has(p.part)));
+  const hid = hiddenParts(), vis = new Map([...prisms].filter(([, p]) => !hid.has(p.part)));
   if (geo) for (const f of geo.faces) f.geo.dispose();
   geo = Model.mesh(vis);
   body.traverse(o => { if (o.isLineSegments) o.geometry.dispose(); }); body.clear();
@@ -405,6 +469,9 @@ const atFirst = k => 'xyz'.includes(k) && k.length === 1 || feat(k)?.type === 's
 const shows = (k, first = atFirst(k)) => S.eyes[k] ?? first, lit = k => listHot === k || sel.some(s => s.t === 'origin' && s.id === k);
 // A sketch on a face is in the part of that, and any other one in the only part that uses it, if there is one.
 const homeOf = f => { if (f.type !== 'sketch' || f.host) return f.part; const by = new Set(doc().feats.filter(o => o.sketch === f.id).map(o => o.part)); return by.size === 1 ? [...by][0] : null; };
+// Which combine has used up a part. Such a part is listed inside that step, and is hidden with the part that stays.
+const usedUp = () => new Map(doc().feats.flatMap(f => f.type === 'combine' && !f.keep ? f.others.map(p => [p, f]) : []));
+const hiddenParts = () => { const up = usedUp(), whole = id => up.has(id) ? whole(up.get(id).part) : id; return new Set(doc().parts.filter(p => doc().parts.find(q => q.id === whole(p.id)).hidden).map(p => p.id)); };
 const looseOnes = () => doc().feats.filter(f => homeOf(f) === null);
 const flipEyes = ks => { const on = !ks.some(k => shows(k)); ks.forEach(k => { S.eyes[k] = on; }); }, axesOn = () => ['x', 'y', 'z'].some(k => shows(k));
 function flipAxes() { flipEyes(['x', 'y', 'z']); all(); }
@@ -790,7 +857,7 @@ function frameLoop(now) {
   requestAnimationFrame(frameLoop);
   if (anim) { const t = clamp((now - anim.s) / anim.d, 0, 1), e = 1 - (1 - t) ** 3, { a, k } = anim; cam.t = a.t.clone().lerp(k.t, e); cam.yaw = a.yaw + anim.dy * e; cam.pitch = a.pitch + (k.pitch - a.pitch) * e; cam.dist = a.dist + (k.dist - a.dist) * e; if (t >= 1) { const g = anim.done; anim = null; g?.(); } dirty = true; }
   if (!dirty) return; dirty = false; C = S.ortho || autoO ? CO : CP; place(C, cam, W / Hh); R.render(scene, C); g2.clearRect(0, 0, W, Hh); conHits = [];
-  const live = editing('sketch'), cur = editing('extrude'), used = new Set(doc().feats.map(f => f.sketch)), seen = new Set(sel.map(s => s.id)), k = edit ? doc().feats.findIndex(f => f.id === edit.id) : 1e9, hid = new Set(doc().parts.filter(p => p.hidden).map(p => p.id));
+  const live = editing('sketch'), cur = editing('extrude'), used = new Set(doc().feats.map(f => f.sketch)), seen = new Set(sel.map(s => s.id)), k = edit ? doc().feats.findIndex(f => f.id === edit.id) : 1e9, hid = hiddenParts();
   if (S.sketches) doc().feats.forEach((f, i) => { if (f.type === 'sketch' && f !== live && i < k && !hid.has(f.part) && (shows(f.id, !used.has(f.id)) || seen.has(f.id) || cur?.sketch === f.id)) drawSketch(f, false); });
   for (const e of geo.edges) if (seen.has(e.id) || hover?.id === e.id) line(e.pts.map(px), seen.has(e.id) ? '#ff9142' : '#ffd0a8', seen.has(e.id) ? 4 : 3);
   for (const q of geo.points) if (seen.has(q.id) || hover?.id === q.id) dot(px(q.p), 6, seen.has(q.id) ? '#ff9142' : '#ffd0a8');
@@ -887,7 +954,7 @@ function thumb(id) {
 }
 const balls = {}; let env3, ball;
 function swatch(m) {
-  const k = JSON.stringify([m.color, m.rough, m.metal, m.opacity, m.coat, m.coatRough, m.sheen, m.sheenRough, m.sheenColor]); if (balls[k]) return balls[k];
+  const k = JSON.stringify([m.color, m.rough, m.metal, m.opacity, m.coat, m.coatRough, m.sheen, m.sheenRough]); if (balls[k]) return balls[k];
   try {
     R3 ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); R3.setSize(112, 112, false); R3.outputEncoding = THREE.sRGBEncoding; R3.toneMapping = THREE.ACESFilmicToneMapping; R3.toneMappingExposure = .85;
     env3 ??= envFor(R3); ball ??= new THREE.SphereGeometry(1, 48, 32); const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(28, 1, .1, 20), l = new THREE.DirectionalLight(0xffffff, 1), q = real(m, {}); c.up.set(0, 0, 1); c.position.set(1.4, -4, 1.6); c.lookAt(0, 0, 0); l.position.set(-2, -3, 4); s.environment = env3.texture; s.add(l, new THREE.Mesh(ball, q)); R3.render(s, c); q.dispose(); return balls[k] = R3.domElement.toDataURL();
@@ -917,18 +984,22 @@ document.addEventListener('contextmenu', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; e.preventDefault(); hideCard(); const id = b.dataset.act, g = S.pins.find(p => p[1].includes(id));
   popup(e.clientX, e.clientY, [{ n: g ? 'Remove from sidebar' : 'Add to sidebar', f: () => { if (g) g[1].splice(g[1].indexOf(id), 1); else { const m = act(id).menu; let t = S.pins.find(p => p[0] === (act(id).shape ? 'Sketch' : ['Create', 'Modify'].includes(m) ? 'Solid' : m)); if (!t) S.pins.push(t = [m, []]); t[1].push(id); } drawActions(); } }]);
 });
-const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate' };
+const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate', combine: 'combine' };
 function drawModel() {
   const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
-  const row = (f, deep = '') => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) ? 'off' : ''}" data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const up = usedUp(), gone = hiddenParts(), into = px => px ? `style="padding-left:${px}px"` : '';
+  const row = (f, deep = '', px = 0) => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) || gone.has(f.part) ? 'off' : ''}" ${into(px)} data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
   const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
   const loose = looseOnes(), names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
   const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
   const top = head('foldR', 'Reference geometry', S.foldR, [...names, ...loose.map(f => f.id)]) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin) + (loose.length ? head('foldS', 'Sketches', S.foldS, loose.map(f => f.id), true) + (S.foldS ? '' : loose.map(f => row(f, 'deep')).join('')) : ''));
   const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
-  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.map(p => {
-    const fs = d.feats.filter(f => homeOf(f) === p.id); return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''}" data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${p.id === 'mates' ? '' : `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>`}</div>` + (p.shut ? '' : fs.map(f => row(f)).join('') || '<p class="none">No steps yet</p>');
-  }).join('');
+  // A part with its steps, on its own or inside the combine that has used it up.
+  const partRows = (p, deep = 0) => {
+    const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id);
+    return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30) + d.parts.filter(q => up.get(q.id) === f).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
+  };
+  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.filter(p => !up.has(p.id)).map(p => partRows(p)).join('');
 }
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
@@ -1018,37 +1089,45 @@ const where = u => [...u].sort((a, b) => (b.d === doc()) - (a.d === doc())).map(
 /* ---------- material panel ---------- */
 const matPart = () => { const s = sel[0], d = doc(); const id = !s ? null : s.t === 'part' ? s.id : s.t === 'feat' ? feat(s.id)?.part : item(s)?.part; return d.parts.find(p => p.id === id) || d.parts.find(p => p.id === d.open) || d.parts[0]; };
 const usedBy = m => file().docs.flatMap(d => d.parts.filter(p => (p.mat || 'plain') === m.id));
-// One that is built in stays as it is. Changing it makes one of your own, for this part only.
-function ownCopy(p, m) { const base = m.name.replace(/ \d+$/, ''); let n = 2; while (mats().some(x => x.name === `${base} ${n}`)) n++; const c = { ...clone(m), id: `${m.id}-${Date.now()}`, name: `${base} ${n}` }; file().mats.push(c); p.mat = c.id; return c; }
-const changing = () => { const p = matPart(), m = matOf(p.id); return file().mats.includes(m) ? m : ownCopy(p, m); };
-const matOpen = {}; // Which of Coat and Sheen is unfolded. One that a material has unfolds by itself.
+const freeMat = base => { let n = 1, name = base; while (mats().some(x => x.name === name)) name = `${base} ${++n}`; return name; };
+const addMat = (p, m, base) => { const c = { ...m, id: `own-${Date.now()}`, name: freeMat(base) }; file().mats.push(c); p.mat = c.id; };
+const matBtn = (id, n, m) => `<div class="f"><span>${n}</span><button id="${id}" class="matbtn" aria-haspopup="dialog" aria-label="${n}: ${esc(m.name)}"><img src="${swatch(m)}" alt=""><span>${esc(m.name)}</span></button></div>`;
 function drawMat() {
-  const p = matPart(), m = matOf(p.id), own = file().mats.includes(m), used = usedBy(m).length, color = (k, v) => `<label class="f"><span>Color</span><input type="color" data-m="${k}" value="${v}"></label>`, rng = (k, n, off) => `<label class="f amt"${off ? ` title="Give it an amount first."` : ''}><span>${n}</span><input type="range" min="0" max="1" step="0.01" data-m="${k}" value="${m[k] ?? NONE[k]}"${off ? ' disabled' : ''}><input type="text" class="n" inputmode="decimal" aria-label="${n}" data-n="${k}" value="${m[k] ?? NONE[k]}"${off ? ' disabled' : ''}></label>`,
-    fold = (k, n, rows) => `<button data-fold="${k}" aria-expanded="${!!matOpen[k]}">${n}</button>${matOpen[k] ? rows : ''}`;
-  if (matOpen.of !== m) { matOpen.of = m; for (const k of ['coat', 'sheen']) if (m[k]) matOpen[k] = true; }
-  if (P.material.el.contains(document.activeElement) && document.activeElement.type === 'range') return;
-  P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div><div class="f"><span>Material</span><button id="matbtn" aria-haspopup="dialog" aria-label="Material: ${esc(m.name)}"><img src="${swatch(m)}" alt=""><span>${esc(m.name)}</span></button></div>
-  ${own ? `<label class="f"><span>Name</span><input type="text" data-m="name" value="${esc(m.name)}"></label>` : ''}
-  <h4>Shaded</h4>${color('shaded', m.shaded || m.color)}${m.shaded ? '<button data-do="same">Same as Realistic</button>' : ''}
-  <h4>Realistic</h4>${color('color', m.color)}${rng('rough', 'Roughness')}${rng('metal', 'Metallic')}${rng('opacity', 'Opacity')}${fold('coat', 'Coat', rng('coat', 'Amount') + rng('coatRough', 'Roughness', !m.coat))}${fold('sheen', 'Sheen', rng('sheen', 'Amount') + rng('sheenRough', 'Roughness', !m.sheen) + (m.sheen ? color('sheenColor', m.sheenColor || NONE.sheenColor) : ''))}
-  ${own ? `<p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>Any change here makes a material of your own for this part.</p>'}`;
+  const p = matPart(), m = matOf(p.id), own = file().mats.find(x => x.id === m.id), used = usedBy(m).length, color = (n, k, v) => `<label class="f"><span>${n}</span><input type="color" data-m="${k}" value="${v}"></label>`;
+  P.material.el.innerHTML = `<div class="who"><b>${esc(p.name)}</b></div>${matBtn('matbtn', 'Material', m)}
+  ${own ? `<label class="f"><span>Name</span><input type="text" data-m="name" value="${esc(m.name)}"></label>${matBtn('finbtn', 'Finish', LIB.find(x => x.id === m.finish))}
+  <h4>Colors</h4>${color('Shaded', 'shaded', m.shaded || m.color)}${color('Realistic', 'color', m.color)}${m.shaded ? '<button data-do="same">Same color for Shaded</button>' : ''}
+  <p>Used by ${used} ${used === 1 ? 'part' : 'parts'}</p>${used > 1 ? '<button data-do="split">Make a separate copy</button>' : ''}<button data-do="del">Delete material</button>` : '<p>This one can’t be changed. For another color, pick “Custom material” in the list.</p>'}`;
 }
-// All the materials, in a popup that closes once one is picked.
-function matGrid() {
-  const p = $('#pop'), r = $('#matbtn').getBoundingClientRect(), m = matOf(matPart().id);
-  popup(r.left, r.bottom + 4, [], { w: 320 }); p.innerHTML = `<div class="sw">${mats().map(x => `<button data-i="${x.id}" class="${x === m ? 'on' : ''}" aria-pressed="${x === m}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>`;
-  const q = p.getBoundingClientRect(), bs = [...p.querySelectorAll('button')]; p.style.top = (r.bottom + q.height + 10 > innerHeight ? Math.max(6, r.top - q.height - 4) : r.bottom + 4) + 'px'; p.querySelector('.on')?.focus();
-  p.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; closePop(); if (b.dataset.i === m.id) return; touch(snapFile()); matPart().mat = b.dataset.i; step('mat'); all(); };
-  p.onkeydown = e => { const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key]; if (!by) return; e.preventDefault(); e.stopPropagation(); bs[bs.indexOf(document.activeElement) + by]?.focus(); };
+// All the materials by kind, with a search, in a popup that closes once one is picked. For a finish, only those that are built in.
+function matGrid(btn, now, list, custom, pick) {
+  const p = $('#pop'), r = btn.getBoundingClientRect(), wide = 5; popup(r.left, r.bottom + 4, [], { w: 420 });
+  p.innerHTML = `<div class="find"><input type="text" placeholder="Search materials" aria-label="Search materials">${custom ? '<button data-new>+ Custom material</button>' : ''}</div><div class="kinds"></div>`;
+  const find = p.querySelector('input'), box = p.querySelector('.kinds'), words = t => t.toLowerCase().split(/[\s,-]+/).filter(Boolean);
+  const draw = () => {
+    const ask = words(find.value), found = list.filter(x => { const has = words(`${x.name} ${x.words}`); return ask.every(a => has.some(h => h.startsWith(a))); });
+    box.innerHTML = [...new Set(found.map(x => x.group))].map(g => `<h4>${g}</h4><div class="sw">${found.filter(x => x.group === g).map(x => `<button data-i="${x.id}" class="${x.id === now ? 'on' : ''}" aria-pressed="${x.id === now}"><img src="${swatch(x)}" alt=""><span>${esc(x.name)}</span></button>`).join('')}</div>`).join('') || '<div class="cap">No material fits that.</div>';
+  };
+  draw(); find.oninput = draw;
+  const q = p.getBoundingClientRect(); p.style.left = Math.max(6, Math.min(r.left, innerWidth - q.width - 6)) + 'px'; p.style.top = (r.bottom + q.height + 10 > innerHeight ? Math.max(6, r.top - q.height - 4) : r.bottom + 4) + 'px'; box.querySelector('.on')?.scrollIntoView({ block: 'center' }); find.focus({ preventScroll: true });
+  const give = id => { closePop(); if (id === now) return; touch(snapFile()); pick(id); step('mat'); all(); };
+  p.onclick = e => { const b = e.target.closest('[data-i]'); if (b) return give(b.dataset.i); if (!e.target.closest('[data-new]')) return; closePop(); touch(snapFile()); custom(); step('mat'); all(); };
+  p.onkeydown = e => {
+    const at = document.activeElement, rows = [...box.querySelectorAll('.sw')].flatMap(g => { const b = [...g.children]; return b.filter((_, i) => i % wide === 0).map((_, i) => b.slice(i * wide, (i + 1) * wide)); }), bs = rows.flat();
+    if (at === find) { if (e.key === 'Enter' && find.value.trim() && bs[0]) { e.preventDefault(); e.stopPropagation(); return give(bs[0].dataset.i); } if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); (box.querySelector('.on') || bs[0])?.focus(); } return; }
+    if (!bs.includes(at)) return; const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key], up = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!side && !up) return; e.preventDefault(); e.stopPropagation();
+    if (side) return bs[bs.indexOf(at) + side]?.focus(); const y = rows.findIndex(w => w.includes(at)), to = rows[y + up]; if (to) to[Math.min(rows[y].indexOf(at), to.length - 1)].focus(); else if (up < 0) find.focus();
+  };
 }
-let matB = null;
-P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); changing()[k] = e.target.type === 'color' ? e.target.value : +e.target.value; const n = e.target.type === 'range' && e.target.nextElementSibling; if (n) n.value = e.target.value; paint(); };
-P.material.el.onchange = e => { const u = e.target.dataset.n, v = +e.target.value; if (u) { if (v >= 0 && v <= 1 && e.target.value.trim()) { const b = snapFile(); changing()[u] = v; touch(b); } e.target.blur(); return all(); } const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); changing().name = n; } touch(b); e.target.blur(); all(); };
+let matB = null; const ownNow = () => file().mats.find(x => x.id === matPart().mat);
+P.material.el.oninput = e => { const k = e.target.dataset.m; if (!k || k === 'name') return; matB ??= snapFile(); ownNow()[k] = e.target.value; paint(); };
+P.material.el.onchange = e => { const k = e.target.dataset.m; if (!k) return; const b = matB || snapFile(); matB = null; if (k === 'name') { const n = e.target.value.trim(); if (!n) return drawMat(); ownNow().name = n; } touch(b); e.target.blur(); all(); };
 P.material.el.onclick = e => {
-  const t = e.target, what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id), fold = t.dataset.fold; if (fold) { matOpen[fold] = !matOpen[fold]; return drawMat(); } if (t.closest('#matbtn')) $('#pop').hidden ? matGrid() : closePop();
-  if (what === 'same') { touch(snapFile()); delete m.shaded; all(); }
-  if (what === 'split') { touch(snapFile()); ownCopy(p, m); all(); }
-  if (what === 'del') { const u = usedBy(m), r = t.getBoundingClientRect(); popup(r.left - 40, r.top - 90, [{ n: `Delete ${m.name}`, i: 'del', f: () => { touch(snapFile()); u.forEach(x => { x.mat = 'plain'; }); file().mats = file().mats.filter(x => x !== m); all(); } }, { n: 'Keep it', f: () => {} }], { cap: `${u.map(x => x.name).join(', ')} ${u.length === 1 ? 'gets' : 'get'} Plain instead.` }); }
+  const t = e.target, what = t.closest('[data-do]')?.dataset.do, p = matPart(), m = matOf(p.id), own = ownNow(), btn = t.closest('.matbtn');
+  if (btn) { if (!$('#pop').hidden) return closePop(); return btn.id === 'finbtn' ? matGrid(btn, m.finish, LIB, null, id => { own.finish = id; }) : matGrid(btn, m.id, mats(), () => addMat(p, { finish: 'plain', color: LIB[0].color }, 'Custom material'), id => { p.mat = id; }); }
+  if (what === 'same') { touch(snapFile()); delete own.shaded; all(); }
+  if (what === 'split') { touch(snapFile()); addMat(p, own, own.name.replace(/ \d+$/, '')); all(); }
+  if (what === 'del') { const u = usedBy(m), r = t.getBoundingClientRect(); popup(r.left - 40, r.top - 90, [{ n: `Delete ${m.name}`, i: 'del', f: () => { touch(snapFile()); u.forEach(x => { x.mat = 'plain'; }); file().mats = file().mats.filter(x => x !== own); all(); } }, { n: 'Keep it', f: () => {} }], { cap: `${u.map(x => x.name).join(', ')} ${u.length === 1 ? 'gets' : 'get'} Plain instead.` }); }
 };
 
 /* ---------- editing panel ---------- */
@@ -1059,6 +1138,7 @@ function panel() {
   if (f.type === 'sketch') { const fr = free(f), hs = f.host && feat(f.host.ext); b = `<div class="f"><span>Plane</span><span>${hs ? `${f.host.face === 'top' ? (hs.op === 'Remove' ? 'Floor' : 'Top') : 'Side'} of ${esc(hs.name)}` : (f.host?.base || 'xy').toUpperCase() + ' plane'}</span></div><div class="f"><span>Still free</span><span id="free">${!f.shape ? 'Draw a shape first' : fr.length ? fr.join(', ') : 'Nothing, fully defined'}</span></div>` + (f.shape && !drawing ? listCons(f) : ''); }
   else if (f.type === 'extrude') { const s = feat(f.sketch); b = `<div class="f"><span>Profile</span><span>${esc(s.name)}</span></div><label class="f"><span>Operation</span><select id="xop">${opt(s.host?.ext ? ['Add', 'Remove', 'New part'] : ['Add'], f.op)}</select></label>` + num('xd', 'Distance', f, 'depth'); }
   else if (f.type === 'fillet') b = `<div class="f"><span>Edges</span><div class="chips">${f.edges.map((e, i) => `<span>${e.kind === 'v' ? 'Corner' : 'Top'} of ${esc(feat(e.ext)?.name || '')}<button data-x="${i}" aria-label="Remove this edge">✕</button></span>`).join('')}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>` + num('fr', 'Radius', f, 'r');
+  else if (f.type === 'combine') { const n = id => esc(doc().parts.find(p => p.id === id)?.name || ''); b = `<div class="f"><span>Stays</span><span>${n(f.part)}</span></div><div class="f"><span>With</span><span>${f.others.map(n).join(', ')}</span></div><label class="f"><span>Keep the used parts too</span><input type="checkbox" id="keep" ${f.keep ? 'checked' : ''}></label>`; }
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
   p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();
 }
@@ -1087,7 +1167,7 @@ function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); 
 $('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } if (e.target.closest('#no')) giveWay(); else if (x && settle()) { editing().edges.splice(+x.dataset.x, 1); all(); } };
 $('#edit').onpointerover = e => heatCon(e.target.closest('[data-con]')?.dataset.con || null); $('#edit').onpointerleave = () => heatCon(null);
 $('#edit').oninput = e => { const f = editing(), k = FIELD[e.target.id]; if (!k) return; try { const q = readField(e.target.value); (f.e ??= {})[k] = q.make ? String(r3(q.v)) : q.src; rebuild(); const x = e.target.parentNode.querySelector('.res'); x.textContent = (isNaN(e.target.value) ? '= ' + r3(q.v) : '') + ' mm'; } catch {} };
-$('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; };
+$('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; if (e.target.id === 'keep') { f.keep = e.target.checked; all(); } };
 
 /* ---------- popups, menus, search, pies ---------- */
 function popup(x, y, items, o = {}) {
@@ -1097,7 +1177,7 @@ function popup(x, y, items, o = {}) {
   const s = p.querySelector('#pq'); if (s) { s.oninput = () => p.querySelectorAll('.m').forEach(b => { b.parentNode.hidden = !b.textContent.toLowerCase().includes(s.value.toLowerCase()) && !b.textContent.includes('New document'); }); s.onkeydown = e => { if (e.key === 'Enter') [...p.querySelectorAll('.m')].find(b => !b.parentNode.hidden)?.click(); }; s.focus(); }
 }
 function closePop() { $('#pop').hidden = true; $$('#menus .on').forEach(b => b.classList.remove('on')); }
-addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,#matbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
+addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,.matbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
 const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(a) - ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(b));
 $('#menus').innerHTML = MENUS.map(m => `<button data-menu="${m}" aria-haspopup="true">${m}</button>`).join('');
 function menu(b) {

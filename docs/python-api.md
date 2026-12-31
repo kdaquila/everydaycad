@@ -342,6 +342,11 @@ print(spike.volume)  # 13500.0
 - `sketch.split("l1", at=(20, 0))` makes two lines of one, or two arcs, curves or conics. `sketch.close_gap("p2")` takes out a point between two lines or curves, and makes one of them. `sketch.remove_items("l1", "d2")` deletes lines, points, constraints and dimensions, with what can't be there without them.
   - Each gives back `lost`, `moved`, `reshaped` and `broken`: what went too, what is somewhere else now, which other parts changed shape, and which steps have a problem now. A plane that leans from a line moves when that line does, for example.
   - Areas that extrudes take are followed through `split` and `close_gap`, and so are the paths of sweeps and the outlines of lofts.
+- `sketch.join("p1", "p5")` makes one point of two ends of lines, arcs, curves or conics. It's what Coincident does with two ends in the app. They come together as with `coincident`, or if they can't, it raises `SketchError` and nothing changes.
+  - `point` of what it gives back is the one that stays, and the other id is gone. That is the first one, unless later steps only go by the other, as in the edge `plate/p5`. If they go by both, all of them follow, also on copies of the part.
+  - Constraints and dimensions go on with the point that stays. What then says something twice goes, and is in `lost`. A dimension with a formula always stays.
+  - Two curves that didn't go on smoothly from each other meet in a corner, and keep their shape. `set_point_type` makes it smooth.
+- `sketch.separate("p1")` gives every shape that shares a point an end of its own, in the same spot, so that `move` can take each away. The one that comes first in `sketch.data.shapes` keeps the point, with all its constraints and dimensions and the names that later steps have for it. The others are in `shapes` of what it gives back. A `regular` shape isn't held regular any more then. In a drawing that is held as one piece, let go of that first.
 - `sketch.bend("l1")` makes a curve of a line, and `sketch.straighten("l1")` makes it a line again. Then pull at its handles: `sketch.set_handle("l1", "start", (0, 10))`. That is how far it reaches out from the point at that end, as `ahead` and `behind` in a `path`. A formula is worked out once, and the handle doesn't follow when a variable changes. The points of a `conic` do.
 - `sketch.set_point_type("p2", "automatic")` says how the lines and curves at a point meet, with the types of a `path` or `"corner"`. It bends lines if it has to. These give back the same as `split`. A line that a constraint or dimension holds can't bend, and the error says which one it is.
 - `sketch.set_construction("l1", "l2")` makes them guide lines, which are in no solid. With `construction=False` they count again.
@@ -905,9 +910,10 @@ except ecad.SketchError as error:
 sketch.remove_constraint(level)
 ```
 
-- `coincident(a, b)` holds two points together, a point on a line, circle, arc, curve or conic, or two lines in line. With two circles or arcs it is their centers. On a curve or conic, a point never goes past the ends.
+- `coincident(a, b)` holds two points together, a point on a line, circle, arc, curve or conic, or two lines in line. With two circles or arcs it is their centers. On a curve or conic, a point never goes past the ends. Two ends stay two points with it, in the same spot. For a corner like those of a `path`, use `join`, which needs no constraint.
 - `midpoint(point, line)`, `horizontal(...)` and `vertical(...)` for a line or two points, `tangent(a, b)`, `equal(a, b)`, `parallel(a, b)` and `perpendicular(a, b)`.
   - `tangent` also lets a line, circle or arc touch a curve or conic somewhere along its length, wherever that is nearest.
+  - One to something outside the sketch, such as an edge, stays on its side of that when the part grows, and in or around a circle there if it is. If it can't, that is in `model.problems`. `sketch.set_tangent(id, side="-x")` puts it on another side: which way to go from there, by the axes of the document. `touches="inside"` is for two circles or arcs, and can be "outside" or "around" too. A file from before release 0.2 gets this when you change the sketch.
   - Where a conic meets another conic, a line or an arc at an end, `tangent` makes them go on smoothly from each other. The end of a curve does that with `set_point_type(point, "smooth")`, and `tangent` says so.
 - `symmetric(a, b, about)` mirrors two points, lines, circles, arcs, curves or conics across a line. The second of two curves gets the shape of the first, and after that each follows the other. To make the second one too, use `mirror`, below. `regular(lines, center=None)` keeps a closed shape's sides and corners equal, with the lines in order.
 - Edges from earlier steps work too, by their name in quotes: `sketch.coincident("p1", "base/l3 & base/top")`. If a straight edge crosses the sketch instead of lying along it, `coincident` uses the place where it goes through. A round edge has to lie flat in the sketch. Corners of parts work as points, and so do planes, axes, points and coordinate systems of your own: `"base/l1 & base/l2 & base/top"`, `"wall/plane"`.
@@ -1033,9 +1039,14 @@ outline.set_dimension(box.width_id, 80)  # The lid gets as wide.
 ```
 
 - It takes the name of an edge or of a line in another sketch, or a list of them, and gives back the id of the new shape or a list. Edges from `Part.edges` and the like work too.
-- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. For anything else it raises `SketchError`, and then nothing changes. So it does for a point, and for an edge or line that is made after the sketch, as that would go round in a circle.
+- A straight edge becomes a line, a round one that lies flat a circle or an arc, and one along a curve of a sketch a curve. One along a conic becomes a conic, and so does any edge that looks like less than half of an ellipse from the sketch, such as an arc at a slant. A whole circle at a slant takes `quarters`, as below. For anything else it raises `SketchError`, and then nothing changes. So it does for a point, and for an edge or line that is made after the sketch, as that would go round in a circle.
 - A `projected` constraint holds each shape to its edge or line, so it can't be moved or bent. Take the constraint out with `remove_constraint` and it is a shape by itself.
 - Edges next to each other each get their own ends, at the same place. That still makes an area.
+- `lid.project_face(body.top)` brings in all edges around a face at once, those of its holes too, and gives back the ids of the new shapes. Each follows its own edge. It is the face as it was where the sketch is made, so later steps don't count, and a hole that is made in it afterwards doesn't come in. Edges that are in the sketch already are left out.
+- If the sketch can't have one of a list or of a face, it takes none of them, and the `SketchError` names each one with the reason.
+- A whole circle or ellipse that the sketch sees at a slant is an ellipse there. It comes in as four conics that go on smoothly into each other: `sketch.project(sketch.quarters("peg/o1 & peg/top"))`. For a circle of an earlier sketch, pass its `line_name`. `quarters` gives their four names, such as `peg/o1 & peg/top[quarter x and z]`: the words say which way from the middle that part is, by the axes of the document. `project_face` does this by itself. The four are the ellipse to within 0.000001 mm for a circle 200 mm wide.
+- If the part or the sketch turns so much that it isn't clear which part of the circle a name meant, or if the circle comes to lie flat or stand straight up, `model.problems` says so. Remove those four shapes then, and project it again.
+- The wall of a straight hole has two round edges, which look the same from above. Both come in, on top of each other. For one circle, project only one of the edges.
 
 `trace` puts a picture behind a sketch, to draw over in the app:
 
@@ -1084,7 +1095,7 @@ print(model.problems)  # []
 A sketch with nothing loose keeps its shape when a size changes. These say what is left, and move it:
 
 - `sketch.loose` lists the points and shapes that can still move or change size.
-- `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when everything is fixed.
+- `sketch.freedoms` lists each way that is left to move, as the points and circles that move together: `[['p3', 'p4']]` for a rectangle without a height. It is empty when nothing can move. `loose` can still have something then that only seems to, such as the point between two arms that are pulled straight between held ends.
 - `sketch.drag("p3", (60, 55))` pulls a point, line, circle or arc as near to a place as it can go, and gives back where that is. It follows the one freedom that best fits the pull, moves as little as possible, and stays there. A pull of many times the size of the sketch may stop part of the way. So a rectangle's corner changes the width or the height, not both. Every constraint holds, and no line turns round.
 - `at=(x, y)` in `drag` says where to take hold of a line, circle or arc. A circle pulled by its edge changes size, or moves if its size is fixed.
 - `sketch.held_by("p2")` lists the constraints and dimensions that together keep something from moving at all. It is empty if it can move.
@@ -1518,34 +1529,30 @@ A camera is a view with a name, kept in the file. In the app they are in the Cam
 
 Every part has a material, and that alone decides how it looks. These are built in:
 
-| `part.material` | What it looks like |
+| Kind | `part.material` |
 | --- | --- |
-| `"plain"` | Light blue, with a satin shine. Every new part has it. |
-| `"steel"` | Gray metal, a bit brushed |
-| `"cast iron"` | Dark and dull |
-| `"brass"` | Shiny yellow metal |
-| `"aluminum"` | Light, satin metal |
-| `"wood"` | Warm and light brown, with a grain |
-| `"felt"` | Off-white, with no shine |
-| `"plastic"` | Black |
-| `"acrylic"` | Clear |
+| Painted | `"plain"`, `"matte paint"`, `"glossy paint"`, `"metallic paint"` |
+| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"galvanized steel"`, `"aluminum"`, `"brushed aluminum"`, `"anodized aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"nickel"`, `"chrome"`, `"gold"` |
+| Wood | `"spruce"`, `"varnished spruce"`, `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
+| Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"`, `"carbon fiber"` |
+| Acrylic and glass | `"acrylic"`, `"frosted acrylic"`, `"tinted acrylic"`, `"solid acrylic"`, `"glass"` |
+| Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
+| Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
 
-All but `"plain"` have a light texture, so you can tell them apart. It shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
+`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
 ```text
-red = model.add_material("Red plastic", like="plastic", color="#c0392b")
+red = model.add_material("Red plastic", finish="plastic", color="#c0392b")
 lid.material = red
 knob.material = red
-red.roughness = 0.6  # changes the lid and the knob
+red.finish = "glossy plastic"  # changes the lid and the knob
 ```
 
-- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity`, `texture` and those below replace what that has. You can set each of them later too.
-- `coat` is a clear, shiny layer on top, such as varnish, and `sheen` a soft glow at the edges, as on velvet. Both go from 0 for none to 1. `coat_roughness`, `sheen_roughness` and `sheen_color` say more about them: `model.add_material("Velvet", like="felt", color="#7a1f2b", sheen=1, sheen_color="#ff9090")`.
-  - They show in the app and in `.glb` files. **Pictures from `model.picture` leave them out**, also with `realistic=True`.
+- `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
-- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away afterwards. In `add_material`, `None` is the same as leaving it out. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
+- Materials have no pictures or patterns, such as the grain of wood. You can put your own on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
@@ -1611,7 +1618,7 @@ model.export("stand and bust.glb")
 
 - **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
 - All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
-- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL, 3MF and glTF. A texture is laid on it from its six sides, so it can be stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL, 3MF and glTF. In a `.glb` file, its UV map is laid on from six sides, so it is stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
 - **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
 - `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the corner of a triangle that is nearest to a place. Measure from that: `ecad.distance(part.mesh.nearest((0, 0, 60)), stand)`. The whole mesh can't be measured from.
 - `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
@@ -1657,7 +1664,7 @@ print(model.exported_size)  # (90.0, 40.0)
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.3mf` | Triangles in mm, with the names, shaded colors and materials of the parts | [Programs that take 3MF](#3mf) |
-| `.glb` | Triangles with names, colors, materials, textures and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.glb` | Triangles with names, colors, materials, UV maps and hinges | [Blender and glTF](blender-and-gltf.md) |
 | `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
 - A [mesh](#meshes-from-stl-and-obj) can go in STL, 3MF and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.

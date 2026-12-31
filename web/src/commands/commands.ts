@@ -4,6 +4,7 @@ import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining } from "@/combining/state";
 import { switchRender, whyNotRender } from "@/render/mode";
+import { showWholePicture, zoomPicture } from "@/render/zoom";
 import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
 import { editBlend, startBlend, whyNotBlend, whyNotEditBlend } from "@/blend/mode";
@@ -721,7 +722,7 @@ const list = [
     id: "project",
     name: "Project",
     icon: "project",
-    help: "Brings edges of earlier parts, and lines of earlier sketches, into this one. They follow what they came from.",
+    help: "Brings edges of earlier parts, and lines of earlier sketches, into this one. One edge at a time, or all of a face in one click. They follow what they came from.",
   }),
   drawing({
     id: "trace",
@@ -995,7 +996,7 @@ const list = [
     id: "coincident",
     name: "Coincident",
     icon: "coincident",
-    help: "Holds a point on another point, a line, its middle, a circle, a curve, an edge of a part, or something in an earlier sketch. Two circles share a center, and two lines end up in line.",
+    help: "Makes one point of two ends of lines. Holds a point on another point, a line, its middle, a circle, a curve, an edge of a part, or something in an earlier sketch. Two circles share a center, and two lines end up in line.",
   }),
   constraint({
     id: "level",
@@ -1229,7 +1230,7 @@ const list = [
     icon: "plus",
     keys: ["+", "="],
     startsGroup: true,
-    run: () => zoomBy(0.8),
+    run: () => (isRendering() ? zoomPicture(0.8) : zoomBy(0.8)),
   },
   {
     id: "zoomOut",
@@ -1237,7 +1238,7 @@ const list = [
     menu: "View",
     icon: "minus",
     keys: ["-"],
-    run: () => zoomBy(1.25),
+    run: () => (isRendering() ? zoomPicture(1.25) : zoomBy(1.25)),
   },
   {
     id: "zoomToFit",
@@ -1245,7 +1246,7 @@ const list = [
     menu: "View",
     icon: "fit",
     keys: ["Home"],
-    run: zoomToFit,
+    run: () => (isRendering() ? showWholePicture() : zoomToFit()),
   },
   {
     id: "zoomToSelection",

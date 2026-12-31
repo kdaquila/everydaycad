@@ -1012,10 +1012,41 @@ Until a whole picture without grain is there, counted from opening the page:
 - 8 samples without grain are already a good picture. More of them mostly make soft shadows and reflections cleaner.
 - The page stays usable. The longest it stood still was 0.26 s.
 
+Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everydaycad/issues/393), in the app, with the same graphics chip. The view had 1066 × 856 pixels, the render 64 samples, and the programs for the graphics chip were already there from an earlier render. Other programs were running too, but little else used the graphics chip.
+
+| What | 13,140 triangles | 64,548 triangles |
+|---|---|---|
+| Getting ready | 1.7 s | 2.1 s |
+| 64 samples | 29.4 s, so 0.46 s each | 29.7 s, so 0.46 s each |
+| Removing the grain, after 8 samples and at the end | 3.4 s and 3.3 s | 3.4 s and 3.3 s |
+| All of it, with some waiting in between | 38 s | 39 s |
+
+- **Only fewer pixels or samples would make it faster.** 3, 4, 8 or 32 bounces of light take equally long, and so do more or less work at a time (0.41 to 0.46 s for each sample).
+- **A render nearly stood still when its page was covered.** A browser then gives a page one frame a second, or none, and there was one step per frame: 29 samples took 91 s. Now `pace.ts` goes on as soon as the graphics chip is done, and those times above are from a page like that. A page that was in view the whole time was not measured, nor one in a background tab of Chrome.
+
 ### The sun and the ground
 
 - **The sun is a small bright disk in the picture of the room**, 3° across, and not a lamp of three.js. It has the same strength, and its shadow gets softer farther from the part, as a real one does. A lamp works too, but its shadow is sharp everywhere.
 - **The ground is as bright as the background of the view.** The tracer can't draw only a shadow, so there is a real ground. Its color is worked out from the light that falls on it, so that it comes out as the color of the view. That was exact to 1 in 255 at the edges of four pictures. So there is no horizon, only the shadow.
+- **Only the camera sees the ground.** Metal shows little but what it mirrors, and seen from above, upright sides mirror the ground. So brass came out nearly black, as `rgb(42, 27, 6)`, where the 3D view has `rgb(147, 106, 40)`. Now a ray from a part goes through the ground and finds the room, as in the 3D view, and the two come out alike. What a part gives up for that is a mirror image of its own shadow.
+  - The ground is nearly clear for light (`opacity`), and `opacityNode` makes it solid for a ray that comes straight from the camera.
+  - Two things that seem simpler don't work. With an `opacity` of 0, the tracer leaves the ground out, with the shadow. With `visibleToShadowRays` off, it counts the light from below twice.
+  - Nodes that need a function, such as `positionView`, fail with three-gpu-pathtracer 0.0.31 and three.js 0.188: "unresolved call target". So `scene.ts` uses names from inside the tracer. **Try a render after each update of one of the two.**
+
+### Does it match Realistic?
+
+Yes, on every surface in the open that isn't clear. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in all three lights.
+
+| Most that red, green or blue differs, of 255 | Studio | Workshop | Outdoors |
+|---|---|---|---|
+| On top | 7 | 8 | 4 |
+| Upright sides | 11 | 13 | 10 |
+| In the hole | 125 | 123 | 118 |
+
+- **[Clear parts](#clear-parts) only come close.**
+- **Holes can't match.** In Realistic, a spot in a hole is lit as if the part around it weren't there. In a render, light bounces from wall to wall, and metal keeps some of it each time: brass keeps a good part of the red and hardly any blue, so its holes turn dark red. That isn't the ground: without any, they come out the same.
+- **32 bounces of light** instead of 8 took away black spots in the hole in chrome. The other holes stayed as they were.
+- **Parts that are close mirror and shade each other,** which Realistic doesn't show either.
 
 ### Curves
 
@@ -1027,7 +1058,8 @@ With `opacity`, some of the rays go straight through. So clear parts are only se
 
 Two things only came out in the app:
 
-- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `opacityFor` in `room.ts` works out what comes out the same.
+- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `clearFor` in `room.ts` works out an opacity and a color that come out the same, for a part lit from above in front of the plain background, seen through its front and its back.
+  - Elsewhere that is only close. Compared in Studio on 2026-12-31, on blocks of clear, tinted and frosted acrylic and of glass, red, green or blue was at most 11 of 255 off on top, and 30 on upright sides. Frosted acrylic is the one that differs most, as its bright back shows through more.
 - **Some grain stayed on clear parts, whatever the samples.** The two pictures that guide the denoiser had grain there too, as every ray goes through or stops by chance. `guides.ts` now draws those two without grain if anything is clear.
 
 ### Browsers
@@ -1056,20 +1088,30 @@ Together they add under 4 MB: 1.6 MB of code, 0.2 MB for a worker, and 1.8 MB of
 
 ## Textures and the UV map
 
-Tried on 2026-12-30 for [issue 243](https://github.com/kdaquila/everydaycad/issues/243), on Windows 11. Every part gets a UV map, whether its material has a texture or not.
+Materials have no textures. They had simple ones for a while, from [issue 243](https://github.com/kdaquila/everydaycad/issues/243), and better ones were tried for [issue 379](https://github.com/kdaquila/everydaycad/issues/379) on 2026-12-31. No way to lay them on looks right on every shape, so they were taken out. The UV map stayed in glTF files, for textures that are put on in Blender.
 
-Before and with the UV map, best of 4 runs:
+Three ways were measured on 23 shapes. This is how much of the surface has its real size, give or take 10%:
 
-| Model | Triangles | To the 3D view | Export as glTF | Size of the `.glb` |
-|---|---|---|---|---|
-| Plate with 400 holes, 1,006 faces | 229,612 | 1,579 to 1,692 ms | 1,443 to 1,454 ms | 8.4 to 10.2 MB |
-| Hammer, 8 parts | 28,312 | 412 to 421 ms | 158 to 182 ms | 0.8 to 1.1 MB |
-| Vent cover | 15,036 | 98 to 112 ms | 105 to 109 ms | |
-| Walker | 27,364 | 170 to 196 ms | 283 to 272 ms | |
+| Shape | Face by face, as in the UV map | As if cut from a block | In narrow strips |
+|---|---|---|---|
+| Flat parts | all | all | all |
+| Pin, cylinder, cone | all | 55 to 67% | all |
+| Box with rounded edges | 93%, and it breaks at every rounded edge | 74%, but the edges fit | all, and it breaks at every rounded edge |
+| Loft | 35% | 85% | all, with breaks |
+| Thin spring | 65% | 39% | all, with many breaks |
+| Turned vase | 28% | 28% | all, with many breaks |
+| Ring | 18% | 40% | all, with many breaks |
+| Ball | 40%, and pinched at the poles | 27% | all, with many breaks |
 
-The triangles are those of the export, which is on Fine. Times go up and down by about a tenth from run to run.
+- **What is bent two ways can't be laid flat** without stretching or cutting it, as with a map of the globe. So other numbers don't help.
+- **The direction jumps.** It follows the longest side, so a plate that grows from 60 by 50 to 60 by 70 mm turns its grain by 90 degrees.
+- **Meshes have no faces to go by.** On those from an STL or OBJ file, 67% of a cylinder was right, and nothing of a box at an angle.
+- **What is left to try:** a pattern that is worked out in space for each spot, which glTF files can't have, or pictures that are baked for each part. For textures that someone picks for a part, a direction that is set by hand would solve the jumps.
+- **Threads can have a pattern,** as they are only on cylinders, where the size is exact.
 
-- **It takes up to about 15% longer to show a part or to export one,** and only 1 to 7% for a big one. What goes to the page is about a fifth more.
+About the UV map, tried on Windows 11:
+
+- **It takes up to about 15% longer to export a part.** A plate with 400 holes and 229,612 triangles took 1.4 seconds with and without it, and its `.glb` went from 8.4 to 10.2 MB.
 - **The size is right in Blender 5.3.** The area of the UV map was that of the real faces to 1 in 10,000, for flat faces, cylinders and cones. A checker of 10 mm gave 6 by 4 squares on a plate of 60 by 40 mm.
 - **Triangles come last.** `bounding_box()` of build123d throws away the triangles that a shape has, so what needs the size of a part has to ask before it is cut into them.
 - **Blender counts v from the bottom.** So v is 1 at the part's origin in the file, which Blender turns into 0. Otherwise a texture that is scaled doesn't start there.

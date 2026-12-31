@@ -161,8 +161,16 @@ IN_MATERIAL = (
     "A part has the color of its material. Make one: "
     'material=model.add_material("Red", color="#c0392b").'
 )
+FINISH = 'It comes with the finish, such as finish="glossy paint" or finish="felt".'
 HINTS = {
     ("add_part", "color"): IN_MATERIAL,
+    ("add_material", "like"): 'Did you mean "finish"?',
+    ("add_material", "roughness"): FINISH,
+    ("add_material", "metallic"): FINISH,
+    ("add_material", "opacity"): FINISH,
+    ("add_material", "coat"): FINISH,
+    ("add_material", "sheen"): FINISH,
+    ("add_material", "texture"): FINISH,
     ("dimension", "note"): NO_WORDS,
     ("dimension", "description"): NO_WORDS,
     ("set_dimension", "note"): NO_WORDS,
