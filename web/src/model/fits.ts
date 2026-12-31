@@ -125,7 +125,9 @@ function withoutSides(name: string, faces: Face[]) {
   return name.replace(WITH_SIDE, (all: string, plain: string) => {
     let known = withSide.get(faces);
     if (!known) {
-      const found = faces.flatMap(({ names }) => names.flatMap((it) => [...it.matchAll(WITH_SIDE)]));
+      const found = faces.flatMap(({ names }) =>
+        names.flatMap((it) => [...it.matchAll(WITH_SIDE)]),
+      );
       known = new Set(found.map((it) => it[1] ?? ""));
       withSide.set(faces, known);
     }
