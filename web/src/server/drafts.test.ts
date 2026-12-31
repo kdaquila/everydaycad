@@ -305,3 +305,29 @@ test("a file that is gone can still be saved as another one", async () => {
   expect(await onDisk(other, "foot.ecad.json")).toEqual(["wall 3"]);
   expect(await readdir(first)).not.toContain("foot.ecad.json");
 });
+
+test("while another file opens, no copy is made, as it would be of that one", async () => {
+  const tab = await openFile("toe.ecad.json");
+  await writeFile(
+    path.join(first, "heel.ecad.json"),
+    await readFile(path.join(first, "toe.ecad.json")),
+  );
+  tab.state().open("heel.ecad.json");
+  expect(await tab.state().saveCopy(other, "toe 2.ecad.json")).toContain("being opened");
+  await until(() => expect(nameOf(tab)).toBe("heel.ecad.json"));
+  expect(await readdir(other)).not.toContain("toe 2.ecad.json");
+});
+
+test("what is told about two files of the old folder doesn't go along with a copy", async () => {
+  const tab = await openFile("knee.ecad.json");
+  await writeFile(
+    path.join(first, "knee.ecad.json"),
+    '{"version": 2, "needs": "99.1", "waves": []}',
+  );
+  await until(() => expect(tab.state().notice?.kind).toBe("broken"));
+  put(tab, "gap", 1);
+  await until(() => expect(tab.state().notice?.kind).toBe("kept-copy"));
+  expect(await tab.state().saveCopy(other, "knee.ecad.json")).toBeUndefined();
+  expect(tab.state().notice).toBeNull();
+  expect(await onDisk(other, "knee.ecad.json")).toEqual(["wall 3", "gap 1"]);
+});

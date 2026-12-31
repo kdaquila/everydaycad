@@ -644,6 +644,8 @@ function serverState(
         // Versions of the other file can't be looked at from here.
         clashes: clashes.map(withoutCombined),
         ...(notice?.kind === "news" && { notice: withoutCombined(notice) }),
+        // That one is about two files of the folder from before.
+        ...(notice?.kind === "kept-copy" && { notice: null }),
       });
       keeping?.done();
       keeping = null;
@@ -1070,6 +1072,9 @@ function serverState(
             "There's no connection to EverydayCAD on this computer right now.",
           );
         if (keeping) return Promise.resolve("It is being saved already.");
+        // Its answer would come first, and then the copy would be of that one.
+        if (waiting?.kind === "open" && waiting.name !== name)
+          return Promise.resolve("Another file is being opened. Wait until it is there.");
         return new Promise((resolve) => {
           keeping = { path, to, done: resolve, also };
           next();
