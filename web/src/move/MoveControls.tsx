@@ -461,7 +461,7 @@ function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
         <span className={cn(isNarrow && "w-full")}>Move by</span>
         {AXES.map((axis) => (
           <label key={axis} className="flex min-w-0 flex-1 items-center gap-1">
-            <span className={TEXTS[axis]}>Δ{axis}</span>
+            <span className={TEXTS[axis]}>{axis}</span>
             {field(`Move along ${axis}, in mm`, axis)}
           </label>
         ))}

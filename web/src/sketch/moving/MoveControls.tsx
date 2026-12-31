@@ -52,7 +52,9 @@ const ASIDE = 34; // from the shape to the box
 const STEM = 44; // from the shape to the round handle
 const ROW = 40; // how high the box is, for each row in it
 /** How wide the box is, with only X and Y, and what the others add to that. */
-const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [320, 134, 108];
+const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [300, 134, 108];
+/** With the others in a second row, which needs a little more than X and Y do. */
+const TWO_ROWS = 320;
 /** In a view with no room even for X and Y with the button. The button may then have a row of its own. */
 const NARROW = 234;
 /** What the hint takes along the bottom where the box has more rows. In a narrow view it has more too. */
@@ -72,8 +74,8 @@ function sizeOf(hasTurn: boolean, hasRho: boolean, view: Lens) {
   const isRoomFor = (wanted: number) => wanted + 2 * EDGE <= view.width;
   if (isRoomFor(width)) return { size: { width, height: ROW }, hint: 0, isNarrow: false };
   // X and Y first, and the others under them.
-  if (isRoomFor(WIDTH))
-    return { size: { width: WIDTH, height: 2 * ROW }, hint: HINT, isNarrow: false };
+  if (isRoomFor(TWO_ROWS))
+    return { size: { width: TWO_ROWS, height: 2 * ROW }, hint: HINT, isNarrow: false };
   const height = ROW * (hasTurn && hasRho ? 3 : 2);
   return { size: { width: NARROW, height }, hint: NARROW_HINT, isNarrow: true };
 }
@@ -247,8 +249,8 @@ function MoveBox(props: {
       onSubmit={(event) => void submit(event)}
     >
       Move by
-      <label className="flex items-center gap-1">ΔX {field("x", "Move along X, in mm")}</label>
-      <label className="flex items-center gap-1">ΔY {field("y", "Move along Y, in mm")}</label>
+      <label className="flex items-center gap-1">X {field("x", "Move along X, in mm")}</label>
+      <label className="flex items-center gap-1">Y {field("y", "Move along Y, in mm")}</label>
       {hasTurn && (
         <label className="flex items-center gap-1">
           Turn by {field("turn", "Turn, in degrees")}°
