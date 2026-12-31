@@ -36,7 +36,7 @@ import { saving } from "./look";
 import { type Draft, isArraying, type Picking, type ShapeKind, useArray } from "./state";
 
 /*
- * Repeating steps of a part, or whole parts. Changes to one that is there are saved right away. What a click in the view
+ * Repeating steps of a part, or whole parts. What is chosen is saved right away. What a click in the view
  * is for changes along the way, and `picking` says so.
  */
 

@@ -171,7 +171,7 @@ const WAYS = [
   [true, "Stay", "The parts stay where they are now, and the joint goes on the first place."],
 ] as const;
 
-/** What making the joint moves. It is right below what was clicked for it, as the panel is long. */
+/** What making the joint moved. It is right below what was clicked for it, as the panel is long. */
 function Moved() {
   useJoint((state) => state.look);
   useServer((state) => state.solids);

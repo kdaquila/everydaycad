@@ -153,10 +153,10 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
   expect(button("Leave out Peg")).toBeTruthy();
   await type("Count", "5");
   await type("Distance", "gap * 2");
-  expect(steps()).toHaveLength(7);
+  expect(steps()).toHaveLength(8);
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "array" });
 
-  await click("OK");
+  await click("Close");
   expect(panel()).toBeNull();
   expect(last()).toEqual({
     id: "array-1",
@@ -166,6 +166,10 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
     repeats: ["peg"],
     shape: { kind: "line", count: 5, axis: "X", distance: "gap * 2" },
   });
+  act(() => void undo());
+  expect(last()).toMatchObject({ shape: { count: 5, distance: 20 } });
+  act(() => void undo());
+  expect(last()).toMatchObject({ shape: { count: 3 } });
   act(() => void undo());
   expect(steps()).toHaveLength(7);
 });
@@ -198,13 +202,13 @@ test("every shape has its own sizes", async () => {
   expect(shape()).toMatchObject({ shape: { kind: "transform", count: 3, by: [20, 7, 0] } });
 
   await chooseIn("Shape", "curve");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(panel()?.textContent).toContain("Pick what it goes along.");
 
   await chooseIn("Shape", "points");
-  expect(button("OK").ariaDisabled).toBe("true");
+  expect(panel()?.textContent).toContain("Click the point where the original is.");
   await does(() => choosePoint("spots", "p2"));
   await does(() => toggleCopy("p4"));
-  await click("OK");
+  await click("Close");
   expect(last()).toMatchObject({
     repeats: ["peg", "hole"],
     shape: { kind: "points", sketch: "spots", first: "p2" },
@@ -249,10 +253,11 @@ test("copies are skipped and brought back, and an array can be changed", async (
   expect(last()).toMatchObject({ skip: [2] });
 });
 
-test("cancel leaves the file alone", async () => {
+test("undo takes back the making of it, and closes the panel", async () => {
   await start();
   await pickStep("peg");
-  await click("Cancel");
+  expect(steps()).toHaveLength(8);
+  act(() => void undo());
   expect(isArraying()).toBe(false);
   expect(steps()).toEqual(base.documents[0]!.steps);
 });
@@ -277,13 +282,14 @@ test("copies of whole parts are parts of their own, in the same step to undo", a
     expect(now?.parts).toHaveLength(3);
     expect(now?.steps.find(({ id }) => id === "array-1")).toMatchObject({ shape: { count: 2 } });
   });
-  await click("OK");
+  await click("Close");
   expect(steps().slice(-2)).toMatchObject([
     { id: "array-1", kind: "array", parts: ["bolt"] },
     { id: "bolt-2", kind: "insert", part: "bolt-2", original: "bolt", array: "array-1", number: 2 },
   ]);
   expect(steps().at(-2)).not.toHaveProperty("part");
   expect(currentDocument()!.parts.map(({ id }) => id)).toEqual(["plate", "bolt", "bolt-2"]);
+  act(() => void undo());
   act(() => void undo());
   expect(currentDocument()).toEqual(base.documents[0]);
 });

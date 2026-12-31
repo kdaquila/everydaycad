@@ -83,9 +83,9 @@ const buttons = (
 );
 
 /** Tool panels float, so here they are put back in line. */
-const panel = (ok?: { run: () => void; whyNot?: string }) => (
+const panel = (needs?: string) => (
   <div className="[&>form]:static!">
-    <ToolPanel title="Extrude" ok={ok} onClose={nothing}>
+    <ToolPanel title="Extrude" needs={needs} onClose={nothing}>
       {field}
     </ToolPanel>
   </div>
@@ -200,9 +200,8 @@ export function Gallery() {
         </State>
       </Piece>
       <Piece name="ToolPanel, EmptyState and Tip">
-        <State name="New">{panel({ run: nothing })}</State>
-        <State name="Unfinished">{panel({ run: nothing, whyNot: "Type a distance." })}</State>
-        <State name="Changing one">{panel()}</State>
+        <State name="Ready">{panel()}</State>
+        <State name="Unfinished">{panel("Type a distance.")}</State>
         <State name="EmptyState">
           <EmptyState title="No parts yet">Parts will be listed here.</EmptyState>
         </State>

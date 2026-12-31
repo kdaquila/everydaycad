@@ -40,7 +40,7 @@ import {
 
 /*
  * Making holes. It is only a quick way to a sketch with circles and a cut, which open in their own
- * panels afterwards. Nothing is in the file until OK.
+ * panels afterwards. What is chosen is saved right away.
  */
 
 const { getState: get, setState: set } = useHole;
@@ -166,7 +166,7 @@ export function addSpot({ on, part, at }: Aimed) {
   // Without its face, there is nowhere to add to.
   const isOther = on !== draft.on || part !== draft.part;
   if (isOther && draft.spots.length && placeOn(draft)) {
-    say("All holes go into one face. Press OK, and start again for this one.");
+    say("All holes go into one face. Start Quick hole again for this one.");
     return;
   }
   const before = isOther ? [] : draft.spots;

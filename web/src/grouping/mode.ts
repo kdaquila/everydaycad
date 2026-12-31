@@ -18,7 +18,7 @@ import { type Draft, isGrouping, useGrouping } from "./state";
 
 /*
  * Holding parts together as one, and changing which ones. The selected parts are the ones in it, so
- * they can be picked in the view and in the list. Changes to a group that is there are saved right away.
+ * they can be picked in the view and in the list. What is picked is saved right away.
  */
 
 const { getState: get, setState: set } = useGrouping;

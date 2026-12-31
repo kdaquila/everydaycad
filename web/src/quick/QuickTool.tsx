@@ -10,7 +10,7 @@ import { useServer } from "@/server/store";
 import { CORNERS, PathRow } from "@/sweep/SweepFields";
 import { Said } from "@/pieces/Said";
 
-import { LOST, PICK_START, planeOn, problemsIn } from "./choices";
+import { LOST, PICK_START, planeOn, problemsIn, whyNotReady } from "./choices";
 import { problemAt, problemNow, useLook } from "./look";
 import { useOk, choose, chooseOperation, choosePath, closeQuick, isTurned } from "./mode";
 import { type Guide, startOfPath } from "./pipe";
@@ -99,6 +99,7 @@ export function QuickTool() {
       title={TITLES[kind]}
       onClose={closeQuick}
       ok={ok}
+      needs={whyNotReady(draft)}
       // The click in the view comes first, and then the sizes.
       keepsFocus={kind === "pipe" || !isPlaced}
       scrolls

@@ -8,7 +8,7 @@ import type { AxisStep, Step } from "@/format";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
-import { currentDocument, undo, useFile } from "@/state/file";
+import { currentDocument, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
@@ -54,13 +54,13 @@ async function type(name: string, text: string) {
 test("an axis where two planes meet can point the other way, and be undone", async () => {
   start("axis");
   await pick("XY plane");
-  expect(screen.getByRole("button", { name: /^OK/ })).toHaveProperty("ariaDisabled", "true");
+  expect(places()).toEqual([]);
   await pick("XZ plane");
   await user.click(screen.getByRole("checkbox", { name: "Point the other way" }));
-  expect(useFile.getState().past).toHaveLength(0);
-  await user.keyboard("{Enter}");
   expect(places()).toEqual([["axis", { kind: "meeting", between: ["XY", "XZ"], reverse: true }]]);
 
+  act(() => void undo());
+  expect(places()).toEqual([["axis", { kind: "meeting", between: ["XY", "XZ"] }]]);
   act(() => void undo());
   expect(places()).toEqual([]);
 });
@@ -70,7 +70,7 @@ test("a point is measured from a plane", async () => {
   await pick("XZ plane");
   await type("At x", "12");
   await type("Distance", "wall / 2");
-  await user.keyboard("{Enter}");
+  escape(); // The engine has nothing against the formula by now.
   expect(places()).toEqual([
     ["point", { kind: "measured", on: "XZ", at: [12, 0], offset: "wall / 2" }],
   ]);
@@ -87,7 +87,7 @@ test("a UCS has a place, and its own z and x if they are picked", async () => {
 
 const escape = () => act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
 
-test("Esc makes nothing, whether something was picked or not", async () => {
+test("Esc keeps what is ready, and closes a tool where nothing was picked", async () => {
   start("ucs");
   escape();
   expect(usePlane.getState().draft).toBeUndefined();
@@ -96,8 +96,7 @@ test("Esc makes nothing, whether something was picked or not", async () => {
   start("ucs");
   await pick("Origin 0, 0");
   escape();
-  expect(usePlane.getState().draft).toBeUndefined();
-  expect(places()).toEqual([]);
+  expect(places()).toEqual([["ucs", { at: { kind: "point", on: "origin" } }]]);
 });
 
 test("Esc in the middle of picking makes nothing", async () => {

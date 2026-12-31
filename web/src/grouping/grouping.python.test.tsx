@@ -92,6 +92,7 @@ const pick = (...parts: string[]) =>
   );
 const click = (name: string) =>
   act(() => void fireEvent.click(screen.getByRole("button", { name })));
+const press = (key: string) => act(() => void fireEvent.keyDown(document.body, { key }));
 const groups = () => currentDocument()!.rigid_groups ?? [];
 const panel = () => within(screen.getByRole("form"));
 const said = () => useWindow.getState().notice;
@@ -102,7 +103,7 @@ const stays = () =>
 function makeGroup(...parts: string[]) {
   pick(...parts);
   run("rigidGroup");
-  click("OK");
+  click("Close");
   built();
 }
 
@@ -137,22 +138,19 @@ test("a group is made of what is selected, changed and deleted, and every change
 test("the panel says what is missing, and what the group means for the rest", () => {
   pick("shaft");
   run("rigidGroup");
-  click("OK");
+  press("Enter");
   expect(said()).toBe("Pick at least two parts.");
   act(() => togglePart("base"));
   expect(text()).toContain("Base is grounded, so all of them stay.");
   expect(text()).toContain("Pin can't move while they are together.");
-  click("OK");
+  click("Close");
   built();
   pick("shaft", "gear");
   run("rigidGroup");
   expect(text()).toContain("Shaft is in Rigid group 1 too, so both hold together.");
   act(() => togglePart("gear"));
   act(() => togglePart("base"));
-  click("OK");
-  expect(said()).toBe("Rigid group 1 holds these together already.");
-  act(() => void undo()); // The other group goes, but this one isn't in the file yet.
-  expect(useGrouping.getState().draft?.parts).toEqual(["base", "shaft"]);
+  expect(panel().getByText("Rigid group 1 holds these together already.")).toBeDefined();
 });
 
 test("whatever moves one part takes the others along", async () => {

@@ -15,8 +15,7 @@ import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
-import { problemNow } from "./look";
-import { choose, finishExtrude } from "./mode";
+import { choose, closeExtrude } from "./mode";
 import { useExtrude } from "./state";
 
 /* What else happens while an extrude is shown that isn't saved or built yet. */
@@ -102,25 +101,24 @@ async function start() {
   expect(ids()).toEqual(["plate", "part-1"]);
 }
 
-test("a material for another part leaves the preview and OK alone", async () => {
+test("a material for another part leaves the preview alone", async () => {
   await start();
   const before = asked;
   act(() => setMaterial(["plate"], "brass"));
   await settle();
   expect(ids()).toEqual(["plate", "part-1"]);
   expect(lookOn("plate")).toEqual(lookOf(openFile(), "brass"));
-  expect(problemNow()).toBeUndefined();
   expect(asked).toBe(before);
 
   // The preview is from before the material, and still stays until what was saved is built.
-  act(finishExtrude);
+  act(() => closeExtrude());
   expect(ids()).toEqual(["plate", "part-1"]);
   expect(openFile()!.documents[0]!.parts[0]!.material).toBe("brass");
 });
 
 test("a part that was only just made can get a material before it is built", async () => {
   await start();
-  act(finishExtrude);
+  act(() => closeExtrude());
   act(() => setMaterial(["part-1"], "brass"));
   expect(ids()).toEqual(["plate", "part-1"]);
   expect(lookOn("part-1")).toEqual(lookOf(openFile(), "brass"));

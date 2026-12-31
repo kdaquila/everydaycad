@@ -55,8 +55,8 @@ import {
 } from "./state";
 
 /*
- * Making a joint between two parts, and changing one. Changes to one that is there are saved as
- * soon as the engine knows where the parts go.
+ * Making a joint between two parts, and changing one. It is saved as soon as the engine
+ * knows where the parts go.
  */
 
 const { getState: get, setState: set } = useJoint;
@@ -343,12 +343,8 @@ function isWaiting() {
 
 // Leaving
 
-/** What the engine warned of when the panel closed. */
-let warnings: string[] = [];
-
 function clear() {
   if (!isJointing()) return;
-  warnings = get().look?.warnings ?? [];
   set({ draft: undefined, aimed: undefined, look: undefined, slid: undefined });
   hover(null);
   useWindow.setState({ hovered: "" });
@@ -382,14 +378,14 @@ const { close, finish, useOk } = makeSaver({
     });
   },
   clear,
+  // A new one goes on from where the parts were before it.
   saved() {
     const { draft } = get();
     if (draft?.id) takeOver(draft.id);
   },
-  pick(id, wasNew) {
+  pick(id) {
     made = { kind: "joint", part: "", name: id };
     select(made);
-    if (wasNew) say(warnings.join(" "));
   },
 });
 

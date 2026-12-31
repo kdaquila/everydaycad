@@ -46,7 +46,7 @@ import { isChecked, problemNow, useLook, wantSaved } from "./look";
 import { type Draft, type Goes, goesRound, isExtruding, useExtrude } from "./state";
 import { typedWidths } from "./tapering";
 
-/* Making an extrude, a revolve, a sweep or a cut, and changing one. A change to one that is there is saved right away. */
+/* Making an extrude, a revolve, a sweep or a cut, and changing one. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useExtrude;
 

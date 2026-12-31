@@ -116,10 +116,8 @@ const said = () => useWindow.getState().notice;
 test("copies come in beside each other, selected, and in one step to undo", async () => {
   await start();
   expect(within(panel()!).getAllByRole("radio")).toHaveLength(2); // Not the empty one.
-  expect(screen.getByRole("button", { name: "OK" }).ariaDisabled).toBe("true");
   await pick("Bar");
   await type("3");
-  // They are in the view before they are in the file.
   await vi.waitFor(() =>
     expect(shownParts().map(({ solid }) => solid.id)).toEqual(["bar-2", "bar-3", "bar-4"]),
   );
@@ -127,8 +125,7 @@ test("copies come in beside each other, selected, and in one step to undo", asyn
     look: lookOf(null, "steel"),
     place: { moved: [20, 0, 0] },
   });
-  expect(parts()).toEqual([]);
-  await press("OK");
+  await press("Close");
   expect(panel()).toBeNull();
   expect(parts()).toEqual([
     { id: "bar-2", name: "Bar" },
@@ -147,7 +144,8 @@ test("copies come in beside each other, selected, and in one step to undo", asyn
     "bar-3",
     "bar-4",
   ]);
-  expect(said()).toBe("Inserted Bar, Bar 2 and Bar 3. Select one and press M to move it.");
+  act(() => void undo());
+  expect(parts()).toHaveLength(1);
   act(() => void undo());
   expect(openFile()).toEqual(file);
 });
@@ -181,7 +179,7 @@ test("the parts of this document come first, and one of them can be copied too",
   expect(here?.ariaLabel).toBe("Parts of this document");
   expect(there?.ariaLabel).toBe("Parts of Bars");
   await pick("Bar 2");
-  await press("OK");
+  await press("Close");
   expect(currentDocument()?.steps.at(-1)).toMatchObject({ id: "bar-4", original: "bar-3" });
   expect(parts().map(({ name }) => name)).toEqual(["Bar", "Bar 2", "Bar 3"]);
 });
@@ -191,7 +189,7 @@ test("documents can each have a part of the other", async () => {
   act(() => showDocument({ id: "bars", name: "Bars" }));
   await start();
   await pick("Bar 2");
-  await press("OK");
+  await press("Close");
   expect(currentDocument()?.steps.at(-1)).toMatchObject({ kind: "insert", original: "bar-3" });
   open({ ...file, documents: [file.documents[0]!] });
   expect(commandOf("insertPart").whyNot?.()).toContain("no part to copy yet");
@@ -271,12 +269,12 @@ test("a copy can become one of another part, also when its original is gone", as
   expect(currentDocument()?.steps[0]).toMatchObject({ id: "bar-2", original: "bar" });
 });
 
-test("going to another document gives up a new copy", async () => {
+test("going to another document closes the panel, and the copies stay", async () => {
   await start();
   await pick("Rod");
   act(() => showDocument({ id: "bars", name: "Bars" }));
-  expect(currentDocument()?.id).toBe("bars");
-  expect(openFile()?.documents.find(({ id }) => id === "machine")?.parts).toEqual([]);
+  expect(panel()).toBeNull();
+  expect(openFile()?.documents[0]?.parts).toMatchObject([{ name: "Rod" }]);
 });
 
 test("deleting an original names its copies, which go too or stay", async () => {

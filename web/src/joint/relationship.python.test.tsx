@@ -246,7 +246,7 @@ test("another kind keeps what fits it", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: /^Angle/ }), { target: { value: "30" } });
   await answered();
   screen.getByText("The two can still slide every way and turn two ways.");
-  await press("OK");
+  await press("Close");
   expect(joints()[0]).toMatchObject({ kind: "angle", angle: 30, name: "Joint 1" });
 });
 

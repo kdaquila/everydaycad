@@ -351,23 +351,21 @@ test("each size has an arrow, unless it is a formula", () => {
   expect(quickArrows(100).map(({ name }) => name)).toEqual(["depth", "height"]);
 });
 
-test("Esc gives it up, and Enter first says what is missing", () => {
+test("Esc without a place makes nothing, and with one it is there already", () => {
   start("quickBox");
   press("Escape");
   expect(isQuick()).toBe(false);
   expect(openFile()).toBe(base);
   start("quickBox");
   type("Width", "55");
-  press("Enter");
-  expect(draft().width).toBe("55");
-  expect(useWindow.getState().notice).toBe("Click a plane or a flat face.");
   press("Escape");
   expect(isQuick()).toBe(false);
+  expect(openFile()).toBe(base);
   start("quickCylinder");
   click([20, 0]);
   click([0, 20]);
   act(() => useQuick.setState({ draft: { ...draft(), spot: { on: "XY", at: [30, 0] } } }));
-  press("Enter");
+  press("Escape");
   expect(steps()).toHaveLength(4);
 });
 

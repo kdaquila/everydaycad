@@ -15,7 +15,7 @@ import { groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./cho
 import { edgeCalled, saving } from "./look";
 import { type Draft, type Group, isBlending, type Kind, useBlend } from "./state";
 
-/* Making a fillet or a chamfer, and changing one. A change to one that is there is saved right away. */
+/* Making a fillet or a chamfer, and changing one. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useBlend;
 

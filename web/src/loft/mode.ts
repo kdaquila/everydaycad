@@ -30,7 +30,7 @@ import { areasIn, isSamePlace, whyNotReady } from "./choices";
 import { meetingIn, saving } from "./look";
 import { type Active, type Draft, isLofting, useLoft } from "./state";
 
-/* Going from one outline to the next, and changing that. A change to one that is there is saved right away. */
+/* Going from one outline to the next, and changing that. What is chosen is saved right away. */
 
 const { getState: get, setState: set } = useLoft;
 
