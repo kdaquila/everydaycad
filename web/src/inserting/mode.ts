@@ -1,3 +1,4 @@
+import { listed } from "@/deleting/words";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
@@ -14,7 +15,7 @@ import { type Draft, isInserting, useInsert } from "./state";
 
 /*
  * Copies of a part of this document or another one. They follow the original, and each has a place
- * and a name of its own. They are there as soon as a part is picked.
+ * and a name of its own. Another original for one that is there is saved right away.
  */
 
 const { getState: get, setState: set } = useInsert;
@@ -94,7 +95,7 @@ const { close, finish, useOk } = makeSaver({
   ...saving,
   whyNotReady,
   clear,
-  pick(id) {
+  pick(id, wasNew) {
     const document = files.currentDocument();
     const made = new Set(copiesMade());
     const there = document?.parts.filter((part) => made.has(part.id)) ?? [];
@@ -102,6 +103,10 @@ const { close, finish, useOk } = makeSaver({
     useSelection.setState({
       selected: there.map((part) => ({ kind: "part", part: part.id, name: "" })),
     });
+    if (!wasNew) return;
+    const names = listed(there.map(({ name }) => name));
+    if (there.length === 1) say(`Inserted ${names}. Press M to move it.`);
+    else say(`Inserted ${names}. Select one and press M to move it.`);
   },
 });
 

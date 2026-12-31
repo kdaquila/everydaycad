@@ -582,7 +582,7 @@ test("it warns about later steps that would stop working, but not about old prob
   expect(steps()[1]).toMatchObject({ extent: { distance: 1 } });
 });
 
-test("the preview stays until what was saved is built", async () => {
+test("the preview stays until what was saved is built, and Cancel takes it away", async () => {
   start();
   await settle();
   const shown = usePreview.getState().preview;
@@ -594,9 +594,13 @@ test("the preview stays until what was saved is built", async () => {
 
   start();
   await settle();
+  expect(looked).toHaveLength(1); // The areas may still change.
+  act(() => useServer.setState({ saved: true }));
+  await settle();
   expect(usePreview.getState().preview).toBeDefined();
-  fireEvent.click(button("Close")); // It is in the file by now, so this takes nothing back.
-  expect(steps()).toHaveLength(6);
+  fireEvent.click(button("Cancel"));
+  expect(usePreview.getState().preview).toBeUndefined();
+  expect(steps()).toHaveLength(5);
 });
 
 test("a step opens with everything that it has, and closing it changes nothing", () => {
@@ -638,11 +642,14 @@ test("sizes that make nothing say so", () => {
   expect(steps()).toHaveLength(4);
 });
 
-test("Esc only closes the panel, before the engine has answered too", () => {
+test("Esc makes nothing, also with something typed", () => {
+  start();
+  press("Escape");
+  expect(steps()).toHaveLength(4);
   start();
   type("Distance", "4");
   press("Escape");
-  expect(last()).toMatchObject({ extent: { distance: 4 } });
+  expect(steps()).toHaveLength(4);
 });
 
 test("a sketch is picked by clicking an area of it", () => {
@@ -899,10 +906,10 @@ test("a clicked area is the only one taken, unless there is only one", () => {
   expect(last()).toMatchObject({ areas: [{ around: ["o1"] }] });
 });
 
-test("a sketch picked from the list counts as done, so Esc keeps it", () => {
+test("a sketch can be picked from the list", () => {
   run("extrude");
   pick("Sketch", "boss");
-  press("Escape");
+  press("Enter");
   expect(steps()).toHaveLength(5);
 });
 
@@ -977,7 +984,7 @@ test("a new part has the look that it keeps after it is saved", async () => {
   await settle();
   const before = looks();
   expect(before).toHaveLength(2);
-  fireEvent.click(button("Close"));
+  fireEvent.click(button(/^OK/));
   act(() => useServer.setState({ solids }));
   expect(looks()).toEqual(before);
 });

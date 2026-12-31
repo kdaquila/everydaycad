@@ -16,7 +16,7 @@ import { askForFace, choicesOf, facesIn, hasFaces, whyNotReady } from "./choices
 import { faceCalled, saving } from "./look";
 import { type Draft, isShelling, type List, useShell, type Wall } from "./state";
 
-/* Hollowing out a part, and changing that. What is chosen is saved right away. */
+/* Hollowing out a part, and changing that. A change to one that is there is saved right away. */
 
 const { getState: get, setState: set } = useShell;
 

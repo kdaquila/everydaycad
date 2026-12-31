@@ -62,7 +62,7 @@ interface Tool<Panel extends Draft> {
   /** Called once a change is in the file. */
   saved?: () => void;
   /** Selects what was made or changed, when the panel closes. */
-  pick?: (id: string) => void;
+  pick?: (id: string, wasNew: boolean) => void;
 }
 
 const pickStep = (id: string) => {
@@ -193,7 +193,7 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     const lost = flush() ?? (draft.isTouched ? tool.whyNotReady(draft) : undefined);
     closePanel();
     if (lost) say(`The last change wasn't kept. ${lost}`);
-    if (!isGivingWay && draft.id) pick(draft.id);
+    if (!isGivingWay && draft.id) pick(draft.id, false);
   }
 
   /** Puts something new in the file, or says why that can't be. */
@@ -213,10 +213,10 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     }
     const next = want();
     if (!next?.step) return;
-    const file = holdPreview(next.file, next.step);
+    const file = holdPreview(next.file);
     clear(); // First, or it would follow its own change.
     files.saveExtrude(() => file);
-    if (files.openFile() === file) pick(next.step);
+    if (files.openFile() === file) pick(next.step, true);
   }
 
   /** Enter does what OK does. Without one it closes the panel, but first says what is wrong. */

@@ -203,7 +203,7 @@ test("a center line is the axis right away, and a full turn makes a part", async
   expect(screen.getByRole("form", { name: "Revolve" })).toBeTruthy();
   await settle();
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "revolve" });
-  expect(steps()).toHaveLength(6);
+  expect(steps()).toHaveLength(5); // It is only shown so far.
   press("Enter");
   expect(last()).toEqual({
     id: "revolve-1",

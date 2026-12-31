@@ -125,16 +125,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a click on a rod gives it the size that fits, as soon as the view shows it", async () => {
+test("a click on a rod gives it the size that fits, and shows it before it is saved", async () => {
   run("thread");
-  expect(last()?.kind).not.toBe("thread");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   face(SIDE);
   await settle();
   expect(list("Size").value).toBe("M6");
-  expect(last()).toMatchObject({ kind: "thread" });
+  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("thread-1");
 
-  click("Close");
+  click("OK");
   expect(last()).toEqual({
     id: "thread-1",
     name: "Thread 1",
@@ -155,7 +155,7 @@ test("it starts with the round face that is selected", () => {
   act(() => select({ kind: "face", part: "rod", name: SIDE }));
   run("thread");
   expect(draft()).toMatchObject({ part: "rod", face: SIDE, size: "M6" });
-  press("Escape"); // Keeps what was chosen, as in every tool.
+  press("Enter");
   expect(last()).toMatchObject({ kind: "thread", face: SIDE });
 });
 
@@ -249,8 +249,7 @@ test("what the engine finds wrong is said at its field, and holds it up", async 
   type(/^Length/, "30");
   await settle();
   expect(box(/^Length/).getAttribute("aria-invalid")).toBe("true");
-  click("Close");
-  expect(last()).not.toHaveProperty("reach");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
 });
 
 test("it keeps up with new names and ids, and closes when its step is gone", () => {

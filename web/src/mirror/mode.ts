@@ -28,7 +28,7 @@ import { flatOf } from "./pick";
 import { type Draft, isMirroring, type Picking, useMirroring } from "./state";
 
 /*
- * Mirroring a part, or steps of one, across something flat. What is chosen is saved right away. The other
+ * Mirroring a part, or steps of one, across something flat. Changes to one that is there are saved right away. The other
  * half joins the part, or becomes a part of its own.
  */
 

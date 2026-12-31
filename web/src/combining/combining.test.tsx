@@ -139,16 +139,23 @@ const key = (name: string) => act(async () => void fireEvent.keyDown(document.bo
 const panel = (name = "Combine") => screen.queryByRole("form", { name });
 const last = () => currentDocument()?.steps.at(-1);
 const notice = () => useWindow.getState().notice;
-/** Until what was chosen is in the file. */
-const ready = () => vi.waitFor(() => expect(useCombine.getState().draft?.isTouched).toBe(false));
+const saved = () => vi.waitFor(() => expect(useCombine.getState().draft?.isTouched).toBe(false));
+/** Until the engine has said what comes of it. */
+const ready = () =>
+  vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "OK" }).ariaDisabled).not.toBe("true"),
+  );
 
 test("parts are joined where they are now, in one step to undo", async () => {
   await start();
   expect(panel()).not.toBeNull();
+  expect(screen.getByRole("button", { name: "OK" }).ariaDisabled).toBe("true");
   await pick("base", "peg");
   await ready();
+  // It is in the view before it is in the file.
   expect(shownParts().map(({ solid }) => solid.id)).toEqual(["base", "pin"]);
-  await press("Close");
+  expect(openFile()).toEqual(file);
+  await press("OK");
   expect(panel()).toBeNull();
   expect(last()).toEqual(joined);
   expect(useSelection.getState().selected).toEqual([
@@ -169,7 +176,7 @@ test("it says what becomes of what is about the parts that are used up", async (
   await tick("Keep the used parts too");
   expect(screen.queryByRole("region", { name: "What happens to them" })).toBeNull();
   await ready();
-  await press("Close");
+  await press("OK");
   expect(last()).toEqual({ ...joined, keep: true });
 });
 
@@ -186,7 +193,7 @@ test("the part that stays can change places with one that is used", async () => 
   await press("Cut");
   await press("Leave out Pin");
   await ready();
-  await press("Close");
+  await press("OK");
   expect(last()).toMatchObject({
     part: "peg",
     operation: "cut",
@@ -205,10 +212,11 @@ test("a refusal is said, and nothing can be kept until that is solved", async ()
   await start();
   await pick("base", "peg");
   expect(await screen.findAllByText("They share nothing.")).not.toHaveLength(0);
-  await key("Enter");
+  await press("OK");
   expect(notice()).toBe("They share nothing.");
   expect(isCombining()).toBe(true);
-  await press("Close");
+  await key("Escape");
+  expect(isCombining()).toBe(false);
   expect(openFile()).toEqual(file);
 });
 
@@ -220,13 +228,13 @@ test("a part can't get its own copy, but the copy can get the part", async () =>
     '"Base 2" can\'t be a copy of "Base", as neither could be built first: "Base" needs "Base 2" ' +
     'for "Combine 1".';
   expect(await screen.findAllByText(why)).not.toHaveLength(0);
-  await key("Enter");
+  await press("OK");
   expect(notice()).toBe(why);
-  await press("Close");
+  await press("Cancel");
   await start();
   await pick("base-2", "base");
   await ready();
-  await press("Close");
+  await press("OK");
   expect(last()).toMatchObject({ part: "base-2", others: [{ part: "base" }] });
 });
 
@@ -234,7 +242,7 @@ test("a part that can't be used says why", async () => {
   await start();
   await pick("empty");
   expect(notice()).toMatch(/Nothing makes Nothing yet/);
-  await press("Close");
+  await press("Cancel");
   open(withStep(joined));
   await start();
   await pick("peg");
@@ -251,23 +259,23 @@ test("changing it keeps where the parts were, until someone asks for where they 
   act(() => editCombine("combine-1"));
   expect(panel("Combine 1")).not.toBeNull();
   await press("Intersect");
-  await ready();
+  await saved();
   await press("Close");
   expect(last()).toEqual({ ...kept, operation: "intersect" });
   open(withStep(kept));
   act(() => editCombine("combine-1"));
   await press("Use it where it is now");
-  await ready();
+  await saved();
   await press("Close");
   expect(last()).toEqual({ ...joined, keep: true });
 });
 
-test("while it isn't known where the parts are, closing waits, and what was chosen is made", async () => {
+test("while it isn't known where the parts are, OK waits, and then it is made", async () => {
   // Something else changed the file, and the engine isn't done with that.
   act(() => useServer.setState({ file: { ...file }, saved: false }));
   await start();
   await pick("base", "peg");
-  await press("Close");
+  await press("OK");
   expect(isCombining()).toBe(true);
   expect(last()?.kind).not.toBe("combine");
   await act(async () => useServer.setState({ solids: build(file), saved: true }));
@@ -369,7 +377,7 @@ test("it keeps up with new ids and with an undo", async () => {
     useServer.setState({ file: changeIds(file, ids), newIds: ids });
   });
   expect(useCombine.getState().draft?.others).toEqual([{ part: "peg-2" }]);
-  await press("Close");
+  await press("Cancel");
   open(withStep(joined));
   act(() => editCombine("combine-1"));
   act(() => useServer.setState({ file }));

@@ -148,12 +148,12 @@ test("a selected part gets its other half, shown first, and it is one step to un
   expect(panel()).not.toBeNull();
   expect(button("Join").ariaPressed).toBe("true");
   expect(draft()?.picking).toBe("across");
-  expect(steps()).toHaveLength(7);
+  expect(button("OK").ariaDisabled).toBe("true");
   await click("YZ plane");
-  expect(steps()).toHaveLength(8);
+  expect(steps()).toHaveLength(7);
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "mirror" });
 
-  await click("Close");
+  await click("OK");
   expect(panel()).toBeNull();
   const made = { id: "mirror-1", name: "Mirror 1", kind: "mirror", part: "plate", across: "YZ" };
   expect(last()).toEqual(made);
@@ -166,7 +166,7 @@ test("a selected flat face is what its part is mirrored across", async () => {
   await start();
   expect(draft()).toMatchObject({ of: "parts", part: "plate", across: "plate/top" });
   await click("New part");
-  await click("Close");
+  await click("OK");
   // The top is at 10, and the part 5 up from there.
   const [part] = currentDocument()!.parts.slice(-1);
   expect(part).toMatchObject({ id: "plate-2", name: "Plate 2" });
@@ -192,7 +192,7 @@ test("features always join, and say what can't be mirrored", async () => {
   expect(notice()).toMatch(/makes the part itself/);
   await does(() => chooseWhat({ kind: "face", part: "plate", name: "hole/o1" }));
   await does(() => chooseAcross("wall/plane"));
-  await click("Close");
+  await click("OK");
   expect(last()).toMatchObject({ repeats: ["peg", "hole"], part: "plate", across: "wall/plane" });
 
   // The other half of a whole part isn't a feature.

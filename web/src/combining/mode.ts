@@ -19,7 +19,7 @@ import { type Draft, isCombining, type Operation, useCombine } from "./state";
 
 /*
  * Joining whole parts, cutting one with another, or keeping only what they share. The first part that
- * is picked stays, and the others are used on it. What is chosen is saved right away.
+ * is picked stays, and the others are used on it. Changes to one that is there are saved right away.
  */
 
 const { getState: get, setState: set } = useCombine;

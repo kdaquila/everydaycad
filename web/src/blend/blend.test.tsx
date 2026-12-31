@@ -132,21 +132,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("F rounds the edges that are clicked, as soon as the view shows it", async () => {
+test("F rounds the edges that are clicked, and shows it before it is saved", async () => {
   press("f");
   expect(panel()).not.toBeNull();
-  expect(asked()).toHaveLength(1);
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   expect(button("Click edges in the model")).toHaveProperty("ariaPressed", "true");
   expect(looked).toHaveLength(0);
 
   edge(TOP);
   type("Radius", "soft * 3");
   await settle();
-  expect(last()).toMatchObject({ kind: "fillet" });
+  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("fillet-1");
   expect(screen.getByText("Top of Slab")).not.toBeNull();
 
-  fireEvent.click(button("Close"));
+  fireEvent.click(button("OK"));
   expect(last()).toEqual({
     id: "fillet-1",
     name: "Fillet 1",
@@ -179,14 +179,12 @@ test("a click on the number selects it, also after the view took the keyboard aw
   expect(chosen()).toBe("");
 });
 
-test("the panel says what is missing, and Enter leaves it open", () => {
+test("Enter in the view says in the panel what is missing", () => {
   press("f");
-  expect(asked()).toHaveLength(1);
+  expect(asked()).toHaveLength(0);
   press("Enter");
-  expect(isBlending()).toBe(true);
-  expect(notice()).toBe("Click an edge to round it.");
+  expect(asked()).toHaveLength(1);
   edge(TOP);
-  expect(isBlending()).toBe(true);
   expect(asked()).toHaveLength(0);
 });
 
@@ -301,18 +299,19 @@ test("only edges of one part, that a name can tell apart", () => {
   expect(draft().groups[0]!.edges).toEqual([TOP]);
 });
 
-test("Esc and the X keep what was done, and one without edges was never made", () => {
+test("Esc and Cancel make nothing, also with edges", () => {
   run("fillet");
   press("Escape");
   expect(isBlending()).toBe(false);
   run("fillet");
   edge(TOP);
   press("Escape");
-  expect(last()?.kind).toBe("fillet");
+  expect(isBlending()).toBe(false);
+  expect(steps()).toHaveLength(2);
   run("fillet");
   edge(BOTTOM);
-  fireEvent.click(button("Close"));
-  expect(steps()).toHaveLength(4);
+  fireEvent.click(button("Cancel"));
+  expect(steps()).toHaveLength(2);
 });
 
 test("what a message lit up goes out along with the message", async () => {

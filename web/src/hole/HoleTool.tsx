@@ -9,7 +9,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
 import { Said } from "@/pieces/Said";
 
-import { problemsIn, whyNotReady } from "./choices";
+import { problemsIn } from "./choices";
 import { placeOn, problemAt, problemNow, useLook } from "./look";
 import {
   useOk,
@@ -123,7 +123,6 @@ export function HoleTool() {
       title="Quick hole"
       onClose={closeHole}
       ok={ok}
-      needs={whyNotReady(draft)}
       // Clicking more spots comes first, and Enter works from the view too.
       keepsFocus
       scrolls

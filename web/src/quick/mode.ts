@@ -20,8 +20,8 @@ import { type Draft, isQuick, type Kind, SIZES, type Sizes, type Spot, useQuick 
 
 /*
  * Making a box, a cylinder, a sphere, a pipe or a coil. It is only a quick way to a sketch and an
- * extrude, a revolve or a sweep, which open in their own panels afterwards. What is chosen is saved
- * right away.
+ * extrude, a revolve or a sweep, which open in their own panels afterwards. Nothing is in
+ * the file until OK.
  */
 
 const { getState: get, setState: set } = useQuick;

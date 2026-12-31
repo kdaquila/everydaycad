@@ -124,18 +124,18 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("it opens the faces that are clicked, as soon as the view shows it", async () => {
+test("it opens the faces that are clicked, and shows it before it is saved", async () => {
   run("shell");
-  expect(panel()?.textContent).toContain("Click a face of the part to hollow out.");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   expect(looked).toHaveLength(0);
   face(TOP);
   type("wall * 2");
   await settle();
-  expect(last()).toMatchObject({ kind: "shell", open: [TOP] });
+  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("shell-1");
   expect(screen.getByText("Top of Slab")).not.toBeNull();
 
-  fireEvent.click(button("Close"));
+  fireEvent.click(button("OK"));
   expect(last()).toEqual({
     id: "shell-1",
     name: "Shell 1",
@@ -190,7 +190,7 @@ test("it starts with the faces that are selected", () => {
   act(() => select({ kind: "face", part: "plate", name: TOP }));
   run("shell");
   expect(draft()).toMatchObject({ part: "plate", open: [TOP] });
-  press("Escape");
+  press("Enter");
   expect(last()).toMatchObject({ kind: "shell", open: [TOP] });
 });
 

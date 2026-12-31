@@ -19,7 +19,7 @@ import { faceCalled, saving, solidOf } from "./look";
 import { pitchOf, sizesFor } from "./sizes";
 import { type Draft, isThreading, useThread } from "./state";
 
-/* Marking a round face as threaded, and changing that. What is chosen is saved right away. */
+/* Marking a round face as threaded, and changing that. A change to one that is there is saved right away. */
 
 const { getState: get, setState: set } = useThread;
 

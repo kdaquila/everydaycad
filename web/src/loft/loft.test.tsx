@@ -173,16 +173,16 @@ afterEach(cleanup);
 
 test("it goes through the outlines in the order they are picked, and shows that first", async () => {
   run("loft");
-  expect(panel()?.textContent).toContain("Pick two outlines or more");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   add("foot");
   expect(looked).toHaveLength(0);
   fireEvent.change(screen.getByRole("combobox", { name: "Add" }), { target: { value: "neck" } });
   await settle();
-  expect(last()).toMatchObject({ kind: "loft" });
+  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("loft-1");
 
   click("New part");
-  click("Close");
+  click("OK");
   expect(last()).toEqual({
     id: "loft-1",
     name: "Loft 1",
@@ -361,7 +361,7 @@ test("a lost point is picked again in the panel", () => {
   expect(draft().sections[1]).toEqual({ ...tip, at: { kind: "point", on: "neck/p2" } });
 });
 
-test("Esc lets go of what is picked first, and then keeps what was done", () => {
+test("Esc lets go of what is picked first, and then gives up the new loft", () => {
   run("loft");
   add("foot", "belly");
   act(() => choosePlace({ section: "s1", item: "o1", along: 0 }));
@@ -369,7 +369,7 @@ test("Esc lets go of what is picked first, and then keeps what was done", () => 
   expect(draft()).toMatchObject({ active: "outlines", first: undefined });
   press("Escape");
   expect(isLofting()).toBe(false);
-  expect(last()).toMatchObject({ id: "loft-1" });
+  expect(last()?.kind).not.toBe("loft");
 });
 
 const isNeck = ({ id }: Step) => id === "neck";

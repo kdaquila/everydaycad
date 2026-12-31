@@ -159,10 +159,11 @@ afterEach(() => {
 test("clicked spots become one sketch and one extrude, and nothing says hole", async () => {
   start();
   pick("Screw", "M3");
+  expect(button("OK")).toHaveProperty("ariaDisabled", "true");
   click([3, 3]);
-  await settle();
   click([7.1, 6.9]);
   await settle();
+  expect(openFile()).toBe(base);
   expect(usePreview.getState().preview?.step).toBe("extrude-1");
 
   press("Enter");
@@ -200,8 +201,6 @@ test("clicked spots become one sketch and one extrude, and nothing says hole", a
   expect(useSelection.getState().selected).toEqual([
     { kind: "step", part: "plate", name: "extrude-1" },
   ]);
-  act(() => void undo());
-  expect(made()[0]).toMatchObject({ points: [{ at: [3, 3] }] });
   act(() => void undo());
   expect(openFile()).toEqual(base);
 });
@@ -309,7 +308,7 @@ test("it starts where a face was just clicked", () => {
   expect(useSelection.getState().selected).toMatchObject([{ name: "plate/top" }]);
   start();
   expect(draft()).toMatchObject({ on: "plate/top", part: "plate", spots: [[3, 3]] });
-  press("Escape");
+  press("Enter");
   expect(made()).toHaveLength(2);
 });
 
@@ -467,7 +466,7 @@ test("a hole in a moved part goes where it was clicked, on the part as it was dr
     [7, 3],
   ]);
   type("Diameter", "1");
-  press("Escape");
+  press("Enter");
   expect(isDrilling()).toBe(false);
   expect(cut().part).toBe("plate");
   expect(openFile()!.documents[0]!.parts[0]!.place).toEqual(place);

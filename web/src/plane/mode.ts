@@ -60,7 +60,7 @@ import {
   usePlane,
 } from "./state";
 
-/* Making a plane, axis, point or UCS, and changing one. What is chosen is saved right away. */
+/* Making a plane, axis, point or UCS, and changing one. A change to one that is there is saved right away. */
 
 const { getState: get, setState: set } = usePlane;
 

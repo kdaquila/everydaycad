@@ -197,7 +197,7 @@ afterEach(() => {
   cleanup();
 });
 
-test("a click on one line takes all that it is joined to, and that is saved", async () => {
+test("a click on one line takes all that it is joined to, and OK saves that", async () => {
   run("sweep");
   // The only sketch with something to fill is the outline.
   expect(draft()).toMatchObject({ sketch: "ring", isPickingPath: true, follows: "along" });
@@ -206,7 +206,8 @@ test("a click on one line takes all that it is joined to, and that is saved", as
   clickAt(-30, 0, 10);
   expect(names()).toEqual(["s1 route/l1", "s2 route/l2", "s3 route/l3"]);
   await settle();
-  expect(steps()).toHaveLength(5);
+  expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "sweep" });
+  expect(steps()).toHaveLength(4); // It is only shown so far.
   pick("Sharp turns", "round");
   fireEvent.click(button("New part"));
   press("Enter");
@@ -223,7 +224,7 @@ test("a click on one line takes all that it is joined to, and that is saved", as
       items: [1, 2, 3].map((n) => ({ id: `s${n}`, on: `route/l${n}` })),
     },
   });
-  while (steps().length > 4) act(() => void undo());
+  act(() => void undo());
   expect(openFile()).toEqual(base);
 });
 
