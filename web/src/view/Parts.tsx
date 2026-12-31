@@ -86,6 +86,7 @@ function paint(
   look: Look,
   isXray: boolean,
   shading: View["shading"],
+  isBoxed = false,
 ) {
   const [plain, lighter, , , cut, , , thread, lighterThread] = materials;
   const isReal = shading === "realistic";
@@ -96,7 +97,9 @@ function paint(
     // X-ray makes everything see-through that isn't yet.
     if (each instanceof MeshPhysicalMaterial) wear(each, look, seenThrough(isXray));
   }
-  for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor("light")), 0.35);
+  // Only a little lighter would be hard to see through a box that is drawn over it.
+  const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
+  for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor(lit)), much);
 }
 
 /** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
@@ -368,10 +371,10 @@ const Body = memo(function Body(part: BodyProps) {
     [showsBehind, index, wires],
   );
   useLayoutEffect(() => {
-    paint(materials, look, isXray, shading);
-    paint(behind, look, true, shading);
+    paint(materials, look, isXray, shading, isBoxed);
+    paint(behind, look, true, shading, isBoxed);
     invalidate();
-  }, [materials, behind, look, isXray, shading, invalidate]);
+  }, [materials, behind, look, isXray, shading, isBoxed, invalidate]);
   const holdLook = useHoldLook(solid.id);
   const edgeColor = isWireframe ? "edge-alone" : isDark(look.shaded) ? "edge-on-dark" : "edge";
   useEffect(() => () => faces.dispose(), [faces]);
