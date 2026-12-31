@@ -103,6 +103,8 @@ test.each([
   ["both/from(peg/top)", "Top of Peg", "face"],
   ["rim/side(block/l1+block/top)", "Face of Rim", "face"],
   ["block/l1(w1)", "Side of Block", "face"],
+  ["block/l1(start)", "Side of Block", "face"],
+  ["block/l2(end)", "felt seat of Block", "face"],
   ["block/top (1 of 2)", "Top of Block", "face"],
   ["block/felt seat", "Side of Block", "face"],
   ["motor/flat z 4.5 at 1 -2 4.5 size 20", "Flat face of Body", "face"],
