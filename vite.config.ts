@@ -40,11 +40,11 @@ export default defineConfig({
       "part:page": { command: "node --version", dependsOn: ["web:test"] },
       "part:server": {
         command: "node --version",
-        dependsOn: ["engine:test:server", "engine:test:saving", "web:test:state"],
+        dependsOn: ["engine:test:server", "engine:test:saving", "web:test:python"],
       },
       "part:engine": {
         command: "node --version",
-        dependsOn: ["engine:test:1", "engine:test:2", "web:test:python"],
+        dependsOn: ["engine:test:1", "engine:test:2", "engine:test:3", "web:test:tools"],
       },
       // All that isn't a test. GitHub runs `npm run check:package` on this machine too.
       "part:package": {
@@ -82,17 +82,17 @@ export default defineConfig({
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      // Those that compare the page with the engine. They run beside the tests of the engine, and
-      // those in `state` beside the tests of the server, as there is room for them.
+      // Those that compare the page with the engine. The ones of the sketch tools run beside the tests
+      // of the engine, and the others beside those of the server, as there is room for them.
       "web:test:python": {
         command:
-          'vp test run --maxWorkers=2 .python.test "--exclude=src/state/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
+          'vp test run --maxWorkers=2 .python.test "--exclude=src/sketch/tools/**" --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-python-tests.xml',
         cwd: "web",
         dependsOn: ["engine:install"],
       },
-      "web:test:state": {
+      "web:test:tools": {
         command:
-          "vp test run --maxWorkers=1 --dir=src/state .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-state-tests.xml",
+          "vp test run --maxWorkers=2 --dir=src/sketch/tools .python.test --tagsFilter=!dormant --reporter=default --reporter=junit --outputFile.junit=../node_modules/.tmp/page-tools-tests.xml",
         cwd: "web",
         dependsOn: ["engine:install"],
       },
@@ -108,8 +108,9 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:types": { command: `${engine} pyrefly check`, dependsOn: ["engine:install"] },
-      // Two of them side by side on one machine. All files go by their first letter: `b`, `i` and `s`
-      // beside `test_server.py`, where there is room, and the others up to `l`, and after it.
+      // All files go by their first letter: `b`, `i` and `s` beside `test_server.py`, where there is
+      // room, and the others side by side on one machine, in three that take about as long. The third
+      // has every letter that no other one has.
       "engine:test:server": {
         command: `${pytest} tests/test_server.py --junitxml=../node_modules/.tmp/server-tests.xml`,
         dependsOn: ["engine:install"],
@@ -119,11 +120,15 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} "--ignore-glob=tests/test_[bim-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!ac-e]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} "--ignore-glob=tests/test_[!m-rt-z]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!m-pv]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        dependsOn: ["engine:install"],
+      },
+      "engine:test:3": {
+        command: `${pytest} "--ignore-glob=tests/test_[a-eim-psv]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
         dependsOn: ["engine:install"],
       },
     },
