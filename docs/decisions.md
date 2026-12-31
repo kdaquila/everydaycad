@@ -107,6 +107,7 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - A shape tool adds only the constraints that keep its own shape. It never adds dimensions, or ties to other things.
 - Construction lines only, with no separate centerline. Dimensioning to one offers the diameter.
 - Mirror, copy and paste, project outside edges, and trace a picture.
+- Constraints, dimensions and Project can use the points and lines of an earlier sketch, as they can with edges of parts. Only an earlier one, so nothing goes round in a circle.
 - Pictures to trace stay beside the file, in a folder called `pictures`. The file only has their name and place, so it stays small. Whoever moves the file has to take that folder along.
 
 ### Trimming and moving

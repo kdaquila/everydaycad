@@ -9489,9 +9489,9 @@ class Sketch(Step[ft.Sketch]):
     def mirror(
         self, things: Drawn | Iterable[Drawn], about: str
     ) -> Drawn | list[Drawn]:
-        """Add the mirror image of them across a line, an axis or a straight edge of an
-        earlier part, and keep it that way. Gives back the same as `things`, with the
-        ids of the image.
+        """Add the mirror image of them across a line, an axis, a straight edge of an
+        earlier part or a line of an earlier sketch, and keep it that way. Gives back
+        the same as `things`, with the ids of the image.
 
         Points on the line are in both, so half of an outline gets closed. What is its
         own mirror image stays as it is. The symmetry constraints that hold the image
