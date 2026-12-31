@@ -447,3 +447,105 @@ def test_it_is_in_the_file(tmp_path: Path):
     ]
     assert (rule["side"], rule["touches"]) == ("x", "outside")
     assert SINCE["PairConstraint.side"] == SINCE["PairConstraint.touches"] == "0.2"
+
+
+# Two answers on the same side, and what else is in the sketch
+
+
+@pytest.mark.parametrize("now", [44, 50, 90, 10])
+def test_a_small_ball_stays_beside_a_wheel(now: float):
+    """Both answers are at the lower half of the wheel, so the words fit both."""
+    beside = Beside(at=40)
+    ground, wheel = beside.line((0, 0), (200, 0)), beside.circle(10, "at", 5)
+    ball = beside.ball(1, 43.2, 0.5)
+    beside.own.tangent(ball, ground)
+    beside.own.tangent(ball, wheel)
+    beside.change(at=now)
+    assert beside.middle(ball) == near((now + math.sqrt(10), 0.5))
+    assert not beside.messages()
+
+
+@pytest.mark.parametrize("now", [6, 30, 200])
+def test_a_ball_stays_in_the_valley_on_two_circles(now: float):
+    beside = Beside(up=1)
+    left, right = beside.circle(10, 0, "up"), beside.circle(10, 12, "up")
+    ball = beside.ball(6, 6, 6.3)
+    beside.own.tangent(ball, left)
+    beside.own.tangent(ball, right)
+    beside.change(up=now)
+    assert beside.middle(ball) == near((6, now + math.sqrt(28)))
+
+
+@pytest.mark.parametrize("high", [3.5, 1, 0.2])
+def test_a_ball_on_an_upright_line_stays_above(high: float):
+    """Near the level of the center, the words don't even say above or below."""
+    x = math.sqrt(49 - high**2)
+    beside = Beside(up=1)
+    wheel, post = beside.circle(10, 0, "up"), beside.line((x, 0), (x, 100))
+    ball = beside.ball(4, x, 1 + high)
+    beside.own.coincident(beside.center(ball), post)
+    beside.own.tangent(ball, wheel)
+    beside.change(up=40)
+    assert beside.middle(ball) == near((x, 40 + high), 1e-3)
+
+
+def test_nothing_else_moves_along():
+    beside = Beside(at=40)
+    wheel = beside.circle(10, "at")
+    ball, other = beside.ball(4, 47), beside.ball(5, 0, 60)
+    beside.own.tangent(ball, wheel)
+    beside.change(at=60)
+    assert beside.middle(ball) == near((67, 0))
+    assert beside.middle(other) == near((0, 60))
+
+
+@pytest.mark.parametrize("is_tied", [False, True])
+@pytest.mark.parametrize("now", [85, 60, 20])
+def test_no_corner_turns_over(now: float, is_tied: bool):
+    """A triangle at the origin could go up or down, and its sizes don't say which."""
+    beside = Beside(up=100)
+    wheel, own = beside.circle(10, 30, "up"), beside.own
+    ball = beside.ball(4, 30, 93)
+    own.path([(0, 0), (12, 0), (6, 5.2915)], closed=True)
+    own.data.constraints.clear()
+    own.data.dimensions[:] = [it for it in own.data.dimensions if it.items == [ball]]
+    lines = [it for it in own.data.shapes if isinstance(it, Line)]
+    base, right, left = (it.id for it in lines)
+    own.coincident(lines[0].start, "origin")
+    own.horizontal(base)
+    for line, long in ((base, 12), (right, 8), (left, 8)):
+        own.dimension(line, value=long)
+    if is_tied:
+        own.dimension(beside.center(ball), lines[1].start, kind="horizontal")
+    own.tangent(ball, wheel)
+    beside.change(up=now)
+    assert beside.middle(ball) == near((30, now - 7))
+    assert own.places[lines[2].start] == near((6, math.sqrt(28)))
+    assert not beside.messages()
+
+
+@pytest.mark.parametrize("now", [60, 100, 160])
+def test_a_loose_conic_follows_far(now: float):
+    beside = Beside(at=40)
+    edge = beside.line(("at", 0), ("at", 100))
+    conic = beside.own.conic((60, 30), (60, 70), (20, 50)).conic_id
+    beside.loose()
+    beside.own.tangent(conic, edge)
+    beside.change(at=now)
+    assert not beside.messages()
+
+
+def test_the_exact_way_only_counts_with_its_words():
+    beside = Beside(at=40)
+    wheel = beside.circle(10, "at")
+    ball = beside.ball(4, 40 + 7 * math.cos(0.2), 7 * math.sin(0.2))
+    beside.own.tangent(ball, wheel)
+    rule = tangent(beside.own)
+    assert rule.side == "x"
+    assert rule.toward == near((0.9801, 0.1987, 0), 1e-9)
+    beside.own.set_tangent(rule.id, side="-x")
+    assert rule.toward is None
+    assert beside.middle(ball)[0] < 34
+    # As if someone wrote it in the file.
+    rule.toward = (0.9801, 0.1987, 0)
+    assert beside.middle(ball)[0] < 34

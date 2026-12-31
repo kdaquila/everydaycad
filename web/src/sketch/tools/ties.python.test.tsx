@@ -12,7 +12,7 @@ import { pickRuleAgain } from "@/sketch/pickRule";
 import { useSketch } from "@/sketch/state";
 import { itemName } from "@/sketch/rules";
 import { holdsOthers, isShown } from "@/sketch/shown";
-import { sidesIn, withOldSides } from "@/sketch/whichSide";
+import { sidesIn, withOldSides, withSides } from "@/sketch/whichSide";
 import { currentDocument, undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
@@ -415,6 +415,31 @@ test("an older tangent gets its side once the sketch is changed", () => {
   };
   asBuilt(old);
   expect(withOldSides(old, rename(old)).constraints).toEqual([
+    { id: "c1", kind: "tangent", items: ["o1", "other/o1"], side: "x", touches: "outside" },
+  ]);
+});
+
+/** The ball against the circle, this far around it. */
+const ballAround = (angle: number): Sketch => ({
+  ...ballAt([10 + 12 * Math.cos(angle), 10 + 12 * Math.sin(angle)]),
+  constraints: [{ id: "c1", kind: "tangent", items: ["o1", "other/o1"] }],
+});
+
+const placesOf = (sketch: Sketch) => ({
+  points: new Map(sketch.points.map(({ id, at }) => [id, at])),
+  radii: new Map([["o1", 4]]),
+});
+
+test("around a circle, the exact way is there too, unless the words are that", () => {
+  const tilted = ballAround(0.2);
+  // `test_tangent_sides.py` has the same numbers.
+  const written = withSides(tilted, placesOf(tilted));
+  const exact = { side: "x", toward: [0.9801, 0.1987, 0], touches: "outside" };
+  expect(written.constraints).toMatchObject([exact]);
+  // An old one doesn't stay behind.
+  const level = ballAround(0);
+  const moved = withSides({ ...level, constraints: written.constraints }, placesOf(level));
+  expect(moved.constraints).toEqual([
     { id: "c1", kind: "tangent", items: ["o1", "other/o1"], side: "x", touches: "outside" },
   ]);
 });

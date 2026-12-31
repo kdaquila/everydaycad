@@ -89,6 +89,7 @@ function nearestAngle(rule: Dimension, find: Find, size: number | undefined): Di
 function withoutSide<Each extends Rule>(rule: Each): Each {
   const next = { ...rule };
   if ("side" in next) delete next.side;
+  if ("toward" in next) delete next.toward;
   if ("touches" in next) delete next.touches;
   return next;
 }

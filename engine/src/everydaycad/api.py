@@ -9320,6 +9320,7 @@ class Sketch(Step[ft.Sketch]):
         _make(ft.PairConstraint, **fields)  # refuses what can't be in a file
         self._keep_sides()
         rule.side, rule.touches = side or rule.side, touches or rule.touches
+        rule.toward = None if side else rule.toward
 
     def equal(self, a: str, b: str) -> str:
         """Keep two lines equally long, or two circles or arcs the same size."""
@@ -9403,6 +9404,7 @@ class Sketch(Step[ft.Sketch]):
             place = look_at(sketch, self._model.file.variables, outside).start
             if said := sides_in(self.data, outside, place).get(id):
                 rule.side, rule.touches = said.side, said.touches
+                rule.toward = said.toward
 
         if kind == "tangent" and format.goes_outside(rule):
             return self._hold(rule, self.data.constraints, finish)
@@ -9951,6 +9953,7 @@ class Sketch(Step[ft.Sketch]):
                 if isinstance(rule, ft.Dimension | ft.PairConstraint):
                     rule.side = said.side or rule.side
                 if isinstance(rule, ft.PairConstraint):
+                    rule.toward = said.toward if said.side else rule.toward
                     rule.touches = said.touches or rule.touches
 
     def _keep_sides(self) -> None:

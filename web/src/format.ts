@@ -485,6 +485,13 @@ export interface PairConstraint {
    */
   side?: string;
   /**
+   * Only next to the side of a tangent to something round outside the sketch: the exact way that the side says roughly, by the axes of the document, 1 long. It tells apart two answers that are both on that side. It only counts if the side is still the word for it, so one that is changed by hand can leave it in.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  toward?: [number, number, number];
+  /**
    * Only for a tangent between a circle or arc of the sketch and something round outside it: whether the one in the sketch touches that from the outside, lies inside it, or goes around it. So it stays that way when one of them grows, and is a problem if it can't. Left out, it goes by where the sketch is drawn.
    */
   touches?: "outside" | "inside" | "around";

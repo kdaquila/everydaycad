@@ -334,7 +334,7 @@ def _said(rule: Rule) -> object:
     if isinstance(rule, Dimension):
         return rule.kind, items, rule.value, rule.reverse, rule.side
     if isinstance(rule, PairConstraint):
-        return rule.kind, items, rule.side, rule.touches
+        return rule.kind, items, rule.side, rule.toward, rule.touches
     return rule.kind, items, getattr(rule, "about", None)
 
 

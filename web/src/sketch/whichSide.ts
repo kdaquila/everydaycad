@@ -14,14 +14,15 @@ import { useSolving } from "./solving";
  * Which side of something outside the sketch a distance or a tangent is on, by the axes of the
  * document. So it stays there when that grows or moves past it. A horizontal or vertical distance to a
  * point outside says it too. A plain one to a point can go anywhere around that. A tangent between two
- * round things also says whether it touches from the outside, from the inside, or goes around.
+ * round things also says whether it touches from the outside, from the inside, or goes around. Around
+ * something round, the words are too rough to tell two answers apart, so `toward` has the exact way.
  * `whichside.py` says it all in the same way.
  */
 
 type Dimension = Sketch["dimensions"][number];
 type Sided = Dimension | PairConstraint;
 /** What one of them says. */
-export type Said = Pick<PairConstraint, "side" | "touches">;
+export type Said = Pick<PairConstraint, "side" | "toward" | "touches">;
 
 /** Where everything is, and how big. */
 export interface At {
@@ -32,6 +33,8 @@ export interface At {
 
 /** Closer than this, in millimeters, it is on neither side. */
 const NEAR = 1e-5;
+/** How far the exact way can be from what the words say, and still need no saying. */
+const ROUGHLY = 1e-4;
 /** In how many parts a curve is looked at, to find where it touches something. */
 const STEPS = 200;
 /** How much of the way along a curve can go away from what it touches at its end. */
@@ -160,6 +163,19 @@ function touchingOf(sketch: Sketch, { points, radii }: At, rule: Sided): Said["t
   return own > other ? "around" : "inside";
 }
 
+/** The exact way, for a tangent to something round, if the words are only roughly that. */
+function towardOf(sketch: Sketch, rule: Sided, side: string, way: number[]): Said["toward"] {
+  if (rule.kind !== "tangent" || pairOf(sketch, rule)?.edge.radius === undefined) return undefined;
+  const [x = 0, y = 0, z = 0] = way.map((each) => Math.round(each * 1e4) / 1e4 + 0);
+  const words = side.split(" and ");
+  const isRough = [x, y, z].some((each, axis) => {
+    const word = words.find((one) => one.endsWith("xyz"[axis]!));
+    const said = word ? (word.startsWith("-") ? -1 : 1) / Math.sqrt(words.length) : 0;
+    return Math.abs(each - said) > ROUGHLY;
+  });
+  return isRough ? [x, y, z] : undefined;
+}
+
 /** What each distance and tangent to something outside should say, when everything is at these places. */
 export function sidesIn(sketch: Sketch, at: At): ReadonlyMap<string, Said> {
   const sided = sidedIn(sketch);
@@ -170,10 +186,17 @@ export function sidesIn(sketch: Sketch, at: At): ReadonlyMap<string, Said> {
       const [x, y] = wayOf(sketch, at, rule) ?? [0, 0];
       const far = Math.hypot(x, y);
       const way = plane.x.clone().multiplyScalar(x).addScaledVector(plane.y, y);
-      const side = far <= NEAR ? undefined : wordsFor(way.divideScalar(far).toArray());
+      const exact = way.divideScalar(far || 1).toArray();
+      const side = far <= NEAR ? undefined : wordsFor(exact);
+      const toward = side && towardOf(sketch, rule, side, exact);
       const touches = touchingOf(sketch, at, rule);
       return side || touches
-        ? [[rule.id, { ...(side && { side }), ...(touches && { touches }) }]]
+        ? [
+            [
+              rule.id,
+              { ...(side && { side }), ...(toward && { toward }), ...(touches && { touches }) },
+            ],
+          ]
         : [];
     }),
   );
@@ -181,12 +204,20 @@ export function sidesIn(sketch: Sketch, at: At): ReadonlyMap<string, Said> {
 
 function withThese(sketch: Sketch, sides: ReadonlyMap<string, Said>): Sketch {
   const isNew = (rule: Said & { id: string }) => {
-    const { side = rule.side, touches = rule.touches } = sides.get(rule.id) ?? {};
-    return side !== rule.side || touches !== rule.touches;
+    const said = sides.get(rule.id);
+    const { side = rule.side, touches = rule.touches } = said ?? {};
+    const toward = said?.side ? said.toward : rule.toward;
+    return side !== rule.side || touches !== rule.touches || toward?.join() !== rule.toward?.join();
   };
   if (![...sketch.dimensions, ...sketch.constraints].some(isNew)) return sketch;
-  const change = <Rule extends Dimension | Constraint>(rule: Rule): Rule =>
-    isNew(rule) ? { ...rule, ...sides.get(rule.id) } : rule;
+  const change = <Rule extends Dimension | Constraint>(rule: Rule): Rule => {
+    if (!isNew(rule)) return rule;
+    const said = sides.get(rule.id);
+    const next = { ...rule, ...said };
+    // The old one was about the old side.
+    if (said?.side && !said.toward && "toward" in next) delete next.toward;
+    return next;
+  };
   return {
     ...sketch,
     constraints: sketch.constraints.map(change),

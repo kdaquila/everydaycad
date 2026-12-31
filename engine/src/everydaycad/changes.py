@@ -821,6 +821,8 @@ class _Words:
             if b is None:
                 return f"{_capital(thing)} no longer says which side it is on."
             return f'{_capital(thing)} is now on the side "{b}" of what it measures to.'
+        if field == "toward" and path[-2] == "constraints":
+            return f"{_capital(thing)} is now further around what it touches."
         if field in {"side", "touches"} and path[-2] == "constraints":
             if b is None:
                 return f"{_capital(thing)} no longer says how it touches."

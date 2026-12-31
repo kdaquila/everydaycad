@@ -13,7 +13,8 @@ of something round, or the way that a curve bends away from it. From something r
 is the way from its center to the line, to the place where a curve touches it, or to
 the center of the other round one. That one also says whether it touches from the
 outside, lies inside or goes around. It can roll along, but not to the other side while
-nobody changes the sketch: `let_go` is for when someone does.
+nobody changes the sketch: `let_go` is for when someone does. Two answers can both be on
+the side that the words say, so `toward` has the exact way, and the nearest one counts.
 """
 
 import math
@@ -30,6 +31,7 @@ from everydaycad.format_types import (
     Sketch,
 )
 from everydaycad.outside import Outside, with_outside
+from everydaycad.placing import Triple
 from everydaycad.relations import (
     Place,
     Segment,
@@ -38,10 +40,12 @@ from everydaycad.relations import (
     centers,
     drawn,
     is_fixed,
+    items_of,
+    points_of,
     segments,
     toward,
 )
-from everydaycad.told import along
+from everydaycad.told import along, said_way
 
 type Rule = Constraint | Dimension
 type Touches = Literal["outside", "inside", "around"]
@@ -53,6 +57,8 @@ NEAR = 1e-5
 """Closer than this, in mm, it is on neither side."""
 STEPS = 200
 """In how many parts a curve is looked at, to find where it touches something."""
+ROUGHLY = 1e-4
+"""How far the exact way can be from what the words say, and still need no saying."""
 FLAT = 0.1
 """How much of the way along a curve can go away from what it touches at its end."""
 
@@ -64,6 +70,8 @@ class Said:
     side: str | None = None
     """None if it is on neither."""
     touches: Touches | None = None
+    toward: Triple | None = None
+    """The exact way, if the side is only roughly that."""
 
 
 def has_side(rule: Rule) -> bool:
@@ -85,14 +93,18 @@ def sides_in(sketch: Sketch, outside: Outside, place: Place) -> dict[str, Said]:
         return {}
     found: dict[str, Said] = {}
     for rule in (*full.dimensions, *full.constraints):
-        side = None
+        side = toward = None
         if way := _way(full, all, rule):
             size = math.hypot(*way)
             x, y, z = (
                 (way[0] * a + way[1] * b) / size for a, b in zip(*axes, strict=True)
             )
             side = along((x, y, z))
-        said = Said(side, _touching(full, all, rule))
+            if _is_around(full, rule):
+                exact = round(x, 4) + 0.0, round(y, 4) + 0.0, round(z, 4) + 0.0
+                words = zip(exact, said_way(side), strict=True)
+                toward = exact if any(abs(a - b) > ROUGHLY for a, b in words) else None
+        said = Said(side, _touching(full, all, rule), toward)
         if said != Said():
             found[rule.id] = said
     return found
@@ -120,18 +132,68 @@ def on_wrong_side(sketch: Sketch, place: Place) -> SketchError | None:
     return None
 
 
-def brought_over(sketch: Sketch, place: Place) -> Place | None:
-    """All of the sketch moved, so that the first thing that isn't on the side it says
-    is as far on the other side. None if they all are where they should be."""
-    for _, (x, y) in _astray(sketch, place, NEAR):
-        if math.hypot(x, y) <= NEAR:
+def brought_over(sketch: Sketch, place: Place, *, alone: bool = False) -> Place | None:
+    """Where the sketch could start, with what isn't on the side it says moved there. A
+    tangent goes right to where it touches. All that hangs together with it goes along,
+    or only the shape itself if it goes `alone`. None if nothing has to move."""
+    points = dict(place.points)
+    moved: set[str] = set()
+    for rule, (x, y) in _astray(sketch, place, NEAR):
+        pair = _pair(rule)
+        if pair is None or math.hypot(x, y) <= NEAR:
             continue
-        points = {
-            id: at if is_fixed(id) else (at[0] + x, at[1] + y)
-            for id, at in place.points.items()
-        }
-        return replace(place, points=points)
-    return None
+        group = _hanging(sketch, pair[0], alone=alone)
+        if group & moved:
+            continue  # The next time.
+        moved |= group
+        for id in group & points.keys():
+            points[id] = points[id][0] + x, points[id][1] + y
+    return replace(place, points=points) if moved else None
+
+
+def _hanging(sketch: Sketch, id: str, *, alone: bool) -> set[str]:
+    """What moves along with something: its points and its drawing, and if it isn't
+    `alone` also all that shapes and constraints tie to that."""
+    drawn_as: dict[str, set[str]] = {}
+    groups: list[set[str]] = []
+    for shape in sketch.shapes:
+        if is_fixed(shape.id):
+            continue
+        ids = {shape.id, *points_of(shape)}
+        if not alone or shape.id == id:
+            groups.append(ids)
+        if shape.drawing is not None:
+            drawn_as.setdefault(shape.drawing, set()).update(ids)
+    groups += drawn_as.values()
+    if not alone:
+        rules = (*sketch.constraints, *sketch.dimensions)
+        groups += [{it for it in items_of(rule) if not is_fixed(it)} for rule in rules]
+    tied = {id}
+    while near := [group for group in groups if group & tied]:
+        groups = [group for group in groups if not group & tied]
+        tied = tied.union(*near)
+    return tied
+
+
+def off_course(sketch: Sketch, place: Place) -> float:
+    """How far the worst tangent to something round is from the way that it says. It is
+    0 if they all are right there, and 2 for one on the opposite side."""
+    worst = 0.0
+    for rule in sketch.constraints:
+        said = place.points.get(toward(rule.id))
+        if not said or not any(said) or not _is_around(sketch, rule):
+            continue
+        way = _way(sketch, place, rule)
+        if way:
+            size = math.hypot(*said) * math.hypot(*way)
+            worst = max(worst, 1 - _dot(said, way) / size)
+    return worst
+
+
+def _is_around(sketch: Sketch, rule: Rule) -> bool:
+    """Whether this is a tangent to something round outside."""
+    pair = _pair(rule) if rule.kind == "tangent" else None
+    return pair is not None and pair[1] in centers(sketch)
 
 
 def let_go(sketch: Sketch) -> Sketch | None:
@@ -151,7 +213,7 @@ def let_go(sketch: Sketch) -> Sketch | None:
     if not any(map(is_loose, sketch.constraints)):
         return None
     rules = [
-        it.model_copy(update={"side": None}) if is_loose(it) else it
+        it.model_copy(update={"side": None, "toward": None}) if is_loose(it) else it
         for it in sketch.constraints
     ]
     return sketch.model_copy(update={"constraints": rules})
@@ -160,8 +222,9 @@ def let_go(sketch: Sketch) -> Sketch | None:
 def _astray(
     sketch: Sketch, place: Place, least: float
 ) -> Collection[tuple[Rule, Spot]]:
-    """What is less than this far on the side it says, with how far to move the sketch
-    to put that right."""
+    """What is less than this far on the side it says, with how far to move it to put
+    that right. If `least` is above 0, that is every tangent, as one that is far away on
+    its side doesn't touch either."""
     found: list[tuple[Rule, Spot]] = []
     for rule in (*sketch.dimensions, *sketch.constraints):
         said = place.points.get(toward(rule.id))
@@ -198,12 +261,14 @@ def _back(
     if own not in lines and own not in rounds and other in lines:
         # A curve bends the same way wherever it is. So it has to touch elsewhere.
         spots = _touches_at(sketch, place, own, other)
+        if least > 0 and (fine := [it for it in spots if _dot(it.bends, said) > 0]):
+            return -fine[0].way[0], -fine[0].way[1]
         if not spots or _dot(spots[0].bends, said) >= 0:
             return None
         better = next((it for it in spots if _dot(it.bends, said) > 0), None)
         return (-better.way[0], -better.way[1]) if better else (0.0, 0.0)
     way = _way(sketch, place, rule) or (0.0, 0.0)
-    if _dot(said, way) >= least:
+    if least < 0 and _dot(said, way) >= least:
         return None
     if least < 0 and _is_within(rule) and math.hypot(*way) <= NEAR:
         return None  # around the same center
@@ -213,6 +278,8 @@ def _back(
         if own in rounds:
             mine = place.radii[own]
             far = abs(far - mine) if _is_within(rule) else far + mine
+    elif own in rounds:
+        far = place.radii[own]
     return said[0] * far - way[0], said[1] * far - way[1]
 
 

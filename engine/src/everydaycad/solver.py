@@ -57,7 +57,7 @@ from everydaycad.relations import (
     segments,
     settled,
 )
-from everydaycad.whichside import brought_over, on_wrong_side
+from everydaycad.whichside import brought_over, off_course, on_wrong_side
 
 __all__ = [
     "CLOSE_ENOUGH",
@@ -77,6 +77,8 @@ BARELY = 0.01  # mm, how far things may shift when a sketch is all but solved
 NEAR_BY = 0.5  # mm, how far things can go in one step of a drag without a second look
 LEVER = 4  # or how many times as far as the curve itself
 OVER = 3  # times that a drawing is brought over to another side, before giving up
+ON_COURSE = 1 - math.cos(math.radians(1))  # how far a tangent can roll unnoticed
+CLEARLY = math.sin(math.radians(3))  # how much of a corner can turn the other way
 HALVINGS = 3  # of the way, to find out whether something jumps
 FIRM = 1e-3  # how much more easily the rest moves than a curve that is being shaped
 
@@ -130,24 +132,62 @@ def solve(sketch: Sketch, formulas: Formulas) -> SolvedSketch:
 
 
 def _solve_near(sketch: Sketch, formulas: Formulas, start: Place) -> SolvedSketch:
-    """What is outside can have moved past what is measured to it. If that is in the
-    way, the whole drawing starts on the other side of it."""
+    """What is outside can have moved past what is tied to it. If that is in the way, or
+    leaves a tangent further around something than it says, that also starts where it
+    should be. The best answer is one that turns no corner over, and then the one
+    nearest to what the tangents say."""
+    found: list[SolvedSketch] = []
+    wrong: SketchError | None = None
     try:
-        return _solve_from(sketch, formulas, start)
-    except SketchError:
-        near = brought_over(sketch, start)
-        if near is None:
-            raise
-        # What is next to what in the drawing still goes by how it was drawn.
-        rules = relations(sketch, formulas, start)
+        found.append(_solve_from(sketch, formulas, start))
+    except SketchError as error:
+        wrong = error
+    if found and off_course(sketch, found[0]) <= ON_COURSE:
+        return found[0]
+    # What is next to what in the drawing still goes by how it was drawn.
+    rules = relations(sketch, formulas, start)
+    for alone in (False, True):
+        near, there = start, None
         for _ in range(OVER):
-            with suppress(SketchError):
-                return _solve_from(sketch, formulas, near, rules)
             # What it touches can be past it in two ways, as with a corner.
-            near = brought_over(sketch, near)
+            near = brought_over(sketch, near, alone=alone)
             if near is None:
                 break
-        raise
+            with suppress(SketchError):
+                there = _solve_from(sketch, formulas, near, rules)
+                found.append(there)
+                break
+        # What goes along can be held somewhere else, and turn over there.
+        if near is start or (there and not _turned_over(sketch, start, there)):
+            break
+    if found:
+        return min(
+            found,
+            key=lambda it: (_turned_over(sketch, start, it), off_course(sketch, it)),
+        )
+    raise wrong or SketchError("This sketch can't be solved.")
+
+
+def _turned_over(sketch: Sketch, start: Place, solved: Place) -> int:
+    """How many corners between two lines bend the other way than they were drawn."""
+    ends: dict[str, list[str]] = {}
+    for a, b in segments(sketch).values():
+        if not is_fixed(a) and not is_fixed(b):
+            ends.setdefault(a, []).append(b)
+            ends.setdefault(b, []).append(a)
+
+    def bend(place: Place, corner: str, a: str, b: str) -> float:
+        (x, y), (ax, ay), (bx, by) = (place.points[it] for it in (corner, a, b))
+        ax, ay, bx, by = ax - x, ay - y, bx - x, by - y
+        return (ax * by - ay * bx) / (math.hypot(ax, ay) * math.hypot(bx, by) or 1)
+
+    count = 0
+    for corner, others in ends.items():
+        for n, a in enumerate(others):
+            for b in others[n + 1 :]:
+                was, now = (bend(it, corner, a, b) for it in (start, solved))
+                count += min(abs(was), abs(now)) > CLEARLY and was * now < 0
+    return count
 
 
 def _check_drawings(sketch: Sketch, formulas: Formulas, start: Place) -> None:
