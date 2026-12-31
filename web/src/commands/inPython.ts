@@ -107,7 +107,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   conic: ["Sketch.conic"],
   point: ["Sketch.point"],
   construction: ["Sketch.set_construction"],
-  project: ["Sketch.project", "Sketch.project_face"],
+  project: ["Sketch.project", "Sketch.project_face", "Sketch.quarters"],
   trace: ["Sketch.trace", "Sketch.place_picture", "Sketch.scale_picture", "Sketch.remove_picture"],
   extrude: ["Part.extrude", "Part.extrude(widths)", "Part.cut", "Part.cut(taper)"],
   editExtrude: [

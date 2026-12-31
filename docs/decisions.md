@@ -156,6 +156,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Mirror, copy and paste, project outside edges, and trace a picture.
 - Constraints, dimensions and Project can use the points and lines of an earlier sketch, as they can with edges of parts. Only an earlier one, so nothing goes round in a circle.
 - Project takes one edge, or all edges around a face in one click. Each then follows its own edge, and the file says nothing of the face, so a hole that comes later doesn't come in by itself. If one of them can't be in the sketch, none come in.
+- A circle or ellipse that a sketch sees at a slant comes in as four conics, joined smoothly where it is longest and shortest. A sketch has no ellipse of its own. If it turns so much that it isn't clear which of the four is which, it is flagged, and picking it again replaces all four.
 - Constraints and dimensions can also use corners of parts, and planes, axes, points and coordinate systems made before the sketch. A plane has to stand straight up from it, and is a line there. A coordinate system is only its point. These show while a tool can use them, and one that can't be used says why.
 - A distance to a line outside the sketch, such as an edge, or a horizontal or vertical one to a point there, stays on its side of that when the part changes. If that can't be, it is flagged, and it never jumps over.
 - Pictures to trace stay beside the file, in a folder called `pictures`. The file only has their name and place, so it stays small. Whoever moves the file has to take that folder along.
