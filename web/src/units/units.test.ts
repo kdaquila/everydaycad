@@ -5,7 +5,7 @@ import { newFile } from "@/state/edits";
 
 import { clearly, hasNoUnit, plainSize, toFile } from "./formula";
 import { lengthsIn } from "./lengths";
-import { lengthsNow } from "./now";
+import { gridNow, gridStep, lengthsNow } from "./now";
 import { inUnit } from "./said";
 import { changeSettings, restoreSettings, SETTINGS, useSettings } from "./settings";
 
@@ -14,6 +14,8 @@ const [fractions, decimals, metric] = [
   lengthsIn("in", false),
   lengthsIn("mm", true),
 ];
+
+const inches = (count: number) => count * 25.4;
 
 const VARIABLES = [
   { name: "width", value: "24 in" },
@@ -136,6 +138,68 @@ test("what is dragged and the grid go in steps that suit the unit", () => {
   ]);
 });
 
+test("far away, a chosen grid has fewer lines, and all of them are on it", () => {
+  const drawn = (lengths: typeof fractions, chosen: number, distances: number[]) =>
+    distances.map((far) => {
+      const { square, strong } = lengths.gridOf(chosen, far);
+      return `${lengths.size(square)} x ${strong}`;
+    });
+  expect(drawn(metric, 1, [5, 79, 80, 800])).toEqual(["1 x 10", "1 x 10", "10 x 10", "100 x 10"]);
+  expect(drawn(metric, 2, [20, 300])).toEqual(["2 x 5", "10 x 10"]);
+  expect(drawn(metric, 25, [20, 3000])).toEqual(["25 x 4", "100 x 10"]);
+  // No round number is a multiple of these, or not soon enough.
+  expect(drawn(metric, 0.3, [20, 270])).toEqual(["0.3 x 10", "30 x 10"]);
+  expect(drawn(fractions, inches(1 / 16), [30, 200, 2000, 9000])).toEqual([
+    "1/16 x 16",
+    "1/4 x 4",
+    "1 x 12",
+    "12 x 10",
+  ]);
+  expect(drawn(fractions, inches(1 / 2), [200])).toEqual(["1/2 x 2"]);
+  expect(drawn(decimals, inches(0.25), [200, 2000])).toEqual(["0.25 x 4", "1 x 10"]);
+
+  for (const [lengths, sizes] of [
+    [metric, [0.01, 0.7, 1.6, 5]],
+    [fractions, [3 / 32, 1 / 3, 5].map(inches)],
+    [decimals, [0.03, 1 / 16].map(inches)],
+  ] as const)
+    for (const chosen of [...sizes, ...lengths.gridChoices])
+      for (let far = 2; far <= 20_000; far *= 1.7) {
+        const { square } = lengths.gridOf(chosen, far);
+        expect(square / chosen).toBeCloseTo(Math.round(square / chosen), 2);
+        // Neither a gray area with a small patch of grid, nor nearly nothing.
+        expect(square).toBeGreaterThanOrEqual((far / 80) * 0.98);
+        expect(square).toBeLessThan(Math.max(far / 4.9, chosen * 1.01));
+      }
+});
+
+test("what is wrong with a size for the grid", () => {
+  expect([0, -1].map((size) => metric.whyNotGrid(size))).toEqual(
+    Array(2).fill("This has to be more than 0."),
+  );
+  expect(metric.whyNotGrid(0.001)).toBe("This can be no less than 0.01 mm.");
+  expect(metric.whyNotGrid(1e9)).toBe("This can be no more than 100,000 mm.");
+  expect([0.01, 7, 100_000].map((size) => metric.whyNotGrid(size))).toEqual(
+    Array(3).fill(undefined),
+  );
+});
+
+test("a chosen grid is kept for each unit, and without one it follows the zoom", () => {
+  openForTest();
+  expect(gridNow(270)).toEqual({ size: 10, usual: 10, square: 10, strong: 10 });
+  changeSettings({ grids: { mm: 2 } });
+  expect(gridNow(270)).toEqual({ size: 2, usual: 10, square: 10, strong: 10 });
+  expect(gridStep(20)).toEqual({ size: 2, usual: 1 });
+  openForTest({ ...newFile("Shelf"), unit: "in" });
+  expect(gridStep(200).size).toBe(6.35);
+
+  restoreSettings();
+  expect(useSettings.getState().grids).toEqual({ mm: 2 });
+  localStorage.setItem(SETTINGS, '{"grids":{"mm":0,"in":"1"}}');
+  restoreSettings();
+  expect(useSettings.getState().grids).toEqual({});
+});
+
 test("each file has its unit, and the settings are kept on this computer", () => {
   openForTest({ ...newFile("Shelf"), unit: "in" });
   expect(lengthsNow()).toBe(fractions);
@@ -145,8 +209,8 @@ test("each file has its unit, and the settings are kept on this computer", () =>
   expect(lengthsNow().unit).toBe("mm");
 
   restoreSettings();
-  expect(useSettings.getState()).toEqual({ unit: "in", hasFractions: false });
+  expect(useSettings.getState()).toEqual({ unit: "in", hasFractions: false, grids: {} });
   localStorage.setItem(SETTINGS, '{"unit":"miles"}');
   restoreSettings();
-  expect(useSettings.getState()).toEqual({ unit: "mm", hasFractions: true });
+  expect(useSettings.getState()).toEqual({ unit: "mm", hasFractions: true, grids: {} });
 });

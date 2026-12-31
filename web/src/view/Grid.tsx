@@ -10,7 +10,7 @@ import {
 
 import { ORIGIN_PLANES, toSketch, toSpace, turnOnto } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
-import { lengthsNow } from "@/units/now";
+import { gridNow } from "@/units/now";
 
 import { themeColor } from "./themeColor";
 import { useView } from "./view";
@@ -51,7 +51,7 @@ function gridWith(strongEach: number) {
 }
 
 /**
- * A grid that changes size with the zoom and follows the view. It is on the ground, a hair below
+ * A grid that follows the view. Its size does too, unless someone chose one. It is on the ground, a hair below
  * zero, so lines drawn there cover it. While sketching it is in the sketch, over the parts.
  */
 export function Grid() {
@@ -62,13 +62,14 @@ export function Grid() {
 
   useFrame(() => {
     const { target, distance } = useView.getState().pose;
-    const { step, strong } = lengthsNow().grid(distance);
-    const snap = (value: number) => Math.round(value / step / strong) * step * strong;
+    const { square, usual, strong } = gridNow(distance);
+    const snap = (value: number) => Math.round(value / square / strong) * square * strong;
     if (lines.current) lines.current.geometry = gridWith(strong);
-    group.current?.scale.setScalar(step);
+    group.current?.scale.setScalar(square);
     const [x, y] = toSketch(plane, target);
     const middle = toSpace(plane, [snap(x), snap(y)]);
-    group.current?.position.copy(middle).addScaledVector(plane.out, -step * 0.02);
+    // By the zoom, as a hair of a large square would be too much from close by.
+    group.current?.position.copy(middle).addScaledVector(plane.out, -usual * 0.02);
   });
 
   return (

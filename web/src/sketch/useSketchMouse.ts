@@ -102,7 +102,7 @@ function spotAt(element: HTMLElement, event: Mouse): Spot | undefined {
   const { pose } = useView.getState();
   const how = {
     isOn: isSnapping !== event.ctrlKey,
-    step: { size: gridStep(pose.distance), shows: useWindow.getState().showGrid },
+    step: { ...gridStep(pose.distance), shows: useWindow.getState().showGrid },
     toPixel: (spot: Position) => toPixel(plane, spot, lens),
   };
   const grid = snap(hit.at, { points: [], lines: [] }, how);

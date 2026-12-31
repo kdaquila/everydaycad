@@ -15,6 +15,7 @@ import { canUndo, hasUnsavedDraft, openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
+import { lengthsNow } from "./now";
 import { changeSettings, restoreSettings } from "./settings";
 import { forFile, isWithoutUnit } from "./typing";
 
@@ -59,12 +60,12 @@ test("Units in the File menu changes how the open file is shown, in one step to 
   expect((await screen.findByRole("menuitem", { name: /Millimeters/ })).textContent).toContain("✓");
   await user.click(screen.getByRole("menuitem", { name: /Inches/ }));
   expect(openFile()).toEqual({ ...file, unit: "in" });
-  expect(screen.getByText(/^Grid .* in$/)).toBeTruthy();
+  expect(lengthsNow().unit).toBe("in");
 
   act(() => void undo());
   expect(openFile()).toBe(file);
   expect(canUndo()).toBe(false);
-  expect(screen.getByText(/^Grid .* mm$/)).toBeTruthy();
+  expect(lengthsNow().unit).toBe("mm");
 });
 
 test("a variable keeps being a length, or a number without a unit", () => {

@@ -34,7 +34,7 @@ export const landOn = (
     {
       ...how,
       step: {
-        size: gridStep(useView.getState().pose.distance),
+        ...gridStep(useView.getState().pose.distance),
         shows: useWindow.getState().showGrid,
       },
     },

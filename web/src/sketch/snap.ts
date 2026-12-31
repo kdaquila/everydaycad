@@ -126,13 +126,13 @@ export function snap(
     toPixel,
   }: {
     isOn: boolean;
-    /** The squares that show, in millimeters, or nothing without a grid. */
-    step: { size: number; shows: boolean };
+    /** The squares in millimeters, whether they show, and the size that suits the zoom. */
+    step: { size: number; usual: number; shows: boolean };
     toPixel: (spot: Position) => { x: number; y: number };
   },
 ): Snapped {
   // Half squares, or fine enough to look free.
-  const unit = step.size / (isOn && step.shows ? 2 : 100);
+  const unit = isOn && step.shows ? step.size / 2 : step.usual / 100;
   const round = (value: number) => Math.round(value / unit) * unit;
   /** The grid can move it onto a point, such as the end of a line. */
   const pointAt = (spot: Position) => targets.points.find((each) => isAt(each.at, spot));

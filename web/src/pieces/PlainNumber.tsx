@@ -14,6 +14,7 @@ export function PlainNumber({
   problemWith,
   onDone,
   isFirst,
+  isDisabled,
 }: {
   label: string;
   unit: string;
@@ -22,11 +23,14 @@ export function PlainNumber({
   onDone: (value: number) => void;
   /** Whether to type in it right away. */
   isFirst?: boolean;
+  isDisabled?: boolean;
 }) {
   const [typed, setTyped] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (isFirst) field.current?.focus();
+    if (!isFirst) return;
+    field.current?.focus();
+    field.current?.select();
   }, [isFirst]);
   const lengths = useLengths();
   const isInches = unit === "mm" && lengths.isInches;
@@ -54,6 +58,7 @@ export function PlainNumber({
       inputMode={isInches ? "text" : "decimal"}
       value={shown}
       ref={field}
+      disabled={isDisabled}
       onChange={setTyped}
       onBlur={finish}
       problem={typed === undefined || isEmpty ? undefined : problem(numberIn(typed))}
