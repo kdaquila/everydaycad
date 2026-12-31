@@ -32,6 +32,7 @@ from everydaycad.joints import Tie
 from everydaycad.message_types import Measure, Measured, Pictures, Previewed, Shapes
 from everydaycad.repeating import is_of_parts
 from everydaycad.syncing import sync
+from everydaycad.system_libraries import MissingLibraries
 
 if TYPE_CHECKING:
     from everydaycad.api import Model
@@ -324,7 +325,7 @@ class Worker:
             await asyncio.to_thread(process.start)
             theirs.close()  # Or its end would never seem to close.
             loaded = await self._receive(ours)
-            self._hear(loaded or Loaded("It stopped while loading."))
+            self._hear(loaded or Loaded("The CAD libraries stopped while loading."))
             if not isinstance(loaded, Loaded) or loaded.error:
                 return False
             while await self._do(await self._next(), ours):
@@ -694,9 +695,12 @@ def work(pipe: Pipe, load: Callable[[], None]) -> None:
         error = None
         try:
             load()
+        except MissingLibraries as failure:
+            log.error("%s", failure)
+            error = str(failure)
         except Exception as failure:
             log.exception("The CAD libraries didn't load.")
-            error = str(failure)
+            error = f"The CAD libraries didn't load: {failure}"
         pipe.send(Loaded(error))
         if not error:
             from everydaycad.blend import prepare

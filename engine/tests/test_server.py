@@ -40,6 +40,7 @@ from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
 from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
+from everydaycad.system_libraries import MissingLibraries
 from everydaycad.worker import (
     After,
     Answer,
@@ -1018,7 +1019,7 @@ def test_says_when_the_engine_does_not_load(tmp_path: Path):
         ws = await browser.connect()
         news = await hear(ws, wait=60)
         assert news["status"] == "failed"
-        assert "no such library" in news["message"]
+        assert news["message"] == "The CAD libraries didn't load: no such library"
         opened = await ask(ws, kind="open", name=NAME)
         reply = await ask(ws, kind="preview", name=NAME, file=opened["file"])
         assert reply["kind"] == "previewed"
@@ -1027,6 +1028,24 @@ def test_says_when_the_engine_does_not_load(tmp_path: Path):
         assert reply["about"] == "The CAD engine isn't running."
 
     run(tmp_path, test, broken)
+
+
+def lacking() -> None:
+    raise MissingLibraries("Install them with this command")
+
+
+def test_says_when_system_libraries_are_missing(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+):
+    async def test(browser: Browser) -> None:
+        news = await hear(await browser.connect(), wait=60)
+        assert news["status"] == "failed"
+        assert news["message"] == "Install them with this command"
+
+    run(tmp_path, test, lacking)
+    printed = capfd.readouterr().err
+    assert "Install them with this command" in printed
+    assert "Traceback" not in printed
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,11 @@ def test_what_a_name_is_made_of_stays_from_old_to_new():
         "g/side(a/tip(s10(w1))+a/tip(s2)+a/top)"
     )
     assert format.in_order("a/l4 & a/l12", steps) == "a/l4 & a/l12"
+    # The sides of an axis that one line has. The page does the same, in edits.test.ts.
+    sides = "f/corner(a/l3+a/l1(start)+a/l2(start)+a/l1(end))"
+    assert format.in_order(sides, steps) == (
+        "f/corner(a/l1(end)+a/l1(start)+a/l2(start)+a/l3)"
+    )
 
 
 def test_a_corner_is_found_after_its_line_got_another_id():
