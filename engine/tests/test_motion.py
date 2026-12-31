@@ -1,5 +1,6 @@
 """Dragging a sketch, and swaying what is loose in it."""
 
+import itertools
 import math
 import random
 from collections.abc import Callable
@@ -416,6 +417,85 @@ def test_what_only_seems_to_move_is_left_out(drawing: Drawing):
     assert it.freedoms == 1  # As planegcs counts them too.
     assert it.list_freedoms() == []
     assert it.list_stuck() == [["p2"]]
+
+
+@pytest.mark.parametrize("degrees", [0, 45, 100])
+def test_a_flat_parallelogram_on_a_slant(degrees: float):
+    drawing = Drawing()
+    way = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    a, b, c, d = (
+        drawing.point(5 + r * way[0], 7 + r * way[1]) for r in (0, 30, 40, 10)
+    )
+    for start, end, length in ((a, d, 10), (b, c, 10), (d, c, 30)):
+        drawing.size("distance", length, drawing.line(start, end))
+    it = motion(held(drawing, a, b))
+    assert it.list_freedoms() == [["p3", "p4"], ["p3", "p4"]]
+    assert [len(it.sway(n).frames) for n in range(2)] == [21, 21]
+
+
+def test_three_wheels_that_only_turn_together():
+    """Two may turn the same way and one the other, but none can alone."""
+    drawing = Drawing()
+    centers = [drawing.point(30 * n, 0) for n in range(3)]
+    pins = [drawing.point(30 * n + 10, 0) for n in range(3)]
+    for center, pin in zip(centers, pins, strict=True):
+        drawing.size("distance", 10, drawing.line(center, pin))
+    for one, next in itertools.pairwise(pins):
+        drawing.size("distance", 30, drawing.line(one, next))
+    sketch, it = held(drawing, *centers).sketch(), motion(drawing)
+    assert it.list_freedoms() == [pins] * 3
+    assert it.list_stuck() == []
+    for number in range(3):
+        sway = it.sway(number)
+        assert len(sway.frames) == 21
+        for frame in sway.frames:
+            whole = Place(it.start.points | frame.points, it.start.radii)
+            assert worst(sketch, whole) < 1e-8
+
+
+@pytest.mark.parametrize(
+    ("drawing", "item", "to", "beyond"),
+    [
+        (straight_lever("y"), "p3", (12, 0), (25, 0)),
+        (crank_at_its_highest(), "p3", (0, -28), (0, -15)),
+    ],
+)
+def test_a_slider_at_its_dead_center_can_be_pulled(
+    drawing: Drawing, item: str, to: Spot, beyond: Spot
+):
+    """It moves one way only, and there it starts off slower than all the rest."""
+    sketch, it = drawing.sketch(), motion(drawing)
+    drag = it.grab(item)
+    start = drag.at
+    assert (drag.can_move, drag.held_by) == (True, [])
+    drag.pull(beyond)
+    assert drag.at == pytest.approx(start)
+    for n in range(1, 11):
+        before = drag.place
+        part = [a + (b - a) * n / 10 for a, b in zip(start, to, strict=True)]
+        drag.pull((part[0], part[1]))
+        assert drag.at == pytest.approx(part, abs=1e-3)
+        assert worst(sketch, drag.place) < 1e-8
+        assert not flips(sketch, before, drag.place)
+
+
+def test_a_drag_that_starts_off_in_vain_chooses_again():
+    drag = motion(half_circle()).grab("p3")
+    drag.pull((0.5, 0))
+    assert drag.at == pytest.approx((0, 0))
+    drag.pull((0, 4))
+    assert drag.at == pytest.approx((0, 4), abs=1e-3)
+
+
+def test_a_circle_as_big_as_a_half_circle_only_grows():
+    drawing = half_circle()
+    center = drawing.point(40, 0)
+    drawing.rule("equal", "a1", drawing.circle(center, 10))
+    it = motion(held(drawing, center))
+    for to, at in ((55, 55), (45, 50)):
+        drag = it.grab("o2", (50, 0))
+        drag.pull((to, 0))
+        assert drag.at == pytest.approx((at, 0), abs=1e-3)
 
 
 def test_a_constraint_that_says_nothing_new_about_a_half_circle():
