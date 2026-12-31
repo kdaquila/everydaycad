@@ -53,8 +53,8 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `at`, `other_at` | Where the joint is on this node and on the node of the other part, in meters, each in that node's own space. Relationships don't have these. |
   | `axis`, `min`, `max` | Only for a hinge, and the same as in `extras.hinge`, for this part |
 
-- **Materials** use what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for anything clear, such as acrylic. All built-in ones but plain also have a [texture](#textures).
-  - A coat and a sheen are the extensions `KHR_materials_clearcoat` and `KHR_materials_sheen`. They are only there if a material has them, and never required, so a program that doesn't know them shows the part without. glTF has no amount for a sheen, so half of one is a sheen in half as bright a color.
+- **Materials** use what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for anything clear, such as acrylic. Many built-in ones also have a [texture](#textures).
+  - A coat and a sheen are the extensions `KHR_materials_clearcoat` and `KHR_materials_sheen`. Only some finishes have them, such as `varnished oak` and `velvet`. They are never required, so a program that doesn't know them shows the part without. glTF has no amount for a sheen, so half of one is a sheen in half as bright a color.
   - Blender 5.3 reads both, as Coat and Sheen of its Principled BSDF, with the same numbers. Godot 4.8 opens the file, and leaves both out.
   - Each has the name of the part's material, such as `brass` or "Red plastic", and the same name in `extras.material`. Parts with the same material share it. The numbers are those for Realistic. The color for Shaded isn't in the file.
   - The plain material, which every new part has, is called `plain` and has no `extras`, as nobody said what the part is made of.

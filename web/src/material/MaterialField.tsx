@@ -31,7 +31,7 @@ export function MaterialField({
   }>();
   const ids = parts.map(({ id }) => id);
   const original = originalOf(chosen);
-  const isFollowing = original !== undefined && areFollowing(parts);
+  const isFollowing = Boolean(original) && areFollowing(parts);
   const groups = () => {
     const own = (file.materials ?? []).map(({ id, name }) => ({
       material: id,
@@ -59,7 +59,7 @@ export function MaterialField({
         file={file}
         shown={current}
         name={current === null ? "Different materials" : materialName(file, current)}
-        note={current !== null && areFollowing(parts) ? "(as original)" : undefined}
+        note={isFollowing ? "(as original)" : undefined}
         groups={groups}
         onCustom={() => customMaterial(ids)}
         onPick={({ material }) => setMaterial(ids, material || undefined)}

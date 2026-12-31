@@ -80,7 +80,7 @@ model = new("Rail")
 model.add_document("Library")
 model.set_variable("reach", 60)
 frame, hammer = bar(model, "Frame"), bar(model, "Hammer", 20)
-hammer.material, hammer.description = "wood", "Along the grain"
+hammer.material, hammer.description = "oak", "Along the grain"
 frame.turn(35, around=(1, 2, 0))
 frame.move((3, 4, 5))
 jack = model.insert_part(bar(model, "Bar", 0, "library"), document="rail", name="Jack")

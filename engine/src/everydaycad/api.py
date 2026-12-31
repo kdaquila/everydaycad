@@ -770,13 +770,13 @@ class Model(_Repeats["Part | Array"]):
         `add_material("Red felt", finish="felt", color="#c0392b")`. Without a color it
         has that of its finish. See `Material` for what each of these is."""
         if color is None:
-            color = looks.KNOWN[_finish(finish)].look.color
+            color = looks.KNOWN[finish].look.color
         id = format.new_id(self.file, "material", name)
         own = _make(
             ft.OwnMaterial,
             id=id,
             name=name,
-            finish=_finish(finish),
+            finish=finish,
             color=color,
             shaded_color=None if shaded_color == color else shaded_color,
         )
@@ -3302,11 +3302,13 @@ class Material:
     def finish(self) -> ft.BuiltInMaterial:
         """The built-in material that it is like in all but its color, such as "felt" or
         "glossy plastic". One that is built in is its own."""
-        return _finish(self._id) if self._own is None else self._own.finish
+        if self._own is None:
+            return cast(ft.BuiltInMaterial, self._id)
+        return self._own.finish
 
     @finish.setter
     def finish(self, finish: ft.BuiltInMaterial) -> None:
-        self._change(finish=_finish(finish))
+        self._change(finish=finish)
 
     @property
     def color(self) -> str:
@@ -3380,13 +3382,6 @@ class Material:
             it is self._own for it in self._model.file.materials or []
         ):
             raise ValueError(f'Material "{self.id}" isn\'t in this model any more.')
-
-
-def _finish(name: str) -> ft.BuiltInMaterial:
-    """One that is built in, by its name."""
-    if name in looks.KNOWN:
-        return cast(ft.BuiltInMaterial, name)
-    raise ValueError(f'There is no finish "{name}". {instead(name, looks.BUILT_IN)}')
 
 
 @works.only_where_it_works

@@ -10,9 +10,10 @@ from test_gltf import plates
 import everydaycad as ecad
 from everydaycad import format
 from everydaycad.changes import compare
-from everydaycad.format_types import Coat, EcadFile, OwnMaterial, RealisticLook
+from everydaycad.format_types import EcadFile, OwnMaterial
 from everydaycad.materials import (
     BUILT_IN,
+    KNOWN,
     PLAIN,
     dressed,
     from_color,
@@ -42,91 +43,60 @@ def test_a_new_part_has_the_plain_one_and_the_file_says_so(tmp_path: Path):
 
 def test_making_one_and_changing_every_part_that_has_it(tmp_path: Path):
     model, [a, b, c] = plates("A", "B", "C")
-    red = model.add_material("Red plastic", like="plastic", color="#c0392b")
+    red = model.add_material("Red plastic", finish="plastic", color="#c0392b")
     assert (red.id, red.name) == ("red-plastic", "Red plastic")
-    assert (red.roughness, red.metallic, red.opacity) == (0.38, 0, 1)
+    assert (red.finish, red.color, red.shaded_color) == ("plastic", "#c0392b", None)
     a.material = red
     b.material = "Red plastic"
     c.material = "brass"
     copy = model.insert_part(a)
     assert [it.id for it in red.parts] == ["a", "b", copy.id]
 
-    red.color, red.roughness, red.opacity = "#ff0000", 0.9, 0.5
+    red.color, red.finish = "#ff0000", "rubber"
     red.rename("Rubber")
     seen = dressed(model.file)
     assert seen["a"] == seen["b"] == seen[copy.id] != seen["c"]
     assert (seen["a"].look.color, seen["a"].look.shaded) == ("#ff0000", "#ff0000")
+    assert seen["a"].look.roughness == KNOWN["rubber"].look.roughness
     red.shaded_color = "#00ff00"
     assert dressed(model.file)["a"].look.shaded == "#00ff00"
 
     again = ecad.open(model.save(tmp_path / "a.ecad.json"))
     own = again.materials["Rubber"]
     assert again.parts["a"].material == own.id == "red-plastic"
-    assert (own.color, own.shaded_color, own.roughness) == ("#ff0000", "#00ff00", 0.9)
+    assert (own.color, own.shaded_color, own.finish) == ("#ff0000", "#00ff00", "rubber")
     own.shaded_color = None
-    assert '"shaded"' not in format.to_text(again.file)
+    assert '"shaded_color"' not in format.to_text(again.file)
 
 
-def test_a_coat_and_a_sheen_are_in_the_file_only_if_there_are_any(tmp_path: Path):
-    model, [a] = plates("A")
-    velvet = model.add_material("Velvet", coat=0.5, sheen=1, sheen_color="#ff8800")
-    a.material = velvet
-    assert (velvet.coat, velvet.coat_roughness) == (0.5, 0.1)
-    assert (velvet.sheen, velvet.sheen_roughness) == (1, 0.5)
-    velvet.coat_roughness, velvet.sheen_roughness = 0.2, 0.7
-
-    again = ecad.open(model.save(tmp_path / "a.ecad.json"))
-    [saved] = json.loads(format.to_text(again.file))["materials"]
-    assert saved["realistic"]["coat"] == {"amount": 0.5, "roughness": 0.2}
-    sheen = {"amount": 1, "roughness": 0.7, "color": "#ff8800"}
-    assert saved["realistic"]["sheen"] == sheen
-    own = again.materials["Velvet"]
-    copy = own.copy()
-    assert own._look == velvet._look == copy._look
-    copy.remove()
-
-    own.coat = 0
-    assert own.coat_roughness == 0.2  # for when it gets one again
-    own.coat_roughness = 0.1
-    own.sheen, own.sheen_roughness, own.sheen_color = 0, 0.5, "#ffffff"
-    text = format.to_text(again.file)
-    assert '"coat"' not in text and '"sheen"' not in text
-
-    for wrong in (-0.1, 1.1):
-        with pytest.raises(ValueError, match=r"^coat has to be at (most 1|least 0)"):
-            own.coat = wrong
-    with pytest.raises(
-        ValueError, match=r"^sheen_color .* six digits or small letters"
-    ):
-        own.sheen_color = "red"
-    with pytest.raises(ValueError, match=r"^sheen_roughness has to be at most 1"):
-        model.add_material("Wrong", sheen_roughness=1.5)
-    with pytest.raises(ValueError, match="built in, so it can't be changed"):
-        model.materials["felt"].sheen = 1
-
-
-def test_a_texture_stays_when_a_coat_is_set(tmp_path: Path):
+def test_the_file_only_has_the_finish_and_the_colors(tmp_path: Path):
     model, _ = plates("A")
-    own = model.add_material("Varnished", like="wood", coat=0.8)
-    own.sheen = 0.5
-    own.roughness = 0.6
-    assert (own.texture, own.coat, own.sheen) == ("wood", 0.8, 0.5)
-    own.texture = None
-    again = ecad.open(model.save(tmp_path / "a.ecad.json")).materials["Varnished"]
-    assert (again.texture, again.coat, again.sheen) == (None, 0.8, 0.5)
+    own = model.add_material("Curtain", finish="velvet", color="#335577")
+    assert own.copy().finish == "velvet"
+    own.shaded_color = "#335577"
+    text = model.save(tmp_path / "a.ecad.json").read_text("utf-8")
+    [saved, _] = json.loads(text)["materials"]
+    assert saved == {
+        **{"id": "curtain", "name": "Curtain", "finish": "velvet"},
+        **{"color": "#335577", "shaded_color": "#335577"},
+    }
+    # Without a color, it starts with that of its finish.
+    assert model.add_material("Desk", finish="oak").color == KNOWN["oak"].look.color
 
 
-def test_a_picture_leaves_out_coat_and_sheen(tmp_path: Path):
+@pytest.mark.parametrize("name", ["varnished walnut", "velvet"])
+def test_a_picture_shows_coat_and_sheen(tmp_path: Path, name: str):
     model, [a] = plates("A")
-    a.material = own = model.materials["plastic"].copy()
+    a.material = name
 
     def picture() -> bytes:
         path = tmp_path / "a.png"
         return model.picture(path, size=(80, 60), realistic=True).read_bytes()
 
     before = picture()
-    own.coat, own.sheen = 1, 1
-    assert picture() == before
+    bare = "oiled walnut" if name.startswith("varnished") else "matte paint"
+    a.material = model.add_material("Bare", finish=bare, color=KNOWN[name].look.color)
+    assert picture() != before
 
 
 def test_what_cannot_be():
@@ -137,13 +107,14 @@ def test_what_cannot_be():
     for change in (
         lambda: setattr(steel, "color", "#ffffff"),
         lambda: setattr(steel, "shaded_color", "#ffffff"),
+        lambda: setattr(steel, "finish", "brass"),
         lambda: steel.rename("Iron"),
         steel.remove,
     ):
         with pytest.raises(ValueError, match="built in, so it can't be changed"):
             change()
-    with pytest.raises(ValueError, match='no material "gold"'):
-        a.material = "gold"
+    with pytest.raises(ValueError, match='no material "tin"'):
+        a.material = "tin"
     with pytest.raises(ValueError, match="isn't in this model"):
         a.material = other
     with pytest.raises(ValueError, match="Every part has a material"):
@@ -152,9 +123,12 @@ def test_what_cannot_be():
     for wrong in ("red", "#ABCDEF", "#fff"):
         with pytest.raises(ValueError, match="six digits or small letters"):
             red.color = wrong
-    with pytest.raises(ValueError, match="at most 1"):
-        red.opacity = 2
-    assert (red.color, red.opacity) == ("#c0392b", 1)
+    with pytest.raises(ValueError, match=r'not "stel"\. Did you mean "steel"'):
+        red.finish = "stel"  # pyrefly: ignore[bad-argument-type]
+    with pytest.raises(ValueError, match=r'"terracotta", not "Red"\.$'):
+        model.add_material("Pink", finish="Red")  # pyrefly: ignore[bad-argument-type]
+    assert (red.color, red.finish) == ("#c0392b", "plain")
+    assert list(model.materials) == [*BUILT_IN, "red"]
     with pytest.raises(AttributeError, match="color of its material"):
         a.color  # type: ignore[attr-defined]  # noqa: B018
 
@@ -267,8 +241,8 @@ def test_old_copies_keep_how_they_looked():
     file, problems = format.read(OLD / "scissors.ecad.json")
     assert not problems
     [own] = file.materials or []
-    assert (own.name, own.realistic.color) == ("Yellow steel", "#d9a441")
-    assert own.realistic.metallic == 1  # as they have the material of their original
+    assert (own.name, own.color) == ("Yellow steel", "#d9a441")
+    assert own.finish == "steel"  # as they have the material of their original
     said = {it.id: it.material for home in file.documents for it in home.parts}
     assert said == {
         "link": "steel",
@@ -293,7 +267,7 @@ def test_equal_old_colors_share_one_and_ids_do_not_depend_on_the_rest():
         {"id": "b", "name": "B", "material": "plastic", **red},
         {"id": "c", "name": "C", **red},
         {"id": "d", "name": "D", "color": "#a9bccd"},
-        {"id": "e", "name": "E", "material": "wood", "color": "#d9a566"},
+        {"id": "e", "name": "E", "material": "wood", "color": KNOWN["oak"].look.color},
         {"id": "f", "name": "F"},
         {"id": "g", "name": "G", "material": "plastic", "color": "#e74c3c"},
     ]
@@ -308,7 +282,7 @@ def test_equal_old_colors_share_one_and_ids_do_not_depend_on_the_rest():
     said = [it.material for it in file.documents[0].parts]
     assert said == [
         *("red-plastic-c0392b", "red-plastic-c0392b", "red-c0392b"),
-        *("plain", "wood", "plain", "red-plastic-e74c3c"),
+        *("plain", "oak", "plain", "red-plastic-e74c3c"),
     ]
     file, _ = format.parse(old(parts[-1]))
     assert file.documents[0].parts[0].material == "red-plastic-e74c3c"
@@ -359,22 +333,82 @@ def test_what_a_color_from_another_program_becomes():
     assert from_color(None, None).material == PLAIN
     assert from_color(None, "Steel").material == "steel"
     assert from_color(None, "1.4301").material == PLAIN
+    assert from_color(None, "Wood").material == "oak"
     assert from_color("#a9adb3", "steel").material == "steel"  # nearly its own
     red = from_color("#c0392b", "plastic")
     assert (red.material, red.name) == (None, "Red plastic")
-    assert red.realistic and red.realistic.roughness == 0.38
-    assert red.made and set(red.made["realistic"]) == {
-        *("color", "roughness", "metallic", "opacity", "texture"),
+    assert red.made == {
+        **{"name": "Red plastic", "finish": "plastic", "color": "#c0392b"},
     }
     assert from_color("#c0392b", " My  red ").name == "My red"
+
+
+# From before release 0.2, when each had numbers of its own
+
+
+def with_numbers(*own: Json, on: str) -> str:
+    parts = [{"id": "a", "name": "A", "material": on}]
+    home = {"id": "a", "name": "A", "parts": parts, "steps": [], "joints": []}
+    data: Json = {
+        "version": 2,
+        "variables": [],
+        "documents": [home],
+        "materials": [*own],
+    }
+    return json.dumps(data)
+
+
+def numbers(**more: object) -> Json:
+    return {"color": "#c0392b", "roughness": 0.9, "metallic": 0, "opacity": 1, **more}
+
+
+def test_an_older_one_keeps_its_colors_and_gets_a_finish():
+    velvet: Json = {"id": "v", "name": "V", "shaded": {"color": "#aa0000"}}
+    velvet["realistic"] = numbers(
+        sheen={"amount": 1, "roughness": 0.5, "color": "#ffffff"}
+    )
+    felt = {"id": "f", "name": "F", "realistic": numbers(texture="felt")}
+    desk = {"id": "w", "name": "W", "realistic": numbers(texture="wood")}
+    file, problems = format.parse(with_numbers(velvet, felt, desk, on="v"))
+    assert not problems
+    assert [(it.finish, it.color, it.shaded_color) for it in file.materials or []] == [
+        ("plain", "#c0392b", "#aa0000"),
+        ("felt", "#c0392b", None),
+        ("oak", "#c0392b", None),
+    ]
+    assert dressed(file)["a"].material == "v"
+
+
+def test_an_older_one_with_an_id_that_is_built_in_now_gets_another():
+    leather = {"id": "leather", "name": "Leather", "realistic": numbers()}
+    second = {"id": "leather-2", "name": "Leather 2", "realistic": numbers()}
+    file, problems = format.parse(with_numbers(leather, second, on="leather"))
+    assert not problems
+    assert [it.id for it in file.materials or []] == ["leather-3", "leather-2"]
+    assert file.documents[0].parts[0].material == "leather-3"
+
+
+def test_wood_is_oak_now_unless_someone_made_a_wood():
+    file, problems = format.parse(with_numbers(on="wood"))
+    assert not problems
+    assert file.documents[0].parts[0].material == "oak"
+    own = {"id": "wood", "name": "Wood", "finish": "maple", "color": "#c0392b"}
+    file, problems = format.parse(with_numbers(own, on="wood"))
+    assert not problems
+    assert file.documents[0].parts[0].material == "wood"
+
+
+@pytest.mark.parametrize("wrong", [5, {"id": []}, {"realistic": {"color": 5}}])
+def test_an_older_one_that_is_all_wrong_is_only_refused(wrong: Any):
+    with pytest.raises(format.FormatError):
+        format.parse(with_numbers(wrong, on="plain"))
 
 
 # Two sides that change one file
 
 
 def with_own(id: str, name: str, color: str) -> OwnMaterial:
-    look = RealisticLook(color=color, roughness=0.5, metallic=0, opacity=1)
-    return OwnMaterial(id=id, name=name, realistic=look)
+    return OwnMaterial(id=id, name=name, finish="plain", color=color)
 
 
 def start() -> tuple[EcadFile, EcadFile, EcadFile]:
@@ -388,29 +422,17 @@ def start() -> tuple[EcadFile, EcadFile, EcadFile]:
 def test_changes_to_materials_in_words():
     before, after, _ = start()
     [red] = after.materials or []
-    red.realistic.roughness = 0.9
-    red.realistic.color = "#ff0000"
+    red.finish, red.color, red.shaded_color = "steel", "#ff0000", "#aa0000"
     after.documents[0].parts[1].material = "red"
     after.materials = [red, with_own("blue", "Blue", "#0000ff")]
     said = [str(it) for it in compare(before, after)]
-    assert 'Added material "Blue", #0000ff.' in said
+    assert 'Added material "Blue", plain in #0000ff.' in said
     assert 'Material of part "B" changed from plain to "Red".' in said
+    assert 'Finish of material "Red" changed from plain to steel.' in said
+    assert 'Color of material "Red" changed from #c0392b to #ff0000.' in said
     assert (
-        'Realistic look of material "Red" changed: color from #c0392b to #ff0000 and '
-        "roughness from 0.5 to 0.9."
+        'Shaded color of material "Red" changed from that of Realistic to #aa0000.'
     ) in said
-
-
-def test_a_new_coat_in_words():
-    before, after, _ = start()
-    [red] = after.materials or []
-    red.realistic.coat = Coat(amount=0.5, roughness=0.1)
-    [said] = [str(it) for it in compare(before, after)]
-    assert said == (
-        'Realistic look of material "Red" changed: coat amount from 0 to 0.5.'
-    )
-    [said] = [str(it) for it in compare(after, before)]
-    assert "coat amount from 0.5 to 0" in said
 
 
 def test_different_new_ones_with_one_id_are_both_kept():
@@ -421,7 +443,7 @@ def test_different_new_ones_with_one_id_are_both_kept():
     theirs.documents[0].parts[1].material = PLAIN
     both, conflicts = merge(base, ours, theirs)
     assert both and not conflicts
-    own = {it.id: it.realistic.color for it in both.materials or []}
+    own = {it.id: it.color for it in both.materials or []}
     assert own == {"red": "#c0392b", "blue": "#0000aa", "blue-2": "#0000ff"}
     assert both.documents[0].parts[1].material == "blue-2"
 

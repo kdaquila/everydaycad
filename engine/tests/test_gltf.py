@@ -387,28 +387,28 @@ def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
 
 
 def test_coat_and_sheen_are_extensions_that_programs_can_leave_out(tmp_path: Path):
-    model, [a, _] = plates("A", "B")
-    a.material = own = model.add_material("Velvet", coat=0.5, coat_roughness=0.2)
-    own.sheen, own.sheen_roughness, own.sheen_color = 0.5, 0.7, "#ffffff"
+    model, [a, b, _] = plates("A", "B", "C")
+    a.material = model.add_material("Cherry", finish="glossy paint", color="#990011")
+    b.material = model.add_material("Curtain", finish="velvet", color="#010101")
     glb = Glb(model.export(tmp_path / "a.glb")).json
     names = ["KHR_materials_clearcoat", "KHR_materials_sheen"]
     assert glb["extensionsUsed"] == names
     assert "extensionsRequired" not in glb
-    velvet, plain = glb["materials"]
+    paint, velvet, plain = glb["materials"]
+    assert paint["extensions"] == {
+        names[0]: {"clearcoatFactor": 1, "clearcoatRoughnessFactor": 0.03},
+    }
+    # Halfway to white is 128 of 255 on a screen, and glTF wants the amount of light.
+    glow = pytest.approx([0.2159] * 3, abs=1e-3)
     assert velvet["extensions"] == {
-        names[0]: {"clearcoatFactor": 0.5, "clearcoatRoughnessFactor": 0.2},
-        names[1]: {"sheenColorFactor": [0.5] * 3, "sheenRoughnessFactor": 0.7},
+        names[1]: {"sheenColorFactor": glow, "sheenRoughnessFactor": 0.35},
     }
     assert "extensions" not in plain
-    own.coat = own.sheen = 0
-    glb = Glb(model.export(tmp_path / "a.glb")).json
-    assert "extensionsUsed" not in glb and "extensions" not in glb["materials"][0]
 
 
 def test_a_texture_and_a_coat_go_together(tmp_path: Path):
     model, [a] = plates("A")
-    a.material = own = model.add_material("Varnished", like="wood", coat=0.8)
-    own.roughness = 0.6
+    a.material = "varnished oak"
     glb = Glb(model.export(tmp_path / "a.glb")).json
     used = ["KHR_materials_clearcoat", "KHR_texture_transform"]
     assert glb["extensionsUsed"] == used

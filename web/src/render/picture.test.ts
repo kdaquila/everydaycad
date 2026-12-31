@@ -182,24 +182,24 @@ test("with Denoise there is a picture early, then after four times as many sampl
 test("a coat and a sheen are in a render, and only where a look has them", () => {
   const plain = lookOf(null, "plain");
   const coat = { amount: 0.8, roughness: 0.2 };
-  const sheen = { amount: 0.6, roughness: 0.4, color: "#ff8800" };
+  const sheen = { amount: 0.6, roughness: 0.4 };
   const parts = [plain, { ...plain, coat, sheen }].map((look) => ({ solid: box, look }));
   const [without, layered] = meshes(makeScene(subject({ parts }))).map(surface);
   expect(without).toMatchObject({ clearcoat: 0, sheen: 0 });
   expect(layered).toMatchObject({ clearcoat: 0.8, clearcoatRoughness: 0.2 });
   expect(layered).toMatchObject({ sheen: 0.6, sheenRoughness: 0.4 });
-  expect(layered?.sheenColor).toEqual(linear("#ff8800"));
+  expect(layered?.sheenColor).toEqual(linear("#d4dde6"));
 });
 
 test("each part has the texture of its material, where it is in the 3D view", () => {
-  const parts = (["wood", "plain"] as const).map((name) => ({
+  const parts = (["oak", "plain"] as const).map((name) => ({
     solid: box,
     look: lookOf(null, name),
   }));
   const picture = new Texture();
-  const [wood, plain] = meshes(makeScene(subject({ parts }), new Map([["wood", picture]])));
-  expect(surface(wood).map).toBe(picture);
-  expect(wood!.geometry.getAttribute("uv").array).toEqual(box.uvs);
+  const [oak, plain] = meshes(makeScene(subject({ parts }), new Map([["oak", picture]])));
+  expect(surface(oak).map).toBe(picture);
+  expect(oak!.geometry.getAttribute("uv").array).toEqual(box.uvs);
   expect(surface(plain).map).toBeNull();
 });
 

@@ -7,8 +7,9 @@ import { linear, realMaterial, wear } from "./realMaterial";
 const steel = lookOf(null, "steel");
 const layered = {
   ...steel,
+  color: "#aa01ff",
   coat: { amount: 0.5, roughness: 0.2 },
-  sheen: { amount: 0.25, roughness: 0.75, color: "#ff8800" },
+  sheen: { amount: 0.25, roughness: 0.75 },
 };
 
 test("a surface can get another look without being made again", () => {
@@ -17,7 +18,8 @@ test("a surface can get another look without being made again", () => {
   wear(surface, layered);
   expect(surface).toMatchObject({ clearcoat: 0.5, clearcoatRoughness: 0.2 });
   expect(surface).toMatchObject({ sheen: 0.25, sheenRoughness: 0.75 });
-  expect(surface.sheenColor).toEqual(linear("#ff8800"));
+  // Halfway from the color of the material to white.
+  expect(surface.sheenColor).toEqual(linear("#d480ff"));
   wear(surface, steel);
   expect(surface).toMatchObject({ clearcoat: 0, sheen: 0 });
 });

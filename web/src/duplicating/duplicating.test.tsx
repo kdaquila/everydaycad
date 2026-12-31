@@ -49,7 +49,7 @@ const file: EcadFile = {
       name: "Action",
       parts: [
         { id: "frame", name: "Frame", grounded: true },
-        { id: "hammer", name: "Hammer", material: "wood" },
+        { id: "hammer", name: "Hammer", material: "oak" },
         { id: "jack", name: "Jack" },
       ],
       steps: [
@@ -145,7 +145,7 @@ test("parts come with their joints beside the originals, in one step to undo", a
   expect(panel()).toBeNull();
   const { parts, steps, joints } = action();
   expect(parts.slice(3)).toEqual([
-    { id: "hammer-2", name: "Hammer 2", material: "wood", place: { moved: [0, 20, 0] } },
+    { id: "hammer-2", name: "Hammer 2", material: "oak", place: { moved: [0, 20, 0] } },
     { id: "jack-2", name: "Jack 2", place: { moved: [0, 20, 0] } },
   ]);
   expect(steps.at(-1)).toMatchObject({ id: "jack-2", kind: "insert", original: "bar" });

@@ -1,8 +1,8 @@
 """Which material each part has, and how that one looks.
 
 A material is built in, with its numbers in `looks.json`, or someone made it, and then
-it is in the file, with colors of its own and the finish of one that is built in. Files of version 1 had a color on a part instead, and those colors
-become materials here.
+it is in the file, with colors of its own and the finish of one that is built in. Files
+of version 1 had a color on a part instead, and those colors become materials here.
 
 Keep this free of numpy and the CAD libraries, as reading any file goes through here.
 """
@@ -365,6 +365,7 @@ def without_settings(data: Json) -> None:
             number = next(n for n in count(2) if f"{id}-{n}" not in taken)
             own["id"] = moved[id] = f"{id}-{number}"
             taken.add(own["id"])
+            taken.discard(id)
     for home in _list(data, "documents"):
         for part in _list(home, "parts") if isinstance(home, dict) else []:
             material = part.get("material") if isinstance(part, dict) else None

@@ -1513,34 +1513,30 @@ A camera is a view with a name, kept in the file. In the app they are in the Cam
 
 Every part has a material, and that alone decides how it looks. These are built in:
 
-| `part.material` | What it looks like |
+| Kind | `part.material` |
 | --- | --- |
-| `"plain"` | Light blue, with a satin shine. Every new part has it. |
-| `"steel"` | Gray metal, a bit brushed |
-| `"cast iron"` | Dark and dull |
-| `"brass"` | Shiny yellow metal |
-| `"aluminum"` | Light, satin metal |
-| `"wood"` | Warm and light brown, with a grain |
-| `"felt"` | Off-white, with no shine |
-| `"plastic"` | Black |
-| `"acrylic"` | Clear |
+| Painted | `"plain"`, `"matte paint"`, `"glossy paint"`, `"metallic paint"` |
+| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"aluminum"`, `"brushed aluminum"`, `"blasted aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"chrome"`, `"gold"` |
+| Wood | `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
+| Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"` |
+| Acrylic and glass | `"acrylic"`, `"frosted acrylic"`, `"tinted acrylic"`, `"solid acrylic"`, `"glass"` |
+| Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
+| Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
 
-All but `"plain"` have a light texture, so you can tell them apart. It shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
+`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. Many have a light texture, such as the grain of wood. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
 ```text
-red = model.add_material("Red plastic", like="plastic", color="#c0392b")
+red = model.add_material("Red plastic", finish="plastic", color="#c0392b")
 lid.material = red
 knob.material = red
-red.roughness = 0.6  # changes the lid and the knob
+red.finish = "glossy plastic"  # changes the lid and the knob
 ```
 
-- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity`, `texture` and those below replace what that has. You can set each of them later too.
-- `coat` is a clear, shiny layer on top, such as varnish, and `sheen` a soft glow at the edges, as on velvet. Both go from 0 for none to 1. `coat_roughness`, `sheen_roughness` and `sheen_color` say more about them: `model.add_material("Velvet", like="felt", color="#7a1f2b", sheen=1, sheen_color="#ff9090")`.
-  - They show in the app and in `.glb` files. **Pictures from `model.picture` leave them out**, also with `realistic=True`.
+- `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
-- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away afterwards. In `add_material`, `None` is the same as leaving it out. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
+- The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.

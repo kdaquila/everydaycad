@@ -88,9 +88,7 @@ pivot = shank.add_sketch("Pivot outline", on="XZ")
 pivot.circle("pin + 0.1", at=(0, 0))
 shank.cut(pivot, name="Pivot")
 
-leather = model.add_material(
-    "Knuckle leather", finish="leather", color="#9c6b43"
-)
+leather = model.add_material("Knuckle leather", finish="leather", color="#9c6b43")
 knuckle = model.add_part("Knuckle", material=leather)
 roll = knuckle.add_sketch("Knuckle side", on="XZ")
 roll.circle("knuckle", at=("knuckle_at", "-(shank_across + knuckle) / 2 + 1.5"))

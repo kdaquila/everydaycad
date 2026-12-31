@@ -132,7 +132,7 @@ def test_what_was_lit_before_does_not_change_a_color():
     ways /= np.linalg.norm(ways, axis=1, keepdims=True)
     toward = np.array((0.0, 0.0, 1.0))
     lamps, brass = Lamps("studio", toward), look(material="brass")
-    lamps.on(ways[:40], look(material="wood"))
+    lamps.on(ways[:40], look(material="oak"))
     lamps.on(ways[:40], brass)
     seen = lamps.on(ways, brass)
     alone = [Lamps("studio", toward).on(way[None], brass)[0] for way in ways[::10]]
@@ -163,7 +163,7 @@ def test_materials_in_a_glb(tmp_path: Path):
     model, [a, b, c, d, _] = plates("A", "B", "C", "D", "E")
     a.material = b.material = "brass"
     c.material = model.add_material(
-        "White brass", like="brass", color="#ffffff", shaded_color="#eeeeee"
+        "White brass", finish="brass", color="#ffffff", shaded_color="#eeeeee"
     )
     d.material = "acrylic"
     glb = Glb(model.export(tmp_path / "a.glb"))
@@ -181,7 +181,7 @@ def test_materials_in_a_glb(tmp_path: Path):
     assert look_of_it == {
         "baseColorFactor": [0.6724, 0.3613, 0.0685, 1],
         "metallicFactor": 1,
-        "roughnessFactor": 0.22,
+        "roughnessFactor": 0.2,
     }
     assert "alphaMode" not in brass
     assert of("b") is brass  # one for both

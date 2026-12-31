@@ -76,7 +76,7 @@ def sanded(random: np.random.Generator) -> Array:
 def brushed(random: np.random.Generator) -> Array:
     """Fine lines, all one way."""
     fine = noise(random, 256, 1.6, 0.4, 30)
-    return 0.86 + 0.13 * fine + 0.05 * noise(random, 256, 9, 0.6, 20)
+    return 0.89 + 0.13 * fine + 0.05 * noise(random, 256, 9, 0.6, 20)
 
 
 def blasted(random: np.random.Generator) -> Array:
@@ -99,12 +99,12 @@ def clouds(random: np.random.Generator) -> Array:
 def patina(random: np.random.Generator) -> Array:
     """Blotches, from years of air and hands."""
     spots = 0.7 * noise(random, 256, 34, 0.9) + 0.4 * noise(random, 256, 7, 0.6)
-    return 0.84 + 0.2 * np.tanh(1.6 * spots)
+    return 0.87 + 0.19 * np.tanh(1.6 * spots)
 
 
 def flakes(random: np.random.Generator) -> Array:
     """Tiny bits of metal in paint, some of which catch the light."""
-    return 0.8 + 0.22 * noise(random, 256, 1.5, 0.3)
+    return 0.88 + 0.2 * noise(random, 256, 1.5, 0.3)
 
 
 def boards(
@@ -136,7 +136,7 @@ def oak(random: np.random.Generator) -> Array:
 def walnut(random: np.random.Generator) -> Array:
     """Wavy, with dark bands."""
     bands = np.clip(noise(random, 384, 38, 0.5, 7), -1, 1)
-    return boards(random, 6, 1.6, 0.3, 0.35) * (0.9 + 0.12 * bands)
+    return boards(random, 6, 1.6, 0.25, 0.35) * (0.98 + 0.1 * bands)
 
 
 def grain(random: np.random.Generator) -> Array:
@@ -159,7 +159,7 @@ def wool(random: np.random.Generator) -> Array:
     over = there[:, None] ^ there[None, :]
     light = np.where(over, down * (0.55 + 0.45 * right), right * (0.55 + 0.45 * down))
     dark = hairs(random, size, 2500, 12, 0.2)
-    return 0.62 + 0.4 * light**0.6 - 0.1 * dark
+    return 0.72 + 0.32 * light**0.6 - 0.1 * dark
 
 
 def leather(random: np.random.Generator) -> Array:
