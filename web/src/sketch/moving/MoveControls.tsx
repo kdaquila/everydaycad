@@ -52,7 +52,7 @@ const ASIDE = 34; // from the shape to the box
 const STEM = 44; // from the shape to the round handle
 const ROW = 40; // how high the box is, for each row in it
 /** How wide the box is, with only X and Y, and what the others add to that. */
-const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [312, 130, 104];
+const [WIDTH, TURN_WIDTH, RHO_WIDTH] = [320, 134, 108];
 /** In a view with no room for that, the box has X and Y in one row, and each of the others under it. */
 const NARROW = 234;
 /** There the hint along the bottom takes several lines, and the box stays above it. */
@@ -223,7 +223,7 @@ function MoveBox(props: {
       aria-label={label}
       placeholder={placeholder}
       inputMode="text"
-      className={cn("h-7 px-1.5", isNarrow ? "w-12" : "w-14")}
+      className={cn("h-7 px-1.5", isNarrow ? "w-12" : "w-15")}
       data-turn={name === "turn" || undefined}
       value={shown[name] ?? ""}
       readOnly={now !== undefined}
