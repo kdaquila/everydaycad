@@ -8,19 +8,20 @@ What EverydayCAD should be, settled before the build. The [mockup](mockup/) show
 - You click what you have, and the tool works out what you mean.
 - Anything that can't be used right now is greyed out, and hovering says why.
 - Nothing you've done is thrown away without asking. Esc never discards work.
-- **A change is saved as it is made.** No tool has an OK. The X of a panel only closes it, and undo takes a change back. Something that can't work isn't saved, and its field says why.
+- **Something new is made with OK. A change to what is there is saved as it is made.** The panel for something new shows it first, and Cancel gives it up. The panel for something that is there has no OK: its X only closes it, and undo takes a change back.
 - **No tool is held back because a sketch or another panel is open.** One panel is open at a time, and another tool takes its place without a question.
 - Parts stay based on sketches and steps. Imported parts without history are for looking at and building around.
 
-## Changing something
+## Making and changing something
 
 Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every panel had an OK and a Cancel, and other tools waited for one of them.
 
-- **A step is made as soon as it has what it needs,** with the usual sizes, and only changed after that. An extrude needs an area, a fillet an edge, a combine two parts, a joint both of its places. A panel that would have all of that as it opens, such as Shell, waits for a choice or for Enter. If a panel is closed before that, nothing was made.
+- **Something new has OK and Cancel.** The view shows what it would be, and the file only gets it with OK or Enter, as one step to undo. Cancel, Esc, another tool, or editing something else gives it up, without a question. This goes for steps, planes, joints, rigid groups and variables.
+- **Something that is there has no OK.** Every change is saved, and the grey X only closes the panel. A value that can't work isn't saved. Its field says why, and the file keeps the last one that did.
+- **A sketch has no OK either, also when it is new.** It is in the file once its plane is picked, and all that is drawn stays.
 - **Something typed is saved after half a second,** or right away on Enter, on leaving the field, or when the panel closes in any way. Something dragged is saved when the mouse lets go. Each of these is one step to undo.
-- **Undo goes on working while a panel is open,** and the panel then shows what is in the file. If it takes back the making of the step itself, the panel closes, as there is nothing left to change. Redo brings the step back, without the panel.
-- **What is picked goes by the part as it was before the step,** also once the step is in the file. So an edge that a fillet took away can still be taken out of it.
-- **If an agent changes the same step meanwhile,** the panel shows that. Only a field that is being changed right then wins. A shortcut that makes several steps, such as Quick hole, closes instead.
+- **Undo goes on working while a panel is open,** and the panel then shows what is in the file.
+- **If an agent changes the same step meanwhile,** the panel shows that. Only a field that is being changed right then wins.
 - **Actions that happen once keep a button:** Export, Import, Duplicate, the way to size a drawing in a sketch, and the question before deleting something that is used.
 - **The step that is changed is built first,** and shown at once. What later steps made of the part is faded until they are built too.
 
@@ -171,7 +172,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.
-  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so.
+  - **A part that is used isn't deleted.** It only has no solid of its own any more, and its joints, rigid groups and material are off. Undoing or deleting the step brings all of it back. The panel says so before OK.
   - The used parts can be kept too, as with a tool that cuts several others.
 - One Array tool, which repeats features or whole parts along a line, a circle or a curve, by a move and turn from one to the next, or at the points of a sketch. Mirror is separate.
 - Mirror, outside a sketch, works on a part or on features of one, across a flat face, a plane or a UCS. It is the same button as in a sketch.
@@ -186,9 +187,9 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - A UCS (user coordinate system) is a point with its own directions. Joints attach to it, and sketches can start on it. Ready-made ones appear while picking.
 - One Joint tool, for everything that holds two parts to each other. Its panel says for each way to move whether it is held or free: a slide along x, y and z, and a turn around none, one or all of them. Until issue 223 there were two tools, Joint and Create Relationships, and it was hard to tell which one was needed.
   - Rigid, Revolute, Slider, Cylindrical, Pin-Slot, Planar and Ball are presets that set the switches, and the name follows from the switches. What has no name is Custom.
-  - With everything free a joint would do nothing, so none is made, and the panel says why.
+  - With everything free a joint would do nothing, so OK is off and says why.
   - Center is a way to pick a place, halfway between two flat faces, for any joint. Angle, Tangent and Edge on a face are in the same tool, under Special, as they aren't about slides and turns.
-  - A new joint starts with everything held. It is made as soon as both places are picked, and the panel says what it moved. One undo puts that back. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later. What turns around x or y also gets its 0 where that is nearer, so limits such as -30 to 30 don't throw a lid over that lies on its box.
+  - A new joint starts with everything held. The panel says before OK which parts it moves. It moves the parts as little as it can, so what is free stays where it is. Which way round was nearer is written down, so it never changes by itself later. What turns around x or y also gets its 0 where that is nearer, so limits such as -30 to 30 don't throw a lid over that lies on its box.
   - A switch says whether parts move into place or stay where they are.
 - How a joint is written: there is one way for each. What has a name is saved under that name, also if it turns or slides along another axis than z. Then `z_is` and `x_is` say which directions of its places those are. Only what has no name is `custom`, with a list of what is free.
   - `z_is` is in the joint, and not worked into its places, as a place that was picked has to stay as it was picked: the panel shows it again, and the switches keep their colors.
