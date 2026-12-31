@@ -67,7 +67,7 @@ async function loadLayer({ picture, size }: Layer) {
 async function loadMaps(name: Surface): Promise<Maps> {
   const { color, normal, roughness, stretch } = surfaces[name];
   const [map, normalMap, roughnessMap] = await Promise.all(
-    [color, normal, roughness].map((layer) => layer && loadLayer(layer)),
+    [color, normal, roughness].map(async (layer) => layer && (await loadLayer(layer))),
   );
   if (map) map.colorSpace = SRGBColorSpace;
   return {
