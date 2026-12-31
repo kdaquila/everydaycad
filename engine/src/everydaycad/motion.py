@@ -1167,10 +1167,11 @@ class Drag:
             if self._path is None:
                 return Place({}, {})
         coordinates = self._path.pull(target)
-        if np.array_equal(coordinates, self._motion.coordinates):
-            return self._path.place(coordinates)
         self.at = spot(self._handle @ coordinates)
-        self.place = self._motion.layout.place(coordinates)
+        is_back = np.array_equal(coordinates, self._motion.coordinates)
+        self.place = (
+            self._motion.start if is_back else self._motion.layout.place(coordinates)
+        )
         return self._path.place(coordinates)
 
     def _choose(self, pull: Numbers, target: Numbers) -> "Path | None":

@@ -487,6 +487,15 @@ def test_a_drag_that_starts_off_in_vain_chooses_again():
     assert drag.at == pytest.approx((0, 4), abs=1e-3)
 
 
+def test_a_drag_can_go_back_to_right_where_it_began():
+    it = motion(half_circle())
+    drag = it.grab("p3")
+    drag.pull((0, 4))
+    drag.pull((0, 0))
+    assert drag.at == pytest.approx((0, 0), abs=0.05)
+    assert moved(it, drag) <= {"p3", "a1"}
+
+
 def test_a_circle_as_big_as_a_half_circle_only_grows():
     drawing = half_circle()
     center = drawing.point(40, 0)
