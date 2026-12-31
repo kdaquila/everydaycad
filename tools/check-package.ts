@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict";
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -247,17 +247,16 @@ async function check() {
   const launcher = path.join(app, "dist", "everydaycad.mjs");
 
   // Before anything is installed.
-  const asked = start(process.execPath, [launcher, "--help"]);
-  assert.equal(await ended(asked), 0, asked.output());
-  assert.match(asked.output(), /npx everydaycad python /);
-  const version = start(process.execPath, [launcher, "--version"]);
-  assert.equal(await ended(version), 0, version.output());
-  assert.match(version.output(), /^EverydayCAD \d+\.\d+\.\d+\n$/);
+  const answer = (...typed: string[]) =>
+    spawnSync(process.execPath, typed, { cwd: files, env: environment, encoding: "utf8" });
+  const help = answer(launcher, "--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /npx everydaycad python /);
+  assert.match(answer(launcher, "--version").stdout, /^EverydayCAD \d+\.\d+\.\d+\n$/);
   const fake = 'Object.defineProperty(process.versions, "node", { value: "18.20.8" })';
-  const preload = `data:text/javascript,${encodeURIComponent(fake)}`;
-  const old = start(process.execPath, ["--import", preload, launcher, files]);
-  assert.equal(await ended(old), 1, old.output());
-  assert.match(old.output(), /^EverydayCAD needs Node \d+ or newer, and this is Node 18\.20\.8\./);
+  const old = answer("--import", `data:text/javascript,${encodeURIComponent(fake)}`, launcher);
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /^EverydayCAD needs Node \d+ or newer, and this is Node 18\.20\.8\./);
   assert.deepEqual(readdirSync(installs), ["my-project"]);
   done("answered --help and --version, and said that Node is too old");
 
@@ -342,8 +341,8 @@ async function check() {
   // The way that people do it in a clone, where npm starts it in the repo.
   const inClone = path.join(files, "in a clone.py");
   writeFileSync(inClone, "import sys\nimport everydaycad\nprint(sys.argv[1:])\nsys.exit(3)\n");
-  const [node, inRepo] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
-  const fromClone = start(node, [...inRepo, inClone, "--size", "5"]);
+  const [node, asked] = npm("npm", ["--prefix", repo, "run", "python", "--"]);
+  const fromClone = start(node, [...asked, inClone, "--size", "5"]);
   assert.equal(await ended(fromClone), 3, fromClone.output());
   assert.match(fromClone.output(), /\['--size', '5'\]/);
   done("ran a script with `npm run python`");
