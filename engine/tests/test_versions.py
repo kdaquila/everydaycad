@@ -257,8 +257,8 @@ def move_points(raw: Json) -> None:
         ),
         (note_part, ['Added description "Birch" to part "Base".']),
         (
-            part_look(material="wood"),
-            ['Material of part "Base" changed from plain to wood.'],
+            part_look(material="oak"),
+            ['Material of part "Base" changed from plain to oak.'],
         ),
         (
             inside("shapes", name="felt seat"),
@@ -302,14 +302,14 @@ def test_each_change_is_one_plain_sentence(edit: Edit, sentences: list[str]):
             'Line l2 "seat" in sketch "Arm outline" is now a construction line.',
         ),
         (
-            part_look(material="wood"),
+            part_look(material="oak"),
             part_look(material="cast iron"),
-            'Material of part "Base" changed from wood to cast iron.',
+            'Material of part "Base" changed from oak to cast iron.',
         ),
         (
-            part_look(material="wood"),
+            part_look(material="oak"),
             part_look(),
-            'Material of part "Base" changed from wood to plain.',
+            'Material of part "Base" changed from oak to plain.',
         ),
         (
             field("arm", "name", "Arm"),
@@ -489,7 +489,7 @@ def test_the_unit_is_a_change_of_its_own():
 
 
 def test_two_materials_for_one_part_are_a_choice():
-    conflict = both_ways([part_look(material="wood")], [part_look(material="steel")])
+    conflict = both_ways([part_look(material="oak")], [part_look(material="steel")])
     assert conflict.key.endswith("parts/base/material")
 
 

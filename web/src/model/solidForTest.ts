@@ -50,7 +50,6 @@ export function solidForTest(id = "plate"): Solid {
     middle: [5, 5, 5],
     positions: new Float32Array([...square(10), ...square(0)].flat()),
     normals: new Float32Array(24),
-    uvs: new Float32Array([...square(10), ...square(0)].flatMap(([x, y]) => [x, -y])),
     triangles: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
     faces: [
       face("top", 0, 2, [L1, L2]),
@@ -79,7 +78,6 @@ export function meshForTest(id = "scan"): Solid {
     middle: [5, 5, 5],
     positions,
     normals: new Float32Array(24),
-    uvs: new Float32Array([...square(0), ...square(10)].flatMap(([x, y]) => [x, -y])),
     triangles: new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, ...sides]),
     faces: [
       {
@@ -116,7 +114,6 @@ export function messageForTest(
     middle,
     positions,
     normals,
-    uvs,
     triangles,
     faces,
     edges,
@@ -152,7 +149,6 @@ export function messageForTest(
   const numbers = [
     positions,
     normals,
-    uvs,
     triangles,
     ...edges.map(({ line }) => line),
     ...(mesh ? [mesh.lines] : []),

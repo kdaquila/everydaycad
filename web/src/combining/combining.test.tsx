@@ -51,9 +51,9 @@ const file: EcadFile = {
       id: "bench",
       name: "Bench",
       parts: [
-        { id: "base", name: "Base", material: "wood", place: { moved: [0, 0, 5] } },
+        { id: "base", name: "Base", material: "oak", place: { moved: [0, 0, 5] } },
         { id: "peg", name: "Peg", material: "steel", place: { moved: [1, 2, 5] } },
-        { id: "pin", name: "Pin", material: "wood" },
+        { id: "pin", name: "Pin", material: "oak" },
         { id: "empty", name: "Nothing yet" },
       ],
       steps: [made("base"), made("peg"), made("pin")],

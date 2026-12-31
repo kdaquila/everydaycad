@@ -116,14 +116,24 @@ const apart = (one: Color, two: Color) =>
   Math.abs(one.r - two.r) + Math.abs(one.g - two.g) + Math.abs(one.b - two.b);
 
 /**
- * How much of its light a clear surface needs to look as clear as in the 3D view. That mixes the
- * colors on the screen, where a render mixes light, and a bright surface would then cover far more.
+ * How clear a surface has to be, and how bright, to look as in the 3D view. That mixes the colors on
+ * the screen, where a render mixes light, and a bright surface would then cover far more. You look
+ * through two of them, as a part has a front and a back, and both views show both.
  */
-export function opacityFor(opacity: number, surface: Color, behind: Color) {
-  const [here, there] = [surface, behind].map((light) => toneMapped(light).convertLinearToSRGB());
-  const mixed = lightFor(there!.clone().lerp(here!, opacity).convertSRGBToLinear());
+export function clearFor(opacity: number, surface: Color, behind: Color) {
   const all = apart(surface, behind);
-  return all > 1e-4 ? Math.min(apart(mixed, behind) / all, 1) : opacity;
+  if (all < 1e-4) return { opacity, light: surface.clone() };
+  const both = 1 - (1 - opacity) ** 2;
+  const [here, there] = [surface, behind].map((light) => toneMapped(light).convertLinearToSRGB());
+  const mixed = lightFor(there!.clone().lerp(here!, both).convertSRGBToLinear());
+  const covered = Math.min(Math.max(apart(mixed, behind) / all, 1e-4), 1);
+  // One number can't be right for red, green and blue at once, so the color makes up for the rest.
+  const light = new Color(
+    max(behind.r + (mixed.r - behind.r) / covered, 0),
+    max(behind.g + (mixed.g - behind.g) / covered, 0),
+    max(behind.b + (mixed.b - behind.b) / covered, 0),
+  );
+  return { opacity: 1 - Math.sqrt(1 - covered), light };
 }
 
 const nearer = (part: number, aim: number, now: number) =>

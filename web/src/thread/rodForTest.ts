@@ -81,7 +81,6 @@ export function rodForTest(id: string, step?: string, isLeft = false): Solid {
     middle: [0, 0, 10],
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
-    uvs: new Float32Array((positions.length / 3) * 2),
     ...(step !== undefined && { turns: new Float32Array(turns) }),
     triangles: new Uint32Array(triangles),
     faces: [

@@ -1523,34 +1523,30 @@ A camera is a view with a name, kept in the file. In the app they are in the Cam
 
 Every part has a material, and that alone decides how it looks. These are built in:
 
-| `part.material` | What it looks like |
+| Kind | `part.material` |
 | --- | --- |
-| `"plain"` | Light blue, with a satin shine. Every new part has it. |
-| `"steel"` | Gray metal, a bit brushed |
-| `"cast iron"` | Dark and dull |
-| `"brass"` | Shiny yellow metal |
-| `"aluminum"` | Light, satin metal |
-| `"wood"` | Warm and light brown, with a grain |
-| `"felt"` | Off-white, with no shine |
-| `"plastic"` | Black |
-| `"acrylic"` | Clear |
+| Painted | `"plain"`, `"matte paint"`, `"glossy paint"`, `"metallic paint"` |
+| Metal | `"steel"`, `"polished steel"`, `"brushed steel"`, `"blackened steel"`, `"galvanized steel"`, `"aluminum"`, `"brushed aluminum"`, `"anodized aluminum"`, `"brass"`, `"aged brass"`, `"copper"`, `"aged copper"`, `"bronze"`, `"cast iron"`, `"nickel"`, `"chrome"`, `"gold"` |
+| Wood | `"spruce"`, `"varnished spruce"`, `"maple"`, `"oiled maple"`, `"varnished maple"`, `"oak"`, `"oiled oak"`, `"varnished oak"`, `"walnut"`, `"oiled walnut"`, `"varnished walnut"` |
+| Plastic | `"matte plastic"`, `"plastic"`, `"glossy plastic"`, `"carbon fiber"` |
+| Acrylic and glass | `"acrylic"`, `"frosted acrylic"`, `"tinted acrylic"`, `"solid acrylic"`, `"glass"` |
+| Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
+| Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
 
-All but `"plain"` have a light texture, so you can tell them apart. It shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
+`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
 ```text
-red = model.add_material("Red plastic", like="plastic", color="#c0392b")
+red = model.add_material("Red plastic", finish="plastic", color="#c0392b")
 lid.material = red
 knob.material = red
-red.roughness = 0.6  # changes the lid and the knob
+red.finish = "glossy plastic"  # changes the lid and the knob
 ```
 
-- `like` is the one to start from, `"plain"` if you leave it out. `color`, `shaded_color`, `roughness`, `metallic`, `opacity`, `texture` and those below replace what that has. You can set each of them later too.
-- `coat` is a clear, shiny layer on top, such as varnish, and `sheen` a soft glow at the edges, as on velvet. Both go from 0 for none to 1. `coat_roughness`, `sheen_roughness` and `sheen_color` say more about them: `model.add_material("Velvet", like="felt", color="#7a1f2b", sheen=1, sheen_color="#ff9090")`.
-  - They show in the app and in `.glb` files. **Pictures from `model.picture` leave them out**, also with `realistic=True`.
+- `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
 - `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
-- `texture` is called after the built-in material that has it, such as `"wood"`. A material keeps the one that it was made from, so `like="wood"` in another color still has a grain. `red.texture = None` takes it away afterwards. In `add_material`, `None` is the same as leaving it out. The textures come with EverydayCAD. To use pictures of your own, put them on [in Blender](blender-and-gltf.md#textures).
+- Materials have no pictures or patterns, such as the grain of wood. You can put your own on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
 - `red.copy()` makes another one that looks the same. `red.rename("Rubber")` changes only the name.
@@ -1616,7 +1612,7 @@ model.export("stand and bust.glb")
 
 - **`unit` is needed:** `"mm"`, `"cm"`, `"m"`, `"in"` or `"ft"`. Without it you get a `ValueError` that says how big it is in the file. `model.meshes["bust"].unit = "in"` changes it later.
 - All that is in the file becomes one part, up to 1,000,000 triangles and 50 MB. Colors and textures aren't used.
-- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL, 3MF and glTF. A texture is laid on it from its six sides, so it can be stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
+- **What works:** looking, pictures and cutting those open, materials, moving, rigid groups, copies with `insert_part`, `size`, `volume` if it has no gaps, `ecad.distance` from points on it, and exporting to STL, 3MF and glTF. In a `.glb` file, its UV map is laid on from six sides, so it is stretched where the mesh is slanted. Sizes are approximate, as a mesh only comes close to the shape it was made from.
 - **What doesn't:** cutting, fillets, sketching on it, extruding up to it, joints, exporting to STEP, and everything else that needs exact faces. Each raises an error that says why. "Up to next" doesn't notice a mesh, and goes through it.
 - `part.is_mesh` says whether a part is one. `part.mesh` has its `points`, and its `triangles` as places in those, both as NumPy arrays, in mm and where it is now. `part.mesh.nearest((x, y, z))` is the corner of a triangle that is nearest to a place. Measure from that: `ecad.distance(part.mesh.nearest((0, 0, 60)), stand)`. The whole mesh can't be measured from.
 - `update_import(bust, "bust v2.obj")` puts a newer file in its place, in the same unit. It can't be a STEP file.
@@ -1662,7 +1658,7 @@ print(model.exported_size)  # (90.0, 40.0)
 | `.step` | Exact solids in mm, with the names, shaded colors and materials of the parts | FEA, other CAD programs |
 | `.stl` | Triangles in mm, and nothing else | Programs that can't read STEP |
 | `.3mf` | Triangles in mm, with the names, shaded colors and materials of the parts | [Programs that take 3MF](#3mf) |
-| `.glb` | Triangles with names, colors, materials, textures and hinges | [Blender and glTF](blender-and-gltf.md) |
+| `.glb` | Triangles with names, colors, materials, UV maps and hinges | [Blender and glTF](blender-and-gltf.md) |
 | `.svg`, `.dxf` | The outline of one sketch or one flat face, in its real size | [Laser cutters, craft cutters and CNC routers](#outlines-for-cutters) |
 
 - A [mesh](#meshes-from-stl-and-obj) can go in STL, 3MF and glTF, with the triangles it has. STEP only holds exact shapes, so with a mesh in the list it raises `BuildError`, and nothing is written.

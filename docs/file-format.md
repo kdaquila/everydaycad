@@ -359,35 +359,37 @@ Which way each sketch plane faces, and where its 0, 0 is, is written under `on` 
 
 ## Materials
 
-The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file: `plain`, `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`.
+The `material` of a part alone decides how it looks. It is one of these, or the `id` of one in the list `materials` of the file:
+
+- Painted: `plain`, `matte paint`, `glossy paint`, `metallic paint`
+- Metal: `steel`, `polished steel`, `brushed steel`, `blackened steel`, `galvanized steel`, `aluminum`, `brushed aluminum`, `anodized aluminum`, `brass`, `aged brass`, `copper`, `aged copper`, `bronze`, `cast iron`, `nickel`, `chrome`, `gold`
+- Wood: `spruce`, `varnished spruce`, `maple`, `oiled maple`, `varnished maple`, `oak`, `oiled oak`, `varnished oak`, `walnut`, `oiled walnut`, `varnished walnut`
+- Plastic: `matte plastic`, `plastic`, `glossy plastic`, `carbon fiber`
+- Acrylic and glass: `acrylic`, `frosted acrylic`, `tinted acrylic`, `solid acrylic`, `glass`
+- Cloth and leather: `felt`, `wool`, `velvet`, `leather`
+- Rubber, stone and ceramic: `rubber`, `concrete`, `marble`, `ceramic`, `terracotta`
 
 ```json
 "materials": [
   {
-    "id": "red-plastic",
-    "name": "Red plastic",
-    "shaded": { "color": "#d04a3c" },
-    "realistic": { "color": "#c0392b", "roughness": 0.38, "metallic": 0, "opacity": 1 }
+    "id": "red-felt",
+    "name": "Red felt",
+    "finish": "felt",
+    "color": "#c0392b",
+    "shaded_color": "#d04a3c"
   }
 ]
 ```
 
 - **`plain` is what every new part gets.** It says nothing about what the part is made of, so exports don't name it.
 - **Only a copy of another part can have no `material`.** It then has that of its original, and follows it. If you leave it out anywhere else, the part is plain.
-- **The two sections are named after the ways to show parts.** `shaded` is for Shaded, with and without edges, for plain pictures and for STEP. `realistic` is for Realistic, pictures that ask for it, and glTF. If `shaded` is left out, its color is the same as in `realistic`.
-- **Colors** are always `#` and six digits or small letters. `roughness`, `metallic` and `opacity` go from 0 to 1, and all of them have to be there.
-- **`texture`** in `realistic` is the pattern on the surface. It can be left out, and is one of `steel`, `cast iron`, `brass`, `aluminum`, `wood`, `felt`, `plastic` and `acrylic`, called after the built-in material that has it. Its light and dark spots are multiplied with the color.
-- **`coat` and `sheen`** in `realistic` can be left out, and then there are none. A coat is a clear, shiny layer on top, and a sheen a soft glow at the edges. One that is there has all of its fields, and its numbers go from 0 to 1 too. With an `amount` of 0 nothing shows, but the rest is remembered:
-
-  ```json
-  "coat": { "amount": 0.8, "roughness": 0.1 },
-  "sheen": { "amount": 0.5, "roughness": 0.5, "color": "#ffffff" }
-  ```
-
+- **`finish`** is one of those that are built in. A material of your own looks like that one in all but its color: how much it shines, how clear it is, a coat of varnish. There are no other settings.
+- **`color`** is for Realistic, pictures that ask for it, and glTF. **`shaded_color`** is for Shaded, with and without edges, for plain pictures and for STEP. If it is left out, it is the same as `color`. Both are always `#` and six digits or small letters.
 - **Those that are built in** aren't in the file, and can't be changed. What they look like is in `engine/src/everydaycad/looks.json`. None of your own can have such a name as its id.
 - A part with a material that isn't there is a problem at `material`, and looks plain until you pick another one. The file still opens.
 - There are no physical properties, such as density, yet.
-- **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it.
+- **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it. `wood` becomes `oak`.
+- **Files from between release 0.1 and 0.2** can have materials with `shaded` and `realistic`, and a roughness and the like in there. They still open. Such a material keeps its colors. Its finish is the built-in one whose texture it had, or else `plain`, and its other settings are gone. The next save writes it the new way.
 
 ## Copies of a part
 

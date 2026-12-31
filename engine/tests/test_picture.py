@@ -259,7 +259,7 @@ def test_a_cut_shows_the_gap_around_the_pin(tmp_path: Path):
     """The hinge, cut along y = 20: a 6 mm pin at x = 50 in a 6.4 mm hole."""
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")
-    model.parts["arm"].material = "wood"
+    model.parts["arm"].material = "oak"
     path = model.picture(
         tmp_path / "gap.png",
         "front",
@@ -285,7 +285,7 @@ def test_a_picture_of_some_parts_keeps_their_colors(tmp_path: Path):
     build(tmp_path / "hinge.ecad.json")
     model = ecad.open(tmp_path / "hinge.ecad.json")
     base, arm = model.parts["base"], model.parts["arm"]
-    arm.material = "wood"
+    arm.material = "oak"
     path = tmp_path / "some.png"
     both = pixels(model.picture(path, "top", SIZE).read_bytes())
     only = pixels(model.picture(path, "top", SIZE, parts=[arm]).read_bytes())
