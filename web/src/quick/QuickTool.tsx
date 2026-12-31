@@ -1,18 +1,21 @@
 import { Operation } from "@/extrude/ExtrudeTool";
 import type { EcadDocument } from "@/format";
 import { useWorth } from "@/model/worth";
-import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fields";
+import { CheckField, NumberField, SelectField } from "@/pieces/fields";
+import { Icon } from "@/pieces/Icon";
+import { lit } from "@/pieces/lit";
 import { Outcome } from "@/pieces/Outcome";
+import { Tip } from "@/pieces/Tip";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { nameOf } from "@/plane/bases";
+import { nameOf, thingOf } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { useBaseDocument } from "@/saving/made";
 import { CORNERS, PathRow } from "@/sweep/SweepFields";
 import { Said } from "@/pieces/Said";
 
-import { LOST, PICK_START, planeOn, problemsIn, whyNotReady } from "./choices";
+import { askFor, asksForBase, problemsIn, whyNotReady } from "./choices";
 import { problemAt, problemNow, useLook } from "./look";
-import { choose, chooseOperation, choosePath, closeQuick, isTurned } from "./mode";
+import { choose, chooseOperation, chooseOtherBase, choosePath, closeQuick, isTurned } from "./mode";
 import { type Guide, startOfPath } from "./pipe";
 import { type Draft, type Kind, SIZES, type Sizes, useQuick } from "./state";
 
@@ -73,13 +76,28 @@ function Along({ draft, document }: { draft: Draft; document: EcadDocument }) {
   );
 }
 
-/** What it is on, or what to click for that. */
-function On({ spot, document }: { spot: Draft["spot"]; document: EcadDocument }) {
-  if (!spot || !planeOn(spot)) return <p className="text-muted">{spot ? LOST : PICK_START}</p>;
+/** What it is on, once that is chosen. */
+function On({ draft, document }: { draft: Draft; document: EcadDocument }) {
+  const base = draft.base ?? draft.spot;
+  if (!base || asksForBase(draft)) return null;
+  const pick = { as: "flat", on: base.on, part: base.home } as const;
   return (
-    <LabelledRow label="On">
-      <span className="wrap-anywhere">{nameOf({ on: spot.on, part: spot.home }, document)}</span>
-    </LabelledRow>
+    <div className="grid grid-cols-[78px_minmax(0,1fr)] items-start gap-2">
+      <span className="pt-1 text-muted">On</span>
+      <span className="flex items-start gap-1" {...lit(thingOf(pick, document))}>
+        <span className="min-w-0 flex-1 py-1 wrap-anywhere">{nameOf(pick, document)}</span>
+        <Tip name="Choose something else">
+          <button
+            type="button"
+            aria-label="Choose something else"
+            className="flex size-control shrink-0 items-center justify-center rounded-control text-muted hover:bg-raised hover:text-text"
+            onClick={chooseOtherBase}
+          >
+            <Icon name="close" />
+          </button>
+        </Tip>
+      </span>
+    </div>
   );
 }
 
@@ -91,21 +109,21 @@ export function QuickTool() {
   useWorth(); // And what formulas come to.
   useServer(({ solids }) => solids); // The face can be gone.
   if (!draft || !document) return null;
-  const { kind, spot } = draft;
-  const isPlaced = spot && planeOn(spot);
+  const { kind } = draft;
+  const ask = askFor(draft);
   return (
     <ToolPanel
       title={TITLES[kind]}
       onClose={closeQuick}
-      needs={whyNotReady(draft)}
-      // The click in the view comes first, and then the sizes.
-      keepsFocus={kind === "pipe" || !isPlaced}
+      needs={ask ?? whyNotReady(draft)}
+      // The clicks in the view come first, and then the sizes.
+      keepsFocus={kind === "pipe" || ask !== undefined}
       scrolls
     >
       {kind === "pipe" ? (
         <Along draft={draft} document={document} />
       ) : (
-        <On spot={spot} document={document} />
+        <On draft={draft} document={document} />
       )}
       <Operation
         draft={{ ...draft, kind: "extrude" }}

@@ -1,6 +1,5 @@
 import { madeBefore, usualReverse, whyNotOperation } from "@/extrude/choices";
 import type { EcadDocument, EcadFile, Extrude } from "@/format";
-import { spotClicked } from "@/hole/mode";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { hasParts } from "@/model/open";
@@ -17,9 +16,18 @@ import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lengthsNow } from "@/units/now";
 
-import { homeIn, whyNotReady } from "./choices";
+import { askFor, homeIn, PICK_PLACE, planeOn, whyNotReady } from "./choices";
 import { saving } from "./look";
-import { type Draft, isQuick, type Kind, SIZES, type Sizes, type Spot, useQuick } from "./state";
+import {
+  type Base,
+  type Draft,
+  isQuick,
+  type Kind,
+  SIZES,
+  type Sizes,
+  type Spot,
+  useQuick,
+} from "./state";
 
 /*
  * Making a box, a cylinder, a sphere, a pipe or a coil. It is only a quick way to a sketch and an
@@ -54,20 +62,21 @@ export const whyNotPipe = () =>
     ? undefined
     : "Draw the path in a sketch first, such as a line.");
 
-/** The plane that is selected in the list, or the spot that was just clicked on a face. */
-function chosenBefore(): Spot | undefined {
+/** The plane or the flat face that is selected. That counts as the first click. */
+function chosenBefore(): Base | undefined {
   const [only, ...others] = useSelection.getState().selected;
   const isOnOrigin = only?.kind === "origin" && ORIGIN_PLANES[only.name] && !others.length;
-  if (isOnOrigin) return { on: only.name, home: undefined, at: [0, 0] };
+  if (isOnOrigin) return { on: only.name, home: undefined };
   const plane = drawnPlanes().find(({ id }) => id === selectedStep());
-  if (plane) return { on: plane.on, home: plane.part, at: [0, 0] };
-  const spot = spotClicked();
-  return spot && { on: spot.on, home: spot.part, at: spot.at };
+  if (plane) return { on: plane.on, home: plane.part };
+  if (only?.kind !== "face" || others.length) return undefined;
+  const face = { on: only.name, home: only.part };
+  return planeOn(face) && face;
 }
 
 export function startQuick(kind: Kind) {
   if (mustWait(() => startQuick(kind))) return;
-  const spot = kind === "pipe" ? undefined : chosenBefore();
+  const base = kind === "pipe" ? undefined : chosenBefore();
   // Only one thing at a time can be picked for.
   cancelPickAgain();
   select(null);
@@ -88,7 +97,7 @@ export function startQuick(kind: Kind) {
     isTouched: false,
   };
   set({ draft, aimed: undefined });
-  if (spot) putAt(spot);
+  if (base) chooseBase(base);
 }
 
 // Choosing
@@ -100,8 +109,8 @@ export function choose(chosen: Partial<Draft>) {
 }
 
 /** Whether it goes against the way that what it is on faces, unless someone turns it round. */
-const usual = ({ operation, spot }: Pick<Draft, "operation" | "spot">) =>
-  usualReverse({ kind: "extrude", operation }, spot);
+const usual = ({ operation, spot, base }: Pick<Draft, "operation" | "spot" | "base">) =>
+  usualReverse({ kind: "extrude", operation }, spot ?? base);
 
 export const isTurned = (draft: Draft) => draft.reverse !== usual(draft);
 
@@ -129,19 +138,48 @@ export function choosePath({
   choose({ ...next, ...(isOther && purposeOf(draft, home)) });
 }
 
+/** What changes about it when it goes on this plane or face. */
+function purposeOn(draft: Draft, base: Base): Partial<Draft> {
+  const { on, home } = draft.spot ?? draft.base ?? {};
+  if (base.on === on && base.home === home) return {};
+  const { operation, part } = purposeOf(draft, base.home);
+  // Whoever turned it round before meant that for here too.
+  const reverse = usual({ operation, base }) !== isTurned(draft);
+  return { operation, part, reverse };
+}
+
+/** Nothing is under the mouse, until the view has looked again. */
+function stopAiming() {
+  set({ aimed: undefined });
+  hover(null);
+  useWindow.setState({ hovered: "" });
+}
+
+/** Chooses the plane or face. Where it goes on that is another click. */
+export function chooseBase({ on, home }: Base) {
+  const { draft } = get();
+  if (!draft) return;
+  const base = { on, home };
+  stopAiming();
+  // What stands somewhere already stays as it is until then.
+  choose({ base, isChoosingBase: undefined, ...(!draft.spot && purposeOn(draft, base)) });
+}
+
+/** Goes back to choosing a plane or a face. */
+export function chooseOtherBase() {
+  const { draft } = get();
+  if (!draft) return;
+  stopAiming();
+  // It has no face to go into then, so it is turned round only if someone did that.
+  const purpose = { ...purposeOf(draft, undefined), reverse: isTurned(draft) };
+  choose({ base: undefined, isChoosingBase: true, ...(!draft.spot && purpose) });
+}
+
 /** Puts it on a plane or a face, or somewhere else on the same one. */
 export function putAt(spot: Spot) {
   const { draft } = get();
-  if (!draft) return;
-  const { on, home } = draft.spot ?? {};
-  if (spot.on === on && spot.home === home) {
-    choose({ spot });
-    return;
-  }
-  const { operation, part } = purposeOf(draft, spot.home);
-  // Whoever turned it round before meant that for here too.
-  const reverse = usual({ operation, spot }) !== isTurned(draft);
-  choose({ spot, operation, part, reverse });
+  if (draft)
+    choose({ spot, base: undefined, isChoosingBase: undefined, ...purposeOn(draft, spot) });
 }
 
 export function chooseOperation(operation: Extrude["operation"]) {
@@ -161,9 +199,8 @@ export function chooseOperation(operation: Extrude["operation"]) {
 
 function clear() {
   if (!isQuick()) return;
-  set({ draft: undefined, aimed: undefined });
-  hover(null);
-  useWindow.setState({ hovered: "" });
+  stopAiming();
+  set({ draft: undefined });
 }
 
 const { close } = makeSaver({
@@ -171,6 +208,11 @@ const { close } = makeSaver({
   ...saving,
   whyNotReady,
   clear,
+  escape() {
+    const { draft } = get();
+    if (draft && askFor(draft) === PICK_PLACE) chooseOtherBase();
+    else close();
+  },
 });
 
 /** Closes the panel. All that was done stays. */
@@ -214,13 +256,18 @@ function followIds(was: EcadFile | null, ids: NewId[]) {
   const documentId = newIdOf(ids, "documents", home.id);
   const partId = (old: string | undefined) =>
     old && newIdOf(ids, "documents", home.id, "parts", old);
-  const { spot, path } = draft;
-  const moved = spot && {
-    ...spot,
-    on: withNewIds({ on: spot.on }, home, ids).on,
-    home: partId(spot.home),
+  const { spot, base, path } = draft;
+  const moved = <Where extends Base>(where: Where): Where => ({
+    ...where,
+    on: withNewIds({ on: where.on }, home, ids).on,
+    home: partId(where.home),
+  });
+  const next = {
+    documentId,
+    part: partId(draft.part),
+    spot: spot && moved(spot),
+    base: base && moved(base),
   };
-  const next = { documentId, part: partId(draft.part), spot: moved };
   set({ draft: { ...draft, ...next, path: withNewIds(path, home, ids) }, aimed: undefined });
 }
 
