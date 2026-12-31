@@ -21,7 +21,14 @@ from everydaycad.looks import (
     is_dark,
 )
 from everydaycad.materials import BUILT_IN, KNOWN, Look
-from everydaycad.picture import BACKGROUND, EDGE, EDGE_ON_DARK, draw
+from everydaycad.picture import (
+    BACKGROUND,
+    EDGE,
+    EDGE_ON_DARK,
+    HALF_HIGH,
+    Camera,
+    draw,
+)
 from everydaycad.worker import Build, _Desk
 
 SIZE = (160, 120)
@@ -103,6 +110,30 @@ def test_black_under_lacquer_mirrors_nothing_itself(light: Light):
     ]
     assert (images[0] == images[1]).all()
     assert (images[0] == images[2]).all()
+
+
+def test_a_part_looks_the_same_at_the_edge_of_a_picture_as_in_the_middle():
+    """With perspective, each place is seen from another way."""
+    black = replace(look("glossy paint"), color="#050505", shaded="#050505")
+    spot, at = np.array((0.0, 0, 10)), np.array((-80.0, -60, 70))
+    block = Solid.make_box(20, 40, 20).translate((0, -20, 0))
+
+    def seen(aside: tuple[float, float, float]) -> list[int]:
+        """The middle of its left side, with a look that goes beside it by this much."""
+        aim = spot + aside
+        camera = Camera(tuple(at), tuple(aim))
+        back = (at - aim) / np.linalg.norm(at - aim)
+        right = np.cross((0, 0, 1), back)
+        right /= np.linalg.norm(right)
+        way = spot - at
+        scale = SIZE[1] / 2 / HALF_HIGH / -(way @ back)
+        x = SIZE[0] / 2 + way @ right * scale
+        y = SIZE[1] / 2 - way @ np.cross(back, right) * scale
+        png = draw([block], size=SIZE, looks=[black], light="studio", camera=camera)
+        return pixels(png)[int(y), int(x)].tolist()
+
+    assert np.allclose(seen((0, 0, 0)), seen((0, 25, 0)), atol=2)
+    assert np.allclose(seen((0, 0, 0)), seen((0, -25, 0)), atol=2)
 
 
 def test_dark_parts_get_light_edges():

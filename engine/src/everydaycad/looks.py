@@ -35,51 +35,61 @@ def is_dark(color: str) -> bool:
 
 
 class Lamps:
-    """The light in one picture. `toward` points at the viewer.
+    """The light in one picture. `toward` points at the viewer, for a picture without
+    perspective. With it, that is another way for each place, so `on` and `lit` get it.
 
     What the room gives takes long to add up, so it is remembered for each way that a
-    surface can face, to about half a degree. Parts often face the same ways.
+    surface can face or mirror, to about half a degree. Parts often face the same ways.
     """
 
     def __init__(self, light: Light, toward: Array) -> None:
         self._light: Light = light
         self._toward = toward
-        # By how rough the surface is: which ways are known, and what each gets.
-        self._known: dict[float, tuple[NDArray[np.int64], Array]] = {}
+        # By how rough the surface is, or None for what comes from all around: which
+        # ways are known, and what each gets.
+        self._known: dict[float | None, tuple[NDArray[np.int64], Array]] = {}
 
-    def on(self, normals: Array, look: Look) -> Array:
+    def on(self, normals: Array, look: Look, toward: Array | None = None) -> Array:
         """The colors of a surface that faces these ways, as written for a screen."""
-        return to_screen(self.lit(normals, look))
+        return to_screen(self.lit(normals, look, toward))
 
-    def lit(self, normals: Array, look: Look) -> Array:
+    def lit(self, normals: Array, look: Look, toward: Array | None = None) -> Array:
         """The same as light, for `to_screen`."""
+        toward = np.broadcast_to(
+            self._toward if toward is None else toward, normals.shape
+        )
         base = linear_color(look.color)
-        room = self._room(normals, look.roughness)
-        lit = _lit(normals, self._toward, look, base, self._light, room)
+        room = self._room(normals, toward, look.roughness)
+        lit = _lit(normals, toward, look, base, self._light, room)
         if look.sheen.amount:
-            lit = _under_sheen(normals, self._toward, look, self._light, room, lit)
+            lit = _under_sheen(normals, toward, look, self._light, room, lit)
         if look.coat.amount:
-            room = self._room(normals, look.coat.roughness)
-            lit = _under_coat(normals, self._toward, look, self._light, room, lit)
+            room = self._room(normals, toward, look.coat.roughness)
+            lit = _under_coat(normals, toward, look, self._light, room, lit)
         return lit * NUMBERS["exposure"]
 
-    def _room(self, normals: Array, roughness: float) -> Array:
-        rough = _rough(roughness)
-        steps = (normals * STEPS).round().astype(np.int64) + STEPS
+    def _room(self, normals: Array, toward: Array, roughness: float) -> Array:
+        """What the room gives from all around, and what a surface reflects of it."""
+        reflected = 2 * _along(normals, toward)[:, None] * normals - toward
+        soft = self._remembered(normals, None)
+        return np.hstack((soft, self._remembered(reflected, _rough(roughness))))
+
+    def _remembered(self, ways: Array, rough: float | None) -> Array:
+        steps = (ways * STEPS).round().astype(np.int64) + STEPS
         wide = 2 * STEPS + 1
-        ways, back = np.unique(steps @ (wide**2, wide, 1), return_inverse=True)
-        known, given = self._known.get(rough, (ways[:0], np.empty((0, 6))))
-        new = np.setdiff1d(ways, known)
+        asked, back = np.unique(steps @ (wide**2, wide, 1), return_inverse=True)
+        known, given = self._known.get(rough, (asked[:0], np.empty((0, 3))))
+        new = np.setdiff1d(asked, known)
         if len(new):
-            facing = np.stack(np.unravel_index(new, (wide, wide, wide)), axis=1) - STEPS
-            facing = facing / np.linalg.norm(facing, axis=1, keepdims=True)
-            pieces = np.array_split(facing, len(facing) // 500 + 1)
-            more = [_from_room(p, self._toward, rough, self._light) for p in pieces]
+            each = np.stack(np.unravel_index(new, (wide, wide, wide)), axis=1) - STEPS
+            each = _unit(each.astype(np.float64))
+            pieces = np.array_split(each, len(each) // 500 + 1)
+            more = [_from_room(piece, rough, self._light) for piece in pieces]
             known = np.concatenate((known, new))
             order = np.argsort(known)
             known, given = known[order], np.concatenate((given, *more))[order]
             self._known[rough] = known, given
-        return given[np.searchsorted(known, ways)][back.reshape(-1)]
+        return given[np.searchsorted(known, asked)][back.reshape(-1)]
 
 
 STEPS = 100
@@ -89,13 +99,13 @@ def _rough(roughness: float) -> float:
     return max(roughness, 0.0525)
 
 
-def _from_room(normals: Array, toward: Array, rough: float, light: Light) -> Array:
-    """What the room gives from all around, and what a surface reflects of it."""
-    ways, glow = _room(light)
-    soft = np.maximum(normals @ ways.T, 0) @ glow * (4 / len(ways))
-    reflected = 2 * (normals @ toward)[:, None] * normals - toward
-    sharp = _blurred(reflected, rough**2, NUMBERS["lights"][light])
-    return np.concatenate((soft, sharp), axis=1)
+def _from_room(ways: Array, rough: float | None, light: Light) -> Array:
+    """What the room gives to a surface that faces each way, or with `rough`, what one
+    reflects that mirrors that way."""
+    if rough is not None:
+        return _blurred(ways, rough**2, NUMBERS["lights"][light])
+    around, glow = _room(light)
+    return np.maximum(ways @ around.T, 0) @ glow * (4 / len(around))
 
 
 def _lit(
@@ -109,7 +119,7 @@ def _lit(
     mirror = 0.04 * bare * (1 - look.metalness) + base * look.metalness
     edge = bare * (1 - look.metalness) + look.metalness
     rough = _rough(look.roughness)
-    seen = np.clip(normals @ toward, 1e-3, 1)
+    seen = np.clip(_along(normals, toward), 1e-3, 1)
 
     share, extra = _reflecting(seen, rough)
     color = diffuse * room[:, :3] + room[:, 3:] * (share * mirror + extra * edge)
@@ -138,16 +148,16 @@ def _shine(
 ) -> Array:
     """The share of the sun that a surface reflects to the viewer. `mirror` is how much
     it mirrors straight on, and `edge` that at its very edge."""
-    seen = np.clip(normals @ toward, 1e-3, 1)
+    seen = np.clip(_along(normals, toward), 1e-3, 1)
     hit = np.clip(normals @ sun, 0, 1)
     half = _unit(sun + toward)
     spread = rough**4
-    peak = np.clip(normals @ half, 0, 1) ** 2 * (spread - 1) + 1
+    peak = np.clip(_along(normals, half), 0, 1) ** 2 * (spread - 1) + 1
     shade = hit * np.sqrt(spread + (1 - spread) * seen**2)
     shade += seen * np.sqrt(spread + (1 - spread) * hit**2)
     shine = spread / (np.pi * peak**2) * 0.5 / np.maximum(shade, 1e-6)
-    bent = mirror + (edge - mirror) * (1 - np.clip(toward @ half, 0, 1)) ** 5
-    return shine[:, None] * bent
+    bend = (1 - np.clip(_along(toward, half), 0, 1))[:, None] ** 5
+    return shine[:, None] * (mirror + (edge - mirror) * bend)
 
 
 def _under_coat(
@@ -155,7 +165,7 @@ def _under_coat(
 ) -> Array:
     """The same with a clear, shiny layer over it. It keeps back what it reflects."""
     rough = _rough(look.coat.roughness)
-    seen = np.clip(normals @ toward, 1e-3, 1)
+    seen = np.clip(_along(normals, toward), 1e-3, 1)
     share, extra = _reflecting(seen, rough)
     sun, strength = _sun(light)
     hit = np.clip(normals @ sun, 0, 1)[:, None] * strength
@@ -174,11 +184,13 @@ def _under_sheen(
     fit = 1 / (rough + 0.1)
     steep = -1.9362 + 1.0678 * rough + 0.4573 * rough**2 - 0.8469 * fit
     least = -0.6014 + 0.5538 * rough - 0.4670 * rough**2 - 0.1255 * fit
-    seen = np.clip(normals @ toward, 1e-3, 1)
+    seen = np.clip(_along(normals, toward), 1e-3, 1)
     glow = np.clip(np.exp(steep * seen + least), 0, 1)
     sun, strength = _sun(light)
     hit = np.clip(normals @ sun, 0, 1)
-    side = np.maximum(1 - np.clip(normals @ _unit(sun + toward), 0, 1) ** 2, 0.0078)
+    side = np.maximum(
+        1 - np.clip(_along(normals, _unit(sun + toward)), 0, 1) ** 2, 0.0078
+    )
     spread = (2 + rough**-2) * side ** (rough**-2 / 2) / (2 * np.pi)
     spread *= np.clip(1 / (4 * np.maximum(hit + seen - hit * seen, 1e-6)), 0, 1)
     added = room[:, :3] * glow[:, None] + (hit * spread)[:, None] * strength
@@ -186,7 +198,12 @@ def _under_sheen(
 
 
 def _unit(vector: Array) -> Array:
-    return vector / np.linalg.norm(vector)
+    return vector / np.linalg.norm(vector, axis=-1, keepdims=True)
+
+
+def _along(some: Array, others: Array) -> Array:
+    """How far each way goes along the other one beside it."""
+    return (some * others).sum(axis=1)
 
 
 def _spiral(count: int) -> tuple[Array, Array]:

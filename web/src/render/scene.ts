@@ -7,6 +7,7 @@ import {
   EquirectangularReflectionMapping,
   FloatType,
   LinearFilter,
+  LinearSRGBColorSpace,
   Mesh,
   MeshPhysicalMaterial,
   OrthographicCamera,
@@ -29,7 +30,7 @@ import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 import { loadThread } from "@/view/threadPictures";
 
-import { lightFor, opacityFor, pictureOfRoom } from "./room";
+import { clearFor, lightFor, pictureOfRoom } from "./room";
 
 /** All that a render needs to know. Nothing in it changes while it is being made. */
 export interface Subject {
@@ -177,6 +178,20 @@ function cameraOf({ pose, isOrthographic, around, width, height }: Subject) {
 export const threadFor = async ({ parts }: Subject) =>
   parts.some(({ solid }) => solid.turns) ? (await loadThread())?.normal : undefined;
 
+/** The look that a clear part needs in a render, to come out as in the 3D view. */
+function seenThrough(look: Look, onGround: Color, behind: Color): Look {
+  const given = onGround.clone().multiplyScalar(1 / Math.PI);
+  const { opacity, light } = clearFor(look.opacity, linear(look.color).multiply(given), behind);
+  const color = new Color(
+    Math.min(light.r / given.r, 1),
+    Math.min(light.g / given.g, 1),
+    Math.min(light.b / given.b, 1),
+  );
+  // As `linear` reads it.
+  const hex = color.convertLinearToSRGB().getHexString(LinearSRGBColorSpace);
+  return { ...look, opacity, color: `#${hex}` };
+}
+
 /** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
 export function makeScene(subject: Subject, thread?: Picture) {
   const { parts, light, around, background } = subject;
@@ -195,12 +210,8 @@ export function makeScene(subject: Subject, thread?: Picture) {
 
   for (const { solid, look } of parts) {
     if (!solid.triangles.length) continue;
-    const lit = linear(look.color)
-      .multiply(onGround)
-      .multiplyScalar(1 / Math.PI);
-    const opacity = look.opacity < 1 ? opacityFor(look.opacity, lit, behind) : 1;
     const { smooth, threaded } = shapesOf(solid);
-    const seen = { ...look, opacity };
+    const seen = look.opacity < 1 ? seenThrough(look, onGround, behind) : look;
     if (smooth) scene.add(new Mesh(smooth, surfaceOf(seen)));
     if (threaded) scene.add(new Mesh(threaded, surfaceOf(seen, thread)));
   }

@@ -850,7 +850,7 @@ Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everyda
 
 ### Does it match Realistic?
 
-Yes, on every surface in the open. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in all three lights.
+Yes, on every surface in the open that isn't clear. Compared on 2026-12-31, on 12 blocks with a hole through them: steel, polished steel, brass, copper, chrome, nickel, glossy and matte paint, bare and varnished oak, plastic and glossy plastic. The same spots were read from the screen in Realistic and in a render, in all three lights.
 
 | Most that red, green or blue differs, of 255 | Studio | Workshop | Outdoors |
 |---|---|---|---|
@@ -858,6 +858,7 @@ Yes, on every surface in the open. Compared on 2026-12-31, on 12 blocks with a h
 | Upright sides | 11 | 13 | 10 |
 | In the hole | 125 | 123 | 118 |
 
+- **[Clear parts](#clear-parts) only come close.**
 - **Holes can't match.** In Realistic, a spot in a hole is lit as if the part around it weren't there. In a render, light bounces from wall to wall, and metal keeps some of it each time: brass keeps a good part of the red and hardly any blue, so its holes turn dark red. That isn't the ground: without any, they come out the same.
 - **32 bounces of light** instead of 8 took away black spots in the hole in chrome. The other holes stayed as they were.
 - **Parts that are close mirror and shade each other,** which Realistic doesn't show either.
@@ -872,7 +873,8 @@ With `opacity`, some of the rays go straight through. So clear parts are only se
 
 Two things only came out in the app:
 
-- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `opacityFor` in `room.ts` works out what comes out the same.
+- **The same `opacity` looks far less clear in a render.** The 3D view mixes colors on the screen, and a render mixes light, where a quarter of a bright surface is a lot. `clearFor` in `room.ts` works out an opacity and a color that come out the same, for a part lit from above in front of the plain background, seen through its front and its back.
+  - Elsewhere that is only close. Compared in Studio on 2026-12-31, on blocks of clear, tinted and frosted acrylic and of glass, red, green or blue was at most 11 of 255 off on top, and 30 on upright sides. Frosted acrylic is the one that differs most, as its bright back shows through more.
 - **Some grain stayed on clear parts, whatever the samples.** The two pictures that guide the denoiser had grain there too, as every ray goes through or stops by chance. `guides.ts` now draws those two without grain if anything is clear.
 
 ### Browsers

@@ -115,6 +115,10 @@ class _Flat:
         moved = (points @ self.axes.T - self.middle) * self.scale
         return moved * (1, -1, 1) + (self.width / 2, self.height / 2, 0)
 
+    def to_viewer(self, points: Array) -> Array:
+        """Which way the viewer is from each of these."""
+        return np.tile(self.axes[2], (len(points), 1))
+
     def closer[T: (Array, float)](self, near: T, by: float) -> T:
         """How near something is that is this many pixels closer to the viewer."""
         return near + by
@@ -192,6 +196,10 @@ class _Perspective(_Flat):
     @override
     def to_pixels(self, points: Array) -> Array:
         return self._project(self._seen(points))
+
+    @override
+    def to_viewer(self, points: Array) -> Array:
+        return self.at - points
 
     @override
     def closer[T: (Array, float)](self, near: T, by: float) -> T:
@@ -470,6 +478,7 @@ def draw(
         corners, about, striped, turns = meshes[index]
         if len(turns):
             about = np.hstack((about, turns))
+        about = np.hstack((about, lens.to_viewer(corners)))
         triangles, about, striped = lens.triangles(corners, about, striped)
         opacity = look.opacity if light else 1
         onto, near = image, solid
@@ -482,13 +491,14 @@ def draw(
         facing &= (triangles.min(axis=1)[:, :2] < (width, height)).all(axis=1)
         about = about.reshape(-1, 3, about.shape[1])[facing].reshape(-1, about.shape[1])
         normals = about[:, :3]
+        about, views = about[:, :-3], _units(about[:, -3:])
         finish = None
         if lamps and len(turns):
             weight = lens.weight(triangles[facing].reshape(-1, 3)[:, 2:])
-            shades = _on_threads(lamps, look, about, weight)
+            shades = _on_threads(lamps, look, about, views, weight)
             finish = partial(_threaded, lens)
         elif lamps:
-            shades = lamps.on(normals, look)
+            shades = lamps.on(normals, look, views)
         else:
             shades = _light(normals) * screen_color(look.shaded)
         # So that two parts beside each other can be told apart.
@@ -499,8 +509,9 @@ def draw(
             fill_many(onto, near, triangles[facing], colors, finish)
             for cap in part.caps:
                 way = cap.on[1][None]
+                middle = cap.outline.reshape(-1, 3).mean(axis=0, keepdims=True)
                 shade = (
-                    lamps.on(way, look)
+                    lamps.on(way, look, _units(lens.to_viewer(middle)))
                     if lamps
                     else _light(way) * screen_color(look.color)
                 )
@@ -737,24 +748,30 @@ class _Threads:
         return np.split(found.values, 2, axis=1), found.triangles, turns
 
 
+def _units(ways: Array) -> Array:
+    return ways / np.maximum(np.linalg.norm(ways, axis=1, keepdims=True), 1e-30)
+
+
 LEANS = np.linspace(-STEEPEST, STEEPEST, 5)
 """The ways that a thread leans for which the light is worked out. In between, it is
 mixed."""
 
 
-def _on_threads(lamps: Lamps, look: Look, about: Array, weight: Array) -> Array:
-    """All that `_threaded` needs for each corner, times its weight: what
+def _on_threads(
+    lamps: Lamps, look: Look, about: Array, views: Array, weight: Array
+) -> Array:
+    """All that `_threaded` needs for each corner, times its weight: the
     light for each of `LEANS`, the turns of the thread, how many of those are in a mm,
     and the weight."""
     normals, turns = about[:, :3], about[:, 3:]
     on = turns[:, 0] > 0
-    flat = lamps.lit(normals, look)
+    flat = lamps.lit(normals, look, views)
     shades = [flat.copy() for _ in LEANS]
     if on.any():
         out, up = normals[on], turns[on, 2:]
         for shade, by in zip(shades, LEANS, strict=True):
             leaning = out * math.cos(by) + up * math.sin(by)
-            shade[on] = lamps.lit(leaning, look)
+            shade[on] = lamps.lit(leaning, look, views[on])
     return np.hstack((*shades, turns[:, :2], np.ones_like(weight))) * weight
 
 

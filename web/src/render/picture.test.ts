@@ -1,4 +1,13 @@
-import { Color, Mesh, MeshPhysicalMaterial, Raycaster, Texture, Vector2, Vector3 } from "three";
+import {
+  Color,
+  ColorManagement,
+  Mesh,
+  MeshPhysicalMaterial,
+  Raycaster,
+  Texture,
+  Vector2,
+  Vector3,
+} from "three";
 import { MeshPhysicalNodeMaterial } from "three/webgpu";
 import { expect, test } from "vite-plus/test";
 
@@ -8,7 +17,7 @@ import { rodForTest } from "@/thread/rodForTest";
 import type { Light } from "@/view/looks";
 import { linear, sunOf } from "@/view/realMaterial";
 
-import { lightFor, opacityFor, pictureOfRoom, toneMapped } from "./room";
+import { clearFor, lightFor, pictureOfRoom, toneMapped } from "./room";
 import { makeScene, type Subject } from "./scene";
 import { sizeOf } from "./size";
 import { nextPicture } from "./steps";
@@ -154,14 +163,37 @@ test("clear parts are see-through, and light goes straight on in them", () => {
   });
 });
 
-test("a clear surface comes out as when the colors are mixed on the screen", () => {
-  for (const gray of [0.02, 0.6]) {
-    const [clear, behind] = [new Color(gray, gray, gray), new Color(0.05, 0.05, 0.05)];
-    const opacity = opacityFor(0.25, clear, behind);
-    const wanted = screen(behind).lerp(screen(clear), 0.25);
-    expect(screen(behind.clone().lerp(clear, opacity)).r).toBeCloseTo(wanted.r, 2);
+test("a clear part keeps its color, as the 3D view turns off how three.js converts colors", () => {
+  const was = ColorManagement.enabled;
+  ColorManagement.enabled = false;
+  try {
+    const parts = [{ solid: box, look: lookOf(null, "tinted acrylic") }];
+    const { r, g, b } = surface(meshes(makeScene(subject({ parts })))[0]).color;
+    // Orange. Red has hardly any green in it.
+    expect(g / r).toBeGreaterThan(0.2);
+    expect(b).toBeLessThan(g);
+  } finally {
+    ColorManagement.enabled = was;
   }
-  expect(opacityFor(0.25, new Color(0.1, 0.1, 0.1), new Color(0.1, 0.1, 0.1))).toBe(0.25);
+});
+
+test("a clear surface comes out as when the colors are mixed on the screen", () => {
+  const behind = new Color(0.05, 0.05, 0.05);
+  const surfaces: [number, number, number][] = [
+    [0.02, 0.02, 0.02],
+    [0.6, 0.6, 0.6],
+    [0.7, 0.13, 0.02],
+  ];
+  for (const each of surfaces) {
+    const clear = new Color(...each);
+    // Through its back and its front.
+    const { opacity, light } = clearFor(0.25, clear, behind);
+    const wanted = screen(behind).lerp(screen(clear), 0.25).lerp(screen(clear), 0.25);
+    const seen = screen(behind.clone().lerp(light, opacity).lerp(light, opacity));
+    for (const part of ["r", "g", "b"] as const) expect(seen[part]).toBeCloseTo(wanted[part], 2);
+  }
+  const gray = new Color(0.1, 0.1, 0.1);
+  expect(clearFor(0.25, gray, gray)).toEqual({ opacity: 0.25, light: gray });
 });
 
 test("the tracer gets its own copy of the triangles, which it sorts", () => {
