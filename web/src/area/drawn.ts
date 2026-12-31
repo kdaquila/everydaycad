@@ -4,7 +4,7 @@ import type { Position } from "@/format";
 import type { AreaShape } from "@/server/messages";
 import { type Built, solvedIn, useBuilt } from "@/sketch/built";
 import { useEye } from "@/sketch/eye";
-import { type Eye, finerAlong } from "@/sketch/fine";
+import { type Eye, finely, finerAlong } from "@/sketch/fine";
 import { type DrawnLine, linesOf } from "@/sketch/lines";
 import { sketchIn } from "@/state/file";
 
@@ -18,13 +18,22 @@ export const shapesAround = ({ around }: Pick<AreaShape, "around">) =>
 
 const known = new WeakMap<AreaShape, { key: string; lines: DrawnLine[]; outlines: Position[][] }>();
 
+const byId = new WeakMap<DrawnLine[], Map<string, DrawnLine>>();
+
+/** A sketch can have thousands of areas, so none of them goes through all its lines. */
+function linesCalled(ids: Set<string>, lines: DrawnLine[]) {
+  const all = byId.get(lines) ?? new Map(lines.map((line) => [line.id, line]));
+  byId.set(lines, all);
+  return [...ids].flatMap((id) => all.get(id) ?? []);
+}
+
 /** `lines` are all of the sketch, as a hole has other shapes around it than the area is named after. */
 export function outlinesFrom(area: AreaShape, lines: DrawnLine[], eye: Eye | undefined) {
-  if (!eye) return area.outlines;
+  // The same list means that none of them needs more places from there.
+  if (!eye || finely(lines, eye) === lines) return area.outlines;
   const last = known.get(area);
   if (last?.key === eye.key && last.lines === lines) return last.outlines;
-  const ids = shapesAround(area);
-  const own = lines.filter(({ id }) => ids.has(id));
+  const own = linesCalled(shapesAround(area), lines);
   const found = area.outlines.map((outline, index) =>
     finerAlong(outline, index ? lines : own, eye),
   );

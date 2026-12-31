@@ -188,6 +188,17 @@ function placeOn(points: Position[], spot: Position) {
   return off <= ON ? along : undefined;
 }
 
+const placed = new WeakMap<Position[], WeakMap<Position[], (number | undefined)[]>>();
+
+/** How far along a line each place of an outline is. Neither changes with the view, so it is remembered. */
+function placesOn(points: Position[], outline: Position[]) {
+  const byLine = placed.get(outline) ?? new WeakMap<Position[], (number | undefined)[]>();
+  placed.set(outline, byLine);
+  const places = byLine.get(points) ?? outline.map((spot) => placeOn(points, spot));
+  byLine.set(points, places);
+  return places;
+}
+
 /**
  * An outline that the engine found, with more places where it is seen from close by. `lines` are the
  * shapes that it can go along. It is the same list while it doesn't need any.
@@ -212,7 +223,7 @@ export function finerAlong(
     const step = 1 / (points.length - 1);
     const goesRound =
       Math.hypot(points[0]![0] - points.at(-1)![0], points[0]![1] - points.at(-1)![1]) < ON;
-    const places = outline.map((spot) => placeOn(points, spot));
+    const places = placesOn(points, outline);
     for (let index = isClosed ? 0 : 1; index < outline.length; index++) {
       const [a, b] = [outline.at(index - 1)!, outline[index]!];
       const [from, to] = [places.at(index - 1), places[index]];

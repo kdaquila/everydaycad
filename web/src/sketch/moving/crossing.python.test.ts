@@ -145,3 +145,25 @@ test("two curves that cross in the middle of both have an area on either side", 
     expect(sizes.map(Math.round)).toEqual([150, 150]);
   }
 });
+
+test("while the engine is still at it, a loop that crosses itself stays shaded", () => {
+  show(once, found[0]!);
+  const longer = { ...once, points: once.points.map((point) => ({ ...point })) };
+  longer.points[1]!.at = [50, 0];
+  useServer.setState({ file: fileWith(longer) });
+  expect(fillings(longer, false)).toHaveLength(2);
+  expect(middleAt(longer, [10, 3])?.toSorted()).toEqual(["l1", "s1"]);
+});
+
+test("a circle in one of its areas isn't filled once more", () => {
+  const holed = sketchForTest({ p1: [0, 0], p2: [40, 0], p3: [10, 3] }, [
+    line("l1", "p1", "p2"),
+    curve("s1", "p1", "p2", [10, 20], [-10, -20]),
+    { id: "c1", kind: "circle", center: "p3", radius: 1 },
+  ]);
+  expect(closedShapes(holed)).toHaveLength(1);
+  expect(fillings(holed, true).map(({ ids }) => ids)).toEqual([
+    ["l1", "s1"],
+    ["l1", "s1"],
+  ]);
+});

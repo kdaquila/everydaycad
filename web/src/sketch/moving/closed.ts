@@ -38,7 +38,7 @@ function joined(sketch: Sketch) {
 }
 
 /** The closed shapes, and the loops that cross themselves. */
-type Loops = { closed: Closed[]; crossing: Closed[] };
+type Loops = { closed: Closed[]; crossing: (Closed & { lines: Around })[] };
 const known = new WeakMap<DrawnLine[], Loops>();
 
 /** Which side of a line from a to b a place is on. On the line counts as one of them. */
@@ -105,14 +105,15 @@ const isSameLine = (one: Position[], other: Position[] | undefined) =>
     other?.length === 2 &&
     one.every(([x, y], index) => x === other[index]![0] && y === other[index]![1]));
 
+const isSameLoop = (one: Around, other: Around) =>
+  one.length === other.length &&
+  one.every(({ points }, index) => isSameLine(points, other[index]!.points));
+
 /** Whether lines in a loop cross each other or themselves. */
 function haveCrossing(lines: Around) {
   const round = lines.find(({ points }) => points.length > 2)?.points;
   const last = round && answers.get(round);
-  const isKnown =
-    last?.lines.length === lines.length &&
-    lines.every(({ points }, index) => isSameLine(points, last.lines[index]?.points));
-  if (isKnown) return last.crosses;
+  if (last && isSameLoop(lines, last.lines)) return last.crosses;
   const crosses = findCrossing(lines);
   if (round) answers.set(round, { lines, crosses });
   return crosses;
@@ -178,7 +179,7 @@ function findLoops(sketch: Sketch, lines: DrawnLine[], base: DrawnLine[]): Loops
   const drawn = new Map(lines.map((line) => [line.id, line.points]));
   const cornerOf = joined(sketch);
   const found: Closed[] = [];
-  const crossing: Closed[] = [];
+  const crossing: Loops["crossing"] = [];
   const at = new Map<string, { id: string; from: string; to: string; isCurve: boolean }[]>();
   const edges = sketch.shapes.flatMap((shape) => {
     const outline = drawn.get(shape.id);
@@ -223,7 +224,13 @@ function findLoops(sketch: Sketch, lines: DrawnLine[], base: DrawnLine[]): Loops
     const crosses = haveCrossing(
       around.map(({ id, isCurve }) => ({ points: plain.get(id)!, isCurve })),
     );
-    (crosses ? crossing : found).push({ ids, outline, key: ids.join() });
+    const loop = { ids, outline, key: ids.join() };
+    if (!crosses) found.push(loop);
+    else
+      crossing.push({
+        ...loop,
+        lines: around.map(({ id, isCurve }) => ({ points: drawn.get(id)!, isCurve })),
+      });
   }
   return { closed: found, crossing };
 }
@@ -295,25 +302,35 @@ export function cutApart(around: Position[]): Position[][] {
   });
 }
 
+/** By a round line of each loop, as for `answers`. */
+const cutBefore = new WeakMap<Position[], { lines: Around; parts: Closed[] }>();
+
+function partsOf({ ids, outline, key, lines }: Loops["crossing"][number]): Closed[] {
+  if (outline.length > MOST_TO_CUT) return [];
+  const round = lines.find(({ points }) => points.length > 2)?.points;
+  const last = round && cutBefore.get(round);
+  if (last && isSameLoop(lines, last.lines)) return last.parts;
+  const all = cutApart(outline).map((part, index) => ({
+    ids,
+    outline: part,
+    key: `${key} ${index}`,
+  }));
+  // One that lies in another is in its filling already.
+  const parts = all.filter(
+    (part) =>
+      !all.some(
+        (other) =>
+          sizeOf(other) > sizeOf(part) &&
+          isInside(other, part.outline[Math.floor(part.outline.length / 2)]!),
+      ),
+  );
+  if (round) cutBefore.set(round, { lines, parts });
+  return parts;
+}
+
 /** What to fill of loops that cross themselves while they move, as the engine's areas don't follow. */
 export const crossingParts = (sketch: Sketch, eye?: Eye): Closed[] =>
-  loopsIn(sketch, eye).crossing.flatMap(({ ids, outline, key }) => {
-    if (outline.length > MOST_TO_CUT) return [];
-    const parts = cutApart(outline).map((part, index) => ({
-      ids,
-      outline: part,
-      key: `${key} ${index}`,
-    }));
-    // One that lies in another is in its filling already.
-    return parts.filter(
-      (part) =>
-        !parts.some(
-          (other) =>
-            sizeOf(other) > sizeOf(part) &&
-            isInside(other, part.outline[Math.floor(part.outline.length / 2)]!),
-        ),
-    );
-  });
+  loopsIn(sketch, eye).crossing.flatMap(partsOf);
 
 export const isInside = ({ outline }: Pick<Closed, "outline">, spot: Position) =>
   areaAt([{ around: [], size: 0, is_in_whole: true, outlines: [outline] }], spot) !== undefined;
@@ -352,13 +369,17 @@ export const otherAreas = (sketch: Sketch, eye?: Eye): Closed[] => {
   });
 };
 
+/** What the lines cut out apart from the closed shapes. The engine's areas don't follow what moves. */
+export const cutOut = (sketch: Sketch, isMoving: boolean, eye?: Eye) =>
+  (isMoving || !isUpToDate(sketch.id) ? crossingParts : otherAreas)(sketch, eye);
+
 /** The shapes whose middle this place is in. The smallest one wins, as it lies on the others. */
 export function middleAt(sketch: Sketch, spot: Position): string[] | undefined {
   const eye = openEye();
   const within = closedShapes(sketch, eye).filter((shape) => isInside(shape, spot));
   const smallest = within.toSorted((a, b) => sizeOf(a) - sizeOf(b))[0];
   if (smallest) return smallest.ids;
-  const area = otherAreas(sketch, eye).find((each) => isInside(each, spot));
+  const area = cutOut(sketch, false, eye).find((each) => isInside(each, spot));
   return area && allJoined(sketch, area.ids);
 }
 
@@ -404,7 +425,16 @@ export function outermost(sketch: Sketch, eye?: Eye): Map<Closed, Closed> {
 /** What to fill in. A shape inside another one is in its filling already. */
 export function fillings(sketch: Sketch, isMoving: boolean, eye?: Eye): Closed[] {
   const inner = outermost(sketch, eye);
-  const outer = closedShapes(sketch, eye).filter((shape) => !inner.has(shape));
-  // What the engine found is where things were before the drag.
-  return [...outer, ...(isMoving ? crossingParts : otherAreas)(sketch, eye)];
+  const areas = cutOut(sketch, isMoving, eye);
+  const boxes = areas.map(boxOf);
+  const isInArea = (shape: Closed) => {
+    const [x0, y0, x1, y1] = boxOf(shape);
+    return areas.some((area, index) => {
+      const [left, low, right, high] = boxes[index]!;
+      if (left > x0 || low > y0 || right < x1 || high < y1) return false;
+      return shape.outline.every((spot) => isInside(area, spot));
+    });
+  };
+  const outer = closedShapes(sketch, eye).filter((shape) => !inner.has(shape) && !isInArea(shape));
+  return [...outer, ...areas];
 }

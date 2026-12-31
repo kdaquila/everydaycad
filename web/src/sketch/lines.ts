@@ -27,6 +27,25 @@ export function around([x, y]: Position, radius: number, from: number, to: numbe
   }, count);
 }
 
+/** An edge of a face, which the engine sends as pieces. One around a center is drawn again from that. */
+export function edgeLine({ points, center }: Pick<DrawnLine, "points" | "center">): Position[] {
+  const [first, second] = points;
+  if (!center || !first || !second || points.length < 3) return points;
+  const angleOf = ([x, y]: Position) => Math.atan2(y - center[1], x - center[0]);
+  let turn = 0;
+  for (let index = 1; index < points.length; index++) {
+    const step = angleOf(points[index]!) - angleOf(points[index - 1]!);
+    turn += step - 2 * Math.PI * Math.round(step / (2 * Math.PI));
+  }
+  const start = angleOf(first);
+  return around(
+    center,
+    Math.hypot(first[0] - center[0], first[1] - center[1]),
+    start,
+    start + turn,
+  );
+}
+
 /** A cubic curve, with its handles measured from their own points. */
 function bend(from: Position, to: Position, out: Position, back: Position) {
   const held = [

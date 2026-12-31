@@ -3,7 +3,7 @@ import { expect, test } from "vite-plus/test";
 import type { Position } from "@/format";
 
 import { type Eye, eyeWithin, finely, finer, finerAlong, nearestOn } from "./fine";
-import { around } from "./lines";
+import { around, edgeLine } from "./lines";
 
 /** Straight above a place, seeing what 1 px is there. */
 const above = ([x, y]: Position, height: number): Eye => ({
@@ -96,4 +96,17 @@ test("what has its own size is as smooth", () => {
   const circle = around([0, 0], 10, 0, 2 * Math.PI);
   expect(within.at).toEqual([10, 0, 1]);
   expect(offNear(finer(circle, within), 10, [10, 0], 1) * 2).toBeLessThan(2.5e-4);
+});
+
+test("a round edge of a face gets its real shape back, whichever way it goes", () => {
+  const edge = [0, -0.7, -1.4].map((angle): Position => [
+    3 + 50 * Math.cos(angle),
+    50 * Math.sin(angle),
+  ]);
+  const line = edgeLine({ points: edge, center: [3, 0] });
+  expect(line[0]![0]).toBeCloseTo(53);
+  expect(line.at(-1)![0]).toBeCloseTo(edge[2]![0]);
+  expect(line.at(-1)![1]).toBeCloseTo(edge[2]![1]);
+  expect(line.length).toBeGreaterThan(10);
+  expect(edgeLine({ points: edge })).toBe(edge);
 });
