@@ -82,12 +82,6 @@ export const useQuick = create<QuickState>(() => ({}));
 /** Whether one of the quick solids is open. */
 export const isQuick = () => useQuick.getState().draft !== undefined;
 
-/** Why another tool can't start, as that would throw away what was chosen. */
-export function whyNotBesideQuick() {
-  const { draft } = useQuick.getState();
-  return draft && `Finish the ${draft.kind} first.`;
-}
-
 /** The pipe that is being made, if it is one. */
 export const pipeOf = ({ draft }: QuickState) => (draft?.kind === "pipe" ? draft : undefined);
 

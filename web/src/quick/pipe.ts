@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 
 import type { PlanePlace, PointRef, Position } from "@/format";
-import { savedSolids } from "@/hole/look";
+import { solidsBefore } from "@/saving/solidsBefore";
 import { fits } from "@/model/fits";
 import { isOnlyCounted } from "@/model/selection";
 import { itemIn } from "@/plane/bases";
@@ -126,7 +126,7 @@ function runInSketch(on: string): Run | undefined {
 
 /** An edge of a part, as it is saved. */
 function runOnPart(on: string): Run | undefined {
-  const found = savedSolids().flatMap((solid) =>
+  const found = solidsBefore().flatMap((solid) =>
     solid.edges.filter((edge) => fits(on, edge, solid.faces)).map((edge) => ({ solid, edge })),
   );
   const [first, ...others] = found;

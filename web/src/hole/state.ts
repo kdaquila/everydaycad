@@ -51,6 +51,3 @@ export interface Aimed {
 export const useHole = create<HoleState>(() => ({}));
 
 export const isDrilling = () => useHole.getState().draft !== undefined;
-
-/** Why another tool can't start, as that would throw away what was chosen. */
-export const whyNotBesideHole = () => (isDrilling() ? "Finish the hole first." : undefined);
