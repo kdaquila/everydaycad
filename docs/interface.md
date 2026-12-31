@@ -234,6 +234,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 - A pick that doesn't go with the others takes the place of the last one. In a coordinate system, each pick fills a slot: where it is, then z, then x. Only the first is needed.
 - While making a coordinate system, the ready-made one of what is under the mouse shows before you click. Joints can use the same.
 
+- One that is in no part always shows, faintly. One inside a part is hidden once something uses it, and shows while it is selected. While a sketch is open they are all hidden.
 - If something else changes the plane while its panel is open, the panel takes that over, except in the fields that were changed there too. It also follows new ids, like an open sketch does. If what the plane is measured from goes away and comes back, the panel goes on with it.
 - `maths.ts` and `lean.ts` work out where one would lie for the preview, by the same rules as `places.py`. Once it is saved, the engine's answer is what counts. Formulas have no preview, as only the engine works those out.
 - Sketch lines and edges win over the squares of the planes, and those win over faces. The squares of XY, XZ and YZ are only there while one can be picked, for a sketch or something new to place. Otherwise the view only has the axes (`view/Axes.tsx`).
