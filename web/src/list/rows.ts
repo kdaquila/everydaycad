@@ -3,6 +3,7 @@ import { hidesAlone } from "@/hiding/eyes";
 import { ORIGIN_NAMES, originThing } from "@/model/origin";
 import type { Picked } from "@/model/selection";
 import { belongingIn, homeOf } from "@/state/belonging";
+import { usedUp } from "@/state/combining";
 import { isMarker } from "@/state/edits";
 import { usesOfStep } from "@/state/removing";
 import { builds } from "@/state/repeating";
@@ -31,6 +32,8 @@ export interface Sections {
   /** The sketches that no part uses yet, or more than one. */
   sketches: (Step | Group)[];
   rest: Section[];
+  /** The parts that a combine has used up, by the id of that step. They are listed right under it. */
+  inside: ReadonlyMap<string, Section[]>;
 }
 
 export const partKey = (id: string) => `part ${id}`;
@@ -76,12 +79,28 @@ function withSketches(own: Step[], sketches: ReadonlyMap<string, Step[]>) {
   return { steps: own.flatMap((step) => [...before(step, step), step]), leads };
 }
 
+/** The combine that a part is listed under, for each one that is used up. */
+function holdersIn(document: EcadDocument) {
+  const used = usedUp(document);
+  /** In a file by hand, parts could use each other. Then none of them would be in the list. */
+  const isInCircle = (id: string) => {
+    const seen = new Set<string>();
+    let whole = used.get(id)?.part;
+    while (whole !== undefined && whole !== id && !seen.has(whole)) {
+      seen.add(whole);
+      whole = used.get(whole)?.part;
+    }
+    return whole === id;
+  };
+  return new Map([...used].filter(([id]) => !isInCircle(id)));
+}
+
 const firstOf = (item: Step | Group) => (item.kind === "group" ? item.steps[0] : item);
 
 /**
  * What is in no part, and then the parts with their steps. A sketch that only one part uses is right before
  * the first step that uses it. A group that is in no part goes where its first step goes, so that it stays
- * together.
+ * together. A part that a combine has used up isn't among the others, but `inside` that step.
  */
 export function sectionsOf(document: EcadDocument): Sections {
   const { parts, steps } = document;
@@ -96,16 +115,26 @@ export function sectionsOf(document: EcadDocument): Sections {
   }
   const items = itemsOf(loose, "");
   const others = items.filter((item) => !hidesAlone(firstOf(item)));
+  const holders = holdersIn(document);
+  const own = new Map(
+    parts.map((part): [string, Section] => {
+      const { steps: all, leads } = withSketches(homes.get(part.id) ?? [], sketches);
+      return [part.id, { part, items: itemsOf(all, part.id, leads) }];
+    }),
+  );
+  const inside = new Map<string, Section[]>();
+  for (const [id, { id: step }] of holders) {
+    const section = own.get(id);
+    if (section) inside.set(step, [...(inside.get(step) ?? []), section]);
+  }
   return {
     reference: items.filter((item) => isMarker(firstOf(item))),
     sketches: items.filter((item) => firstOf(item)?.kind === "sketch"),
     rest: [
-      ...parts.map((part) => {
-        const own = withSketches(homes.get(part.id) ?? [], sketches);
-        return { part, items: itemsOf(own.steps, part.id, own.leads) };
-      }),
+      ...[...own].flatMap(([id, section]) => (holders.has(id) ? [] : [section])),
       ...(others.length ? [{ items: others }] : []),
     ],
+    inside,
   };
 }
 
@@ -138,6 +167,13 @@ const rowOf = (step: Step, parent?: string): Row => ({
 const stepsOf = (items: (Step | Group)[]) =>
   items.flatMap((item) => (item.kind === "group" ? item.steps : [item]));
 
+/** All steps in these, with those of the parts that are listed under a combine. */
+export const allStepsOf = (items: Section["items"], inside: Sections["inside"]): Step[] =>
+  stepsOf(items).flatMap((step) => [
+    step,
+    ...(inside.get(step.id) ?? []).flatMap((section) => allStepsOf(section.items, inside)),
+  ]);
+
 export const sketchThings = ({ sketches }: Sections) => stepsOf(sketches).map(stepThing);
 /** What the row of the reference geometry stands for: that of the origin, and all that is in no part. */
 export const referenceThings = (sections: Sections) => [
@@ -149,16 +185,27 @@ export const referenceThings = (sections: Sections) => [
 /** All rows, also those that are folded away. */
 export function rowsOf(document: EcadDocument): Row[] {
   const sections = sectionsOf(document);
+  const { reference, sketches, rest, inside: used } = sections;
+  /** A step, and the parts that it has used up. */
+  const withUsed = (step: Step, home?: string): Row[] => [
+    rowOf(step, home),
+    ...(used.get(step.id) ?? []).flatMap((section) => ofSection(section, stepKey(step.id))),
+  ];
   const inside = (items: (Step | Group)[], home?: string) =>
     items.flatMap((item): Row[] =>
       item.kind === "group"
         ? [
             { key: item.key, things: item.steps.map(stepThing), parent: home, canFold: true },
-            ...item.steps.map((step) => rowOf(step, item.key)),
+            ...item.steps.flatMap((step) => withUsed(step, item.key)),
           ]
-        : [rowOf(item, home)],
+        : withUsed(item, home),
     );
-  const { reference, sketches, rest } = sections;
+  function ofSection({ part, items }: Section, parent?: string): Row[] {
+    if (!part) return inside(items);
+    const key = partKey(part.id);
+    const own = inside(items, key);
+    return [{ key, things: [partThing(part.id)], parent, canFold: own.length > 0 }, ...own];
+  }
   const loose: Row[] = [
     { key: REFERENCE, things: referenceThings(sections), canFold: true },
     { key: ORIGIN, things: ORIGIN_NAMES.map(originThing), parent: REFERENCE, canFold: true },
@@ -176,12 +223,7 @@ export function rowsOf(document: EcadDocument): Row[] {
       : []),
     ...inside(reference, REFERENCE),
   ];
-  const rows = rest.flatMap(({ part, items }) => {
-    const own = inside(items, part && partKey(part.id));
-    return part
-      ? [{ key: partKey(part.id), things: [partThing(part.id)], canFold: own.length > 0 }, ...own]
-      : own;
-  });
+  const rows = rest.flatMap((section) => ofSection(section));
   const joints = document.joints.map((joint) => ({
     key: jointKey(joint.id),
     things: [jointThing(joint)],
@@ -199,6 +241,24 @@ export function rowsOf(document: EcadDocument): Row[] {
 export function parentsOf(rows: Row[], key: string): string[] {
   const parent = rows.find((row) => row.key === key)?.parent;
   return parent === undefined ? [] : [parent, ...parentsOf(rows, parent)];
+}
+
+/**
+ * What has to unfold for these rows to be seen, as far as they are in a part that a combine has used up.
+ * Nobody would look for them there. For any other, the folded row itself stands out.
+ */
+export function foldedOver(rows: Row[], keys: ReadonlySet<string>): string[] {
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const found = new Set<string>();
+  for (const key of keys) {
+    const over: string[] = [];
+    for (let at = byKey.get(key)?.parent; at !== undefined; at = byKey.get(at)?.parent)
+      over.push(at);
+    // Only such a part is under a step.
+    if ([key, ...over].some((each) => byKey.get(each)?.parent?.startsWith("step ")))
+      over.forEach((each) => found.add(each));
+  }
+  return [...found];
 }
 
 /** The rows that can be seen while these are folded. */

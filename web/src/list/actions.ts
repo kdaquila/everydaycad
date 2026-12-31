@@ -26,6 +26,7 @@ import { isMirrorImage } from "@/state/repeating";
 import { say, showPanel } from "@/state/window";
 
 import {
+  foldedOver,
   groupKey,
   jointKey,
   parentsOf,
@@ -80,6 +81,24 @@ export function selectRow({ key, things }: Pick<Row, "key" | "things">, isAdding
       });
   }
   set({ cursor: key });
+}
+
+/**
+ * Unfolds what hides these rows, for those in a part that a combine has used up. A row that was used in
+ * the list itself stays as it is, such as that of a folded group, which stands for its steps.
+ */
+export function unfoldUsed(keys: string[]) {
+  const { folded, cursor } = get();
+  if (!keys.length || !folded.size) return;
+  const rows = rowsNow();
+  const at = shownRows(rows, folded).find(({ key }) => key === cursor);
+  const byList = new Set(
+    at && isWhole(at.things, selectedNow())
+      ? at.things.map(({ kind, part, name }) => (kind === "part" ? partKey(part) : stepKey(name)))
+      : [],
+  );
+  const over = foldedOver(rows, new Set(keys.filter((key) => !byList.has(key))));
+  if (over.some((key) => folded.has(key))) setFolded(over, false);
 }
 
 /** Shows the menu of a row at a place in the window. That selects it, unless it already is, also with others. */
