@@ -62,7 +62,7 @@ function boxesOf(lines: DrawnLine[]): Boxes {
  * in the file if they lie in the same place.
  */
 export function sketchUnder(lens: Lens, x: number, y: number): Sketch | undefined {
-  let best: { sketch: Sketch; off: number; depth: number } | undefined;
+  const found: { sketch: Sketch; off: number; depth: number }[] = [];
   for (const { sketch, plane } of shownSketches()) {
     const { canBeNear, offPoint, offLine } = flatScreenOf(lens, plane);
     let near: { off: number; depth: number } | undefined;
@@ -73,20 +73,21 @@ export function sketchUnder(lens: Lens, x: number, y: number): Sketch | undefine
         // A straight line is as quick to look at as its box.
         if (points.length > 2 && !canBeNear(x, y, each[index]!, EDGE_REACH)) continue;
         for (let i = 1; i < points.length; i++) {
-          const found = offLine(x, y, points[i - 1]!, points[i]!, near?.off ?? EDGE_REACH);
-          if (found) near = found;
+          const nearer = offLine(x, y, points[i - 1]!, points[i]!, near?.off ?? EDGE_REACH);
+          if (nearer) near = nearer;
         }
       }
     const { points } = solvedIn(sketch);
     for (const id of loosePoints(sketch)) {
       const at = points.get(id);
-      const found = at && offPoint(x, y, at, near?.off ?? CORNER_REACH);
-      if (found) near = found;
+      const nearer = at && offPoint(x, y, at, near?.off ?? CORNER_REACH);
+      if (nearer) near = nearer;
     }
-    if (!near) continue;
-    const isSame = best && Math.abs(near.off - best.off) < SAME_PLACE;
-    if (!best || (isSame ? near.depth < best.depth - SAME_DEPTH : near.off < best.off))
-      best = { sketch, ...near };
+    if (near) found.push({ sketch, ...near });
   }
-  return best?.sketch;
+  const closest = Math.min(...found.map(({ off }) => off));
+  const [first, ...others] = found.filter(({ off }) => off < closest + SAME_PLACE);
+  let front = first;
+  for (const each of others) if (each.depth < front!.depth - SAME_DEPTH) front = each;
+  return front?.sketch;
 }

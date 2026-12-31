@@ -241,9 +241,9 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     };
     const onClick = (event: MouseEvent) => {
       // The second click of a double click is for the whole part.
-      if (wasDragged || event.detail > 1) return;
+      if (event.detail > 1) return;
       clicked = undefined;
-      if (isSketching()) return;
+      if (wasDragged || isSketching()) return;
       const taker = takerOf();
       if (taker) {
         giveClick(() => taker.click(element, event), element, event);
@@ -301,7 +301,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     });
     // A sketch can show only while it is selected.
     const stopSelection = useSelection.subscribe((now, before) => {
-      if (now.selected !== before.selected) look();
+      if (mouse && now.selected !== before.selected) look();
     });
     const stopPlane = usePlane.subscribe((now, before) => {
       if (now.draft !== before.draft) look();

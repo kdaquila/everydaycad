@@ -211,6 +211,21 @@ test("a double click opens a sketch that its first click hides", () => {
   expect(useSketch.getState().open?.id).toBe("used");
 });
 
+test("a double click never opens a sketch from an earlier click", () => {
+  click([10, 0]);
+  // The first press of the double click slipped, so it was no click on anything.
+  fireEvent.pointerDown(view(), { ...over([0, 0]), button: 0, buttons: 1 });
+  fireEvent.pointerMove(view(), { ...over([5, 0]), buttons: 1 });
+  fireEvent.pointerUp(view(), { ...over([5, 0]), button: 0 });
+  click([5, 0]);
+  fireEvent.pointerDown(view(), { ...over([5, 0]), button: 0, buttons: 1 });
+  fireEvent.pointerUp(view(), { ...over([5, 0]), button: 0 });
+  click([5, 0], { detail: 2 });
+  fireEvent.doubleClick(view(), { ...over([5, 0]), detail: 2 });
+  expect(useSketch.getState().open).toBeUndefined();
+  expect(selected()).toEqual(["part "]);
+});
+
 test("a right click opens the menu of its row, and keeps what else is selected with it", () => {
   fireEvent.contextMenu(view(), over([5, 0]));
   expect(screen.queryByRole("menu")).toBeNull();
