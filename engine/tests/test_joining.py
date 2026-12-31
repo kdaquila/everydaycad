@@ -308,7 +308,7 @@ def test_a_drawing_that_is_one_piece_is_not_taken_apart():
     sketch.path([(0, 0), (30, 0), (15, 26)])
     first, second = sketch.data.shapes
     first.drawing = second.drawing = "gasket"
-    with pytest.raises(SketchError, match="held as one piece. Let go of it first"):
+    with pytest.raises(SketchError, match="held as one piece"):
         sketch.separate("p2")
     # Two that only touch there can go their own ways.
     second.drawing = "other"

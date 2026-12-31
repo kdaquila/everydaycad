@@ -183,9 +183,9 @@ def follow_point(
     for each in file.documents:
         steps = format.all_steps(each, homes)
         for thing in (*each.steps, *each.joints):
-            if _follow_in(thing, name, gone, kept, steps):
-                if isinstance(thing, Fillet | Chamfer):
-                    _once(thing)
+            has_it = _follow_in(thing, name, gone, kept, steps)
+            if has_it and isinstance(thing, Fillet | Chamfer):
+                _once(thing)
     for step in document.steps:
         if _starts_at(step, sketch, gone):
             assert isinstance(step, Array)
