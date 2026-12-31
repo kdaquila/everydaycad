@@ -9,6 +9,8 @@ import { asShown, keepMirrored, leading } from "@/sketch/mirroring";
 import { startCopy } from "@/sketch/moving/copyDrag";
 import { aboutSketch, notePull, useSolving } from "@/sketch/solving";
 
+import { withSides } from "@/sketch/whichSide";
+
 import { setHandle, setRho, settle, tiedTo, writeDown } from "./reshape";
 
 /* Dragging things in a sketch. The engine works out what follows, so that every constraint holds. */
@@ -77,7 +79,8 @@ export function withPlaces(
  * next time it is solved, it starts from an answer, and nothing shifts.
  */
 export function withAllPlaces(sketch: Sketch, moved: string[]) {
-  return writeDown(sketch, solvedIn(sketch), tiedTo(sketch, moved));
+  const solved = solvedIn(sketch);
+  return withSides(writeDown(sketch, solved, tiedTo(sketch, moved)), solved.points);
 }
 
 /** Moving less than this part of the way there isn't moving. */

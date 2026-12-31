@@ -402,10 +402,14 @@ export function outsideOf(sketch: Sketch): Outside {
     // Once a piece is trimmed off, it is only on the line of the edge.
     ...(isProjected(rule) ? [rule.items[1] + WHOLE] : []),
   ]);
+  const plane = placeOf(sketch)?.plane;
+  const axes: Pick<OutsideShape, "axes"> = plane
+    ? { axes: [plane.x.toArray(), plane.y.toArray()] }
+    : {};
   return Object.fromEntries(
     [...new Set(names.filter(isOutside))].flatMap((name) => {
       const shape = edgeCalled(sketch, name);
-      return shape ? [[name, shape]] : [];
+      return shape ? [[name, { ...shape, ...axes }]] : [];
     }),
   );
 }
