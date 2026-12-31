@@ -38,12 +38,13 @@ const CLEAR = 24; // pixels between a panel and the middle of the view
  * the middle of the view or a little to the left, and that is the first thing to click.
  */
 function startingPlace(isSecond?: boolean) {
-  const lower = isSecond ? 200 : 0;
   const x = window.innerWidth - 640;
   const view = document.querySelector("main")?.getBoundingClientRect();
   const least = view ? (view.left + view.right) / 2 + CLEAR : 0;
-  if (!view || x >= least) return { x, y: 188 + lower };
-  return { x: Math.max(view.right - WIDTH - 10, least), y: 244 + lower };
+  if (!view || x >= least) return { x, y: isSecond ? 388 : 188 };
+  // In a low window the second one goes a little higher, so that all of it is in sight.
+  const second = Math.max(388, Math.min(444, window.innerHeight - 212));
+  return { x: Math.max(view.right - WIDTH - 10, least), y: isSecond ? second : 244 };
 }
 
 export interface Bounds {

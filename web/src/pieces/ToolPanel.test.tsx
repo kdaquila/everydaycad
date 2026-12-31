@@ -53,9 +53,13 @@ test("in a small window it opens under the cube, clear of the origin in the midd
   expect([at("left"), at("top")]).toEqual([508, 244]);
 });
 
-test("a second panel is as far below the first one there", () => {
+test.each([
+  [768, 444],
+  [600, 388],
+])("in a window %i high, a second panel starts at %i, so that it fits", (height, top) => {
+  vi.stubGlobal("innerHeight", height);
   const { at } = openIn(1024, 180, 770, true);
-  expect([at("left"), at("top")]).toEqual([508, 444]);
+  expect([at("left"), at("top")]).toEqual([508, top]);
 });
 
 test("in a view that is too narrow for the panel, it still leaves the middle free", () => {
