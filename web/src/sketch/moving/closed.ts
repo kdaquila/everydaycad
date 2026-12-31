@@ -3,7 +3,7 @@ import { outlinesFrom, shapesAround } from "@/area/drawn";
 import type { Position, Sketch } from "@/format";
 import { solvedIn } from "@/sketch/built";
 import { openEye } from "@/sketch/eye";
-import { type Eye, finely } from "@/sketch/fine";
+import { bendOf, type Eye, finely } from "@/sketch/fine";
 import { endsAt } from "@/sketch/handles";
 import { type DrawnLine, linesOf } from "@/sketch/lines";
 
@@ -39,48 +39,75 @@ function joined(sketch: Sketch) {
 
 const known = new WeakMap<DrawnLine[], Closed[]>();
 
-/** For each first line of a loop, all lines of that loop as they were, and the answer. */
-const crossed = new WeakMap<Position[], { lines: Position[][]; crosses: boolean }>();
-
-function crossesItself(lines: Position[][], outline: Position[]) {
-  const last = crossed.get(lines[0]!);
-  const isKnown =
-    last?.lines.length === lines.length && lines.every((line, index) => line === last.lines[index]);
-  if (isKnown) return last.crosses;
-  const crosses = hasCrossing(outline);
-  crossed.set(lines[0]!, { lines, crosses });
-  return crosses;
-}
-
 /** Which side of a line from a to b a place is on. On the line counts as one of them. */
 const isLeft = (a: Position, b: Position, [x, y]: Position) =>
   (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0;
 
-/** Whether an outline crosses itself. From left to right, each piece is held against those beside it. */
-function hasCrossing(outline: Position[]) {
-  const count = outline.length;
-  const pieces = outline.map((b, index) => {
-    const a = outline[(index || count) - 1]!;
-    return { index, a, b, from: Math.min(a[0], b[0]), to: Math.max(a[0], b[0]) };
-  });
-  pieces.sort((one, other) => one.from - other.from);
-  let open: typeof pieces = [];
-  for (const piece of pieces) {
-    const { index, a, b, from } = piece;
-    const [low, high] = [Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-    const beside: typeof pieces = [];
-    for (const other of open) {
-      if (other.to < from) continue;
-      beside.push(other);
-      const { a: c, b: d } = other;
-      if ((c[1] < low && d[1] < low) || (c[1] > high && d[1] > high)) continue;
-      const apart = Math.abs(index - other.index);
-      // Neighbors have a corner in common.
-      if (apart === 1 || apart === count - 1) continue;
-      if (isLeft(a, b, c) !== isLeft(a, b, d) && isLeft(c, d, a) !== isLeft(c, d, b)) return true;
+type Piece = [from: Position, to: Position];
+
+/** The straight pieces of a line that can be in a box. */
+function piecesIn(points: Position[], [x0, y0]: Position, [x1, y1]: Position) {
+  const found: Piece[] = [];
+  for (let index = 1; index < points.length; index++) {
+    const [a, b] = [points[index - 1]!, points[index]!];
+    if (a[0] < x0 && b[0] < x0) continue;
+    if (a[0] > x1 && b[0] > x1) continue;
+    if (a[1] < y0 && b[1] < y0) continue;
+    if (a[1] > y1 && b[1] > y1) continue;
+    found.push([a, b]);
+  }
+  return found;
+}
+
+/** Closer together than this, in mm, two ends are the same corner. */
+const SAME_CORNER = 1e-4;
+const isSamePlace = (a: Position, b: Position) =>
+  Math.abs(a[0] - b[0]) < SAME_CORNER && Math.abs(a[1] - b[1]) < SAME_CORNER;
+const haveCorner = (one: Position[], other: Position[]) =>
+  one.some((a) => other.some((b) => isSamePlace(a, b)));
+
+/** Whether two pieces cross, other than in a corner that they have in common. */
+const isCrossed = ([a, b]: Piece, [c, d]: Piece) =>
+  isLeft(a, b, c) !== isLeft(a, b, d) &&
+  isLeft(c, d, a) !== isLeft(c, d, b) &&
+  !haveCorner([a, b], [c, d]);
+
+/** Whether a curve goes back on itself, without which it can't cross itself. */
+function turnsBack(points: Position[]) {
+  const [start, end] = [points[0]!, points.at(-1)!];
+  const [x, y] = [end[0] - start[0], end[1] - start[1]];
+  for (let index = 1; index < points.length; index++) {
+    const [a, b] = [points[index - 1]!, points[index]!];
+    if ((b[0] - a[0]) * x + (b[1] - a[1]) * y <= 0) return true;
+  }
+  return false;
+}
+
+/** Whether lines in a loop cross each other or themselves. Only what is beside each other is looked at. */
+function haveCrossing(lines: { points: Position[]; isCurve: boolean }[]) {
+  const boxes = lines
+    .map((line) => ({ ...line, ...bendOf(line.points) }))
+    .toSorted((a, b) => a.low[0] - b.low[0]);
+  let open: typeof boxes = [];
+  for (const { points, isCurve, ...box } of boxes) {
+    if (isCurve && turnsBack(points)) {
+      const all = piecesIn(points, box.low, box.high);
+      if (all.some((piece, at) => all.slice(at + 2).some((each) => isCrossed(piece, each))))
+        return true;
     }
-    beside.push(piece);
-    open = beside;
+    open = open.filter((other) => other.high[0] >= box.low[0]);
+    for (const other of open) {
+      const from: Position = [box.low[0], Math.max(box.low[1], other.low[1])];
+      const to: Position = [
+        Math.min(box.high[0], other.high[0]),
+        Math.min(box.high[1], other.high[1]),
+      ];
+      if (from[1] > to[1]) continue;
+      const beside = piecesIn(other.points, from, to);
+      if (piecesIn(points, from, to).some((piece) => beside.some((each) => isCrossed(piece, each))))
+        return true;
+    }
+    open.push({ points, isCurve, ...box });
   }
   return false;
 }
@@ -101,7 +128,7 @@ function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
   const drawn = new Map(lines.map((line) => [line.id, line.points]));
   const cornerOf = joined(sketch);
   const found: Closed[] = [];
-  const at = new Map<string, { id: string; from: string; to: string }[]>();
+  const at = new Map<string, { id: string; from: string; to: string; isCurve: boolean }[]>();
   const edges = sketch.shapes.flatMap((shape) => {
     const outline = drawn.get(shape.id);
     if (shape.construction || !outline) return [];
@@ -109,7 +136,14 @@ function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
       found.push({ ids: [shape.id], outline, key: shape.id });
       return [];
     }
-    return [{ id: shape.id, from: cornerOf(shape.start), to: cornerOf(shape.end) }];
+    return [
+      {
+        id: shape.id,
+        from: cornerOf(shape.start),
+        to: cornerOf(shape.end),
+        isCurve: shape.kind === "curve",
+      },
+    ];
   });
   for (const edge of edges)
     for (const corner of [edge.from, edge.to]) at.set(corner, [...(at.get(corner) ?? []), edge]);
@@ -136,10 +170,7 @@ function findClosed(sketch: Sketch, lines: DrawnLine[]): Closed[] {
     const isLoop = corner === start.from && corners.every((each) => at.get(each)?.length === 2);
     if (
       isLoop &&
-      !crossesItself(
-        ids.map((id) => drawn.get(id)!),
-        outline,
-      )
+      !haveCrossing(around.map(({ id, isCurve }) => ({ points: drawn.get(id)!, isCurve })))
     )
       found.push({ ids, outline, key: ids.join() });
   }

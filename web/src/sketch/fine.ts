@@ -22,9 +22,12 @@ export interface Eye {
   detail: number;
 }
 
-interface Bend {
+export interface Bend {
   /** How far the straight pieces are off, at most. */
   most: number;
+  /** The box around its places. */
+  low: Position;
+  high: Position;
   /** Around all of it. */
   middle: Position;
   reach: number;
@@ -52,7 +55,8 @@ function offAt(points: readonly Position[], index: number) {
   return Math.max(turn(index), turn(index + 1)) / 8;
 }
 
-function bendOf(points: readonly Position[]): Bend {
+/** How big a line is, and how round. The answer is remembered. */
+export function bendOf(points: readonly Position[]): Bend {
   const last = bends.get(points);
   if (last) return last;
   let [x0, y0, x1, y1, most] = [Infinity, Infinity, -Infinity, -Infinity, 0];
@@ -65,6 +69,8 @@ function bendOf(points: readonly Position[]): Bend {
   }
   const bend: Bend = {
     most,
+    low: [x0, y0],
+    high: [x1, y1],
     middle: [(x0 + x1) / 2, (y0 + y1) / 2],
     reach: Math.hypot(x1 - x0, y1 - y0) / 2 + most,
   };
@@ -137,9 +143,15 @@ export interface Nearest {
   along: number;
 }
 
-/** The place on a line that is nearest: on what it really is, and not on its straight pieces. */
-export function nearestOn(points: Position[], spot: Position): Nearest {
-  let best: Nearest = { off: Infinity, along: 0, at: spot };
+/**
+ * The place on a line that is nearest: on what it really is, and not on its straight pieces. What is
+ * further away than `within` for certain isn't looked at, and is `Infinity` off.
+ */
+export function nearestOn(points: Position[], spot: Position, within = Infinity): Nearest {
+  const { most, middle, reach } = bendOf(points);
+  const none: Nearest = { off: Infinity, along: 0, at: spot };
+  if (Math.hypot(spot[0] - middle[0], spot[1] - middle[1]) > reach + within) return none;
+  let best = none;
   const last = points.length - 1;
   for (let index = 1; index <= last; index++) {
     const [[ax, ay], [bx, by]] = [points[index - 1]!, points[index]!];
@@ -151,6 +163,7 @@ export function nearestOn(points: Position[], spot: Position): Nearest {
   }
   const way = ways.get(points);
   if (!way || last < 1) return best;
+  if (best.off > within + most) return none;
   const offAlong = (t: number) => {
     const [x, y] = way(t);
     return Math.hypot(x - spot[0], y - spot[1]);
@@ -185,9 +198,7 @@ export function finerAlong(
   const straight = lines.filter(({ points }) => points.length === 2);
   const more = new Map<number, Position[]>();
   const isOn = (points: Position[], spot: Position) => {
-    const { middle, reach } = bendOf(points);
-    if (Math.hypot(spot[0] - middle[0], spot[1] - middle[1]) > reach + ON) return undefined;
-    const { off, along } = nearestOn(points, spot);
+    const { off, along } = nearestOn(points, spot, ON);
     return off <= ON ? along : undefined;
   };
   const isStraight = (a: Position, b: Position) =>

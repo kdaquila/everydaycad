@@ -86,9 +86,27 @@ export function targetsOf(sketch: Sketch, { outline }: Place, ignored: string[] 
 const clamp = (value: number, a: number, b: number) =>
   Math.min(Math.max(value, Math.min(a, b)), Math.max(a, b));
 
+/** How far from a place something can be, in mm, to be within reach of the mouse there. */
+function reachAt(at: Position, toPixel: (spot: Position) => { x: number; y: number }) {
+  const small = 1e-3;
+  const from = toPixel(at);
+  const [x, y] = [toPixel([at[0] + small, at[1]]), toPixel([at[0], at[1] + small])];
+  const [a, b] = [(x.x - from.x) / small, (x.y - from.y) / small];
+  const [c, d] = [(y.x - from.x) / small, (y.y - from.y) / small];
+  // At least this many pixels for a mm, whichever way that goes. Further away it can be a bit less.
+  const least = Math.abs(a * d - b * c) / Math.hypot(a, b, c, d);
+  return (2 * LINE_REACH) / least;
+}
+
 /** The place on a line that is nearest. On a level or upright line it also keeps to the grid. */
-function landOn({ points, center }: SnapLine, at: Position, round: (value: number) => number) {
-  const best = nearestOn(points, at);
+function landOn(
+  { points, center }: SnapLine,
+  at: Position,
+  round: (value: number) => number,
+  within: number,
+) {
+  const best = nearestOn(points, at, within);
+  if (best.off === Infinity) return undefined;
   const [start, end] = [points[0], points[1]];
   if (!start || !end) return undefined;
   if (points.length === 2) {
@@ -141,10 +159,11 @@ export function snap(
     }
     if (best) return { ...best.point, at: tidySpot(best.point.at) };
     let nearest: { off: number; at: Position; name: string } | undefined;
+    const within = reachAt(at, toPixel);
     for (const line of targets.lines) {
       // By how far away the line itself is, however far along it the grid moves the point.
-      const free = landOn(line, at, (value) => value);
-      const spot = landOn(line, at, round);
+      const free = landOn(line, at, (value) => value, within);
+      const spot = free && landOn(line, at, round, within);
       if (!free || !spot) continue;
       const off = offBy(free);
       if (off < Math.min(LINE_REACH, nearest?.off ?? Infinity))

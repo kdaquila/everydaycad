@@ -211,7 +211,7 @@ export function itemUnder(
   if (point) return { id: point[0], kind: "point" };
   const near = linesOf(sketch, solved).map(({ id, points }) => ({
     id,
-    ...nearestOn(points, exact),
+    ...nearestOn(points, exact, LINE_REACH * pixel),
   }));
   const shape = nearest(near, LINE_REACH * pixel, ({ off }) => off);
   return shape && { id: shape.id, kind: "shape" };

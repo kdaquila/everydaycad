@@ -71,7 +71,32 @@ export function linesOf(sketch: Sketch, solved: Drawn = solvedIn(sketch)): Drawn
   return lines;
 }
 
+interface Kept {
+  from: readonly number[];
+  points: Position[];
+}
+/** Of each sketch, what its round shapes were drawn from last. A drag leaves most of them where they are. */
+const kept = new Map<string, Map<string, Kept>>();
+const MOST_KEPT = 50; // sketches
+
+/** Draws a shape, or gives what it was last time if it is still made of the same numbers. */
+function keeper(sketch: string) {
+  const before = kept.get(sketch);
+  const now = new Map<string, Kept>();
+  if (!before && kept.size >= MOST_KEPT) kept.clear();
+  kept.set(sketch, now);
+  return (id: string, from: readonly number[], draw: () => Position[]) => {
+    const last = before?.get(id);
+    const isSame =
+      last?.from.length === from.length && from.every((value, index) => value === last.from[index]);
+    const each = isSame ? last : { from, points: draw() };
+    now.set(id, each);
+    return each.points;
+  };
+}
+
 function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
+  const keep = keeper(saved.id);
   const { points, radii } = solved;
   const sketch = asDrawn(saved, points);
   return sketch.shapes.flatMap((shape): DrawnLine[] => {
@@ -79,7 +104,9 @@ function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
     if (shape.kind === "circle") {
       const center = points.get(shape.center);
       const radius = radii.get(shape.id) ?? shape.radius;
-      return center ? [{ ...line, center, points: around(center, radius, 0, 2 * Math.PI) }] : [];
+      if (!center) return [];
+      const draw = () => around(center, radius, 0, 2 * Math.PI);
+      return [{ ...line, center, points: keep(shape.id, [...center, radius], draw) }];
     }
     const [start, end] = [points.get(shape.start), points.get(shape.end)];
     if (!start || !end) return [];
@@ -88,13 +115,16 @@ function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
       const [out, back] = (["start", "end"] as const).map((side) =>
         handleAt(sketch, points, { shape, side }),
       );
-      return [{ ...line, points: bend(start, end, out!, back!) }];
+      const from = [...start, ...end, ...out!, ...back!];
+      return [{ ...line, points: keep(shape.id, from, () => bend(start, end, out!, back!)) }];
     }
     if (shape.kind === "conic") {
       const ends = endsOf(points, shape);
       if (!ends) return [];
       const rho = rhoOf(shape, solved);
-      return [{ ...line, points: sampled((t) => conicAt(ends, rho, t), PIECES) }];
+      const from = [...ends.flat(), rho];
+      const draw = () => sampled((t) => conicAt(ends, rho, t), PIECES);
+      return [{ ...line, points: keep(shape.id, from, draw) }];
     }
     const center = points.get(shape.center);
     if (!center) return [];
@@ -103,6 +133,7 @@ function workOut(saved: Sketch, solved: Drawn): DrawnLine[] {
     // Always counter-clockwise, as the schema says.
     const turn = to > from ? to : to + 2 * Math.PI;
     const radius = Math.hypot(start[0] - center[0], start[1] - center[1]);
-    return [{ ...line, center, points: around(center, radius, from, turn) }];
+    const draw = () => around(center, radius, from, turn);
+    return [{ ...line, center, points: keep(shape.id, [...center, radius, from, turn], draw) }];
   });
 }
