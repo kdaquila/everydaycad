@@ -207,6 +207,24 @@ test("amounts can be typed, as formulas too, and go on from where the part is", 
   expect(openFile()).toEqual(file);
 });
 
+test("Apply does the same as Enter, once, and is grey until something is typed", async () => {
+  pick("box");
+  run("movePart");
+  const apply = screen.getByRole("button", { name: "Apply" });
+  expect(apply.ariaDisabled).toBe("true");
+  type(/along X/, "5");
+  expect(apply.ariaDisabled).toBe("false");
+  expect(placeOf("box")).toBeUndefined();
+  act(() => {
+    fireEvent.click(apply);
+    fireEvent.click(apply);
+  });
+  await waitFor(() => expect(field(/along X/).value).toBe(""));
+  expect(placeOf("box")).toEqual({ moved: [5, 0, 0] });
+  expect(undos()).toBe(1);
+  expect(apply.ariaDisabled).toBe("true");
+});
+
 test("it turns around its own middle", async () => {
   pick("box");
   run("movePart");

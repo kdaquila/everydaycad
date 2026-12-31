@@ -18,8 +18,8 @@ import { groundedIn, hangsOnJoints } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
 import { useSelection } from "@/model/selection";
 import { isSame } from "@/isSame";
-import { type Pixel, placeBeside } from "@/pieces/beside";
-import { Icon } from "@/pieces/Icon";
+import { ApplyButton } from "@/pieces/ApplyButton";
+import { EDGE, type Pixel, placeBeside } from "@/pieces/beside";
 import { Tip } from "@/pieces/Tip";
 import { keepClear, usePanelIn } from "@/sketch/clear";
 import { meet, type Plane } from "@/sketch/plane";
@@ -55,7 +55,9 @@ const REACH = 14; // how wide the lines are for the mouse, in pixels
 const STEP = 15; // degrees that a ring stops at
 const ASIDE = 20; // pixels between the part and the box
 const FOOTER = 40; // pixels for what is said along the bottom
-const [WIDTH, HEIGHT] = [252, 154]; // about as big as the box gets
+const [WIDTH, HEIGHT] = [336, 154]; // about as big as the box gets
+// In a view with no room for that, it has more rows.
+const [NARROW, NARROW_HEIGHT] = [234, 222];
 
 const STROKES: Record<Axis, string> = {
   X: "stroke-axis-x",
@@ -151,7 +153,10 @@ function Beside({ part, parts, element }: BesideProps) {
     y: center.y + (i ? LONG : -LONG),
   }));
   const own = [...cornersOf(drawn, rest).map((at) => pixelOf(at, lens)), ...reach];
-  const size = { width: WIDTH, height: HEIGHT };
+  const isNarrow = lens.width < WIDTH + 2 * EDGE;
+  const size = isNarrow
+    ? { width: NARROW, height: NARROW_HEIGHT }
+    : { width: WIDTH, height: HEIGHT };
   const view = { width: lens.width, height: lens.height - FOOTER };
   // Parts with joints move together, so it stays off all of them if there is room for that.
   const together = parts.filter(({ solid }) => joined.has(solid.id));
@@ -163,14 +168,16 @@ function Beside({ part, parts, element }: BesideProps) {
   const whole = boundsOf([...own, ...(joined.has(part.solid.id) ? all : [])]);
   const beside = placeBeside(whole, size, view, ASIDE);
   const isOff =
-    beside.y >= whole.bottom || beside.x >= whole.right || beside.x + WIDTH <= whole.left;
+    beside.y >= whole.bottom || beside.x >= whole.right || beside.x + size.width <= whole.left;
   const spot = isOff ? beside : placeBeside(boundsOf(own), size, view, ASIDE);
   const box = keepClear(spot, size, panel, view);
   return (
     <>
       {drag?.handle.kind !== "part" && <Handles {...{ part, element, lens, middle }} />}
       {/* What moves along would go behind it, and the amounts say little then. */}
-      {!(drag?.joined && drag.handle.kind === "part") && <MoveBox part={part} place={box} />}
+      {!(drag?.joined && drag.handle.kind === "part") && (
+        <MoveBox part={part} place={box} isNarrow={isNarrow} />
+      )}
     </>
   );
 }
@@ -394,12 +401,15 @@ const NOTHING: Typed = { X: "", Y: "", Z: "", angle: "" };
 
 const DRAWN = "It is where it was drawn.";
 
-function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
+function MoveBox(props: { part: ShownPart; place: Pixel; isNarrow: boolean }) {
+  const { part, place, isNarrow } = props;
   const { id } = part.solid;
   const drag = useMove((state) => state.drag);
   const around = useMove((state) => state.around);
   const [typed, setTyped] = useState(NOTHING);
+  const isTyped = Object.values(typed).some((each) => each.trim());
   const form = useRef<HTMLFormElement>(null);
+  const isBusy = useRef(false);
   /** How far it has been dragged, while that goes on. */
   const now: Typed | undefined = drag && {
     X: inShort(drag.shift.by[0]),
@@ -413,8 +423,12 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!Object.values(typed).some((each) => each.trim())) return;
-    if (!(await shiftBy(id, typed, around))) return;
+    if (!isTyped || isBusy.current) return; // A double click moves it once.
+    isBusy.current = true;
+    const isMoved = await shiftBy(id, typed, around).finally(() => {
+      isBusy.current = false;
+    });
+    if (!isMoved) return;
     setTyped(NOTHING);
     // So that Ctrl+Z takes back the move, and not what was typed.
     const field = document.activeElement;
@@ -440,21 +454,23 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
         "absolute z-10 flex flex-col gap-1.5 rounded-control bg-float p-2 whitespace-nowrap text-muted shadow-float",
         now ? "pointer-events-none" : "pointer-events-auto",
       )}
-      style={{ left: place.x, top: place.y, width: WIDTH }}
+      style={{ left: place.x, top: place.y, width: isNarrow ? NARROW : WIDTH }}
       onSubmit={(event) => void submit(event)}
     >
-      <div className="flex items-center gap-1.5">
-        <Icon name="move" />
+      <div className={cn("flex items-center gap-1.5", isNarrow && "flex-wrap")}>
+        <span className={cn(isNarrow && "w-full")}>Move by</span>
         {AXES.map((axis) => (
           <label key={axis} className="flex min-w-0 flex-1 items-center gap-1">
-            <span className={TEXTS[axis]}>{axis}</span>
+            <span className={TEXTS[axis]}>Δ{axis}</span>
             {field(`Move along ${axis}, in mm`, axis)}
           </label>
         ))}
       </div>
-      <div className="flex items-center gap-1.5">
-        <Icon name="turn" />
-        {field("Turn, in degrees", "angle")}
+      <div className={cn("flex items-center gap-1.5", isNarrow && "flex-wrap")}>
+        Turn by
+        <label className="flex w-20 items-center gap-1">
+          {field("Turn, in degrees", "angle")}°
+        </label>
         around
         <fieldset
           aria-label="Turn around"
@@ -476,6 +492,11 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
             </button>
           ))}
         </fieldset>
+        {!now && (
+          <span className="ml-auto">
+            <ApplyButton whyNot={isTyped ? undefined : "Type how far first."} />
+          </span>
+        )}
       </div>
       <div className="flex min-h-7 items-center justify-between gap-2 text-small">
         {isPlaced || far ? (
@@ -497,8 +518,6 @@ function MoveBox({ part, place }: { part: ShownPart; place: Pixel }) {
         )}
       </div>
       <JointLine part={id} />
-      {/* Enter needs a button to press. */}
-      <button type="submit" hidden aria-label="Move" />
     </form>
   );
 }

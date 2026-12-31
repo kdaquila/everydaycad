@@ -156,7 +156,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `wholeParts()` in `section/shown.ts` are the parts that aren't hidden, not cut. Zoom to fit, the light and the frame of a section go by those.
   - What is in a hidden part goes with it: its planes, axes, points, and the sketches that nothing uses yet. Selected in the list, they still show. A tool that picks from them goes through `notHidden()`.
   - Hiding lets go of the part and all that was selected on it, or the next tool would start with something that nobody sees.
-- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in.
+- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in. That one says **Move by** and **Turn by**, with ΔX, ΔY and ΔZ, as what is typed is an amount and not a place.
   - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
   - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.
   - Joints can put a part somewhere else than the file says, such as after a size changed. The engine then sends its place in `placed`, and `model/open.ts` uses that until the file has a new place for that part.
@@ -261,7 +261,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 - `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
-- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
+- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. It says **Move by**, as the one of Move part does. Both end with an `ApplyButton`, which does what Enter does, and is grey until something is typed. In a small view they get more rows. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
 - `clipboard.ts` is Copy and Paste. What was copied stays in the page, as its formulas only mean something in the same file. It is forgotten once another file opens.
 - `clear.ts` keeps the box, the round handle and the size field off the sketch's panel, and the first two off labels too.
