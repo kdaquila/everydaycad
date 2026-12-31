@@ -4,6 +4,7 @@ import { onOriginal } from "@/state/copies";
 import { drawnIn, isMarker, makesSolid } from "@/state/edits";
 import { isMirror, offArrays } from "@/state/repeating";
 
+import { originName } from "./origin";
 import type { Picked } from "./selection";
 
 /**
@@ -71,6 +72,7 @@ export function describe(
 ): string {
   const name = onOther(called);
   const partName = document?.parts.find(({ id }) => id === part)?.name ?? part;
+  if (kind === "origin") return originName(called);
   if (kind === "part") return partName;
   if (kind === "joint") return document?.joints.find(({ id }) => id === name)?.name ?? name;
   if (kind === "rigid_group")

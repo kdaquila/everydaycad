@@ -14,6 +14,7 @@ import { pixelOf } from "@/plane/pickBase";
 import type { AreaShape, Problem } from "@/server/messages";
 import { DRAFT } from "@/server/drafts";
 import type { Solids } from "@/server/shapes";
+import { switchAxes } from "@/hiding/mode";
 import { useServer } from "@/server/store";
 import { holdsOthers, isShown, isUsed } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
@@ -259,7 +260,7 @@ test("another click takes a line out, and an edge can go in", () => {
   clickAt(-20, 0, 40);
   expect(names()).toEqual(["s1 route/l1", "s2 route/l2"]);
   fireEvent.click(button("Remove route/l2"));
-  act(() => useWindow.setState({ showAxes: false }));
+  act(switchAxes); // They would be in the way.
   clickAt(5, 0, 0);
   expect(names()).toEqual(["s1 route/l1", "s2 plate/l1 & plate/bottom"]);
   clickAt(5, 0, 0);
@@ -323,7 +324,7 @@ test("a piece that goes and comes back keeps its id, and no id is used twice", (
   // The rest of the route comes along.
   expect(names()).toEqual(["s2 route/l2", "s1 route/l1", "s3 route/l3"]);
   fireEvent.click(button("Remove route/l3"));
-  act(() => useWindow.setState({ showAxes: false }));
+  act(switchAxes); // They would be in the way.
   act(() => useExtrude.setState({ draft: { ...draft(), path: [{ id: "s3", on: "route/l1" }] } }));
   clickAt(5, 0, 0);
   expect(names()).toEqual(["s3 route/l1", "s6 plate/l1 & plate/bottom"]);
@@ -336,7 +337,7 @@ test("a saved sweep gets another path once the old one is cleared", () => {
   fireEvent.click(button("Clear the path"));
   expect(draft()).toMatchObject({ path: [], isPickingPath: true });
   expect(screen.queryByRole("button", { name: "Clear the path" })).toBeNull();
-  act(() => useWindow.setState({ showAxes: false }));
+  act(switchAxes); // They would be in the way.
   clickAt(5, 0, 0);
   // Its id is new, so no name of the old path ends up on it.
   expect(names()).toEqual(["s3 plate/l1 & plate/bottom"]);
@@ -396,12 +397,13 @@ test("it follows new ids and new names of variables", () => {
 
 test("its path is hidden once it is used, and is there again while one is picked", () => {
   const home = withSteps(pipe).documents[0]!;
-  const isSeen = (kept: string | undefined) => isShown(route, home, [], kept, new Set());
+  const isSeen = (kept: string | undefined) =>
+    isShown(route, home, [], kept, { hidden: new Set(), eyes: new Map() });
   expect(isUsed("route", home)).toBe(true);
   expect(isSeen(undefined)).toBe(false);
   expect(isSeen("route")).toBe(true);
   expect(isSeen("+paths")).toBe(true);
-  expect(isShown(ring, home, [], "+paths", new Set())).toBe(false);
+  expect(isShown(ring, home, [], "+paths", { hidden: new Set(), eyes: new Map() })).toBe(false);
   const around = { ...spring, path: { ...spring.path, axis: "route/l1" } } as Sweep;
   expect(holdsOthers("route", withSteps(around).documents[0])).toBe(true);
 });

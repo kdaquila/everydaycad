@@ -4,7 +4,7 @@ import { useServer } from "@/server/store";
 import { type NewId, newIdOf, oldDocumentId } from "@/state/edits";
 import { useFile } from "@/state/file";
 
-import { groupKey, jointKey, partKey, rigidGroupKey, stepKey } from "./rows";
+import { groupKey, jointKey, ORIGIN, partKey, rigidGroupKey, stepKey } from "./rows";
 
 /* What the list of parts looks like. None of this is in the file. Rows go by the keys in `rows.ts`. */
 
@@ -20,7 +20,7 @@ interface ListState {
   menu?: { key: string; x: number; y: number };
 }
 
-export const useList = create<ListState>(() => ({ folded: new Set() }));
+export const useList = create<ListState>(() => ({ folded: new Set([ORIGIN]) }));
 const { getState: get, setState: set } = useList;
 
 export function setFolded(keys: string[], isFolded: boolean) {
@@ -41,7 +41,9 @@ function newKey(key: string, ids: NewId[]) {
   if (kind === "joint") return jointKey(newIdOf(ids, "documents", old, "joints", id));
   if (kind === "rigid_group")
     return rigidGroupKey(newIdOf(ids, "documents", old, "rigid_groups", id));
-  return kind === "part" ? partKey(part()) : groupKey(id && part(), name.join(" "));
+  if (kind === "part") return partKey(part());
+  // The other rows are the same in every document.
+  return kind === "group" ? groupKey(id && part(), name.join(" ")) : key;
 }
 
 function followIds(ids: NewId[]) {

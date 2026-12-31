@@ -14,6 +14,7 @@ import { solidForTest } from "@/model/solidForTest";
 import { pixelOf } from "@/plane/pickBase";
 import type { AreaShape, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
+import { switchAxes } from "@/hiding/mode";
 import { useServer } from "@/server/store";
 import { holdsOthers, sayWhatLost } from "@/sketch/shown";
 import { useSketch } from "@/sketch/state";
@@ -245,7 +246,7 @@ test("an axis that a step made, the axes of the origin and an edge", () => {
   clickAt(0, 0, 40);
   expect(draft().target).toBe("Z");
   fireEvent.click(button(/^Around/));
-  act(() => useWindow.setState({ showAxes: false }));
+  act(switchAxes); // They would be in the way.
   clickAt(5, 0, 0); // The lower edge of the plate, which is on the x axis.
   expect(draft().target).toBe("plate/l1 & plate/bottom");
 });
@@ -263,7 +264,7 @@ test("the axes of the origin are buttons too, but only those in the plane of the
 
 test("what isn't in the plane of the sketch is refused, with why", () => {
   start("bare");
-  act(() => useWindow.setState({ showAxes: false }));
+  act(switchAxes); // They would be in the way.
   const solids = solidsWith();
   solids.axes = [{ id: "pin", at: [30, 8, 0], way: [0, 0, 1] }];
   act(() => useServer.setState({ solids }));

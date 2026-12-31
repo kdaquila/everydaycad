@@ -37,7 +37,7 @@ import { useWindow } from "@/state/window";
 
 import { Camera } from "./Camera";
 import { Grid } from "./Grid";
-import { Axes } from "./Axes";
+import { Origin } from "./Origin";
 import { Parts } from "./Parts";
 import { PivotDot } from "./PivotDot";
 import { useMouse } from "./useMouse";
@@ -52,7 +52,6 @@ const isTaken = () => isPressTaken() || isArrowHeld() || isPartHeld();
 export function Viewport() {
   const ref = useRef<HTMLElement>(null);
   const showGrid = useWindow((state) => state.showGrid);
-  const showAxes = useWindow((state) => state.showAxes);
   const [canDraw] = useState(hasWebGL);
   useSketchMouse(ref);
   useArrowMouse(ref);
@@ -107,7 +106,7 @@ export function Viewport() {
         <Canvas frameloop="demand" flat linear legacy shadows="percentage" gl={{ stencil: true }}>
           <Camera />
           {showGrid && <Grid />}
-          {showAxes && <Axes />}
+          <Origin />
           <Parts />
           <SketchView />
           <PlaneView />

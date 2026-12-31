@@ -1,5 +1,6 @@
 import { EVERY, PATHS } from "@/extrude/state";
 import type { EcadDocument, Sketch, Step } from "@/format";
+import { type HidingNow, notHidden } from "@/hiding/look";
 import type { Picked } from "@/model/selection";
 import {
   areasFrom,
@@ -11,32 +12,65 @@ import {
   sketchesOf,
 } from "@/state/edits";
 
+const sketchIn = (on: string) => on.split("/")[0]!;
+
+/**
+ * The sketches that a sweep or an array goes along lines of, that a loft starts or ends in a point of, or
+ * that an array has copies at the points of.
+ */
+function pathsOf(step: Step): string[] {
+  if (step.kind === "sweep")
+    return step.path.kind === "along" ? step.path.items.map(({ on }) => sketchIn(on)) : [];
+  if (step.kind === "loft")
+    return step.sections.flatMap((each) => (each.kind === "point" ? [sketchIn(each.at.on)] : []));
+  if (step.kind !== "array") return [];
+  if (step.shape.kind === "points") return [step.shape.sketch];
+  return step.shape.kind === "curve" ? step.shape.path.map(({ on }) => sketchIn(on)) : [];
+}
+
 /** Whether another step was made from a sketch. */
 const isOutline = (id: string, document: EcadDocument | undefined) =>
   document?.steps.some((step) => sketchesOf(step).includes(id)) ?? false;
 
-/**
- * Whether a sweep or an array goes along lines of a sketch, or a loft starts or ends in a point of it,
- * or an array has copies at its points.
- */
-const isPath = (id: string, document: EcadDocument | undefined) =>
-  document?.steps.some(
-    (step) =>
-      (step.kind === "sweep" &&
-        step.path.kind === "along" &&
-        step.path.items.some(({ on }) => on.startsWith(`${id}/`))) ||
-      (step.kind === "array" &&
-        (step.shape.kind === "points"
-          ? step.shape.sketch === id
-          : step.shape.kind === "curve" &&
-            step.shape.path.some(({ on }) => on.startsWith(`${id}/`)))) ||
-      (step.kind === "loft" &&
-        step.sections.some((each) => each.kind === "point" && each.at.on.startsWith(`${id}/`))),
-  ) ?? false;
-
 /** Whether another step was made from a sketch, or along it. */
 export const isUsed = (id: string, document: EcadDocument | undefined) =>
-  isOutline(id, document) || isPath(id, document);
+  document?.steps.some((step) => sketchesOf(step).includes(id) || pathsOf(step).includes(id)) ??
+  false;
+
+const started = new WeakMap<EcadDocument, Map<string | undefined, ReadonlySet<string>>>();
+
+/**
+ * The sketches, planes, axes, points and coordinate systems that don't show at first: sketches that
+ * something was made from, and the others inside a part once something uses them. `open` is the open
+ * sketch. See `isShown`.
+ */
+export function hiddenAtFirst(document: EcadDocument, open?: string): ReadonlySet<string> {
+  const known = started.get(document) ?? new Map<string | undefined, ReadonlySet<string>>();
+  const there = known.get(open);
+  if (there) return there;
+  const { steps } = document;
+  const usedIn = (some: Step[]) =>
+    new Set(some.flatMap((step) => [...sketchesOf(step), ...pathsOf(step)]));
+  const at = open === undefined ? -1 : steps.findIndex(({ id }) => id === open);
+  const [used, before] = [usedIn(steps), at < 0 ? undefined : usedIn(steps.slice(0, at))];
+  const users = new Map<string, Set<string>>();
+  for (const step of steps)
+    for (const name of namesIn(step)) users.set(name, (users.get(name) ?? new Set()).add(step.id));
+  const hidden = new Set(
+    steps.flatMap((step, index) => {
+      const { id, kind, part } = step;
+      const isOut =
+        kind === "sketch"
+          ? (index < at ? before! : used).has(id)
+          : isMarker(step) &&
+            part !== undefined &&
+            [...(users.get(`${id}/${kind}`) ?? [])].some((user) => user !== id);
+      return isOut ? [id] : [];
+    }),
+  );
+  started.set(document, known.set(open, hidden));
+  return hidden;
+}
 
 /**
  * Whether a plane, axis, point or UCS is measured from its lines, a revolve, a helix or an array goes by
@@ -140,29 +174,28 @@ export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | 
   document ? sayWhatLost(was, whatIf(after, document)) : "";
 
 /**
- * Whether a sketch that isn't open is in the view: nothing was made from it yet, it is selected, or
- * the tool that is open needs its lines. `kept` is from `keptSketches`. Those of a hidden part only
- * show if they are asked for by name. While a later sketch is open, that can be tied to this one, so it
- * goes by what was made before that one.
+ * Whether a sketch that isn't open is in the view: its eye is open, it is selected, or the tool that is
+ * open needs its lines. At first that is so while nothing was made from it. `kept` is from
+ * `keptSketches`. Those of a hidden part only show if they are asked for by name. While a later sketch is
+ * open, that can be tied to this one, so it goes by what was made before that one.
  */
-export const isShown = (
-  { id, part = "" }: Sketch,
+export function isShown(
+  sketch: Sketch,
   document: EcadDocument,
   selected: Picked[],
   kept: string | undefined,
-  hidden: ReadonlySet<string>,
+  hiding: HidingNow,
   open?: string,
-) =>
-  kept?.split(" ").includes(id) ||
-  selected.some(({ kind, name }) => kind === "step" && name === id) ||
-  (!hidden.has(part) &&
-    (kept === EVERY ||
-      (kept?.endsWith(PATHS) && !isOutline(id, document)) ||
-      !isUsed(id, open === undefined ? document : asOf(open, id, document))));
-
-/** The document as it was when the turn of the open sketch came, for one that is before it. */
-function asOf(open: string, id: string, document: EcadDocument): EcadDocument {
-  const at = document.steps.findIndex((step) => step.id === open);
-  const steps = document.steps.slice(0, at);
-  return steps.some((step) => step.id === id) ? { ...document, steps } : document;
+) {
+  const { id } = sketch;
+  const names = kept?.split(" ") ?? [];
+  if (names.includes(id) || selected.some(({ kind, name }) => kind === "step" && name === id))
+    return true;
+  if (!notHidden([sketch], hiding).length) return false;
+  return (
+    hiding.eyes.has(id) ||
+    names.includes(EVERY) ||
+    (names.includes(PATHS) && !isOutline(id, document)) ||
+    !hiddenAtFirst(document, open).has(id)
+  );
 }

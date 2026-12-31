@@ -2,11 +2,12 @@ import { madeBefore, usualReverse, whyNotOperation } from "@/extrude/choices";
 import type { EcadDocument, EcadFile, Extrude } from "@/format";
 import { spotClicked } from "@/hole/mode";
 import { cancelPickAgain } from "@/model/pickAgain";
-import { hover, select } from "@/model/selection";
+import { hover, select, useSelection } from "@/model/selection";
 import { hasParts } from "@/model/open";
 import { drawnPlanes, isInFile } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { selectedStep } from "@/sketch/mode";
+import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
 import { baseDocument } from "@/saving/made";
@@ -53,6 +54,9 @@ export const whyNotPipe = () =>
 
 /** The plane that is selected in the list, or the spot that was just clicked on a face. */
 function chosenBefore(): Spot | undefined {
+  const [only, ...others] = useSelection.getState().selected;
+  const isOnOrigin = only?.kind === "origin" && ORIGIN_PLANES[only.name] && !others.length;
+  if (isOnOrigin) return { on: only.name, home: undefined, at: [0, 0] };
   const plane = drawnPlanes().find(({ id }) => id === selectedStep());
   if (plane) return { on: plane.on, home: plane.part, at: [0, 0] };
   const spot = spotClicked();

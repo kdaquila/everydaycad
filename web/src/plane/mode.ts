@@ -69,6 +69,8 @@ const FIELDS = ["towardX", "towardY", "x", "y", "offset", "angle", "turn"] as co
 
 export const whyNotPlace = files.whyNoDocument;
 
+const MOST_PICKS = 3;
+
 /** What was selected by itself after it was made or changed here. */
 let made: Picked | undefined;
 
@@ -84,7 +86,8 @@ export function startPlacing(kind: Kind) {
     slot: 0,
     isTouched: false,
   });
-  for (const thing of selected) {
+  // Nothing goes by more than three, and someone may have selected a whole group.
+  for (const thing of selected.length > MOST_PICKS ? [] : selected) {
     const pick = pickOf(kind, thing);
     // A sketch that is selected isn't something to pick, but its lines are.
     if (typeof pick === "object") choose(pick);
@@ -159,6 +162,14 @@ export const ownId = ({ id }: Pick<Draft, "id">) => id ?? madeNow()?.id;
 /** Whether something that was picked is gone. It comes back if that does. */
 export const isLost = (pick: Taken) => pick.isGone === true || !isInFile(pick);
 
+/** Why it can't go by this. */
+export function whyNotChoose(pick: Taken) {
+  const { draft } = get();
+  return draft && isAfter(pick, ownId(draft))
+    ? `That was made after this ${CALLED[draft.kind].word}. Pick something from before.`
+    : undefined;
+}
+
 /**
  * Measures from something that was picked, or says why that can't be. A point on something flat goes
  * where the click was, given in the x and y of that.
@@ -170,8 +181,9 @@ export function choose(pick: Taken | string, at?: Position) {
     say(pick);
     return;
   }
-  if (isAfter(pick, ownId(draft))) {
-    say(`That was made after this ${CALLED[draft.kind].word}. Pick something from before.`);
+  const why = whyNotChoose(pick);
+  if (why !== undefined) {
+    say(why);
     return;
   }
   say("");

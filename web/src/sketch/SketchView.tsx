@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 
-import { useHidden } from "@/hiding/look";
+import { useHidingNow } from "@/hiding/look";
 import { useDeleting } from "@/deleting/state";
 import { keptByArray, useArray } from "@/array/state";
 import { keptSketches, useExtrude } from "@/extrude/state";
@@ -246,12 +246,12 @@ function OtherSketches() {
   const openId = useSketch((state) => state.open?.id);
   const doomed = useDeleting((state) => state.doomed);
   const partAt = usePlaces();
-  const hidden = useHidden();
+  const hiding = useHidingNow();
   if (!document) return null;
   const chosen = new Set(selected.map(({ kind, name }) => kind === "step" && name));
   return document.steps.map((step) => {
     if (step.kind !== "sketch" || step.id === openId) return null;
-    if (!doomed.has(step.id) && !isShown(step, document, selected, kept, hidden, openId))
+    if (!doomed.has(step.id) && !isShown(step, document, selected, kept, hiding, openId))
       return null;
     const place = placeOf(step, built);
     if (!place) return null;

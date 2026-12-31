@@ -60,6 +60,7 @@ export function ListRow({
   isRelated,
   isDoomed,
   isFaint,
+  whyNot,
   isCurrent,
   isAt,
   problems = [],
@@ -68,6 +69,7 @@ export function ListRow({
   onClick,
   onDoubleClick,
   onContextMenu,
+  onPoint,
   actions,
 }: {
   icon: IconName;
@@ -93,6 +95,8 @@ export function ListRow({
   isDoomed?: boolean;
   /** Isn't in the 3D view now, such as a part that is hidden. */
   isFaint?: boolean;
+  /** Why a click does nothing now. It shows when you hover over the row. */
+  whyNot?: string;
   /**
    * For a list that the arrow keys move through. Only one of its rows has this, which is the one that
    * Tab goes to. Leave it out if every row can be reached with Tab.
@@ -109,6 +113,8 @@ export function ListRow({
   onClick: MouseEventHandler;
   onDoubleClick?: MouseEventHandler;
   onContextMenu?: MouseEventHandler;
+  /** Says when the mouse comes to the row, and when it leaves. */
+  onPoint?: (isOn: boolean) => void;
   actions?: ReactNode;
 }) {
   const descriptionId = useId();
@@ -131,6 +137,8 @@ export function ListRow({
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
       )}
       onContextMenu={onContextMenu}
+      onPointerEnter={onPoint && (() => onPoint(true))}
+      onPointerLeave={onPoint && (() => onPoint(false))}
     >
       {fold && (
         <button
@@ -155,6 +163,8 @@ export function ListRow({
             data-row={isCurrent === undefined ? undefined : ""}
             tabIndex={isCurrent === false ? -1 : undefined}
             aria-current={isSelected}
+            aria-disabled={whyNot !== undefined || undefined}
+            title={whyNot}
             className={cn(
               "w-full rounded-control px-2 text-left",
               isHeading && "font-semibold",

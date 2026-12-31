@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { DoubleSide } from "three";
 
 import type { Position } from "@/format";
+import { usePointed } from "@/hiding/pointed";
+import { AXIS_NAMES } from "@/model/origin";
 import { Dot } from "@/view/Parts";
 import { axes } from "@/view/orbit";
 import { themeColor } from "@/view/themeColor";
@@ -71,17 +73,29 @@ const AXIS_BESIDE = 0.19;
 export function Planes({ aimed, made }: { aimed?: string; made: OnMade[] }) {
   const pose = useView((view) => view.pose);
   const towards = axes(pose).back.toArray();
+  // It can also be the mouse in the list that is on one.
+  const pointed = usePointed((state) => state.pointed?.name);
+  const isAimed = (on: string) => on === aimed || on.split("/")[0] === pointed;
   return (
     <>
       {planeSquares(pose, made).map((square) => (
-        <Square key={square.on} square={square} look={square.on === aimed ? "aimed" : "plain"} />
+        <Square key={square.on} square={square} look={isAimed(square.on) ? "aimed" : "plain"} />
       ))}
       {towards.map((way, index) => {
         const end = [0, 0, 0].with(index, (way < 0 ? -1 : 1) * AXIS_BESIDE * pose.distance);
         const color = AXIS_COLORS[index]!;
-        return <WideLine key={color} points={[0, 0, 0, ...end]} color={color} width={3} onTop />;
+        const isHot = isAimed(AXIS_NAMES[index]!);
+        return (
+          <WideLine
+            key={color}
+            points={[0, 0, 0, ...end]}
+            color={isHot ? "hovered" : color}
+            width={isHot ? 5 : 3}
+            onTop
+          />
+        );
       })}
-      <Dot at={[0, 0, 0]} color="light" size={12} />
+      <Dot at={[0, 0, 0]} color={isAimed("origin") ? "hovered" : "light"} size={12} />
     </>
   );
 }

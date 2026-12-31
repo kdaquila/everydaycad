@@ -1,6 +1,7 @@
 import type { Vector3 } from "three";
 
 import type { Position } from "@/format";
+import { PLANE_NAMES } from "@/model/origin";
 import type { Ray } from "@/view/pick";
 import { axes, type Pose } from "@/view/orbit";
 
@@ -43,26 +44,31 @@ const isBetween = (value: number, a: number, b: number) =>
 const isEdgeOn = ({ out }: Plane, back: Vector3) => Math.abs(out.dot(back)) < EDGE_ON;
 
 /**
- * A square to click on each plane. Those of the origin are on the side that faces you, so none covers
- * another.
+ * A square to click on each plane: those that steps made, and these of the origin. Those are on the side
+ * that faces you, so none covers another.
  */
-export function planeSquares(pose: Pose, made: OnMade[] = [], hasOrigin = true): PlaneSquare[] {
+export function planeSquares(
+  pose: Pose,
+  made: OnMade[] = [],
+  ofOrigin: readonly string[] = PLANE_NAMES,
+): PlaneSquare[] {
   const { back } = axes(pose);
   const others = made
     .filter(({ plane }) => !isEdgeOn(plane, back))
     .map((each) => squareOf(each, pose.distance));
-  const origin = Object.entries(ORIGIN_PLANES).flatMap(([on, plane]) => {
+  const origin = ofOrigin.flatMap((on) => {
+    const plane = ORIGIN_PLANES[on]!;
     if (isEdgeOn(plane, back)) return [];
     const [x, y] = [side(plane.x.dot(back)), side(plane.y.dot(back))];
     const at = (part: number): Position => [x * part * pose.distance, y * part * pose.distance];
     return [{ on, plane, near: at(NEAR), far: at(FAR) }];
   });
-  return hasOrigin ? [...origin, ...others] : others;
+  return [...origin, ...others];
 }
 
 /** The plane whose square is under the mouse. */
-export function squareAt(pose: Pose, ray: Ray, made: OnMade[] = [], hasOrigin = true) {
-  const hits = planeSquares(pose, made, hasOrigin).flatMap(({ on, plane, near, far }) => {
+export function squareAt(pose: Pose, ray: Ray, made: OnMade[] = [], ofOrigin = PLANE_NAMES) {
+  const hits = planeSquares(pose, made, ofOrigin).flatMap(({ on, plane, near, far }) => {
     const hit = meet(plane, ray);
     const isIn = hit && [0, 1].every((axis) => isBetween(hit.at[axis]!, near[axis]!, far[axis]!));
     return isIn ? [{ on, distance: hit.distance }] : [];

@@ -9,6 +9,8 @@ import type { EcadDocument, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { pointAt } from "@/hiding/pointed";
+import { isOrigin, whyBuiltIn } from "@/model/origin";
 import { isIn, type Picked, select, useSelection } from "@/model/selection";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
@@ -27,13 +29,16 @@ import {
   jointKey,
   parentsOf,
   partKey,
+  REFERENCE,
   rigidGroupKey,
   type Row,
   rowsOf,
   shownRows,
+  SKETCHES,
   stepKey,
 } from "./rows";
 import { setFolded, useList } from "./state";
+import { canBe, isTaking, takeListed } from "./taking";
 
 /* What can be done with the rows of the list, by mouse, by keyboard and from the menus. */
 
@@ -43,7 +48,8 @@ const rowsNow = () => {
   return document ? rowsOf(document) : [];
 };
 const selectedNow = () => useSelection.getState().selected;
-const isListed = ({ kind }: Picked) => ["step", "part", "joint", "rigid_group"].includes(kind);
+const isListed = ({ kind }: Picked) =>
+  ["step", "part", "joint", "rigid_group", "origin"].includes(kind);
 
 /** Whether the row and all that is in it is selected. */
 export const isWhole = (things: Picked[], selected: Picked[]) =>
@@ -52,9 +58,11 @@ export const isWhole = (things: Picked[], selected: Picked[]) =>
 /** The row that the keyboard is at: the one used last, or else the last one that is selected. */
 export function cursorIn(rows: Row[], selected: Picked[], cursor: string | undefined) {
   const last = rows.find(({ key }) => key === cursor);
-  if (last && isWhole(last.things, selected)) return last;
+  // While a tool asks for something in the list, the keys go through it without selecting anything.
+  if (last && (isWhole(last.things, selected) || isTaking())) return last;
   const thing = selected.findLast(isListed);
-  return thing && rows.find(({ things }) => things.length === 1 && isIn(things, thing));
+  // The row of the thing itself comes after those that it is in.
+  return thing && rows.findLast(({ things }) => things.length === 1 && isIn(things, thing));
 }
 
 /** Selects a row. A group stands for all of its steps. */
@@ -87,6 +95,12 @@ export function onListKey(key: string, isInList: boolean) {
   const shown = shownRows(rows, folded);
   const index = shown.findIndex((row) => row.key === at?.key);
   const go = (row: Row | undefined, isAdding = false) => {
+    if (row && isTaking()) {
+      const [thing, ...others] = row.things;
+      set({ cursor: row.key });
+      pointAt(thing && !others.length && canBe(thing) ? thing : undefined);
+      return;
+    }
     if (row && (!isAdding || !isWhole(row.things, selectedNow()))) selectRow(row, isAdding);
     else if (row) set({ cursor: row.key });
   };
@@ -141,6 +155,13 @@ function selectedStep() {
   return files.currentDocument()?.steps.find(({ id }) => id === thing.name);
 }
 
+/** Gives the row that the keyboard is at to the open tool, if that asks for such a thing. */
+export function takeAtCursor() {
+  if (!isTaking()) return false;
+  const row = rowsNow().find(({ key }) => key === get().cursor);
+  return row?.things.length === 1 && takeListed(row.things[0]);
+}
+
 /** Opens the step, joint or rigid group that is selected. Gives back whether there is one. */
 export function editSelected() {
   const [thing, ...others] = selectedNow();
@@ -169,9 +190,19 @@ function selectedRow() {
   return row && row.things.length === selected.length ? row : undefined;
 }
 
-export const whyNotRename = () =>
-  whyNotNow() ??
-  (selectedRow() ? undefined : "Select one step, group, part or joint in the list first.");
+/** The rows that hold what is in no part have names of their own. */
+const FIXED: Record<string, string> = {
+  [REFERENCE]: "Reference geometry is what this list calls it. That can't be renamed.",
+  [SKETCHES]: "Sketches is what this list calls them. That can't be renamed.",
+};
+
+export function whyNotRename() {
+  const row = selectedRow();
+  if (whyNotNow()) return whyNotNow();
+  if (row && FIXED[row.key] !== undefined) return FIXED[row.key];
+  if (selectedNow().some(isOrigin)) return whyBuiltIn(selectedNow(), "renamed");
+  return row ? undefined : "Select one step, group, part or joint in the list first.";
+}
 
 /** Makes the name and description of a row ready to change, where they can be seen. */
 export function startRename(key = selectedRow()?.key, isDescribing = false) {
@@ -214,6 +245,7 @@ export function whyNotGroup() {
   const steps = selectedSteps();
   const document = files.currentDocument();
   if (whyNotNow()) return whyNotNow();
+  if (selectedNow().some(isOrigin)) return whyBuiltIn(selectedNow(), "grouped");
   if (!document || !steps.length) return "Select steps in the list first. Shift+click adds more.";
   const homes = new Set(steps.map((step) => homeOf(step, document)));
   if (homes.size > 1) return "A group holds steps of one part.";

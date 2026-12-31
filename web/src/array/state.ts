@@ -60,11 +60,18 @@ export const isArraying = () => useArray.getState().draft !== undefined;
 /** Whether the view has the parts where they were drawn, as steps go by that. */
 export const isRepeatingSteps = () => useArray.getState().draft?.of === "steps";
 
-/** The sketches whose lines stay in the view for it: all of them while something is picked from one. */
+/**
+ * The sketches whose lines stay in the view for it: all of them while something is picked from one. The
+ * ones that it goes by do so even if they are hidden.
+ */
 export const keptByArray = ({ draft }: { draft?: Draft }) =>
   draft &&
   (draft.picking !== undefined && draft.picking !== "what"
-    ? EVERY
+    ? [
+        ...(draft.kind === "points" && draft.sketch !== undefined ? [draft.sketch] : []),
+        ...(draft.kind === "curve" ? draft.path.map(({ on }) => on.split("/")[0]) : []),
+        EVERY,
+      ].join(" ")
     : draft.kind === "points"
       ? draft.sketch
       : undefined);

@@ -223,7 +223,7 @@ test("a sketch that this one is tied to is needed, and stays in the view once it
   const document = { ...currentDocument()!, steps: [other, tied, push] };
   expect(holdsOthers("other", document)).toBe(true);
   expect(holdsOthers("mine", document)).toBe(false);
-  const none = new Set<string>();
+  const none = { hidden: new Set<string>(), eyes: new Map() };
   expect(isShown(other, document, [], undefined, none)).toBe(false);
   expect(isShown(other, document, [], undefined, none, "mine")).toBe(true);
   // One that was made into a part before gives edges of that.

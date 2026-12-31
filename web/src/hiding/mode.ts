@@ -1,119 +1,255 @@
 import { isPanelOpen, mustWait } from "@/saving/panels";
 import { listed, namesOf } from "@/deleting/words";
 import { rememberClick, useLastClick } from "@/model/lastClick";
-import { hover, useSelection } from "@/model/selection";
-import { partsWith } from "@/move/mode";
+import { AXIS_NAMES, isOrigin, ORIGIN_NAMES, originName, originThing } from "@/model/origin";
+import { hover, isIn, isSame, type Picked, useSelection } from "@/model/selection";
 import { whyNotWhileRendering } from "@/render/state";
 import { usedUp, wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { say } from "@/state/window";
 
-import { partsAtWork, withPieces } from "./look";
-import { useHiding } from "./state";
+import { type Eyes, eyesNow, hasEye, isOff } from "./eyes";
+import { partsAtWork } from "./look";
+import { type Eye, eyeKey, useHiding } from "./state";
 
-/* Hiding parts, to get at what is behind them. Nothing here ever changes the file. */
+/*
+ * Hiding parts, sketches, planes, axes, points and coordinate systems, to get at what is behind them.
+ * Nothing here ever changes the file.
+ */
 
-const chosen = () => partsWith(useSelection.getState().selected);
-const hiddenIds = () => useHiding.getState().hidden;
 const partsNow = () => files.currentDocument()?.parts ?? [];
-const names = (ids: string[]) => listed(namesOf(ids, partsNow()));
+const stepsNow = () => files.currentDocument()?.steps ?? [];
+const partThing = (part: string): Picked => ({ kind: "part", part, name: "" });
+/** All in the open document that has an eye of its own, apart from the parts. */
+const stepThings = () =>
+  stepsNow().flatMap((step): Picked[] =>
+    hasEye(step) ? [{ kind: "step", part: step.part ?? "", name: step.id }] : [],
+  );
 
-/** What is selected on a part that can't be seen any more would only get in the way of the next tool,
- * and so would the part itself. */
-function letGoOf(gone: ReadonlySet<string>) {
+/** What has an eye of its own. Anything else, such as a face or an extrude, goes by its part. */
+function withEye(things: Picked[]) {
+  const steps = new Map(stepsNow().map((step) => [step.id, step]));
+  const found: Picked[] = [];
+  for (const thing of things) {
+    const isOwn = isOrigin(thing) || (thing.kind === "step" && hasEye(steps.get(thing.name)));
+    const own = isOwn ? thing : thing.part ? partThing(thing.part) : undefined;
+    if (own && !isIn(found, own)) found.push(own);
+  }
+  return found;
+}
+const chosen = () => withEye(useSelection.getState().selected);
+
+function names(things: Picked[]) {
+  const document = files.currentDocument();
+  return listed(
+    things.map((thing) =>
+      isOrigin(thing)
+        ? originName(thing.name)
+        : thing.kind === "part"
+          ? namesOf([thing.part], document?.parts ?? [])[0]!
+          : namesOf([thing.name], document?.steps ?? [])[0]!,
+    ),
+  );
+}
+
+// Changing it
+
+/** What is hidden, and the eyes, while they are being changed. */
+class Change {
+  readonly hidden = new Set(useHiding.getState().hidden);
+  readonly eyes = new Map(useHiding.getState().eyes);
+  readonly now = eyesNow();
+  readonly documentId = files.currentDocument()?.id ?? "";
+
+  private put(key: string, eye: Eye | undefined) {
+    if (eye) this.eyes.set(key, eye);
+    else this.eyes.delete(key);
+  }
+
+  /** Opens or closes the eye of one thing. One that is as it is at first has nothing noted down. */
+  turn(thing: Picked, isOn: boolean) {
+    const { kind, part, name } = thing;
+    if (kind === "part") this.turnPart(part, isOn);
+    else if (kind === "origin") {
+      const isAsAtFirst = AXIS_NAMES.includes(name) === isOn;
+      this.put(name, isAsAtFirst ? undefined : isOn ? "shown" : "hidden");
+    } else {
+      const isAsAtFirst = this.now.atFirst.has(name) !== isOn;
+      const isAlone = isOn && this.isGone(part);
+      const eye = isAlone ? "alone" : isAsAtFirst ? undefined : isOn ? "shown" : "hidden";
+      this.put(eyeKey(this.documentId, name), eye);
+    }
+  }
+
+  private isGone(part: string) {
+    const document = files.currentDocument();
+    return part !== "" && document !== undefined && this.hidden.has(wholeOf(document, part));
+  }
+
+  private turnPart(id: string, isOn: boolean) {
+    if (isOn) this.hidden.delete(id);
+    else this.hidden.add(id);
+    this.settle(id);
+  }
+
+  /** What showed alone goes along with its part from now on. */
+  private settle(id: string) {
+    const document = files.currentDocument();
+    for (const { name, part } of stepThings()) {
+      const key = eyeKey(this.documentId, name);
+      if (!document || !part || wholeOf(document, part) !== id) continue;
+      if (this.eyes.get(key) === "alone")
+        this.put(key, this.now.atFirst.has(name) ? "shown" : undefined);
+    }
+  }
+
+  /** Whether it comes to something else than there is. */
+  isNew() {
+    const { hidden, eyes } = useHiding.getState();
+    return (
+      hidden.size !== this.hidden.size ||
+      eyes.size !== this.eyes.size ||
+      [...this.hidden].some((id) => !hidden.has(id)) ||
+      [...this.eyes].some(([key, eye]) => eyes.get(key) !== eye)
+    );
+  }
+
+  keep() {
+    const was = eyesNow();
+    useHiding.setState({ hidden: this.hidden, eyes: this.eyes });
+    letGo(was, eyesNow());
+  }
+}
+
+/** What is selected and can't be seen any more would only get in the way of the next tool. */
+function letGo(was: Eyes, now: Eyes) {
+  const steps = new Map(stepsNow().map((step) => [step.id, step]));
+  const isGone = (thing: Picked) => {
+    const { kind, part, name } = thing;
+    const isOwn = isOrigin(thing) || (kind === "step" && hasEye(steps.get(name)));
+    const isHome = part !== "" && now.hidden.has(part) && !was.hidden.has(part);
+    return isOwn ? isOff(thing, now) && (isHome || !isOff(thing, was)) : isHome;
+  };
   const { selected, hovered } = useSelection.getState();
-  const left = selected.filter(({ part }) => !gone.has(part));
+  const left = selected.filter((thing) => !isGone(thing));
   if (left.length < selected.length) useSelection.setState({ selected: left });
-  if (hovered && gone.has(hovered.part)) hover(null);
+  if (hovered && isGone(hovered)) hover(null);
   const { clicked } = useLastClick.getState();
-  if (clicked && gone.has(clicked.spotted.thing.part)) rememberClick(null);
+  if (clicked && isGone(clicked.spotted.thing)) rememberClick(null);
 }
 
-function setHidden(hidden: ReadonlySet<string>) {
-  const before = hiddenIds();
-  useHiding.setState({ hidden });
-  letGoOf(new Set([...hidden].filter((id) => !before.has(id))));
-}
+// One thing, or a few
 
-// One part, or a few
+/** Whether the eyes of all these are closed. */
+export const areHidden = (things = chosen(), now = eyesNow()) =>
+  things.length > 0 && things.every((thing) => isOff(thing, now));
 
-const isEvery = (parts: string[], hidden: ReadonlySet<string>) =>
-  parts.every((id) => hidden.has(id));
+const SELECT = "Select a part, sketch, plane, axis or point first.";
 
-/** Whether all of these are hidden already. */
-export const areHidden = (parts = chosen()) =>
-  parts.length > 0 && isEvery(parts, withPieces(hiddenIds(), files.currentDocument()));
+/** The open sketch always shows. */
+const isOpenSketch = ({ kind, name }: Picked) => kind === "step" && name === eyesNow().open;
 
 /** Why these can't be hidden, or be shown again. */
-export function whyNotHide(parts = chosen()) {
+export function whyNotHide(things = chosen()) {
   const document = files.currentDocument();
   if (!document) return files.whyNoDocument();
-  if (!parts.length) return "Select a part first.";
+  if (!things.length) return SELECT;
+  if (things.every(isOpenSketch)) return "The open sketch always shows. Finish it first.";
   const used = usedUp(document);
-  const piece = parts.find((id) => used.has(id));
-  if (piece !== undefined)
-    return `${names([piece])} is a piece of ${names([wholeOf(document, piece)])} now. Hide or show that instead.`;
+  const piece = things.find(({ kind, part }) => kind === "part" && used.has(part))?.part;
+  if (piece !== undefined) {
+    const [own, whole] = [piece, wholeOf(document, piece)].map((id) => names([partThing(id)]));
+    return `${own} is a piece of ${whole} now. Hide or show that instead.`;
+  }
   return undefined;
 }
 
-/** Hides these parts, or shows them if all of them are hidden. */
-export function switchHidden(parts = chosen()) {
-  const problem = whyNotHide(parts);
+/** Hides these, or shows them if all of them are hidden. */
+export function switchHidden(asked = chosen()) {
+  const problem = whyNotHide(asked);
   if (problem) {
     say(problem);
     return;
   }
+  const things = asked.filter((thing) => !isOpenSketch(thing));
+  const isOn = areHidden(things);
   const atWork = partsAtWork();
-  const isBusy = !areHidden(parts) && parts.some((id) => atWork.has(id));
-  if (isBusy && isPanelOpen() && mustWait(() => switchHidden(parts))) return;
-  const hidden = new Set(hiddenIds());
-  if (areHidden(parts)) {
-    for (const id of parts) hidden.delete(id);
-    setHidden(hidden);
-    say("");
-    return;
-  }
-  for (const id of parts) hidden.add(id);
-  setHidden(hidden);
-  const one = parts.length === 1;
+  const isBusy = !isOn && things.some(({ kind, part }) => kind === "part" && atWork.has(part));
+  if (isBusy && isPanelOpen() && mustWait(() => switchHidden(asked))) return;
+  const change = new Change();
+  // The parts first, as what is in them goes by that.
+  for (const thing of things.toSorted(
+    (a, b) => Number(b.kind === "part") - Number(a.kind === "part"),
+  ))
+    change.turn(thing, isOn);
+  change.keep();
+  const one = things.length === 1;
   say(
-    `${names(parts)} ${one ? "is" : "are"} hidden. The eye in the Outline shows ${one ? "it" : "them"} again.`,
+    isOn
+      ? ""
+      : `${names(things)} ${one ? "is" : "are"} hidden. The eye in the Outline shows ${one ? "it" : "them"} again.`,
   );
 }
 
-/** For the eye in the list, which isn't a command of its own. */
-export const whyNotSwitch = (part: string) =>
-  whyNotWhileRendering({ id: "hidePart", menu: "View" }) ?? whyNotHide([part]);
+/** For the eyes in the list, which aren't commands of their own. */
+export const whyNotSwitch = (things: Picked[]) =>
+  whyNotWhileRendering({ id: "hidePart", menu: "View" }) ?? whyNotHide(things);
+
+// The three axes, which the view options have a switch for
+
+const AXES = AXIS_NAMES.map(originThing);
+
+export const areAxesShown = () => AXES.some((axis) => !isOff(axis, eyesNow()));
+
+export function switchAxes() {
+  const isOn = !areAxesShown();
+  const change = new Change();
+  for (const axis of AXES) change.turn(axis, isOn);
+  change.keep();
+}
 
 // The others
 
-/** What shows alone: the parts that are selected, and what the open tool works on. */
+/** What shows alone: what is selected, and what the open tool or sketch works on. */
 function wanted() {
   const document = files.currentDocument();
   if (!document) return [];
-  const whole = chosen().map((id) => wholeOf(document, id));
-  return [...new Set([...whole, ...partsAtWork()])].filter((id) => !usedUp(document).has(id));
+  const { open } = eyesNow();
+  const whole = ({ part }: Picked) => partThing(wholeOf(document, part));
+  const things = [
+    ...chosen().map((thing) => (thing.kind === "part" ? whole(thing) : thing)),
+    ...[...partsAtWork()].map((part) => whole(partThing(part))),
+    ...stepThings().filter(({ name }) => name === open),
+  ];
+  return things.filter(
+    (thing, index) =>
+      things.findIndex((each) => isSame(each, thing)) === index &&
+      !(thing.kind === "part" && usedUp(document).has(thing.part)),
+  );
 }
 
-/** What is hidden once only these show. The other documents stay as they are. */
-function withOnly(keep: string[]) {
+/** What there is once only these show. What is in a part that shows, and the other documents, stay. */
+function withOnly(keep: Picked[]) {
   const document = files.currentDocument();
-  const used = document && usedUp(document);
-  const hidden = new Set(hiddenIds());
-  for (const { id } of partsNow()) {
-    if (keep.includes(id)) hidden.delete(id);
-    else if (!used?.has(id)) hidden.add(id);
+  const change = new Change();
+  if (!document) return change;
+  const used = usedUp(document);
+  for (const { id } of partsNow())
+    if (!used.has(id)) change.turn(partThing(id), isIn(keep, partThing(id)));
+  for (const thing of stepThings()) {
+    if (isIn(keep, thing)) change.turn(thing, true);
+    else if (!thing.part || !partsNow().some(({ id }) => id === thing.part))
+      change.turn(thing, false);
   }
-  return hidden;
+  for (const name of ORIGIN_NAMES) change.turn(originThing(name), isIn(keep, originThing(name)));
+  return change;
 }
 
 export function whyNotHideOthers() {
   if (files.whyNoDocument()) return files.whyNoDocument();
   const keep = wanted();
-  if (!keep.length) return "Select a part first.";
-  const [now, next] = [hiddenIds(), withOnly(keep)];
-  const isSame = next.size === now.size && [...next].every((id) => now.has(id));
-  return isSame ? "There's no other part in the view." : undefined;
+  if (!keep.length) return SELECT;
+  return withOnly(keep).isNew() ? undefined : "There's nothing else in the view.";
 }
 
 export function hideOthers() {
@@ -123,23 +259,24 @@ export function hideOthers() {
     return;
   }
   const keep = wanted();
-  setHidden(withOnly(keep));
+  withOnly(keep).keep();
   say(`Only ${names(keep)} ${keep.length === 1 ? "shows" : "show"} now.`);
 }
 
 // Everything
 
-function hiddenHere() {
-  const hidden = withPieces(hiddenIds(), files.currentDocument());
-  return partsNow().filter(({ id }) => hidden.has(id));
+/** Everything of this document as it is at first. */
+function asAtFirst() {
+  const change = new Change();
+  for (const { id } of partsNow()) change.hidden.delete(id);
+  for (const key of change.eyes.keys())
+    if (!key.includes("/") || key.startsWith(`${change.documentId}/`)) change.eyes.delete(key);
+  return change;
 }
 
 export const whyNotShowAll = () =>
-  files.whyNoDocument() ?? (hiddenHere().length ? undefined : "No part is hidden.");
+  files.whyNoDocument() ??
+  (asAtFirst().isNew() ? undefined : "Everything is as it was at first already.");
 
-/** Shows every part of this document. */
-export function showAll() {
-  const hidden = new Set(hiddenIds());
-  for (const { id } of partsNow()) hidden.delete(id);
-  setHidden(hidden);
-}
+/** Shows every part of this document, and the rest as it was at first. */
+export const showAll = () => asAtFirst().keep();

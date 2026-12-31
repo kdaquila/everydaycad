@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { type ComponentProps, memo, type MouseEvent, useMemo } from "react";
+import { type ComponentProps, memo, type MouseEvent, useEffect, useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
 import { editCombine } from "@/combining/mode";
@@ -36,12 +36,19 @@ import {
   jointKey,
   jointThing,
   partKey,
+  ORIGIN,
+  originKey,
   partThing,
+  REFERENCE,
+  referenceThings,
   rigidGroupKey,
   rigidGroupThing,
   type Row,
   rowsOf,
+  type Section,
   sectionsOf,
+  SKETCHES,
+  sketchThings,
   stepKey,
   stepThing,
   usersIn,
@@ -49,25 +56,26 @@ import {
 import { setFolded, useList } from "@/list/state";
 import { showDocument } from "@/leaving/moves";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { withPieces } from "@/hiding/look";
-import { switchHidden, whyNotSwitch } from "@/hiding/mode";
-import { useHiding } from "@/hiding/state";
+import { hasEye, isOff, useEyes } from "@/hiding/eyes";
+import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
+import { pointAt, useForgetPointed } from "@/hiding/pointed";
+import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
+import { takeListed, useWhyNot } from "@/list/taking";
 import { stepsIn } from "@/model/names";
 import { useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
 import { editImport } from "@/importing/mode";
 import { editInsert } from "@/inserting/mode";
 import { editMirror } from "@/mirror/mode";
-import { type Picked, useSelection } from "@/model/selection";
+import { isIn, type Picked, useSelection } from "@/model/selection";
 import { EmptyState } from "@/pieces/EmptyState";
-import { Icon } from "@/pieces/Icon";
+import { Icon, type IconName } from "@/pieces/Icon";
 import { ListRow } from "@/pieces/ListRow";
 import { RenameField } from "@/pieces/RenameField";
 import { iconOf } from "@/pieces/stepIcon";
 import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { chooseListed } from "@/section/mode";
 import { useBuilt } from "@/sketch/built";
 import { lostIn } from "@/sketch/lost";
 import { editSketch, startTool } from "@/sketch/mode";
@@ -199,8 +207,8 @@ function openMenu(event: MouseEvent, key: string, things: Picked[]) {
   useList.setState({ menu: { key, x, y } });
 }
 
-/** Takes a part out of the 3D view, and shows it again. For a hidden part it is always there. */
-function Eye({ part, name, isHidden }: { part: string; name: string; isHidden: boolean }) {
+/** Takes things out of the 3D view, and shows them again. For what is hidden it is always there. */
+function Eye({ things, name, isHidden }: { things: Picked[]; name: string; isHidden: boolean }) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
     <Button
@@ -210,9 +218,11 @@ function Eye({ part, name, isHidden }: { part: string; name: string; isHidden: b
       title={label}
       className={isHidden ? undefined : "hidden group-hover/row:inline-flex"}
       onClick={() => {
-        const problem = whyNotSwitch(part);
+        const problem = whyNotSwitch(things);
+        // The mouse is on the row, and would keep it in the view.
+        pointAt(undefined);
         if (problem) say(problem);
-        else switchHidden([part]);
+        else switchHidden(things);
       }}
     >
       <Icon name={isHidden ? "hidden" : "shown"} />
@@ -272,11 +282,19 @@ interface RowState {
   isSelected: boolean;
   isRelated: boolean;
   isDoomed: boolean;
-  /** Whether its part was taken out of the 3D view. */
+  /** Whether it was taken out of the 3D view, or the open tool has no use for it. */
   isFaint: boolean;
   isCurrent: boolean;
   isAt: boolean;
   isRenaming: boolean;
+}
+
+/** What only some steps have. */
+interface StepState {
+  /** Whether its eye is closed. Nothing for a step that has no eye. */
+  isHidden?: boolean;
+  /** Why the open tool can't use it. */
+  whyNot?: string;
 }
 
 /** Everything it is given stays the same object while nothing about this step changes. */
@@ -287,7 +305,7 @@ const StepRow = memo(function StepRow({
   detail,
   isRenaming,
   ...state
-}: RowState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
   if (problems.length)
     return <FlaggedRow {...{ step, depth, problems, detail, isRenaming, ...state }} />;
   return <PlainRow {...{ step, depth, detail, isRenaming, ...state }} />;
@@ -304,15 +322,18 @@ function PlainRow({
   isRenaming,
   problems,
   fix,
+  isHidden,
   ...rest
-}: RowState & {
-  step: Step;
-  depth: 0 | 1 | 2;
-  detail?: string;
-  problems?: string[];
-  fix?: { name: string; run: () => void };
-}) {
+}: RowState &
+  StepState & {
+    step: Step;
+    depth: 0 | 1 | 2;
+    detail?: string;
+    problems?: string[];
+    fix?: { name: string; run: () => void };
+  }) {
   const [key, things] = [stepKey(step.id), [stepThing(step)]];
+  useForgetPointed();
   if (isRenaming)
     return (
       <Rewording
@@ -331,12 +352,23 @@ function PlainRow({
       problems={problems}
       fix={fix}
       onClick={(event) => {
-        if (event.shiftKey || !chooseListed(stepThing(step)))
-          selectRow({ key, things }, event.shiftKey);
+        if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);
       }}
+      onPoint={isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined}
       onDoubleClick={open}
       onContextMenu={(event) => openMenu(event, key, things)}
-      actions={<RowActions name={step.name} things={things} rowKey={key} onEdit={open} />}
+      actions={
+        <>
+          {isHidden !== undefined && <Eye things={things} name={step.name} isHidden={isHidden} />}
+          <RowActions
+            name={step.name}
+            things={things}
+            rowKey={key}
+            onEdit={open}
+            hasRoom={isHidden}
+          />
+        </>
+      }
     />
   );
 }
@@ -346,7 +378,7 @@ function FlaggedRow({
   step,
   problems,
   ...rest
-}: RowState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
+}: RowState & StepState & { step: Step; depth: 0 | 1 | 2; problems: Problem[]; detail?: string }) {
   useBuilt();
   const lost = problems.find((problem) => canPickAgain(problem, step));
   return (
@@ -509,7 +541,7 @@ const HeadingRow = memo(function HeadingRow({
       actions={
         <>
           {"id" in of && detail === undefined && (
-            <Eye part={of.id} name={name} isHidden={state.isFaint} />
+            <Eye things={things} name={name} isHidden={state.isFaint} />
           )}
           <RowActions
             name={name}
@@ -517,6 +549,77 @@ const HeadingRow = memo(function HeadingRow({
             rowKey={key}
             hasRoom={"id" in of && detail === undefined && state.isFaint}
           />
+        </>
+      }
+    />
+  );
+});
+
+/** Something of the origin. Every document has it, and nobody can change it. */
+const OriginRow = memo(function OriginRow({
+  of,
+  isHidden,
+  ...state
+}: RowState & StepState & { of: string }) {
+  const [key, thing] = [originKey(of), originThing(of)];
+  useForgetPointed();
+  const name = originName(of);
+  return (
+    <ListRow
+      {...state}
+      icon={of === "origin" ? "point" : PLANE_NAMES.includes(of) ? "plane" : "axis"}
+      name={name}
+      depth={2}
+      onClick={(event) => {
+        if (event.shiftKey || !takeListed(thing))
+          selectRow({ key, things: [thing] }, event.shiftKey);
+      }}
+      onPoint={(isOn) => pointAt(isOn ? thing : undefined)}
+      onContextMenu={(event) => openMenu(event, key, [thing])}
+      actions={
+        <>
+          <Eye things={[thing]} name={name} isHidden={isHidden === true} />
+          <RowActions name={name} things={[thing]} rowKey={key} hasRoom={isHidden} />
+        </>
+      }
+    />
+  );
+});
+
+/** The row above what is in no part. It has an eye for all of that. */
+const FixedRow = memo(function FixedRow({
+  rowKey,
+  name,
+  icon,
+  depth,
+  things,
+  flags,
+  isFolded,
+  ...state
+}: RowState & {
+  rowKey: string;
+  name: string;
+  icon: IconName;
+  depth: 0 | 1;
+  things: Picked[];
+  flags: number;
+  isFolded: boolean;
+}) {
+  return (
+    <ListRow
+      {...state}
+      icon={icon}
+      name={name}
+      isHeading={depth === 0}
+      depth={depth}
+      flags={isFolded ? flags : 0}
+      fold={{ isFolded, onFold: () => setFolded([rowKey], !isFolded) }}
+      onClick={(event) => selectRow({ key: rowKey, things }, event.shiftKey)}
+      onContextMenu={(event) => openMenu(event, rowKey, things)}
+      actions={
+        <>
+          <Eye things={things} name={name} isHidden={state.isFaint} />
+          <RowActions name={name} things={things} rowKey={rowKey} hasRoom={state.isFaint} />
         </>
       }
     />
@@ -551,27 +654,37 @@ function Flagged({ rows }: { rows: Row[] }) {
   );
 }
 
+const ofOrigin = ORIGIN_NAMES.map(originThing);
+
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
   const selected = useSelection((state) => state.selected);
   const { folded, renaming, cursor } = useList();
   const doomed = useDeleting((state) => state.doomed);
-  const chosenHidden = useHiding((state) => state.hidden);
-  const hidden = useMemo(() => withPieces(chosenHidden, document), [chosenHidden, document]);
+  const eyes = useEyes();
+  const { hidden } = eyes;
+  const whyNotTake = useWhyNot();
+  const isAsking = whyNotTake !== undefined;
+  useEffect(() => {
+    // The keyboard was at one for the tool.
+    if (!isAsking) pointAt(undefined);
+  }, [isAsking]);
   // What was selected out of sight is scrolled to once the list shows.
   const isSeen = useWindow((state) => isShown("outline", state));
   const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
   const doomedJoints = useDeleting((state) => state.deletion?.removal.joints);
   const doomedGroups = useDeleting((state) => state.deletion?.removal.groups);
-  const { sections, rows, users, parts, staying } = useMemo(
-    () => ({
-      sections: sectionsOf(document),
+  const { sections, ofReference, ofSketches, rows, users, parts, staying } = useMemo(() => {
+    const found = sectionsOf(document);
+    return {
+      sections: found,
+      ofReference: referenceThings(found),
+      ofSketches: sketchThings(found),
       rows: rowsOf(document),
       users: usersIn(document),
       parts: new Map(document.parts.map(({ id, name }) => [id, name])),
       staying: canMove(document) ? stayingIn(document) : new Set<string>(),
-    }),
-    [document],
-  );
+    };
+  }, [document]);
   const file = useServer((state) => state.file);
   const imported = useMemo(() => (file ? importedIn(file) : NO_PARTS), [file]);
   const used = usedUp(document);
@@ -603,6 +716,16 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   };
   const isResting = (joint: string) =>
     document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
+  /** While a tool asks for something, it is grey if that can't use it, and not if it is hidden. */
+  const eyeOf = (thing: Picked, isReference: boolean) => {
+    const [isGone, whyNot] = [isOff(thing, eyes), isReference ? whyNotTake?.(thing) : undefined];
+    const isFaint = isReference && isAsking ? whyNot !== undefined : isGone;
+    return { isHidden: isGone, whyNot, isFaint };
+  };
+  const lookOf = (step: Step) =>
+    hasEye(step)
+      ? eyeOf(stepThing(step), isMarker(step))
+      : { isFaint: hidden.has(step.part ?? "") };
   const stepRow = (step: Step, depth: 0 | 1 | 2) => {
     const homes = alsoUsedBy(step, users.get(step.id), parts);
     return (
@@ -617,7 +740,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         isSelected={chosen.has(step.id)}
         isRelated={related.has(step.id)}
         isDoomed={doomed.has(step.id)}
-        isFaint={hidden.has(step.part ?? "")}
+        {...lookOf(step)}
         {...stateOf(stepKey(step.id))}
       />
     );
@@ -638,7 +761,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
           isFolded={isFolded}
           isSelected={steps.every(({ id }) => chosen.has(id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
-          isFaint={hidden.has(group.part)}
+          isFaint={steps.every((step) => lookOf(step).isFaint)}
           {...heading(steps, isFolded)}
           {...stateOf(key)}
         />
@@ -647,18 +770,76 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
     );
   };
 
+  const contentOf = (items: Section["items"], depth: 0 | 1) =>
+    items.map((item) => (item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth)));
+  /** The row above what is in no part. */
+  const fixedRow = (
+    rowKey: string,
+    {
+      name,
+      icon,
+      depth,
+      things,
+    }: Pick<ComponentProps<typeof FixedRow>, "name" | "icon" | "depth" | "things">,
+  ) => {
+    const isFolded = folded.has(rowKey);
+    const ids = things.flatMap((thing) => (thing.kind === "step" ? [thing.name] : []));
+    return (
+      <FixedRow
+        {...{ rowKey, name, icon, depth, things, isFolded }}
+        flags={ids.filter((id) => wrong.has(stepKey(id))).length}
+        isSelected={isWhole(things, selected)}
+        // What stands out inside it can't be seen then.
+        isRelated={
+          isFolded && (ids.some((id) => related.has(id)) || things.some((it) => isIn(selected, it)))
+        }
+        isDoomed={false}
+        isFaint={areHidden(things, eyes)}
+        {...stateOf(rowKey)}
+      />
+    );
+  };
+
   return (
     <>
-      {sections.map(({ part, items }) => {
-        const content = (depth: 0 | 1) =>
-          items.map((item) =>
-            item.kind === "group" ? groupRows(item, depth) : stepRow(item, depth),
-          );
+      <section aria-label="Reference geometry" className="mb-2">
+        {fixedRow(REFERENCE, {
+          name: "Reference geometry",
+          icon: "group",
+          depth: 0,
+          things: ofReference,
+        })}
+        {!folded.has(REFERENCE) && (
+          <>
+            {fixedRow(ORIGIN, { name: "Origin", icon: "ucs", depth: 1, things: ofOrigin })}
+            {!folded.has(ORIGIN) &&
+              ORIGIN_NAMES.map((name) => (
+                <OriginRow
+                  key={name}
+                  of={name}
+                  isSelected={selected.some((it) => isOrigin(it) && it.name === name)}
+                  isRelated={false}
+                  isDoomed={false}
+                  {...eyeOf(originThing(name), true)}
+                  {...stateOf(originKey(name))}
+                />
+              ))}
+            {contentOf(sections.reference, 1)}
+          </>
+        )}
+      </section>
+      {sections.sketches.length > 0 && (
+        <section aria-label="Sketches" className="mb-2">
+          {fixedRow(SKETCHES, { name: "Sketches", icon: "group", depth: 0, things: ofSketches })}
+          {!folded.has(SKETCHES) && contentOf(sections.sketches, 1)}
+        </section>
+      )}
+      {sections.rest.map(({ part, items }) => {
         if (!part)
           return (
-            <section key="" aria-label="Not in a part">
-              <h3 className="px-2 py-1.5 text-small text-muted">Not in a part</h3>
-              {content(0)}
+            <section key="" aria-label="Other steps">
+              <h3 className="px-2 py-1.5 text-small text-muted">Other steps</h3>
+              {contentOf(items, 0)}
             </section>
           );
         const key = partKey(part.id);
@@ -685,7 +866,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               {...heading(steps, isFolded)}
               {...stateOf(key)}
             />
-            {!isFolded && content(1)}
+            {!isFolded && contentOf(items, 1)}
             {!steps.length && <p className="px-9 py-1 text-small text-muted">No steps yet</p>}
           </section>
         );
@@ -845,12 +1026,11 @@ export function PartsList() {
   return (
     <div className="px-2 pb-2">
       <OtherProblems document={document} problems={problems} />
-      {isEmpty || !document ? (
+      {document && <Rows document={document} problems={problems} />}
+      {isEmpty && (
         <EmptyState title="No parts yet">
           Parts and the steps that make them will be listed here.
         </EmptyState>
-      ) : (
-        <Rows document={document} problems={problems} />
       )}
     </div>
   );

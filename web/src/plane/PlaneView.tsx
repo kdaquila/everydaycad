@@ -2,10 +2,11 @@ import { useMemo } from "react";
 import { DoubleSide, Quaternion, Vector3 } from "three";
 
 import { useDeleting } from "@/deleting/state";
-import type { EcadDocument, Position } from "@/format";
+import type { Position } from "@/format";
 import { useAimedPlane, useMirroring } from "@/mirror/state";
 import { usePlaces } from "@/model/open";
-import { useHidden } from "@/hiding/look";
+import { useHidingNow } from "@/hiding/look";
+import { usePointed } from "@/hiding/pointed";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -15,7 +16,7 @@ import { type Plane, toSpace } from "@/sketch/plane";
 import { linesOf } from "@/sketch/lines";
 import { AXIS_COLORS, Planes, Square } from "@/sketch/Planes";
 import { useSketch } from "@/sketch/state";
-import { namesIn } from "@/state/edits";
+import { hiddenAtFirst } from "@/sketch/shown";
 import { useCurrentDocument } from "@/state/file";
 import { Dot } from "@/view/Parts";
 import { themeColor } from "@/view/themeColor";
@@ -209,17 +210,9 @@ export function Mark({ pick, isPicked = false }: { pick: Taken; isPicked?: boole
   );
 }
 
-/** By its name, the steps that something is in, such as those that are on a plane or measured from it. */
-function usersIn(document: EcadDocument | undefined) {
-  const users = new Map<string, Set<string>>();
-  for (const step of document?.steps ?? [])
-    for (const name of namesIn(step)) users.set(name, (users.get(name) ?? new Set()).add(step.id));
-  return users;
-}
-
 /**
- * Planes, axes, points and coordinate systems. One inside a part only shows while nothing uses it yet,
- * or while it is selected.
+ * Planes, axes, points and coordinate systems. At first, one inside a part only shows while nothing uses
+ * it yet. One that is selected, or that the mouse is on in the list, always does.
  */
 function Made() {
   const document = useCurrentDocument();
@@ -235,8 +228,6 @@ function Made() {
     ],
     [document, solids, partAt],
   );
-  // Looked up only once, as this is drawn again for every bit that a part moves.
-  const users = useMemo(() => usersIn(document), [document]);
   const draft = usePlane((state) => state.draft);
   const isMirrorAsking = useMirroring((state) => state.draft?.picking === "across");
   const aimedByMirror = useAimedPlane((state) => state.aimed);
@@ -245,21 +236,23 @@ function Made() {
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
-  const hidden = useHidden();
-  if (isSketching) return null;
+  const { hidden, eyes } = useHidingNow();
+  const pointed = usePointed((state) => state.pointed);
   /** How it is drawn, or nothing if it isn't. */
   const lookOf = ({ id, on, part = "" }: { id: string; on: string; part?: string }) => {
     // What the page can work out itself is drawn by `Preview`.
     if (draft && id === ownId(draft) && (isPlain(draft) || !wayOf(draft))) return undefined;
     if (doomed.has(id)) return "doomed";
+    if (pointed?.kind === "step" && pointed.name === id) return "aimed";
+    if (isSketching) return undefined;
     const isAsking = draft !== undefined || isMirrorAsking;
     const isSelected = selected.some(({ kind, name }) => kind === "step" && name === id);
-    if (hidden.has(part) && (isAsking || !isSelected)) return undefined;
+    const eye = eyes.get(id);
+    const isOut = eye === "hidden" || (hidden.has(part) && eye !== "alone");
+    if (isOut && (isAsking || !isSelected)) return undefined;
     if (isAsking) return aimed?.on === on ? "aimed" : "plain";
     if (isSelected) return "selected";
-    if (!part) return "faint";
-    const isUsed = [...(users.get(on) ?? [])].some((user) => user !== id);
-    return isUsed ? undefined : "faint";
+    return eye === undefined && document && hiddenAtFirst(document).has(id) ? undefined : "faint";
   };
   return (
     <>
