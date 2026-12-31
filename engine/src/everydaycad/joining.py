@@ -347,10 +347,12 @@ def _without_repeats(
     """Without what is held by the rest, now that the two are one point. Something that
     said nothing new before that already stays, and so does a size with a formula, as
     that can change."""
+    # Two arcs with one center have the same radius once they share an end.
+    ours = {kept, *(shape for shape, _ in _uses(sketch, kept))}
     mine = [
         rule
         for rule in _rules(sketch)
-        if kept in rule.items
+        if not ours.isdisjoint(rule.items)
         and not (isinstance(rule, Dimension) and isinstance(rule.value, str))
         and rule.kind != "polygon"
     ]

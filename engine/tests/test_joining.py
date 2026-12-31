@@ -7,6 +7,7 @@ import pytest
 import everydaycad as ecad
 from everydaycad import format
 from everydaycad.api import Part, Sketch
+from everydaycad.format_types import Point
 from everydaycad.relations import SketchError
 
 
@@ -320,8 +321,26 @@ def test_separate_never_moves_the_rest(monkeypatch: pytest.MonkeyPatch):
 
     sketch = ecad.new("A").add_sketch("S")
     sketch.path([(0, 0), (30, 0), (15, 26)])
-    monkeypatch.setattr(joining, "has_jumped", lambda *_: True)
+
+    def always(_before: object, _after: object) -> bool:
+        return True
+
+    monkeypatch.setattr(joining, "has_jumped", always)
     before = sketch.data.model_dump()
     with pytest.raises(SketchError, match="would move the rest"):
         sketch.separate("p2")
     assert sketch.data.model_dump() == before
+
+
+def test_a_size_of_an_arc_goes_when_the_next_one_has_it_too():
+    sketch = ecad.new("A").add_sketch("S")
+    # Two arcs around p1, which only touch at p3 and p4.
+    spots = [(0, 0), (10, 0), (0, 10), (0, 10), (-10, 0)]
+    for n, at in enumerate(spots, 1):
+        sketch.data.points.append(Point(id=f"p{n}", at=at))
+    for id, start, end in (("a1", "p2", "p3"), ("a2", "p4", "p5")):
+        arc = format.Arc(id=id, kind="arc", center="p1", start=start, end=end)
+        sketch.data.shapes.append(arc)
+        sketch.dimension(id, value=10)
+    assert len(sketch.join("p3", "p4").lost) == 1
+    assert len(sketch.data.dimensions) == 1

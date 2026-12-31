@@ -10,7 +10,7 @@ import { undo } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { selectItems, useEditing } from "./editing";
-import { choose, click, openInPage, panel, user } from "./mouseForTest";
+import { choose, click, drag, openInPage, panel, user } from "./mouseForTest";
 import { line, sketchForTest } from "./sketchForTest";
 
 beforeAll(useEngine);
@@ -176,4 +176,20 @@ test("a drawing that is one piece has to be let go of before Separate", async ()
   await choose(/^Separate/);
   await act(settled);
   expect(sketchNow()).toBe(before);
+});
+
+test("after Separate, the end that nothing holds can be dragged away", async () => {
+  await openInPage({
+    ...tied,
+    points: tied.points.slice(0, 3),
+    shapes: [line("l1", "p1", "p2"), line("l2", "p2", "p3"), line("l3", "p3", "p1")],
+    constraints: tied.constraints.filter(({ id }) => id !== "c2"),
+  });
+  act(() => selectItems(["p1"]));
+  await choose(/^Separate/);
+  await act(settled);
+  await drag([0, 0], [-10, 5], [-15, 10]);
+  const at = (id: string) => sketchNow().points.find((point) => point.id === id)?.at;
+  expect(at("p1")).toEqual([0, 0]);
+  expect(at("p4")).toEqual([-15, 10]);
 });
