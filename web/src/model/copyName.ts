@@ -33,7 +33,7 @@ function whyNoName({ kind, part, name }: Picked) {
   const list = { face: solid?.faces, edge: solid?.edges, corner: solid?.corners }[kind];
   const found = list?.find((each) => each.name === name);
   // It can be on what the open tool is only showing so far.
-  if (!found) return "isn't in the file yet. Finish what you are making first.";
+  if (!found) return "isn't in the file yet, as the open tool only shows it so far.";
   if (!isOnlyCounted(name)) return undefined;
   return `has no lasting name. Nothing tells it apart from the ${kind}s like it, so they are only counted.`;
 }

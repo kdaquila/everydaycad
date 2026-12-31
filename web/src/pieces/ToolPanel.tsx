@@ -12,12 +12,8 @@ import { Tip } from "./Tip";
 
 interface Props {
   title: string;
-  /** Why OK can't be used yet, or nothing when it can. */
-  whyNotOk?: string;
-  onOk?: () => void;
-  onCancel?: () => void;
   /** Closes it. What was done is saved already, so this takes nothing back. */
-  onClose?: () => void;
+  onClose: () => void;
   /** For something that is done once, such as an export. It gets a button, and Enter does it too. */
   action?: { name: string; run: () => void; whyNot?: string };
   /** What still has to be chosen before there is anything to save. */
@@ -65,24 +61,25 @@ function showsProblem(content: HTMLElement) {
 
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
-  const { title, whyNotOk, onOk, onCancel, onClose, needs, action } = props;
+  const { title, onClose, needs, action } = props;
   const { keepsFocus, isSecond, scrolls, children } = props;
   const [place, setPlace] = useState(() => startingPlace(isSecond));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
   const content = useRef<HTMLDivElement>(null);
   /** Why Enter did nothing, until the next thing you do. */
-  const [refusal, setRefusal] = useState<string>();
-  const isStill = !action || action.whyNot === refusal;
-  const isRefused = useWindow(({ notice }) => isStill && Boolean(notice) && notice === refusal);
+  const [refusal, setRefusal] = useState<{ text: string; reason?: string }>();
+  const reason = action ? action.whyNot : needs;
+  if (refusal && refusal.reason !== reason) setRefusal(undefined);
+  const isRefused = useWindow(({ notice }) => Boolean(notice) && notice === refusal?.text);
   useEffect(
     () =>
       onEnterTried(() => {
         // If it is about another panel, it is gone again before it is drawn.
         const { notice } = useWindow.getState();
-        if (content.current && !showsProblem(content.current)) setRefusal(notice);
+        if (content.current && !showsProblem(content.current)) setRefusal({ text: notice, reason });
       }),
-    [],
+    [reason],
   );
   useEffect(() => {
     if (keepsFocus) return;
@@ -93,7 +90,7 @@ export function ToolPanel(props: Props) {
     first?.select();
   }, [keepsFocus]);
 
-  const isSaving = onClose !== undefined && !action;
+  const isSaving = !action;
   useEffect(() => {
     const element = form.current;
     if (!element || !isSaving) return undefined;
@@ -164,12 +161,10 @@ export function ToolPanel(props: Props) {
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const whyNot = action ? action.whyNot : whyNotOk;
-        if (whyNot) {
-          say(whyNot);
+        if (action?.whyNot) {
+          say(action.whyNot);
           afterEnter();
-        } else if (action) action.run();
-        else onOk?.();
+        } else action?.run();
       }}
     >
       <header
@@ -179,40 +174,16 @@ export function ToolPanel(props: Props) {
         onDoubleClick={() => setPlace(startingPlace(isSecond))}
       >
         <span className="mr-auto">{title}</span>
-        {onClose ? (
-          <Tip name="Close" shortcut="Esc">
-            <button
-              type="button"
-              aria-label="Close"
-              className="flex h-full w-10 items-center justify-center text-muted hover:bg-raised hover:text-text"
-              onClick={onClose}
-            >
-              <Icon name="close" />
-            </button>
-          </Tip>
-        ) : (
-          <>
-            <Tip name="OK" shortcut="Enter" whyNot={whyNotOk}>
-              <button
-                type="submit"
-                aria-label="OK"
-                className="flex h-full w-10 items-center justify-center bg-ok text-on-accent hover:brightness-110 aria-disabled:bg-raised aria-disabled:text-unavailable"
-              >
-                <Icon name="check" />
-              </button>
-            </Tip>
-            <Tip name="Cancel">
-              <button
-                type="button"
-                aria-label="Cancel"
-                className="flex h-full w-10 items-center justify-center text-error-text hover:bg-error hover:text-on-accent"
-                onClick={onCancel}
-              >
-                <Icon name="close" />
-              </button>
-            </Tip>
-          </>
-        )}
+        <Tip name="Close" shortcut="Esc">
+          <button
+            type="button"
+            aria-label="Close"
+            className="flex h-full w-10 items-center justify-center text-muted hover:bg-raised hover:text-text"
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </Tip>
       </header>
       <div
         ref={content}
@@ -225,7 +196,7 @@ export function ToolPanel(props: Props) {
           {isRefused && refusal && (
             // It stays at the top, as the rest may be scrolled, or below the window.
             <p className="sticky top-0 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
-              <Said text={refusal} />
+              <Said text={refusal.text} />
             </p>
           )}
           {children}

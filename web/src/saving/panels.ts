@@ -1,6 +1,6 @@
 /*
  * One panel is open at a time. Each tool says here how it is closed, and starting another one closes
- * whatever is open. So no tool needs to know the others.
+ * whatever is open. So no tool needs to know the others. Only a sketch can have a small panel beside it.
  */
 
 export interface Panel {
@@ -16,6 +16,8 @@ export interface Panel {
   enter?: () => void;
   /** Esc, if one thing at a time is given up before the panel closes. */
   escape?: () => void;
+  /** Whether a small panel can open beside it, such as one for a new variable. */
+  hasRoom?: boolean;
 }
 
 const panels: Panel[] = [];
@@ -25,24 +27,29 @@ export function addPanel(panel: Panel) {
   return panel;
 }
 
-const openOne = () => panels.find((panel) => panel.isOpen());
+/** The one beside a sketch comes first. */
+const openOne = () => {
+  const open = panels.filter((panel) => panel.isOpen());
+  return open.find(({ hasRoom }) => !hasRoom) ?? open[0];
+};
 
 /** Whether a tool has a panel open. */
 export const isPanelOpen = () => openOne() !== undefined;
 
-/** Makes room for another tool. Nothing is lost by it. */
-export function giveWay() {
-  // Closing one could open another, such as the tool that it was started from.
-  for (const panel of panels) if (panel.isOpen()) panel.close(true);
+const isInWay = (panel: Panel, isBeside: boolean) => panel.isOpen() && !(isBeside && panel.hasRoom);
+
+/** Makes room for another tool. Nothing is lost by it. `isBeside` is for one that can be beside a sketch. */
+export function giveWay(isBeside = false) {
+  for (const panel of panels) if (isInWay(panel, isBeside)) panel.close(true);
 }
 
 /**
  * The same, for the start of a tool. What was only just typed can still be with the engine. Then this
  * calls `again` a little later, and gives back that it waits.
  */
-export function mustWait(again: () => void) {
-  if (panels.some((panel) => panel.isOpen() && panel.waitsFor?.(again))) return true;
-  giveWay();
+export function mustWait(again: () => void, isBeside = false) {
+  if (panels.some((panel) => isInWay(panel, isBeside) && panel.waitsFor?.(again))) return true;
+  giveWay(isBeside);
   return false;
 }
 

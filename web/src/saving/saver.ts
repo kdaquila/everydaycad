@@ -59,11 +59,22 @@ interface Tool<Panel extends Draft> {
   remember?: () => () => void;
   /** Closes the panel, and does nothing else. */
   clear: () => void;
+  /** Whether what was chosen can only be saved once the engine has said something about it. Then the
+   * panel stays open until that is there. */
+  isWaiting?: () => boolean;
+  /** Called once a change is in the file. */
+  saved?: () => void;
   /** Goes on with what was made as something that is there already, as someone else changed it too.
    * Without this, the panel closes. */
   settle?: (id: string) => void;
   /** Selects what was made or changed, when the panel closes. */
   pick?: (id: string) => void;
+}
+
+/** Whether something with this id is in the document that is shown. */
+function isInDocument(id: string) {
+  const { steps = [], joints = [], rigid_groups: groups = [] } = files.currentDocument() ?? {};
+  return [...steps, ...joints, ...groups].some((each) => each.id === id);
 }
 
 const pickStep = (id: string) => {
@@ -85,12 +96,12 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   const draftNow = () => useDraft.getState().draft;
 
-  const isWaiting = (draft: Panel) => Boolean(tool.waitsForChoice && !draft.id && !madeNow());
+  const isUntouched = (draft: Panel) => Boolean(tool.waitsForChoice && !draft.id && !madeNow());
 
   /** What isn't saved yet. */
   function unsaved() {
     const draft = draftNow();
-    if (!draft || ((draft.id || isWaiting(draft)) && !draft.isTouched)) return undefined;
+    if (!draft || ((draft.id || isUntouched(draft)) && !draft.isTouched)) return undefined;
     const next = want();
     if (!next?.step || isSame(next.file, files.openFile())) return undefined;
     return { file: next.file, step: next.step };
@@ -116,14 +127,36 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     }
     const draft = draftNow();
     if (draft?.isTouched) useDraft.setState({ draft: { ...draft, isTouched: false } });
+    tool.saved?.();
     note();
   }
 
   /** Whether it can't be saved like this. */
   const isWrong = (file: EcadFile) => isChecked(file) && !wasBroken && problem() !== undefined;
 
+  /** What goes on once the engine has answered, such as closing the panel. */
+  let afterwards: (() => void) | undefined;
+  /** Whether that is going on now. Then it says what went wrong, as nobody could see it before. */
+  let hasWaited = false;
+
+  function waitsFor(then: () => void) {
+    if (!draftNow() || !tool.isWaiting?.()) return false;
+    afterwards = then;
+    return true;
+  }
+
+  function goOn() {
+    if (!afterwards || tool.isWaiting?.()) return;
+    const then = afterwards;
+    afterwards = undefined;
+    hasWaited = true;
+    then();
+    hasWaited = false;
+  }
+
   function check() {
     clearTimeout(timer);
+    goOn();
     if (isSaving || isHeld() || !draftNow()) return;
     const next = unsaved();
     if (!next) return;
@@ -145,6 +178,7 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   function forget() {
     clearTimeout(timer);
+    afterwards = undefined;
     forgetTyping();
     setMade(undefined);
     shown = new WeakMap();
@@ -153,9 +187,10 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
 
   function close(isGivingWay = false) {
     const draft = draftNow();
-    if (!draft) return;
+    if (!draft || (!isGivingWay && waitsFor(() => close()))) return;
     const isThere = draft.id !== undefined || madeNow() !== undefined;
-    const lost = flush() ?? (isThere && draft.isTouched ? tool.whyNotReady(draft) : undefined);
+    const lost =
+      flush() ?? ((isThere || hasWaited) && draft.isTouched ? tool.whyNotReady(draft) : undefined);
     const id = draft.id ?? madeNow()?.id;
     const file = files.openFile();
     if (file) holdPreview(file);
@@ -168,7 +203,7 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
   function enter() {
     const draft = draftNow();
     if (!draft) return;
-    if (isWaiting(draft)) useDraft.setState({ draft: { ...draft, isTouched: true } });
+    if (isUntouched(draft)) useDraft.setState({ draft: { ...draft, isTouched: true } });
     const next = unsaved();
     const isOpen = draft.isTouched || !(draft.id ?? madeNow());
     const reason =
@@ -235,11 +270,11 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     }
     const { id } = made;
     setMade(undefined);
-    const isThere = files.currentDocument()?.steps.some((each) => each.id === id);
+    const isThere = isInDocument(id);
     if (isThere && tool.settle) tool.settle(id);
     else clear();
   });
 
-  addPanel({ isOpen: () => draftNow() !== undefined, close, enter, escape: tool.escape });
+  addPanel({ isOpen: () => draftNow() !== undefined, close, waitsFor, enter, escape: tool.escape });
   return { close, flush };
 }

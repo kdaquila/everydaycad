@@ -5,6 +5,7 @@ import type { EcadFile, Sketch } from "@/format";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile } from "@/state/file";
+import { lastSaved } from "@/saving/made";
 
 import { makeAsker } from "./asking";
 import { isSameShape } from "./isSameShape";
@@ -32,7 +33,7 @@ interface Wanted {
   file: EcadFile;
   /** The plane that the sketch is on, if that is new too. */
   plane?: string;
-  sketch: string;
+  sketch?: string;
   step: string;
 }
 
@@ -43,6 +44,7 @@ export interface LookState<Field> {
 }
 
 interface Tool<Field> {
+  isOpen: () => boolean;
   /** What the file would be with what is in the panel, and its new steps. */
   want: () => Wanted | undefined;
   /** The field that a place in the sketch is about, such as `dimensions/d1/value`. */
@@ -68,6 +70,7 @@ function drawnWrong(sketch: Sketch, home: string | undefined, problems: Problem[
 
 /** `keepUp` has to be called when the draft of the tool changes. */
 export function makeLook<Field extends string>({
+  isOpen,
   want,
   inSketch,
   inStep,
@@ -97,6 +100,9 @@ export function makeLook<Field extends string>({
     };
   }
 
+  /** With what is in the panel, or else as it was saved last. */
+  const wantNow = (): Wanted | undefined => want() ?? lastSaved(undefined);
+
   const { ask, forget } = makeAsker(
     () => get().wanted?.file,
     (file, solids) => {
@@ -109,11 +115,12 @@ export function makeLook<Field extends string>({
       usePreview.setState({ preview: { file, solids, step: wanted.step } });
       set({ look: lookAt({ ...wanted, file }, solids.problems) });
     },
+    () => get().wanted?.step,
   );
 
   function keepUp() {
     const { wanted, look } = get();
-    const next = want();
+    const next = isOpen() ? wantNow() : undefined;
     if (!next) {
       if (!wanted && !look) return;
       forget();
@@ -134,6 +141,17 @@ export function makeLook<Field extends string>({
   /** What the engine found wrong with one of the fields. */
   const problemAt = (field: Field) => (get().look?.field === field ? problemNow() : undefined);
 
+  /** What `makeSaver` has to know of it. */
+  const saving = {
+    want: wantNow,
+    isChecked(file: EcadFile) {
+      const { wanted, look } = get();
+      return look !== undefined && look.file === wanted?.file && isSameShape(wanted.file, file);
+    },
+    problem: () => problemNow(),
+    watch: useLook.subscribe,
+  };
+
   useWorth.subscribe(keepUp);
   useFile.subscribe(keepUp);
   useServer.subscribe((now, was) => {
@@ -144,5 +162,5 @@ export function makeLook<Field extends string>({
     if (now.file !== was.file || now.solids !== was.solids) keepUp();
   });
 
-  return { useLook, problemNow, problemAt, keepUp };
+  return { useLook, problemNow, problemAt, saving, keepUp };
 }

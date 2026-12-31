@@ -7,7 +7,7 @@ const nothing = () => {};
 
 test("What is in it is as wide as the panel, so that a scrollbar can't move it", () => {
   render(
-    <ToolPanel title="New joint" scrolls onOk={nothing} onCancel={nothing}>
+    <ToolPanel title="New joint" scrolls onClose={nothing}>
       <p>Pick a place</p>
     </ToolPanel>,
   );
