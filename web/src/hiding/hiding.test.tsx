@@ -31,11 +31,11 @@ import { hiddenNow, notHidden } from "./look";
 import { areAxesShown, switchAxes, switchHidden } from "./mode";
 import { useHiding } from "./state";
 
-const sketch = (id: string, home?: string, on = "XY"): Step => ({
+const sketch = (id: string, owner?: string, on = "XY"): Step => ({
   id,
   name: id,
   kind: "sketch",
-  ...(home && { part: home }),
+  ...(owner && { part: owner }),
   on,
   points: [{ id: "p1", at: [0, 0] }],
   shapes: [{ id: "o1", kind: "circle", center: "p1", radius: 5 }],
@@ -316,14 +316,14 @@ test("a part in an open rigid group shows, and hiding it closes that panel", () 
   expect(seen()).toEqual(["pin"]);
 });
 
-const plane = (id: string, home?: string): Step => ({
+const plane = (id: string, owner?: string): Step => ({
   id,
   name: id,
   kind: "plane",
-  ...(home && { part: home }),
+  ...(owner && { part: owner }),
   place: { kind: "lean", on: "XY" },
 });
-const thing = (name: string, home = "") => ({ kind: "step", part: home, name }) as const;
+const thing = (name: string, owner = "") => ({ kind: "step", part: owner, name }) as const;
 /** What the eyes say is hidden, of these. */
 const closed = (...things: Picked[]) =>
   things.filter((each) => isOff(each, eyesNow())).map(({ name }) => name);
