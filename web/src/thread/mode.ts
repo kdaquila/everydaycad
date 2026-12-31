@@ -1,6 +1,6 @@
 import type { EcadFile, Thread, ThreadSize } from "@/format";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { whyNotWith } from "@/model/works";
@@ -27,8 +27,7 @@ const { getState: get, setState: set } = useThread;
 // Starting
 
 export const whyNotThread = () =>
-  files.whyNoDocument() ??
-  (shownParts().length ? undefined : "There's no part with a round face yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part with a round face yet.");
 
 /** Starts with the round face that is selected, if there is one. */
 export function startThread() {

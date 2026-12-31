@@ -216,6 +216,20 @@ test("a problem is shown under its field, and the file keeps the last one that w
   expect(screen.queryByText(/To lean both ways/, { selector: "p" })).toBeNull();
 });
 
+test("what the engine says about a formula is under its field", async () => {
+  open([pinPlane], [built]);
+  const where = `documents/${currentDocument()!.id}/steps/pin-plane`;
+  const { solids } = useServer.getState();
+  const problems = [{ where, message: "gap isn't a variable." }];
+  const showPreview = async () => ({ ...solids!, problems });
+  act(() => useServer.setState({ connection: "connected", showPreview }));
+  act(() => editPlaced("pin-plane"));
+  await type("Lean to y", "gap");
+  const label = field("Lean to y").closest("label")?.parentElement;
+  await vi.waitFor(() => expect(label?.textContent).toContain("gap isn't a variable."));
+  expect(screen.getAllByText("gap isn't a variable.")).toHaveLength(1);
+});
+
 test("Esc closes an empty plane and keeps one that was started", async () => {
   start();
   press("Escape");

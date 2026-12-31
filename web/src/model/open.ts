@@ -282,6 +282,12 @@ export function shownParts() {
   return isAsDrawn() ? apart(parts, file, document, atWork(), hiddenNow()) : parts;
 }
 
+/**
+ * Whether there is a part for a tool to start with. While a panel has something in it that can't work,
+ * its preview can have none, but the file still does.
+ */
+export const hasParts = () => shownParts().length > 0 || shownNow().length > 0;
+
 /** Which of these solids can be clicked: not those of copies that are left out of the view now. */
 export function notInside(solids: Solid[]) {
   const [file, document] = [useServer.getState().file, currentDocument()];

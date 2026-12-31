@@ -242,6 +242,8 @@ export function makeSaver<Panel extends Draft>(tool: Tool<Panel>) {
     if (isKept) return false;
     afterwards = undefined;
     goBack(file, null);
+    // The file stays the same, but someone else can have changed it since. So the tool looks again.
+    files.useFile.setState({});
     return true;
   });
 

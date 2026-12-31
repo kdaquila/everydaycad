@@ -16,7 +16,7 @@ import { PathRow } from "@/sweep/SweepFields";
 import { arrayAs } from "@/sweep/pickPath";
 import { Said } from "@/pieces/Said";
 
-import { ASK_WHAT, isEmpty, SHAPES, sizeProblem, whyNotReady } from "./choices";
+import { isEmpty, SHAPES, sizeProblem, whyNotReady } from "./choices";
 import { type Trouble, type TroubleField, useLook } from "./look";
 import {
   choose,
@@ -514,13 +514,13 @@ export function ArrayTool() {
       </p>
       <ShapeFields draft={draft} document={document} troubles={troubles} />
       {!isEmpty(draft) && <Skipped skip={draft.skip} />}
-      <p className="text-small text-muted">
-        {isEmpty(draft)
-          ? ASK_WHAT[of]
-          : of === "steps"
+      {!isEmpty(draft) && (
+        <p className="text-small text-muted">
+          {of === "steps"
             ? "Add a fillet or chamfer after this. On the original, it goes on every copy."
             : "Each copy is a linked part, and changes along with its original."}
-      </p>
+        </p>
+      )}
       <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );

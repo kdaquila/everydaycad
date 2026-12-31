@@ -2,7 +2,7 @@ import type { Vector3 } from "three";
 import { usedUp } from "@/state/combining";
 
 import { isSame } from "@/isSame";
-import { places, type ShownPart, shownParts } from "@/model/open";
+import { hasParts, places, type ShownPart, shownParts } from "@/model/open";
 import { hiddenNow } from "@/hiding/look";
 import { wholeParts } from "@/section/shown";
 import { hover, type Picked, select, useSelection } from "@/model/selection";
@@ -72,7 +72,7 @@ export function partToMove(selected = useSelection.getState().selected, parts = 
 export const whyNotMove = () =>
   isMoving()
     ? undefined
-    : (files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part to move yet."));
+    : (files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to move yet."));
 
 /** Starts with the part that is selected. Otherwise the next click picks one. */
 export function switchMove() {

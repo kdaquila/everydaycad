@@ -6,6 +6,7 @@ import { startExtrude } from "@/extrude/mode";
 import type { Variable } from "@/format";
 import { showVersion } from "@/leaving/moves";
 import { newFile } from "@/state/edits";
+import { startOnPlane } from "@/sketch/mode";
 import { type ServerState, useServer } from "@/server/store";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
@@ -73,6 +74,20 @@ test("a formula that can't work is said, and the last value that did stays", asy
   act(closeVariable);
   expect(useWindow.getState().notice).toBe("The last change wasn't kept. zzz isn't a variable.");
   expect(inFile()).toEqual(["wall = 5"]);
+});
+
+test("beside a sketch, only its own panel says what is wrong", async () => {
+  act(closeVariable);
+  act(() => startOnPlane("XY"));
+  act(startVariable);
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  const { notice } = useWindow.getState();
+  expect(notice).toBeTruthy();
+  const [sketch, own] = [/^Sketch/, "New variable"].map((name) =>
+    screen.getByRole("form", { name }),
+  );
+  expect(own!.textContent).toContain(notice);
+  expect(sketch!.textContent).not.toContain(notice);
 });
 
 test("another tool and the page itself wait for what the engine is looking at", async () => {

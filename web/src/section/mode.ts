@@ -1,7 +1,7 @@
 import { Vector3 } from "three";
 
 import type { EcadFile } from "@/format";
-import { onAsDrawn, shownParts } from "@/model/open";
+import { hasParts, onAsDrawn, shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { hover, isOnlyCounted, type Picked, useSelection } from "@/model/selection";
 import { useMove } from "@/move/state";
@@ -39,12 +39,12 @@ const TWINS =
 
 /** Why its panel can't open. */
 const whyNotOpen = () =>
-  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part to cut open yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to cut open yet.");
 
 /** Turning it off is always possible, and so is going back to the last one. */
 export function whyNotSection() {
   const { isOn, section } = get();
-  return isOn || (section && shownParts().length) ? undefined : whyNotOpen();
+  return isOn || (section && hasParts()) ? undefined : whyNotOpen();
 }
 
 /** Turns it off, or on where it was. The first time, a panel asks where. */

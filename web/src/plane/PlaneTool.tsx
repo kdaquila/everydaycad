@@ -8,6 +8,7 @@ import { ORIGIN_PLANES } from "@/sketch/plane";
 import { useCurrentDocument } from "@/state/file";
 import { useServer } from "@/server/store";
 import { describe } from "@/model/names";
+import { toSize } from "@/state/edits";
 import { Said } from "@/pieces/Said";
 
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
@@ -231,7 +232,11 @@ function Fields({ draft }: { draft: Draft }) {
   const way = wayOf(draft);
   const asked = askFor(draft);
   useLook();
-  const problem = previewOf(draft)?.problem ?? problemNow();
+  // The engine doesn't say which field it means, but with only one formula it can only be that.
+  const said = problemNow();
+  const formulas = fieldsOf(draft).filter((name) => typeof toSize(draft[name]) !== "number");
+  const wrong = said && formulas.length === 1 ? formulas[0] : undefined;
+  const problem = previewOf(draft)?.problem ?? (wrong ? undefined : said);
   const isShown = draft.picks.every((pick) => !pick || isInView(pick));
   return (
     <>
@@ -243,7 +248,7 @@ function Fields({ draft }: { draft: Draft }) {
             label={label}
             unit={unit}
             value={draft[name]}
-            problem={problems[name]}
+            problem={problems[name] ?? (name === wrong ? said : undefined)}
             onChange={(typed) => type({ [name]: typed })}
           />
         );

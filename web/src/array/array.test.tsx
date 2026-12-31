@@ -152,6 +152,7 @@ test("a selected feature is repeated in a row, shown first, and it is one step t
   expect(panel()).not.toBeNull();
   expect(button("Leave out Peg")).toBeTruthy();
   await type("Count", "5");
+  await vi.waitFor(() => expect(last()).toMatchObject({ shape: { count: 5 } }));
   await type("Distance", "gap * 2");
   expect(steps()).toHaveLength(8);
   expect(looked.at(-1)?.documents[0]?.steps.at(-1)).toMatchObject({ kind: "array" });

@@ -3,7 +3,7 @@ import type { EcadDocument, EcadFile, Extrude } from "@/format";
 import { spotClicked } from "@/hole/mode";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select } from "@/model/selection";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { drawnPlanes, isInFile } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { selectedStep } from "@/sketch/mode";
@@ -47,7 +47,7 @@ export const whyNotQuick = files.whyNoDocument;
 /** A pipe needs something to go along. */
 export const whyNotPipe = () =>
   files.whyNoDocument() ??
-  (shownParts().length || baseDocument()?.steps.some(({ kind }) => kind === "sketch")
+  (hasParts() || baseDocument()?.steps.some(({ kind }) => kind === "sketch")
     ? undefined
     : "Draw the path in a sketch first, such as a line.");
 

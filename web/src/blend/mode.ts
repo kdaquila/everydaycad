@@ -1,6 +1,6 @@
 import type { Chamfer, EcadFile, Fillet } from "@/format";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -25,7 +25,7 @@ const SIZE = "2";
 // Starting
 
 export const whyNotBlend = () =>
-  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part with edges yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part with edges yet.");
 
 /** Starts with the edges that are selected, and rounds them unless that is switched. */
 export function startBlend() {

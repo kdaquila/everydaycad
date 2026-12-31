@@ -2,7 +2,7 @@ import { TOO_LATE, TWINS } from "@/extrude/mode";
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { stepsIn } from "@/model/names";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isAfter, pickOf } from "@/plane/bases";
@@ -48,7 +48,7 @@ const stepIn = (id: string | undefined) => baseDocument()?.steps.find((step) => 
 // Starting
 
 export const whyNotArray = () =>
-  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's nothing to repeat yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's nothing to repeat yet.");
 
 function begin(draft: Draft) {
   cancelPickAgain();

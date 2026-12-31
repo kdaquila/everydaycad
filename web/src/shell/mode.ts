@@ -1,6 +1,6 @@
 import type { EcadFile, Shell } from "@/format";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
+import { hasParts, shownParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -26,7 +26,7 @@ const THICKNESS = "2";
 // Starting
 
 export const whyNotShell = () =>
-  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's no part to hollow out yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to hollow out yet.");
 
 /** Starts with the faces that are selected, or else with the part of whatever is. */
 export function startShell() {

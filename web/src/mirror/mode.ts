@@ -2,7 +2,7 @@ import { TOO_LATE, TWINS } from "@/extrude/mode";
 import type { EcadFile } from "@/format";
 import { isSame } from "@/isSame";
 import { stepsIn } from "@/model/names";
-import { shownParts } from "@/model/open";
+import { hasParts, shownParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, isOnlyCounted, type Picked, select, useSelection } from "@/model/selection";
 import { isAfter } from "@/plane/bases";
@@ -46,7 +46,7 @@ function mirrorIn(id: string | undefined, document = baseDocument()) {
 // Starting
 
 export const whyNotMirror = () =>
-  files.whyNoDocument() ?? (shownParts().length ? undefined : "There's nothing to mirror yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's nothing to mirror yet.");
 
 function begin(draft: Draft) {
   cancelPickAgain();

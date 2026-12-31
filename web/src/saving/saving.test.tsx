@@ -6,6 +6,8 @@ import { toggleArea } from "@/area/mode";
 import { choose, chooseOperation, editExtrude, startExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Sketch, Step } from "@/format";
+import { solidForTest } from "@/model/solidForTest";
+import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
@@ -250,13 +252,40 @@ test("an undo first takes back only what can't be saved", async () => {
   await start();
   type("14");
   await wait(1000);
-  type("abc +");
+  type("0");
   await wait(1000);
   back();
   expect(distance().value).toBe("14");
   expect(last()).toMatchObject({ extent: { distance: 14 } });
   back();
   expect(last()).toMatchObject({ extent: { distance: 10 } });
+});
+
+test("an undo that only takes back text keeps what an agent changed", async () => {
+  act(() => editExtrude("plate"));
+  await wait(10);
+  type("0");
+  await wait(1000);
+  const steps = home().steps.with(1, { ...plate, operation: "new", reverse: true });
+  const news = { ...openFile()!, documents: [{ ...home(), steps }] };
+  act(() => useServer.setState({ file: news }));
+  back();
+  expect(openFile()).toBe(news);
+  expect(distance().value).toBe("3");
+  expect(draft()).toMatchObject({ sketch: "outline", reverse: true });
+  expect(screen.queryByText("Pick a sketch.")).toBeNull();
+  type("7");
+  await wait(1000);
+  expect(home().steps[1]).toMatchObject({ reverse: true, extent: { distance: 7 } });
+});
+
+test("something that can't work doesn't grey out the other tools", async () => {
+  act(() => useServer.setState({ solids: { ...solidsWith(), parts: [solidForTest("plate")] } }));
+  act(() => editExtrude("plate"));
+  await wait(10);
+  expect(usePreview.getState().preview?.solids.parts).toEqual([]);
+  const move = screen.getByRole("button", { name: "Move part" });
+  expect(move.getAttribute("aria-disabled")).not.toBe("true");
 });
 
 test("areas that an agent picks after a change here stay", async () => {

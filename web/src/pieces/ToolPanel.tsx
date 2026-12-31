@@ -77,9 +77,11 @@ export function ToolPanel(props: Props) {
       onEnterTried(() => {
         // If it is about another panel, it is gone again before it is drawn.
         const { notice } = useWindow.getState();
+        // Beside a sketch, it is the small panel that Enter is for.
+        if (!isSecond && document.querySelector("form[data-second]")) return;
         if (content.current && !showsProblem(content.current)) setRefusal({ text: notice, reason });
       }),
-    [reason],
+    [reason, isSecond],
   );
   useEffect(() => {
     if (keepsFocus) return;
@@ -152,6 +154,7 @@ export function ToolPanel(props: Props) {
       ref={form}
       aria-label={title}
       data-saves={isSaving || undefined}
+      data-second={isSecond || undefined}
       // The tools say what is wrong. The browser would silently hold back a slider between two steps.
       noValidate
       className="fixed z-20 rounded-float bg-float shadow-float"

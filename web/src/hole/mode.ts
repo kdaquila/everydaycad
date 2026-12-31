@@ -1,7 +1,7 @@
 import { solidsBefore } from "@/saving/solidsBefore";
 import type { EcadFile, Position } from "@/format";
 import { isSame } from "@/isSame";
-import { shownParts } from "@/model/open";
+import { hasParts } from "@/model/open";
 import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { useLastClick } from "@/model/lastClick";
@@ -51,8 +51,7 @@ const START = { kind: "plain", screw: "M6", fit: "normal" } as const;
 // Starting
 
 export const whyNotHole = () =>
-  files.whyNoDocument() ??
-  (shownParts().length ? undefined : "There's no part to make a hole in yet.");
+  files.whyNoDocument() ?? (hasParts() ? undefined : "There's no part to make a hole in yet.");
 
 /** The spot that was clicked last, if its face is still selected. */
 export function spotClicked(): Aimed | undefined {
