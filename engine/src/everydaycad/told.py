@@ -61,7 +61,11 @@ SIDE = re.compile(r"(.+)\[side (-?[xyz](?: and -?[xyz])*)\]")
 def read_side(name: str) -> OnSide | None:
     """The same for a side line, or None if it isn't one."""
     found = SIDE.fullmatch(name)
-    return OnSide(*found.groups()) if found else None
+    if not found:
+        return None
+    axes = found[2].replace("-", "").split(" and ")
+    # Each goes in once: nothing is on the sides x and -x.
+    return OnSide(*found.groups()) if len({*axes}) == len(axes) else None
 
 
 def is_same_side(a: str, b: str) -> bool:

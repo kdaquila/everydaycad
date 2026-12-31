@@ -1,9 +1,12 @@
-"""Which side of something outside a sketch a dimension is on.
+"""Which side of a line outside a sketch a distance is on.
 
-What is outside can grow or move past the place where the sketch was drawn. So a
+That line can grow or move past the place where the sketch was drawn. So a
 distance to it says which way it goes from there, by the axes of the document, in the
 words that `told.py` has. `outside.py` puts that into the sketch, and `relations.py`
 goes by it. `whichSide.ts` says it the same way in the page.
+
+As it is a way and not left or right, it could also say where something is next to a
+point or a circle. Nothing does that yet.
 """
 
 import math
@@ -92,34 +95,18 @@ def _astray(sketch: Sketch, place: Place) -> Collection[tuple[Dimension, Spot]]:
 
 
 def _way(sketch: Sketch, place: Place, rule: Dimension) -> Spot | None:
-    """The way from what is outside to what is in the sketch, as long as it is far. None
-    if it isn't between those, or if there is nothing between them."""
-    if rule.kind in {"angle", "radius"} or len(rule.items) != 2:
+    """The shortest way from a line outside to what is in the sketch, as long as it is
+    far. None if it isn't between those, or if there is nothing between them."""
+    if rule.kind not in {"distance", "diameter"} or len(rule.items) != 2:
         return None
     if is_fixed(rule.items[0]) == is_fixed(rule.items[1]):
         return None
     own, other = sorted(rule.items, key=is_fixed)
-    if "/" not in other:
+    lines, at = segments(sketch), place.points
+    if "/" not in other or other not in lines:
         return None  # The origin and the axes never move.
-    lines, rounds, at = segments(sketch), centers(sketch), place.points
-    ends = [lines.get(it) for it in (own, other)]
-    spots = [at.get(rounds.get(it, it)) for it in (own, other)]
-    if ends[0] and ends[1]:
-        spots[0] = at[ends[0][0]]
-    if ends[1] and spots[0]:
-        way = _from_line(at, ends[1], spots[0])
-    elif ends[0] and spots[1]:
-        x, y = _from_line(at, ends[0], spots[1])
-        way = -x, -y
-    elif spots[0] and spots[1]:
-        (x, y), (ox, oy) = spots[0], spots[1]
-        way = x - ox, y - oy
-        if rule.kind == "horizontal":
-            way = way[0], 0.0
-        elif rule.kind == "vertical":
-            way = 0.0, way[1]
-    else:
-        return None
+    spot = at.get(lines[own][0] if own in lines else centers(sketch).get(own, own))
+    way = _from_line(at, lines[other], spot) if spot else (0.0, 0.0)
     return way if math.hypot(*way) > NEAR else None
 
 

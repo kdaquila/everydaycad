@@ -788,6 +788,7 @@ class _Reader:
     # Dimensions
 
     def _dimension(self, dimension: Dimension) -> Iterator[Relation]:
+        self._check_side(dimension)
         kind, items = dimension.kind, dimension.items
         if len(items) == 2:  # What is round outside has no point to name its center by.
             items = [
@@ -806,7 +807,7 @@ class _Reader:
                     "other side, move the point's `at` there, and use a plus size."
                 )
                 raise SketchError(message)
-            yield self._along(0 if kind == "horizontal" else 1, pair, size, dimension)
+            yield self._along(0 if kind == "horizontal" else 1, pair, size)
             return
         if kind == "angle" and len(ends) == 2:
             angle = self._formulas.angle(dimension.value)
@@ -819,9 +820,7 @@ class _Reader:
             # On a level line this also says which way it goes, so it can't flip over.
             axis = self._level.get(frozenset(pair))
             yield (
-                Apart(*pair, size)
-                if axis is None
-                else self._along(axis, pair, size, dimension)
+                Apart(*pair, size) if axis is None else self._along(axis, pair, size)
             )
             return
         if kind in {"radius", "diameter"} and len(rounds) == 1:
@@ -841,35 +840,37 @@ class _Reader:
         raise _not_yet(dimension)
 
     def _side(self, point: str, line: Segment, rule: Dimension) -> Literal[-1, 1]:
-        way = self._place.points.get(toward(rule.id))
-        if way and is_fixed(point) != is_fixed(line[0]):
-            (ax, ay), (bx, by) = (self._place.points[id] for id in line)
-            up = ((bx - ax) * way[1] - (by - ay) * way[0]) / (
-                math.dist((ax, ay), (bx, by)) or 1
-            )
-            if abs(up) > HARDLY:
-                # It goes from what is outside, and that can be the point.
-                return 1 if (up > 0) != is_fixed(point) else -1
-            if is_fixed(line[0]):
-                raise _turned_away(rule)
         (x, y), (ax, ay), (bx, by) = (
             self._place.points[id] for id in (point, line[0], line[1])
         )
+        if way := self._place.points.get(toward(rule.id)):
+            up = ((bx - ax) * way[1] - (by - ay) * way[0]) / (
+                math.dist((ax, ay), (bx, by)) or 1
+            )
+            if abs(up) <= HARDLY:
+                raise _turned_away(rule)
+            return 1 if up > 0 else -1
         return 1 if (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 else -1
 
-    def _along(
-        self, axis: Literal[0, 1], pair: Segment, size: float, rule: Dimension
-    ) -> Gap:
-        """Hold two points apart along x or y, on the side that the file says, or else
-        where they are drawn."""
+    def _check_side(self, rule: Dimension) -> None:
+        """Only the way from a line outside says where something goes."""
+        if toward(rule.id) not in self._place.points:
+            return
+        to_line = any(it in self._lines and "/" in it for it in rule.items)
+        is_ours = any(not is_fixed(it) for it in rule.items)
+        if rule.kind in {"distance", "diameter"} and to_line and is_ours:
+            return
+        message = (
+            f"{rule.id} has a side, but only a distance to a line outside the sketch "
+            "can have one. Take it out, or measure to a line."
+        )
+        plain = "Only a distance to a line outside the sketch can say its side."
+        raise SketchError(message, [rule.id], plain=plain)
+
+    def _along(self, axis: Literal[0, 1], pair: Segment, size: float) -> Gap:
+        """Hold two points apart along x or y, on the sides where they are drawn."""
         a, b = pair
-        way = self._place.points.get(toward(rule.id))
-        if way and size and is_fixed(a) != is_fixed(b):
-            if abs(way[axis]) <= HARDLY:
-                raise _turned_away(rule)
-            if is_fixed(a) != (way[axis] > 0):
-                a, b = b, a
-        elif self._place.points[b][axis] < self._place.points[a][axis]:
+        if self._place.points[b][axis] < self._place.points[a][axis]:
             a, b = b, a
         return Gap(axis, a, b, size)
 

@@ -9,7 +9,7 @@ import { edgeCalled, isOutside } from "./outside";
 import { useSolving } from "./solving";
 
 /*
- * Which side of something outside the sketch a distance is on, by the axes of the document. So it
+ * Which side of a line outside the sketch a distance is on, by the axes of the document. So it
  * stays there when that grows or moves past it. `whichside.py` says it in the same way.
  */
 
@@ -18,10 +18,8 @@ type Dimension = Sketch["dimensions"][number];
 /** Closer than this, in millimeters, it is on neither side. */
 const NEAR = 1e-5;
 
-const canHaveSide = ({ kind, items, value }: Dimension) =>
-  kind !== "angle" &&
-  kind !== "radius" &&
-  value !== 0 &&
+const canHaveSide = ({ kind, items }: Dimension) =>
+  (kind === "distance" || kind === "diameter") &&
   items.length === 2 &&
   items.some(isOutside) &&
   !items.every(isFixed);
@@ -34,29 +32,20 @@ function fromLine([a, b]: [Position, Position], spot: Position): Position {
   return [-dy * off, dx * off];
 }
 
-/** The way from what is outside to what is in the sketch, as far as it is. */
-function wayOf(sketch: Sketch, places: Places, { kind, items }: Dimension): Position | undefined {
+/** The shortest way from a line outside to what is in the sketch, or nothing if it isn't a line. */
+function wayOf(sketch: Sketch, places: Places, { items }: Dimension): Position | undefined {
   const own = items.find((id) => !isFixed(id));
   const other = items.find(isOutside);
   const edge = other === undefined ? undefined : edgeCalled(sketch, other);
-  if (own === undefined || !edge) return undefined;
+  const [a, b, ...more] = edge?.points ?? [];
+  if (own === undefined || !a || !b || more.length) return undefined;
   const shape = sketch.shapes.find(({ id }) => id === own);
-  const line = shape?.kind === "line" ? [places.get(shape.start), places.get(shape.end)] : [];
-  const center = shape?.kind === "circle" || shape?.kind === "arc" ? shape.center : own;
-  const spot = line[0] ?? places.get(center);
-  const [a, b] = edge.points;
-  if (!spot || !a) return undefined;
-  if (b) return fromLine([a, b], spot);
-  if (line[0] && line[1]) {
-    const [x, y] = fromLine([line[0], line[1]], a);
-    return [-x, -y];
-  }
-  const way: Position = [spot[0] - a[0], spot[1] - a[1]];
-  if (kind === "horizontal") return [way[0], 0];
-  return kind === "vertical" ? [0, way[1]] : way;
+  const isRound = shape?.kind === "circle" || shape?.kind === "arc";
+  const spot = places.get(shape?.kind === "line" ? shape.start : isRound ? shape.center : own);
+  return spot && fromLine([a, b], spot);
 }
 
-/** What each distance to something outside should say, when everything is at these places. */
+/** What each distance to a line outside should say, when everything is at these places. */
 export function sidesIn(sketch: Sketch, places: Places): ReadonlyMap<string, string> {
   const sized = sketch.dimensions.filter(canHaveSide);
   const plane = sized.length ? placeOf(sketch)?.plane : undefined;

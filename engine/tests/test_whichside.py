@@ -1,4 +1,4 @@
-"""Distances to something outside a sketch stay on their side of it."""
+"""Distances to a line outside a sketch stay on their side of it."""
 
 import json
 from collections.abc import Callable
@@ -154,7 +154,7 @@ def test_a_sketch_that_looks_from_behind_says_the_same():
     assert sketch.places[box.corners[0]][0] == near(52 * x)
 
 
-def test_a_line_measured_to_a_point_outside_and_level_distances():
+def test_only_a_line_outside_gives_a_side():
     plate = Plate()
     marks = plate.part.add_sketch("Marks")
     marks.circle(4, at=("wide", 5))
@@ -166,31 +166,16 @@ def test_a_line_measured_to_a_point_outside_and_level_distances():
     sketch.vertical(line)
     sketch.dimension(line, middle, value=3)
     end = sketch.data.points[2].id
-    sketch.dimension(end, middle, value=3, kind="horizontal")
-    assert sides(sketch) == ["x", "-x"]
-    for wide in (60, 10):
-        plate.widen(wide)
-        assert plate.model.problems == []
-        assert sketch.places[sketch.data.points[0].id][0] == near(wide + 3)
-        assert sketch.places[end][0] == near(wide - 3)
-
-
-def test_a_slanted_distance_between_points():
-    """Nothing but the way it goes says where the point is along its line."""
-    plate = Plate()
-    marks = plate.part.add_sketch("Marks")
-    marks.circle(4, at=("wide", 5))
-    sketch = plate.part.add_sketch("Later")
-    line = sketch.path([(20, 8), (44, 8)])
-    sketch.remove_items(*[it.id for it in sketch.data.dimensions])
-    sketch.dimension(line.shapes[0], "x-axis", value=8)
-    middle = marks.point_name(marks.data.shapes[0].center)  # type: ignore[union-attr]
-    end = sketch.data.points[1].id
-    sketch.dimension(end, middle, value=5)
-    assert sides(sketch)[-1] in {"x", "x and y"}
-    plate.widen(60)
+    level = sketch.dimension(end, middle, value=3, kind="horizontal")
+    sketch.dimension(end, middle, value=16)
+    assert sides(sketch) == [None, None, None]
+    with pytest.raises(ValueError, match="has no side"):
+        sketch.set_dimension(level, 3, side="x")
     assert plate.model.problems == []
-    assert sketch.places[end] == near((64, 8))
+    # As if someone wrote it by hand.
+    sketch.data.dimensions[0].side = "x"
+    [problem] = plate.model.problems
+    assert "only a distance to a line outside" in problem.message
 
 
 def test_what_cannot_stay_on_its_side_is_flagged():
@@ -253,7 +238,7 @@ def test_a_file_without_sides_only_gets_them_when_the_sketch_changes(tmp_path: P
         assert model.problems == []
 
 
-def test_only_a_distance_to_something_outside_has_a_side():
+def test_only_a_distance_to_a_line_outside_has_a_side():
     plate = Plate()
     sketch = plate.sketch
     box = flat_box(sketch, 42, 5)
@@ -265,17 +250,8 @@ def test_only_a_distance_to_something_outside_has_a_side():
         sketch.set_dimension(own, 8, side="x")
     with pytest.raises(ValueError):
         sketch.set_dimension(flat, 5, side="up")
-    level = plate.part.add_sketch("Level")
-    spot = level.path([(0, 5), (9, 9)])
-    level.remove_items(*[it.id for it in level.data.dimensions])
-    level.dimension(
-        level.data.points[0].id,
-        plate.sketch.point_name(box.corners[0]),
-        value=0,
-        kind="vertical",
-    )
-    assert spot
-    assert sides(level) == [None]
+    with pytest.raises(ValueError):
+        sketch.set_dimension(flat, 5, side="y and -y")
 
 
 def test_an_edge_that_turns_away_is_flagged():
@@ -311,28 +287,6 @@ def test_sides_go_by_the_axes_of_the_document():
     place = Place({box.corners[0]: (35, 5)}, {})
     assert sides_in(sketch.data, {plate.right: fixed}, place) == {id: "-z"}
     assert json.loads(sketch.data.model_dump_json())["dimensions"][0]["side"] == "x"
-
-
-def test_moving_to_the_other_side_takes_the_side_along():
-    """A point that is dragged around something outside."""
-    plate = Plate()
-    marks = plate.part.add_sketch("Marks")
-    marks.circle(4, at=("wide", 5))
-    sketch = plate.part.add_sketch("Later")
-    sketch.circle(2, at=(50, 5))
-    sketch.remove_items(
-        *[it.id for it in sketch.data.dimensions if it.kind != "diameter"]
-    )
-    center = sketch.data.points[0].id
-    middle = marks.point_name(marks.data.shapes[0].center)  # type: ignore[union-attr]
-    sketch.dimension(center, middle, value=10)
-    assert sides(sketch)[-1] == "x"
-    sketch.drag(center, (40, 15))
-    sketch.drag(center, (30, 5))
-    assert sides(sketch)[-1] == "-x"
-    plate.widen(41)
-    assert plate.model.problems == []
-    assert sketch.places[center][0] == near(31, 0.5)
 
 
 def test_refuses_a_side_that_is_no_way():

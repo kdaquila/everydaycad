@@ -34,6 +34,10 @@ class Fixed:
     def is_point(self) -> bool:
         return self.radius is None and len(self.points) == 1
 
+    @property
+    def is_line(self) -> bool:
+        return self.radius is None and self.rho is None and len(self.points) == 2
+
 
 TOP = "|top"
 """After the name of all of a conic edge, the top of it. That says what its rho is,

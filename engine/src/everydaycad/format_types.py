@@ -628,9 +628,11 @@ class Dimension(BaseModel):
     """
     Only for an angle: true if the second line is taken to point from its end to its start. That is the angle beside it, and together they make 180 degrees.
     """
-    side: Annotated[str | None, Field(pattern="^-?[xyz]( and -?[xyz]){0,2}$")] = None
+    side: Annotated[
+        str | None, Field(pattern="^(-?x( and -?y)?( and -?z)?|-?y( and -?z)?|-?z)$")
+    ] = None
     """
-    Only for a distance to something outside the sketch: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. So it stays on that side when what is outside grows or moves, and is a problem if it can't. Left out, it is the side where the sketch is drawn. A distance of 0 needs none.
+    Only for a distance to a line outside the sketch, such as an edge: which way it goes from there to what is in the sketch, by the axes of the document, such as x, or -x and z. So it stays on that side when the line moves, and is a problem if it can't. Left out, it is the side where the sketch is drawn.
     """
     label: Position | None = None
     """

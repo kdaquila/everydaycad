@@ -23,7 +23,8 @@ const APART = 1e-3;
  */
 const BESIDE = 1e-4;
 const DRAWN = 4e-7;
-const SHORTEST = 1e-4;
+/** Gaps and pieces smaller than this only come from how a curve is drawn, in millimeters. */
+const SHORTEST = 2e-3;
 
 export const IN_PIECES =
   "This side line is in several pieces, so Project can't tell which one is meant. A constraint or a dimension to it does work.";
@@ -47,7 +48,9 @@ const SIDE = /^(.+)\[side (-?[xyz](?: and -?[xyz])*)\]$/;
 /** What this says about a side line, or nothing if it isn't the name of one. */
 export function readSide(name: string): OnSide | undefined {
   const [, face, toward] = SIDE.exec(name) ?? [];
-  return face && toward ? { face, toward } : undefined;
+  const axes = toward?.match(/[xyz]/g);
+  // Each axis goes in once: nothing is on the sides x and -x.
+  return face && toward && axes?.length === new Set(axes).size ? { face, toward } : undefined;
 }
 
 /** Whether two names say the same side. The words change where the direction is halfway between two. */

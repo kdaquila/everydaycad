@@ -115,8 +115,8 @@ HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
 
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
-SIDED = {"horizontal", "vertical", "distance", "diameter"}
-"""The dimensions that go one way or the other from something outside a sketch."""
+SIDED = {"distance", "diameter"}
+"""The dimensions that go one way or the other from a line outside a sketch."""
 
 
 class BuildError(ValueError):
@@ -8417,13 +8417,14 @@ class Sketch(Step[ft.Sketch]):
 
         The word after `side` is which way from the axis it is, by the axes of the
         document. Empty if the sketch looks along the axis, or if that side was cut
-        away."""
+        away. It goes by how the part is where this sketch is made, without what comes
+        after it."""
         from everydaycad.shapes import NameLost, find_face
         from everydaycad.sides import side_names
 
         self._check_here()
         name = format.with_ids(self._home, _name(self._home, face))
-        built = self._model.rebuild()
+        built = self._built_until_here()
         if self.id not in built.places:
             raise ValueError("The plane of this sketch has a problem. Fix that first.")
         try:
@@ -8431,6 +8432,18 @@ class Sketch(Step[ft.Sketch]):
         except NameLost as error:
             raise NotFound(str(error)) from error
         return side_names(built.places[self.id].plane, found, name)
+
+    def _built_until_here(self) -> "Rebuild":
+        """Every part as it is where this sketch is made."""
+        steps, model = self._home.steps, self._model
+        kept = model._built, model._built_from
+        until = [step.id for step in steps].index(self.id) + 1
+        self._home.steps = steps[:until]
+        try:
+            return model.rebuild()
+        finally:
+            self._home.steps = steps
+            model._built, model._built_from = kept
 
     def put_on(self, on: Flat) -> None:
         """Move the sketch to another plane or face, such as `plate.top`. If its face is
@@ -9102,16 +9115,19 @@ class Sketch(Step[ft.Sketch]):
     def set_dimension(self, id: str, value: Size, side: str | None = None) -> None:
         """Change a dimension.
 
-        A distance to something outside the sketch stays on its side of that. `side`
-        puts it on another one: which way to go from there, by the axes of the document,
-        such as "-x", or "x and z"."""
+        A distance to a line outside the sketch, such as an edge, stays on its side of
+        that. `side` puts it on the other one: which way to go from there, by the axes
+        of the document, such as "-x", or "x and z"."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
-        if side is not None and not (
-            format.goes_outside(dimension) and dimension.kind in SIDED
-        ):
-            message = f"{id} isn't a distance to something outside the sketch, so it "
-            raise ValueError(f"{message}has no side.")
+        if side is not None:
+            names = format.goes_outside(dimension)
+            outside = self._outside() if names else {}
+            # One that is lost could be a line again.
+            is_other = any(it in outside and not outside[it].is_line for it in names)
+            if dimension.kind not in SIDED or not names or is_other:
+                message = f"{id} isn't a distance to a line outside the sketch, so it "
+                raise ValueError(f"{message}has no side.")
         fields = {**dimension.model_dump(warnings=False), "value": value}
         fields |= {"side": side} if side is not None else {}
         _make(ft.Dimension, **fields)  # refuses what can't be in a file
@@ -9780,8 +9796,8 @@ class Sketch(Step[ft.Sketch]):
             self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
-        """Let these say which side of something outside they are on, when everything is
-        at these places."""
+        """Let these say which side of a line outside they are on, when everything is at
+        these places."""
         from everydaycad.whichside import sides_in
 
         sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]

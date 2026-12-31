@@ -521,7 +521,7 @@
     "Dimension.reverse: is false when left out": "0.1",
     "Dimension.side": "0.2",
     "Dimension.side > text": "0.2",
-    "Dimension.side > text: pattern ^-?[xyz]( and -?[xyz]){0,2}$": "0.2",
+    "Dimension.side > text: pattern ^(-?x( and -?y)?( and -?z)?|-?y( and -?z)?|-?z)$": "0.2",
     "Dimension.side: can be left out": "0.2",
     "Dimension.value": "0.1",
     "Dimension.value > number": "0.1",

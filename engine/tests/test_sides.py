@@ -8,7 +8,7 @@ from build123d import Plane, Vector
 
 import everydaycad as ecad
 from everydaycad import format_types as ft
-from everydaycad.api import Part, Rectangle, Sketch
+from everydaycad.api import NotFound, Part, Rectangle, Sketch
 from everydaycad.relations import SketchError
 from everydaycad.shapes import find_face
 from everydaycad.sides import side_lines
@@ -376,3 +376,32 @@ def test_the_same_side_in_other_words_is_projected_only_once():
     with pytest.raises(SketchError, match="already"):
         side.project("head/o1[side x and y]")
     side.project("head/o1[side -x]")
+
+
+def test_side_lines_are_those_of_the_part_before_the_sketch_was_made():
+    model = ecad.new("Pin")
+    pin = model.add_part("Pin")
+    outline = pin.add_sketch("Outline")
+    outline.circle(20)
+    pin.extrude(outline, 12, name="Head")
+    side = pin.add_sketch("Side", on="XZ")
+    both = side.side_lines("head/o1")
+    for at in (6, -26):
+        flat = pin.add_sketch("Flat", on="XZ")
+        flat.rectangle(20, 40, at=(at, -10))
+        pin.cut(flat, 200, back=200)
+    volume = pin.volume
+    assert side.side_lines("head/o1") == both == ["head/o1[side x]", "head/o1[side -x]"]
+    assert len(model.steps) == 7
+    assert pin.volume == volume
+    assert model.problems == []
+    assert flat.data.id
+    later = pin.add_sketch("Later", on="XZ")
+    with pytest.raises(NotFound):
+        later.side_lines("head/o1")
+
+
+def test_words_that_contradict_each_other_are_no_side():
+    assert read_side("head/o1[side x and -x]") is None
+    assert read_side("head/o1[side x and x]") is None
+    assert read_side("head/o1[side x and -y]")

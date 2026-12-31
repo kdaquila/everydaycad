@@ -276,7 +276,7 @@ const withValue = (sketch: Sketch, value: number): Sketch => ({
   dimensions: sketch.dimensions.map((each) => ({ ...each, value })),
 });
 
-test("a distance to something outside says its side, and stays there", async () => {
+test("a distance to a line outside says its side, and stays there", async () => {
   await measure();
   expect(sketchNow().dimensions[0]).toMatchObject({ value: 5, side: "-y" });
   expect(pointAt("p4")[1]).toBeCloseTo(-15, 4);
@@ -329,12 +329,14 @@ test("sides go by the axes of the document", async () => {
     sized(["p4", "origin"]),
     sized(["p4", "p1"]),
   ];
+  // Only those to a line have one.
+  const none = Array.from({ length: 6 }, () => undefined);
   const sidesOn = (on: string) => {
     const sketch: Sketch = { ...mine, on, dimensions };
     const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
     const sides = sidesIn(sketch, places);
     return dimensions.map(({ id }) => sides.get(id));
   };
-  expect(sidesOn("XY")).toEqual(["-y", "-x", "y", "-x", "y", undefined, undefined]);
-  expect(sidesOn("XZ")).toEqual(["-z", "-x", "z", "-x and z", "z", undefined, undefined]);
+  expect(sidesOn("XY")).toEqual(["-y", ...none]);
+  expect(sidesOn("XZ")).toEqual(["-z", ...none]);
 });
