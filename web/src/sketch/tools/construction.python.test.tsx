@@ -10,6 +10,7 @@ import { canUndo, undo } from "@/state/file";
 
 import { selectItems, useEditing } from "./editing/editing";
 import { click, openInPage, sketchNow, user } from "./editing/mouseForTest";
+import { usePiece } from "./editing/piece";
 import { line, sketchForTest } from "./editing/sketchForTest";
 
 beforeAll(useEngine);
@@ -58,6 +59,26 @@ test("with only points selected it is grey and says why", async () => {
   await pressQ();
   expect(guides()).toEqual([false, false]);
   expect(isOn()).toBe(false);
+
+  select();
+  await pressQ();
+  select("p1");
+  expect(whyNotRun(commandOf("construction"))).toMatch(/To stop drawing new ones that way/);
+});
+
+test("Q is about the whole line, also when a piece of it is picked", async () => {
+  const crossed = sketchForTest({ p1: [-30, 0], p2: [30, 0], p3: [0, -20], p4: [0, 20] }, [
+    line("l1", "p1", "p2"),
+    line("l2", "p3", "p4"),
+  ]);
+  await openInPage(crossed);
+  await click([15, 0]);
+  await click([15, 0]);
+  expect(usePiece.getState().piece).toBeDefined();
+  await pressQ();
+  expect(guides()).toEqual([true, false]);
+  expect(usePiece.getState().piece).toBeUndefined();
+  expect(useEditing.getState().selected).toEqual(["l1"]);
 });
 
 test("the pen goes on with construction lines from the next piece on, and the hint says so", async () => {

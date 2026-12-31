@@ -5,6 +5,7 @@ import { settleTool } from "./mode";
 import { openSketch, useSketch } from "./state";
 import { useEditing } from "./tools/editing/editing";
 import { change } from "./tools/editing/Menus";
+import { dropPiece } from "./tools/editing/piece";
 import { switchConstruction } from "./tools/editing/reshape";
 
 /*
@@ -22,10 +23,12 @@ const shapesIn = (sketch: Sketch | undefined, ids: string[]) =>
   sketch?.shapes.filter(({ id }) => ids.includes(id)).map(({ id }) => id) ?? [];
 
 export function whyNotConstruction() {
-  if (!useSketch.getState().open) return "Open a sketch first.";
+  const { open, isConstruction } = useSketch.getState();
+  if (!open) return "Open a sketch first.";
   const selected = selectedNow();
   if (!selected.length || shapesIn(openSketch(), selected).length) return undefined;
-  return "Only lines and curves can be construction lines. To draw new ones that way, click beside everything first.";
+  const others = isConstruction ? "stop drawing new ones that way" : "draw new ones that way";
+  return `Only lines and curves can be construction lines. To ${others}, click beside everything first.`;
 }
 
 export function runConstruction() {
@@ -37,6 +40,8 @@ export function runConstruction() {
   settleTool();
   // Something else can be selected by the time that nothing is being tried any more.
   const selected = selectedNow();
+  // It is about the whole line, also after a second click on a piece of it.
+  dropPiece();
   afterAdding(() => {
     const ids = shapesIn(openSketch(), selected);
     if (ids.length) change((now) => switchConstruction(now, ids));
