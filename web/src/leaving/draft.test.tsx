@@ -7,6 +7,7 @@ import { commandOf, runCommand } from "@/commands/commands";
 import { putImport } from "@/importing/mode";
 import { DRAFT } from "@/server/drafts";
 import { useServer } from "@/server/store";
+import { waitFor as waitForWork } from "@/sketch/adding";
 import { newFile } from "@/state/edits";
 import {
   addVariable,
@@ -282,4 +283,16 @@ test("Save as for a draft is the same as Save", async () => {
   await user.keyboard(SAVE_AS);
   await screen.findByLabelText("File name");
   expect(window()).not.toBeNull();
+});
+
+test("Save as waits for what was just drawn, which the engine still works on", async () => {
+  const copied = vi.fn<typeof saveCopy>(async () => undefined);
+  act(() => useServer.setState({ name: "box.ecad.json", saveCopy: copied }));
+  let finish!: () => void;
+  waitForWork(new Promise<void>((resolve) => (finish = resolve)));
+  await user.keyboard(SAVE_AS);
+  await saveAs("box 2");
+  expect(copied).not.toHaveBeenCalled();
+  await act(async () => finish());
+  await waitFor(() => expect(copied).toHaveBeenCalledOnce());
 });

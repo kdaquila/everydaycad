@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
+import { afterAdding } from "@/sketch/adding";
 import { askToSave } from "@/state/askToSave";
 import { fileNameProblem, fullName, saveAs, shortName } from "@/state/file";
 import { say, useWindow } from "@/state/window";
@@ -146,7 +147,10 @@ export async function saveHere() {
   const name = fullName(called);
   const isCopy = !isDraft(useServer.getState().name);
   const saving = isCopy
-    ? saveAs(listing.path, name)
+    ? new Promise<string | undefined>((resolve) => {
+        // What was just drawn can still wait for the engine, and connecting anew would drop that.
+        afterAdding(() => resolve(saveAs(listing.path, name)));
+      })
     : useServer.getState().saveDraft(listing.path, name);
   // The window closes as soon as the draft is a file. See `askToSave`.
   const whyNot = await wait(`Saving ${called}…`, () => saving);
