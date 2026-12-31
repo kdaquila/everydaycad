@@ -47,11 +47,12 @@ from everydaycad.folder import (
 from everydaycad.format import FormatError
 from everydaycad.format_types import EcadFile
 from everydaycad.joint_desk import JointDesk
-from everydaycad.kept import SUFFIX, Author, same_name
+from everydaycad.kept import SUFFIX, Author, same_name, sha256
 from everydaycad.known_folders import KnownFolders, id_of
 from everydaycad.message_types import (
     Changed,
     Conflict,
+    CopySaved,
     DraftSaved,
     DriveJoint,
     Engine,
@@ -81,6 +82,7 @@ from everydaycad.message_types import (
     RenameFile,
     Reshape,
     Save,
+    SaveCopy,
     SaveDraft,
     ServerMessage,
     Shift,
@@ -454,6 +456,8 @@ class Server:
                 return await self._save(page, message)
             case SaveDraft():
                 return await self._save_draft(page, message)
+            case SaveCopy():
+                return await self._save_copy(message)
             case RenameFile():
                 return await self._rename(message)
             case Measure():
@@ -656,6 +660,36 @@ class Server:
     async def _keep_draft(self, name: str, file: EcadFile) -> None:
         async with self._lock:
             await asyncio.to_thread(self.folder.keep_draft, name, file)
+
+    async def _save_copy(self, message: SaveCopy) -> ServerMessage:
+        """Only the page that asks goes on with the copy. Others stay in the file."""
+        assert self._shared.choose
+        path = path_from(message.path)
+        if path is None:
+            raise NotThere("This isn't the whole path of a folder.")
+        target = await self._shared.choose(path)
+        try:
+            async with target._lock:
+                data = await asyncio.to_thread(
+                    target.folder.keep_copy, message, self.folder.path
+                )
+        except Busy:
+            raise
+        except OSError as error:  # About that folder, as this one can be gone.
+            raise NotThere(await target._why(error)) from None
+        built = self._shapes.get(message.name)
+        if built and message.to not in target._shapes:
+            target._shapes[message.to] = worker.with_name(built, message.to)
+        at = place_of(target.folder)
+        return CopySaved(
+            kind="copy_saved",
+            reply_to=message.id,
+            to=message.to,
+            revision=sha256(data),
+            folder=at.id,
+            called=at.name,
+            path=at.path,
+        )
 
     # Pictures
 

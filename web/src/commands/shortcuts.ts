@@ -106,13 +106,14 @@ export function onKeyDown(event: KeyboardEvent) {
     !isInPopup &&
     key.startsWith("Ctrl+") &&
     (target?.matches(SLIDER) || (command && HISTORY.has(command.id) && target?.closest(SAVING)));
-  // Ctrl+S is ours even while typing, or the browser would offer to save the page.
-  if (!command || (isBusy && !isLeftToUs && command.id !== "save")) return;
+  // Ctrl+S is ours even while typing, or the browser would offer to save the page. Save as goes with it.
+  const isSaving = command?.id === "save" || command?.id === "saveAs";
+  if (!command || (isBusy && !isLeftToUs && !isSaving)) return;
   // Words that are selected on the page are for the browser to copy.
   if (command.id === "copy" && getSelection()?.toString()) return;
   // Space presses the button that has the focus.
   if (key === "Space" && isOnButton) return;
   event.preventDefault();
-  if (command.id === "save") finishField();
+  if (isSaving) finishField();
   runCommand(command);
 }

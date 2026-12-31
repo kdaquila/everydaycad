@@ -194,6 +194,15 @@ test("a file with a new name is only listed under that, and damage is left out",
   }
 });
 
+test("after Save as, the file from before is still in the list", () => {
+  act(() => useServer.setState({ files: files("test"), folderName: "here" }));
+  openAs("a.ecad.json");
+  // The page doesn't know yet what is in the folder of the copy.
+  act(() => useServer.setState({ name: "b.ecad.json", files: null }));
+  act(() => useServer.setState({ files: files("a", "b") }));
+  expect(recentFiles().map(({ name }) => name)).toEqual(files("a"));
+});
+
 const ELSEWHERE = { kind: "opens", folder: { id: "1a2b", name: "there" }, file: "lid.ecad.json" };
 /** What the server says next, and where the page went. */
 function answers(...replies: object[]) {

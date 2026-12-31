@@ -41,7 +41,7 @@ const OFF = new Set(["Create", "Modify", "Assemble", "View"]);
 const OFF_TOO = new Set(["import", "paste", "delete", "dissolve", "group", "ungroup"]);
 
 /** A render locks the view, so nothing turns it or draws in it meanwhile. */
-export function whyNotWhileRendering({ id, menu }: { id: string; menu: string }) {
+export function whyNotWhileRendering({ id, menu = "" }: { id: string; menu?: string }) {
   if (!isRendering() || BESIDE.has(id)) return undefined;
   return OFF.has(menu) || OFF_TOO.has(id) ? "Close the render first." : undefined;
 }

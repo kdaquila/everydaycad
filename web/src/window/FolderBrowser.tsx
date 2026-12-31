@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Icon } from "@/pieces/Icon";
 import { useSaving } from "@/state/askToSave";
 import { shortName } from "@/state/file";
+import { useWindow } from "@/state/window";
 
 /** The list takes Enter and the arrows from everything around it, so these keep them. */
 const keepKeys = (event: React.KeyboardEvent) => {
@@ -109,11 +110,14 @@ function Lines({ goOn }: { goOn: (go: () => void) => void }) {
   );
 }
 
-/** The name for the draft, and the button that makes a file of it in the folder that is shown. */
+/** The name for the draft or the copy, and the button that makes a file of it in the folder that is shown. */
 function SaveRow() {
   const { called = "", listing, busy } = useBrowsing();
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
   return (
     <form
       className="flex shrink-0 items-center gap-2 max-sm:w-full"
@@ -144,13 +148,14 @@ function SaveRow() {
   );
 }
 
-/** Goes through the folders of this computer, to open a file, to work in one, or to save a draft. */
+/** Goes through the folders of this computer, to open a file, to work in one, or to save a draft or a copy. */
 export function FolderBrowser() {
-  const { listing, text, chosen, problem, busy, called } = useBrowsing();
+  const { listing, text, chosen, problem, busy, called, isUntouched } = useBrowsing();
   const why = useSaving((state) => state.why);
+  const isCopy = useWindow((state) => state.fileDialog === "saveAs");
   const isSaving = called !== undefined;
   // As soon as it is typed, but not before anyone has typed something.
-  const wrong = problem ?? (called ? whyNotCalled() : undefined);
+  const wrong = problem ?? (called && !isUntouched ? whyNotCalled() : undefined);
   const input = useRef<HTMLInputElement>(null);
   /** After a click, the keyboard goes on in the list. */
   const goOn = (go: () => void) => {
@@ -159,7 +164,7 @@ export function FolderBrowser() {
   };
   return (
     <Command
-      label={isSaving ? "Save draft" : "Open from another folder"}
+      label={isCopy ? "Save as" : isSaving ? "Save draft" : "Open from another folder"}
       loop
       shouldFilter={false}
       value={chosen}
@@ -168,8 +173,10 @@ export function FolderBrowser() {
     >
       {isSaving && (
         <p className="px-2.5 pt-1 pb-2">
-          {why ??
-            "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too."}
+          {isCopy
+            ? "Pick a folder or another name for the copy. You go on in the copy, and the file that is open now stays as it is."
+            : (why ??
+              "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too.")}
         </p>
       )}
       <CommandInput
