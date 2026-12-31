@@ -9,14 +9,7 @@ import { useServer } from "@/server/store";
 import { toSketch } from "@/sketch/plane";
 import { tidy } from "@/sketch/snap";
 import { useSketch } from "@/sketch/state";
-import {
-  type NewId,
-  newIdOf,
-  renamedVariables,
-  renameInFormulas,
-  toSize,
-  withNewIds,
-} from "@/state/edits";
+import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
 import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
@@ -24,6 +17,8 @@ import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { halfHeight } from "@/view/orbit";
 import { useView } from "@/view/view";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import { whyNotReady } from "./choices";
 import { landOn } from "./landing";
@@ -95,7 +90,7 @@ export function startHole() {
     documentId: baseDocument()?.id ?? "",
     spots: [],
     goes: "all",
-    distance: "10",
+    distance: lengthsNow().usual(10),
     isTouched: false,
   };
   set({ draft, aimed: undefined });
@@ -112,9 +107,13 @@ export function choose(chosen: Partial<Draft>) {
 
 /** The head for a hole that isn't for a screw, so that there is something to see and to change. */
 function guessHead(diameter: string): Pick<Sizes, "headWidth" | "headDepth"> {
-  const size = toSize(diameter);
-  if (typeof size === "number")
-    return { headWidth: String(tidy(Math.abs(size) * 2)), headDepth: String(Math.abs(size)) };
+  const number = plainSize(diameter);
+  if (number !== undefined)
+    return {
+      headWidth: String(tidy(Math.abs(number) * 2)),
+      headDepth: String(tidy(Math.abs(number))),
+    };
+  const size = diameter.trim();
   const isName = /^\w*$/.test(size);
   return { headWidth: size && `${isName ? size : `(${size})`} * 2`, headDepth: size };
 }

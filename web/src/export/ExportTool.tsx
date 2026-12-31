@@ -8,12 +8,13 @@ import { useCurrentDocument } from "@/state/file";
 import { Said } from "@/pieces/Said";
 
 import { describe } from "@/model/names";
+import { useLengths } from "@/units/now";
 import {
   cancelExport,
   choose,
   chooseOnlySelected,
   finishExport,
-  inMm,
+  inUnit,
   partsFor,
   whyNotOutline,
   whyNotReady,
@@ -88,7 +89,8 @@ function Outline({ draft, document }: { draft: Draft; document: EcadDocument }) 
       {describe(thing, document)}
       <span className="block text-small text-muted">
         {flat.made?.size &&
-          inMm(flat.made.size) + (flat.of.kind === "sketch" ? ", without construction lines" : "")}
+          inUnit(flat.made.size) +
+            (flat.of.kind === "sketch" ? ", without construction lines" : "")}
         {!flat.made && !flat.refusal && "Working out the size…"}
         {flat.refusal && "No size, as it can't be exported"}
       </span>
@@ -101,6 +103,7 @@ export function ExportTool() {
   const { draft, format, fineness } = useExport();
   const document = useCurrentDocument();
   const selected = useSelection((state) => state.selected);
+  const lengths = useLengths();
   if (!draft || !document) return null;
   const { parts, empty } = partsFor(document, selected, draft);
   const about = FORMATS.find(([each]) => each === format)?.[2];
@@ -175,7 +178,8 @@ export function ExportTool() {
             }}
           />
           <p className="mt-1 ml-21.5 text-small text-muted">
-            At most {within} mm off, and {turn}° from one triangle to the next.
+            At most {lengths.said(within ?? 0)} {lengths.unit} off, and {turn}° from one triangle to
+            the next.
           </p>
         </div>
       )}

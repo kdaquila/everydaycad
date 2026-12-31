@@ -32,7 +32,7 @@ import {
 } from "@/state/repeating";
 import { say, useWindow } from "@/state/window";
 
-import { ASK_WHAT, draftOf, isEmpty, START, whyNotReady } from "./choices";
+import { ASK_WHAT, draftOf, isEmpty, startNow, whyNotReady } from "./choices";
 import { saving } from "./look";
 import { type Draft, isArraying, type Picking, type ShapeKind, useArray } from "./state";
 
@@ -69,7 +69,7 @@ export function startArray() {
   const { selected } = useSelection.getState();
   const isOfWhole = selected.some(({ kind }) => kind === "part");
   begin({
-    ...START,
+    ...startNow(),
     documentId: baseDocument()?.id ?? "",
     of: isOfWhole ? "parts" : "steps",
     repeats: [],

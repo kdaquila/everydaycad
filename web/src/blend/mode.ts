@@ -11,6 +11,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import { groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
 import { edgeCalled, saving } from "./look";
@@ -20,7 +21,7 @@ import { type Draft, type Group, isBlending, type Kind, useBlend } from "./state
 
 const { getState: get, setState: set } = useBlend;
 
-const SIZE = "2";
+const usualSize = () => lengthsNow().usual(2);
 
 // Starting
 
@@ -34,7 +35,7 @@ export function startBlend() {
   begin({
     kind: "fillet",
     documentId: baseDocument()?.id ?? "",
-    groups: [{ edges: [], size: SIZE }],
+    groups: [{ edges: [], size: usualSize() }],
     active: 0,
     isTouched: false,
   });
@@ -131,7 +132,7 @@ export function addSize() {
     pickFor(empty);
     return;
   }
-  const groups = [...draft.groups, { edges: [], size: draft.groups.at(-1)?.size ?? SIZE }];
+  const groups = [...draft.groups, { edges: [], size: draft.groups.at(-1)?.size ?? usualSize() }];
   set({ draft: { ...draft, groups, active: groups.length - 1, replacing: undefined } });
 }
 

@@ -106,6 +106,7 @@ import { askToSave } from "@/state/askToSave";
 import {
   canRedo,
   canUndo,
+  changeUnit,
   currentDocument,
   redo,
   undo,
@@ -133,6 +134,8 @@ import {
   zoomToFit,
 } from "@/view/view";
 import { zoomToSelection } from "@/view/zoomToSelection";
+import type { LengthUnit } from "@/units/lengths";
+import { lengthsNow } from "@/units/now";
 
 export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as const;
 
@@ -141,6 +144,8 @@ export interface Command {
   name: string;
   /** Left out for what has a place of its own. The search finds it all the same. */
   menu?: (typeof MENUS)[number];
+  /** The line of the menu that opens a smaller menu with this in it. */
+  under?: string;
   /** Where it is, if not in a menu. The search says so. */
   where?: string;
   icon: IconName;
@@ -221,6 +226,20 @@ function remover() {
 
 const whyNotRemove = () => (remover() ? undefined : "Put the tool away with Esc first.");
 
+/** One of the units that the open file can be in. */
+const measuring = <const Id extends string>(
+  unit: LengthUnit,
+  command: Pick<Command, "name" | "also"> & { id: Id },
+): Command & { id: Id } => ({
+  ...command,
+  menu: "File",
+  under: "Units",
+  icon: "dimension",
+  isOn: () => !whyNoFile() && lengthsNow().unit === unit,
+  whyNot: whyNoFile,
+  run: () => changeUnit(unit),
+});
+
 const currentId = () => currentDocument()?.id ?? "";
 const STEP = Math.PI / 12;
 
@@ -291,6 +310,8 @@ const list = [
     whyNot: whyNotSaveAs,
     run: startSaveAs,
   },
+  measuring("mm", { id: "unitMillimeters", name: "Millimeters", also: "mm metric" }),
+  measuring("in", { id: "unitInches", name: "Inches", also: "in imperial fractions" }),
   // These are in the list of documents, at the top of the Outline.
   {
     id: "newDocument",
@@ -466,6 +487,14 @@ const list = [
     keys: ["Space"],
     startsGroup: true,
     run: () => useWindow.setState({ searching: true }),
+  },
+  {
+    id: "settings",
+    name: "Settings…",
+    menu: "Edit",
+    icon: "settings",
+    also: "preferences options units",
+    run: () => useWindow.setState({ showsSettings: true }),
   },
 
   {

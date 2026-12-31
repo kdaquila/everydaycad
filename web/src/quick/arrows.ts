@@ -4,7 +4,7 @@ import { ARROW_LENGTH, type Arrow, draggedTo } from "@/extrude/arrow";
 import type { Position } from "@/format";
 import { valueOf } from "@/model/worth";
 import { type Plane, toSpace } from "@/sketch/plane";
-import { toSize } from "@/state/edits";
+import { plainSize } from "@/units/formula";
 
 import { planeOn } from "./choices";
 import { choose } from "./mode";
@@ -23,6 +23,8 @@ export function baseOf({ kind, spot, path }: Draft): { plane: Plane; at: Positio
   return plane && { plane, at: spot.at };
 }
 
+const tidyTurns = (count: number) => Math.round(count * 100) / 100;
+
 /** One for each size, unless that is a formula, as dragging would throw that away. */
 export function quickArrows(far: number): Arrow[] {
   const { draft } = useQuick.getState();
@@ -32,7 +34,7 @@ export function quickArrows(far: number): Arrow[] {
   const from = toSpace(plane, at);
   const arrow = (name: keyof Sizes, out: Vector3, part: number, drag: Arrow["drag"]): Arrow[] => {
     const size = valueOf(draft[name]);
-    if (typeof toSize(draft[name]) !== "number" || !size || size < 0) return [];
+    if (plainSize(draft[name]) === undefined || !size || size < 0) return [];
     const distance = size * part;
     const start = from.clone().addScaledVector(out, distance);
     const tip = start.clone().addScaledVector(out, Math.sign(distance) * ARROW_LENGTH * far);
@@ -44,7 +46,7 @@ export function quickArrows(far: number): Arrow[] {
     if (!pitch || pitch < 0) return [];
     const part = draft!.reverse ? -pitch : pitch;
     return arrow("turns", plane.out, part, (distance, isSnapping) => {
-      const count = isSnapping ? Math.round(distance / pitch) : draggedTo(distance / pitch, false);
+      const count = isSnapping ? Math.round(distance / pitch) : tidyTurns(distance / pitch);
       if (count) choose({ turns: String(Math.abs(count)), reverse: count < 0 });
     });
   }

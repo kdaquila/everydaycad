@@ -1,11 +1,11 @@
 import { commandOf, runCommand } from "@/commands/commands";
 import { copyText, isCopyable } from "@/model/copyName";
-import { asLength, factsOf, isApproximate, show, useGap } from "@/model/readout";
+import { factsOf, isApproximate, show, unitOf, useGap } from "@/model/readout";
 import { usePlacedSolids } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { useSketch } from "@/sketch/state";
 import { useWindow } from "@/state/window";
-import { gridStep } from "@/view/orbit";
+import { useLengths } from "@/units/now";
 import { useView } from "@/view/view";
 
 import { ThingName } from "./ThingName";
@@ -19,7 +19,8 @@ export function Readout() {
   const isSketching = useSketch((state) => state.open !== undefined);
   const mark = useSketch((state) => state.mark);
   const showGrid = useWindow((state) => state.showGrid);
-  const step = useView((view) => gridStep(view.pose.distance));
+  const lengths = useLengths();
+  const step = useView((view) => lengths.grid(view.pose.distance).step);
   return (
     <section
       aria-label="Measurements"
@@ -49,12 +50,12 @@ export function Readout() {
           type="button"
           title="Click to copy"
           className="pointer-events-auto px-2.5 py-1.5 hover:bg-raised"
-          onClick={() => void copyText(show(fact, false))}
+          onClick={() => void copyText(show(fact, false, lengths))}
         >
           {fact.label}{" "}
           <span className="text-text">
-            {show(fact)}
-            {fact.unit === "°" ? "°" : fact.unit && ` ${fact.unit}`}
+            {show(fact, true, lengths)}
+            {unitOf(fact, lengths)}
           </span>
         </button>
       ))}
@@ -69,11 +70,11 @@ export function Readout() {
       {!selected.length && !isSketching && <span className="px-2.5 py-1.5">Nothing selected</span>}
       {mark && (
         <span className="px-2.5 py-1.5">
-          x <span className="text-text">{asLength(mark.at[0])}</span> y{" "}
-          <span className="text-text">{asLength(mark.at[1])}</span> mm
+          x <span className="text-text">{lengths.size(mark.at[0], true)}</span> y{" "}
+          <span className="text-text">{lengths.size(mark.at[1], true)}</span> {lengths.unit}
         </span>
       )}
-      {showGrid && <span className="px-2.5 py-1.5">Grid {step} mm</span>}
+      {showGrid && <span className="px-2.5 py-1.5">Grid {lengths.full(step)}</span>}
     </section>
   );
 }

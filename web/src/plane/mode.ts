@@ -22,6 +22,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { plainSize } from "@/units/formula";
 import type { Vector3 } from "three";
 
 import {
@@ -269,7 +270,7 @@ export function whyNotPlaced(draft: Draft) {
 
 /** Whether all of it is plain numbers, so that it can be drawn before the engine has seen it. */
 export const isPlain = (draft: Draft) =>
-  fieldsOf(draft).every((name) => isNumber(toSize(draft[name])));
+  fieldsOf(draft).every((name) => plainSize(draft[name]) !== undefined);
 
 export interface Preview {
   /** What a plane leans from, or a point is measured from. */

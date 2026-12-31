@@ -1,6 +1,7 @@
-import type { Chamfer, EcadDocument, EcadFile, Fillet, Size } from "@/format";
+import type { Chamfer, EcadDocument, EcadFile, Fillet } from "@/format";
 import { addRounds, changeRounds, type Rounds, toSize, valueProblem } from "@/state/edits";
 import { nextName } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 import type { Draft, Group, Kind } from "./state";
 
@@ -25,10 +26,10 @@ export const whyNotKind = ({ id, kind }: Draft, other: Kind) =>
 
 /** What is wrong with a size, or nothing. Formulas are for the engine to check. */
 export function sizeProblem({ size }: Group) {
-  const value: Size = toSize(size);
+  const value = plainSize(size);
   return (
     valueProblem(size) ??
-    (typeof value === "number" && value <= 0 ? "It has to be more than 0." : undefined)
+    (value !== undefined && value <= 0 ? "It has to be more than 0." : undefined)
   );
 }
 

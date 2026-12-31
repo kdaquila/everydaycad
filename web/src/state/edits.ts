@@ -33,6 +33,8 @@ import type {
 } from "@/format";
 import { isSame } from "@/isSame";
 import type { Places } from "@/move/state";
+import { UNCLEAR, WHY_UNCLEAR } from "@/units/formula";
+import type { LengthUnit } from "@/units/lengths";
 
 import { namesAfter } from "./brought";
 import { bringBack, usedUp } from "./combining";
@@ -298,6 +300,10 @@ const emptyDocument = (id: string, name: string): EcadDocument => ({
 export function newFile(name: string): EcadFile {
   return addDocument({ version: 2, variables: [], documents: [] }, name);
 }
+
+/** Has sizes shown and typed in another unit. All that is in the file stays as it is. */
+export const changeUnit = (file: EcadFile, unit: LengthUnit): EcadFile =>
+  (file.unit ?? "mm") === unit ? file : { ...file, unit };
 
 export function addDocument(file: EcadFile, name: string): EcadFile {
   const added = emptyDocument(newId(file, "document", name), name);
@@ -1994,7 +2000,11 @@ export function nameProblem(variables: Variable[], typed: string, current?: Vari
 }
 
 export const valueProblem = (typed: string) =>
-  typed.trim() ? undefined : "Type a number or a formula.";
+  typed.trim()
+    ? typed.endsWith(UNCLEAR)
+      ? WHY_UNCLEAR
+      : undefined
+    : "Type a number or a formula.";
 
 /** The file leaves out a description that says nothing. */
 function tidy(variable: Variable): Variable {

@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import type { PartPlace } from "@/format";
 import type { PartShift } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
+import { lengthsNow } from "@/units/now";
 
 import { andThen, moving, type Placing, placingOf, pointIn, turning, writtenOf } from "./placing";
 import type { Axis, Shift } from "./state";
@@ -94,13 +95,15 @@ const inShort = (value: number) => String(Math.round(value * 100) / 100 + 0);
  */
 export function howFar(drawn: Solid, place: PartPlace): string {
   const middle = middleOf(drawn);
-  const by = pointIn(placingOf(place), middle).sub(middle).toArray().map(inShort);
+  const lengths = lengthsNow();
+  const { shortly } = lengths;
+  const by = pointIn(placingOf(place), middle).sub(middle).toArray().map(shortly);
   const { angle = 0, around = [0, 0, 1] } = place.turned ?? {};
   const [name] = Object.entries(WAYS).find(([, way]) =>
     way.every((each, i) => Math.abs(each - around[i]!) < 1e-6),
   ) ?? ["a slanted line"];
   return [
-    by.some((each) => each !== "0") && `by ${by.join(", ")} mm`,
+    by.some((each) => each !== "0") && `by ${by.join(", ")} ${lengths.unit}`,
     inShort(angle) !== "0" && `${inShort(angle)}° around ${name}`,
   ]
     .filter(Boolean)

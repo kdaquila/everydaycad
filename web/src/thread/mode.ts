@@ -13,6 +13,7 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import { choicesOf, PICK_ROUND, whyNotReady } from "./choices";
 import { endsOf, isRound } from "./ends";
@@ -113,7 +114,7 @@ export function chooseWhole(isWhole: boolean) {
   if (!draft || draft.isWhole === isWhole) return;
   const [end] = endsNow(draft);
   const start = draft.start ?? end?.name;
-  choose({ isWhole, start, distance: draft.distance || "10" });
+  choose({ isWhole, start, distance: draft.distance || lengthsNow().usual(10) });
 }
 
 /** The ends of the round face, those where a screw can go in first. */

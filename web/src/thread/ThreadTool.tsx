@@ -8,6 +8,7 @@ import { ToolPanel } from "@/pieces/ToolPanel";
 import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { sizeProblem } from "@/shell/choices";
+import { useLengths } from "@/units/now";
 
 import { whyNotReady } from "./choices";
 import { isRound } from "./ends";
@@ -83,6 +84,7 @@ export function ThreadTool() {
   const draft = useThread((state) => state.draft);
   const document = useBaseDocument();
   const { look, wanted } = useLook();
+  const lengths = useLengths();
   useServer((state) => state.solids);
   if (!draft || !document) return null;
   const { id, part = "", face: name, size, pitch, isWhole, start, distance, isLeft } = draft;
@@ -144,8 +146,8 @@ export function ThreadTool() {
           )}
           {isRound(face) && !fitting.length && (
             <p className="text-small text-muted">
-              No common size fits {Number((2 * (face.radius ?? 0)).toFixed(3))} mm, so give the
-              pitch: how far one turn goes.
+              No common size fits {lengths.full(2 * (face.radius ?? 0))}, so give the pitch: how far
+              one turn goes.
             </p>
           )}
           <Switch label="Which way it winds" options={HANDS} value={isLeft} onChange={chooseHand} />

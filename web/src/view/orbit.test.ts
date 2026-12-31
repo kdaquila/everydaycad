@@ -5,7 +5,6 @@ import {
   axes,
   between,
   fit,
-  gridStep,
   HOME,
   isSquare,
   lookFrom,
@@ -102,10 +101,6 @@ test.each([0.5, 2])("zoom to fit shows the whole box when the view's shape is %s
         const corner = new Vector3(x, y, z).project(camera);
         expect(Math.max(Math.abs(corner.x), Math.abs(corner.y))).toBeLessThan(1);
       }
-});
-
-test("grid squares are powers of ten that grow with the distance", () => {
-  expect([20, 270, 3000].map(gridStep)).toEqual([1, 10, 100]);
 });
 
 test("a rolled view has a direction to the right, and turning levels it again", () => {

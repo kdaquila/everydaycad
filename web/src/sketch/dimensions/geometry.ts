@@ -2,6 +2,9 @@ import type { Position, Sketch } from "@/format";
 import { lengthOf, minus, plus, times } from "@/sketch/handles";
 import type { Pixel } from "@/sketch/iconPlaces";
 import { type Find, middle, type Where } from "@/sketch/where";
+import { inchesIn, plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
+import { inField } from "@/units/typing";
 
 /*
  * What a dimension measures, which kind it is from where its label is, and the lines to draw it
@@ -423,8 +426,14 @@ const BEFORE: Partial<Record<Draft["kind"], string>> = { radius: "R ", diameter:
 
 /** Such as "R 12", "40°" or "width = 40". `size` is how big it is, for a formula. */
 export function labelText(kind: Draft["kind"], value: number | string, size: number | undefined) {
-  const number = typeof value === "number" ? value : size;
-  const shown = number === undefined ? "?" : `${short(number)}${kind === "angle" ? "°" : ""}`;
-  const text = typeof value === "number" ? shown : `${value} = ${shown}`;
+  const lengths = lengthsNow();
+  const isInches = kind !== "angle" && lengths.isInches;
+  // Where plain numbers are in inches, "2 in" is one too.
+  const isNumber = typeof value === "number" || (isInches && inchesIn(value) !== undefined);
+  const number = isNumber ? (plainSize(value) ?? size) : size;
+  const inShort = (each: number) => (isInches ? lengths.size(each) : short(each));
+  const shown = number === undefined ? "?" : `${inShort(number)}${kind === "angle" ? "°" : ""}`;
+  const formula = isInches ? inField(String(value), lengths) : value;
+  const text = isNumber ? shown : `${formula} = ${shown}`;
   return `${BEFORE[kind] ?? ""}${text}`;
 }

@@ -10,6 +10,8 @@ import { changeSketch } from "@/state/file";
 import { say } from "@/state/window";
 import { rayAt } from "@/view/pick";
 import { lensOf } from "@/view/lens";
+import { INCH } from "@/units/lengths";
+import { lengthsNow } from "@/units/now";
 
 import { waitFor } from "./adding";
 import { lengthOf, minus, plus, times } from "./handles";
@@ -142,7 +144,8 @@ function placeInView({ width, height }: Kept): Pick<Picture, "at" | "size"> {
   const [left, middle, right] = spots;
   const seen = left && right ? lengthOf(minus(right, left)) : 100;
   // Two digits are enough to start with.
-  const wide = Number(seen.toPrecision(2)) || 100;
+  const unit = lengthsNow().isInches ? INCH : 1;
+  const wide = tidy(Number((seen / unit).toPrecision(2)) * unit) || 100;
   return { at: tidySpot(middle ?? [0, 0]), size: [wide, tidy((wide * height) / width)] };
 }
 

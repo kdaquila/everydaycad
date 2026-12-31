@@ -23,6 +23,9 @@ import { type Lens, rayAt } from "@/view/pick";
 import { lensOf, pixelIn } from "@/view/lens";
 import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { say } from "@/state/window";
+import { useLengths } from "@/units/now";
+import { forFile, whyUnclear } from "@/units/typing";
 
 import { withPoints } from "./pieces";
 import {
@@ -139,6 +142,7 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
   // The view moving is what moves these.
   useView();
   useBuilt();
+  const lengths = useLengths();
   const place = useSketch((state) => state.open?.place);
   const element = useSketch((state) => state.element);
   const moving = useEditing((state) => state.moving);
@@ -159,7 +163,7 @@ function Beside({ sketch, items }: { sketch: Sketch; items: string[] }) {
   const bounds = boundsOf(moving ?? sketch, items, pixel);
   if (!isSeen(bounds, lens)) return null;
   const now = by
-    ? { x: inShort(by[0]), y: inShort(by[1]), turn: "" }
+    ? { x: lengths.shortly(by[0]), y: lengths.shortly(by[1]), turn: "" }
     : turning && { x: "", y: "", turn: inShort(turning.angle) };
   const labels = labelsOf(moving ?? sketch, pixel, []).map(labelBounds);
   const rho = rhoOfOnly(sketch, items);
@@ -189,6 +193,7 @@ function MoveBox(props: {
   now?: Typed;
 }) {
   const { sketch, items, hasTurn, rho, place, size, isNarrow, now } = props;
+  const lengths = useLengths();
   const [typed, setTyped] = useState(NOTHING);
   const shown: Fields = now ?? typed;
   const isTyped = Object.values(typed).some((each) => each.trim());
@@ -206,7 +211,16 @@ function MoveBox(props: {
   }
 
   async function apply() {
-    const clean = { x: typed.x.trim(), y: typed.y.trim(), turn: typed.turn.trim() };
+    const clean = {
+      x: forFile(typed.x.trim()),
+      y: forFile(typed.y.trim()),
+      turn: typed.turn.trim(),
+    };
+    const unclear = whyUnclear(clean.x) ?? whyUnclear(clean.y);
+    if (unclear) {
+      say(unclear);
+      return;
+    }
     const bend = typed.rho?.trim();
     const withBend = bend && only ? await rhoChange(only, bend) : undefined;
     if (bend && !withBend) return;
@@ -250,8 +264,12 @@ function MoveBox(props: {
       onSubmit={(event) => void submit(event)}
     >
       Move by
-      <label className="flex items-center gap-1">X {field("x", "Move along X, in mm")}</label>
-      <label className="flex items-center gap-1">Y {field("y", "Move along Y, in mm")}</label>
+      <label className="flex items-center gap-1">
+        X {field("x", `Move along X, in ${lengths.name}`)}
+      </label>
+      <label className="flex items-center gap-1">
+        Y {field("y", `Move along Y, in ${lengths.name}`)}
+      </label>
       {hasTurn && (
         <label className="flex items-center gap-1">
           Turn by {field("turn", "Turn, in degrees")}°

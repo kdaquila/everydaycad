@@ -18,6 +18,7 @@ import { lensOf } from "@/view/lens";
 import { rayAt } from "@/view/pick";
 import { IN_VIEW } from "@/view/useMouse";
 import { useView } from "@/view/view";
+import { useLengths } from "@/units/now";
 
 import { arrowPoints, type Drawing, tidy } from "./geometry";
 import { type Label, labelsOf, offsetTo } from "./labels";
@@ -40,6 +41,7 @@ function useLabels(sketch: Sketch): Label[] {
   const place = useSketch((state) => state.open?.place);
   const element = useSketch((state) => state.element);
   const sizing = useSizing();
+  useLengths();
   if (!place || !element) return [];
   const lens = lensOf(element);
   const { box, moving } = sizing;

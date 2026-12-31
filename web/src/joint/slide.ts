@@ -5,6 +5,8 @@ import type { JointValues } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { say } from "@/state/window";
+import { INCH } from "@/units/lengths";
+import { lengthsNow } from "@/units/now";
 
 import { waysOf } from "./choice";
 import { isLooked, placesFrom } from "./look";
@@ -26,6 +28,8 @@ export interface Track {
   step: number;
   /** Whether it goes round and round. */
   isEndless: boolean;
+  /** What a round number is one of, in mm, if that isn't mm itself. */
+  unit?: number;
 }
 
 /** 1, 2 or 5, or that times 10, 100 and so on: the nearest one that isn't smaller. */
@@ -54,8 +58,9 @@ export function trackOf(draft: Draft, look: Look, way: Way): Track | undefined {
   const { min, max } = look.slides ?? {};
   const low = min ?? Math.min(max === undefined ? -far : max - far, at);
   const high = max ?? Math.max(min === undefined ? far : min + far, at);
-  const step = stepIn(low, high, roundUp(Math.max(high - low, 0.001) / 500));
-  return { min: low, max: high, step, isEndless: false };
+  const unit = lengthsNow().isInches ? INCH : 1;
+  const step = stepIn(low, high, roundUp(Math.max(high - low, 0.001) / 500 / unit) * unit);
+  return { min: low, max: high, step, isEndless: false, ...(unit !== 1 && { unit }) };
 }
 
 /** About this step, such that both ends can be reached. */
@@ -63,10 +68,10 @@ const stepIn = (min: number, max: number, about: number) =>
   max > min ? (max - min) / Math.max(Math.round((max - min) / about), 10) : about;
 
 /** Where the mouse put a slider, on a round number unless that is an end. */
-export function tidied(value: number, { min, max, step }: Track) {
+export function tidied(value: number, { min, max, step, unit = 1 }: Track) {
   if (value - min < step / 2) return min;
   if (max - value < step / 2) return max;
-  const by = roundUp(step / 2);
+  const by = roundUp(step / 2 / unit) * unit;
   return Math.min(max, Math.max(min, Number((Math.round(value / by) * by).toFixed(6))));
 }
 

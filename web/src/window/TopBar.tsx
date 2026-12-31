@@ -1,8 +1,9 @@
 import { Fragment } from "react";
 
-import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenuSeparator, DropdownSubmenu } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { commands, MENUS } from "@/commands/commands";
+import { type Command, commands, MENUS } from "@/commands/commands";
+import { Icon } from "@/pieces/Icon";
 import { useRender } from "@/render/state";
 import logo from "@/logo.svg?no-inline";
 
@@ -11,6 +12,40 @@ import { CommandMenuItem } from "./CommandMenuItem";
 import { FileMenu } from "./FileMenu";
 import { LayoutMenu } from "./LayoutMenu";
 import { NoticeBar } from "./NoticeBar";
+
+/** The lines of a menu. Those that are under the same name are in a smaller menu, where the first is. */
+function Lines({ all }: { all: Command[] }) {
+  return all.map((command, index) => {
+    const { id, under, startsGroup } = command;
+    if (under && all[index - 1]?.under === under) return null;
+    return (
+      <Fragment key={id}>
+        {startsGroup && <DropdownMenuSeparator />}
+        {under ? (
+          <DropdownSubmenu
+            label={
+              <>
+                <Icon name={command.icon} />
+                <span>{under}</span>
+                <span className="ml-auto">
+                  <Icon name="aside" />
+                </span>
+              </>
+            }
+          >
+            {all
+              .filter((each) => each.under === under)
+              .map((each) => (
+                <CommandMenuItem key={each.id} command={each} />
+              ))}
+          </DropdownSubmenu>
+        ) : (
+          <CommandMenuItem command={command} />
+        )}
+      </Fragment>
+    );
+  });
+}
 
 function Menus() {
   // The only thing that some browsers can't do. It is found out right after the start.
@@ -21,14 +56,9 @@ function Menus() {
         <MenubarMenu key={menu}>
           <MenubarTrigger>{menu}</MenubarTrigger>
           <MenubarContent sideOffset={2}>
-            {commands
-              .filter((command) => command.menu === menu && !command.isHidden?.())
-              .map((command) => (
-                <Fragment key={command.id}>
-                  {command.startsGroup && <DropdownMenuSeparator />}
-                  <CommandMenuItem command={command} />
-                </Fragment>
-              ))}
+            <Lines
+              all={commands.filter((command) => command.menu === menu && !command.isHidden?.())}
+            />
           </MenubarContent>
         </MenubarMenu>
       ))}

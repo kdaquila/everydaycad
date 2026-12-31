@@ -6,7 +6,7 @@ import { openSketch, useSketch } from "@/sketch/state";
 import { selectItems, useEditing } from "@/sketch/tools/editing/editing";
 import { changeSketch, openFile } from "@/state/file";
 import { say } from "@/state/window";
-import { gridStep } from "@/view/orbit";
+import { gridStep } from "@/units/now";
 import { useView } from "@/view/view";
 
 import { copyable, withCopy } from "./pieces";

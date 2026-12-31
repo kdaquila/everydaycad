@@ -20,6 +20,7 @@ import type { Places } from "@/move/state";
 import { DRAFT, isDraft } from "@/server/drafts";
 import type { Solids } from "@/server/shapes";
 import { type OpenClash, type OutsideNews, useServer } from "@/server/store";
+import type { LengthUnit } from "@/units/lengths";
 
 import * as edits from "./edits";
 import * as materials from "./materials";
@@ -310,11 +311,42 @@ const EMPTY = edits.newFile("Document 1");
 
 /** Whether there is work in the open draft, which would be lost without saving it. */
 export function hasUnsavedDraft({ name, file } = useServer.getState()) {
-  return isDraft(name) && file !== null && !isSame(file, EMPTY);
+  if (!isDraft(name) || !file) return false;
+  const { unit: _, ...rest } = file;
+  return !isSame(rest, EMPTY);
 }
 
+/** What new files are in. */
+let newUnit: LengthUnit = "mm";
+const emptyFile = () => edits.changeUnit(EMPTY, newUnit);
+
+/** Puts an empty draft that nobody did anything to in that unit. It is nothing to undo. */
+function applyNewUnit(isAsked: boolean) {
+  const { name, file } = useServer.getState();
+  const { past, future } = get();
+  if (!file || !isDraft(name) || hasUnsavedDraft() || past.length || future.length) return;
+  // One that says its unit was opened before, and someone can have chosen that.
+  if (!isAsked && file.unit) return;
+  const next = edits.changeUnit(file, newUnit);
+  if (next !== file) show(next, get());
+}
+
+/** Sets the unit of files that are made from now on, and of the draft if it is still empty. */
+export function makeFilesIn(unit: LengthUnit) {
+  const isOther = unit !== newUnit;
+  newUnit = unit;
+  if (isOther) applyNewUnit(true);
+}
+// Once everyone knows about the file that was opened.
+useServer.subscribe((now, before) => {
+  if (now.file && now.name !== before.name) queueMicrotask(() => applyNewUnit(false));
+});
+
 /** Makes the open draft empty again. That can still be undone while it is open. */
-export const emptyDraft = () => change(() => EMPTY, EMPTY.documents[0]?.id);
+export const emptyDraft = () => change(emptyFile, EMPTY.documents[0]?.id);
+
+/** Has sizes in the open file shown and typed in this unit. No part changes. */
+export const changeUnit = (unit: LengthUnit) => change((file) => edits.changeUnit(file, unit));
 
 /** Opens the draft, which can have work in it from before. */
 export const openDraft = () => openAnother(DRAFT);

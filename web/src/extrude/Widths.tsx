@@ -9,6 +9,8 @@ import { newWidthId, toSize } from "@/state/edits";
 import { baseDocument, baseFile } from "@/saving/made";
 import { inWords, useWorkedOut } from "@/state/workOut";
 import { Said } from "@/pieces/Said";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import { problemAt, useLook } from "./look";
 import { choose, chooseNarrowing } from "./mode";
@@ -16,8 +18,8 @@ import { nameOfPoint } from "./pickAbout";
 import { type Draft, type Goes, type NarrowsBy, type TypedWidth, useExtrude } from "./state";
 import { byOf, depthLeft, narrowingProblem, problemsOf, roundness, sizesOf } from "./tapering";
 
-/** What a new one starts with, so that it shows at once. */
-const DEPTH = "3";
+/** What a new one starts with in mm, so that it shows at once. */
+const DEPTH = 3;
 const OUT = 2;
 /** In mm. With less than this left, there is nothing after the widths. `tapering.py` has the same. */
 const SHORT = 1e-5;
@@ -29,11 +31,12 @@ function addWidth() {
   if (!draft || !file || !document) return;
   const across = roundness();
   const taken = draft.widths.map(({ id }) => id);
-  const size =
-    across === undefined
-      ? { out: String(OUT) }
-      : { diameter: String(Number((across.widest + 2 * OUT).toFixed(1))) };
-  const added = { id: newWidthId(file, document, taken), depth: DEPTH, taper: "", ...size };
+  const lengths = lengthsNow();
+  const [depth, out] = [lengths.usual(DEPTH), lengths.usual(OUT)];
+  const wide = (across?.widest ?? 0) + 2 * (plainSize(out) ?? OUT);
+  const diameter = lengths.isInches ? lengths.dragged(wide, true) : Number(wide.toFixed(1));
+  const size = across === undefined ? { out } : { diameter: String(diameter) };
+  const added = { id: newWidthId(file, document, taken), depth, taper: "", ...size };
   choose({ widths: [...draft.widths, added] });
 }
 
@@ -264,8 +267,7 @@ function useDepthLeft(draft: Draft) {
   const found = useWorkedOut(formulas);
   if (goes !== "distance") return ENDS[goes];
   const left = depthLeft(draft, (typed) => {
-    const size = toSize(typed);
-    return typeof size === "number" ? size : found[formulas.indexOf(size)]?.value;
+    return plainSize(typed) ?? found[formulas.indexOf(typed.trim())]?.value;
   });
   if (left === undefined) return "What is left";
   return left < SHORT ? "Nothing left" : inWords({ value: left, length: 1 });

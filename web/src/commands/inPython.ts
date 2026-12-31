@@ -31,6 +31,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   renameFile: ["Model.rename_file"],
   save: ["Model.save"],
   saveAs: ["Model.save"],
+  unitMillimeters: ["Model.unit"],
+  unitInches: ["Model.unit"],
   newDocument: ["Model.add_document"],
   renameDocument: ["Document.rename"],
   duplicateDocument: ["Document.duplicate"],
@@ -67,6 +69,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   ungroup: ["Step.group"],
   nextProblem: ["Model.problems"],
   search: WINDOW,
+  settings: WINDOW,
   sketch: ["Model.add_sketch", "Part.add_sketch"],
   editSketch: ["Model.sketches"],
   plane: ["Model.add_plane", "Part.add_plane"],
@@ -300,6 +303,7 @@ export const FILE_EDITS: Record<
   InPython
 > = {
   newFile: ["new"],
+  changeUnit: ["Model.unit"],
   addDocument: ["Model.add_document"],
   renameDocument: ["Document.rename"],
   removeDocument: ["Document.remove"],

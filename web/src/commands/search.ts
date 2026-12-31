@@ -9,9 +9,9 @@ export function searchCommands(typed: string) {
     return index < 0 ? name.length : index;
   };
   return commands
-    .filter(({ name, menu, where, also = "", isHidden }) => {
+    .filter(({ name, menu, under = "", where, also = "", isHidden }) => {
       if (isHidden?.()) return false;
-      const text = `${menu ?? where ?? ""} ${name} ${also}`.toLowerCase();
+      const text = `${menu ?? where ?? ""} ${under} ${name} ${also}`.toLowerCase();
       return words.every((word) => text.includes(word));
     })
     .toSorted((a, b) => place(a.name) - place(b.name));

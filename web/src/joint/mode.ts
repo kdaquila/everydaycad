@@ -20,6 +20,8 @@ import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { plainSize } from "@/units/formula";
+import { whyUnclear } from "@/units/typing";
 
 import {
   choiceOf,
@@ -271,7 +273,11 @@ function limitsProblem(draft: Draft, way: Way) {
   const [least, most] = ENDS[way].map((field) => draft[field].trim());
   if (way === "angle" && !least !== !most)
     return "Give both. A turn that only stops one way comes round to the other side.";
-  if (least && most && Number(least) > Number(most)) return "The lowest one comes first.";
+  const unclear =
+    way === "distance" && [least, most].map((each) => whyUnclear(each ?? "")).find(Boolean);
+  if (unclear) return unclear;
+  if (least && most && (plainSize(least) ?? Number(least)) > (plainSize(most) ?? Number(most)))
+    return "The lowest one comes first.";
   return undefined;
 }
 

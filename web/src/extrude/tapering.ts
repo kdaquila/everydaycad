@@ -5,6 +5,7 @@ import type { Extrude, Width } from "@/format";
 import { toSize } from "@/state/edits";
 import { baseDocument } from "@/saving/made";
 import { sketchIn } from "@/state/file";
+import { plainSize } from "@/units/formula";
 
 import type { Draft, TypedWidth } from "./state";
 
@@ -74,8 +75,8 @@ export function shapeFor(draft: Draft): Pick<Extrude, "taper" | "end_size" | "ab
 // What is wrong with what was typed. Formulas are for the engine to check.
 
 const sizeProblem = (typed: string) => {
-  const size = toSize(typed);
-  return typeof size === "number" && size <= 0 ? "It has to be more than 0." : undefined;
+  const size = plainSize(typed);
+  return size !== undefined && size <= 0 ? "It has to be more than 0." : undefined;
 };
 
 export const taperProblem = (typed: string) =>

@@ -32,6 +32,7 @@ import {
 import { wholeOf } from "@/state/combining";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import {
   hasTarget,
@@ -51,9 +52,9 @@ import { typedWidths } from "./tapering";
 
 const { getState: get, setState: set } = useExtrude;
 
-const DISTANCE = "10";
+const usualDistance = () => lengthsNow().usual(10);
 const ANGLE = "90";
-const HELIX = { pitch: "5", coils: "5", height: "25" };
+const HELIX = { pitch: 5, coils: 5, height: 25 };
 
 // Starting
 
@@ -77,7 +78,7 @@ const start = (kind: Draft["kind"]) => () => {
     documentId: document?.id ?? "",
     operation: "new",
     goes: "distance",
-    distance: DISTANCE,
+    distance: usualDistance(),
     back: "",
     turns: "full",
     angle: ANGLE,
@@ -167,7 +168,7 @@ function draftOf(step: FromSketch, documentId: string): Draft {
     goes: push?.kind ?? "distance",
     turns: turn?.kind !== "angle" ? "full" : turn.both_ways ? "both" : "angle",
     target: targetIn(step),
-    distance: isDistance ? String(push.distance) : DISTANCE,
+    distance: isDistance ? String(push.distance) : usualDistance(),
     back: isDistance ? String(push.back ?? "") : "",
     angle: turn?.kind === "angle" ? String(turn.angle) : ANGLE,
     ...narrowingOf(step),
@@ -209,9 +210,9 @@ function pathOf(
     corners: (path?.kind === "along" && path.corners) || "sharp",
     measures: helix?.height === undefined ? "turns" : "height",
     leftHanded: helix?.left_handed ?? false,
-    pitch: String(helix?.pitch ?? HELIX.pitch),
+    pitch: String(helix?.pitch ?? lengthsNow().usual(HELIX.pitch)),
     coils: String(helix?.turns ?? HELIX.coils),
-    height: String(helix?.height ?? HELIX.height),
+    height: String(helix?.height ?? lengthsNow().usual(HELIX.height)),
   };
 }
 

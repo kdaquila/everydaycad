@@ -1,6 +1,8 @@
 import type { EcadDocument, Sketch } from "@/format";
 import { stepsIn } from "@/model/names";
 import type { IconName } from "@/pieces/Icon";
+import { lengthsNow } from "@/units/now";
+import { inField } from "@/units/typing";
 
 import { AXES, isAxis } from "./axes";
 import { drawnCalled, kindCalled } from "./others";
@@ -29,8 +31,11 @@ export const KINDS: Record<Constraint["kind"], { name: string; icon: IconName }>
 };
 
 /** A size as someone would write it: formulas as they are, and numbers without a long tail. */
-const sizeInWords = (value: number | string) =>
-  typeof value === "number" ? String(Math.round(value * 1000) / 1000) : value;
+function sizeInWords({ kind, value }: Sketch["dimensions"][number]) {
+  const lengths = lengthsNow();
+  if (kind !== "angle" && lengths.isInches) return inField(String(value));
+  return typeof value === "number" ? String(Math.round(value * 1000) / 1000) : value;
+}
 
 const isDimension = (rule: Rule): rule is Sketch["dimensions"][number] => "value" in rule;
 
@@ -55,7 +60,7 @@ export function itemName(sketch: Sketch, id: string, document?: EcadDocument) {
 
 /** Such as "Equal, line to line". */
 export function ruleName(sketch: Sketch, rule: Rule, document?: EcadDocument) {
-  if (isDimension(rule)) return `Dimension ${sizeInWords(rule.value)}`;
+  if (isDimension(rule)) return `Dimension ${sizeInWords(rule)}`;
   const { name } = KINDS[rule.kind];
   if (rule.kind === "polygon") return `${name}, ${rule.items.length} sides`;
   const items = rule.items.map((id) => itemName(sketch, id, document));
@@ -71,7 +76,7 @@ export function rulesInWords(sketch: Sketch, ids: string[]) {
   const counts = new Map<string, number>();
   for (const rule of rulesOf(sketch)) {
     if (!ids.includes(rule.id)) continue;
-    const name = isDimension(rule) ? `dimension ${sizeInWords(rule.value)}` : KINDS[rule.kind].name;
+    const name = isDimension(rule) ? `dimension ${sizeInWords(rule)}` : KINDS[rule.kind].name;
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   const names = [...counts].map(([name, count]) => (count > 1 ? `${count} × ${name}` : name));

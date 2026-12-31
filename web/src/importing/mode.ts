@@ -21,6 +21,7 @@ import {
 } from "@/state/file";
 import { LARGEST, type Linework, SMALLEST, UNITS } from "@/state/linework";
 import { say } from "@/state/window";
+import { lengthsNow } from "@/units/now";
 
 import { type Draft, type Found, isImporting, type MeshUnit, useImport } from "./state";
 
@@ -279,7 +280,10 @@ export const sizeIn = (size: [number, number, number], unit: MeshUnit) =>
 function sizeProblem(size: [number, number, number], unit: MeshUnit) {
   const most = Math.max(...sizeIn(size, unit));
   if (most > LARGEST) return "That is over 1 km. Pick another unit.";
-  return most < SMALLEST ? "That is under 0.1 mm. Pick another unit." : undefined;
+  const { said, unit: shown } = lengthsNow();
+  return most < SMALLEST
+    ? `That is under ${said(SMALLEST)} ${shown}. Pick another unit.`
+    : undefined;
 }
 
 export function whyNotReady(draft: Draft) {

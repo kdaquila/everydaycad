@@ -7,6 +7,8 @@ import type { Variable } from "@/format";
 import { addVariable, changeVariable, toSize, valueProblem } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
+import { hasNoUnit } from "@/units/formula";
+import { forFile, inField } from "@/units/typing";
 
 /*
  * Making a variable. It is there as soon as it has a name and a value, and then the panel goes on
@@ -17,6 +19,8 @@ interface Draft {
   name: string;
   value: string;
   description: string;
+  /** Whether its plain numbers are no length, such as how many there are of something. */
+  isPlain: boolean;
   /** What it is called in the file, once it is there. */
   made?: string;
   /** Whether something was typed that isn't saved yet. */
@@ -37,12 +41,20 @@ const variableNow = (name = get().draft?.made) =>
 
 export function startVariable() {
   if (isOpen() || mustWait(startVariable, true)) return;
-  set({ draft: { name: "", value: "", description: "", isTouched: false } });
+  set({ draft: { name: "", value: "", description: "", isPlain: false, isTouched: false } });
 }
 
 export function type(typed: Partial<Pick<Draft, "name" | "value" | "description">>) {
   const { draft } = get();
   if (draft) set({ draft: { ...draft, ...typed, isTouched: true } });
+}
+
+/** Makes the value a length, or a number without a unit. What was typed stays the same to look at. */
+export function choosePlain(isPlain: boolean) {
+  const { draft } = get();
+  if (!draft || draft.isPlain === isPlain) return;
+  const value = isPlain ? inField(draft.value) : forFile(draft.value);
+  set({ draft: { ...draft, isPlain, value, isTouched: draft.value.trim() !== "" } });
 }
 
 export const nameProblemIn = ({ name }: Draft) => files.nameProblem(name, variableNow());
@@ -162,8 +174,12 @@ export function closeVariable() {
 }
 
 /** Shows what is in the file. */
-const showSaved = ({ name, value, description = "" }: Variable) =>
-  set({ draft: { name, value: String(value), description, made: name, isTouched: false } });
+function showSaved({ name, value, description = "" }: Variable) {
+  const isPlain = hasNoUnit(value, files.openFile()?.variables ?? []);
+  set({
+    draft: { name, value: String(value), description, isPlain, made: name, isTouched: false },
+  });
+}
 
 // What can't be saved is what an undo takes back first.
 files.takeBackFirst(() => {

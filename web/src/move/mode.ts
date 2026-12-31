@@ -17,6 +17,8 @@ import { addPanel, mustWait } from "@/saving/panels";
 import * as files from "@/state/file";
 import { say } from "@/state/window";
 import { quantityOf } from "@/state/workOut";
+import { plainSize } from "@/units/formula";
+import { whyUnclear } from "@/units/typing";
 
 import {
   arrivedWithin,
@@ -260,8 +262,10 @@ export async function numberFor(
 ): Promise<number | undefined | string> {
   const text = typed.trim();
   if (!text) return undefined;
-  const size = edits.toSize(text);
-  if (typeof size === "number") return size;
+  const size = plainSize(text);
+  if (size !== undefined) return size;
+  const unclear = whyUnclear(text);
+  if (unclear) return unclear;
   const found = await quantityOf(text);
   if (typeof found === "string") return found;
   const { value, length = 0, angle = 0, problem } = found ?? {};

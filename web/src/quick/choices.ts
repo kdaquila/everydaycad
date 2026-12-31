@@ -19,6 +19,8 @@ import {
   toSize,
 } from "@/state/edits";
 import { nextName, sketchIn } from "@/state/file";
+import { plainSize } from "@/units/formula";
+import { lengthsNow } from "@/units/now";
 
 import { type NewItem, pinned, withGuide } from "./guide";
 import { runOf, startOfPath } from "./pipe";
@@ -35,7 +37,10 @@ export const planeOn = ({ on, home }: Pick<Spot, "on" | "home">): Plane | undefi
   drawnPlanes().find((each) => each.on === on)?.plane ??
   placeOn({ on, part: home })?.place.plane;
 
-const number = (size: number) => String(Number(size.toPrecision(6)));
+const number = (size: number) => {
+  const lengths = lengthsNow();
+  return lengths.isInches ? lengths.size(size) : String(Number(size.toPrecision(6)));
+};
 
 /** What the engine takes to be apart, in millimeters. */
 const CLEAR = 1e-3;
@@ -45,7 +50,7 @@ const MOST_TURNS = 200;
  * Whether a pipe has no wall at all, and so is a rod. A formula always stays a wall, as it would be
  * lost in a sketch without one.
  */
-export const isRod = ({ wall }: Pick<Draft, "wall">) => !wall.trim() || toSize(wall) === 0;
+export const isRod = ({ wall }: Pick<Draft, "wall">) => !wall.trim() || plainSize(wall) === 0;
 
 /** What is wrong with a size beside the others. A formula counts once it is known what it comes to. */
 function wrongBeside(draft: Draft, name: keyof Sizes) {
