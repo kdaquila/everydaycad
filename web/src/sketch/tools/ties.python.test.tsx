@@ -288,6 +288,14 @@ test("a distance to a line outside says its side, and stays there", async () => 
   expect(pointAt("p4")[1]).toBeCloseTo(-28, 4);
 });
 
+/** Lets the page know where all of it is, as the engine says once the file is built. */
+function asBuilt(sketch: Sketch) {
+  const points = Object.fromEntries(sketch.points.map(({ id, at }) => [id, at]));
+  const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
+  const shape = { id: sketch.id, plane, outline: [], points, radii: {}, outside: {} };
+  act(() => useBuilt.setState({ sketches: new Map([[sketch.id, shape]]) }));
+}
+
 const rename = (now: Sketch) => ({ ...now, description: "Changed" });
 
 test("an older file gets the sides once its sketch is changed", async () => {
@@ -296,12 +304,7 @@ test("an older file gets the sides once its sketch is changed", async () => {
   bare.dimensions = bare.dimensions.map((each) => ({ ...each, side: undefined }));
   // It isn't known where things are before it is built, so nothing is guessed.
   expect(withOldSides(bare, rename(bare)).dimensions).toEqual(bare.dimensions);
-  const points = Object.fromEntries(bare.points.map(({ id, at }) => [id, at]));
-  act(() => {
-    const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
-    const shape = { id: bare.id, plane, outline: [], points, radii: {}, outside: {} };
-    useBuilt.setState({ sketches: new Map([[bare.id, shape]]) });
-  });
+  asBuilt(bare);
   expect(withOldSides(bare, rename(bare)).dimensions[0]).toMatchObject({ side: "-y" });
   // What it is tied to by then is another thing.
   const retied: Sketch = {
@@ -324,13 +327,8 @@ test("an old distance says its side before its point becomes another one", async
   await openInPage(old);
   putIn([other]);
   await act(settled);
-  const points = Object.fromEntries(old.points.map(({ id, at }) => [id, at]));
-  act(() => {
-    const plane = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0] } satisfies SketchPlane;
-    const shape = { id: old.id, plane, outline: [], points, radii: {}, outside: {} };
-    useBuilt.setState({ sketches: new Map([[old.id, shape]]) });
-    selectItems(["p1", "p3"]);
-  });
+  asBuilt(old);
+  act(() => selectItems(["p1", "p3"]));
   await start("coincident");
   expect(sketchNow().dimensions).toMatchObject([{ items: ["p1", "other/l1"], side: "-y" }]);
 });
@@ -359,9 +357,133 @@ test("sides go by the axes of the document", async () => {
   const sidesOn = (on: string) => {
     const sketch: Sketch = { ...mine, on, dimensions };
     const places = new Map(sketch.points.map(({ id, at }) => [id, at]));
-    const sides = sidesIn(sketch, places);
-    return dimensions.map(({ id }) => sides.get(id));
+    const sides = sidesIn(sketch, { points: places, radii: new Map() });
+    return dimensions.map(({ id }) => sides.get(id)?.side);
   };
   expect(sidesOn("XY")).toEqual(["-y", "-x", "y", ...none]);
   expect(sidesOn("XZ")).toEqual(["-z", "-x", "z", ...none]);
+});
+
+/** A ball of 8 mm, which sits against the level line, or against the circle. */
+const ballAt = (at: Position): Sketch => ({
+  ...sketchForTest({ p1: at }, [{ id: "o1", kind: "circle", center: "p1", radius: 4 }], {
+    id: "mine",
+    name: "Mine",
+  }),
+  dimensions: [{ id: "d1", kind: "diameter", items: ["o1"], value: 8 }],
+});
+
+test("a tangent to a line outside stays on its side of that", async () => {
+  cleanup();
+  await openInPage(ballAt([-30, -15]));
+  putIn([other]);
+  await act(settled);
+  await start("tangent");
+  await click([-26, -15]);
+  await click(LEVEL);
+  expect(sketchNow().constraints).toMatchObject([
+    { kind: "tangent", items: ["o1", "other/l1"], side: "-y" },
+  ]);
+  expect(pointAt("p1")[1]).toBeCloseTo(-14, 4);
+  // The line goes past it.
+  moveOther({ p2: [-40, -22], p3: [-20, -22] });
+  await changeValue(6);
+  expect(pointAt("p1")[1]).toBeCloseTo(-25, 4);
+  expect(sketchNow().constraints[0]).toMatchObject({ side: "-y" });
+});
+
+test("a tangent to a circle outside stays on its side of that, and outside or inside", async () => {
+  cleanup();
+  await openInPage(ballAt([23, 10]));
+  putIn([other]);
+  await act(settled);
+  await start("tangent");
+  await click([27, 10]);
+  await click([2, 10]);
+  const beside = { items: ["o1", "other/o1"], side: "x", touches: "outside" };
+  expect(sketchNow().constraints).toMatchObject([beside]);
+  moveOther({ p1: [30, 10] });
+  await changeValue(6);
+  expect(pointAt("p1")[0]).toBeCloseTo(41, 4);
+  expect(sketchNow().constraints).toMatchObject([beside]);
+});
+
+test("an older tangent gets its side once the sketch is changed", () => {
+  const old: Sketch = {
+    ...ballAt([22, 10]),
+    constraints: [{ id: "c1", kind: "tangent", items: ["o1", "other/o1"] }],
+  };
+  asBuilt(old);
+  expect(withOldSides(old, rename(old)).constraints).toEqual([
+    { id: "c1", kind: "tangent", items: ["o1", "other/o1"], side: "x", touches: "outside" },
+  ]);
+});
+
+test("the page says the side of whatever touches something outside", () => {
+  const shapes: Sketch["shapes"] = [
+    { id: "o1", kind: "circle", center: "p1", radius: 2 },
+    { id: "o2", kind: "circle", center: "p2", radius: 20 },
+    line("l1", "p3", "p4"),
+    line("l2", "p4", "p3"),
+    { id: "k1", kind: "conic", start: "p5", end: "p6", corner: "p7", rho: 0.5 },
+    {
+      id: "b1",
+      kind: "curve",
+      start: "p8",
+      end: "p9",
+      start_handle: [10, 30],
+      end_handle: [-10, -30],
+    },
+    { id: "a1", kind: "arc", center: "p2", start: "p10", end: "p11" },
+  ];
+  // The circle outside is at 10, 10 and has a radius of 8, and the line is at a height of -10.
+  const places = {
+    p1: [16, 10],
+    p2: [-2, 10],
+    p3: [18, -20],
+    p4: [18, 40],
+    p5: [38, -10],
+    p6: [38, 30],
+    p7: [-2, 10],
+    p8: [-45, -18.66],
+    p9: [-15, -18.66],
+    p10: [18, 10],
+    p11: [-2, 30],
+  } satisfies Record<string, Position>;
+  const ties: [string, string][] = [
+    ["o1", "o1"],
+    ["o2", "o1"],
+    ["l1", "o1"],
+    ["l2", "o1"],
+    ["k1", "o1"],
+    ["b1", "l1"],
+    ["a1", "o1"],
+    ["o1", "l1"],
+    ["o1", "o2"],
+  ];
+  const sketch: Sketch = {
+    ...sketchForTest(places, shapes, { id: "mine", name: "Mine" }),
+    constraints: ties.map(([own, there], index) => ({
+      id: `c${index}`,
+      kind: "tangent",
+      items: [own, `other/${there}`],
+    })),
+  };
+  const points = new Map(sketch.points.map(({ id, at }) => [id, at]));
+  const radii = new Map([
+    ["o1", 2],
+    ["o2", 20],
+  ]);
+  const sides = sidesIn(sketch, { points, radii });
+  expect(ties.map((_, index) => sides.get(`c${index}`))).toEqual([
+    { side: "x", touches: "inside" },
+    { side: "-x", touches: "around" },
+    { side: "x" },
+    { side: "x" },
+    { side: "x" },
+    { side: "-y" },
+    { side: "-x", touches: "around" },
+    { side: "y" },
+    undefined,
+  ]);
 });
