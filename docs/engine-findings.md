@@ -515,6 +515,21 @@ Built for [issue 64](https://github.com/kdaquila/everydaycad/issues/64), with bu
 - **Opening a file is as slow as it was.** Nothing is remembered on disk.
 - **The page** was blocked for about 200 ms per change with 190 parts, and is now blocked for less than 60 ms. It leaves parts alone that are the same as before.
 
+**The step you change first.** Since [issue 332](https://github.com/kdaquila/everydaycad/issues/332) a tool panel only waits for the step that it changes. This is how long the page waits after one change of a distance, measured on 2026-12-30 with the old and the new way taking turns:
+
+| File | Step | Whole file first | That step first |
+|---|---|---|---|
+| One part of 302 steps | the first | 23 s | 0.2 s |
+| | in the middle | 18–21 s | 0.4 s |
+| | the last | 1.6–1.8 s | 0.9 s |
+| 190 simple parts | one part | 0.4 s | 0.4–0.6 s |
+
+- **The first step was measured on another run**, so its two times didn't take turns.
+- **The rest catches up afterwards,** in as long as it took before: up to 25 s after a change to the first step of the long part. What is there from later steps is faded until then.
+- **A new shape doesn't wait for a save.** Every change is saved now, and saving a file with 760 steps takes 3.5 s. The server answered one thing after the other, so a second change showed only after 3.4 s. Shapes have a line of their own now, and it shows after 0.4–0.75 s.
+- **The page was blocked for up to 1 s at every save** of the file with 190 parts, as the Variables panel went through the whole file each time. It remembers what each step uses now, and the longest block is 0.2 s.
+- **Not better:** saving itself. Most of it is reading and checking the file several times over.
+
 How it works, in [memory.py](../engine/src/everydaycad/memory.py):
 
 - **Nothing is ever marked as out of date.** Each result is stored under a key made from everything it was worked out from: the text of the step, what its variables come to, where its sketch lies, and the key of the part before it. If any of that changes, the key does too, and nothing is found under it. So a result can be missing, but never old.
