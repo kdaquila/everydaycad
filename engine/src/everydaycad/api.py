@@ -115,8 +115,9 @@ HERE = str(Path(__file__).parent)
 """So that warnings point at the script, not in here."""
 
 CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
-SIDED = {"distance", "diameter"}
-"""The dimensions that go one way or the other from a line outside a sketch."""
+SIDED = {"distance", "diameter", "horizontal", "vertical"}
+"""The dimensions that go one way or the other from something outside a sketch. It is
+also in `whichside.py`, which takes longer to load."""
 
 
 class BuildError(ValueError):
@@ -7018,7 +7019,8 @@ def _edges(
             raise TypeError(f'{message}. They are in part.edges and part.edge("…").')
         name = _name(home, each)
         is_side = with_sides and read_side(name)
-        if format.is_plane(name) or (
+        # `project` says itself what is wrong with a plane.
+        if (format.is_plane(name) and not with_sides) or (
             not is_side and format.kind_of(home, name) == "face"
         ):
             message = f'"{name}" isn\'t an edge. An edge goes by the two faces beside'
@@ -9116,7 +9118,8 @@ class Sketch(Step[ft.Sketch]):
         """Change a dimension.
 
         A distance to a line outside the sketch, such as an edge, stays on its side of
-        that. `side` puts it on the other one: which way to go from there, by the axes
+        that, and so does a horizontal or vertical one to a point there, such as a
+        corner. `side` puts it on the other one: which way to go from there, by the axes
         of the document, such as "-x", or "x and z"."""
         dimension = self._dimension_called(id)
         self._check_size(dimension.kind, id, value)
@@ -9124,9 +9127,13 @@ class Sketch(Step[ft.Sketch]):
             names = format.goes_outside(dimension)
             outside = self._outside() if names else {}
             # One that is lost could be a line again.
-            is_other = any(it in outside and not outside[it].is_line for it in names)
+            is_straight = dimension.kind in {"horizontal", "vertical"}
+            is_other = any(
+                it in outside and outside[it].is_line == is_straight for it in names
+            )
             if dimension.kind not in SIDED or not names or is_other:
-                message = f"{id} isn't a distance to a line outside the sketch, so it "
+                message = f"{id} isn't a distance to a line outside the sketch, or a "
+                message += "horizontal or vertical one to a point there, so it "
                 raise ValueError(f"{message}has no side.")
         fields = {**dimension.model_dump(warnings=False), "value": value}
         fields |= {"side": side} if side is not None else {}
@@ -9796,8 +9803,8 @@ class Sketch(Step[ft.Sketch]):
             self.data.points, self.data.shapes = alike.points, alike.shapes
 
     def _say_sides(self, sizes: Iterable[ft.Dimension], place: "Place") -> None:
-        """Let these say which side of a line outside they are on, when everything is at
-        these places."""
+        """Let these say which side of something outside they are on, when everything is
+        at these places."""
         from everydaycad.whichside import sides_in
 
         sizes = [it for it in sizes if it.kind in SIDED and format.goes_outside(it)]

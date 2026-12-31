@@ -2,7 +2,7 @@
 sketches, and under `PlanePlace`, `AxisPlace`, `PointPlace` and `UcsPlace`."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import pairwise
 from math import atan2, ceil, cos, dist, hypot, log, pi, radians, sin, sqrt, tan, tau
@@ -176,6 +176,43 @@ def seen_as_point(plane: Plane, at: Vector) -> Fixed:
     """A point, seen from straight above this plane."""
     way = at - plane.origin
     return Fixed([(_exact(way.dot(plane.x_dir)), _exact(way.dot(plane.y_dir)))])
+
+
+FAR = 50  # mm. Something endless is seen as a line this far to both sides.
+
+LIES_FLAT = "That plane lies the same way as this sketch, so it isn't a line here."
+LEANS = (
+    "That plane leans, as seen from this sketch. Only one that stands straight up from "
+    "the sketch is a line here."
+)
+
+
+def seen_as_plane(plane: Plane, other: Plane) -> Fixed | str:
+    """The line that a plane is if it stands straight up from this one, or why it isn't
+    one."""
+    rise = other.z_dir.dot(plane.z_dir)
+    if abs(rise) > LEVEL:
+        is_flat = plane.z_dir.cross(other.z_dir).length <= LEVEL
+        return LIES_FLAT if is_flat else LEANS
+    return _endless(plane, other.origin, plane.z_dir.cross(other.z_dir))
+
+
+def seen_as_axis(plane: Plane, axis: Axis) -> Fixed:
+    """An axis goes on forever, so it is a line if it runs along this plane, and the
+    point where it goes through if not."""
+    way, rise = axis.direction, axis.direction.dot(plane.z_dir)
+    if abs(rise) <= LEVEL:
+        return _endless(plane, axis.position, way)
+    height = (axis.position - plane.origin).dot(plane.z_dir)
+    return seen_as_point(plane, axis.position - way * (height / rise))
+
+
+def _endless(plane: Plane, at: Vector, way: Vector) -> Fixed:
+    ends = (at + way.normalized() * far - plane.origin for far in (-FAR, FAR))
+    a, b = (
+        (_exact(end.dot(plane.x_dir)), _exact(end.dot(plane.y_dir))) for end in ends
+    )
+    return replace(_pointing(a, b), endless=True)
 
 
 def seen_from(plane: Plane, edge: Edge) -> Fixed | None:

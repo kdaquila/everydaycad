@@ -849,6 +849,12 @@ def goes_outside(rule: Constraint | Dimension) -> set[str]:
     return {item for item in items if "/" in item}
 
 
+def is_corner(name: str) -> bool:
+    """Whether this names a corner of a part: all the faces that meet there. Where only
+    two do, it is the name of the edge between them, so that is what it means here."""
+    return name.partition("[")[0].count(" & ") >= 2
+
+
 SUCH_A_LINE = "round-top/o1"
 NOT_A_POINT = "Only lines, circles, arcs and curves can be projected."
 
@@ -2585,6 +2591,15 @@ def _check_sketch(
         elif key in {"items", "about"} and "/" in text:
             id, _, item = text.removesuffix(WHOLE).partition("/")
             other = earlier.get(id)
+            if isinstance(other, (*MARKERS, Insert)) or item in CALLED:
+                if wrong := _wrong_marker(other, item):
+                    yield Problem(where, wrong)
+                elif isinstance(other, MARKERS):
+                    # Where an axis goes through the sketch, it is a point.
+                    kinds[text] = {"plane": "l", "axis": ""}.get(other.kind, "p")
+                continue
+            if is_corner(text):
+                kinds[text] = "p"
             if not isinstance(other, Sketch):
                 continue
             there = [it.id for it in (*other.points, *other.shapes)]
@@ -2629,6 +2644,22 @@ def _check_sketch(
         if dimension.kind in {"radius", "diameter"}:
             where = f"{path}/dimensions/{dimension.id}/value"
             yield from _above_zero(dimension.value, where)
+
+
+def _wrong_marker(step: Step | None, item: str) -> str | None:
+    """Why a sketch can't be tied to this plane, axis, point or UCS, if it can't."""
+    if isinstance(step, MARKERS):
+        if item == step.kind:
+            return None
+        message = f"is {_a(CALLED[step.kind])}, so write"
+        return f'"{step.id}" {message} "{step.id}/{step.kind}".'
+    if isinstance(step, Insert):
+        if item.rpartition("/")[2] not in CALLED:
+            return None
+        message = "Planes, axes, points and coordinate systems don't come along with"
+        return f"{message} a copy of a part. Pick something on it."
+    # One that isn't there is said where the names of steps are checked.
+    return f'"{step.id}" isn\'t {_a(CALLED[item])}. Pick another.' if step else None
 
 
 def _check_polygon(

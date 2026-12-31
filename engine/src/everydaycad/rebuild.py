@@ -70,6 +70,7 @@ from everydaycad.format import (
     Choice,
     FromSketch,
     MakesSolid,
+    Marker,
     Problem,
     check,
     combined,
@@ -77,6 +78,7 @@ from everydaycad.format import (
     goes_outside,
     homes_of,
     in_words,
+    is_corner,
     is_plane,
     kind_of,
     lean_problem,
@@ -104,8 +106,10 @@ from everydaycad.format_types import (
     CircleArray,
     Combine,
     Conic,
+    Constraint,
     Curve,
     CurveArray,
+    Dimension,
     DistanceExtent,
     EcadDocument,
     EcadFile,
@@ -218,7 +222,9 @@ from everydaycad.places import (
     place_on,
     plane_through,
     round_axis,
+    seen_as_axis,
     seen_as_face,
+    seen_as_plane,
     seen_as_point,
     seen_as_side,
     seen_from,
@@ -1357,6 +1363,9 @@ class _Builder:
                 except StepError as error:
                     self._result.problems.append(Problem(where, str(error)))
                     continue
+                if seen.endless and (wrong := _why_not_endless(rule, name)):
+                    self._result.problems.append(Problem(where, wrong))
+                    continue
                 if rule.kind == "projected":
                     shape = next(it for it in sketch.shapes if it.id == rule.items[0])
                     seen = seen_as(shape, seen)
@@ -1384,12 +1393,34 @@ class _Builder:
                 seen = self._drawn_as(plane, source.id, item, is_whole)
                 self._memory.outside.put(key, seen)
             return seen
+        if isinstance(source, MARKERS):
+            if name.endswith(WHOLE):
+                raise StepError(_why_not_whole(source))
+            return self._marker_as(plane, source)
         return self._look_up(
             self._memory.outside,
             name,
             plane_key(plane),
             lambda solids: self._find_outside(plane, name, solids),
         )
+
+    def _marker_as(self, plane: Plane, step: Marker) -> Fixed:
+        """What a plane, axis, point or UCS is to a sketch on this plane."""
+        on = f"{step.id}/{step.kind}"
+        match step:
+            case PlaneStep():
+                other = self._made_by(on, self._result.planes)
+                seen = seen_as_plane(plane, other)
+                if isinstance(seen, str):
+                    raise StepError(f"{seen} Remove this, or tie it to something else.")
+                return seen
+            case AxisStep():
+                return seen_as_axis(plane, self._made_by(on, self._result.axes))
+            case PointStep():
+                at = self._made_by(on, self._result.points)
+            case UcsStep():
+                at = self._made_by(on, self._result.ucs).origin
+        return seen_as_point(plane, at)
 
     def _drawn_as(self, plane: Plane, id: str, item: str, is_whole: bool) -> Fixed:
         """What a point or shape of an earlier sketch is to one on this plane. The
@@ -1436,6 +1467,10 @@ class _Builder:
                 if is_whole and len(stretches) > 1:
                     raise StepError(f"{IN_PIECES} Delete this, and use one of those.")
                 return seen_as_side(plane, stretches)
+            if is_corner(name):
+                if is_whole:
+                    raise StepError(f"{name} is a corner. {NOT_A_POINT}")
+                return seen_as_point(plane, Vector(find_corner(name, solids)))
             if is_face and is_whole:
                 raise StepError("Only an edge can be projected, and this is a face.")
             if is_whole:
@@ -3631,6 +3666,27 @@ def _edges_in(step: Fillet | Chamfer) -> list[tuple[str, str, str]]:
 
 def _spots(fixed: Fixed) -> Plain:
     return fixed.radius, fixed.rho, tuple(fixed.points)
+
+
+def _why_not_whole(step: Marker) -> str:
+    """Why this can't be projected."""
+    name = f"{step.id}/{step.kind}"
+    if isinstance(step, PointStep | UcsStep):
+        return f"{name} is a point. {NOT_A_POINT}"
+    message = f"{name} has no ends, so it can't be projected. A constraint or a"
+    return f"{message} dimension can use it."
+
+
+def _why_not_endless(rule: Constraint | Dimension, name: str) -> str | None:
+    """Why this can't be about a plane or an axis that is a line, if it can't."""
+    called = f"{name} goes on forever, so"
+    if rule.kind == "equal":
+        return f"{called} nothing can be as long."
+    if rule.kind == "midpoint" and rule.items[1] == name:
+        return f"{called} it has no middle."
+    if rule.kind == "symmetric" and name in rule.items:
+        return f"{called} it can only be the line to mirror across."
+    return None
 
 
 def _axes(plane: Plane) -> tuple[Triple, Triple]:

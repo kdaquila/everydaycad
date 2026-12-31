@@ -84,8 +84,25 @@ def _says_a_side(file: EcadFile) -> bool:
     )
 
 
+def _ties_to_new_things(file: EcadFile) -> bool:
+    """Whether a sketch is tied to a corner, or to a plane, axis, point or UCS."""
+    from everydaycad.format import CALLED, goes_outside, is_corner
+
+    return any(
+        is_corner(name) or name.rpartition("/")[2] in CALLED
+        for document in file.documents
+        for sketch in document.steps
+        if isinstance(sketch, Sketch)
+        for rule in (*sketch.constraints, *sketch.dimensions)
+        for name in goes_outside(rule)
+    )
+
+
 BY_HAND: dict[str, Callable[[EcadFile], bool]] = {
     "formula: fractions with a unit": _has_fractions,
+    "names: a corner, plane, axis, point or UCS, in a constraint or dimension": (
+        _ties_to_new_things
+    ),
     "names: an edge by where it starts and ends": _says_where_an_edge_goes,
     "names: the side of a round face": _says_a_side,
     "names: something in another sketch, in a constraint or dimension": _ties_sketches,

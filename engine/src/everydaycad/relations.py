@@ -807,7 +807,7 @@ class _Reader:
                     "other side, move the point's `at` there, and use a plus size."
                 )
                 raise SketchError(message)
-            yield self._along(0 if kind == "horizontal" else 1, pair, size)
+            yield self._along(0 if kind == "horizontal" else 1, pair, size, dimension)
             return
         if kind == "angle" and len(ends) == 2:
             angle = self._formulas.angle(dimension.value)
@@ -856,23 +856,43 @@ class _Reader:
         return 1 if (bx - ax) * (y - ay) - (by - ay) * (x - ax) >= 0 else -1
 
     def _check_side(self, rule: Dimension) -> None:
-        """Only the way from a line outside says where something goes."""
+        """Only the way from something outside says where something goes. A plain
+        distance to a point has no two sides, as it can go anywhere around that."""
         if toward(rule.id) not in self._place.points:
             return
         to_line = any(it in self._lines and "/" in it for it in rule.items)
         is_ours = any(not is_fixed(it) for it in rule.items)
         if rule.kind in {"distance", "diameter"} and to_line and is_ours:
             return
+        to_point = any("/" in it for it in rule.items) and not to_line
+        if rule.kind in {"horizontal", "vertical"} and to_point and is_ours:
+            return
         message = (
             f"{rule.id} has a side, but only a distance to a line outside the sketch "
-            "can have one. Take it out, or measure to a line."
+            "can have one, or a horizontal or vertical one to a point there. Take it "
+            "out, or measure to a line."
         )
-        plain = "Only a distance to a line outside the sketch can say its side."
+        plain = (
+            "Only a distance to a line outside the sketch can say its side, or a "
+            "horizontal or vertical one to a point there."
+        )
         raise SketchError(message, [rule.id], plain=plain)
 
-    def _along(self, axis: Literal[0, 1], pair: Segment, size: float) -> Gap:
-        """Hold two points apart along x or y, on the sides where they are drawn."""
+    def _along(
+        self,
+        axis: Literal[0, 1],
+        pair: Segment,
+        size: float,
+        rule: Dimension | None = None,
+    ) -> Gap:
+        """Hold two points apart along x or y, on the sides where they are drawn, or on
+        the one that it says."""
         a, b = pair
+        if rule and (way := self._place.points.get(toward(rule.id))):
+            if abs(way[axis]) <= HARDLY:
+                raise _turned_away(rule)
+            a, b = sorted(pair, key=lambda id: not is_fixed(id))  # from the one outside
+            return Gap(axis, a, b, size) if way[axis] > 0 else Gap(axis, b, a, size)
         if self._place.points[b][axis] < self._place.points[a][axis]:
             a, b = b, a
         return Gap(axis, a, b, size)

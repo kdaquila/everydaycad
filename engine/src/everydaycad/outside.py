@@ -1,4 +1,5 @@
-"""What a sketch is tied to outside itself: edges and faces that earlier steps made.
+"""What a sketch is tied to outside itself: edges, faces and corners that earlier steps
+made, and their planes, axes and points.
 
 A rebuild works out where each of them is in the sketch. For solving they then join the
 sketch as ordinary points, lines and circles, except that nothing can move them.
@@ -29,6 +30,9 @@ class Fixed:
     """Of a conic."""
     axes: tuple[Triple, Triple] | None = None
     """Which ways x and y of the sketch point in the document."""
+    endless: bool = False
+    """Whether it is a line that goes on forever, as a plane or an axis does. Then the
+    two points are just places on it."""
 
     @property
     def is_point(self) -> bool:
