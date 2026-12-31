@@ -1,88 +1,219 @@
 import { create } from "zustand";
 
 import { addPanel, mustWait } from "@/saving/panels";
+import { typingLeft, whenFinished } from "@/saving/typing";
 import { useServer } from "@/server/store";
-import { toSize, valueProblem } from "@/state/edits";
+import type { Variable } from "@/format";
+import { addVariable, changeVariable, toSize, valueProblem } from "@/state/edits";
 import * as files from "@/state/file";
 import { say, showPanel } from "@/state/window";
-import { quantityOf } from "@/state/workOut";
 
 /*
- * Making a variable. It can be open beside a sketch, as that is where most sizes get a name. Like
- * everything new, it is only there after OK.
+ * Making a variable. It is there as soon as it has a name and a value, and then the panel goes on
+ * changing it. It can be open beside a sketch, as that is where most sizes get a name.
  */
 
 interface Draft {
   name: string;
   value: string;
   description: string;
-  /** What the engine found wrong with a value. */
-  found?: { value: string; problem?: string };
+  /** What it is called in the file, once it is there. */
+  made?: string;
+  /** Whether something was typed that isn't saved yet. */
+  isTouched: boolean;
+}
+/** What the engine said about a formula. */
+interface Found {
+  asked: string;
+  problem?: string;
 }
 
-export const useNewVariable = create<{ draft?: Draft }>(() => ({}));
+export const useNewVariable = create<{ draft?: Draft; found?: Found }>(() => ({}));
 const { getState: get, setState: set } = useNewVariable;
 
 const isOpen = () => get().draft !== undefined;
+const variableNow = (name = get().draft?.made) =>
+  files.openFile()?.variables.find((variable) => variable.name === name);
 
 export function startVariable() {
   if (isOpen() || mustWait(startVariable, true)) return;
-  set({ draft: { name: "", value: "", description: "" } });
-}
-
-/** Such as a name that means nothing. Only the engine knows that. */
-async function askAbout(value: string) {
-  if (valueProblem(value) || typeof toSize(value) === "number") return;
-  const answer = await quantityOf(value);
-  const { draft } = get();
-  if (draft?.value !== value || !answer || typeof answer === "string") return;
-  set({ draft: { ...draft, found: { value, problem: answer.problem } } });
+  set({ draft: { name: "", value: "", description: "", isTouched: false } });
 }
 
 export function type(typed: Partial<Pick<Draft, "name" | "value" | "description">>) {
   const { draft } = get();
-  if (!draft) return;
-  set({ draft: { ...draft, ...typed } });
-  if (typed.value !== undefined) void askAbout(typed.value);
+  if (draft) set({ draft: { ...draft, ...typed, isTouched: true } });
 }
 
-export const valueProblemIn = ({ value, found }: Draft) =>
-  valueProblem(value) ?? (found?.value === value ? found.problem : undefined);
-export const whyNotMade = (draft: Draft) => files.nameProblem(draft.name) ?? valueProblemIn(draft);
+export const nameProblemIn = ({ name }: Draft) => files.nameProblem(name, variableNow());
+export const whyNotMade = (draft: Draft) => nameProblemIn(draft) ?? valueProblem(draft.value);
 
-export const closeVariable = () => set({ draft: undefined });
+const variableIn = ({ name, value, description }: Draft) => ({
+  name: name.trim(),
+  value: toSize(value),
+  description: description.trim(),
+});
 
-export function finishVariable() {
+/** The variables as they would be with this one, if only the engine can say whether that works. */
+function askedFor(draft: Draft) {
+  const file = files.openFile();
+  const next = variableIn(draft);
+  if (!file || typeof next.value === "number" || whyNotMade(draft)) return undefined;
+  const variable = variableNow();
+  const made = variable ? changeVariable(file, variable, next) : addVariable(file, next);
+  return JSON.stringify([next.name, made.variables]);
+}
+
+/** What the engine found wrong with the value, such as a name that means nothing. */
+export function valueProblemIn(draft: Draft) {
+  const { found } = get();
+  return (
+    valueProblem(draft.value) ??
+    (draft.isTouched && found?.problem && found.asked === askedFor(draft)
+      ? found.problem
+      : undefined)
+  );
+}
+
+/** Whether the engine still has to look at it. */
+function isWaiting() {
+  const { draft, found } = get();
+  const asked = draft?.isTouched ? askedFor(draft) : undefined;
+  return asked !== undefined && asked !== found?.asked;
+}
+
+let asking: string | undefined;
+async function ask(draft: Draft) {
+  const asked = askedFor(draft);
+  if (asked === undefined || asked === asking || asked === get().found?.asked) return;
+  asking = asked;
+  const [name, variables]: [string, Variable[]] = JSON.parse(asked);
+  const question = { variables: variables.map((each) => ({ ...each })), formulas: [name] };
+  const reply = await useServer.getState().askSketch("work_out", question);
+  if (asking !== asked) return;
+  asking = undefined;
+  // Without the engine nobody can tell, and then the list of variables says it later.
+  const problem = typeof reply === "string" ? undefined : reply.results[0]?.problem;
+  set({ found: { asked, problem } });
+}
+
+/** What was asked for while the engine was still looking, such as another tool. */
+let afterwards: (() => void) | undefined;
+function goOn() {
+  if (!afterwards || isWaiting()) return;
+  const then = afterwards;
+  afterwards = undefined;
+  then();
+}
+
+let isSaving = false;
+function save() {
   const { draft } = get();
-  if (!draft) return;
-  const problem = whyNotMade(draft);
-  if (problem) {
-    say(problem);
-    return;
-  }
-  closeVariable();
-  files.addVariable({
-    name: draft.name.trim(),
-    value: toSize(draft.value),
-    description: draft.description.trim(),
-  });
-  say("");
-  showPanel("variables");
+  if (!draft?.isTouched || isSaving || whyNotMade(draft)) return;
+  if (isWaiting() || valueProblemIn(draft)) return;
+  const next = variableIn(draft);
+  const { name } = next;
+  const variable = variableNow();
+  isSaving = true;
+  if (variable) files.changeVariable(variable, next);
+  else files.addVariable(next);
+  isSaving = false;
+  if (!variableNow(name)) return; // It was refused.
+  set({ draft: { ...draft, made: name, isTouched: false } });
+  if (!variable) showPanel("variables");
 }
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** What is typed waits for a short pause, like in other panels. */
+function check() {
+  clearTimeout(timer);
+  const { draft } = get();
+  if (!draft) afterwards = undefined;
+  else if (draft.isTouched) void ask(draft);
+  goOn();
+  const left = typingLeft();
+  if (left) timer = setTimeout(check, left);
+  else save();
+}
+useNewVariable.subscribe(check);
+whenFinished(check);
+files.finishFirst(save);
+
+function waitsFor(then: () => void) {
+  if (!isWaiting()) return false;
+  afterwards = then;
+  return true;
+}
+
+function close() {
+  save();
+  const { draft } = get();
+  const lost =
+    draft && draft.isTouched && (draft.made !== undefined || valueProblemIn(draft))
+      ? (whyNotMade(draft) ?? valueProblemIn(draft))
+      : undefined;
+  set({ draft: undefined, found: undefined });
+  if (lost) say(`The last change wasn't kept. ${lost}`);
+}
+
+/** Closes the panel. All that was done stays. */
+export function closeVariable() {
+  if (!waitsFor(closeVariable)) close();
+}
+
+/** Shows what is in the file. */
+const showSaved = ({ name, value, description = "" }: Variable) =>
+  set({ draft: { name, value: String(value), description, made: name, isTouched: false } });
+
+// What can't be saved is what an undo takes back first.
+files.takeBackFirst(() => {
+  const { draft } = get();
+  const variable = variableNow();
+  if (!draft?.isTouched || !variable) return false;
+  showSaved(variable);
+  return true;
+});
 
 addPanel({
   isOpen,
-  close: closeVariable,
-  enter: finishVariable,
-  isUnsaved() {
+  close,
+  waitsFor,
+  isWaiting,
+  enter() {
     const { draft } = get();
-    return Boolean(draft && (draft.name || draft.value || draft.description));
+    const problem = draft && (whyNotMade(draft) ?? valueProblemIn(draft));
+    if (problem) say(problem);
+    else closeVariable();
   },
 });
 
+/** Undo or someone else can change it, or take it away. */
 useServer.subscribe((now, was) => {
   const { draft } = get();
-  if (!draft || now.file === was.file) return;
-  if (now.name !== was.name) closeVariable();
-  else void askAbout(draft.value); // Another variable can have come or gone.
+  if (!draft || now.file === was.file || isSaving) return;
+  if (now.name !== was.name) {
+    set({ draft: undefined });
+    return;
+  }
+  if (draft.made === undefined) return;
+  // Undo can bring back the name that it had before.
+  const at = was.file?.variables.findIndex(({ name }) => name === draft.made) ?? -1;
+  const isRenamed = now.file?.variables.length === was.file?.variables.length;
+  const variable = variableNow() ?? (isRenamed ? now.file?.variables[at] : undefined);
+  if (!variable) {
+    set({ draft: undefined });
+    return;
+  }
+  if (!draft.isTouched || files.isGoingBack()) {
+    showSaved(variable);
+    return;
+  }
+  // What was typed here stays, but it is about the one that can have another name by now.
+  const { name: made } = variable;
+  if (made !== draft.made)
+    set({ draft: { ...draft, made, ...(draft.name === draft.made && { name: made }) } });
+});
+// Whether a formula works can change with the other variables.
+useServer.subscribe((now, was) => {
+  if (now.file !== was.file && !isSaving) check();
 });

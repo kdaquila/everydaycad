@@ -362,7 +362,7 @@ function takeOver(id: string) {
   });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useJoint,
   want,
   isChecked: () => !isSliding(),
@@ -383,17 +383,15 @@ const { close, finish, useOk } = makeSaver({
     const { draft } = get();
     if (draft?.id) takeOver(draft.id);
   },
+  settle: takeOver,
   pick(id) {
     made = { kind: "joint", part: "", name: id };
     select(made);
   },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeJoint = () => close();
-/** Makes what is new. */
-export const finishJoint = () => finish();
-export { useOk };
 
 // Keeping up with the file
 

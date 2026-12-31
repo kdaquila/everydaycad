@@ -1,4 +1,3 @@
-import { openFile, useCurrentDocument } from "@/state/file";
 import { useId } from "react";
 
 import type { Part } from "@/format";
@@ -6,11 +5,12 @@ import { TextField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
+import { baseFile, useBaseDocument } from "@/saving/made";
 import { Said } from "@/pieces/Said";
 
 import { manyProblem, type Source, sourcesFor } from "./choices";
 import { problemNow, useLook } from "./look";
-import { useOk, choose, closeInsert, isLosing, whyNotReady } from "./mode";
+import { choose, closeInsert, isLosing, whyNotReady } from "./mode";
 import { type Draft, useInsert } from "./state";
 
 function Choice({ part, isOn, whyNot }: { part: Part; isOn: boolean; whyNot?: string }) {
@@ -93,20 +93,18 @@ function Panel({ draft, sources }: { draft: Draft; sources: Source[] }) {
 
 /** The panel that puts copies of a part into this document. */
 export function InsertTool() {
-  const ok = useOk();
   const { draft } = useInsert();
   const file = useServer((state) => state.file);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   useLook(); // What the engine says can keep it from being saved.
   if (!draft || !file || !document) return null;
   return (
     <ToolPanel
       title={draft.id === undefined ? "Insert part" : "Copy of"}
       onClose={closeInsert}
-      ok={ok}
       needs={whyNotReady(draft)}
     >
-      <Panel draft={draft} sources={sourcesFor(openFile() ?? file, document, draft.id)} />
+      <Panel draft={draft} sources={sourcesFor(baseFile() ?? file, document, draft.id)} />
     </ToolPanel>
   );
 }

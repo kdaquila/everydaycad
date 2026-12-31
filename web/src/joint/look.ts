@@ -1,4 +1,3 @@
-import { currentDocument, openFile } from "@/state/file";
 import type { EcadDocument, EcadFile, Joint } from "@/format";
 import { awake } from "@/state/combining";
 import { makeAsker } from "@/model/asking";
@@ -8,7 +7,8 @@ import type { PartAt, Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useBuilt } from "@/sketch/built";
-import { isSavedBuilt } from "@/saving/savedSolids";
+import { baseDocument, baseFile, madeNow, withMade } from "@/saving/made";
+import { builtBefore, isBaseBuilt } from "@/saving/solidsBefore";
 import { newId, placeParts, putJoint } from "@/state/edits";
 import { settled } from "@/state/removing";
 import { isSame } from "@/isSame";
@@ -49,9 +49,9 @@ export const askWhen = (check: (draft: Draft) => boolean) => (isReady = check);
 /** The file with this joint in it. The same draft gives the same object. */
 function wanted() {
   const { draft } = get();
-  const file = openFile();
+  const file = baseFile();
   // Before that, nobody knows where the other joints have the parts.
-  if (!draft || !file || !isSavedBuilt()) return undefined;
+  if (!draft || !file || !isBaseBuilt()) return undefined;
   if (last?.draft === draft && last.file === file) return last.made;
   const joint = isReady(draft) ? jointNow(draft, file) : undefined;
   // Only its sliders were moved, or something was typed that says the same.
@@ -82,7 +82,7 @@ function roundIn(joint: Joint, { flips = false, halves = false }: Look): Partial
 /** The file with the joint, and with the parts where it puts them. Only the engine knows that. */
 export function want() {
   const { draft, look: answer } = get();
-  const file = openFile();
+  const file = baseFile();
   if (!draft || !file || !answer || !isLooked(answer) || answer.problem) return undefined;
   const joint = jointNow(draft, file);
   if (!joint) return undefined;
@@ -91,17 +91,17 @@ export function want() {
   const flipped = draft.isNearest && (answer.flips || answer.halves) && roundIn(joint, answer);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Every kind can have places.
   const made = { ...joint, ...sits, ...flipped } as Joint;
-  const there = settled(file, draft.documentId, useServer.getState().solids?.placed ?? []);
+  const there = settled(file, draft.documentId, builtBefore()?.placed ?? []);
   const placed = placeParts(there, joinedPlaces(get()) ?? {});
-  return { file: putJoint(placed, draft.documentId, made), step: made.id };
+  return withMade({ file: putJoint(placed, draft.documentId, made), step: made.id });
 }
 
-/** The parts that a new joint moves. */
+/** The parts that the joint moved when it was made. */
 export function movedParts() {
-  const places = get().draft?.id ? undefined : joinedPlaces(get());
+  const places = madeNow() && joinedPlaces(get());
   if (!places) return [];
   const placeOf = savedPlaces();
-  return (currentDocument()?.parts ?? []).filter(
+  return (baseDocument()?.parts ?? []).filter(
     ({ id }) => id in places && !isSame(places[id], placeOf(id)),
   );
 }

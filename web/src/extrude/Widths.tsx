@@ -1,4 +1,3 @@
-import { currentDocument, openFile } from "@/state/file";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 
@@ -7,6 +6,7 @@ import { LabelledRow, NumberField } from "@/pieces/fields";
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { newWidthId, toSize } from "@/state/edits";
+import { baseDocument, baseFile } from "@/saving/made";
 import { inWords, useWorkedOut } from "@/state/workOut";
 import { Said } from "@/pieces/Said";
 
@@ -25,7 +25,7 @@ const SHORT = 1e-5;
 /** Adds one after the others. */
 function addWidth() {
   const { draft } = useExtrude.getState();
-  const [file, document] = [openFile(), currentDocument()];
+  const [file, document] = [baseFile(), baseDocument()];
   if (!draft || !file || !document) return;
   const across = roundness();
   const taken = draft.widths.map(({ id }) => id);

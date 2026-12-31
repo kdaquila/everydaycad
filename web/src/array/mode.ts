@@ -16,6 +16,7 @@ import {
   renameInFormulas,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -42,8 +43,7 @@ import { type Draft, isArraying, type Picking, type ShapeKind, useArray } from "
 
 const { getState: get, setState: set } = useArray;
 
-const stepIn = (id: string | undefined) =>
-  files.currentDocument()?.steps.find((step) => step.id === id);
+const stepIn = (id: string | undefined) => baseDocument()?.steps.find((step) => step.id === id);
 
 // Starting
 
@@ -70,7 +70,7 @@ export function startArray() {
   const isOfWhole = selected.some(({ kind }) => kind === "part");
   begin({
     ...START,
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     of: isOfWhole ? "parts" : "steps",
     repeats: [],
     parts: [],
@@ -84,11 +84,11 @@ export function startArray() {
 
 export const whyNotEditArray = (id: string | undefined) =>
   files.whyNoDocument() ??
-  (files.arrayIn(files.currentDocument(), id) ? undefined : "Select an array in the list first.");
+  (files.arrayIn(baseDocument(), id) ? undefined : "Select an array in the list first.");
 
 export function editArray(id: string | undefined) {
   if (mustWait(() => editArray(id))) return;
-  const document = files.currentDocument();
+  const document = baseDocument();
   const problem = whyNotEditArray(id);
   const step = files.arrayIn(document, id);
   if (problem || !step || !document) say(problem ?? "");
@@ -153,7 +153,7 @@ const nameOf = (id: string) => stepIn(id)?.name ?? id;
 /** A step that is clicked, in the view or in the list. A click on one that is in it takes it out. */
 export function toggleStep(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = stepIn(id);
   if (!draft || !document || !step) return;
   const { repeats, part } = draft;
@@ -194,7 +194,7 @@ export function toggleStep(id: string | undefined) {
 /** The same for a whole part. A copy that another array made stands for that array. */
 export function togglePart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document || id === undefined) return;
   if (!document.parts.some((it) => it.id === id)) return;
   const copy = document.steps.filter(isArrayCopy).find(({ part }) => part === id);
@@ -279,18 +279,20 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useArray,
   ...saving,
   whyNotReady: (draft) => whyNotReady(draft),
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.arrayIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeArray = () => close();
-/** Makes what is new. */
-export const finishArray = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -314,7 +316,7 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.arrayIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
     clear();

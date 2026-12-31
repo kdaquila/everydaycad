@@ -1,4 +1,3 @@
-import { useCurrentDocument } from "@/state/file";
 import type { ThreadSize } from "@/format";
 import { describe } from "@/model/names";
 import { NumberField, SelectField } from "@/pieces/fields";
@@ -6,6 +5,7 @@ import { Outcome, PickedRow } from "@/pieces/picked";
 import { Said } from "@/pieces/Said";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
+import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
 import { sizeProblem } from "@/shell/choices";
 
@@ -13,7 +13,6 @@ import { whyNotReady } from "./choices";
 import { isRound } from "./ends";
 import { faceCalled, type Trouble, useLook } from "./look";
 import {
-  useOk,
   chooseDistance,
   chooseHand,
   choosePitch,
@@ -81,9 +80,8 @@ const Problem = ({ text }: { text: string | undefined }) =>
 
 /** The panel of the thread that is being made or changed. */
 export function ThreadTool() {
-  const ok = useOk();
   const draft = useThread((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const { look, wanted } = useLook();
   useServer((state) => state.solids);
   if (!draft || !document) return null;
@@ -103,7 +101,6 @@ export function ThreadTool() {
       key={id ?? ""}
       title={title ?? "Thread"}
       onClose={closeThread}
-      ok={ok}
       needs={whyNotReady(draft)}
       scrolls
       keepsFocus={!name || draft.isReplacing}

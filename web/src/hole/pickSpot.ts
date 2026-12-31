@@ -1,4 +1,4 @@
-import { savedSolids } from "@/saving/savedSolids";
+import { solidsBefore } from "@/saving/solidsBefore";
 import { hover } from "@/model/selection";
 import { openedUp } from "@/section/shown";
 import { startOn } from "@/sketch/mode";
@@ -30,11 +30,11 @@ const REACH = 8;
 function spotAt(element: HTMLElement, mouse: Mouse) {
   const lens = lensOf(element);
   const { x, y } = pixelIn(element, mouse);
-  const solids = openedUp(savedSolids());
+  const solids = openedUp(solidsBefore());
   const face = pickFace(solids, lens, x, y);
   // Where the view is cut open, there is no face.
   if (!face) return castRay(solids, rayAt(lens, x, y)) ? PICK_SPOT : undefined;
-  const start = startOn(face, savedSolids());
+  const start = startOn(face, solidsBefore());
   if (typeof start === "string") return start;
   const { plane } = start.place;
   const hit = meet(plane, rayAt(lens, x, y));
@@ -51,7 +51,7 @@ function spotAt(element: HTMLElement, mouse: Mouse) {
     : -1;
   if (taken >= 0) return { ...spot, at: draft!.spots[taken]!, taken };
   const { at, name } = landOn(
-    { solid: savedSolids().find(({ id }) => id === spot.part), face: spot.on, plane },
+    { solid: solidsBefore().find(({ id }) => id === spot.part), face: spot.on, plane },
     hit.at,
     {
       isOn: useSketch.getState().isSnapping !== Boolean(mouse.ctrlKey),

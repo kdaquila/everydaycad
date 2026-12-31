@@ -15,7 +15,8 @@ import { CheckField, LabelledRow, NumberField, SelectField } from "@/pieces/fiel
 import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
-import { sketchIn, useCurrentDocument } from "@/state/file";
+import { useBaseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { Said } from "@/pieces/Said";
 
 import {
@@ -30,7 +31,7 @@ import {
   whyNotReady,
 } from "./choices";
 import { isAboutShape, problemNow, useLook } from "./look";
-import { useOk, choose, chooseGoes, chooseOperation, chooseSketch, closeExtrude } from "./mode";
+import { choose, chooseGoes, chooseOperation, chooseSketch, closeExtrude } from "./mode";
 import { type Draft, type Goes, useExtrude } from "./state";
 import { Targets } from "./Targets";
 import { Widths } from "./Widths";
@@ -279,9 +280,8 @@ function Outcome() {
 
 /** The panel of the extrude, revolve, sweep or cut that is being made or changed. */
 export function ExtrudeTool() {
-  const ok = useOk();
   const draft = useExtrude((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   // What can be picked, and what is wrong, change with these.
   const { picking } = useAreas();
   useIsUpToDate(picking?.sketch);
@@ -292,7 +292,6 @@ export function ExtrudeTool() {
     <ToolPanel
       title={name ?? NAMES[draft.kind]}
       onClose={closeExtrude}
-      ok={ok}
       needs={whyNotReady(draft, document)}
       keepsFocus={!draft.sketch || hasTarget(draft) || draft.kind === "sweep"}
       scrolls={draft.kind !== "revolve"}

@@ -9,6 +9,7 @@ import { useServer } from "@/server/store";
 import { selectedStep } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -46,7 +47,7 @@ export const whyNotQuick = files.whyNoDocument;
 /** A pipe needs something to go along. */
 export const whyNotPipe = () =>
   files.whyNoDocument() ??
-  (shownParts().length || files.currentDocument()?.steps.some(({ kind }) => kind === "sketch")
+  (shownParts().length || baseDocument()?.steps.some(({ kind }) => kind === "sketch")
     ? undefined
     : "Draw the path in a sketch first, such as a line.");
 
@@ -66,7 +67,7 @@ export function startQuick(kind: Kind) {
   select(null);
   hover(null);
   useSketch.setState({ isPicking: false, aimed: undefined });
-  const document = files.currentDocument();
+  const document = baseDocument();
   const draft: Draft = {
     ...START,
     ...OWN[kind],
@@ -101,7 +102,7 @@ export const isTurned = (draft: Draft) => draft.reverse !== usual(draft);
 
 /** What it does for a start, and to which part, when it is on this one. */
 function purposeOf(draft: Draft, home: string | undefined): Pick<Draft, "operation" | "part"> {
-  const own = madeBefore(files.currentDocument()).find(({ id }) => id === home);
+  const own = madeBefore(baseDocument()).find(({ id }) => id === home);
   // As with Extrude, what isn't on a part is most likely the next one.
   const operation = draft.isOperationChosen ? draft.operation : own ? "add" : "new";
   return { operation, part: own?.id ?? draft.part };
@@ -141,7 +142,7 @@ export function putAt(spot: Spot) {
 export function chooseOperation(operation: Extrude["operation"]) {
   const { draft } = get();
   if (!draft) return;
-  const problem = whyNotOperation(operation, { kind: "extrude" }, files.currentDocument());
+  const problem = whyNotOperation(operation, { kind: "extrude" }, baseDocument());
   if (problem) {
     say(problem);
     return;
@@ -160,18 +161,15 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useQuick,
   ...saving,
   whyNotReady,
   clear,
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeQuick = () => close();
-/** Makes what is new. */
-export const finishQuick = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -181,7 +179,7 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (document?.id !== draft.documentId) {
     clear();
     return;

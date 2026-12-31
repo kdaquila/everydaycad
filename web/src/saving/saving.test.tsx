@@ -3,15 +3,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { toggleArea } from "@/area/mode";
-import { choose, chooseOperation, editExtrude, startExtrude, startRevolve } from "@/extrude/mode";
+import { choose, chooseOperation, editExtrude, startExtrude } from "@/extrude/mode";
 import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Sketch, Step } from "@/format";
 import { useSelection } from "@/model/selection";
-import { editSketch } from "@/sketch/mode";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
-import { openFile, redo, renameStep, undo, useFile } from "@/state/file";
+import { openFile, redo, renameStep, setMaterial, undo, useFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
@@ -93,94 +92,33 @@ async function start() {
   act(startExtrude);
   await wait(10);
 }
-async function edit() {
-  act(() => editExtrude("plate"));
-  await wait(10);
-}
-const own = () => home().steps[1];
-const press = (key: string, element: Element = document.body) =>
-  fireEvent.keyDown(element, { key });
-const button = (name: string) => screen.queryByRole("button", { name });
 
-test("a new step is only there after OK, as one step to undo", async () => {
+test("a new step is there as soon as it can be, and every change is one step to undo", async () => {
   await start();
-  act(() => chooseOperation("cut"));
-  type("14");
-  await wait(1000);
-  expect(openFile()).toBe(file);
-  fireEvent.click(button("OK")!);
-  expect(last()).toMatchObject({ id: "extrude-1", operation: "cut", extent: { distance: 14 } });
-  expect(draft()).toBeUndefined();
-  expect(useSelection.getState().selected).toMatchObject([{ kind: "step", name: "extrude-1" }]);
-  expect(past()).toBe(1);
-  back();
-  expect(openFile()).toBe(file);
-});
-
-test("Enter makes a new step too, also from a field", async () => {
-  await start();
-  press("Enter");
   expect(last()).toMatchObject({ id: "extrude-1", extent: { distance: 10 } });
+  act(() => chooseOperation("cut"));
+  await wait(400);
+  expect(last()).toMatchObject({ id: "extrude-1", operation: "cut", part: "plate" });
+  act(() => chooseOperation("new"));
+  await wait(400);
+  expect(home().parts).toHaveLength(2);
+  expect(past()).toBe(3);
+
   back();
-  await start();
-  type("12");
-  fireEvent.submit(screen.getByRole("form"));
-  expect(last()).toMatchObject({ id: "extrude-1", extent: { distance: 12 } });
-});
-
-const ways = {
-  "the red X": () => fireEvent.click(button("Cancel")!),
-  Esc: () => press("Escape"),
-  "another tool": () => act(startRevolve),
-  "editing something else": () => act(() => editExtrude("plate")),
-  "a sketch": () => act(() => editSketch("boss")),
-};
-test.each(Object.entries(ways))("%s gives up a new step, without a word", async (_, leave) => {
-  await start();
-  type("14");
-  await wait(1000);
-  leave();
-  await wait(1000);
-  expect(openFile()).toBe(file);
-  expect(past()).toBe(0);
-  expect(useWindow.getState().notice).toBe("");
-  expect(draft()?.distance).not.toBe("14");
-});
-
-test("OK is grey while a new step can't be made, and says why", async () => {
-  answer = solidsWith([{ where: "documents/d/steps/extrude-1", message: "It misses." }]);
-  await start();
-  await wait(400);
-  expect(button("OK")!.getAttribute("aria-disabled")).toBe("true");
-  press("Enter");
-  expect(openFile()).toBe(file);
-  expect(useWindow.getState().notice).toBe("It misses.");
-  expect(draft()).toBeDefined();
-  answer = solidsWith();
-  type("4");
-  await wait(1000);
-  expect(button("OK")!.getAttribute("aria-disabled")).not.toBe("true");
-});
-
-test("what is there already has no OK, and every change is one step to undo", async () => {
-  await edit();
-  expect(button("OK")).toBeNull();
-  expect(button("Cancel")).toBeNull();
-  expect(button("Close")).not.toBeNull();
-  act(() => choose({ distance: "5" }));
-  await wait(400);
-  act(() => choose({ reverse: true }));
-  await wait(400);
-  expect(own()).toMatchObject({ reverse: true, extent: { distance: 5 } });
-  expect(past()).toBe(2);
-  back();
-  expect(draft()).toMatchObject({ distance: "5", reverse: false }); // The panel goes along.
+  expect(last()).toMatchObject({ operation: "cut" });
+  expect(home().parts).toHaveLength(1);
+  expect(draft()).toMatchObject({ operation: "cut" }); // The panel goes along.
   forth();
-  expect(draft()).toMatchObject({ reverse: true });
+  expect(draft()).toMatchObject({ operation: "new" });
+  expect(home().parts).toHaveLength(2);
   back();
   back();
+  expect(draft()).toBeDefined();
+  back(); // This takes back the step itself.
   expect(openFile()).toBe(file);
-  expect(draft()).toMatchObject({ distance: "3" });
+  expect(draft()).toBeUndefined();
+  forth();
+  expect(last()).toMatchObject({ id: "extrude-1", extent: { distance: 10 } });
 });
 
 test("what is typed waits for a pause, and is one step to undo", async () => {
@@ -222,88 +160,103 @@ test("Enter in a field saves, and the next one closes the panel", async () => {
 });
 
 test("what can't work is said, and the file keeps the last that did", async () => {
-  await edit();
-  answer = solidsWith([{ where: "documents/d/steps/plate", message: "It misses." }]);
+  await start();
+  answer = solidsWith([{ where: "documents/d/steps/extrude-1", message: "It misses." }]);
   type("20");
   await wait(1000);
   expect(screen.getByRole("form").textContent).toContain("It misses.");
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
   expect(useWindow.getState().notice).toBe("The last change wasn't kept. It misses.");
 });
 
 test("a number that is no size isn't kept either, which is said on closing", async () => {
-  await edit();
+  await start();
   type("0");
   await wait(1000);
   fireEvent.keyDown(document.body, { key: "Escape" });
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
   expect(useWindow.getState().notice).toBe(
     "The last change wasn't kept. It has to be more than 0.",
   );
 });
 
 test("a drag is saved once the mouse lets go, as one step", async () => {
-  await edit();
+  await start();
   fireEvent.pointerDown(document.body);
   for (const value of ["11", "12", "13"]) {
     act(() => choose({ distance: value }));
     await wait(400);
   }
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
   fireEvent.pointerUp(document.body);
   await wait(400);
-  expect(own()).toMatchObject({ extent: { distance: 13 } });
-  expect(past()).toBe(1);
+  expect(last()).toMatchObject({ extent: { distance: 13 } });
+  expect(past()).toBe(2);
 });
 
-test("a name that the step gets meanwhile stays", async () => {
-  await edit();
-  act(() => renameStep("plate", "Knob"));
+test("a name and a material that the new things got meanwhile stay", async () => {
+  await start();
+  act(() => chooseOperation("new"));
+  await wait(400);
+  const part = home().parts[1]!.id;
+  act(() => renameStep("extrude-1", "Knob"));
+  act(() => setMaterial([part], "brass"));
   act(() => choose({ distance: "6" }));
   await wait(400);
-  expect(own()).toMatchObject({ name: "Knob", extent: { distance: 6 } });
+  expect(last()).toMatchObject({ id: "extrude-1", name: "Knob", extent: { distance: 6 } });
+  expect(home().parts[1]).toMatchObject({ id: part, material: "brass" });
 });
 
-test("when an agent changes the step, the panel shows that and goes on from there", async () => {
-  await edit();
-  const steps = home().steps.with(1, {
-    ...plate,
-    extent: { kind: "distance", distance: 42 },
-  });
-  act(() => useServer.setState({ file: { ...file, documents: [{ ...home(), steps }] } }));
-  expect(draft()).toMatchObject({ distance: "42" });
+test("when an agent changes the new step, the panel shows that and goes on from there", async () => {
+  await start();
+  const now = openFile()!;
+  const changed = {
+    ...now,
+    documents: now.documents.map((each) => ({
+      ...each,
+      steps: each.steps.map((step) =>
+        step.id === "extrude-1" && step.kind === "extrude"
+          ? { ...step, extent: { kind: "distance", distance: 42 } as const }
+          : step,
+      ),
+    })),
+  };
+  act(() => useServer.setState({ file: changed }));
+  expect(draft()).toMatchObject({ id: "extrude-1", distance: "42" });
   act(() => choose({ reverse: true }));
   await wait(400);
-  expect(own()).toMatchObject({ reverse: true, extent: { distance: 42 } });
+  expect(last()).toMatchObject({ reverse: true, extent: { distance: 42 } });
 });
 
 test("Ctrl+Z in a field undoes a change of the file, and not only the text", async () => {
-  await edit();
+  await start();
   type("14");
   await wait(1000);
   act(() => distance().focus());
   fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
-  expect(distance().value).toBe("3");
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
+  expect(distance().value).toBe("10");
   fireEvent.keyDown(distance(), { key: "y", ctrlKey: true });
   expect(distance().value).toBe("14");
   fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
+  fireEvent.keyDown(distance(), { key: "z", ctrlKey: true });
   expect(openFile()).toBe(file);
+  expect(draft()).toBeUndefined();
 });
 
 test("an undo first takes back only what can't be saved", async () => {
-  await edit();
+  await start();
   type("14");
   await wait(1000);
   type("abc +");
   await wait(1000);
   back();
   expect(distance().value).toBe("14");
-  expect(own()).toMatchObject({ extent: { distance: 14 } });
+  expect(last()).toMatchObject({ extent: { distance: 14 } });
   back();
-  expect(own()).toMatchObject({ extent: { distance: 3 } });
+  expect(last()).toMatchObject({ extent: { distance: 10 } });
 });
 
 test("areas that an agent picks after a change here stay", async () => {

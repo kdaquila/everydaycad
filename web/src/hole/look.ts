@@ -1,8 +1,8 @@
-import { currentDocument, openFile } from "@/state/file";
 import { makeLook } from "@/model/stepLook";
-import { savedSolids } from "@/saving/savedSolids";
+import { solidsBefore } from "@/saving/solidsBefore";
 import { startOn } from "@/sketch/mode";
 import type { Start } from "@/sketch/state";
+import { baseDocument, baseFile, withMade } from "@/saving/made";
 
 import { fileWith } from "./choices";
 import { type Draft, isDrilling, type Sizes, useHole } from "./state";
@@ -23,9 +23,10 @@ export const { useLook, problemNow, problemAt, saving, keepUp } = makeLook<keyof
   isOpen: isDrilling,
   want() {
     const { draft } = useHole.getState();
-    const [file, document] = [openFile(), currentDocument()];
+    const [file, document] = [baseFile(), baseDocument()];
     if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-    return fileWith(draft, file, document);
+    const made = fileWith(draft, file, document);
+    return made && withMade(made);
   },
   inSketch: (at) => (at.startsWith("dimensions/") ? "diameter" : undefined),
   inStep: (at) => FIELDS.find(([pattern]) => pattern.test(at))?.[1],
@@ -34,7 +35,7 @@ export const { useLook, problemNow, problemAt, saving, keepUp } = makeLook<keyof
 /** Where the spots of a face are in the view, unless the face is gone. */
 export function placeOn({ on, part }: Pick<Draft, "on" | "part">): Start | undefined {
   if (!on || !part) return undefined;
-  const start = startOn({ kind: "face", part, name: on }, savedSolids());
+  const start = startOn({ kind: "face", part, name: on }, solidsBefore());
   return typeof start === "string" ? undefined : start;
 }
 

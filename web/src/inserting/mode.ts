@@ -89,10 +89,11 @@ function clear() {
   if (isInserting()) set({ draft: undefined });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useInsert,
   ...saving,
   whyNotReady,
+  waitsForChoice: true,
   clear,
   pick(id) {
     const document = files.currentDocument();
@@ -105,11 +106,8 @@ const { close, finish, useOk } = makeSaver({
   },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeInsert = () => close();
-/** Makes what is new. */
-export const finishInsert = () => finish();
-export { useOk };
 
 // Keeping up
 

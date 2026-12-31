@@ -21,6 +21,7 @@ import {
   withNewDrawn,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -41,7 +42,7 @@ export const MOST_SECTIONS = 50;
 
 export const whyNotLoft = () =>
   files.whyNoDocument() ??
-  (files.currentDocument()?.steps.some(({ kind }) => kind === "sketch")
+  (baseDocument()?.steps.some(({ kind }) => kind === "sketch")
     ? undefined
     : "Draw two outlines first, each in a sketch of its own.");
 
@@ -49,7 +50,7 @@ export const whyNotLoft = () =>
 export function startLoft() {
   if (mustWait(() => startLoft())) return;
   const { selected } = useSelection.getState();
-  const document = files.currentDocument();
+  const document = baseDocument();
   begin({
     kind: "loft",
     documentId: document?.id ?? "",
@@ -79,13 +80,13 @@ function begin(draft: Draft) {
 
 export const whyNotEditLoft = (id: string | undefined) =>
   files.whyNoDocument() ??
-  (files.loftIn(files.currentDocument(), id) ? undefined : "Select a loft in the list first.");
+  (files.loftIn(baseDocument(), id) ? undefined : "Select a loft in the list first.");
 
 /** Opens a loft. If the point that it ends in is lost, it asks for another one. */
 export function editLoft(id: string | undefined) {
   if (mustWait(() => editLoft(id))) return;
   const problem = whyNotEditLoft(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.loftIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -136,7 +137,7 @@ export function pickFor(active: Active, replacing?: string) {
 
 export function chooseOperation(operation: Loft["operation"]) {
   const { draft } = get();
-  const problem = draft && whyNotOperation(operation, draft, files.currentDocument());
+  const problem = draft && whyNotOperation(operation, draft, baseDocument());
   if (problem) say(problem);
   else choose({ operation });
 }
@@ -145,7 +146,7 @@ export function chooseOperation(operation: Loft["operation"]) {
 function idFor({ before, sections }: Draft, isIt: (section: LoftSection) => boolean) {
   const was = before?.sections.find(isIt)?.id;
   if (was !== undefined && !sections.some(({ id }) => id === was)) return was;
-  const [file, document] = [files.openFile(), files.currentDocument()];
+  const [file, document] = [files.openFile(), baseDocument()];
   const taken = [...sections, ...(before?.sections ?? [])].map(({ id }) => id);
   return file && document ? newWidthId(file, document, taken, "s") : "s1";
 }
@@ -156,7 +157,7 @@ const outlineOf = ({ sections }: Draft, sketch: string) =>
 /** Goes on to another sketch: all of it, or only one area. A point at the end stays the end. */
 export function addOutline(sketch: string, around?: string[]) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const drawn = files.sketchIn(document, sketch);
   if (!draft || !drawn || outlineOf(draft, sketch)) return;
   if (isAfter({ on: `${sketch}/` }, draft.id)) {
@@ -186,7 +187,7 @@ export function addOutline(sketch: string, around?: string[]) {
 
 /** What it most likely does: a sketch that isn't on a part yet is for the next one. */
 function usualFor(part: string | undefined): Partial<Draft> {
-  const document = files.currentDocument();
+  const document = baseDocument();
   const made = madeBefore(document);
   const home = part && document ? wholeOf(document, part) : undefined;
   const own = made.find(({ id }) => id === home);
@@ -395,22 +396,24 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useLoft,
   ...saving,
-  whyNotReady: (draft) => whyNotReady(draft, files.currentDocument()),
+  whyNotReady: (draft) => whyNotReady(draft, baseDocument()),
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.loftIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
   escape() {
     if (get().draft?.active === "outlines") close();
     else pickFor("outlines"); // It first lets go of what is being picked.
   },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeLoft = () => close();
-/** Makes what is new. */
-export const finishLoft = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -420,7 +423,7 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.loftIn(document, draft.id);
   if (!document || document.id !== draft.documentId || (draft.id && !step)) {
     clear();

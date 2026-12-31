@@ -1,4 +1,3 @@
-import { currentDocument } from "@/state/file";
 import { isSame } from "@/isSame";
 import { hover, type Picked } from "@/model/selection";
 import { madePlanes, nameOf, pickMade, pickOf, pickOrigin } from "@/plane/bases";
@@ -6,6 +5,7 @@ import type { Taken } from "@/plane/state";
 import { notHidden } from "@/hiding/look";
 import { openedUp } from "@/section/shown";
 import { squareAt } from "@/sketch/originPlanes";
+import { baseDocument } from "@/saving/made";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { pickFace, rayAt } from "@/view/pick";
@@ -58,7 +58,7 @@ export function aimMirror(element: HTMLElement, mouse: Mouse | undefined) {
   const { picking, of } = draft;
   const square = mouse && picking === "across" ? squareUnder(element, mouse) : undefined;
   aimAt(square);
-  tell(square ? nameOf(square, currentDocument()) : "");
+  tell(square ? nameOf(square, baseDocument()) : "");
   const face = mouse && picking && !square ? faceUnder(element, mouse) : null;
   if (picking === "across") hover(face && typeof flatOf(face) === "object" ? face : null);
   else hover(face && of === "parts" ? { kind: "part", part: face.part, name: "" } : face);

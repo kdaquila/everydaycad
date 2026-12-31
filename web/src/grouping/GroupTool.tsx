@@ -7,7 +7,7 @@ import { useBuilt } from "@/sketch/built";
 import { areOne, groundedIn, stayingIn } from "@/state/bodies";
 import { useCurrentDocument } from "@/state/file";
 
-import { useOk, closeRigidGroup, togglePart, whyNotDone } from "./mode";
+import { closeRigidGroup, togglePart, whyNotDone } from "./mode";
 import { type Draft, useGrouping } from "./state";
 
 /** What holding these together means for what is there already. */
@@ -71,7 +71,6 @@ function Panel({ draft, document }: { draft: Draft; document: EcadDocument }) {
 
 /** The panel of the rigid group that is being made or changed. */
 export function GroupTool() {
-  const ok = useOk();
   const draft = useGrouping((state) => state.draft);
   const document = useCurrentDocument();
   useServer((state) => state.connection);
@@ -84,7 +83,6 @@ export function GroupTool() {
       key={draft.id ?? "new"}
       title={name ?? "New rigid group"}
       onClose={closeRigidGroup}
-      ok={ok}
       needs={draft.id && !draft.isTouched ? undefined : whyNotDone(draft)}
       // Clicking the parts comes first, and Enter works from the view too.
       keepsFocus

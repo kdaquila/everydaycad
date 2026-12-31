@@ -3,7 +3,8 @@ import { isChosen } from "@/area/mode";
 import { useAreas } from "@/area/state";
 import type { Extrude, Width } from "@/format";
 import { toSize } from "@/state/edits";
-import { sketchIn, currentDocument } from "@/state/file";
+import { baseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 
 import type { Draft, TypedWidth } from "./state";
 
@@ -17,7 +18,7 @@ const [LEAST_SIZE, MOST_SIZE] = [1, 1000];
 /** How wide the picked areas are, if all of them are plain circles. They can differ. */
 export function roundness() {
   const { picking } = useAreas.getState();
-  const sketch = sketchIn(currentDocument(), picking?.sketch);
+  const sketch = sketchIn(baseDocument(), picking?.sketch);
   const areas = areasOf(picking?.sketch).filter((area) => picking && isChosen(area, picking));
   const isRound = areas.every(({ around, outlines }) => {
     const [name, ...others] = new Set(around.map((each) => each.replace(/^-/, "")));

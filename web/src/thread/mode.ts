@@ -8,6 +8,7 @@ import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { awake } from "@/state/combining";
 import { type NewId, newIdOf, renamedVariables, renameInFormulas, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -34,7 +35,7 @@ export function startThread() {
   if (mustWait(() => startThread())) return;
   const { selected } = useSelection.getState();
   begin({
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     pitch: "1",
     isWhole: true,
     distance: "",
@@ -57,13 +58,13 @@ function begin(draft: Draft) {
 
 export const whyNotEditThread = (id: string | undefined) =>
   files.whyNoDocument() ??
-  (files.threadIn(files.currentDocument(), id) ? undefined : "Select a thread in the list first.");
+  (files.threadIn(baseDocument(), id) ? undefined : "Select a thread in the list first.");
 
 /** Opens a thread. If its face is lost, it asks for another one. */
 export function editThread(id: string | undefined) {
   if (mustWait(() => editThread(id))) return;
   const problem = whyNotEditThread(id);
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.threadIn(document, id);
   if (problem || !step || !document) {
     say(problem ?? "");
@@ -156,7 +157,7 @@ export function chooseRound(thing: Picked | null) {
     say("That face isn't at an end of the round one. Click one that touches it there.");
   else if (!isRound(face)) say(`That isn't a round face. ${PICK_ROUND}`);
   else if (draft.id && part !== draft.part) {
-    const own = files.currentDocument()?.parts.find(({ id }) => id === draft.part)?.name;
+    const own = baseDocument()?.parts.find(({ id }) => id === draft.part)?.name;
     say(`That is a face of another part. This thread is on ${own ?? "one part"}.`);
   } else {
     say("");
@@ -200,18 +201,20 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useThread,
   ...saving,
   whyNotReady: (draft) => whyNotReady(draft),
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.threadIn(baseDocument(), id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeThread = () => close();
-/** Makes what is new. */
-export const finishThread = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -230,7 +233,7 @@ const chosen = ({ face, size, pitch, isWhole, start, distance, isLeft }: Draft) 
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = files.threadIn(document, draft.id);
   if (document?.id !== draft.documentId || (draft.id && !step)) {
     clear();

@@ -14,7 +14,8 @@ import { type DrawnLine, linesOf } from "@/sketch/lines";
 import { meet, planeOf, toSpace } from "@/sketch/plane";
 import { useSketch } from "@/sketch/state";
 import { outlinesOf } from "@/state/edits";
-import { sketchIn, currentDocument } from "@/state/file";
+import { baseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { CORNER_REACH, EDGE_REACH, type Lens, rayAt } from "@/view/pick";
@@ -59,7 +60,7 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lensOf(element), x, y);
   const { sketches } = useBuilt.getState();
-  const found = notHidden(currentDocument()?.steps ?? []).flatMap((step) => {
+  const found = notHidden(baseDocument()?.steps ?? []).flatMap((step) => {
     const shape = step.kind === "sketch" ? sketches.get(step.id) : undefined;
     if (!shape || isAfter({ on: `${step.id}/` }, draft.id)) return [];
     const spot = meet(planeOf(shape.plane), ray);
@@ -78,7 +79,7 @@ function areaUnder(draft: Draft, element: HTMLElement, mouse: Mouse) {
 
 /** The lines around an outline, and where they are. */
 function drawnAround(section: OutlineSection) {
-  const sketch = sketchIn(currentDocument(), section.sketch);
+  const sketch = sketchIn(baseDocument(), section.sketch);
   const shape = useBuilt.getState().sketches.get(section.sketch);
   if (!sketch || !shape) return undefined;
   const ids = new Set(
@@ -226,7 +227,7 @@ function pointUnder(element: HTMLElement, mouse: Mouse) {
 export function aimLoft(element: HTMLElement, mouse: Mouse | undefined) {
   const { draft } = useLoft.getState();
   if (!draft) return;
-  const document = currentDocument();
+  const document = baseDocument();
   if (draft.active === "point") {
     const { isThing, base, why } = mouse ? pointUnder(element, mouse) : {};
     const isFit = base && !why;

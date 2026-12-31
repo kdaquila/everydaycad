@@ -1,5 +1,5 @@
 import { useServer } from "@/server/store";
-import { isSavedBuilt } from "@/saving/savedSolids";
+import { isBaseBuilt } from "@/saving/solidsBefore";
 import { currentDocument } from "@/state/file";
 
 /**
@@ -16,4 +16,4 @@ export function whyNotPlaced() {
 }
 
 /** Whether the engine still has to say it. */
-export const isUnbuilt = () => Boolean(currentDocument()?.joints.length) && !isSavedBuilt();
+export const isUnbuilt = () => Boolean(currentDocument()?.joints.length) && !isBaseBuilt();

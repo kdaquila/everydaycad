@@ -14,7 +14,8 @@ import { originUnder } from "@/revolve/pickAxis";
 import { openedUp, visibleSolids } from "@/section/shown";
 import { solvedIn } from "@/sketch/built";
 import { toSpace } from "@/sketch/plane";
-import { sketchIn, currentDocument } from "@/state/file";
+import { baseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { type CopyNumber, isArrayCopy, loosePoints, toCopyNumber } from "@/state/repeating";
 import { say, useWindow } from "@/state/window";
 import { aimPath, clickPath } from "@/sweep/pickPath";
@@ -93,7 +94,7 @@ function copyUnder(lens: Lens, x: number, y: number) {
   const dot = closest(dots, CORNER_REACH);
   if (dot !== undefined) return dot;
   const { preview } = usePreview.getState();
-  const home = preview?.file.documents.find(({ id }) => id === currentDocument()?.id);
+  const home = preview?.file.documents.find(({ id }) => id === baseDocument()?.id);
   return copyOf(pickFace(visibleSolids(), lens, x, y), preview?.step, home);
 }
 
@@ -172,14 +173,14 @@ export function aimArray(element: HTMLElement, mouse: Mouse | undefined) {
     const axis = typeof taken === "object" ? taken : undefined;
     const isThing = found !== null && "kind" in found;
     aimAt(axis ? { axis } : {});
-    tell(axis && !isThing ? nameOf(axis, currentDocument()) : "");
+    tell(axis && !isThing ? nameOf(axis, baseDocument()) : "");
     hover(isThing && axis ? found : null);
     return;
   }
   if (picking === "point") {
     const point = pointUnder(lens, x, y);
     aimAt(point === undefined ? {} : { point });
-    const sketch = sketchIn(currentDocument(), point?.split("/")[0]);
+    const sketch = sketchIn(baseDocument(), point?.split("/")[0]);
     tell(sketch ? `Point in ${sketch.name}` : "");
     hover(null);
     return;

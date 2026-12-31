@@ -12,7 +12,6 @@ import { Said } from "@/pieces/Said";
 
 import { isInView, nameOf, ORIGIN_AXES, pickOrigin } from "./bases";
 import {
-  useOk,
   askFor,
   choose,
   chooseSide,
@@ -280,7 +279,6 @@ function Fields({ draft }: { draft: Draft }) {
 
 /** The panel of the plane, axis, point or UCS that is being made or changed. */
 export function PlaneTool() {
-  const ok = useOk();
   const draft = usePlane((state) => state.draft);
   const document = useCurrentDocument();
   if (!draft) return null;
@@ -293,7 +291,6 @@ export function PlaneTool() {
       key={id ?? `new ${kind}`}
       title={name ?? `New ${CALLED[kind].word}`}
       onClose={closePlacing}
-      ok={ok}
       keepsFocus={!picks.some(Boolean)}
     >
       <From draft={draft} />

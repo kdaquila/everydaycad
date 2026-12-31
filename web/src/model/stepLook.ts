@@ -5,6 +5,7 @@ import type { EcadFile, Sketch } from "@/format";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { currentDocument, useFile } from "@/state/file";
+import { lastSaved } from "@/saving/made";
 
 import { makeAsker } from "./asking";
 import { isSameShape } from "./isSameShape";
@@ -99,6 +100,9 @@ export function makeLook<Field extends string>({
     };
   }
 
+  /** With what is in the panel, or else as it was saved last. */
+  const wantNow = (): Wanted | undefined => want() ?? lastSaved(undefined);
+
   const { ask, forget } = makeAsker(
     () => get().wanted?.file,
     (file, solids) => {
@@ -116,7 +120,7 @@ export function makeLook<Field extends string>({
 
   function keepUp() {
     const { wanted, look } = get();
-    const next = isOpen() ? want() : undefined;
+    const next = isOpen() ? wantNow() : undefined;
     if (!next) {
       if (!wanted && !look) return;
       forget();
@@ -139,7 +143,7 @@ export function makeLook<Field extends string>({
 
   /** What `makeSaver` has to know of it. */
   const saving = {
-    want,
+    want: wantNow,
     isChecked(file: EcadFile) {
       const { wanted, look } = get();
       return look !== undefined && look.file === wanted?.file && isSameShape(wanted.file, file);

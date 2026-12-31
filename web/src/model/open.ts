@@ -1,3 +1,5 @@
+import { baseDocument } from "@/saving/made";
+import { builtBefore } from "@/saving/solidsBefore";
 import { useMemo } from "react";
 
 import { isMoved } from "@/move/placing";
@@ -180,7 +182,7 @@ export const places = (): PlaceOf =>
 
 /** Where they are without what is being made, such as a joint. */
 export const savedPlaces = (): PlaceOf =>
-  placesIn(currentDocument(), undefined, useServer.getState().solids?.placed);
+  placesIn(baseDocument(), undefined, builtBefore()?.placed);
 
 // What there is to see
 

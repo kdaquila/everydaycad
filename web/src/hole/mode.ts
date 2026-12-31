@@ -1,4 +1,4 @@
-import { savedSolids } from "@/saving/savedSolids";
+import { solidsBefore } from "@/saving/solidsBefore";
 import type { EcadFile, Position } from "@/format";
 import { isSame } from "@/isSame";
 import { shownParts } from "@/model/open";
@@ -17,6 +17,7 @@ import {
   toSize,
   withNewIds,
 } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -61,7 +62,7 @@ export function spotClicked(): Aimed | undefined {
   if (!thing || others.length || !clicked || !isSame(thing, clicked.spotted.thing))
     return undefined;
   const { part, name: on } = thing;
-  const start = savedSolids().includes(clicked.solid) ? placeOn({ on, part }) : undefined;
+  const start = solidsBefore().includes(clicked.solid) ? placeOn({ on, part }) : undefined;
   if (thing.kind !== "face" || !start) return undefined;
   // About how much a pixel is, as the view fills most of the window.
   const pixel = (2 * halfHeight(useView.getState().pose)) / window.innerHeight;
@@ -92,7 +93,7 @@ export function startHole() {
     headDepth: "",
     angle: "90",
     ...sizesFor(START),
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     spots: [],
     goes: "all",
     distance: "10",
@@ -188,18 +189,15 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useHole,
   ...saving,
   whyNotReady,
   clear,
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeHole = () => close();
-/** Makes what is new. */
-export const finishHole = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -209,7 +207,7 @@ let followed = useServer.getState().newIds;
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (document?.id !== draft.documentId) clear();
   else if (draft.part && !document.parts.some(({ id }) => id === draft.part))
     set({ draft: { ...draft, on: undefined, part: undefined, spots: [] }, aimed: undefined });

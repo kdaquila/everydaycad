@@ -4,6 +4,7 @@ import { cancelPickAgain } from "@/model/pickAgain";
 import { hover, select, useSelection } from "@/model/selection";
 import { meshesNow, whyNotWith } from "@/model/works";
 import { partsWith } from "@/move/mode";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import { useServer } from "@/server/store";
@@ -88,7 +89,7 @@ function change(chosen: Partial<Draft>) {
 /** A part that is clicked, in the view or in the list. A click on one that is used leaves it out. */
 export function pickPart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document || id === undefined) return;
   const { part, others } = draft;
   if (others.some((it) => it.part === id)) leaveOut(id);
@@ -160,7 +161,7 @@ function clear() {
   set({ draft: undefined });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useCombine,
   ...saving,
   whyNotReady,
@@ -169,13 +170,15 @@ const { close, finish, useOk } = makeSaver({
     return Boolean(draft?.isTouched && !whyNotReady(draft) && isUnplaced());
   },
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = combineIn(id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeCombine = () => close();
-/** Makes what is new. */
-export const finishCombine = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -195,7 +198,7 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = combineIn(draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
     clear();

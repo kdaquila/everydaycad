@@ -1,5 +1,5 @@
-import { currentDocument, openFile } from "@/state/file";
 import { makeLook } from "@/model/stepLook";
+import { baseDocument, baseFile, withMade } from "@/saving/made";
 
 import { fileWith } from "./choices";
 import { isQuick, type Kind, SIZES, type Sizes, useQuick } from "./state";
@@ -21,9 +21,10 @@ export const { useLook, problemNow, problemAt, saving, keepUp } = makeLook<keyof
   isOpen: isQuick,
   want() {
     const { draft } = useQuick.getState();
-    const [file, document] = [openFile(), currentDocument()];
+    const [file, document] = [baseFile(), baseDocument()];
     if (!draft || !file || !document || document.id !== draft.documentId) return undefined;
-    return fileWith(draft, file, document);
+    const made = fileWith(draft, file, document);
+    return made && withMade(made);
   },
   // The dimensions of the sizes come first, in the order of the panel. The others are its place.
   inSketch(at, { dimensions }) {

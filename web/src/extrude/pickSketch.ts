@@ -5,7 +5,8 @@ import type { AreaShape, SketchPlane } from "@/server/messages";
 import { notHidden } from "@/hiding/look";
 import { useBuilt } from "@/sketch/built";
 import { meet, planeOf } from "@/sketch/plane";
-import { sketchIn, currentDocument } from "@/state/file";
+import { baseDocument } from "@/saving/made";
+import { sketchIn } from "@/state/file";
 import { useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { rayAt } from "@/view/pick";
@@ -34,7 +35,7 @@ function under(element: HTMLElement, mouse: { x: number; y: number }): Aimed | u
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lensOf(element), x, y);
   const { sketches } = useBuilt.getState();
-  const found = notHidden(currentDocument()?.steps ?? []).flatMap((step) => {
+  const found = notHidden(baseDocument()?.steps ?? []).flatMap((step) => {
     const shape = step.kind === "sketch" ? sketches.get(step.id) : undefined;
     const spot = shape && meet(planeOf(shape.plane), ray);
     const area = spot && areaAt(areasOf(step.id), spot.at);
@@ -49,7 +50,7 @@ export function aimSketch(element: HTMLElement, mouse: { x: number; y: number } 
   const aimed = mouse && under(element, mouse);
   if (aimed?.area === useAimed.getState().aimed?.area) return;
   useAimed.setState({ aimed });
-  const name = sketchIn(currentDocument(), aimed?.sketch)?.name;
+  const name = sketchIn(baseDocument(), aimed?.sketch)?.name;
   useWindow.setState({ hovered: name ? `Area of ${name}` : "" });
 }
 

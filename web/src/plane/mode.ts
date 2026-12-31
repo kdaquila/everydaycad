@@ -17,6 +17,7 @@ import {
   withNewIds,
 } from "@/state/edits";
 import { makeLook } from "@/model/stepLook";
+import { baseDocument, baseFile, madeNow, withMade } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -152,6 +153,9 @@ export const type = (typed: Partial<Draft>) => {
   if (draft) set({ draft: { ...draft, ...typed, isTouched: true } });
 };
 
+/** The step of this draft, also if it was only just made. */
+export const ownId = ({ id }: Pick<Draft, "id">) => id ?? madeNow()?.id;
+
 /** Whether something that was picked is gone. It comes back if that does. */
 export const isLost = (pick: Taken) => pick.isGone === true || !isInFile(pick);
 
@@ -166,7 +170,7 @@ export function choose(pick: Taken | string, at?: Position) {
     say(pick);
     return;
   }
-  if (isAfter(pick, draft.id)) {
+  if (isAfter(pick, ownId(draft))) {
     say(`That was made after this ${CALLED[draft.kind].word}. Pick something from before.`);
     return;
   }
@@ -388,7 +392,7 @@ function clear() {
 /** The file with it. */
 function want() {
   const { draft } = get();
-  const [file, document] = [files.openFile(), files.currentDocument()];
+  const [file, document] = [baseFile(), baseDocument()];
   if (!draft || !file || document?.id !== draft.documentId || whyNotPlaced(draft)) return undefined;
   const placing = placingOf(draft);
   if (!placing) return undefined;
@@ -397,7 +401,7 @@ function want() {
   const part = draft.picks.find((pick) => pick?.part !== undefined)?.part;
   const next = addMarker(file, document.id, { ...placing, name, part });
   const step = next.documents.find(({ id }) => id === document.id)?.steps.at(-1)?.id;
-  return step === undefined ? undefined : { file: next, step };
+  return step === undefined ? undefined : withMade({ file: next, step });
 }
 
 /** Plain numbers are worked out here, but only the engine knows what a formula comes to. */
@@ -416,7 +420,7 @@ usePlane.subscribe((now, was) => {
   if (now.draft !== was.draft) look.keepUp();
 });
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: usePlane,
   want,
   isChecked(file) {
@@ -427,6 +431,21 @@ const { close, finish, useOk } = makeSaver({
   whyNotReady: whyNotPlaced,
   watch: look.saving.watch,
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = files.markerIn(files.currentDocument(), id);
+    if (draft && step)
+      set({
+        draft: {
+          ...draft,
+          id,
+          before: step.place,
+          ...typedIn(step.place),
+          ...picksOf(step),
+          isTouched: false,
+        },
+      });
+  },
   pick(id) {
     const step = files.markerIn(files.currentDocument(), id);
     if (!step) return;
@@ -435,11 +454,8 @@ const { close, finish, useOk } = makeSaver({
   },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closePlacing = () => close();
-/** Makes what is new. */
-export const finishPlacing = () => finish();
-export { useOk };
 
 // Keeping up with the file
 

@@ -10,9 +10,9 @@ export interface Panel {
    * done, and gives back that it waits.
    */
   waitsFor?: (then: () => void) => boolean;
-  /** Whether it holds something that isn't in the file and can't be saved right now. */
-  isUnsaved?: () => boolean;
-  /** Closes it. Changes stay, and something new is given up. When another tool takes its place, `isGivingWay`. */
+  /** Whether it holds something that can't be saved before the engine has answered. */
+  isWaiting?: () => boolean;
+  /** Closes it, and keeps all that was done. When another tool takes its place, `isGivingWay`. */
   close: (isGivingWay: boolean) => void;
   /** What Enter does in the view, if that isn't closing it. */
   enter?: () => void;
@@ -39,11 +39,11 @@ const openOne = () => {
 export const isPanelOpen = () => openOne() !== undefined;
 
 /** Whether something in a panel would be lost if the page closed now. */
-export const isPanelUnsaved = () => panels.some((panel) => panel.isOpen() && panel.isUnsaved?.());
+export const isPanelWaiting = () => panels.some((panel) => panel.isOpen() && panel.isWaiting?.());
 
 const isInWay = (panel: Panel, isBeside: boolean) => panel.isOpen() && !(isBeside && panel.hasRoom);
 
-/** Makes room for another tool. `isBeside` is for one that can be beside a sketch. */
+/** Makes room for another tool. Nothing is lost by it. `isBeside` is for one that can be beside a sketch. */
 export function giveWay(isBeside = false) {
   for (const panel of panels) if (isInWay(panel, isBeside)) panel.close(true);
 }

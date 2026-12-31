@@ -9,6 +9,7 @@ import { isAfter } from "@/plane/bases";
 import { useServer } from "@/server/store";
 import { stopPicking } from "@/sketch/mode";
 import { isMarker, type NewId, newIdOf, withNewIds } from "@/state/edits";
+import { baseDocument } from "@/saving/made";
 import { mustWait } from "@/saving/panels";
 import { makeSaver } from "@/saving/saver";
 import * as files from "@/state/file";
@@ -34,11 +35,10 @@ import { type Draft, isMirroring, type Picking, useMirroring } from "./state";
 
 const { getState: get, setState: set } = useMirroring;
 
-const stepIn = (id: string | undefined) =>
-  files.currentDocument()?.steps.find((step) => step.id === id);
+const stepIn = (id: string | undefined) => baseDocument()?.steps.find((step) => step.id === id);
 
 /** The step, if it is a mirror or makes a mirror image. */
-function mirrorIn(id: string | undefined, document = files.currentDocument()) {
+function mirrorIn(id: string | undefined, document = baseDocument()) {
   const step = document?.steps.find((each) => each.id === id);
   return isMirror(step) || isMirrorImage(step) ? step : undefined;
 }
@@ -80,7 +80,7 @@ export function startMirror() {
   const only = shown.length === 1 ? shown[0] : undefined;
   const picked = selected.find(({ kind }) => kind === "part")?.part;
   const draft: Draft = {
-    documentId: files.currentDocument()?.id ?? "",
+    documentId: baseDocument()?.id ?? "",
     of: isOfSteps ? "steps" : "parts",
     part: isOfSteps ? undefined : (picked ?? flat[0]?.part ?? only),
     isNew: false,
@@ -97,7 +97,7 @@ export const whyNotEditMirror = (id: string | undefined) =>
 
 export function editMirror(id: string | undefined) {
   if (mustWait(() => editMirror(id))) return;
-  const document = files.currentDocument();
+  const document = baseDocument();
   const problem = whyNotEditMirror(id);
   const step = mirrorIn(id);
   if (problem || !step || !document) say(problem ?? "");
@@ -137,7 +137,7 @@ const LATE_PART = "That is made after this, so it can't be mirrored by it.";
 /** A step that is clicked, in the view or in the list. A click on one that is in it takes it out. */
 export function toggleStep(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = stepIn(id);
   if (!draft || !document || !step) return;
   const { repeats, part } = draft;
@@ -168,7 +168,7 @@ export function toggleStep(id: string | undefined) {
 /** The part to mirror. A mirror that joins stays on its part. */
 export function choosePart(id: string | undefined) {
   const { draft } = get();
-  const document = files.currentDocument();
+  const document = baseDocument();
   if (!draft || !document?.parts.some((it) => it.id === id)) return;
   if (draft.id && !draft.isNew) {
     say("This mirror belongs to its part. For another part, make a new one.");
@@ -218,18 +218,20 @@ function clear() {
   useWindow.setState({ hovered: "" });
 }
 
-const { close, finish, useOk } = makeSaver({
+const { close } = makeSaver({
   useDraft: useMirroring,
   ...saving,
   whyNotReady: (draft) => whyNotReady(draft),
   clear,
+  settle(id) {
+    const { draft } = get();
+    const step = mirrorIn(id);
+    if (draft && step) set({ draft: draftOf(step, draft.documentId) });
+  },
 });
 
-/** Closes the panel. Changes to something that was there stay, and something new is given up. */
+/** Closes the panel. All that was done stays. */
 export const closeMirror = () => close();
-/** Makes what is new. */
-export const finishMirror = () => finish();
-export { useOk };
 
 // Keeping up with the file
 
@@ -256,7 +258,7 @@ useSelection.subscribe(({ selected }, was) => {
 function follow() {
   const { draft } = get();
   if (!draft || useServer.getState().newIds !== followed) return; // It gets its new ids first.
-  const document = files.currentDocument();
+  const document = baseDocument();
   const step = mirrorIn(draft.id);
   if (document?.id !== draft.documentId || (draft.id !== undefined && !step)) {
     clear();

@@ -1,4 +1,3 @@
-import { useCurrentDocument } from "@/state/file";
 import { useWorth } from "@/model/worth";
 import { NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
@@ -7,12 +6,12 @@ import { Tip } from "@/pieces/Tip";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useServer } from "@/server/store";
+import { useBaseDocument } from "@/saving/made";
 import { Said } from "@/pieces/Said";
 
 import { problemsIn, whyNotReady } from "./choices";
 import { placeOn, problemAt, problemNow, useLook } from "./look";
 import {
-  useOk,
   choose,
   chooseFit,
   chooseKind,
@@ -111,9 +110,8 @@ function SizeField({
 
 /** The panel of the holes that are being made. */
 export function HoleTool() {
-  const ok = useOk();
   const draft = useHole((state) => state.draft);
-  const document = useCurrentDocument();
+  const document = useBaseDocument();
   const state = useLook(); // What the engine found.
   useWorth(); // And what formulas come to.
   if (!draft || !document) return null;
@@ -122,7 +120,6 @@ export function HoleTool() {
     <ToolPanel
       title="Quick hole"
       onClose={closeHole}
-      ok={ok}
       needs={whyNotReady(draft)}
       // Clicking more spots comes first, and Enter works from the view too.
       keepsFocus
