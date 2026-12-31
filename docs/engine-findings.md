@@ -256,6 +256,7 @@ The plainest case is a block on a plate, with two edges at its foot and the upri
 | All three in one step | 120 |
 | The upright one, then one or both of the foot | 120 and 120 |
 | Both of the foot, then the upright one | 120 |
+| One of the foot and the upright one, in one step | 120 |
 | **One of the foot, then the upright one** | **6** |
 | One of the foot, then the other two in one step | 0 |
 

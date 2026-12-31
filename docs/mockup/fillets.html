@@ -2,23 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Mockup: the limits of fillets and chamfers</title>
+<title>Mockup: when a fillet or chamfer fails</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
 /* The colors and sizes are those of web/src/theme.css. The 3D views are pictures of the app itself. */
-:root{color-scheme:dark;--ink:#eceeef;--dim:#a9afb4;--error:#ff9d97;--red:#d9534f;--amber:#e0a03a}
+:root{color-scheme:dark;--ink:#eceeef;--dim:#a9afb4;--error:#ff9d97;--red:#d9534f}
 *{box-sizing:border-box}
 body{margin:0 auto;padding:20px;width:1180px;background:#17191a;color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif}
 section{margin-bottom:28px}
 h2{margin:0 0 2px;font-size:19px;font-weight:600}
 .now{margin:0 0 10px;color:var(--dim)}
-.view{position:relative;height:470px;background:#3b4045;border-radius:8px;overflow:hidden}
-.view img{position:absolute;left:0;top:0;width:760px;height:470px;mask-image:linear-gradient(90deg,#000 88%,transparent)}
-.view svg{position:absolute;left:0;top:0;width:760px;height:470px}
-.view .panel{position:absolute;left:830px;top:40px}
-.row{display:flex;gap:28px;align-items:start}
-.row h3{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--dim)}
 .panel{width:252px;background:#24272a;border-radius:8px;box-shadow:0 10px 34px #000a,0 0 0 1px #0008}
 .panel header{display:flex;height:36px;align-items:center;justify-content:space-between;padding:0 12px;background:#1a1c1e;border-radius:8px 8px 0 0;font-weight:600}
 .panel header span{color:var(--dim);font-weight:400}
@@ -35,8 +29,7 @@ h2{margin:0 0 2px;font-size:19px;font-weight:600}
 .size i{flex:1;height:32px;padding:5px 8px;border:1px solid #45494d;border-radius:5px;background:#1a1c1e;color:var(--ink);font-style:normal}
 .size.bad i{border-color:var(--red)}
 .panel p{margin:0;font-size:13px;line-height:1.35}
-.no{color:var(--error)}.warn{color:var(--amber)}.wait{color:var(--dim)}
-.add{color:var(--dim)}
+.no{color:var(--error)}.wait{color:var(--dim)}
 #messages{display:grid;grid-template-columns:1fr 1fr;gap:26px 24px}
 .shot{position:relative;height:384px;background:#3b4045;border-radius:8px;overflow:hidden}
 .shot img{width:354px;height:384px;object-fit:cover;mask-image:linear-gradient(90deg,#000 88%,transparent)}
@@ -96,22 +89,6 @@ h2{margin:0 0 2px;font-size:19px;font-weight:600}
       <div class="f"><span>Edges</span><div><div class="edge">Corner of Plate<span>✕</span></div><div class="edge">Corner of Plate<span>✕</span></div><div class="edge">Corner of Plate<span>✕</span></div><div class="edge">Corner of Plate<span>✕</span></div><div class="edge">Top of Plate<span>✕</span></div><div class="edge">Top of Plate<span>✕</span></div><div class="edge">Top of Plate<span>✕</span></div><div class="edge">Top of Plate<span>✕</span></div><div class="edge">Top of Block<span>✕</span></div><div class="edge">Top of Block<span>✕</span></div><div class="edge">Top of Block<span>✕</span></div><div class="edge bad">Corner of Block<span>✕</span></div><p class="no">Open CASCADE can't round "Corner of Block" after Fillet 1, which ends beside it. It works if you add this edge to Fillet 1 instead.</p><div class="more">Click to add more</div></div></div><div class="f"><span>Radius</span><div><div class="size"><i>3</i>mm</div></div></div></div></div></div></div></div></div>
   <div><h2>The other messages</h2><p class="now">In the same place, under the edge.</p>
     <div class="others"><div><h3>While it looks for the reason</h3><div class="panel"><div class="in"><div class="edge">Corner of Block<span>✕</span></div><p class="wait">This doesn't work so far. Looking for the reason…</p></div></div></div><div><h3>In the way, and nothing helped</h3><div class="panel"><div class="in"><div class="edge bad">Corner of Block<span>✕</span></div><p class="no">Open CASCADE can't round "Corner of Block" after Fillet 1, which ends beside it. No size that was tried works.</p></div></div></div><div><h3>Together, but a smaller size works</h3><div class="panel"><div class="in"><div class="edge bad">Top of Block<span>✕</span></div><p class="no">"Top of Block" can't be rounded by 12 mm together with the other edges here. All of them work up to about 10 mm.</p></div></div></div><div><h3>Together, and nothing helped</h3><div class="panel"><div class="in"><div class="edge bad">Corner of Block<span>✕</span></div><p class="no">Open CASCADE can't round "Corner of Block" together with the other edges here. No size that was tried works.</p></div></div></div></div></div>
-</section>
-
-<section id="corner">
-  <h2>A separate question: a note on poor corners</h2>
-  <p class="now">This fillet works, so it isn't part of the messages above. Now the app says nothing. With this it would add a note, and a ring around each of those corners while the panel is open.</p>
-  <div class="view">
-    <img src="fillets/corner.webp" alt="A block with slanted sides and all edges rounded. Each corner of its top has a small notch.">
-    <svg viewBox="0 0 760 470" fill="none" stroke="#e0a03a" stroke-width="2.5" aria-hidden="true"><circle cx="194" cy="98" r="15"/><circle cx="299" cy="32" r="15"/><circle cx="569" cy="98" r="15"/><circle cx="488" cy="183" r="15"/></svg>
-    <div class="panel"><header>Fillet 2<span>✕</span></header><div class="in">
-      <div class="kinds"><b>Fillet</b><span>Chamfer</span></div>
-      <div class="f"><span>Edges</span><div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="edge">Top of Cap<span>✕</span></div><div class="more">Click to add more</div></div></div>
-      <div class="f"><span>Radius</span><div><div class="size"><i>3</i>mm</div></div></div>
-      <div class="add">+ Another size</div>
-      <p class="warn">This leaves a small notch at 4 corners. They come out clean if you add these edges to Fillet 1 instead.</p>
-    </div></div>
-  </div>
 </section>
 
 </body>
