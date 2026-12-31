@@ -491,6 +491,8 @@ class _Loop(ABC):
         self.corners = corners
         self._drawn = drawn
         self._plane = plane
+        directions = plane.origin, plane.x_dir, plane.y_dir, plane.z_dir
+        self._axes = [tuple(each) for each in directions]
         self._builder = BRep_Builder()
 
     @abstractmethod
@@ -531,9 +533,14 @@ class _Loop(ABC):
         ]
 
     def place(self, at: complex, height: float) -> Vector:
-        plane = self._plane
-        place = plane.origin + plane.x_dir * at.real + plane.y_dir * at.imag
-        return place + plane.z_dir * height
+        # In plain numbers, as curves ask for thousands of these.
+        (ox, oy, oz), (ax, ay, az), (bx, by, bz), (cx, cy, cz) = self._axes
+        x, y = at.real, at.imag
+        return Vector(
+            ox + ax * x + bx * y + cx * height,
+            oy + ay * x + by * y + cy * height,
+            oz + az * x + bz * y + cz * height,
+        )
 
     def _edge(
         self,
