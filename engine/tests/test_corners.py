@@ -138,6 +138,20 @@ def test_a_size_of_0_has_no_side(plate: Plate):
     assert sides(other) == {"horizontal": None}
 
 
+def test_a_size_that_was_0_gets_its_side_with_the_new_one(plate: Plate):
+    sketch, center = plate.dot(40, 25)
+    size = sketch.dimension(center, CORNER, kind="horizontal", value=0)
+    assert sides(sketch) == {"horizontal": None}
+    sketch.set_dimension(size, 5)
+    off = sketch.places[center][0] - 40
+    assert abs(off) == near(5)
+    assert sides(sketch) == {"horizontal": "x" if off > 0 else "-x"}
+    for wide in (60, 36, 5):
+        plate.change(wide=wide)
+        assert plate.model.problems == []
+        assert sketch.places[center][0] == near(wide + off)
+
+
 def test_an_older_file_gets_sides_at_the_first_change(tmp_path: Path):
     plate = Plate()
     sketch, center = plate.dot(42, 25)

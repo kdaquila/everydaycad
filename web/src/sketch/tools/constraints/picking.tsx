@@ -197,14 +197,28 @@ function isOnUcs({ event }: Spot) {
   });
 }
 
-/** Why a constraint or dimension can't use what is under the mouse outside the sketch, or nothing. */
-export function whyNotUnder(sketch: Sketch, spot: Spot): string | undefined {
+const ONLY_A_POINT =
+  "That axis goes through the sketch, so it is only a point here. Pick something straight.";
+
+/**
+ * Why a constraint or dimension can't use what is under the mouse outside the sketch, or nothing. `kinds` is
+ * what the tool can take.
+ */
+export function whyNotUnder(
+  sketch: Sketch,
+  spot: Spot,
+  kinds: Kind[] = ["point"],
+): string | undefined {
   if (itemUnder(sketch, spot)) return undefined;
   const document = currentDocument();
   const whyNot = (name: string) =>
     whyNotTie(document, sketch, name) ?? whyNotDrawn(sketch, name) ?? whyNotMarker(sketch, name);
   const [name] = drawnUnder(spot, { hasMarkers: true });
-  if (name !== undefined) return whyNot(name);
+  if (name !== undefined) {
+    const isPoint = name.endsWith("/axis") && edgeCalled(sketch, name)?.points.length === 1;
+    const isWanted = kinds.includes("point") || !kinds.includes("line");
+    return whyNot(name) ?? (isPoint && !isWanted ? ONLY_A_POINT : undefined);
+  }
   if (isOnUcs(spot)) return ONLY_ITS_POINT;
   const { element } = useSketch.getState();
   const { x, y } = element ? pixelIn(element, spot.event) : { x: 0, y: 0 };

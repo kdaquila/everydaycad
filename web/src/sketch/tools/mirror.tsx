@@ -67,7 +67,7 @@ function press(spot: Spot) {
     const line = lineUnder(spot);
     if (line) void mirrorAcross(line.id);
     const sketch = openSketch();
-    const why = line || !sketch ? undefined : whyNotUnder(sketch, spot);
+    const why = line || !sketch ? undefined : whyNotUnder(sketch, spot, ["line"]);
     if (why) say(why);
     return line !== undefined || why !== undefined;
   }

@@ -9141,6 +9141,8 @@ class Sketch(Step[ft.Sketch]):
         self._keep_sides()
         dimension.value = value
         dimension.side = side or dimension.side
+        if dimension.kind in {"horizontal", "vertical"}:
+            self._keep_sides()  # It had none if it was 0 until now.
 
     def set_label(self, id: str, at: tuple[Size, Size] | None) -> None:
         """Put the label of a dimension somewhere else in the drawing, or let the app

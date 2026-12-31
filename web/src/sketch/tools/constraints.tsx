@@ -67,7 +67,9 @@ function take(tool: ToolId, spot: Spot) {
   if (useSolving.getState().holding.length) useSolving.setState({ holding: [] });
   const hit = under(tool, sketch, spot);
   if (!hit) {
-    const why = isHeldLine(tool, sketch, spot) ? CANT_TURN : whyNotUnder(sketch, spot);
+    const why = isHeldLine(tool, sketch, spot)
+      ? CANT_TURN
+      : whyNotUnder(sketch, spot, wanted(tool, get().picks));
     if (why) say(why);
     return why !== undefined;
   }

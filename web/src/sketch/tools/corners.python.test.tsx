@@ -168,6 +168,8 @@ test("what can't be used says why", async () => {
     ["equal", [LINE, WALL], /A plane goes on forever/],
     ["symmetric", [WALL], /only be the line to mirror across/],
     ["level", [WALL], /can turn that line/],
+    ["parallel", [LINE, [-10, -30]], /only a point here/],
+    ["symmetric", [FREE, [-40, 35], [-10, -30]], /only a point here/],
   ] satisfies [string, Position[], RegExp][]) {
     act(() => useWindow.setState({ notice: "" }));
     await start(tool);
