@@ -357,6 +357,8 @@ test("a selected conic can be dragged by its top, and its rho typed", async () =
   expect(isShown("Rho has to be a number from 0.01 to 0.99. 0.5 is a parabola.")).toBe(true);
   await user.keyboard("{Backspace}0.3{Enter}");
   expect(rho()).toEqual([0.3]);
+  // It leaves the field, so that Ctrl+Z takes back the change.
+  expect(document.activeElement).not.toBe(field);
   act(() => void undo());
   expect(rho()).toEqual([0.8]);
 });

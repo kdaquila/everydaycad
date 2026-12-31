@@ -1167,10 +1167,11 @@ const list = [
   },
   {
     id: "editSection",
-    name: "Move section",
+    name: "Edit section",
     menu: "View",
     icon: "section",
     help: "Picks another plane or face to cut along, or another distance.",
+    also: "move",
     whyNot: whyNotEditSection,
     run: openSection,
   },

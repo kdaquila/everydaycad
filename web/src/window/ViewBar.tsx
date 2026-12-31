@@ -1,42 +1,12 @@
-import { type CommandId, commandOf } from "@/commands/commands";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Icon } from "@/pieces/Icon";
+import type { CommandId } from "@/commands/commands";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { useRender } from "@/render/state";
 import { useView } from "@/view/view";
 
 import { CommandButton } from "./CommandButton";
-import { CommandMenuItem } from "./CommandMenuItem";
-import { moreButton, ViewOptions } from "./ViewOptions";
+import { ViewOptions } from "./ViewOptions";
 
-const groups: CommandId[][] = [
-  ["snapping"],
-  ["section"],
-  ["orthographic", "zoomToFit"],
-  ["xray", "wireframe", "shaded", "edges", "realistic"],
-];
-
-const sectioning: CommandId[] = ["editSection", "flipSection"];
-
-/** More about a button, in a menu behind the arrow beside it. */
-function MoreMenu({ label, ids }: { label: string; ids: CommandId[] }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label={label} className={moreButton}>
-        <Icon name="down" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        {ids.map((id) => (
-          <CommandMenuItem key={id} command={commandOf(id)} />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+const groups: CommandId[][] = [["snapping"], ["xray", "wireframe", "shaded", "edges", "realistic"]];
 
 export function ViewBar() {
   const canRender = useRender((state) => state.canRender);
@@ -59,7 +29,6 @@ export function ViewBar() {
           {ids.map((id) => (
             <CommandButton key={id} id={id} compact />
           ))}
-          {ids.includes("section") && <MoreMenu label="Section" ids={sectioning} />}
           {ids.includes("realistic") && <ViewOptions />}
         </ToolGroup>
       ))}

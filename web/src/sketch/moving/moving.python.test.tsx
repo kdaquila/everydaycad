@@ -409,3 +409,25 @@ test("a shape at an angle to an axis keeps its corners when it is let turn", asy
   ]);
   expect(useSolving.getState().problem).toBeFalsy();
 });
+
+test("Apply moves by what was typed, once, and is grey until then", async () => {
+  await openInPage(level);
+  await click(CENTER);
+  const apply = screen.getByRole("button", { name: "Apply" });
+  expect(apply.ariaDisabled).toBe("true");
+  const field = box(/Move along X/);
+  await typeIn(field, "5");
+  expect(apply.ariaDisabled).toBe("false");
+  expect(placesNow()).toEqual(shifted([0, 0]));
+  // Pressing it leaves the field as it is.
+  expect(fireEvent.mouseDown(apply)).toBe(false);
+  fireEvent.click(apply);
+  fireEvent.click(apply);
+  await act(settled);
+  expect(placesNow()).toEqual(shifted([5, 0]));
+  expect(field).toHaveProperty("value", "");
+  expect(document.activeElement).not.toBe(field);
+  await user.keyboard("{Control>}z{/Control}");
+  expect(placesNow()).toEqual(shifted([0, 0]));
+  expect(canUndo()).toBe(false);
+});

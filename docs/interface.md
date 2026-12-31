@@ -144,7 +144,8 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - The picture is a plain canvas over the 3D view, and only whole pictures are copied into it. So with Denoise on, nobody sees grain.
   - While the edge of a camera's picture shows, a render is only of the picture, and the PNG too. `size.ts` gives it as many pixels as the whole view has, so it can be larger than on the screen. `placeOf` in `view.ts` puts it where the edge is.
   - `whyNotWhileRendering` in `state.ts` says which commands wait, as the view is locked. What the trial of it showed is in [engine-findings.md](engine-findings.md#rendering-in-the-3d-view).
-- **The toolbar of the view** (`window/ViewBar.tsx`) has what you switch often. The rest of how the view looks is in the dropdown at its right end, "View options" (`window/ViewOptions.tsx`). That is a popover, so it stays open while you change things. All of it always shows there, and none of it changes the way the parts are shown.
+- **The toolbar of the view** (`window/ViewBar.tsx`) has only snapping and the ways to show the parts, and Render while Realistic is on. The rest is in the dropdown at its right end, "View options" (`window/ViewOptions.tsx`): the camera, the section view, the grid and axes, the edge opacity and the light. That is a popover, so it stays open while you change things, and only closes for what opens a panel. All of it always shows there, and none of it changes the way the parts are shown. A line has its icon, name, key and tick in the same places in every section. One that can't be used is grey, with a card that says why. The others have no card, as it would cover the rest.
+- **The view cube** (`view/ViewCube.tsx`) is only for turning. Reset view is in the dropdown.
 - **Edge opacity** (`edgeOpacity` in `view/view.ts`) is how strong the lines of Shaded with edges are. `view/Edges.tsx` draws them, and says in which order. Lines that cross or lie on each other are never stronger there. That needs the stencil of the canvas.
 - **Section view** cuts what is drawn, in `web/src/section/`. It is part of the view, like the light: never in the file, and it builds nothing.
   - `cut.ts` cuts the triangles, and the result is a solid like any other. So shadows, outlines, picking and the Realistic mode need nothing extra. What it was cut through is one more face, without a name, as the engine doesn't know it. A click there picks the part, and it has the same stripes as in pictures from Python (`view/stripes.ts`).
@@ -155,7 +156,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `wholeParts()` in `section/shown.ts` are the parts that aren't hidden, not cut. Zoom to fit, the light and the frame of a section go by those.
   - What is in a hidden part goes with it: its planes, axes, points, and the sketches that nothing uses yet. Selected in the list, they still show. A tool that picks from them goes through `notHidden()`.
   - Hiding lets go of the part and all that was selected on it, or the next tool would start with something that nobody sees.
-- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in.
+- **Move part** moves and turns whole parts, in `web/src/move/`. `mode.ts` has the tool, `usePartMouse.ts` drags a part in the view, and `MoveControls.tsx` has the arrows, the rings and the box to type in. That one says **Move by** and **Turn by**, with ΔX, ΔY and ΔZ, as what is typed is an amount and not a place.
   - Every drag and every typed amount is in the file right away, as one step to undo. During a drag only `moving` in `state.ts` has where the part is.
   - `placing.ts` does the same maths as `placing.py`, and `placing.python.test.ts` checks that. `placedSolid.ts` gives a solid in its place, for whatever works with triangles.
   - Joints can put a part somewhere else than the file says, such as after a size changed. The engine then sends its place in `placed`, and `model/open.ts` uses that until the file has a new place for that part.
@@ -260,7 +261,7 @@ Everything about it is in `web/src/sketch/`. `mode.ts` starts, opens and leaves 
 
 - `closed.ts` finds the closed shapes and their middles. Where lines branch it goes by the engine's areas, and then everything that hangs together moves. A hole is a shape of its own, so dragging the shape around it leaves it behind, unless a constraint ties them.
 - Lines, points and icons always win over a middle. A tool that needs presses inside a shape gets them, as middles only work while no tool is in use.
-- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. `state.ts` asks the engine and saves.
+- `MoveControls.tsx` is the box to type in and the round handle, beside whatever is selected. It says **Move by**, as the one of Move part does. Both end with an `ApplyButton`, which does what Enter does, and is grey until something is typed. In a small view they get more rows. `state.ts` asks the engine and saves.
 - Exact amounts are `shift` and turning is `hold_turn` and `turn` in `messages.schema.json`. Both keep the selection rigid (`body.py`), unlike a drag, which follows one freedom.
 - `clipboard.ts` is Copy and Paste. What was copied stays in the page, as its formulas only mean something in the same file. It is forgotten once another file opens.
 - `clear.ts` keeps the box, the round handle and the size field off the sketch's panel, and the first two off labels too.

@@ -99,9 +99,6 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 #read button{padding:7px 11px;font-variant-numeric:tabular-nums}#read button:hover{background:var(--raise)}#read span{color:var(--dim)}
 #nav{position:absolute;right:8px;top:48px;width:132px;height:132px}
 #view #cube{position:static;width:132px;height:132px;display:block}
-#homeb{position:absolute;left:0;top:0;width:32px;height:32px;display:grid;place-items:center;border-radius:6px;background:#1f2123;color:var(--dim);opacity:0;z-index:1}
-#nav:hover #homeb,#homeb:focus-visible{opacity:1}#homeb:hover{color:var(--ink)}
-@media(hover:none){#homeb{opacity:1}}
 #hint:empty{display:none}
 #wait{position:absolute;inset:0;margin:auto;height:24px;text-align:center;color:var(--dim)}
 #dimin{position:absolute;width:84px;height:32px;text-align:center;background:#fff;color:#111;border:2px solid var(--act);border-radius:5px;transform:translate(-50%,-50%)}
@@ -184,6 +181,7 @@ body{user-select:none;-webkit-user-select:none}input{user-select:text;-webkit-us
 #ac small{display:block;padding:4px 8px 2px;font-size:13px;color:var(--dim)}
 .mr{display:flex}.mr .m{flex:1}.more{width:32px;border-radius:5px;opacity:0}.mr:hover .more,.more:focus-visible{opacity:1}.more:hover{background:var(--raise)}
 #pop .cap{max-width:300px}#pop button:disabled{opacity:.4}
+#pop .tick{margin-left:10px;padding:0;width:14px;text-align:right}
 .sl{padding:0 9px}
 .sl label{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px;color:var(--dim)}
 input[type=range]{width:100%;accent-color:var(--act);padding:0;height:22px}
