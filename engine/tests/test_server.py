@@ -1768,11 +1768,42 @@ def test_a_preview_right_after_saving_counts(tmp_path: Path):
         look = {"kind": "preview", "id": 500, "file": with_width(page.file, 75)}
         await page.ws.send_json({**save, **named})
         await page.ws.send_json({**look, **named})
-        page.last_id = 499
-        assert (await page.reply())["kind"] == "saved"
+        # Whichever is built first.
         heads = [(await shapes(page.ws))[0] for _ in range(2)]
-        assert [width_of(head) for head in heads] == [70, 75]
-        assert heads[1]["reply_to"] == 500
+        assert {width_of(head): head.get("reply_to") for head in heads} == {
+            70: None,
+            75: 500,
+        }
+
+    run(tmp_path, test, strange_engine)
+
+
+def test_a_preview_does_not_wait_for_a_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """What is changed next would look slow, as a long file takes seconds to save."""
+
+    async def test(browser: Browser) -> None:
+        page = await Showing.open(browser)
+        await page.shapes()
+        is_free = threading.Event()
+
+        def busy_disk(_: int) -> None:
+            is_free.wait(5)
+
+        monkeypatch.setattr(os, "fsync", busy_disk)
+        file = with_width(page.file, 70)
+        save = {"kind": "save", "id": 499, "file": file, "base": page.file}
+        look = {"kind": "preview", "id": 500, "file": with_width(page.file, 75)}
+        await page.ws.send_json({**save, "name": page.name})
+        await page.ws.send_json({**look, "name": page.name})
+        head, _ = await shapes(page.ws)
+        assert (head["reply_to"], width_of(head)) == (500, 75)
+        # The next one is still wanted once the save is done.
+        await page.ws.send_json({**look, "name": page.name, "id": 501})
+        is_free.set()
+        heads = [(await shapes(page.ws))[0] for _ in range(2)]
+        assert {head.get("reply_to") for head in heads} == {None, 501}
 
     run(tmp_path, test, strange_engine)
 
