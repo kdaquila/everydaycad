@@ -75,6 +75,51 @@ def test_a_round_edge_becomes_a_circle_with_its_size(plate: Plate):
     assert plate.top.freedoms == []
 
 
+def test_a_round_edge_is_a_line_from_its_side(plate: Plate):
+    side = plate.part.add_sketch("Side", on="XZ")
+    line = side.project(plate.edge(plate.hole.circle_id))
+    now = plate.shape(side, line)
+    assert isinstance(now, Straight)
+    assert (now.start, now.end) == (near(15 + 10j), near(25 + 10j))
+    assert side.freedoms == []
+    # It follows how wide the hole is, where it is, and how thick the plate is.
+    plate.base.set_dimension(plate.hole.diameter_id, 16)
+    plate.plate.resize(12)
+    now = plate.shape(side, line)
+    assert isinstance(now, Straight)
+    assert (now.start, now.end) == (near(12 + 12j), near(28 + 12j))
+    assert plate.model.problems == []
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "low", "high"),
+    [
+        ((10, 0), (0, 10), 0, 10),  # a quarter
+        ((0, -10), (0, 10), 0, 10),  # half, whose ends look like one place
+        ((6, 8), (-10, 0), -10, 6),
+        ((6, -8), (6, 8), 6, 10),
+        ((6, 8), (6, -8), -10, 6),  # the long way round
+    ],
+)
+def test_an_arc_from_its_side_is_as_long_as_it_looks(
+    start: tuple[float, float], end: tuple[float, float], low: float, high: float
+):
+    model = ecad.new("Arc")
+    part = model.add_part("Arc")
+    outline = part.add_sketch("Outline")
+    turn = math.atan2(end[1], end[0]) - math.atan2(start[1], start[0])
+    arc = outline.arc(start, end, 10, long=turn % math.tau > math.pi + 1e-9)
+    outline.path([arc.end, arc.start])
+    solid = part.extrude(outline, 5, name="Solid")
+    side = part.add_sketch("Side", on="XZ")
+    side.project(f"{solid.id}/{arc.arc_id} & {solid.top}")
+    [line] = side.data.shapes
+    assert isinstance(line, ft.Line)
+    places = side.places
+    assert places[line.start] == pytest.approx((low, 5), abs=1e-6)
+    assert places[line.end] == pytest.approx((high, 5), abs=1e-6)
+
+
 def test_edges_close_off_an_area_together(plate: Plate):
     edges = [plate.edge(id) for id in plate.outline.shapes]
     assert len(plate.top.project(edges)) == 4
@@ -139,7 +184,8 @@ def test_a_curve_can_be_seen_from_the_other_side(plate: Plate):
 
 def test_what_cannot_be_projected_says_why(plate: Plate):
     before = to_text(plate.model.file)
-    side = plate.part.add_sketch("Side", on="XZ")
+    lean = plate.model.add_plane("Lean", toward_x=30)
+    side = plate.part.add_sketch("Side", on=lean)
     with pytest.raises(SketchError, match="isn't round"):
         side.project(plate.edge(plate.hole.circle_id))
     with pytest.raises(SketchError, match="straight up"):
@@ -149,6 +195,7 @@ def test_what_cannot_be_projected_says_why(plate: Plate):
     with pytest.raises(SketchError):
         plate.base.project(plate.edge("l1"))  # It would need itself first.
     side.remove()
+    lean.remove()
     plate.top.project(plate.edge("l1"))
     with pytest.raises(SketchError, match="already"):
         plate.top.project(plate.edge("l1"))

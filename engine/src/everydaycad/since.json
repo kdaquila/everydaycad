@@ -511,6 +511,10 @@
     "Dimension.reverse > true or false": "0.1",
     "Dimension.reverse > true or false: any": "0.1",
     "Dimension.reverse: is false when left out": "0.1",
+    "Dimension.side": "0.2",
+    "Dimension.side > text": "0.2",
+    "Dimension.side > text: pattern ^(-?x( and -?y)?( and -?z)?|-?y( and -?z)?|-?z)$": "0.2",
+    "Dimension.side: can be left out": "0.2",
     "Dimension.value": "0.1",
     "Dimension.value > number": "0.1",
     "Dimension.value > number: any": "0.1",
@@ -2357,6 +2361,7 @@
     "items: vertical l": "0.1",
     "items: vertical pp": "0.1",
     "names: an edge by where it starts and ends": "0.2",
-    "names: something in another sketch, in a constraint or dimension": "0.2"
+    "names: something in another sketch, in a constraint or dimension": "0.2",
+    "names: the side of a round face": "0.2"
   }
 }

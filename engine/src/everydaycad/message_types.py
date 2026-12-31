@@ -560,6 +560,25 @@ Unlike any other of its kind in the part. One that ends like (1 of 2) only count
 """
 
 
+class FaceCone(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: Place
+    """
+    On its axis, halfway along the face.
+    """
+    axis: Place
+    radius: float
+    """
+    How wide it is there.
+    """
+    slope: float
+    """
+    How much its radius grows for each mm along the axis. Less than 0 if it gets narrower.
+    """
+
+
 class EdgeConic(BaseModel):
     """
     An edge that a sketch could draw as a conic curve, such as less than half of a circle or an ellipse.
@@ -926,6 +945,10 @@ class OutsideShape(BaseModel):
     rho: float | None = None
     """
     Of a conic.
+    """
+    axes: tuple[Place, Place] | None = None
+    """
+    Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count.
     """
 
 
@@ -1840,6 +1863,10 @@ class FaceShape(BaseModel):
     hollow: bool | None = None
     """
     Only for a cylinder: whether it is the wall of a hole. Left out if not.
+    """
+    cone: FaceCone | None = None
+    """
+    Only a cone has one.
     """
     threads: list[str] | None = None
     """

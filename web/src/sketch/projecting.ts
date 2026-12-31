@@ -5,6 +5,7 @@ import { itemIds } from "@/state/edits";
 import { LEAST, MOST } from "./conic";
 import { minus } from "./handles";
 import { edgeCalled, WHOLE } from "./outside";
+import { isSameSide } from "./sides";
 import { tidySpot } from "./tools/editing/reshape";
 
 /*
@@ -48,7 +49,9 @@ const facesOf = (edge: string) => edge.split(" & ").toSorted().join(" & ");
 
 /** Whether a shape of this sketch, other than `but`, is projected from this edge. */
 export const isProjected = (sketch: Sketch, edge: string, but?: string) =>
-  [...projectedIn(sketch)].some(([id, each]) => id !== but && facesOf(each) === facesOf(edge));
+  [...projectedIn(sketch)].some(
+    ([id, each]) => id !== but && (facesOf(each) === facesOf(edge) || isSameSide(each, edge)),
+  );
 
 /** Whether a shape can be this edge. `seen` is all of the edge. */
 export function fitsEdge({ kind }: Shape, { points, radius, rho }: OutsideShape) {

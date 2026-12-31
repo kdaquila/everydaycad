@@ -18,11 +18,13 @@ import math
 import os
 import re
 import sys
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from itertools import islice, pairwise
+from functools import lru_cache
+from itertools import accumulate, islice, pairwise
 from pathlib import Path
 from typing import Any, BinaryIO
 from xml.parsers import expat
@@ -45,6 +47,11 @@ EXACT = 1e-5
 """How far something may be from what is in the file."""
 ALIKE = 1e-6
 SMOOTH = 1e-3  # radians
+SAME = 3e-4
+"""How much further apart two shapes can be and still be the same one, as part of the
+way between their ends. A curve that stands for a quarter of a circle is about this far
+off it."""
+STEPS = 64  # along a piece, to find how long it is
 
 type Reply = dict[str, Any]
 
@@ -1296,6 +1303,33 @@ SHAPE_IN_DXF: dict[str, Callable[[Any], Iterator[Piece]]] = {
 # Making a sketch of it
 
 
+@lru_cache(maxsize=MOST_SHAPES + 10)  # so that none of those kept drops out
+def _places_along(piece: Piece) -> list[complex]:
+    """Nine places that split it into equal lengths. So they are the same ones for an
+    arc and for a curve along it, though those don't run equally fast."""
+    path = [piece.at(n / STEPS) for n in range(STEPS + 1)]
+    gone = [0.0, *accumulate(abs(b - a) for a, b in pairwise(path))]
+    places = [path[0]]
+    for part in range(1, 8):
+        far = gone[-1] * part / 8
+        n = bisect_left(gone, far)
+        past = (far - gone[n - 1]) / (gone[n] - gone[n - 1])
+        places.append(piece.at((n - 1 + past) / STEPS))
+    return [*places, path[-1]]
+
+
+def _is_same(one: Piece, other: Piece, near: float) -> bool:
+    """Whichever way round they go. Not only the middle counts: a curve like an S can
+    cross a straight line there."""
+    a, b = _places_along(one), _places_along(other)
+    # Ends that are joined can each be `near` away from their corner, on both sides.
+    slack = 2 * near + abs(a[-1] - a[0]) * SAME
+    return any(
+        all(abs(p - q) <= slack for p, q in zip(a, way, strict=True))
+        for way in (b, b[::-1])
+    )
+
+
 class _Places:
     """Gives every place a number, and places near to each other the same one."""
 
@@ -1326,7 +1360,7 @@ class Shape:
     kind: str
     ends: tuple[int, int] | None
     middle: complex
-    """Halfway along it, which tells it apart from others with the same ends."""
+    """Halfway along it, which tells most others with the same ends apart from it."""
     center: complex = 0
     radius: float = 0
     handles: tuple[complex, complex] = (0, 0)
@@ -1348,7 +1382,7 @@ class _Sketcher:
         self._near = self._size * JOINED
         self._corners = _Places(self._near)
         self._middles = _Places(self._near)
-        self._seen: dict[tuple[object, ...], list[float]] = {}
+        self._seen: dict[tuple[object, ...], list[tuple[Shape, Piece]]] = {}
         self._tiny: list[int] = []
         self.shapes: list[Shape] = []
         self.left = drawing.left
@@ -1382,20 +1416,25 @@ class _Sketcher:
             return None
         return start, end
 
-    def _keep(self, shape: Shape) -> None:
+    def _keep(self, shape: Shape, piece: Piece) -> None:
         """Only once, whichever way round it goes."""
         ends = tuple(sorted(shape.ends)) if shape.ends else ()
         key = (ends, self._middles.number(shape.middle))
-        radii = self._seen.setdefault(key, [])
-        if any(abs(it - shape.radius) <= self._near for it in radii):
-            self.left["twice"] += 1
-            return
-        radii.append(shape.radius)
+        seen = self._seen.setdefault(key, [])
+        for other, there in seen:
+            if (
+                _is_same(piece, there, self._near)
+                if shape.ends
+                else abs(other.radius - shape.radius) <= self._near
+            ):
+                self.left["twice"] += 1
+                return
+        seen.append((shape, piece))
         self.shapes.append(shape)
 
     def _line(self, a: complex, b: complex) -> None:
         if ends := self._ends(a, b):
-            self._keep(Shape("line", ends, (a + b) / 2))
+            self._keep(Shape("line", ends, (a + b) / 2), Straight(a, b))
 
     def _curve(self, curve: Bent) -> None:
         slack = self._size * EXACT
@@ -1417,14 +1456,14 @@ class _Sketcher:
             return
         if ends := self._ends(a, d):
             handles = curve.b - a, curve.c - d
-            self._keep(Shape("curve", ends, curve.at(0.5), handles=handles))
+            self._keep(Shape("curve", ends, curve.at(0.5), handles=handles), curve)
 
     def _conic(self, bow: Bow) -> None:
         if abs(bow.at(0.5) - (bow.a + bow.b) / 2) <= self._size * EXACT:
             self._line(bow.a, bow.b)
         elif ends := self._ends(bow.a, bow.b):
             self._keep(
-                Shape("conic", ends, bow.at(0.5), center=bow.corner, rho=bow.rho)
+                Shape("conic", ends, bow.at(0.5), center=bow.corner, rho=bow.rho), bow
             )
 
     def _oval(self, oval: Oval) -> None:
@@ -1446,7 +1485,7 @@ class _Sketcher:
             abs(oval.end - oval.start) > math.pi and abs(b - a) <= self._near
         ):
             middle = oval.center
-            self._keep(Shape("circle", None, middle, center=middle, radius=u))
+            self._keep(Shape("circle", None, middle, center=middle, radius=u), oval)
             return
         middle = oval.at(0.5)
         if abs(middle - (a + b) / 2) <= self._size * EXACT:
@@ -1464,7 +1503,7 @@ class _Sketcher:
         way = (end - start) / abs(end - start) * 1j
         off = ((oval.center - (start + end) / 2) / way).real
         center = (start + end) / 2 + way * off
-        self._keep(Shape("arc", ends, middle, center=center))
+        self._keep(Shape("arc", ends, middle, center=center), oval)
 
     def reply(self) -> Reply:
         points: list[complex] = []

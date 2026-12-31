@@ -1122,6 +1122,20 @@
       "type": "string",
       "description": "Unlike any other of its kind in the part. One that ends like (1 of 2) only counts pieces that nothing tells apart, so it means nothing after the next rebuild."
     },
+    "FaceCone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "axis", "radius", "slope"],
+      "properties": {
+        "at": { "$ref": "#/$defs/Place", "description": "On its axis, halfway along the face." },
+        "axis": { "$ref": "#/$defs/Place" },
+        "radius": { "type": "number", "description": "How wide it is there." },
+        "slope": {
+          "type": "number",
+          "description": "How much its radius grows for each mm along the axis. Less than 0 if it gets narrower."
+        }
+      }
+    },
     "FaceShape": {
       "type": "object",
       "additionalProperties": false,
@@ -1152,6 +1166,7 @@
           "type": "boolean",
           "description": "Only for a cylinder: whether it is the wall of a hole. Left out if not."
         },
+        "cone": { "$ref": "#/$defs/FaceCone", "description": "Only a cone has one." },
         "threads": {
           "type": "array",
           "items": { "type": "string" },
@@ -1580,6 +1595,13 @@
         "rho": {
           "type": "number",
           "description": "Of a conic."
+        },
+        "axes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Place" },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count."
         }
       }
     },

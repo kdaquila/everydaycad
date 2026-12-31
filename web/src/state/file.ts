@@ -493,9 +493,17 @@ export const updateMeshes = (newer: Parameters<typeof edits.updateMeshes>[2]) =>
 export const updateImports = (newer: Parameters<typeof edits.updateImports>[2]) =>
   change((file) => edits.updateImports(file, get().currentId, newer));
 
+type Complete = (before: Sketch, after: Sketch) => Sketch;
+let complete: Complete = (_, after) => after;
+
+/** Adds what every change of a sketch has to write down too. */
+export function onSketchChange(add: Complete) {
+  complete = add;
+}
+
 /** Changes a sketch. Call it once for each finished action, as each call is one step to undo. */
 export const changeSketch = (id: string, edit: (sketch: Sketch, file: EcadFile) => Sketch) =>
-  change((file) => edits.changeSketch(file, id, (sketch) => edit(sketch, file)));
+  change((file) => edits.changeSketch(file, id, (sketch) => complete(sketch, edit(sketch, file))));
 
 export const putOn = (sketch: string, on: string) =>
   change((file) => edits.putOn(file, sketch, on));
@@ -515,7 +523,7 @@ export const changeLines = (
   remade: () => edits.Remade | undefined = () => undefined,
 ) =>
   change((file) => {
-    const next = edits.changeSketch(file, id, (sketch) => edit(sketch, file));
+    const next = edits.changeSketch(file, id, (sketch) => complete(sketch, edit(sketch, file)));
     const made = remade();
     const met =
       made && "split" in made && made.cut

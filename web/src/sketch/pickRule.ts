@@ -9,7 +9,9 @@ import { type Rule, rulesOf } from "./rules";
 import { openSketch, useSketch } from "./state";
 import type { Pick } from "./tools/constraints/pairing";
 import { selectItems } from "./tools/editing/editing";
+import { solvedIn } from "./built";
 import { type Find, finder } from "./where";
+import { withSides } from "./whichSide";
 
 /* Tying a constraint or dimension to something else, once what it was tied to is gone. */
 
@@ -67,10 +69,14 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
   const next = {
     ...sketch,
     constraints: sketch.constraints.map(change),
-    dimensions: sketch.dimensions.map(change),
+    dimensions: sketch.dimensions.map((each) => {
+      // Its side was that of what is gone.
+      const { side: _, ...rest } = change(each);
+      return each.id === id ? rest : each;
+    }),
   };
   const find = finder(next);
-  return {
+  const instead = {
     ...next,
     dimensions: next.dimensions.map((each) =>
       each.id === id
@@ -78,4 +84,6 @@ export function withInstead(sketch: Sketch, id: string, picked: string, size?: n
         : each,
     ),
   };
+  // It goes to the side of that where it is shown now.
+  return withSides(instead, solvedIn(sketch).points, [id]);
 }

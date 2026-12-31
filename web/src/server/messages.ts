@@ -75,14 +75,14 @@ export type Variables = import("../format").Variable[];
  */
 export type Spot = [number, number];
 /**
- * A document as the page has it, with its parts where the view has them. Its steps can be left empty. Python checks it.
- */
-export type JointedDocument = import("../format").EcadDocument;
-/**
  * @minItems 3
  * @maxItems 3
  */
 export type Place = [number, number, number];
+/**
+ * A document as the page has it, with its parts where the view has them. Its steps can be left empty. Python checks it.
+ */
+export type JointedDocument = import("../format").EcadDocument;
 /**
  * From the server: replies, and news it sends by itself.
  */
@@ -438,6 +438,13 @@ export interface OutsideShape {
    * Of a conic.
    */
   rho?: number;
+  /**
+   * Which ways x and y of the sketch point in the document. The side of a dimension goes by that. Left out, it doesn't count.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  axes?: [Place, Place];
 }
 /**
  * Ask where things go now that curves have another shape, as while a handle is dragged. What is tied to them comes along, and they only move if they have to. Start from the last answer. It fails if something would have to jump. The reply is reshaped or failed.
@@ -1160,6 +1167,10 @@ export interface FaceShape {
    */
   hollow?: boolean;
   /**
+   * Only a cone has one.
+   */
+  cone?: FaceCone;
+  /**
    * The steps that made the threads on it. On a copy, that is the step on the original. Left out if there are none.
    */
   threads?: string[];
@@ -1167,6 +1178,21 @@ export interface FaceShape {
    * The faces next to it.
    */
   beside: FacePlaces;
+}
+export interface FaceCone {
+  /**
+   * On its axis, halfway along the face.
+   */
+  at: Place;
+  axis: Place;
+  /**
+   * How wide it is there.
+   */
+  radius: number;
+  /**
+   * How much its radius grows for each mm along the axis. Less than 0 if it gets narrower.
+   */
+  slope: number;
 }
 export interface EdgeShape {
   name: ShapeName;
