@@ -30,17 +30,17 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 
 - Every tool is a command in `commands/commands.ts`. Menus, toolbars, search and shortcuts read from there, so add it once. Say in `commands/inPython.ts` how a script does the same, or why it can't. The same goes for a new edit in `state/`. The types and a test check that list.
 - Colors, sizes, corners and type come from `theme.css`. Never write a color value. Tailwind's own colors are switched off. A size that only one piece needs, such as how wide it is, can stay in that piece. As soon as a second one needs it, name it in `theme.css`.
-- `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. The top bar is `h-bar` (54 px), and each of its two lines `h-bar-line`. Text is `text-base`, or `text-small` for hints, headings and problems.
+- `h-control` (32 px) is for controls and rows, `h-tool` (36 px) for tools and title bars. The top bar is as high as a tool (`h-bar`). Text is `text-base`, or `text-small` for hints, headings and problems.
 - Every change to the file is a function in `state/edits.ts`, from one file to the next. Call it through `state/file.ts`, which saves the result and makes it something to undo. Do that when an action is finished, never during a drag or while typing. If the Python API can make the same change, add it to `edits.python.test.ts`.
 - Sketch lines are `held`, `loose` or `moving`. Things you picked are `selected`. A constraint's icon is on `rule`, `rule-hovered`, `rule-selected` or `rule-wrong`.
 - Controls from shadcn/ui are in `components/ui/`. After adding one, swap its colors and sizes for ours and drop the parts you don't use.
 
-## Panels and layouts
+## Panels
 
-- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. A side is a `SidePanel` with one panel, and its name is the menu for another one. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
-- `useWindow` says which panel is where: `shows` for the sides, `tabs` for the bottom, and `front` for the tab in front. Every panel is in exactly one place, and `choosePanel` swaps two of them. Sizes and folding belong to the place, not to the panel.
-- To show a panel, call `showPanel(name)`. It finds the panel, unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen. Never count on a panel being in a certain place.
-- To add a panel, put its name in `PANELS` and in `tabs` in `state/window.ts`, and its title, icon and content in `window/panels.tsx`. In a layout that was saved before it existed, it is a tab in the place that it usually has among the others.
+- The window has four places for panels: `left`, `right`, `under` (below `right`, in the same column) and `bottom`. Every panel has one of them for good. A side is a `SidePanel` with one panel. The bottom is `BottomPanel`, with a tab for each of its panels. All of them go in a `PanelGroup`.
+- `SIDES` and `TABS` in `state/window.ts` say which panel is where. In `useWindow`, `front` is the tab in front. Sizes and folding belong to the place, not to the panel.
+- To show a panel, call `showPanel(name)`. It unfolds its place and brings its tab to the front. `isShown(name)` says whether it can be seen.
+- To add a panel, put its name in `TABS` in `state/window.ts`, and its title and content in `window/panels.tsx`.
 - `commands/toolPlaces.ts` says which tools are in the tools panel, and which of them are in the column or in the flap-out of their section, until someone customizes it. A new tool starts in the flap-out. A section with nothing in its column is only the row of its flap-out, without a heading. That row is grey while all of its tools are, but never `aria-disabled`, as it still opens. With `groups`, the flap-out has a label above each group, and what is in none of them is under Other. With many tools it has two columns.
 - **Customize** in a flap-out is in `web/src/customizing/`. Whatever shows the tools reads `useTools` in `state/toolChoice.ts`, and not `TOOL_SECTIONS`.
   - The browser keeps both lists of each customized section in `localStorage`, under the `id` of the section. So never change that `id`. A section that is as it is by default isn't kept, and follows `toolPlaces.ts`.
@@ -49,20 +49,22 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `FlapOut` shows its `box` instead of the menu, in a popover, as a menu can't hold buttons or stay open. It stays level with where the row was, so it doesn't move while tools come and go.
   - `drag.ts` drags without a library: a tool goes to the nearer of the panel and the flap-out, and to the row that the mouse is level with. Near the top or bottom of a list that scrolls, it scrolls. Under labels, a tool always goes to its own group.
   - With the keyboard, the arrow keys go through the tools, and Space or Enter picks one up. Then the arrow keys move it, left and right to the other list. Space puts it down, and Esc puts it back. Esc without a held tool closes it, unless the panel is folded.
-- What is in a panel is drawn once, in an element that moves along with it, so half-typed text survives a swap. That element is a container: use `@md:` and `@max-lg:` for how wide the panel is. Every panel has to be usable from 150 px wide to the full width of the window.
+- A panel that is folded or behind another tab is only hidden, so half-typed text stays. What is in it is in a container: use `@md:` and `@max-lg:` for how wide the panel is. Tools and the Outline have to be usable from 150 px wide, and what is at the bottom from 200 px to the full width of the window.
 - `useWindow` also has which places someone wants `open`, and the `sizes` that they dragged them to, in pixels. `PanelGroup` arranges the panels by that, again whenever the window changes size. If there isn't enough room, `fitPanels.ts` makes them smaller, and then folds some. That never changes `open` or `sizes`, so they come back when there is room.
-- `state/layouts.ts` saves, picks and changes layouts. "Model" isn't saved anywhere, so it can't change. The menu is `LayoutMenu.tsx`.
-- The browser keeps the layouts, and how the panels were left, in `localStorage`. Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used. What was kept before panels could change places is carried over by `fromBefore`.
+- `state/arrangement.ts` keeps how the panels were left, in `localStorage`. Panels that are as they are at first aren't kept, so they follow the size of the window. **Reset panels**, in the View menu, puts them back to that (`resetPanels`). There are no saved layouts.
+- Nothing of it goes in a file or to the server. Whatever is kept there may be damaged or from another version, so only what makes sense is used.
 - The panel of a tool always opens in the same place: beside the view cube, or under it if the view is narrow. Either way it is to the right of the middle, where the origin of a new sketch is (`startingPlace` in `pieces/ToolPanel.tsx`).
 
 ## The top bar
 
-`TopBar.tsx` has the app's name and the open file's name on the first line, the menus under it, and what is always at hand on the right.
+`TopBar.tsx` is one line: the logo and the app's name, the menus, the open file in the middle, and Search at the right. If the menus leave no room in the middle, the file is right after them.
 
-- The app's name is plain, quieter text, and not part of the menu. It is the first thing to go: in a window under 1024 px, and in a wider one as soon as the file's name needs the room.
-- `FileMenu.tsx` is the rest of the first line: the file's name, and "Saved" beside it. That is only "Not saved" while something is in the way, as every change takes a moment to save. A draft is called "Unsaved draft", and has a Save button there instead (Ctrl+S). It is quiet while the draft is empty, and blue once there is work in it. The name also goes in the browser's tab. It never makes the bar wider: it takes what is left, is cut short when that isn't enough, and then a tooltip has all of it.
+- The app's name is text in the app's own font, with "CAD" in `brand`, the orange of the mug. The mug is `web/src/logo.svg`, which is also the icon of the browser's tab and in the README. It has nothing behind it, so look at it at 16 px on a light and a dark tab after changing it.
+- With little room, things go in this order: the app's name, the folder, the word Search, and then the end of the file's name. `useRoom` tries that until the whole name of the file fits, and puts what is gone in `data-room`. So it depends on the name, and not only on the window. Under 640 px the logo is left out too. All of it fits down to 520 px.
+- Undo and Redo are in the Edit menu, and have no buttons.
+- `FileMenu.tsx` is the open file. Nothing says that it is saved, as every change is. "Not saved" shows beside the name while something is in the way. A draft is called "Unsaved draft", and has a Save button there instead (Ctrl+S). It is quiet while the draft is empty, and blue once there is work in it. The name also goes in the browser's tab. It never makes the bar wider, and when it is cut off, a tooltip has all of it.
 - Its menu renames the file, copies its path, opens another, and has the last few that were open. `state/recent.ts` keeps those in `localStorage`, with their folder. It names the folder of those from another one, and leaves out the ones that are gone.
-- The name of the folder is in front of the name of the file, and the menu has its whole path. It is in the title of the browser's tab too. In a window under 640 px only those two say it.
+- The name of the folder is in front of the name of the file, and the menu has its whole path. It is in the title of the browser's tab too. With little room only those two say it.
 - **Open from another folder** (`FolderBrowser.tsx`, with its state in `leaving/browsing.ts`) shows one folder at a time. Typing searches in it, and a path that is typed or pasted goes there. Enter opens the line that is lit, and Backspace in the empty field goes up. A problem shows in that window, and the list stays. The server (`browsing.py`) only gives names of folders and of files it can open, and only to the app's own page: such a request needs the right `Host`, `Origin` and `Sec-Fetch-Site`. It gives up on a drive after 10 seconds, in a thread of its own, so saving never waits for that.
 - **Copy file path** (`leaving/copyPath.ts`) is below Rename file in the File menu, and in the menu of the file's name, where a draft has Save in that place. It copies the whole path and nothing else, to tell an agent in a chat which file to work on. It is grey for a draft, which has no path yet. While the bar says "Not saved" (`isNotSaved` in `state/file.ts`), its message adds that the file doesn't have the latest changes yet.
 - Renaming goes through `renameFile` in `state/file.ts`. The new name comes back as news, just as when something else renames the file. So whatever remembers the file's name has to follow `name` in the server store, and only let go of its work if `file` changed as well.
@@ -72,7 +74,14 @@ They are in `web/src/pieces/`. Use these before writing anything new.
 - The File menu is only about files. What is done to documents is in the dropdown at the top of the Outline (`DocumentPicker.tsx`). Those commands have a `where` and no `menu`, so the search still finds them.
 - Whatever would leave a draft with work in it goes through `goOnWithoutDraft` (`leaving/leaving.ts`), which asks first. Whatever needs a folder calls `askToSave` (`state/askToSave.ts`) with the reason. It is false if the person didn't save.
 - Where it matters, the app says that a draft has no history, and that agents and Python can't see it: in History, and in the window that saves it.
-- News (`NoticeBar`) is between the name and the buttons. In a window under 1024 px it goes on the first line, beside a shorter name. The logo (`web/src/logo.svg`, also the icon of the browser's tab and in the README) is left out under 768 px. All of it fits down to 520 px.
+
+## The top of the view
+
+`ViewTop.tsx` has all that floats at the top of the 3D view, apart from "Back to sketch", which is in the overlay of the sketch. It is one grid, so nothing in it is over something else.
+
+- The menus View and Display are at the right, with the view cube or the bar of a snapshot under them. The name of a camera is in the middle.
+- News (`NoticeBar`) is on that line too, in the middle or as near to it as the menus let it. It goes one line down if a camera has its name there or if the view is narrow, and below "Back to sketch" if that is in the way. What is unfolded is clear of the view cube from 400 px on.
+- All of this depends on how wide the view is, and not the window.
 
 ## Parts and picking
 
@@ -256,10 +265,10 @@ The Outline shows what there is, and is in `window/PartsList.tsx`. The Steps pan
 - `list/rows.ts` turns the document into the rows of the Outline, and `steps/rows.ts` into those of the Steps panel, with its groups and its filter. They have no state. `state.ts` holds what is folded, the filter, which row is being renamed and which one the keyboard is at. Only the page knows that, never the file. `actions.ts` is what the mouse, the keys and the commands share.
 - **A sketch or plane has a row in both lists, with the same key.** `list` in `state.ts` is the one that was used last, so only that one shows the field to rename or the menu. What selects a row is told which list it is in. Each list has `data-list` around it, which tells the keys where they are.
 - `useLook.ts` works out for either list what is selected, related, hidden, wrong or about to go. `rowParts.tsx` has the eye, the button for the menu, and so on.
-- **The Steps panel has two looks.** At the bottom each step is a `StepTile`, and at a side a `ListRow`. Both take the same things, so `StepItem.tsx` says what a step does only once. At the bottom the arrow keys are turned along: left and right go to the next step, up and down fold a group and go in and out of it.
+- **The steps go from left to right.** Each is a `StepTile`, which takes the same things as the `ListRow` of the Outline. The arrow keys are turned along: left and right go to the next step, up and down fold a group and go in and out of it.
 - **A group** is a run of steps with the same `group` in the file. Steps with that name somewhere else are another group. It goes by the id of its first step (`groupKey`), as two can have the same name. `whyNotGroup` only lets steps be grouped that come right after each other.
 - **The filter for a part** goes by `neededBy` in `state/order.ts`, which follows what each step needs, also into other parts.
-- The panel starts at its last step and goes there for each new one. Selecting a part goes to the first step that shapes it, unless one of them is in sight. `list/inSight.ts` keeps what is selected in sight when a panel gets another size or place.
+- The panel starts at its last step and goes there for each new one. Selecting a part goes to the first step that shapes it, unless one of them is in sight. `list/inSight.ts` keeps what is selected in sight when a panel gets another size.
 - **A part that a combine has used up** isn't in the Outline (`usedUp`). Parts that use each other all stay, as none of them is the whole. The part that it is a piece of by now stands out and has the mark for its steps (`wholeOf`). A problem with such a part itself is above the list.
 - A problem with a step is beside it in the Steps panel, with "Pick again" if that can help. In the Outline its part, or the sketch or plane, only has a mark, and hovering says which step it is. Parts and joints say what is wrong with them in the Outline. `flaggedRows` has all of them for the button that goes to the next one.
 - A folded row stands out for what is selected inside, and counts what has a problem there. Selecting never unfolds anything, but going to the next problem does.
@@ -455,7 +464,7 @@ SVG and DXF are of one sketch or one flat face instead of parts (`FLAT_KINDS`, a
 - Plain and short. Sentence case. Name what you see, not how it works.
 - Buttons and menu lines start with a verb or are the tool's name. End one with "…" if it asks for a file.
 - Reasons and problems are full sentences that say what to do: "Draw a sketch first."
-- News about the open file, such as an agent changing it, goes in the top bar (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view, and only covers some of it when someone unfolds it, as they may be drawing. `whoMade` in `state/who.ts` has the words for who.
+- News about the open file, such as an agent changing it, floats at the top of the view (`NoticeBar`) and stays until it is closed. Say who did it first, then what changed, with an Undo. It is one line, and More unfolds the rest until Esc or Less. Not being able to save comes first, then anything both sides changed, then news. It never moves the view. `whoMade` in `state/who.ts` has the words for who.
 - While a script has the open file open, there is a soft border around the view, and a label at the bottom left says who it is (`ScriptAtWork.tsx`). Both stay for a minute after it ends, and the border is fainter then. Nothing is blocked, and there is no button to stop the script. [How it works](shared-file.md#scripts-at-work).
 - After deleting, say how to get it back: "Deleted wall. Ctrl+Z brings it back."
 - Write shortcuts as Ctrl+Z.

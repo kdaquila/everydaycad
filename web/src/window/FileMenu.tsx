@@ -52,7 +52,7 @@ function SaveDraft() {
   return (
     <Button
       variant={hasWork ? "main" : "link"}
-      className="ml-1 h-5 px-2"
+      className="ml-1 h-6 px-2"
       onClick={() => runCommand(commandOf("save"))}
     >
       Save
@@ -60,7 +60,7 @@ function SaveDraft() {
   );
 }
 
-/** The names of the open file and its folder, and whether it is saved. Click it to rename it or to open another. */
+/** The names of the open file and its folder, and whether something keeps it from being saved. Click it to rename it or to open another. */
 export function FileMenu() {
   const name = useServer((server) => server.name);
   const opening = useServer((server) => server.opening);
@@ -92,27 +92,27 @@ export function FileMenu() {
   };
 
   return (
-    <div className="flex h-bar-line max-w-full min-w-0 items-center gap-1">
+    <div className="flex max-w-full min-w-0 items-center gap-1">
       <DropdownMenu>
         <Tooltip disableHoverablePopup>
           <TooltipTrigger
             render={
               <DropdownMenuTrigger
                 aria-label={isUnsaved ? title : `${name ? `File: ${title}` : title}${inFolder}`}
-                className="flex h-full min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5 font-semibold hover:bg-raised aria-expanded:bg-raised"
+                className="flex h-control min-w-0 items-center gap-1 rounded-control pr-1 pl-2.5 font-semibold hover:bg-raised aria-expanded:bg-raised"
                 onPointerEnter={measure}
                 onFocus={measure}
               />
             }
           >
-            {/* Which folder is open. In a small window, only the menu has room to say it. */}
+            {/* Which folder is open. With little room, only the menu says it. */}
             {folder && !isUnsaved && (
-              <span className="flex min-w-0 shrink-9 font-normal text-muted max-sm:hidden">
+              <span className="flex shrink-0 font-normal text-muted group-data-[room~=no-folder]/bar:hidden">
                 <span className="max-w-50 truncate">{folder}</span>
                 <span className="pl-1">/</span>
               </span>
             )}
-            <span ref={shown} className="min-w-0 truncate">
+            <span ref={shown} data-file-name className="min-w-0 truncate">
               {title}
             </span>
             <Icon name="down" />
@@ -136,9 +136,7 @@ export function FileMenu() {
         </DropdownMenuContent>
       </DropdownMenu>
       {isUnsaved && <SaveDraft />}
-      {name && !isUnsaved && (
-        <span className="shrink-0 text-muted">{isStuck ? "Not saved" : "Saved"}</span>
-      )}
+      {name && !isUnsaved && isStuck && <span className="shrink-0 text-muted">Not saved</span>}
     </div>
   );
 }

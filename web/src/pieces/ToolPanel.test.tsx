@@ -27,7 +27,7 @@ function openIn(width: number, left: number, right: number, isSecond = false) {
   vi.stubGlobal("innerWidth", width);
   // It is there before any panel opens.
   const view = document.body.appendChild(document.createElement("main"));
-  view.getBoundingClientRect = () => new DOMRect(left, 54, right - left, 480);
+  view.getBoundingClientRect = () => new DOMRect(left, 36, right - left, 480);
   render(
     <ToolPanel title="Sketch 1" isSecond={isSecond} onClose={nothing}>
       <p>Nothing drawn yet</p>
@@ -41,21 +41,22 @@ function openIn(width: number, left: number, right: number, isSecond = false) {
 
 test("with room for it, a panel opens beside the view cube", () => {
   const { at } = openIn(1366, 180, 1112);
-  expect([at("left"), at("top")]).toEqual([726, 188]);
+  expect([at("left"), at("top")]).toEqual([726, 170]);
 });
 
 test("in a small window it opens under the cube, clear of the origin in the middle", () => {
   const { panel, at } = openIn(1024, 180, 770);
-  expect([at("left"), at("top")]).toEqual([508, 244]);
+  expect([at("left"), at("top")]).toEqual([508, 226]);
 
   // Double-clicking the title puts it back there.
   fireEvent.doubleClick(panel.querySelector("header")!);
-  expect([at("left"), at("top")]).toEqual([508, 244]);
+  expect([at("left"), at("top")]).toEqual([508, 226]);
 });
 
 test.each([
-  [768, 444],
+  [768, 426],
   [600, 388],
+  [560, 370],
 ])("in a window %i high, a second panel starts at %i, so that it fits", (height, top) => {
   vi.stubGlobal("innerHeight", height);
   const { at } = openIn(1024, 180, 770, true);

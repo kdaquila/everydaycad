@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { type GroupProps, useGroupRef } from "react-resizable-panels";
 
 import { ResizablePanelGroup } from "@/components/ui/resizable";
-import { keepDragged, useLayouts } from "@/state/layouts";
+import { keepDragged } from "@/state/arrangement";
 import {
   type Arrangement,
   noteSqueezed,
@@ -27,7 +27,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
   const group = useGroupRef();
   const element = useRef<HTMLDivElement>(null);
   const open = useWindow((state) => state.open);
-  const timesPicked = useLayouts((state) => state.timesPicked);
+  const wanted = useWindow((state) => state.sizes);
   /** What the panels were last arranged for, and the share that each then got. */
   const arrangedFor = useRef("");
   const shares = useRef<Record<string, number>>({});
@@ -46,13 +46,12 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
   /** Everything that asks for arranging them again. A drag isn't in it, as it does that itself. */
   const reason = useCallback(() => {
     const { ids } = measure();
-    const { open: isOpen, opened } = useWindow.getState();
+    const { open: isOpen, sizes, opened } = useWindow.getState();
     const mine = PLACES.filter((place) => ids.includes(idOf(place)));
     const box = element.current?.getBoundingClientRect();
     return [
-      useLayouts.getState().timesPicked,
       orientation === "horizontal" ? box?.width : box?.height,
-      ...mine.map((place) => isOpen[place]),
+      ...mine.flatMap((place) => [isOpen[place], sizes[place]]),
       mine.find((place) => place === opened),
     ].join();
   }, [measure, orientation]);
@@ -92,7 +91,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
       group.current?.setLayout({ ...layout, [other]: Math.max(0, 100 - used) }) ?? {};
   }, [group, measure, orientation, reason]);
 
-  useEffect(arrange, [arrange, open, timesPicked]);
+  useEffect(arrange, [arrange, open, wanted]);
   useEffect(() => {
     // The window can also get larger or smaller.
     const size = new ResizeObserver(arrange);
