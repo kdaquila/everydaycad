@@ -250,7 +250,8 @@ export function ListRow({
         {fix && (
           <Button
             variant="link"
-            className="mb-1 ml-7"
+            // It would stick out of a narrow list.
+            className="mb-1 ml-7 @max-[7rem]/row:ml-0"
             aria-label={`${fix.name}: ${name}`}
             onClick={fix.run}
           >

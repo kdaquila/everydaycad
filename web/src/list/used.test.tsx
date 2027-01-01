@@ -314,7 +314,7 @@ test("the field to rename and No steps yet start where the icon of the row does"
   act(() => openForTest(fileWith(home.steps.filter(({ id }) => id !== "plate"))));
   const lid = within(screen.getByRole("region", { name: "Lid" }));
   expect(roomOf("Lid")).toBe(14);
-  expect(startOf(lid.getByText("No steps yet"))).toContain("50px +");
+  expect(startOf(lid.getByText("No steps yet"))).toContain("52px +");
 });
 
 test("a click on a folded group in a used part selects its steps and leaves it folded", () => {

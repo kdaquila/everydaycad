@@ -919,7 +919,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
         {!items.length && (
           <p
             className="py-1 pr-2 text-small text-muted"
-            style={{ paddingLeft: indentOf(depth, hasFoldRoom, 36) }}
+            style={{ paddingLeft: indentOf(depth, hasFoldRoom, 38) }}
           >
             No steps yet
           </p>
