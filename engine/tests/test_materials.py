@@ -408,7 +408,7 @@ def test_the_name_that_base_had_is_said_with_the_one_it_has_now():
     own = {"id": "desk", "name": "Desk", "finish": "maple", "color": "#c0392b"}
     with pytest.raises(format.FormatError) as found:
         format.parse(with_numbers(own, on="desk"))
-    said = "isn't a field here. That is called \"base\" now."
+    said = 'isn\'t a field here. That is called "base" now.'
     assert [(it.where, it.message) for it in found.value.problems] == [
         ("materials/desk/finish", said)
     ]
