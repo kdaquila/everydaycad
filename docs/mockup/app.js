@@ -1177,14 +1177,23 @@ P.material.el.onclick = e => {
 /* ---------- editing panel ---------- */
 const opt = (l, v) => l.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('');
 const num = (id, n, f, k) => { const e = f.e?.[k] ?? String(r3(f[k])); return `<label class="f"><span>${n}</span><span class="num"><input id="${id}" class="ex ${f.bad?.[k] ? 'bad' : ''}" type="text" autocomplete="off" value="${esc(e)}"> <span class="res">${isNaN(e) ? '= ' + r3(f[k]) : ''} mm</span></span></label>`; };
+// The edges of a fillet. Those with the same words are one row with how many there are, which unfolds.
+const wordsOf = e => `${e.kind === 'v' ? 'Corner' : 'Top'} of ${feat(e.ext)?.name || ''}`;
+function edgeList(f) {
+  const groups = new Map(); f.edges.forEach((e, i) => { const w = wordsOf(e); groups.set(w, [...(groups.get(w) || []), i]); });
+  const row = (is, text, name, more = '') => `<span class="edge">${more || `<i>${text}</i>`}<button data-x="${is}" aria-label="Remove ${name}">✕</button></span>`;
+  const list = [...groups].map(([w, is]) => { const t = esc(w); if (is.length < 2) return row(is, t, t); const open = edit.open?.has(w);
+    return row(is, t, `all ${is.length}: ${t}`, `<button class="fold" data-fold="${t}" aria-expanded="${!!open}">${open ? '▾' : '▸'} ${t} ×${is.length}</button>`) + (open ? `<div class="kids">${is.map((i, n) => row([i], `Edge ${n + 1}`, `${t}, Edge ${n + 1}`)).join('')}</div>` : ''); }).join('');
+  return `<div class="edges"><span>Edges</span><div class="chips">${list}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>`;
+}
 function panel() {
   const f = editing(), p = $('#edit'), ins = f?.type === 'sketch'; if (!ins) $('#backb').hidden = true; if (!f) { selPanel(); return p.hidden = true; } let b = '';
   if (f.type === 'sketch') { const fr = free(f), hs = f.host && feat(f.host.ext); b = `<div class="f"><span>Plane</span><span>${hs ? `${f.host.face === 'top' ? (hs.op === 'Remove' ? 'Floor' : 'Top') : 'Side'} of ${esc(hs.name)}` : (f.host?.base || 'xy').toUpperCase() + ' plane'}</span></div><div class="f"><span>Still free</span><span id="free">${!f.shape ? 'Draw a shape first' : fr.length ? fr.join(', ') : 'Nothing, fully defined'}</span></div>` + (f.shape && !drawing ? listCons(f) : ''); }
   else if (f.type === 'extrude') { const s = feat(f.sketch); b = `<div class="f"><span>Profile</span><span>${esc(s.name)}</span></div><label class="f"><span>Operation</span><select id="xop">${opt(s.host?.ext ? ['Add', 'Remove', 'New part'] : ['Add'], f.op)}</select></label>` + num('xd', 'Distance', f, 'depth'); }
-  else if (f.type === 'fillet') b = `<div class="f"><span>Edges</span><div class="chips">${f.edges.map((e, i) => `<span>${e.kind === 'v' ? 'Corner' : 'Top'} of ${esc(feat(e.ext)?.name || '')}<button data-x="${i}" aria-label="Remove this edge">✕</button></span>`).join('')}<div class="want">${f.edges.length ? 'Click to add more' : 'Click edges in the model'}</div></div></div>` + num('fr', 'Radius', f, 'r');
+  else if (f.type === 'fillet') b = num('fr', 'Radius', f, 'r') + edgeList(f);
   else if (f.type === 'combine') { const n = id => esc(doc().parts.find(p => p.id === id)?.name || ''); b = `<div class="f"><span>Stays</span><span>${n(f.part)}</span></div><div class="f"><span>With</span><span>${f.others.map(n).join(', ')}</span></div><label class="f"><span>Keep the used parts too</span><input type="checkbox" id="keep" ${f.keep ? 'checked' : ''}></label>`; }
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
-  p.setAttribute('aria-label', f.name); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();
+  p.setAttribute('aria-label', f.name); p.classList.toggle('wide', f.type === 'fillet'); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();
 }
 const FIELD = { xd: 'depth', fr: 'r' };
 function settle() { // turn whatever is typed into a stored formula before accepting the step
@@ -1208,7 +1217,7 @@ function movePanel(x, y) { const p = $('#edit'), q = p.getBoundingClientRect(); 
   p.addEventListener('pointerup', end); p.addEventListener('lostpointercapture', end);
   p.addEventListener('dblclick', e => { if (edit && !e.target.closest('button') && e.clientY - p.getBoundingClientRect().top < 36) { edit.at = null; placePanel(); } });
 }
-$('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } if (e.target.closest('#no')) giveWay(); else if (x && settle()) { editing().edges.splice(+x.dataset.x, 1); all(); } };
+$('#edit').onclick = e => { const x = e.target.closest('[data-x]'), dr = e.target.closest('[data-drop]'), fx = e.target.closest('[data-fix]'); if (dr) return drop(editing(), dr.dataset.drop); if (fx) return swap(fx.dataset.fix); const cr = e.target.closest('[data-con]'); if (cr) { conSel = conSel === cr.dataset.con ? null : cr.dataset.con; msg = ''; hint(); syncRows(); dirty = true; return; } const fo = e.target.closest('[data-fold]'); if (fo) { const w = fo.dataset.fold, o = edit.open ??= new Set(); if (!o.delete(w)) o.add(w); panel(); return [...$('#edit').querySelectorAll('[data-fold]')].find(b => b.dataset.fold === w)?.focus(); } if (e.target.closest('#no')) giveWay(); else if (x && settle()) { const gone = x.dataset.x.split(',').map(Number), f = editing(); f.edges = f.edges.filter((_, i) => !gone.includes(i)); all(); } };
 $('#edit').onpointerover = e => heatCon(e.target.closest('[data-con]')?.dataset.con || null); $('#edit').onpointerleave = () => heatCon(null);
 $('#edit').oninput = e => { const f = editing(), k = FIELD[e.target.id]; if (!k) return; try { const q = readField(e.target.value); (f.e ??= {})[k] = q.make ? String(r3(q.v)) : q.src; rebuild(); const x = e.target.parentNode.querySelector('.res'); x.textContent = (isNaN(e.target.value) ? '= ' + r3(q.v) : '') + ' mm'; } catch {} };
 $('#edit').onchange = e => { const f = editing(); if (e.target.id === 'xop') { settle(); setOp(f, e.target.value); all(); } if (e.target.id === 'mk') f.kind = e.target.value; if (e.target.id === 'keep') { f.keep = e.target.checked; all(); } };

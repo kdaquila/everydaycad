@@ -123,7 +123,7 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 
 /* floating things */
 #edit,#sel,#pop,#card,#find{position:fixed;background:#24272a;border-radius:8px;box-shadow:0 10px 34px #000a,0 0 0 1px #0008;z-index:20}
-#edit,#sel{width:252px}
+#edit,#sel{width:252px}#edit.wide{width:min(320px,calc(100vw - 12px))}
 #edit header,#sel header{display:flex;align-items:center;font-weight:600;padding-left:12px;border-radius:8px 8px 0 0;overflow:hidden;background:#1a1c1e}
 #edit header button,#sel header button{width:40px;height:36px;display:grid;place-items:center}
 #edit .shut,#sel .shut{margin-left:auto;color:#a9b0b6}#edit .shut:hover,#sel .shut:hover{background:#34383c;color:#fff}
@@ -135,8 +135,11 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 .f .num{display:flex;align-items:center;gap:6px;color:var(--dim)}
 .f .num input{color:var(--ink)}
 .chips{display:grid;gap:4px}
-.chips span{display:flex;background:#1a3a61;border-radius:5px;padding:4px 4px 4px 8px;font-size:13px;line-height:1.35}
-.chips button{margin-left:auto;padding:0 6px}
+.edges{display:grid;gap:5px;padding:5px 12px;margin-bottom:10px}.edges>span:first-child{color:var(--dim)}
+.chips .edge{display:flex;background:#1a3a61;border-radius:5px;padding:4px 4px 4px 8px;font-size:13px;line-height:1.35}
+.chips .edge i{font-style:normal}.chips .edge:hover{box-shadow:0 0 0 2px #ffd0a8}
+.chips button{margin-left:auto;padding:0 6px}.chips .fold{flex:1;margin:0;padding:0;text-align:left}
+.kids{display:grid;gap:4px;padding-left:16px}
 .want{border:1px dashed #5b9ff0;border-radius:5px;padding:5px 8px;font-size:13px;color:#a9d0ff}
 #pop{padding:5px;min-width:200px;max-height:78vh;overflow:auto;z-index:30}
 #sel{overflow:auto}#sel .do{padding:5px}#sel p{margin:4px 9px 6px;color:var(--dim)}#sel kbd{margin-left:auto}
