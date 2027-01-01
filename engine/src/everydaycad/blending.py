@@ -141,18 +141,26 @@ def carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
 def _all_runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[list[list[int]]]:
     """All edges that each group goes along, as they run on into each other. Each run
     is in the order in which it goes. Nothing is made for this, only looked up."""
+    owner: dict[int, int] = {}
     edges = number(solid, EDGE)
     is_fillet = job["kind"] == "fillet"
     work = (BRepFilletAPI_MakeFillet if is_fillet else BRepFilletAPI_MakeChamfer)(solid)
     found: list[list[list[int]]] = []
-    for group in job["groups"]:
+    for place, group in enumerate(job["groups"]):
         runs: list[list[int]] = []
         for index in group["edges"]:
             edge = TopoDS.Edge(edges.FindKey(index + 1))
-            if work.Contour(edge):
-                continue
-            work.Add(group["size"], edge)
             if contour := work.Contour(edge):
+                if owner.get(contour) != place:
+                    raise Failed("clash", index)
+                continue
+            try:
+                work.Add(group["size"], edge)
+            except Exception:  # Any of Open CASCADE's, as beside a curve that stands
+                runs.append([index])  # still at its end. Then it is on its own.
+                continue
+            if contour := work.Contour(edge):
+                owner[contour] = place
                 count = work.NbEdges(contour)
                 along = [work.Edge(contour, at) for at in range(1, count + 1)]
                 runs.append([edges.FindIndex(it) - 1 for it in along])

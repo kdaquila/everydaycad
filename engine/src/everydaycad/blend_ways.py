@@ -27,6 +27,7 @@ from everydaycad.blend import (
     Why,
     _Blend,
     _No,
+    _tried,
     budget,
     is_sound,
     runs_of,
@@ -150,7 +151,6 @@ class Ways:
             lambda: row[0].part if row else part, lambda: row
         )
         self._as_it_is = _Blend(step, kind, part, keep_going)
-        self._known: dict[object, _No | None] = {}
         self._was_slow = False
 
     @property
@@ -162,18 +162,31 @@ class Ways:
 
     def look(self, groups: Sequence[Group]) -> _No | None:
         """Why not, or None if it works."""
-        key = tuple((it.size, tuple(it.edges)) for it in groups)
-        if key not in self._known:
-            found = self.attempt(groups)
-            self._known[key] = found if isinstance(found, _No) else None
-        self._keep_going()
-        return self._known[key]
+        known, key = _tried.on(self._part), self._key(groups)
+        if key in known:
+            self._keep_going()
+            return known[key]
+        found = self.attempt(groups)
+        return found if isinstance(found, _No) else None
+
+    def _key(self, groups: Sequence[Group]) -> object:
+        own = tuple((it.size, tuple(it.edges)) for it in groups)
+        return "all ways", self._kind, own
 
     def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
         return self._as_it_is.blame(groups, no, self.look)
 
     def attempt(
         self, groups: Sequence[Group], stumble: Callable[[], None] = lambda: None
+    ) -> NamedSolid | _No:
+        found = self._attempt(groups, stumble)
+        no = found if isinstance(found, _No) else None
+        if not self.was_slow and self._as_it_is.is_sure(no):
+            _tried.on(self._part)[self._key(groups)] = no
+        return found
+
+    def _attempt(
+        self, groups: Sequence[Group], stumble: Callable[[], None]
     ) -> NamedSolid | _No:
         runs = self._runs(groups) if self._row else None
         if runs and (made := self._together(runs)):
@@ -443,6 +456,7 @@ class _Rescue:
 
     def _put_on(self, chosen: list[list[_Mapped]]) -> NamedSolid | None:
         slivers: list[_Sliver] = []
+        parts: list[set[str]] = []
         is_rough = False
         for number, picks in enumerate(chosen):
             others = [it for at, it in enumerate(chosen) if at != number]
@@ -450,6 +464,8 @@ class _Rescue:
             if found is None:
                 return None
             slivers += found[0]
+            names = [it for one in found[0] for it in one.solid.raw_names.values()]
+            parts.append({it for own in names for it in own if self._is_own([it])})
             is_rough |= found[1]
         self.ways.keep_going()
         try:
@@ -458,7 +474,9 @@ class _Rescue:
             return None
         if done and not is_rough:
             ends = [piece for it in self.picks for piece in it.dead_ends]
-            is_rough = any(_is_there(it, done) for it in ends) or self._has_crease(done)
+            is_rough = any(_is_there(it, done) for it in ends) or self._has_crease(
+                done, parts
+            )
         return replace(done, is_rough=is_rough) if done else None
 
     def _slivers(
@@ -602,23 +620,23 @@ class _Rescue:
     def _is_own(self, names: Iterable[str]) -> bool:
         return any(name.startswith(f"{self.ways.step}/") for name in names)
 
-    def _has_crease(self, done: NamedSolid) -> bool:
-        """Whether a new face meets another round one, and doesn't run on into it."""
-        own = [it for it, names in done.names.items() if self._is_own(names)]
-        round_ones = [
-            face
-            for face, names in done.names.items()
-            if not self._is_own(names) and _is_round(names)
-        ]
-        for face in own:
-            corners = set(face.vertices())
-            for other in round_ones:
-                shared = corners & set(other.vertices())
-                if any(not _is_smooth(face, other, it) for it in shared):
-                    return True
-                if not shared and _touch(face, other):
-                    return True
-        return False
+    def _has_crease(self, done: NamedSolid, parts: list[set[str]]) -> bool:
+        """Whether a new face meets another round one that wasn't made with it, and
+        doesn't run on into it. `parts` are the names of what was made together."""
+        own: list[tuple[int, Face]] = []
+        others: list[tuple[int, Face]] = []
+        for face, names in done.names.items():
+            at = next((at for at, it in enumerate(parts) if it & set(names)), None)
+            if at is not None:
+                own.append((at, face))
+            elif _is_round(names):
+                others.append((-1, face))
+        return any(
+            _is_bent(face, other)
+            for number, (at, face) in enumerate(own)
+            for of, other in (*own[number + 1 :], *others)
+            if at != of
+        )
 
 
 def _is_there(piece: Edge, solid: NamedSolid) -> bool:
@@ -629,6 +647,13 @@ def _is_there(piece: Edge, solid: NamedSolid) -> bool:
         for place in places
         for edge in solid.edges_around([place])
     )
+
+
+def _is_bent(a: Face, b: Face) -> bool:
+    shared = set(a.vertices()) & set(b.vertices())
+    if shared:
+        return any(not _is_smooth(a, b, it) for it in shared)
+    return _touch(a, b)
 
 
 def _touch(a: Face, b: Face) -> bool:

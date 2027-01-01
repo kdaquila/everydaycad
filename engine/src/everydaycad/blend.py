@@ -431,11 +431,14 @@ class _Blend(Namer):
     ) -> NamedSolid | _No:
         found = self._attempt(groups, stumble)
         no = found if isinstance(found, _No) else None
-        # What was stopped or crashed can go better the next time.
-        is_sure = self._can_be_otherwise and not self.was_slow
-        if is_sure and not (no and no.why in {*STOPPED, "crashed"}):
+        if self.is_sure(no):
             _tried.on(self._solid)[self._key(groups)] = no
         return found
+
+    def is_sure(self, no: _No | None) -> bool:
+        """What was stopped or crashed can go better the next time."""
+        was_cut_short = bool(no and no.why in {*STOPPED, "crashed"})
+        return self._can_be_otherwise and not self.was_slow and not was_cut_short
 
     def look(self, groups: Sequence[Group]) -> _No | None:
         """Why not, or None if it works."""

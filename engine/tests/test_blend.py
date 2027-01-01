@@ -20,7 +20,7 @@ from everydaycad import rebuild as rebuilding
 from everydaycad.api import Extrude, Part, PathPoint
 from everydaycad.blend import Group, NotBlended, _helper, bend_after
 from everydaycad.blend_reasons import Reason, Search
-from everydaycad.blend_ways import blend
+from everydaycad.blend_ways import Ways, _Rescue, blend
 from everydaycad.format import Choice, Problem, parse, to_text
 from everydaycad.helper import TookTooLong
 from everydaycad.measure import volume
@@ -200,6 +200,19 @@ def test_too_big():
     assert volume(built.shape) == pytest.approx(WIDE * DEEP * HIGH)
 
 
+@pytest.fixture
+def only_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As if there were no other way than on the part as it is. What is advised then
+    has to be right too, for the few that no other way can do."""
+
+    def nothing(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(Ways, "_together", nothing)
+    monkeypatch.setattr(_Rescue, "solid", nothing)
+
+
+@pytest.mark.usefixtures("only_as_it_is")
 def test_too_big_only_together():
     model, part, _ = plate()
     edges = ["plate/l1 & plate/top", "plate/l1 & plate/bottom"]
@@ -229,6 +242,7 @@ def stand() -> tuple[ecad.Model, Part]:
     return model, part
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_an_earlier_fillet_in_the_way_can_take_the_edge():
     model, part = stand()
     first = part.fillet(FOOT, 3, name="Soft foot")
@@ -246,6 +260,7 @@ def test_an_earlier_fillet_in_the_way_can_take_the_edge():
     assert model.problems == []
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_an_earlier_fillet_can_take_the_edge_on_copies_too():
     model = ecad.new("Test")
     part = model.add_part("Part")
@@ -266,6 +281,7 @@ def test_an_earlier_fillet_can_take_the_edge_on_copies_too():
     assert model.problems == []
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_an_earlier_fillet_is_not_advised_if_that_breaks_something():
     """A line that is tied to the edge would lose it."""
     model, part = stand()
@@ -282,6 +298,7 @@ def test_an_earlier_fillet_is_not_advised_if_that_breaks_something():
     assert first.sizes == [(3, [FOOT])]  # It was only tried.
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_another_broken_fillet_does_not_hide_that():
     model, part = stand()
     part.fillet(FOOT, 3, name="Foot")
@@ -291,15 +308,16 @@ def test_another_broken_fillet_does_not_hide_that():
     assert found.message.endswith("It works if you add this edge to Foot instead.")
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_an_earlier_fillet_that_was_stopped_is_tried_again(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    def busy(*args: Any, is_trial: bool = False) -> Any:
+    def busy(*args: Any, is_trial: bool = False, **more: Any) -> Any:
         if is_trial:
             error = NotBlended("busy", 0, 0)
             error.ran_out_of_time = True
             raise error
-        return blend(*args)
+        return blend(*args, **more)
 
     model, part = stand()
     part.fillet(FOOT, 3, name="Foot")
@@ -341,6 +359,7 @@ def test_the_size_works_for_edges_that_fail_after_it_too():
     assert model.problems == []
 
 
+@pytest.mark.usefixtures("only_as_it_is")
 def test_only_a_step_of_its_own_helps():
     model, part = stand()
     rim = part.chamfer([FOOT, UPRIGHT], 3, name="Rim")
@@ -517,14 +536,14 @@ def test_a_busy_computer_is_not_blamed_on_an_edge(monkeypatch: pytest.MonkeyPatc
 def test_finding_the_edge_takes_no_longer_than_it_may(monkeypatch: pytest.MonkeyPatch):
     model, part, _ = plate()
     names = [f"plate/p{at}" for at in range(1, 5)]
-    corners = part.fillet(names, 25, name="Corners")
+    corners = part.fillet(names, 45, name="Corners")
     monkeypatch.setattr("everydaycad.blend.BUDGET", 0)
     where, message = problem(model)
     assert where == "corners/groups/item 1/edges/item 4"
     assert "or an edge before it" in message
     # The computer may have been busy, so it isn't remembered.
     monkeypatch.undo()
-    for size in (24, 25):
+    for size in (44, 45):
         corners.resize(size)
         assert f"can't be rounded by {size} mm" in problem(model)[1]
 
@@ -1230,13 +1249,35 @@ def test_edges_that_only_work_one_after_another():
         assert {face.name for face in part.faces} == names
 
 
-def test_edges_that_are_in_each_others_way_are_refused():
-    """Only a short arc is between the two, so the first one would change the second."""
+def in_each_others_way() -> tuple[ecad.Model, Part]:
+    """Only a short arc is between two edges, so the first one changes the second."""
     model, part = disc(10, 18)
     square = part.add_sketch("Square", on="disc/top")
     square.circle(40)
     square.rectangle(15, 15, at=(-7.5, -7.5))
     part.cut(square, 13, name="Square", areas=[square.area_at((18, 0))])
+    return model, part
+
+
+def test_edges_that_are_in_each_others_way_are_done_apart():
+    model, part = in_each_others_way()
+    edges = [f"disc/top & square-2/l{side}" for side in (1, 2)]
+    steps = [part.fillet(edge, 0.5, name="Own") for edge in edges]
+    apart = size_of(model)
+    for step in reversed(steps):
+        step.remove()
+    for order in (edges, edges[::-1]):
+        fillet = part.fillet(order, 0.5, name="Soft")
+        assert size_of(model) == pytest.approx(apart, abs=0.01)
+        assert {f"soft/side(disc/top+square-2/l{side})" for side in (1, 2)} <= {
+            face.name for face in part.faces
+        }
+        fillet.remove()
+
+
+@pytest.mark.usefixtures("only_as_it_is")
+def test_edges_that_are_in_each_others_way_are_refused():
+    model, part = in_each_others_way()
     for sides in ((1, 2), (2, 1)):
         edges = [f"disc/top & square-2/l{side}" for side in sides]
         fillet = part.fillet(edges, 0.5, name="Soft")
