@@ -2434,7 +2434,7 @@ class Model(_Repeats["Part | Array"]):
         what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
         draws only those.
 
-        Parts have the Shaded color of their material. `realistic=True` shows them as
+        Parts have the color for Simple of their material. `realistic=True` shows them as
         Realistic does in the app, with `light` from the "studio", the "workshop" or
         "outdoors". Giving a `light` is enough for that.
 
@@ -3279,8 +3279,8 @@ class Material:
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
     `finish` is the built-in material that it is like in all but its color. `color` is
-    for Realistic, which renders and `.glb` files show too. `shaded_color` is for the
-    shaded views, plain pictures and STEP files.
+    for Realistic, which snapshots and `.glb` files show too. `shaded_color` is for
+    Simple, plain pictures and STEP files.
     """
 
     def __init__(self, model: Model, id: str) -> None:
@@ -3331,7 +3331,7 @@ class Material:
 
     @property
     def shaded_color(self) -> str | None:
-        """Its color in the shaded views, or None if that is the same as `color`."""
+        """Its color in Simple, or None if that is the same as `color`."""
         return None if self._own is None else self._own.shaded_color
 
     @shaded_color.setter
@@ -4345,7 +4345,7 @@ class Part(_Repeats["AnyStep"]):
     ) -> "Thread":
         """Mark a round face as threaded, on a rod or in a hole. The shape stays a plain
         cylinder, also in STEP and STL files. A thread pattern shows on it in Realistic,
-        in renders, in pictures with `realistic=True` and in `.glb` files.
+        in snapshots, in pictures with `realistic=True` and in `.glb` files.
 
         `size` is a common metric one, such as "M6", with its usual pitch. It has to fit
         the face: `ecad.thread_sizes` says which ones do. For any other, give a `pitch`

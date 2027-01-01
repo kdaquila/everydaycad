@@ -431,7 +431,7 @@ def test_changes_to_materials_in_words():
     assert 'Finish of material "Red" changed from plain to steel.' in said
     assert 'Color of material "Red" changed from #c0392b to #ff0000.' in said
     assert (
-        'Shaded color of material "Red" changed from that of Realistic to #aa0000.'
+        'Simple color of material "Red" changed from that of Realistic to #aa0000.'
     ) in said
 
 

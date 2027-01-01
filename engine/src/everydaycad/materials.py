@@ -57,7 +57,7 @@ class Look:
     metalness: float
     opacity: float
     shaded: str
-    """The color for Shaded."""
+    """The color for Simple."""
     surface: str | None = None
     coat: Coat = NO_COAT
     sheen: Sheen = NO_SHEEN

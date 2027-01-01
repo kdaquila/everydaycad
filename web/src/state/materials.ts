@@ -26,7 +26,7 @@ export interface Look {
   coat: Layer;
   /** A soft glow where the surface turns away, as on velvet. */
   sheen: Layer;
-  /** The color for Shaded. */
+  /** The color for Simple. */
   shaded: string;
 }
 
@@ -200,11 +200,11 @@ export function separateMaterial(
 export const finishMaterial = (file: EcadFile, material: Material, finish: BuiltInMaterial) =>
   changeOwn(file, material, (own) => ({ ...own, finish }));
 
-/** Another color for Realistic. Shaded goes along until it has one of its own. */
+/** Another color for Realistic. Simple goes along until it has one of its own. */
 export const colorMaterial = (file: EcadFile, material: Material, color: string) =>
   changeOwn(file, material, (own) => ({ ...own, color }));
 
-/** Another color for Shaded. Without one, it is the same as in Realistic. */
+/** Another color for Simple. Without one, it is the same as in Realistic. */
 export const shadeMaterial = (file: EcadFile, material: Material, color: string | undefined) =>
   changeOwn(file, material, ({ shaded_color: _before, ...own }) => ({
     ...own,

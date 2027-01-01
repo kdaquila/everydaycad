@@ -376,7 +376,7 @@ test("at first, what is used and the planes of the origin are hidden, and Show a
   run("hidePart");
   expect(usePointed.getState().pointed).toBeUndefined();
   switchHidden([all[0]!]);
-  // The view options have a switch for all three axes.
+  // The View menu has a switch for all three axes.
   expect(areAxesShown()).toBe(true);
   switchAxes();
   expect(closed(...all)).toEqual(["doodle", "origin", "X", "Y", "Z", "XZ", "YZ"]);
@@ -592,7 +592,7 @@ test("the list greys out what a switch hides, and its eye says which one", () =>
   switchHidden([part("base")]);
   render(<PartsList />);
   flip("showBodies");
-  const reason = "Turn on Bodies in View options first.";
+  const reason = "Turn on Bodies in the View menu first.";
   expect(row().className).toContain("opacity-50");
   const lid = eye("Show Lid")!;
   expect(lid.ariaDisabled).toBe("true");
@@ -606,10 +606,10 @@ test("the list greys out what a switch hides, and its eye says which one", () =>
   expect([...useHiding.getState().hidden]).toEqual(["base"]);
   expect(eye("Hide round")!.ariaDisabled).toBe("false");
   flip("showSketches");
-  expect(eye("Show Sketches")!.title).toBe("Turn on Sketches in View options first.");
-  expect(eye("Show round")!.title).toBe("Turn on Sketches in View options first.");
+  expect(eye("Show Sketches")!.title).toBe("Turn on Sketches in the View menu first.");
+  expect(eye("Show round")!.title).toBe("Turn on Sketches in the View menu first.");
   flip("showReference");
-  expect(eye("Show Origin")!.title).toBe("Turn on Reference geometry in View options first.");
+  expect(eye("Show Origin")!.title).toBe("Turn on Reference geometry in the View menu first.");
   run("showAll");
   expect(eye("Hide Lid")!.ariaDisabled).toBe("false");
 });

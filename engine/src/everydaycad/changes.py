@@ -599,7 +599,7 @@ class _Words:
                 return f", {value}"
             case "materials":
                 shaded = fields.get("shaded_color")
-                also = f", and {shaded} when shaded" if shaded else ""
+                also = f", and {shaded} in Simple" if shaded else ""
                 return f", {fields['finish']} in {fields['color']}{also}"
             case "joints" if fields["kind"] in format.RELATED:
                 parts = " and ".join(fields["parts"])
@@ -777,7 +777,7 @@ class _Words:
             return f"Material of {thing} changed from {was} to {now}."
         if field == "shaded_color":
             was, now = (it or "that of Realistic" for it in (a, b))
-            return f"Shaded color of {thing} changed from {was} to {now}."
+            return f"Simple color of {thing} changed from {was} to {now}."
         if field == "place" and path[-2] == "parts":
             if b is None:
                 return f"{_capital(thing)} is back where it was drawn."

@@ -1320,7 +1320,7 @@ thread.set_length(None)
 print(model.problems)  # []
 ```
 
-- `part.thread(face, size)` marks a round face, on a rod or in a hole. **The shape stays a plain cylinder**, also in STEP, STL and 3MF files. The pattern of a thread shows on it in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files.
+- `part.thread(face, size)` marks a round face, on a rod or in a hole. **The shape stays a plain cylinder**, also in STEP, STL and 3MF files. The pattern of a thread shows on it in Realistic, in snapshots, in pictures with `realistic=True` and in `.glb` files.
 - For a real thread, sweep a sketch along a `Helix`. That is slower, and hardly ever needed.
 - The sizes are the common metric ones, from "M1.6" to "M30", with their usual pitch. `ecad.thread_sizes(face)` lists those that fit a face, the most likely one first. In a hole, that is the one it is the drill size for. For any other thread, give a `pitch` in place of the size.
 - All of the face is threaded. With `length`, only that much is, from the face `start` on. That has to touch an end of the round one.
@@ -1508,8 +1508,8 @@ New steps always go at the end.
 | `light="workshop"` | The light for that: "studio" (the default), "workshop" or "outdoors". Giving one is enough to make the picture realistic. |
 | `size=(1200, 900)` | The picture's size in pixels. |
 
-- A picture is as in Shaded: every part has the shaded color of its [material](#materials), and nothing is see-through, which is best for checking shapes. New parts all have the same color, so give those that lie on each other different materials.
-- With `realistic=True`, metal reflects and acrylic is clear, as in the app's Realistic mode, but there are no shadows. It can take a second or two longer.
+- A picture is as in Simple: every part has the shaded color of its [material](#materials), and nothing is see-through, which is best for checking shapes. New parts all have the same color, so give those that lie on each other different materials.
+- With `realistic=True`, metal reflects and acrylic is clear, as in the app's Realistic, but there are no shadows. It can take a second or two longer.
 - On dark parts the edges are light instead of dark.
 - Faces that a cut made have stripes, and everything else is plain. `cut={"x": 50, "y": 20}` takes out only the corner between the two.
 - `"on"` can be a flat face, a plane, a coordinate system (then it is its XY plane), or a name, such as `"XZ"` or `"plate/top"`. `"distance"` goes the way that faces, and is 0 if you leave it out. XZ faces -Y, as in a sketch. Either way the side you look from goes, so there is nothing to flip. It is the same cut as Section view in the app, and neither changes the model.
@@ -1543,7 +1543,7 @@ Every part has a material, and that alone decides how it looks. These are built 
 | Cloth and leather | `"felt"`, `"wool"`, `"velvet"`, `"leather"` |
 | Rubber, stone and ceramic | `"rubber"`, `"concrete"`, `"marble"`, `"ceramic"`, `"terracotta"` |
 
-`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. The finish shows in Realistic, in renders, in pictures with `realistic=True` and in `.glb` files, not in the shaded views.
+`"plain"` is a light blue satin paint, and every new part has it. Bare wood is dull, oiled wood has a soft shine, and varnished wood is glossy. The finish shows in Realistic, in snapshots, in pictures with `realistic=True` and in `.glb` files, not in Simple.
 
 They can't be changed. For anything else, such as another color, make one of your own:
 
@@ -1555,7 +1555,7 @@ red.finish = "glossy plastic"  # changes the lid and the knob
 ```
 
 - `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
-- `color` is for Realistic, renders and `.glb` files. `shaded_color` is for the shaded views, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
+- `color` is for Realistic, snapshots and `.glb` files. `shaded_color` is for Simple, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
 - Materials have no pictures or patterns, such as the grain of wood. You can put your own on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.
 - `part.material` gives back the id. To set it, use an id, a name, or the material itself.
@@ -1689,7 +1689,7 @@ print(model.exported_size)  # (90.0, 40.0)
 
 - **It says that it is in mm**, so nobody has to pick a unit.
 - **Each part is an object of its own**, with its name, where it is in the model. Two parts with the same name stay two objects.
-- **Colors come from the [materials](#materials)**, and it is the one for Shaded, as in STEP. Programs that read 3MF show a color as it is. The one for Realistic is made for light and reflections, which a 3MF file knows nothing about. How see-through the material is goes along too.
+- **Colors come from the [materials](#materials)**, and it is the one for Simple, as in STEP. Programs that read 3MF show a color as it is. The one for Realistic is made for light and reflections, which a 3MF file knows nothing about. How see-through the material is goes along too.
 - **The material is only its name**, such as `steel`. For a part in Plain that name is `No material`, as nobody chose one, and 3MF can't have a color without a name.
 - **Some programs leave out the colors and material names**, although they are in the file.
 - A mesh that has gaps, is inside out or has the same triangles twice is marked as a surface and not as a solid, as 3MF asks for. Some programs skip those.

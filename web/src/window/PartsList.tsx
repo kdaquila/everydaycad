@@ -231,7 +231,7 @@ function Eye({
   things: Picked[];
   name: string;
   isHidden: boolean;
-  /** What hides it, whatever this eye says, such as a switch in the view options. */
+  /** What hides it, whatever this eye says, such as a switch in the View menu. */
   switchedOff?: string;
   /** What it does, if that is more than its name says. */
   meaning?: string;
@@ -315,7 +315,7 @@ interface StepState {
   isHidden?: boolean;
   /** Why the open tool can't use it. */
   whyNot?: string;
-  /** Which switch of the view options hides it. */
+  /** Which switch of the View menu hides it. */
   switchedOff?: string;
 }
 
@@ -522,7 +522,7 @@ const HeadingRow = memo(function HeadingRow({
   of: Part | Group;
   /** Whether a combine has made it a piece of another part, which it is hidden and moved with. */
   isUsed?: boolean;
-  /** Which switch of the view options hides it. */
+  /** Which switch of the View menu hides it. */
   switchedOff?: string;
   /** Whether it stays when joints move the others, if that says something here. */
   isStaying?: boolean;

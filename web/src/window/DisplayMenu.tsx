@@ -19,7 +19,7 @@ const LIGHTS: [Light, string][] = [
 ];
 
 const row =
-  "grid min-h-control grid-cols-[92px_minmax(0,1fr)] items-center gap-2 aria-disabled:text-unavailable";
+  "grid min-h-control grid-cols-[98px_minmax(0,1fr)] items-center gap-2 aria-disabled:text-unavailable";
 const label = "text-muted in-aria-disabled:text-unavailable";
 
 /** Two choices, each of which a command makes. */
@@ -95,7 +95,7 @@ function Share({
             onFocus={onStart}
             onChange={({ target }) => onChange(Number(target.value) / 100)}
           />
-          <span aria-hidden className="w-9 text-right tabular-nums">
+          <span aria-hidden className="w-10 text-right tabular-nums">
             {percent}%
           </span>
         </div>
@@ -147,7 +147,7 @@ function LightField() {
   const { whyNot } = useCommandState(commandOf(light));
   return (
     <Setting name="Light" whyNot={whyNot}>
-      <div className="aria-disabled:[&_span]:text-unavailable [&_label]:grid-cols-[92px_minmax(0,1fr)]">
+      <div className="aria-disabled:[&_span]:text-unavailable [&_label]:grid-cols-[98px_minmax(0,1fr)]">
         <SelectField
           label="Light"
           value={light}
@@ -195,7 +195,7 @@ export function DisplayMenu() {
   const hasEdges = useView((view) => view.edges);
   const canRender = useRender((state) => state.canRender);
   return (
-    <ViewBarMenu name="Display" className="w-68">
+    <ViewBarMenu name="Display" className="w-72">
       {(close) => (
         <div className="flex flex-col gap-1.5 p-1">
           <Choice

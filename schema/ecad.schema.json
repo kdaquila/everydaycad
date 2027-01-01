@@ -313,11 +313,11 @@
         },
         "color": {
           "$ref": "#/$defs/Color",
-          "description": "For the realistic view, renders and glTF files."
+          "description": "For the realistic view, snapshots and glTF files."
         },
         "shaded_color": {
           "$ref": "#/$defs/Color",
-          "description": "For the shaded view, with and without edges, and for plain pictures. Left out if it is the same as color."
+          "description": "For the simple view and for plain pictures. Left out if it is the same as color."
         }
       }
     },

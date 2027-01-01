@@ -10,7 +10,7 @@ import { type NewId, newIdOf } from "@/state/edits";
  */
 export type Eye = "shown" | "alone" | "hidden";
 
-/** What one switch in the view options hides: the shapes of all parts, all sketches, or all the rest. */
+/** What one switch in the View menu hides: the shapes of all parts, all sketches, or all the rest. */
 export type Kind = "bodies" | "sketches" | "reference";
 
 /** Where the steps of a part start that are left out. */

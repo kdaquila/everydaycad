@@ -278,7 +278,7 @@ export function showAllSteps() {
 export const whyNotSwitch = (things: Picked[]) =>
   whyNotWhileRendering({ id: "hidePart", menu: "View" }) ?? whyNotHide(things);
 
-// The three axes, which the view options have a switch for
+// The three axes, which the View menu has a switch for
 
 const AXES = AXIS_NAMES.map(originThing);
 

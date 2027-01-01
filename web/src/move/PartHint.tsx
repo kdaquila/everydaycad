@@ -17,7 +17,7 @@ export function PartHint() {
   if (others.length) return "Click the one part to move.";
   if (first !== undefined && hidden.has(first))
     return areOff
-      ? "All bodies are hidden. Turn on Bodies in View options."
+      ? "All bodies are hidden. Turn on Bodies in the View menu."
       : "This part is hidden. The eye in the Outline shows it again.";
   if (!partToMove(selected, parts)) {
     if (freedoms === undefined) return "Click a part to move it, or just drag it. Esc is done.";

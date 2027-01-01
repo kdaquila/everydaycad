@@ -176,16 +176,16 @@ test("Wireframe is Edges with a transparency of 100%, and goes back to solid", (
   expect(useView.getState()).toMatchObject({ edges: true, transparency: 0 });
 });
 
-const button = () => screen.queryByRole("button", { name: "Turn on Edges" });
+const helper = () => screen.queryByRole("button", { name: "Turn on Edges" });
 test("when nothing of the parts can be seen, it says why and helps", async () => {
   showBox();
   render(<NothingShows />);
   act(() => useView.setState({ transparency: 1 }));
-  expect(button()).toBeNull();
+  expect(helper()).toBeNull();
   act(() => useView.setState({ edges: false }));
-  await user.click(button()!);
+  await user.click(helper()!);
   expect(useView.getState().edges).toBe(true);
-  expect(button()).toBeNull();
+  expect(helper()).toBeNull();
 });
 
 function showBox() {
@@ -222,8 +222,8 @@ test("a snapshot locks the view, and both menus with it", async () => {
   await user.keyboard("{Escape}");
 
   const options = within(await openOptions());
-  // Snapping doesn't change the view, and Zoom to fit is for its picture.
-  expect(options.getAllByText("Close the snapshot first.")).toHaveLength(11);
+  // Zoom to fit is for its picture.
+  expect(options.getAllByText("Close the snapshot first.")).toHaveLength(12);
   expect(options.getByRole("button", { name: "Zoom to fit" }).ariaDisabled).not.toBe("true");
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });

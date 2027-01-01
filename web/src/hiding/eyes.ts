@@ -30,7 +30,7 @@ export interface Eyes {
   atFirst: ReadonlySet<string>;
   /** The open sketch, which always shows. */
   open: string | undefined;
-  /** The kinds that are switched off in the view options. */
+  /** The kinds that are switched off in the View menu. */
   off: ReadonlySet<Kind>;
   /** The steps that parts show without. */
   leftOut: ReadonlySet<string>;
@@ -161,7 +161,7 @@ export function whyNotStep({ kind, part, name }: Picked, now: Eyes) {
 
 /** What to do about a switch that hides something. */
 export const turnOn = (kind: Kind | undefined) =>
-  kind && `Turn on ${KINDS[kind]} in View options first.`;
+  kind && `Turn on ${KINDS[kind]} in the View menu first.`;
 
 /** Whether something is out of the view, by its own eye or by a switch. */
 export const isGone = (thing: Picked, now: Eyes) =>

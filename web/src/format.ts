@@ -243,11 +243,11 @@ export interface OwnMaterial {
    */
   finish: BuiltInMaterial;
   /**
-   * For the realistic view, renders and glTF files.
+   * For the realistic view, snapshots and glTF files.
    */
   color: Color;
   /**
-   * For the shaded view, with and without edges, and for plain pictures. Left out if it is the same as color.
+   * For the simple view and for plain pictures. Left out if it is the same as color.
    */
   shaded_color?: Color;
 }

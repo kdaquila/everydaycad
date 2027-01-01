@@ -89,7 +89,7 @@ test("a material goes on every selected part in one step", () => {
   pick("arm", true);
   expect(screen.getByText("2 parts")).toBeDefined();
   expect(field().textContent).toBe("Different materials");
-  expect(screen.queryByLabelText("Shaded color")).toBeNull();
+  expect(screen.queryByLabelText("Simple color")).toBeNull();
   expect(ball("Plain")).toBeDefined();
   expect(screen.queryByRole("button", { pressed: true })).toBeNull();
 
@@ -270,15 +270,15 @@ test("another finish changes every part that has it, and keeps the colors", () =
   expect(own()).toEqual([red]);
 });
 
-test("the color for Shaded is that of Realistic until it is set", () => {
+test("the color for Simple is that of Realistic until it is set", () => {
   renderPanel();
   pick("arm");
   give("Realistic", "#aa0000");
-  expect(colorOf("Shaded").value).toBe("#aa0000");
-  give("Shaded", "#00aa00");
+  expect(colorOf("Simple").value).toBe("#aa0000");
+  give("Simple", "#00aa00");
   expect(own()).toEqual([{ ...red, color: "#aa0000", shaded_color: "#00aa00" }]);
   expect(colorOf("Realistic").value).toBe("#aa0000");
-  fireEvent.click(button("Same color for Shaded"));
+  fireEvent.click(button("Same color for Simple"));
   expect(own()).toEqual([{ ...red, color: "#aa0000" }]);
 });
 
@@ -307,7 +307,7 @@ test("a color shows on every part that has it while it is picked, and is saved o
 test("a click beside the color window keeps the color", () => {
   renderPanel();
   pick("arm");
-  const input = colorOf("Shaded");
+  const input = colorOf("Simple");
   fireEvent.input(input, { target: { value: "#aa0000" } });
   // The order that Chrome has them in.
   fireEvent.blur(input);
@@ -469,8 +469,9 @@ test("a material that is gone is said, and another one can be picked", () => {
 
 test("picking a light changes neither the mode nor the file", () => {
   const before = openFile();
+  act(() => useView.setState({ shading: "realistic" }));
   runCommand(commandOf("workshop"));
-  expect(useView.getState()).toMatchObject({ shading: "simple", light: "workshop" });
+  expect(useView.getState()).toMatchObject({ shading: "realistic", light: "workshop" });
   expect(commandOf("workshop").isOn?.()).toBe(true);
   expect(commandOf("studio").isOn?.()).toBe(false);
   expect(openFile()).toBe(before);
