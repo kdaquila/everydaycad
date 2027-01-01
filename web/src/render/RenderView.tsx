@@ -195,13 +195,13 @@ function Controls({ render }: { render: Render }) {
           )
         )}
         <Tip
-          name="Save PNG"
+          name="Save picture…"
           whyNot={render.shown === undefined ? "There's no picture yet." : undefined}
           side="bottom"
         >
           <Button className={ACTION} onClick={savePicture}>
             <Icon name="save" />
-            Save PNG
+            Save picture…
           </Button>
         </Tip>
         <CloseButton />

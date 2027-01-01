@@ -77,11 +77,8 @@ def look(data: bytes) -> Seen:
     used."""
     if len(data) > BIGGEST:
         raise too_big()
-    try:
-        seen = _png(data) or _webp(data) or _jpeg(data)
-    except IndexError:
-        seen = None
-    if seen is None or not seen.width or not seen.height:
+    seen = what(data)
+    if seen is None:
         raise NotAPicture(f"That isn't a picture that works here. Use {KINDS}.")
     if seen.width * seen.height > MOST_PIXELS:
         size = f"{seen.width} x {seen.height}"
@@ -89,6 +86,15 @@ def look(data: bytes) -> Seen:
         message = f"That picture is {size} pixels, and {most} million is the most."
         raise NotAPicture(f"{message} Make it smaller first.")
     return seen
+
+
+def what(data: bytes) -> Seen | None:
+    """The same for a picture of any size, or None if it isn't one."""
+    try:
+        seen = _png(data) or _webp(data) or _jpeg(data)
+    except IndexError:
+        return None
+    return seen if seen and seen.width and seen.height else None
 
 
 def _number(data: bytes, at: int, size: int, order: Literal["big", "little"]) -> int:

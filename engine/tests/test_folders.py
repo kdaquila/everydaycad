@@ -227,7 +227,7 @@ def test_only_the_page_can_look_around_and_choose_a_folder(tmp_path: Path):
             {"Origin": ours, "Sec-Fetch-Site": "cross-site"},
             {"Origin": ours, "Sec-Fetch-Site": "same-site"},
         ):
-            for path in ("list", "places", "open"):
+            for path in ("list", "places", "open", "picture"):
                 at = f"{ours}/folders/{path}"
                 data = str(computer.other)
                 reply = await computer.session.post(at, data=data, headers=headers)
@@ -239,7 +239,12 @@ def test_only_the_page_can_look_around_and_choose_a_folder(tmp_path: Path):
                     method, f"{ours}/folders/list", headers=headers
                 )
                 assert reply.status in {403, 405}
-        for path in ("list", "places", "open"):  # A link or a picture can only do this.
+        for path in (
+            "list",
+            "places",
+            "open",
+            "picture",
+        ):  # A link or a picture can only do this.
             reply = await computer.session.get(f"{ours}/folders/{path}")
             assert (await reply.json())["kind"] == "refused"
 
@@ -349,7 +354,7 @@ def test_a_drive_that_does_not_answer_holds_up_nothing(tmp_path: Path):
     async def test(computer: Computer) -> None:
         stuck = threading.Event()
 
-        def scandir(_: Path) -> None:
+        def scandir(*_: object) -> None:
             stuck.wait(20)
 
         ws, _ = await computer.connect()
