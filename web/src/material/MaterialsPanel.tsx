@@ -71,6 +71,13 @@ function Head({
   );
 }
 
+function focusRow(table: HTMLElement | null, material: Material | undefined) {
+  if (material === undefined) return;
+  const row = table?.querySelector<HTMLElement>(`[data-material="${CSS.escape(material)}"]`);
+  row?.focus();
+  row?.scrollIntoView({ block: "nearest" });
+}
+
 function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
   const sort = useMaterials((state) => state.sort);
   const typed = useMaterials((state) => state.typed);
@@ -126,17 +133,31 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
   const go = (from: Material, key: string) => {
     const index = rows.indexOf(from);
     const to = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[key];
-    const next = to === undefined ? undefined : rows[to];
-    if (next === undefined) return;
-    const row = scroller.current?.querySelector<HTMLElement>(
-      `[data-material="${CSS.escape(next)}"]`,
-    );
-    row?.focus();
-    row?.scrollIntoView({ block: "nearest" });
+    if (to !== undefined) focusRow(scroller.current, rows[to]);
+  };
+  const remove = (material: Material) => {
+    const index = rows.indexOf(material);
+    leaving.current = { material, next: rows[index + 1] ?? rows[index - 1] };
+    askToDelete(material);
   };
 
+  // Once a row is deleted with the keyboard, the next one has it. Without this, another Del would be for
+  // what is selected in the view.
+  const leaving = useRef<{ material: Material; next: Material | undefined }>(undefined);
+  const isAsking = useMaterials(({ doomed }) => doomed !== undefined);
+  useEffect(() => {
+    const was = leaving.current;
+    if (!was || isAsking) return undefined;
+    leaving.current = undefined;
+    // The question closes first.
+    const soon = setTimeout(() =>
+      focusRow(scroller.current, all.includes(was.material) ? was.material : was.next),
+    );
+    return () => clearTimeout(soon);
+  }, [isAsking, all]);
+
   // These stay the same, and do what the newest ones of the above do.
-  const now = { apply, go, here };
+  const now = { apply, go, remove, here };
   const newest = useRef(now);
   useEffect(() => {
     newest.current = now;
@@ -164,7 +185,7 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
       // These are about the row, and never about what is selected in the view.
       else if (key === "F2" || ((key === "Delete" || key === "Backspace") && isBuiltIn(material)))
         say(`${materialName(null, material)} is built in, so it can’t be changed or deleted.`);
-      else if (key === "Delete" || key === "Backspace") askToDelete(material);
+      else if (key === "Delete" || key === "Backspace") newest.current.remove(material);
       else return;
       event.preventDefault();
     },
@@ -241,7 +262,8 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
         onScroll={({ currentTarget }) => {
           top.current = currentTarget.scrollTop;
         }}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
+        // As much as the heads are high, so that no row is scrolled to under them.
+        className="min-h-0 flex-1 scroll-pt-7 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
       >
         <table
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- A table that the arrow keys go through is a grid.

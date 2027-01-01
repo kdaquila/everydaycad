@@ -48,10 +48,11 @@ function useLetThrough() {
     let pressed: { x: number; y: number } | undefined;
     const listeners = new AbortController();
     const options = { signal: listeners.signal, capture: true };
-    const onPress = ({ clientX: x, clientY: y, target }: PointerEvent) => {
+    const onPress = ({ clientX: x, clientY: y, target, pointerType }: PointerEvent) => {
       if (target instanceof Node && panel.current?.contains(target)) return;
-      pressed = { x, y };
-      setStill(true);
+      // A finger doesn't move before its next tap, which can be for the panel.
+      pressed = pointerType === "touch" ? undefined : { x, y };
+      setStill(pressed !== undefined);
     };
     const onMove = ({ clientX, clientY }: PointerEvent) => {
       if (!pressed || Math.hypot(clientX - pressed.x, clientY - pressed.y) <= AWAY) return;

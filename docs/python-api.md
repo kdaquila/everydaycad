@@ -1552,7 +1552,7 @@ They can't be changed. For anything else, such as another color, make one of you
 red = model.add_material("Red plastic", base="plastic", color="#c0392b")
 lid.material = red
 knob.material = red
-red.finish = "glossy plastic"  # changes the lid and the knob
+red.base = "glossy plastic"  # changes the lid and the knob
 ```
 
 - `base` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", base="velvet", color="#335577")`. Without a `color` it has that of its base. There are no other settings, such as a roughness. You can set `base`, `color` and `shaded_color` later too.

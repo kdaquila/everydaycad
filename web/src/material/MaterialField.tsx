@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import type { Material } from "@/format";
@@ -144,6 +144,11 @@ export function MaterialPopup() {
   const document = useCurrentDocument();
   const selected = useSelection((state) => state.selected);
   const parts = at ? chosenParts(document, selected) : [];
+  // Without this it would come back with the next part that is selected.
+  const isOver = at !== undefined && !parts.length;
+  useEffect(() => {
+    if (isOver) closePicker();
+  }, [isOver]);
   if (!at || !file || !document || !parts.length) return null;
   const anchor = { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
   return (

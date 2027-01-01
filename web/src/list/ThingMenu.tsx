@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { create } from "zustand";
 
 import {
@@ -41,6 +42,11 @@ export function ThingMenu() {
   const document = useCurrentDocument();
   const selected = useSelection((state) => state.selected);
   const parts = chosenParts(document, selected);
+  // Without this it would come back with the next thing that is selected.
+  const isOver = at !== undefined && !parts.length;
+  useEffect(() => {
+    if (isOver) useThingMenu.setState({ at: undefined });
+  }, [isOver]);
   if (!at || !parts.length) return null;
   const { x, y } = at;
   const anchor = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) };

@@ -594,6 +594,42 @@ test("the table works with the keyboard", async () => {
   expect(document.activeElement).toBe(row("Ruby"));
   press("Delete");
   expect(screen.getByRole("dialog", { name: "Delete Ruby?" })).toBeDefined();
+  fireEvent.click(button("Keep it"));
+  await waitFor(() => expect(document.activeElement).toBe(row("Ruby")));
+});
+
+test("after Del, the next row has the keyboard, so another one isn't for the view", async () => {
+  openForTest(withParts([red, { ...red, id: "blue", name: "Blue" }], base));
+  renderPanel();
+  act(() => row("Red plastic").focus());
+  const next = rows()[rows().indexOf("Red plastic") + 1]!;
+  press("Delete");
+  expect(own()?.map(({ name }) => name)).toEqual(["Blue"]);
+  await waitFor(() => expect(document.activeElement).toBe(row(next)));
+});
+
+test("a menu in the view doesn't come back once its part is no longer selected", () => {
+  renderPanel();
+  render(<ThingMenu />);
+  act(() => showThingMenu({ kind: "face", part: "arm", name: "top" }, 10, 10));
+  expect(screen.getByRole("menu")).toBeDefined();
+  act(() => select(null));
+  act(() => select({ kind: "face", part: "leg", name: "top" }));
+  expect(screen.queryByRole("menu")).toBeNull();
+  act(() => useMaterials.setState({ picking: { x: 1, y: 1 } }));
+  act(() => select(null));
+  expect(useMaterials.getState().picking).toBeUndefined();
+});
+
+test("the small panel lets the mouse through where it was pressed, but never a finger", () => {
+  renderPanel();
+  pick("arm");
+  fireEvent.pointerDown(document.body, { pointerType: "mouse", clientX: 5, clientY: 5 });
+  expect(panel()?.style.pointerEvents).toBe("none");
+  fireEvent.pointerMove(document.body, { clientX: 50, clientY: 5 });
+  expect(panel()?.style.pointerEvents).toBe("");
+  fireEvent.pointerDown(document.body, { pointerType: "touch", clientX: 5, clientY: 5 });
+  expect(panel()?.style.pointerEvents).toBe("");
 });
 
 test("the small panel says what is selected, hides it, and gives way to tools", () => {
