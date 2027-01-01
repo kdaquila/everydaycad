@@ -25,12 +25,12 @@
     { "name": "wood_there", "value": "wood_top / 2 + (wood_height - felt_end) * (wood_tail - wood_top) / 2 / (wood_height - wood_low)", "description": "Half the width of the wood where the felt ends" }
   ],
   "materials": [
-    { "id": "flange-wood", "name": "Flange wood", "finish": "maple", "color": "#c89a62" },
-    { "id": "shank-wood", "name": "Shank wood", "finish": "maple", "color": "#e0bd85" },
-    { "id": "knuckle-leather", "name": "Knuckle leather", "finish": "leather", "color": "#9c6b43" },
-    { "id": "moulding-wood", "name": "Moulding wood", "finish": "oak", "color": "#a9713f" },
-    { "id": "red-felt", "name": "Red felt", "finish": "felt", "color": "#8f3b34" },
-    { "id": "white-felt", "name": "White felt", "finish": "felt", "color": "#f1ecdf" }
+    { "id": "flange-wood", "name": "Flange wood", "base": "maple", "color": "#c89a62" },
+    { "id": "shank-wood", "name": "Shank wood", "base": "maple", "color": "#e0bd85" },
+    { "id": "knuckle-leather", "name": "Knuckle leather", "base": "leather", "color": "#9c6b43" },
+    { "id": "moulding-wood", "name": "Moulding wood", "base": "oak", "color": "#a9713f" },
+    { "id": "red-felt", "name": "Red felt", "base": "felt", "color": "#8f3b34" },
+    { "id": "white-felt", "name": "White felt", "base": "felt", "color": "#f1ecdf" }
   ],
   "documents": [
     {

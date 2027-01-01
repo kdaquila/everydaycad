@@ -6,7 +6,6 @@ import { type Place, setPlace } from "@/state/window";
 const arrows: Record<Place, [open: IconName, folded: IconName]> = {
   left: ["left", "right"],
   right: ["right", "left"],
-  under: ["down", "up"],
   bottom: ["down", "up"],
 };
 

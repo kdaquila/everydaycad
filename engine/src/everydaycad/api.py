@@ -765,23 +765,23 @@ class Model(_Repeats["Part | Array"]):
         self,
         name: str,
         *,
-        finish: ft.BuiltInMaterial = "plain",
+        base: ft.BuiltInMaterial = "plain",
         color: str | None = None,
         shaded_color: str | None = None,
     ) -> "Material":
         """Make a material of your own, which any part in the file can have.
 
-        `finish` is the built-in material that it is like in all but its color:
-        `add_material("Red felt", finish="felt", color="#c0392b")`. Without a color it
-        has that of its finish. See `Material` for what each of these is."""
+        `base` is the built-in material that it is like in all but its color:
+        `add_material("Red felt", base="felt", color="#c0392b")`. Without a color it
+        has that of its base. See `Material` for what each of these is."""
         if color is None:
-            color = looks.KNOWN[finish].look.color
+            color = looks.KNOWN[base].look.color
         id = format.new_id(self.file, "material", name)
         own = _make(
             ft.OwnMaterial,
             id=id,
             name=name,
-            finish=finish,
+            base=base,
             color=color,
             shaded_color=None if shaded_color == color else shaded_color,
         )
@@ -1175,7 +1175,7 @@ class Model(_Repeats["Part | Array"]):
         if same := looks.same_as(self.file, found):
             return same.id
         name = self._free_material_name(found.name)
-        return self.add_material(name, finish=found.finish, color=found.color).id
+        return self.add_material(name, base=found.base, color=found.color).id
 
     def _free_material_name(self, name: str) -> str:
         own = {it.name for it in self.file.materials or []}
@@ -3281,10 +3281,10 @@ class Document:
 class Material:
     """What parts have, and all that decides how they look.
 
-    One that is built in can't be changed. Make one of your own with its finish, with
+    One that is built in can't be changed. Make one of your own with its base, with
     `Model.add_material` or `copy`. Changing that changes every part that has it.
 
-    `finish` is the built-in material that it is like in all but its color. `color` is
+    `base` is the built-in material that it is like in all but its color. `color` is
     for Realistic, which snapshots and `.glb` files show too. `shaded_color` is for
     Simple, plain pictures and STEP files.
     """
@@ -3315,16 +3315,16 @@ class Material:
         self._change(name=name)
 
     @property
-    def finish(self) -> ft.BuiltInMaterial:
+    def base(self) -> ft.BuiltInMaterial:
         """The built-in material that it is like in all but its color, such as "felt" or
         "glossy plastic". One that is built in is its own."""
         if self._own is None:
             return cast(ft.BuiltInMaterial, self._id)
-        return self._own.finish
+        return self._own.base
 
-    @finish.setter
-    def finish(self, finish: ft.BuiltInMaterial) -> None:
-        self._change(finish=finish)
+    @base.setter
+    def base(self, base: ft.BuiltInMaterial) -> None:
+        self._change(base=base)
 
     @property
     def color(self) -> str:
@@ -3357,7 +3357,7 @@ class Material:
             name = self._model._free_material_name(format.split_name(self.name)[0])
             name = name[:1].upper() + name[1:]
         return self._model.add_material(
-            name, finish=self.finish, color=self.color, shaded_color=self.shaded_color
+            name, base=self.base, color=self.color, shaded_color=self.shaded_color
         )
 
     def remove(self) -> "list[Part]":
@@ -3390,7 +3390,7 @@ class Material:
         if self._own is None:
             message = f'"{self._id}" is built in, so it can\'t be changed. Make one of '
             message += f'your own from it: model.add_material("My {self._id}", '
-            raise ValueError(f'{message}finish="{self._id}").')
+            raise ValueError(f'{message}base="{self._id}").')
         return self._own
 
     def _check_here(self) -> None:

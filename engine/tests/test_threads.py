@@ -664,7 +664,7 @@ def test_it_shows_in_realistic_pictures_only(tmp_path: Path):
 def test_a_coat_follows_the_thread(tmp_path: Path):
     model, part = rod()
     part.thread(ROD, "M6")
-    part.material = model.add_material("Lacquer", finish="glossy paint")
+    part.material = model.add_material("Lacquer", base="glossy paint")
     file = model.export(tmp_path / "rod.glb").read_bytes()
     size = int.from_bytes(file[12:16], "little")
     about = json.loads(file[20 : 20 + size])

@@ -625,7 +625,7 @@ const changed = (start: EcadFile, ...changes: ((file: EcadFile) => EcadFile)[]) 
 /** What is in a file from another program, and in a newer version of it. */
 const redSteel = {
   name: "Red steel",
-  finish: "steel" as const,
+  base: "steel" as const,
   color: "#ff0000",
 };
 const kit: edits.FoundSolid[] = [
@@ -1527,7 +1527,7 @@ model.parts["arm"].material = "plain"`,
       (file) => materials.customMaterial(file, ["base", "arm"])[0],
       (file) => materials.colorMaterial(file, "custom-material", "#c0392b"),
       (file) => materials.shadeMaterial(file, "custom-material", "#ff0000"),
-      (file) => materials.finishMaterial(file, "custom-material", "varnished oak"),
+      (file) => materials.rebaseMaterial(file, "custom-material", "varnished oak"),
       (file) => materials.separateMaterial(file, ["arm"], "custom-material")[0],
       (file) => materials.shadeMaterial(file, "custom-material-2", undefined),
       (file) => materials.renameMaterial(file, "custom-material", "Ärmel ß"),
@@ -1539,7 +1539,7 @@ for part in model.parts.values():
     part.material = own
 own.color = "#c0392b"
 own.shaded_color = "#ff0000"
-own.finish = "varnished oak"
+own.base = "varnished oak"
 other = own.copy()
 model.parts["arm"].material = other
 other.shaded_color = None

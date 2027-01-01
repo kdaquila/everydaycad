@@ -388,8 +388,8 @@ def test_some_parts_keep_the_joints_between_them(tmp_path: Path):
 
 def test_coat_and_sheen_are_extensions_that_programs_can_leave_out(tmp_path: Path):
     model, [a, b, _] = plates("A", "B", "C")
-    a.material = model.add_material("Cherry", finish="glossy paint", color="#990011")
-    b.material = model.add_material("Curtain", finish="velvet", color="#010101")
+    a.material = model.add_material("Cherry", base="glossy paint", color="#990011")
+    b.material = model.add_material("Curtain", base="velvet", color="#010101")
     glb = Glb(model.export(tmp_path / "a.glb")).json
     names = [
         "KHR_materials_clearcoat",

@@ -3,6 +3,7 @@ import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { showFile, takeBackNews } from "@/leaving/moves";
+import { KEEP_CLEAR } from "@/material/placing";
 import { Icon } from "@/pieces/Icon";
 import type { Problem } from "@/server/messages";
 import { isDraft } from "@/server/drafts";
@@ -287,6 +288,7 @@ export function NoticeBar() {
     <section
       aria-label="News"
       data-news={first && true}
+      {...KEEP_CLEAR}
       className="pointer-events-auto max-w-160 min-w-0"
     >
       {/* All of it, for screen readers, also what isn't unfolded. Always here, because they only

@@ -697,16 +697,27 @@ export const removeCamera = (id: string) =>
 export const setMaterial = (parts: string[], material: Material | undefined) =>
   change((file) => materials.putMaterial(file, parts, material));
 
+/** Changes the file with something that makes a material, and gives back the id of that. */
+function makeMaterial(make: (file: EcadFile) => [file: EcadFile, id: string]) {
+  let made: string | undefined;
+  change((file) => {
+    const [next, id] = make(file);
+    made = id;
+    return next;
+  });
+  return made;
+}
+
 /** Makes a new one with default settings, and gives it to these parts. */
 export const customMaterial = (parts: string[]) =>
-  change((file) => materials.customMaterial(file, parts)[0]);
+  makeMaterial((file) => materials.customMaterial(file, parts));
 
 /** Changes a material that someone made, for every part that has it. */
 export const changeMaterial = (edit: (file: EcadFile) => EcadFile) => change(edit);
 
 /** Gives these parts one that looks the same, but isn't shared with others. */
 export const separateMaterial = (parts: string[], material: Material) =>
-  change((file) => materials.separateMaterial(file, parts, material)[0]);
+  makeMaterial((file) => materials.separateMaterial(file, parts, material));
 
 export const renameMaterial = (material: Material, typed: string) =>
   change((file) => materials.renameMaterial(file, material, typed.trim()));

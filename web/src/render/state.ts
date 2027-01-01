@@ -54,7 +54,7 @@ export const useRender = create<RenderState>(() => ({
 export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
-const BESIDE = new Set(["material", "steps", "history", "cameras", "resetPanels"]);
+const BESIDE = new Set(["materials", "steps", "history", "cameras", "resetPanels"]);
 /** They zoom the picture, once there is one. */
 const FOR_PICTURE = new Set(["zoomIn", "zoomOut", "zoomToFit"]);
 const OFF = new Set(["Create", "Modify", "Assemble", "View"]);

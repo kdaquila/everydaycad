@@ -39,7 +39,7 @@ const CLEAR = 24; // pixels between a panel and the middle of the view
  * Beside the view cube, or under it if the view is too narrow for that. A new sketch has its origin in
  * the middle of the view or a little to the left, and that is the first thing to click.
  */
-function startingPlace(isSecond?: boolean, width = WIDTH) {
+export function startingPlace(isSecond?: boolean, width = WIDTH) {
   // A wider one reaches further to the left, as the view cube is at the right.
   const x = window.innerWidth - 640 + WIDTH - width;
   const view = document.querySelector("main")?.getBoundingClientRect();

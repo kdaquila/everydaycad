@@ -392,7 +392,7 @@ The `material` of a part alone decides how it looks. It is one of these, or the 
   {
     "id": "red-felt",
     "name": "Red felt",
-    "finish": "felt",
+    "base": "felt",
     "color": "#c0392b",
     "shaded_color": "#d04a3c"
   }
@@ -401,13 +401,13 @@ The `material` of a part alone decides how it looks. It is one of these, or the 
 
 - **`plain` is what every new part gets.** It says nothing about what the part is made of, so exports don't name it.
 - **Only a copy of another part can have no `material`.** It then has that of its original, and follows it. If you leave it out anywhere else, the part is plain.
-- **`finish`** is one of those that are built in. A material of your own looks like that one in all but its color: how much it shines, how clear it is, a coat of varnish. There are no other settings.
+- **`base`** is one of those that are built in. A material of your own looks like that one in all but its color: how much it shines, how clear it is, a coat of varnish. There are no other settings.
 - **`color`** is for Realistic, pictures that ask for it, and glTF. **`shaded_color`** is for Simple, for plain pictures and for STEP. If it is left out, it is the same as `color`. Both are always `#` and six digits or small letters.
 - **Those that are built in** aren't in the file, and can't be changed. What they look like is in `engine/src/everydaycad/looks.json`. None of your own can have such a name as its id.
 - A part with a material that isn't there is a problem at `material`, and looks plain until you pick another one. The file still opens.
 - There are no physical properties, such as density, yet.
 - **In version 1, a part had a `color` of its own**, and could be without a material. When such a file is opened, a part without either gets `plain`. A color becomes a material that is named after it, such as "Red plastic", and parts that looked the same share it. `wood` becomes `oak`.
-- **Files from between release 0.1 and 0.2** can have materials with `shaded` and `realistic`, and a roughness and the like in there. They still open. Such a material keeps its colors. Its finish is the built-in one whose texture it had, or else `plain`, and its other settings are gone. The next save writes it the new way.
+- **Files from between release 0.1 and 0.2** can have materials with `shaded` and `realistic`, and a roughness and the like in there. They still open. Such a material keeps its colors. Its base is the built-in one whose texture it had, or else `plain`, and its other settings are gone. The next save writes it the new way. In some of those files, `base` is still called `finish`. Such a file doesn't open, and the message says to change the name.
 
 ## Copies of a part
 

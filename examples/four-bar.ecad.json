@@ -10,10 +10,10 @@
     { "name": "rocker", "value": 60, "description": "From hole to hole" }
   ],
   "materials": [
-    { "id": "gray", "name": "Gray", "finish": "plain", "color": "#8a8f98" },
-    { "id": "red", "name": "Red", "finish": "plain", "color": "#c0392b" },
-    { "id": "yellow", "name": "Yellow", "finish": "plain", "color": "#d9a441" },
-    { "id": "blue", "name": "Blue", "finish": "plain", "color": "#3a78b5" }
+    { "id": "gray", "name": "Gray", "base": "plain", "color": "#8a8f98" },
+    { "id": "red", "name": "Red", "base": "plain", "color": "#c0392b" },
+    { "id": "yellow", "name": "Yellow", "base": "plain", "color": "#d9a441" },
+    { "id": "blue", "name": "Blue", "base": "plain", "color": "#3a78b5" }
   ],
   "documents": [
     {

@@ -227,7 +227,7 @@ PLAIN = {str: "text", float: "a number", int: "a whole number", bool: "true or f
 EXAMPLES = {
     "Area": '{"around": ["o1"]}',
     "PathItem": '{"id": "s1", "on": "route/l1"}',
-    "OwnMaterial": '{"id": "red-felt", "name": "Red felt", "finish": "felt", '
+    "OwnMaterial": '{"id": "red-felt", "name": "Red felt", "base": "felt", '
     '"color": "#c0392b"}',
     "LoftSection": '{"id": "s1", "kind": "outline", "sketch": "foot"}',
     "OutlinePlace": '{"section": "s1", "item": "p1"}',
@@ -348,9 +348,21 @@ def _can_be_empty(spot: Spot) -> bool:
     )
 
 
+RENAMED = {("OwnMaterial", "finish"): "base"}
+"""What fields are called now, by the type and the name that they had."""
+
+
+def _name_now(spot: Spot) -> str | None:
+    """What an old field is called now."""
+    there = (RENAMED.get((each.__name__, spot.field)) for each in spot.inside)
+    return next(filter(None, there), None)
+
+
 def meant_field(spot: Spot) -> str | None:
     """The field that a misspelled one was meant to be, if that isn't there yet."""
     there = spot.around if isinstance(spot.around, dict) else {}
+    if (now := _name_now(spot)) and now not in there:
+        return now
     free = [
         name for each in spot.inside for name in each.model_fields if name not in there
     ]
@@ -370,6 +382,9 @@ def _field(spot: Spot, around: Mapping[str, object]) -> str:
             'The material of a part has its color. Add one to the "materials" of the '
             "file, and give the part its id."
         )
+    if now := _name_now(spot):
+        once = ", and it has that already" if now in around else ""
+        return f'That is called "{now}" now{once}.'
     if near := meant_field(spot):
         return f'Did you mean "{near}"?'
     fields = {

@@ -14,7 +14,7 @@ export type Size = number | string;
  */
 export type Id = string;
 /**
- * A material that is always there, and that nobody can change. Each is also a finish, which a material that someone made can have in any color.
+ * A material that is always there, and that nobody can change. Each can also be the base of a material that someone made, which then looks like it in another color.
  */
 export type BuiltInMaterial =
   | "plain"
@@ -241,7 +241,7 @@ export interface OwnMaterial {
   /**
    * The built-in material that it is like in everything but its color: how smooth, metallic and clear it is, and what is on its surface. Plain is satin paint.
    */
-  finish: BuiltInMaterial;
+  base: BuiltInMaterial;
   /**
    * For the realistic view, snapshots and glTF files.
    */

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 import { CamerasPanel } from "@/cameras/CamerasPanel";
-import { MaterialPanel } from "@/material/MaterialPanel";
+import { MaterialsPanel } from "@/material/MaterialsPanel";
 import type { PanelName } from "@/state/window";
 import { StepsPanel } from "@/steps/StepsPanel";
 
@@ -14,9 +14,9 @@ import { VariablesPanel } from "./VariablesPanel";
 export const panels: Record<PanelName, { title: string; Content: ComponentType }> = {
   tools: { title: "Tools", Content: ToolsPanel },
   outline: { title: "Outline", Content: OutlinePanel },
-  material: { title: "Material", Content: MaterialPanel },
   steps: { title: "Steps", Content: StepsPanel },
   variables: { title: "Variables", Content: VariablesPanel },
+  materials: { title: "Materials", Content: MaterialsPanel },
   history: { title: "History", Content: HistoryPanel },
   cameras: { title: "Cameras", Content: CamerasPanel },
 };

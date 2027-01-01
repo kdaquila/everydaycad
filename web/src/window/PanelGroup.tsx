@@ -14,7 +14,7 @@ import {
 
 import { fitPanels, FOLDED } from "./fitPanels";
 
-/** The least that is left for the view, or for the panel at the top of the column. */
+/** The least that is left for the view. */
 export const VIEW_WIDTH = 200;
 export const LEAST_HEIGHT = 120;
 export const idOf = (place: Place) => `${place}-panel`;
