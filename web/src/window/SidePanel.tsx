@@ -12,25 +12,24 @@ import { usePlace } from "./usePlace";
 export function SidePanel({ side, children }: { side: Side; children: ReactNode }) {
   const { isOpen, props } = usePlace(side);
   const { title } = panels[SIDES[side]];
-  const isSideways = !isOpen && side !== "under";
   return (
     <ResizablePanel {...props}>
       <h2
         className={cn(
           "flex shrink-0 bg-tabs",
-          isSideways ? "flex-col-reverse" : "h-tool items-center",
+          !isOpen ? "flex-col-reverse" : "h-tool items-center",
         )}
       >
         <span
           className={
-            isSideways
+            !isOpen
               ? "flex w-full items-center py-2 text-muted [writing-mode:vertical-rl]"
               : "min-w-0 truncate pl-3"
           }
         >
           {title}
         </span>
-        <FoldButton place={side} title={title} isOpen={isOpen} isSideways={isSideways} />
+        <FoldButton place={side} title={title} isOpen={isOpen} isSideways={!isOpen} />
       </h2>
       {/* Only hidden while folded, so half-typed text is still there afterwards. */}
       <div hidden={!isOpen} className="min-h-0 flex-1">

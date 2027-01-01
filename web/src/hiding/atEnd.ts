@@ -21,7 +21,7 @@ const OF_PARTS = new Set([
   "ground",
   "insertPart",
   "duplicateWithJoints",
-  "material",
+  "materials",
   "newVariable",
   "rattle",
 ]);

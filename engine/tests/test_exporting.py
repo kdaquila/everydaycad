@@ -194,7 +194,7 @@ def machine() -> ecad.Model:
     plate.cut(holes)
 
     lean = model.add_plane("Lean", "XY", offset=30, toward_x=25)
-    red = model.add_material("Red brass", finish="brass", color="#c0392b")
+    red = model.add_material("Red brass", base="brass", color="#c0392b")
     red.shaded_color = "#d04a3c"
     tube = model.add_part("Tube", material=red)
     end = tube.add_sketch("End", on=lean)

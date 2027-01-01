@@ -206,7 +206,7 @@ def test_materials_in_a_glb(tmp_path: Path):
     model, [a, b, c, d, _] = plates("A", "B", "C", "D", "E")
     a.material = b.material = "brass"
     c.material = model.add_material(
-        "White brass", finish="brass", color="#ffffff", shaded_color="#eeeeee"
+        "White brass", base="brass", color="#ffffff", shaded_color="#eeeeee"
     )
     d.material = "acrylic"
     glb = Glb(model.export(tmp_path / "a.glb"))

@@ -1549,13 +1549,13 @@ Every part has a material, and that alone decides how it looks. These are built 
 They can't be changed. For anything else, such as another color, make one of your own:
 
 ```text
-red = model.add_material("Red plastic", finish="plastic", color="#c0392b")
+red = model.add_material("Red plastic", base="plastic", color="#c0392b")
 lid.material = red
 knob.material = red
-red.finish = "glossy plastic"  # changes the lid and the knob
+red.base = "glossy plastic"  # changes the lid and the knob
 ```
 
-- `finish` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", finish="velvet", color="#335577")`. Without a `color` it has that of its finish. There are no other settings, such as a roughness. You can set `finish`, `color` and `shaded_color` later too.
+- `base` is the built-in one that it looks like in all but its color, `"plain"` if you leave it out: `model.add_material("Curtain", base="velvet", color="#335577")`. Without a `color` it has that of its base. There are no other settings, such as a roughness. You can set `base`, `color` and `shaded_color` later too.
 - `color` is for Realistic, snapshots and `.glb` files. `shaded_color` is for Simple, plain pictures and `.step` files. It is `None` as long as it is the same as `color`.
 - Materials have no pictures or patterns, such as the grain of wood. You can put your own on [in Blender](blender-and-gltf.md#textures).
 - `model.materials` has all of them, by id or name: `model.materials["Red plastic"]`. `red.parts` are the parts that have it, also copies that have it from their original.

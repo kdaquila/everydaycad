@@ -35,7 +35,7 @@ lower = [model.insert_part(link, document=scissors, name="Lower left")]
 lower += [model.insert_part(link, document=scissors, name="Lower right")]
 upper = [model.insert_part(link, document=scissors, name="Upper left")]
 upper += [model.insert_part(link, document=scissors, name="Upper right")]
-yellow = model.add_material("Yellow steel", finish="steel", color="#d9a441")
+yellow = model.add_material("Yellow steel", base="steel", color="#d9a441")
 for part in upper:
     part.material = yellow  # Its own, while the others have that of the original.
 

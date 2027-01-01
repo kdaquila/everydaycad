@@ -35,9 +35,8 @@ const frontTab = () => screen.getByRole("tab", { selected: true }).textContent;
 test("every panel is in its own place, and its name is only a name", () => {
   expect(placeAt("left").getByText("Pen")).toBeDefined();
   expect(placeAt("right").getByRole("button", { name: /^Current document/ })).toBeDefined();
-  expect(placeAt("under").getByText("No part selected")).toBeDefined();
-  expect(tabs()).toEqual(["Steps", "Variables", "History", "Cameras"]);
-  for (const name of ["Tools", "Outline", "Material"]) {
+  expect(tabs()).toEqual(["Steps", "Variables", "Materials", "History", "Cameras"]);
+  for (const name of ["Tools", "Outline"]) {
     expect(screen.getByRole("heading", { level: 2, name: new RegExp(`^${name}`) })).toBeDefined();
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
@@ -64,7 +63,7 @@ test("arrow keys go through the tabs, and Enter unfolds them", async () => {
   act(() => first!.focus());
   await user.keyboard("{ArrowRight}");
   expect(frontTab()).toBe("Variables");
-  await user.keyboard("{ArrowRight}");
+  await user.keyboard("{ArrowRight}{ArrowRight}");
   expect(frontTab()).toBe("History");
   expect(document.activeElement?.textContent).toBe("History");
   expect(now().open.bottom).toBe(false);
@@ -88,11 +87,12 @@ test("arrow keys go through the tabs, and Enter unfolds them", async () => {
 
 test("a command opens its panel, with its tab in front, and then folds it", () => {
   act(() => {
-    for (const place of ["left", "right", "under", "bottom"] as const) setPlace(place, false);
+    for (const place of ["left", "right", "bottom"] as const) setPlace(place, false);
   });
-  act(() => runCommand(commandOf("material")));
-  expect(isShown("material")).toBe(true); // It is under the Outline, so that opens too.
-  expect(now().open).toEqual({ left: false, right: true, under: true, bottom: false });
+  act(() => runCommand(commandOf("materials")));
+  expect(isShown("materials")).toBe(true);
+  expect(now().open).toEqual({ left: false, right: false, bottom: true });
+  expect(placeAt("bottom").getByRole("grid", { name: "Materials" })).toBeDefined();
   act(() => startRename("document-1"));
   expect(isShown("outline")).toBe(true);
 

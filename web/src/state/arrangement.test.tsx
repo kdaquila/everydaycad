@@ -29,9 +29,9 @@ const now = () => useWindow.getState();
 /** What the browser has, if the panels aren't as they are at first. */
 const kept = () => JSON.parse(localStorage.getItem(KEPT) ?? "null") as unknown;
 
-/** Opens Material, makes the column wider, and folds the tools. */
+/** Opens Materials, makes the Outline wider, and folds the tools. */
 function rearrange() {
-  showPanel("material");
+  showPanel("materials");
   hidePanel("tools");
   keepDragged({ open: {}, sizes: { right: 400 } });
 }
@@ -67,10 +67,16 @@ test("what browsers still have from saved layouts is ignored", () => {
   const mine = { name: "Mine", ...startingWindow(1366), sizes: { right: 500 } };
   localStorage.setItem("everydaycad.layouts", JSON.stringify([mine]));
   // The one that was picked last had its name here.
-  const open = { left: false, right: true, under: true, bottom: true };
-  localStorage.setItem(KEPT, JSON.stringify({ picked: "Mine", shows: {}, open, sizes: {} }));
+  const open = { left: false, right: true, bottom: true };
+  // The Material panel was under the Outline then.
+  const before = { ...open, under: true };
+  localStorage.setItem(
+    KEPT,
+    JSON.stringify({ picked: "Mine", shows: {}, open: before, sizes: {} }),
+  );
   restorePanels();
-  expect(now()).toMatchObject({ open, sizes: {} });
+  expect(now().open).toEqual(open);
+  expect(now().sizes).toEqual({});
   runCommand(commandOf("resetPanels"));
   expect(now()).toMatchObject({ open: startingWindow(1366).open, sizes: {} });
 });
@@ -79,7 +85,7 @@ test("every change is kept right away", () => {
   rearrange();
   restorePanels();
 
-  expect(now().open).toMatchObject({ under: true, left: false });
+  expect(now()).toMatchObject({ front: "materials", open: { left: false } });
   expect(now().sizes).toEqual({ right: 400 });
 });
 
@@ -155,7 +161,7 @@ test("an arrangement from when panels could be anywhere still opens with each in
     shows: { left: "history", right: "variables", under: "outline" },
     tabs: ["steps", "material", "tools", "cameras"],
     front: "tools",
-    open: { left: true, right: true, under: false, bottom: true },
+    open: { left: true, right: true, bottom: true },
     sizes: { bottom: 300 },
   };
   localStorage.setItem(KEPT, JSON.stringify(atSide));
@@ -164,10 +170,11 @@ test("an arrangement from when panels could be anywhere still opens with each in
 
   render(<App />);
   const titles = screen.getAllByRole("heading", { level: 2 }).map(({ textContent }) => textContent);
-  expect(titles).toEqual(["Tools", "Outline", "Material"]);
+  expect(titles).toEqual(["Tools", "Outline"]);
   expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
     "Steps",
     "Variables",
+    "Materials",
     "History",
     "Cameras",
   ]);

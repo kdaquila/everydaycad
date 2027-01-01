@@ -2,6 +2,8 @@ import { cn } from "cn";
 import { useEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 
+import { KEEP_CLEAR } from "@/material/placing";
+
 import { axes, type Pose } from "./orbit";
 import { letGo } from "./pivot";
 import { onDrag, orbitBy } from "./useMouse";
@@ -139,6 +141,7 @@ export function ViewCube() {
     <section
       ref={ref}
       aria-label="View cube"
+      {...KEEP_CLEAR}
       className="isolate relative size-33 cursor-grab touch-none"
     >
       <div className="absolute top-1/2 left-1/2">

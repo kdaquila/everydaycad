@@ -1,7 +1,7 @@
 """Which material each part has, and how that one looks.
 
 A material is built in, with its numbers in `looks.json`, or someone made it, and then
-it is in the file, with colors of its own and the finish of one that is built in. Files
+it is in the file, with colors of its own and the base of one that is built in. Files
 of version 1 had a color on a part instead, and those colors become materials here.
 
 Keep this free of numpy and the CAD libraries, as reading any file goes through here.
@@ -97,8 +97,8 @@ KNOWN: Mapping[str, Dress] = {name: _built_in(name) for name in BUILT_IN}
 
 
 def look_of(own: OwnMaterial) -> Look:
-    """That of its finish, in its own colors."""
-    look = KNOWN[own.finish].look
+    """That of its base, in its own colors."""
+    look = KNOWN[own.base].look
     return replace(look, color=own.color, shaded=own.shaded_color or own.color)
 
 
@@ -168,7 +168,7 @@ class Found:
 
     material: str | None
     name: str = ""
-    finish: BuiltInMaterial = PLAIN
+    base: BuiltInMaterial = PLAIN
     color: str | None = None
 
     @property
@@ -176,14 +176,14 @@ class Found:
         """The new one, as the page gets it."""
         if self.color is None:
             return None
-        return {"name": self.name, "finish": self.finish, "color": self.color}
+        return {"name": self.name, "base": self.base, "color": self.color}
 
 
 def from_color(color: str | None, material: str | None) -> Found:
     """The material for a color and a material by its name, both as another program has
     them. A name that nobody here knows only counts together with a color."""
     known = " ".join((material or "").split())
-    called = finish_called(known.casefold())
+    called = base_called(known.casefold())
     if color is None:
         return Found(called or PLAIN)
     for name in [called] if called else [PLAIN] if not known else []:
@@ -197,7 +197,7 @@ OLD_NAMES: Mapping[str, BuiltInMaterial] = {"wood": "oak"}
 """What was built in under another name before release 0.2."""
 
 
-def finish_called(name: object) -> BuiltInMaterial | None:
+def base_called(name: object) -> BuiltInMaterial | None:
     """The one that is built in with this name, or had it before."""
     if not isinstance(name, str):
         return None
@@ -263,7 +263,7 @@ def same_as(file: EcadFile, found: Found) -> OwnMaterial | None:
         called = own.name == found.name or re.fullmatch(
             rf"{re.escape(found.name)} [0-9]+", own.name
         )
-        same = (own.finish, own.color) == (found.finish, found.color)
+        same = (own.base, own.color) == (found.base, found.color)
         if called and same and own.shaded_color is None:
             return own
     return None
@@ -304,7 +304,7 @@ def without_colors(data: Json) -> Json:
             if material is None and not is_copy:
                 part["material"] = PLAIN
             elif material is not None:
-                part["material"] = finish_called(material) or material
+                part["material"] = base_called(material) or material
             continue
         if material is None and is_copy:
             # Its own color, on the material of its original.
@@ -323,9 +323,9 @@ def _said(part: Json) -> str | None:
 
 def _with_color(material: str, color: object, made: dict[str, Json]) -> str:
     """The id of the material for this color, which is added if it isn't there yet."""
-    finish = finish_called(material)
-    if finish and color == KNOWN[finish].look.color:
-        return finish
+    base = base_called(material)
+    if base and color == KNOWN[base].look.color:
+        return base
     if isinstance(color, str) and re.fullmatch("#[0-9a-f]{6}", color):
         name = name_of(color, material)
     else:
@@ -334,7 +334,7 @@ def _with_color(material: str, color: object, made: dict[str, Json]) -> str:
     if id not in made:
         called = free_name((it["name"] for it in made.values()), name)
         made[id] = {"id": id, "name": called}
-        made[id] |= {"finish": finish or PLAIN, "color": color}
+        made[id] |= {"base": base or PLAIN, "color": color}
     return id
 
 
@@ -344,7 +344,7 @@ def _with_color(material: str, color: object, made: dict[str, Json]) -> str:
 def without_settings(data: Json) -> None:
     """Materials had a roughness and the like of their own while release 0.2 was made,
     and there were fewer that are built in. Those that someone made keep their colors.
-    Their finish is the one whose pattern they have, or that of Plain.
+    Their base is the one whose pattern they have, or that of Plain.
 
     Whatever is wrong with the data stays, for the schema to find."""
     materials = [it for it in _list(data, "materials") if isinstance(it, dict)]
@@ -357,7 +357,7 @@ def without_settings(data: Json) -> None:
         shaded = own.pop("shaded", None)
         if isinstance(shaded, dict) and "color" in shaded:
             own["shaded_color"] = shaded["color"]
-        own["finish"] = finish_called(look.get("texture")) or PLAIN
+        own["base"] = base_called(look.get("texture")) or PLAIN
         own["color"] = own.pop("realistic")["color"]
         id = own.get("id")
         if isinstance(id, str) and id in KNOWN:  # which wasn't built in then

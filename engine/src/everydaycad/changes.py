@@ -600,7 +600,7 @@ class _Words:
             case "materials":
                 shaded = fields.get("shaded_color")
                 also = f", and {shaded} in Simple" if shaded else ""
-                return f", {fields['finish']} in {fields['color']}{also}"
+                return f", {fields['base']} in {fields['color']}{also}"
             case "joints" if fields["kind"] in format.RELATED:
                 parts = " and ".join(fields["parts"])
                 return f" between {parts}, which {self._related(fields)}"

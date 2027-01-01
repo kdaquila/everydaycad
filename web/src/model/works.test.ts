@@ -59,7 +59,7 @@ test("with a mesh selected, what doesn't work on it says why", () => {
     expect(whyNot("combine")).toContain("It can't be joined to another part");
     expect(whyNot("joint")).toContain("Put it in a rigid group");
     expect(whyNot("sketch")).toContain("Click beside it first");
-    for (const id of ["material", "section", "movePart", "export", "zoomToSelection"] as const)
+    for (const id of ["materials", "section", "movePart", "export", "zoomToSelection"] as const)
       expect(whyNot(id)).not.toContain("is a mesh");
   }
   select(part("plate"));

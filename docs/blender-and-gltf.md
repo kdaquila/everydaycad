@@ -54,7 +54,7 @@ It is ordinary glTF 2.0: in meters, with Y up, so x, y, z in the app is x, z, -y
   | `axis`, `min`, `max` | Only for a hinge, and the same as in `extras.hinge`, for this part |
 
 - **Materials** use what every glTF program knows: a color, how metallic and how rough it is, and `alphaMode: BLEND` for anything clear, such as acrylic. They have no pictures on them, but you can [put your own on](#textures).
-  - A coat and a sheen are the extensions `KHR_materials_clearcoat` and `KHR_materials_sheen`. Only some finishes have them, such as `varnished oak` and `velvet`. They are never required, so a program that doesn't know them shows the part without. glTF has no amount for a sheen, so half of one is a sheen in half as bright a color.
+  - A coat and a sheen are the extensions `KHR_materials_clearcoat` and `KHR_materials_sheen`. Only some materials have them, such as `varnished oak` and `velvet`. They are never required, so a program that doesn't know them shows the part without. glTF has no amount for a sheen, so half of one is a sheen in half as bright a color.
   - What is under a coat hardly mirrors anything itself, or black lacquer would look gray. That is `KHR_materials_specular`, which goes with every coat.
   - Blender 5.3 reads both, as Coat and Sheen of its Principled BSDF, with the same numbers. Godot 4.8 opens the file, and leaves both out.
   - Each has the name of the part's material, such as `brass` or "Red plastic", and the same name in `extras.material`. Parts with the same material share it. The numbers are those for Realistic. The color for Shaded isn't in the file.

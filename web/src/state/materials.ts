@@ -55,12 +55,12 @@ export const aboutBuiltIn = (material: BuiltInMaterial): Omit<BuiltIn, "look"> =
 const capital = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 const ownLooks = new WeakMap<OwnMaterial, Look>();
-/** That of its finish, in its own colors. */
+/** That of its base, in its own colors. */
 function lookOfOwn(own: OwnMaterial): Look {
   const before = ownLooks.get(own);
   if (before) return before;
   const { color, shaded_color: shaded = color } = own;
-  const look = { ...builtIn.get(own.finish)!, color, shaded };
+  const look = { ...builtIn.get(own.base)!, color, shaded };
   ownLooks.set(own, look);
   return look;
 }
@@ -116,6 +116,11 @@ export function partsWith(file: EcadFile, material: Material) {
     document.parts.filter(({ id }) => on.get(id) === material).map((part) => ({ part, document })),
   );
 }
+
+/** What a material is grouped by: its kind, or that someone made it. */
+export const familyOf = (material: Material) =>
+  isBuiltIn(material) ? aboutBuiltIn(material).group : CUSTOM;
+export const CUSTOM = "Custom";
 
 // Changing them
 
@@ -179,26 +184,29 @@ const changeOwn = (
 export function customMaterial(file: EcadFile, parts: string[]): [file: EcadFile, id: string] {
   const { color } = lookOf(file, PLAIN);
   const name = freeName(file, "Custom material");
-  const [next, id] = add(file, { name, finish: PLAIN, color });
+  const [next, id] = add(file, { name, base: PLAIN, color });
   return [putMaterial(next, parts, id), id];
 }
 
-/** Makes another one that looks the same, for these parts only. Only for one that someone made. */
+/** Makes one that looks the same, for these parts only. That of a built-in one has it as its base. */
 export function separateMaterial(
   file: EcadFile,
   parts: string[],
   material: Material,
 ): [file: EcadFile, id: string] {
-  const own = ownMaterial(file, material);
+  const own: Omit<OwnMaterial, "id"> | undefined = isBuiltIn(material)
+    ? { name: material, base: material, color: lookOf(file, material).color }
+    : ownMaterial(file, material);
   if (!own) return [file, material];
-  const { id: _before, name, ...look } = own;
+  const { name, base, color, shaded_color } = own;
+  const look = { base, color, ...(shaded_color && { shaded_color }) };
   const [next, id] = add(file, { name: capital(freeName(file, splitName(name)[0])), ...look });
   return [putMaterial(next, parts, id), id];
 }
 
-/** Another finish for one that someone made. Its colors stay. */
-export const finishMaterial = (file: EcadFile, material: Material, finish: BuiltInMaterial) =>
-  changeOwn(file, material, (own) => ({ ...own, finish }));
+/** Another base for one that someone made. Its colors stay. */
+export const rebaseMaterial = (file: EcadFile, material: Material, base: BuiltInMaterial) =>
+  changeOwn(file, material, (own) => ({ ...own, base }));
 
 /** Another color for Realistic. Simple goes along until it has one of its own. */
 export const colorMaterial = (file: EcadFile, material: Material, color: string) =>
@@ -225,17 +233,17 @@ export function removeMaterial(file: EcadFile, material: Material): EcadFile {
 }
 
 /** One that something from another program had, and nobody here has made yet. */
-export type FoundMaterial = Pick<OwnMaterial, "name" | "finish" | "color">;
+export type FoundMaterial = Pick<OwnMaterial, "name" | "base" | "color">;
 
 /** The file with this material in it, and its id. One that is the same is used again. */
 export function withFound(
   file: EcadFile,
-  { name, finish, color }: FoundMaterial,
+  { name, base, color }: FoundMaterial,
 ): [file: EcadFile, id: string] {
   const isNamed = (own: string) =>
     own === name || (own.startsWith(`${name} `) && /^[0-9]+$/.test(own.slice(name.length + 1)));
   const same = file.materials?.find(
-    (own) => isNamed(own.name) && !own.shaded_color && own.finish === finish && own.color === color,
+    (own) => isNamed(own.name) && !own.shaded_color && own.base === base && own.color === color,
   );
-  return same ? [file, same.id] : add(file, { name: freeName(file, name), finish, color });
+  return same ? [file, same.id] : add(file, { name: freeName(file, name), base, color });
 }
