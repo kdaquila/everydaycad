@@ -1117,6 +1117,7 @@ Measured again on 2027-01-01 for [issue 464](https://github.com/kdaquila/everyda
 | 256 | 35.3 to 38.7 | 45.0, once | 36.3 and 37.5 |
 
 - **Showing a picture takes time from the next samples.** So the later ones, which hardly look different, come less often: 28 with 256 samples.
+- With 16 samples there was no difference either: 5.5 to 6.4 s from Start to the end before, and 5.8 to 6.1 s with a picture twice a second. 1024 samples weren't measured.
 - Other programs were running, so a difference of a second or two says little.
 
 ### The sun and the ground

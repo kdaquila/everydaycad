@@ -191,7 +191,11 @@ export async function startTracing(
     const { finished } = await tracer.getSampleCountsAsync();
     if (mine !== turn || isOver) return;
     if (finished >= 1) settle();
-    else run();
+    else {
+      // Denoise was just switched off, and the next picture can take a while.
+      if (!wanted.denoise && last.isClean) show(have, false);
+      run();
+    }
   }
 
   function onSamples({ avg, min, finished }: SampleCounts) {

@@ -188,6 +188,17 @@ test("a finished picture shows its grain without Denoise, and keeps it until it 
   expect(news()).toEqual(["clean 16", "done"]);
 });
 
+test("Denoise that is switched off after going on shows the grain at once", async () => {
+  const to = await start({ samples: 16, denoise: true });
+  reach(16);
+  clean();
+  news();
+  await aim(to, { samples: 64, denoise: true });
+  expect(news()).toEqual([]);
+  await aim(to, { samples: 64, denoise: false });
+  expect(news()).toEqual(["grain 16"]);
+});
+
 test("fewer samples than there are leave the clean picture as it is", async () => {
   const to = await start({ samples: 64, denoise: true });
   reach(64);
