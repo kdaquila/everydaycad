@@ -7,6 +7,7 @@ import {
   Color,
   DoubleSide,
   GreaterDepth,
+  type Material,
   MeshBasicMaterial,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
@@ -37,12 +38,13 @@ import type { Look } from "@/state/materials";
 import { isDark } from "./looks";
 import { Outline } from "./Outline";
 import { spotPlace } from "./pick";
+import { CLEAR, coverOf, HOW_FAR, howFar, NEAREST, PUSHED } from "./seenThrough";
 import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
 import { striped } from "./stripes";
 import { onThread, type ThreadPictures, useThreadPictures } from "./threadPictures";
-import { fitted, useView, type View, XRAY_OPACITY, zoomToFit } from "./view";
+import { fitted, useView, type View, zoomToFit } from "./view";
 import { WideLine } from "./WideLine";
 
 /** Three.js measures light differently from the mockup's version, by exactly this much. */
@@ -73,42 +75,62 @@ const CUT_DOOMED = 6;
 const THREAD = 7;
 const THREAD_HOVERED = 8;
 
-const seenThrough = (isXray: boolean) => ({
-  transparent: isXray,
-  opacity: isXray ? XRAY_OPACITY : 1,
-  depthWrite: !isXray,
-});
+/** How the faces are drawn. Within one of these only numbers change, which `paint` does. */
+interface Drawing {
+  shading: View["shading"];
+  /** Whether you see through them, also where their material isn't clear. */
+  isClear: boolean;
+  /** At full transparency, only what is selected or under the mouse still has faces. */
+  isGone: boolean;
+  /** Without faces, the triangles of a mesh stand in for the edges that it doesn't have. */
+  hasWires: boolean;
+}
+
+/** What is selected stays clear to see, however far you see through the rest. */
+const litOf = (cover: number) => 0.65 + 0.35 * cover;
+/** And so does what is under the mouse. */
+const HOVERED_OPACITY = 0.3;
 
 /** Changes only the numbers, as new materials would have to be compiled for each step of a drag. */
 function paint(
-  materials: { color: Color }[],
+  materials: (Material & { color: Color })[],
   look: Look,
-  isXray: boolean,
-  shading: View["shading"],
+  { shading, isClear, isGone }: Drawing,
+  /** How much a face covers, where its material isn't clear by itself. */
+  cover: number,
+  /** And how much one does that is selected. */
+  litCover: number,
   isBoxed = false,
 ) {
   const [plain, lighter, , , cut, , , thread, lighterThread] = materials;
   const isReal = shading === "realistic";
+  const seen = { transparent: isClear, opacity: cover, depthWrite: !isClear };
+  for (const each of materials) {
+    if (each instanceof MeshBasicMaterial) continue;
+    const isPlain = [plain, lighter, cut, thread, lighterThread].includes(each);
+    each.opacity = isPlain ? cover : litCover;
+  }
   const read = isReal ? linear : (text: string) => new Color(text);
   const color = read(isReal ? look.color : look.shaded);
   for (const each of [plain, lighter, cut, thread, lighterThread]) {
     each?.color.copy(color);
-    // X-ray makes everything see-through that isn't yet.
     if (each instanceof MeshPhysicalMaterial) {
       const isThread = each === thread || each === lighterThread;
-      wear(each, isThread ? onThread(look) : look, seenThrough(isXray));
+      wear(each, isThread ? onThread(look) : look, seen);
     }
   }
+  for (const each of isGone ? [lighter, lighterThread] : [])
+    if (each) each.opacity = HOVERED_OPACITY;
   // Only a little lighter would be hard to see through a box that is drawn over it.
   const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
   for (const each of [lighter, lighterThread]) each?.color.lerp(read(themeColor(lit)), much);
 }
 
-/** What a section view cut through. There is no surface in a wireframe, so only its outline shows. */
-function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: boolean) {
-  const [plain, , selected, doomed] = makeMaterials(isXray, shading, 0);
+/** What a section view cut through. Without faces, only its outline shows. */
+function makeCutMaterials(drawing: Drawing, leansBack: boolean) {
+  const [plain, , selected, doomed] = makeMaterials(drawing, 0);
   return [plain!, selected!, doomed!].map((each) => {
-    each.visible = shading !== "wireframe";
+    each.visible = !drawing.isGone;
     return striped(each, leansBack);
   });
 }
@@ -116,20 +138,26 @@ function makeCutMaterials(isXray: boolean, shading: View["shading"], leansBack: 
 /** How a face is drawn: as it is, under the mouse, and selected. `paint` gives the first two their look. `wires` is
  * how many triangles a mesh has, and 0 for other parts. */
 function makeMaterials(
-  isXray: boolean,
-  shading: View["shading"],
+  { shading, isClear, isGone, hasWires }: Drawing,
   wires: number,
   thread?: ThreadPictures,
 ) {
-  const isWireframe = shading === "wireframe";
   const options = {
     side: DoubleSide,
-    // Pushes faces back a little, so that the lines along their edges are never hidden.
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-    ...seenThrough(isXray),
+    ...PUSHED,
+    transparent: isClear,
+    depthWrite: !isClear,
   };
+  // The more triangles there are, the fainter each is, or together they would look solid.
+  const inWires =
+    hasWires && wires > 0
+      ? new MeshBasicMaterial({
+          wireframe: true,
+          transparent: true,
+          opacity: Math.min(Math.max(20 / Math.sqrt(wires), 0.04), 0.35),
+          depthWrite: false,
+        })
+      : undefined;
   if (shading === "realistic") {
     const surface = {
       ...options,
@@ -143,41 +171,22 @@ function makeMaterials(
       }),
     };
     return [
+      inWires ?? realMaterial(undefined, { ...surface, visible: !isGone }),
       realMaterial(undefined, surface),
-      realMaterial(undefined, surface),
-      new MeshLambertMaterial({
-        ...options,
-        opacity: isXray ? 0.8 : 1,
-        ...glowing("selected-face"),
-      }),
-      new MeshLambertMaterial({ ...options, opacity: isXray ? 0.8 : 1, ...glowing("doomed-face") }),
+      new MeshLambertMaterial({ ...options, ...glowing("selected-face") }),
+      new MeshLambertMaterial({ ...options, ...glowing("doomed-face") }),
     ];
   }
   return [
-    // A mesh has few edges or none, so there its triangles are the wires. The more there are, the
-    // fainter each is, or together they would look solid.
-    isWireframe && wires
-      ? new MeshBasicMaterial({
-          wireframe: true,
-          transparent: true,
-          opacity: Math.min(Math.max(20 / Math.sqrt(wires), 0.04), 0.35),
-          depthWrite: false,
-        })
-      : new MeshLambertMaterial({ ...options, visible: !isWireframe }),
-    // In a wireframe there is nothing to light up, so the face itself shines through.
+    inWires ?? new MeshLambertMaterial({ ...options, visible: !isGone }),
+    new MeshLambertMaterial(options),
     new MeshLambertMaterial({
       ...options,
-      ...(isWireframe && { transparent: true, opacity: 0.3, depthWrite: false }),
-    }),
-    new MeshLambertMaterial({
-      ...options,
-      opacity: isXray ? 0.8 : 1,
       color: themeColor("selected-face"),
       emissive: themeColor("selected-glow"),
     }),
     new MeshLambertMaterial({
       ...options,
-      opacity: isXray ? 0.8 : 1,
       color: themeColor("doomed-face"),
       emissive: themeColor("doomed-glow"),
     }),
@@ -186,15 +195,14 @@ function makeMaterials(
 
 /** For every state a face can be in, by its number. */
 const makeAllMaterials = (
-  isXray: boolean,
-  shading: View["shading"],
+  drawing: Drawing,
   index: number,
   wires: number,
   thread?: ThreadPictures,
 ) => [
-  ...makeMaterials(isXray, shading, wires),
-  ...makeCutMaterials(isXray, shading, index % 2 === 1),
-  ...(thread ? makeMaterials(isXray, shading, wires, thread).slice(0, 2) : []),
+  ...makeMaterials(drawing, wires),
+  ...makeCutMaterials(drawing, index % 2 === 1),
+  ...(thread ? makeMaterials(drawing, wires, thread).slice(0, 2) : []),
 ];
 
 /** Mostly its own glow, so that it is the same color in every light. */
@@ -280,6 +288,14 @@ function makeFaces({ positions, normals, turns, triangles }: Solid) {
   return faces;
 }
 
+/** Lines that can be told from a face, and from the view behind it once that shows through. */
+function edgeColorOn(face: string, opacity: number) {
+  if (!opacity) return "edge-alone";
+  // You look through a front and a back.
+  const seen = new Color(themeColor("view")).lerp(new Color(face), 1 - (1 - opacity) ** 2);
+  return isDark(`#${seen.getHexString()}`, opacity) ? "edge-on-dark" : "edge";
+}
+
 /** In a big file most parts stay the same after a change, and those are left alone. */
 const Part = memo(function Part(part: VisiblePart) {
   const { whole, drawn, place, outline, index, look } = part;
@@ -321,7 +337,8 @@ function useLit() {
 const Body = memo(function Body(part: BodyProps) {
   const { solid, drawn, outline, index, look: saved } = part;
   const shading = useView((view) => view.shading);
-  const isXray = useView((view) => view.xray);
+  const transparency = useView((view) => view.transparency);
+  const hasEdges = useView((view) => view.edges);
   const selected = useLit();
   const hovered = useSelection((state) => state.hovered);
   const isBoxed = useBox((state) => state.parts.has(solid.id));
@@ -338,7 +355,6 @@ const Body = memo(function Body(part: BodyProps) {
     );
   }, [solid, outline]);
   const wires = solid.mesh ? solid.triangles.length / 3 : 0;
-  const isWireframe = shading === "wireframe";
   const isReal = shading === "realistic";
   // In the Realistic mode, a selected part only gets orange edges, or you couldn't see its material.
   // A step that made all of it, such as the one that was just added, counts as the part.
@@ -347,35 +363,50 @@ const Body = memo(function Body(part: BodyProps) {
   const tried = useTrying(({ shown, look }) => (shown.includes(solid.id) ? look : undefined));
   const look = tried ?? saved;
   const thread = useThreadPictures(isReal && solid.turns !== undefined);
+  const [isClear, isGone] = [transparency > 0, transparency === 1];
+  const drawing = useMemo<Drawing>(
+    () => ({ shading, isClear, isGone, hasWires: isGone && hasEdges }),
+    [shading, isClear, isGone, hasEdges],
+  );
   // The look is painted on, so that changing it makes nothing anew.
   const materials = useMemo(
-    () => makeAllMaterials(isXray, shading, index, wires, thread),
-    [isXray, shading, index, wires, thread],
+    () => makeAllMaterials(drawing, index, wires, thread),
+    [drawing, index, wires, thread],
   );
-  // Through see-through lines, X-ray also shows the faces behind them. `Edges` says how.
-  const showsBehind = useView(
-    (view) => view.xray && view.shading === "edges" && view.edgeOpacity < 1,
-  );
+  /** How much one face of it covers what is behind it. */
+  const opacity = (isReal ? look.opacity : 1) * (1 - transparency);
+  // Through see-through lines, see-through faces behind them have to show too. `Edges` says how.
+  const showsBehind = useView((view) => view.edges && view.edgeStrength < 1) && opacity < 1;
   const behind = useMemo(
     () =>
       showsBehind
-        ? makeAllMaterials(true, "edges", index, wires).map((each) =>
+        ? makeAllMaterials(drawing, index, wires, thread).map((each) =>
             Object.assign(each, { depthFunc: GreaterDepth, ...ON_LINES }),
           )
         : [],
-    [showsBehind, index, wires],
+    [showsBehind, drawing, index, wires, thread],
+  );
+  const cover = useMemo(() => coverOf(transparency), [transparency]);
+  const isClearItself = isReal && look.opacity < 1;
+  const showsNearest = cover.nearest > 0 && !isClearItself;
+  const nearest = useMemo(
+    () => (showsNearest ? makeAllMaterials(drawing, index, wires, thread) : []),
+    [showsNearest, drawing, index, wires, thread],
   );
   useLayoutEffect(() => {
-    paint(materials, look, isXray, shading, isBoxed);
-    paint(behind, look, true, shading, isBoxed);
+    const lit = litOf(cover.all);
+    paint(materials, look, drawing, cover.all, lit, isBoxed);
+    paint(behind, look, drawing, cover.all, lit, isBoxed);
+    paint(nearest, look, drawing, cover.nearest, cover.nearest, isBoxed);
     invalidate();
-  }, [materials, behind, look, isXray, shading, isBoxed, invalidate]);
+  }, [materials, behind, nearest, look, drawing, cover, isBoxed, invalidate]);
   const holdLook = useHoldLook(solid.id);
-  const edgeColor = isWireframe ? "edge-alone" : isDark(look.shaded) ? "edge-on-dark" : "edge";
+  const edgeColor = edgeColorOn(isReal ? look.color : look.shaded, opacity);
   useEffect(() => () => faces.dispose(), [faces]);
   useEffect(() => () => edges.dispose(), [edges]);
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
   useEffect(() => () => behind.forEach((each) => each.dispose()), [behind]);
+  useEffect(() => () => nearest.forEach((each) => each.dispose()), [nearest]);
 
   useLayoutEffect(() => {
     const things = isOutlined ? selected.filter((thing) => !isAllOf(thing, drawn)) : selected;
@@ -408,16 +439,23 @@ const Body = memo(function Body(part: BodyProps) {
       <mesh
         geometry={faces}
         material={materials}
-        castShadow={isReal && look.opacity === 1}
+        castShadow={isReal && opacity === 1}
         receiveShadow={isReal}
+        renderOrder={isClearItself ? CLEAR : 0}
       />
+      {showsNearest && (
+        <>
+          <mesh geometry={faces} material={howFar} renderOrder={HOW_FAR} />
+          <mesh geometry={faces} material={nearest} receiveShadow={isReal} renderOrder={NEAREST} />
+        </>
+      )}
       {isOutlined ? (
         <Outline edges={edges} />
       ) : (
         holdLook && <Outline edges={edges} color={holdLook} width={2} />
       )}
       {showsBehind && <mesh geometry={faces} material={behind} renderOrder={BEHIND} />}
-      {(shading === "edges" || isWireframe) && <Edges geometry={edges} color={edgeColor} />}
+      {hasEdges && <Edges geometry={edges} color={edgeColor} />}
     </>
   );
 });

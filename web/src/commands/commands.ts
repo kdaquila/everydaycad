@@ -3,7 +3,7 @@ import { useCameras } from "@/cameras/state";
 import { startDeleting, whyNotDelete } from "@/deleting/mode";
 import { startCombine, whyNotCombine } from "@/combining/mode";
 import { isCombining } from "@/combining/state";
-import { switchRender, whyNotRender } from "@/render/mode";
+import { openRender, whyNotRender } from "@/render/mode";
 import { showWholePicture, zoomPicture } from "@/render/zoom";
 import { isRendering, useRender, whyNotWhileRendering } from "@/render/state";
 import type { IconName } from "@/pieces/Icon";
@@ -133,7 +133,9 @@ import {
   face,
   goHome,
   isOrthographic,
+  isSeeThrough,
   switchProjection,
+  switchTransparency,
   turnAround,
   turnBy,
   useView,
@@ -201,13 +203,17 @@ const placing = <const Id extends string>(
   run: () => startPlacing(kind),
 });
 
-/** A light for the Realistic mode. Picking one never changes the way the parts are shown. */
+const isRealistic = () => useView.getState().shading === "realistic";
+const isWireframe = () => useView.getState().edges && useView.getState().transparency === 1;
+
+/** A light for Realistic. */
 const lighting = <const Id extends Light>(
-  command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn"> & { id: Id },
+  command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn" | "whyNot"> & { id: Id },
 ): Command & { id: Id } => ({
   ...command,
   menu: "View",
   icon: "light",
+  whyNot: () => (isRealistic() ? undefined : "Turn on Realistic first."),
   isOn: () => useView.getState().light === command.id,
   run: () => useView.setState({ light: command.id }),
 });
@@ -1338,15 +1344,16 @@ const list = [
     run: () => switchKind("reference"),
   },
   {
-    id: "xray",
-    name: "X-ray",
+    id: "transparency",
+    name: "Transparency",
     menu: "View",
     icon: "xray",
     keys: ["Alt+Z"],
-    help: "See and select through the parts.",
+    help: "See and select through the parts. It goes back to how strong it was last, which the Display menu sets.",
+    also: "x-ray xray see-through opacity clear",
     startsGroup: true,
-    isOn: () => useView.getState().xray,
-    run: () => useView.setState(({ xray }) => ({ xray: !xray })),
+    isOn: isSeeThrough,
+    run: switchTransparency,
   },
   {
     id: "section",
@@ -1414,73 +1421,75 @@ const list = [
     run: showAll,
   },
   {
+    id: "edges",
+    name: "Edges",
+    menu: "View",
+    icon: "edges",
+    help: "Draws the edges of the parts as lines.",
+    also: "shaded with edges outline",
+    startsGroup: true,
+    isOn: () => useView.getState().edges,
+    run: () => useView.setState(({ edges }) => ({ edges: !edges })),
+  },
+  {
     id: "wireframe",
     name: "Wireframe",
     menu: "View",
     icon: "wireframe",
-    help: "Only the edges.",
-    startsGroup: true,
-    isOn: () => useView.getState().shading === "wireframe",
-    run: () => useView.setState({ shading: "wireframe" }),
+    help: "Only the edges: turns them on, with a transparency of 100%.",
+    isOn: isWireframe,
+    run: () =>
+      useView.setState(isWireframe() ? { transparency: 0 } : { edges: true, transparency: 1 }),
   },
   {
-    id: "shaded",
-    name: "Shaded",
+    id: "simple",
+    name: "Simple shading",
     menu: "View",
     icon: "shaded",
-    help: "Surfaces without edge lines.",
-    isOn: () => useView.getState().shading === "shaded",
-    run: () => useView.setState({ shading: "shaded" }),
-  },
-  {
-    id: "edges",
-    name: "Shaded with edges",
-    menu: "View",
-    icon: "edges",
-    help: "Surfaces with crisp edge lines.",
-    isOn: () => useView.getState().shading === "edges",
-    run: () => useView.setState({ shading: "edges" }),
+    help: "Plain colors, which are the quickest to read.",
+    also: "shaded display",
+    startsGroup: true,
+    isOn: () => useView.getState().shading === "simple",
+    run: () => useView.setState({ shading: "simple" }),
   },
   {
     id: "realistic",
-    name: "Realistic",
+    name: "Realistic shading",
     menu: "View",
     icon: "materials",
     help: "Shows what the parts are made of, with reflections and shadows.",
-    isOn: () => useView.getState().shading === "realistic",
+    also: "display",
+    isOn: isRealistic,
     run: () => useView.setState({ shading: "realistic" }),
-  },
-  {
-    id: "render",
-    name: "Render",
-    menu: "View",
-    icon: "render",
-    help: "Makes a picture with real light, right here in the view. It takes a moment, and gets better with time.",
-    also: "picture image png path tracing",
-    isHidden: () => !useRender.getState().canRender,
-    isOn: isRendering,
-    whyNot: (): string | undefined =>
-      useView.getState().shading === "realistic"
-        ? whyNotRender()
-        : `Turn on ${commandOf("realistic").name} first.`,
-    run: switchRender,
   },
   lighting({
     id: "studio",
     name: "Studio light",
-    help: "For the Realistic mode. Soft and even, from big lamps.",
+    help: "For Realistic. Soft and even, from big lamps.",
     startsGroup: true,
   }),
   lighting({
     id: "workshop",
     name: "Workshop light",
-    help: "For the Realistic mode. Warm, under two long tubes.",
+    help: "For Realistic. Warm, under two long tubes.",
   }),
   lighting({
     id: "outdoors",
     name: "Outdoor light",
-    help: "For the Realistic mode. Low sun and a blue sky.",
+    help: "For Realistic. Low sun and a blue sky.",
   }),
+  {
+    id: "snapshot",
+    name: "Take snapshot",
+    menu: "View",
+    icon: "picture",
+    help: "Makes a picture with real light, right here in the view, in Realistic. It takes a moment, and gets better with time.",
+    also: "render picture image png path tracing",
+    startsGroup: true,
+    isHidden: () => !useRender.getState().canRender,
+    whyNot: whyNotRender,
+    run: openRender,
+  },
   {
     id: "saveCamera",
     name: "Save view as camera",
@@ -1505,7 +1514,7 @@ const list = [
     name: "Edge of the picture",
     menu: "View",
     icon: "camera",
-    help: "Shows what will be in the picture of the camera that you went to. While it shows, a render is only of that.",
+    help: "Shows what will be in the picture of the camera that you went to. While it shows, a snapshot is only of that.",
     isOn: () => useCameras.getState().showsEdge,
     whyNot: whyNotEdge,
     run: switchEdge,

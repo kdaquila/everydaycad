@@ -88,7 +88,7 @@ const view = () => screen.getByRole("region", { name: "3D view" });
 const nextFrame = () => act(() => new Promise((done) => requestAnimationFrame(() => done(null))));
 const lookFromSide = (z: 1 | -1) => {
   const pose = lookFrom({ ...HOME, target: new Vector3(), distance: 200 }, 0, 0, z);
-  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "edges" });
+  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "simple" });
 };
 
 beforeEach(() => {

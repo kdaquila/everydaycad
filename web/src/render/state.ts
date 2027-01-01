@@ -54,7 +54,7 @@ export const useRender = create<RenderState>(() => ({
 export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
-const BESIDE = new Set(["render", "material", "history", "cameras", "modelLayout", "saveLayout"]);
+const BESIDE = new Set(["material", "history", "cameras", "modelLayout", "saveLayout"]);
 /** They zoom the picture, once there is one. */
 const FOR_PICTURE = new Set(["zoomIn", "zoomOut", "zoomToFit"]);
 const OFF = new Set(["Create", "Modify", "Assemble", "View"]);
@@ -65,5 +65,5 @@ export function whyNotWhileRendering({ id, menu = "" }: { id: string; menu?: str
   if (!isRendering() || BESIDE.has(id)) return undefined;
   if (FOR_PICTURE.has(id))
     return useRender.getState().render?.shown === undefined ? "There's no picture yet." : undefined;
-  return OFF.has(menu) || OFF_TOO.has(id) ? "Close the render first." : undefined;
+  return OFF.has(menu) || OFF_TOO.has(id) ? "Close the snapshot first." : undefined;
 }

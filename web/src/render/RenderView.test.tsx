@@ -59,13 +59,20 @@ afterEach(() => {
 });
 
 const open = async () => act(async () => void render(<App />));
-const viewBar = () => within(screen.getByRole("toolbar", { name: "View" }));
-const bar = () => within(screen.getByRole("toolbar", { name: "Render" }));
+const bar = () => within(screen.getByRole("toolbar", { name: "Snapshot" }));
+async function openDisplay() {
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Display" })));
+  return within(await screen.findByRole("dialog", { name: "Display" }));
+}
+async function take() {
+  const button = (await openDisplay()).getByRole("button", { name: "Take snapshot" });
+  await act(async () => void fireEvent.click(button));
+}
 const press = (name: string) =>
   act(async () => void fireEvent.click(bar().getByRole("button", { name })));
 const start = async () => {
   await open();
-  await act(async () => void fireEvent.click(viewBar().getByRole("button", { name: "Render" })));
+  await take();
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
   return startTracing.mock.calls[0]![2];
 };
@@ -74,12 +81,12 @@ async function inMenu() {
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "View" })));
   const menu = within(await screen.findByRole("menu"));
   expect(menu.getByRole("menuitem", { name: /^Realistic/ })).toBeTruthy();
-  return menu.queryByRole("menuitem", { name: /^Render/ });
+  return menu.queryByRole("menuitem", { name: /^Take snapshot/ });
 }
 const canvas = document.createElement("canvas");
 const status = () => bar().getByRole("status").textContent;
 const isSeen = () => !document.querySelector("[data-testid=render] > .invisible");
-const picture = () => screen.queryByRole("img", { name: "Rendered picture" });
+const picture = () => screen.queryByRole("img", { name: "Snapshot" });
 
 test.each([
   ["has no WebGPU", () => vi.stubGlobal("navigator", Object.assign(navigator, { gpu: undefined }))],
@@ -89,23 +96,35 @@ test.each([
     () => requestAdapter.mockResolvedValue({ info: { isFallbackAdapter: true } }),
   ],
   ["fails when it is asked", () => requestAdapter.mockRejectedValue(new Error("no"))],
-])("a browser that %s has no Render button, menu entry or search result", async (_, set) => {
+])("a browser that %s takes no snapshots, and nothing offers them", async (_, set) => {
   set();
   await open();
-  expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
-  expect(viewBar().getByRole("button", { name: "Realistic" })).toBeTruthy();
-  expect(searchCommands("render").map(({ id }) => id)).not.toContain("render");
+  const display = await openDisplay();
+  expect(display.getByRole("button", { name: "Realistic" })).toBeTruthy();
+  expect(display.queryByRole("button", { name: "Take snapshot" })).toBeNull();
+  expect(searchCommands("render").map(({ id }) => id)).not.toContain("snapshot");
   expect(await inMenu()).toBeNull();
 });
 
-test("the button is only there in Realistic", async () => {
+test("from Simple it goes to Realistic first, and the menu makes room for the picture", async () => {
+  useView.setState({ shading: "simple", transparency: 0.5 });
+  await start();
+  expect(useView.getState().shading).toBe("realistic");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(startTracing.mock.calls[0]![0].parts[0]!.look.opacity).toBe(0.5);
+  // The command doesn't close it again. That is only for its own button.
+  expect(whyNotRun(commandOf("snapshot"))).toBe("Close the snapshot first.");
+});
+
+test("it is in the menu and the search, and says so when it would be empty", async () => {
   await open();
-  expect(viewBar().getByRole("button", { name: "Render" })).toBeTruthy();
-  expect(searchCommands("render").map(({ id }) => id)).toContain("render");
+  for (const word of ["snapshot", "render"])
+    expect(searchCommands(word).map(({ id }) => id)).toContain("snapshot");
   expect(await inMenu()).toBeTruthy();
-  act(() => useView.setState({ shading: "edges" }));
-  expect(viewBar().queryByRole("button", { name: "Render" })).toBeNull();
-  expect(whyNotRun(commandOf("render"))).toBe("Turn on Realistic first.");
+  act(() => useView.setState({ transparency: 1 }));
+  expect(whyNotRun(commandOf("snapshot"))).toBe(
+    "At 100% transparency there's nothing in a snapshot.",
+  );
 });
 
 test("the 3D view shows until the first picture is there", async () => {
@@ -149,7 +168,7 @@ async function renderFrom(before: () => void = () => {}) {
   await act(async () => useView.setState({ aspect: 1.5 }));
   await act(async () => goTo("upright"));
   await act(async () => before());
-  await act(async () => void fireEvent.click(viewBar().getByRole("button", { name: "Render" })));
+  await take();
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalled());
   return startTracing.mock.calls[0]![0];
 }
@@ -176,18 +195,18 @@ test("the view is locked meanwhile, and free again afterwards", async () => {
   for (const id of [
     "top",
     "zoomToFit",
-    "xray",
+    "transparency",
     "outdoors",
     "section",
     "sketch",
     "extrude",
   ] as const)
     expect(whyNotRun(commandOf(id))).toBeTruthy();
-  expect(whyNotRun(commandOf("top"))).toBe("Close the render first.");
+  expect(whyNotRun(commandOf("top"))).toBe("Close the snapshot first.");
   // It has a panel of its own, which would close the render.
-  expect(whyNotRun(commandOf("newVariable"))).toBe("Close the render first.");
+  expect(whyNotRun(commandOf("newVariable"))).toBe("Close the snapshot first.");
   expect(whyNotRun(commandOf("history"))).toBeUndefined();
-  await press("Close render");
+  await press("Close snapshot");
   expect(tracing.end).toHaveBeenCalled();
   expect(picture()).toBeNull();
   expect(whyNotRun(commandOf("top"))).toBeUndefined();
@@ -274,11 +293,11 @@ test("when the parts change, it says so and can be made again", async () => {
       solids: { ...solids!, parts: solids!.parts.map((part) => ({ ...part })) },
     })),
   );
-  expect(bar().queryByRole("button", { name: "Render again" })).toBeNull();
+  expect(bar().queryByRole("button", { name: "Take again" })).toBeNull();
   act(() =>
     useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [solidForTest()] } })),
   );
-  await press("Render again");
+  await press("Take again");
   expect(tracing.end).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalledTimes(2));
   expect(picture()).toBeTruthy();
@@ -290,17 +309,17 @@ test("a graphics chip that gives up says so, and the app goes on", async () => {
   act(() => tell.onProblem("lost"));
   expect(told).toHaveBeenCalledWith("lost");
   expect(status()).toBe("The graphics chip gave up.");
-  expect(bar().getByRole("button", { name: "Render again" })).toBeTruthy();
-  await press("Close render");
+  expect(bar().getByRole("button", { name: "Take again" })).toBeTruthy();
+  await press("Close snapshot");
   expect(whyNotRun(commandOf("top"))).toBeUndefined();
 });
 
 test("with no part left, it closes in place of making an empty picture", async () => {
   await start();
   act(() => useServer.setState(({ solids }) => ({ solids: { ...solids!, parts: [] } })));
-  await press("Render again");
+  await press("Take again");
   expect(useRender.getState().render).toBeUndefined();
-  expect(useWindow.getState().notice).toBe("There's no part to render yet.");
+  expect(useWindow.getState().notice).toBe("There's no part to take a snapshot of yet.");
 });
 
 test("a tool that is opened from the Outline closes it", async () => {
@@ -431,7 +450,7 @@ test("the zoom stays when a render goes on or is made again, but not in another 
   act(() => again.onPicture(large(900, 600), 8));
   expect(placed()).toEqual(WHOLE_PLACE);
   run("zoomIn");
-  await press("Close render");
+  await press("Close snapshot");
   expect(useRender.getState().zoom.scale).toBe(1);
 });
 

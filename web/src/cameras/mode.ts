@@ -17,7 +17,7 @@ import { activeCamera, useCameras } from "./state";
 
 /** The panel stays open during a render, which locks the view. Says so if that is in the way. */
 function isLocked() {
-  if (isRendering()) say("Close the render first.");
+  if (isRendering()) say("Close the snapshot first.");
   return isRendering();
 }
 

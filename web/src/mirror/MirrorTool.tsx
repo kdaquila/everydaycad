@@ -1,4 +1,5 @@
-import { Choices, Problem, picker, row } from "@/array/ArrayTool";
+import { Problem, picker, row } from "@/array/ArrayTool";
+import { Choices } from "@/pieces/Choices";
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
 import { hover } from "@/model/selection";

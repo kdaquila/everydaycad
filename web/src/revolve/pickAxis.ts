@@ -15,7 +15,7 @@ import { sketchIn } from "@/state/file";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
-import { AXIS_SIZE, useView } from "@/view/view";
+import { AXIS_SIZE, isSeeThrough } from "@/view/view";
 
 import { liesIn } from "./plane";
 
@@ -59,8 +59,7 @@ function under(element: HTMLElement, mouse: { x: number; y: number }): Taken | P
     lineUnder({ kind: "axis" }, lens, x, y, isInPlane) ??
     originUnder(lens, x, y);
   if (drawn) return drawn;
-  const { xray, shading } = useView.getState();
-  return pick(visibleSolids(), lens, x, y, xray || shading === "wireframe");
+  return pick(visibleSolids(), lens, x, y, isSeeThrough());
 }
 
 const NOT_STRAIGHT = "Pick a line, an edge, an axis or something round to turn around.";

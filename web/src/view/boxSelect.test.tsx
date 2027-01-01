@@ -54,7 +54,7 @@ beforeEach(() => {
   openForTest(file);
   useServer.setState({ solids: { ...useServer.getState().solids!, parts: solids } });
   const pose = lookFrom({ ...HOME, target: new Vector3(), distance: 200 }, 0, 0, 1);
-  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "edges" });
+  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "simple" });
   render(<View />);
   vi.spyOn(view(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
   select(null);

@@ -26,7 +26,7 @@ function seen() {
 }
 
 beforeEach(async () => {
-  useView.setState({ shading: "edges", edgeOpacity: 1 });
+  useView.setState({ edgeStrength: 1 });
   root = createRoot(document.createElement("canvas"));
   await root.configure({ gl: () => renderer, frameloop: "never" });
   await act(async () => {
@@ -37,13 +37,8 @@ afterEach(() => act(async () => root.unmount()));
 
 test("the lines are as strong as was chosen, and come back in full", async () => {
   expect(seen()).toEqual([1]);
-  await act(async () => useView.setState({ edgeOpacity: 0.3 }));
+  await act(async () => useView.setState({ edgeStrength: 0.3 }));
   expect(seen()).toEqual([0.3]);
-  await act(async () => useView.setState({ edgeOpacity: 1 }));
-  expect(seen()).toEqual([1]);
-});
-
-test("a wireframe keeps its full lines", async () => {
-  await act(async () => useView.setState({ shading: "wireframe", edgeOpacity: 0.3 }));
+  await act(async () => useView.setState({ edgeStrength: 1 }));
   expect(seen()).toEqual([1]);
 });

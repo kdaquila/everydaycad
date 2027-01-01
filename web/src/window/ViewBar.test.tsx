@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
+import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import { areAxesShown, isKindShown } from "@/hiding/mode";
 import { useHiding } from "@/hiding/state";
 import { useRender } from "@/render/state";
@@ -17,6 +18,7 @@ import { restoreSettings } from "@/units/settings";
 import { HOME } from "@/view/orbit";
 import { isOrthographic, useView } from "@/view/view";
 
+import { NothingShows } from "./NothingShows";
 import { ViewBar } from "./ViewBar";
 
 const user = userEvent.setup({ delay: null });
@@ -29,28 +31,25 @@ beforeEach(() => {
   useSection.setState(useSection.getInitialState(), true);
   useRender.setState(useRender.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
-  useView.setState({ pose: HOME, shading: "edges", light: "studio", edgeOpacity: 1, xray: false });
+  useView.setState({ ...useView.getInitialState(), pose: HOME });
   render(<ViewBar />);
 });
 afterEach(cleanup);
 
-test("the toolbar has what you switch often, in groups", () => {
-  const groups = [...screen.getByRole("toolbar", { name: "View" }).children].map((group) =>
-    [...group.querySelectorAll("button")].map(({ ariaLabel }) => ariaLabel),
-  );
-  expect(groups).toEqual([
-    ["Snapping"],
-    ["X-ray", "Wireframe", "Shaded", "Shaded with edges", "Realistic", "View options"],
-  ]);
+test("the toolbar has two menus", () => {
+  const buttons = within(screen.getByRole("toolbar", { name: "View" })).getAllByRole("button");
+  expect(buttons.map(({ textContent }) => textContent)).toEqual(["View", "Display"]);
 });
 
-async function openOptions() {
-  await user.click(screen.getByRole("button", { name: "View options" }));
-  return screen.findByRole("dialog", { name: "View options" });
+async function openMenu(name: "View" | "Display") {
+  await user.click(screen.getByRole("button", { name }));
+  return screen.findByRole("dialog", { name });
 }
+const openOptions = () => openMenu("View");
 
-test("the dropdown has the rest in sections, each line with its key", async () => {
+test("View has Snapping, and the rest in sections, each line with its key", async () => {
   const options = await openOptions();
+  expect(options.querySelector("button")?.textContent).toMatch(/^Snapping/);
   const sections = within(options)
     .getAllByRole("group")
     .map((group) => [
@@ -61,26 +60,31 @@ test("the dropdown has the rest in sections, each line with its key", async () =
     ["Camera", "Reset viewH", "Zoom to fitHome", "Orthographic5"],
     ["Section", "Section view", "Edit section", "Flip section"],
     ["Show", "Grid✓", "Axes✓", "Bodies✓", "Sketches✓", "Reference geometry✓"],
-    ["Shaded with edges"],
-    ["Realistic"],
   ]);
 });
 
-test("the options work with only the keyboard, stay open and never change the mode", async () => {
-  screen.getByRole("button", { name: "View options" }).focus();
-  await user.keyboard("{Enter}");
-  const options = await screen.findByRole("dialog", { name: "View options" });
-  const wasOrthographic = isOrthographic(useView.getState());
-  const seen: (string | null | undefined)[] = [];
-  options.querySelector("button")?.focus();
-  while (seen.at(-1) !== "Light" && seen.length < 20) {
+/** Goes through a menu with Tab, and gives back what it came by. Space is pressed on some. */
+async function tabThrough(menu: HTMLElement, last: string, pressed: string[]) {
+  const seen: string[] = [];
+  menu.querySelector("button")?.focus();
+  while (seen.at(-1) !== last && seen.length < 20) {
     if (seen.length) await user.tab();
     const now = document.activeElement;
-    const { name } = now instanceof HTMLSelectElement ? { name: now.labels[0]?.firstChild } : {};
-    seen.push(name?.textContent ?? now?.getAttribute("aria-label"));
-    if (["Orthographic", "Axes", "Bodies"].includes(seen.at(-1) ?? "")) await user.keyboard(" ");
+    const label = now instanceof HTMLSelectElement ? now.labels[0]?.firstChild : undefined;
+    seen.push(label?.textContent ?? now?.getAttribute("aria-label") ?? now?.textContent ?? "");
+    if (pressed.includes(seen.at(-1)!)) await user.keyboard(" ");
   }
-  expect(seen).toEqual([
+  return seen;
+}
+
+test("View works with only the keyboard, and stays open", async () => {
+  screen.getByRole("button", { name: "View" }).focus();
+  await user.keyboard("{Enter}");
+  const options = await screen.findByRole("dialog", { name: "View" });
+  const wasOrthographic = isOrthographic(useView.getState());
+  const pressed = ["Orthographic", "Axes", "Bodies"];
+  expect(await tabThrough(options, "Reference geometry", pressed)).toEqual([
+    "Snapping",
     "Reset view",
     "Zoom to fit",
     "Orthographic",
@@ -93,21 +97,104 @@ test("the options work with only the keyboard, stay open and never change the mo
     "Bodies",
     "Sketches",
     "Reference geometry",
-    "Edge opacity",
-    "Light",
   ]);
-  await user.selectOptions(within(options).getByRole("combobox", { name: "Light" }), "Workshop");
-
   expect(isOrthographic(useView.getState())).toBe(!wasOrthographic);
   expect(areAxesShown()).toBe(false);
   expect(isKindShown("bodies")).toBe(false);
-  expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
   expect(options.isConnected).toBe(true);
 
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "View options" }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "View" }));
 });
+
+test("Display works with only the keyboard, and stays open", async () => {
+  act(() => useRender.setState({ canRender: true }));
+  const display = await openMenu("Display");
+  const pressed = ["On", "Realistic"];
+  expect(await tabThrough(display, "Take snapshot", pressed)).toEqual([
+    "Off",
+    "On",
+    "Edge strength",
+    "Simple",
+    "Realistic",
+    "Light",
+    "Transparency",
+    "Take snapshot",
+  ]);
+  // Pressing what is chosen already changes nothing.
+  expect(useView.getState()).toMatchObject({ edges: true, shading: "realistic" });
+  await user.selectOptions(within(display).getByRole("combobox", { name: "Light" }), "Workshop");
+  await user.click(within(display).getByRole("button", { name: "Off" }));
+  expect(useView.getState()).toMatchObject({ edges: false, light: "workshop" });
+  expect(display.isConnected).toBe(true);
+});
+
+test("what has no use for now is grey, and says what it needs", async () => {
+  const display = within(await openMenu("Display"));
+  const light = () => display.getByRole("combobox", { name: "Light" });
+  const strength = () => display.getByRole("slider", { name: "Edge strength" });
+  expect(light()).toHaveProperty("disabled", true);
+  expect(display.getByText("Turn on Realistic first.")).toBeTruthy();
+  expect(whyNotRun(commandOf("workshop"))).toBe("Turn on Realistic first.");
+  await user.click(display.getByRole("button", { name: "Realistic" }));
+  expect(light()).toHaveProperty("disabled", false);
+
+  expect(strength()).toHaveProperty("disabled", false);
+  await user.click(display.getByRole("button", { name: "Off" }));
+  expect(strength()).toHaveProperty("disabled", true);
+  expect(display.getByText("Turn on Edges first.")).toBeTruthy();
+});
+
+test("the sliders go in percent, and dragged to 0 the transparency is remembered", async () => {
+  const display = within(await openMenu("Display"));
+  const strength = display.getByRole("slider", { name: "Edge strength" });
+  expect(strength).toMatchObject({ value: "100", min: "10", max: "100" });
+  fireEvent.change(strength, { target: { value: "30" } });
+  expect(strength.getAttribute("aria-valuetext")).toBe("30%");
+  expect(useView.getState().edgeStrength).toBe(0.3);
+
+  const slider = display.getByRole("slider", { name: "Transparency" });
+  expect(slider).toMatchObject({ value: "0", min: "0", max: "100" });
+  const drag = (...values: number[]) => {
+    fireEvent.pointerDown(slider);
+    for (const value of values) fireEvent.change(slider, { target: { value } });
+  };
+  drag(20, 40);
+  drag(20, 1, 0);
+  expect(useView.getState()).toMatchObject({ transparency: 0, lastTransparency: 0.4 });
+});
+
+test("Wireframe is Edges with a transparency of 100%, and goes back to solid", () => {
+  useView.setState({ edges: false });
+  const wireframe = commandOf("wireframe");
+  expect(wireframe.isOn?.()).toBe(false);
+  runCommand(wireframe);
+  expect(useView.getState()).toMatchObject({ edges: true, transparency: 1 });
+  expect(wireframe.isOn?.()).toBe(true);
+  runCommand(wireframe);
+  expect(useView.getState()).toMatchObject({ edges: true, transparency: 0 });
+});
+
+const button = () => screen.queryByRole("button", { name: "Turn on Edges" });
+test("when nothing of the parts can be seen, it says why and helps", async () => {
+  showBox();
+  render(<NothingShows />);
+  act(() => useView.setState({ transparency: 1 }));
+  expect(button()).toBeNull();
+  act(() => useView.setState({ edges: false }));
+  await user.click(button()!);
+  expect(useView.getState().edges).toBe(true);
+  expect(button()).toBeNull();
+});
+
+function showBox() {
+  const file = newFile("Document 1");
+  file.documents[0]!.parts = [{ id: "box", name: "Box" }];
+  openForTest(file);
+  const solid = boxForTest("box", [0, 0, 0], [20, 20, 20]);
+  useServer.setState(({ solids }) => ({ solids: solids && { ...solids, parts: [solid] } }));
+}
 
 test("what can't be used says why, and does nothing", async () => {
   const options = within(await openOptions());
@@ -121,26 +208,28 @@ test("what can't be used says why, and does nothing", async () => {
   expect(flip.isConnected).toBe(true);
 });
 
-test("a render locks the view, and the settings with it", async () => {
+test("a snapshot locks the view, and both menus with it", async () => {
   const picture = document.createElement("canvas");
   useRender.setState({
     render: { stage: "done", samples: 16, shown: 16, picture, parts: [] },
   });
+  const display = within(await openMenu("Display"));
+  expect(display.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
+  for (const slider of display.getAllByRole("slider"))
+    expect(slider).toHaveProperty("disabled", true);
+  for (const button of display.getAllByRole("button"))
+    expect(button).toHaveProperty("disabled", true);
+  await user.keyboard("{Escape}");
+
   const options = within(await openOptions());
-  expect(options.getByRole("combobox", { name: "Light" })).toHaveProperty("disabled", true);
-  expect(options.getByRole("slider", { name: "Edge opacity" })).toHaveProperty("disabled", true);
-  // Zoom to fit is for its picture.
-  expect(options.getAllByText("Close the render first.")).toHaveLength(13);
+  // Snapping doesn't change the view, and Zoom to fit is for its picture.
+  expect(options.getAllByText("Close the snapshot first.")).toHaveLength(11);
   expect(options.getByRole("button", { name: "Zoom to fit" }).ariaDisabled).not.toBe("true");
   expect(options.getByRole("checkbox", { name: "Orthographic" }).ariaDisabled).toBe("true");
 });
 
 test("it closes for the panel of the section, and stays open for the rest of it", async () => {
-  const file = newFile("Document 1");
-  file.documents[0]!.parts = [{ id: "box", name: "Box" }];
-  openForTest(file);
-  const solid = boxForTest("box", [0, 0, 0], [20, 20, 20]);
-  useServer.setState(({ solids }) => ({ solids: solids && { ...solids, parts: [solid] } }));
+  showBox();
   // The first time, it asks where to cut.
   await user.click(within(await openOptions()).getByRole("checkbox", { name: "Section view" }));
   expect(useSection.getState().isOpen).toBe(true);
@@ -161,22 +250,6 @@ test("it closes for the panel of the section, and stays open for the rest of it"
   expect(useSection.getState().isOpen).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-
-test.each(["edges", "wireframe"] as const)(
-  "the edge opacity goes from 10% to 100%, and leaves %s on",
-  async (shading) => {
-    useView.setState({ shading });
-    await user.click(screen.getByRole("button", { name: "View options" }));
-    const group = within(await screen.findByRole("group", { name: "Shaded with edges" }));
-    const slider = group.getByRole("slider", { name: "Edge opacity" });
-    expect(slider).toMatchObject({ value: "100", min: "10", max: "100" });
-
-    fireEvent.change(slider, { target: { value: "30" } });
-
-    expect(slider.getAttribute("aria-valuetext")).toBe("30%");
-    expect(useView.getState()).toMatchObject({ shading, edgeOpacity: 0.3 });
-  },
-);
 
 const gridSize = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Grid size" });
 const otherSize = () => screen.queryByRole<HTMLInputElement>("textbox", { name: /^Other size/ });

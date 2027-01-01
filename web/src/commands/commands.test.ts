@@ -88,7 +88,7 @@ test("search puts the closest names first, and also finds words in the menu's na
   expect(found("re").slice(0, 2)).toEqual(["Rename file…", "Rename document"]);
   expect(found("VIEW top")).toEqual(["Top"]);
   expect(found("nonsense")).toEqual([]);
-  expect(found("")).toHaveLength(commands.length - 1); // Without Render, as there is no graphics chip.;
+  expect(found("")).toHaveLength(commands.length - 1); // Without Take snapshot, as there is no graphics chip.;
 });
 
 test.each([

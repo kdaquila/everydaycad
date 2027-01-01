@@ -247,7 +247,7 @@ test("the list greys it out, and its eye shows it again without selecting it", (
   fireEvent.click(screen.getByRole("button", { name: "Hide Lid" }));
   act(() => useRender.setState({ render: undefined }));
   expect(seen()).toHaveLength(3);
-  expect(notice()).toBe("Close the render first.");
+  expect(notice()).toBe("Close the snapshot first.");
 });
 
 test("V hides, Shift+V hides the others, and Alt+V shows all", () => {

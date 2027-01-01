@@ -14,7 +14,7 @@ import { useView } from "./view";
  *
  * 1. Only how far away they are, so that the nearest one counts, and faces in front of it go over it.
  *    Their pixels get a mark in the stencil.
- * 2. With X-ray, the faces behind them (`BEHIND`), or there would be a gap in those. Only where the
+ * 2. Where faces are see-through, those behind them (`BEHIND`), or there would be a gap in those. Only where the
  *    mark is, as other lines, such as the axes, can be in front of a face too.
  * 3. The lines, which take the mark away, so that each pixel is drawn once. Lines that cross, or lie
  *    on each other, would be stronger there.
@@ -33,9 +33,9 @@ export const ON_LINES = {
 };
 const ONCE = { ...ON_LINES, stencilZPass: ZeroStencilOp };
 
-/** The edges of a part, as strong as was chosen for Shaded with edges. A wireframe has full lines. */
+/** The edges of a part, as strong as was chosen. */
 export function Edges({ geometry, color }: { geometry: BufferGeometry; color: string }) {
-  const opacity = useView((view) => (view.shading === "edges" ? view.edgeOpacity : 1));
+  const opacity = useView((view) => view.edgeStrength);
   // The keys keep these apart. Otherwise one would become another, with settings left over.
   if (opacity === 1) {
     return (

@@ -55,14 +55,12 @@ import { say } from "@/state/window";
 import { lensOf, pixelIn } from "./lens";
 import { castRay, pickFace, rayAt, spot } from "./pick";
 import { SLIP } from "./useMouse";
-import { useView } from "./view";
+import { isSeeThrough, useView } from "./view";
 
 /** What is at a place in the window, and where on it. */
 function spotAt(element: HTMLElement, mouse: { x: number; y: number }) {
-  const view = useView.getState();
   const { x, y } = pixelIn(element, mouse);
-  const seeThrough = view.xray || view.shading === "wireframe";
-  return spot(visibleSolids(), lensOf(element), x, y, seeThrough);
+  return spot(visibleSolids(), lensOf(element), x, y, isSeeThrough());
 }
 
 function pickAt(element: HTMLElement, mouse: { x: number; y: number }) {

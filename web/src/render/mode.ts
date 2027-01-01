@@ -9,7 +9,7 @@ import { say } from "@/state/window";
 import { measure } from "@/view/RealLights";
 import { widened } from "@/view/orbit";
 import { themeColor } from "@/view/themeColor";
-import { heading, isOrthographic, useView, XRAY_OPACITY } from "@/view/view";
+import { heading, isOrthographic, useView } from "@/view/view";
 
 import type { Subject } from "./scene";
 import { type Size, sizeOf } from "./size";
@@ -34,19 +34,23 @@ export async function findOut() {
 }
 
 const nothing = () =>
-  shownParts().length ? "Every part is hidden or cut away." : "There's no part to render yet.";
+  shownParts().length
+    ? "Every part is hidden or cut away."
+    : "There's no part to take a snapshot of yet.";
 
 export function whyNotRender() {
-  if (get().render) return undefined;
   if (whyNoDocument()) return whyNoDocument();
-  return visibleParts().length ? undefined : nothing();
+  if (!visibleParts().length) return nothing();
+  return useView.getState().transparency === 1
+    ? "At 100% transparency there's nothing in a snapshot."
+    : undefined;
 }
 
 function newPicture() {
   const picture = document.createElement("canvas");
   picture.className = "size-full";
   picture.role = "img";
-  picture.ariaLabel = "Rendered picture";
+  picture.ariaLabel = "Snapshot";
   return picture;
 }
 
@@ -59,6 +63,8 @@ export function openRender() {
     say(nothing());
     return;
   }
+  // A snapshot has the look and the light of this one, so you see what you get.
+  useView.setState({ shading: "realistic" });
   set({
     render: {
       stage: "preparing",
@@ -73,7 +79,6 @@ export function openRender() {
 export const closeRender = () => {
   if (get().render) set({ render: undefined, zoom: WHOLE, size: undefined });
 };
-export const switchRender = () => (get().render ? closeRender() : openRender());
 
 /** Whether these look the same as when the render was started. */
 export const isSameAs = (before: VisiblePart[], now: VisiblePart[]) =>
@@ -91,10 +96,10 @@ function subjectOf(parts: VisiblePart[], size: Size) {
   const around = measure(wholeParts());
   if (!around) return undefined;
   const subject: Subject = {
-    parts: parts.map(({ solid, look }) => {
-      const isSolid = look.opacity === 1;
-      return { solid, look: view.xray && isSolid ? { ...look, opacity: XRAY_OPACITY } : look };
-    }),
+    parts: parts.map(({ solid, look }) => ({
+      solid,
+      look: { ...look, opacity: look.opacity * (1 - view.transparency) },
+    })),
     light: view.light,
     // The view shows more than the picture of a camera. A render is only of the picture.
     pose: widened(view.pose, 1),
@@ -211,7 +216,7 @@ export function choose(chosen: { samples: number } | { denoise: boolean }) {
 export function savePicture() {
   const { render } = get();
   if (render?.shown === undefined) return;
-  const name = fileNameFor(currentDocument()?.name ?? "Render", "png");
+  const name = fileNameFor(currentDocument()?.name ?? "Snapshot", "png");
   render.picture.toBlob((data) => {
     if (!data) {
       say("The browser couldn't make a PNG of it.");

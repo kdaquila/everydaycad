@@ -2,7 +2,7 @@
   "tools": [
     {
       "id": "look",
-      "commands": ["zoomToSelection", "xray", "hidePart", "hideOthers", "showAll", "wireframe", "shaded", "edges", "realistic", "render", "saveCamera", "cameras", "pictureEdge"],
+      "commands": ["zoomToSelection", "transparency", "hidePart", "hideOthers", "showAll", "edges", "wireframe", "simple", "realistic", "snapshot", "saveCamera", "cameras", "pictureEdge"],
       "python": ["Model.picture", "Model.add_camera", "Model.cameras", "Document.cameras"],
       "exact": true,
       "mesh": true

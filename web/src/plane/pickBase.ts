@@ -25,7 +25,7 @@ import { homeOf } from "@/state/belonging";
 import { currentDocument } from "@/state/file";
 import { lensOf, pixelIn } from "@/view/lens";
 import { canSee, CORNER_REACH, EDGE_REACH, type Lens, pick, pickFace, rayAt } from "@/view/pick";
-import { useView } from "@/view/view";
+import { isSeeThrough, useView } from "@/view/view";
 import { lengthsNow } from "@/units/now";
 
 import {
@@ -172,9 +172,9 @@ export function baseUnder(
   const lens = lensOf(element);
   const drawn = dotUnder(draft, lens, x, y, hasOrigin) ?? lineUnder(draft, lens, x, y);
   if (drawn) return drawn;
-  const { pose, xray, shading } = useView.getState();
+  const { pose } = useView.getState();
   const solids = visibleSolids();
-  const thing = pick(solids, lens, x, y, xray || shading === "wireframe");
+  const thing = pick(solids, lens, x, y, isSeeThrough());
   if (thing && thing.kind !== "face") return thing;
   const planes = notHidden(madePlanes()).filter(({ id }) => id !== ownId(draft));
   // All of the origin shows until something is picked, and then what someone wants to see of it.

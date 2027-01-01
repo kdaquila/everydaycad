@@ -42,8 +42,8 @@ export const layersOf = ({ color, coat, sheen }: Look) => ({
 
 /**
  * Gives a surface another look, also while a color is picked. Making a new one for each move would be
- * slow, as the graphics card then has to get ready for it again. Something clear stays clear, and
- * anything else goes by the options.
+ * slow, as the graphics card then has to get ready for it again. The options can make it clearer than
+ * the material is by itself.
  */
 export function wear(
   material: MeshPhysicalMaterial,
@@ -54,7 +54,7 @@ export function wear(
   const { sheenColor, ...layers } = layersOf(look);
   const seen =
     look.opacity < 1
-      ? { transparent: true, opacity: look.opacity, depthWrite: false }
+      ? { transparent: true, opacity: look.opacity * opacity, depthWrite: false }
       : { transparent, opacity, depthWrite };
   if (material.transparent !== seen.transparent) material.needsUpdate = true;
   Object.assign(material, { roughness, metalness, ...layers, ...seen });

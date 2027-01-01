@@ -6,7 +6,7 @@ import { visibleSolids } from "@/section/shown";
 import { lensOf, pixelIn } from "./lens";
 import { asFarAs, pan, turn } from "./orbit";
 import { castRay, rayAt, spot } from "./pick";
-import { heading, isOrthographic, moveTo, poseNow, useView } from "./view";
+import { heading, isOrthographic, isSeeThrough, moveTo, poseNow, useView } from "./view";
 
 /** What the view turns around, during a drag that turns it. */
 export const usePivot = create<{ at: Vector3 | undefined }>(() => ({ at: undefined }));
@@ -16,8 +16,7 @@ export const usePivot = create<{ at: Vector3 | undefined }>(() => ({ at: undefin
  * there is no face, and also in front of one if you see through the parts.
  */
 export function placeAt(element: HTMLElement, mouse: { x: number; y: number }) {
-  const { xray, shading } = useView.getState();
-  const seeThrough = xray || shading === "wireframe";
+  const seeThrough = isSeeThrough();
   const [solids, lens] = [visibleSolids(), lensOf(element)];
   const { x, y } = pixelIn(element, mouse);
   const ray = rayAt(lens, x, y);

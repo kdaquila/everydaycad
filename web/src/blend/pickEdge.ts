@@ -2,7 +2,7 @@ import { hover } from "@/model/selection";
 import { openedUp } from "@/section/shown";
 import { lensOf, pixelIn } from "@/view/lens";
 import { pick } from "@/view/pick";
-import { useView } from "@/view/view";
+import { isSeeThrough } from "@/view/view";
 
 import { solidsBefore } from "./look";
 import { chooseEdge } from "./mode";
@@ -11,16 +11,8 @@ import { chooseEdge } from "./mode";
  * them as they were. */
 
 function thingAt(element: HTMLElement, mouse: { x: number; y: number }) {
-  const { xray, shading } = useView.getState();
   const { x, y } = pixelIn(element, mouse);
-  return pick(
-    openedUp(solidsBefore()),
-    lensOf(element),
-    x,
-    y,
-    xray || shading === "wireframe",
-    false,
-  );
+  return pick(openedUp(solidsBefore()), lensOf(element), x, y, isSeeThrough(), false);
 }
 
 export function aimEdge(element: HTMLElement, mouse: { x: number; y: number } | undefined) {

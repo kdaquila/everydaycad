@@ -218,7 +218,7 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
   const before = cameras();
   for (const name of ["Hinge side", "Save this view", "Update from this view"]) {
     await user.click(screen.getByRole("button", { name }));
-    expect(useWindow.getState().notice).toBe("Close the render first.");
+    expect(useWindow.getState().notice).toBe("Close the snapshot first.");
   }
   await user.selectOptions(screen.getByLabelText("Lens"), "Perspective");
   await user.selectOptions(screen.getByLabelText("Shape"), "1:1");

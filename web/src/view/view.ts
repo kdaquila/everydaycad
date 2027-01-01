@@ -31,12 +31,16 @@ export interface View {
    * `FIELD_OF_VIEW`, whatever the shape of the view is. */
   frame?: number;
   /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
-  shading: "wireframe" | "shaded" | "edges" | "realistic";
+  shading: "simple" | "realistic";
   light: Light;
-  /** How strong the lines of "edges" are, up to 1. */
-  edgeOpacity: number;
-  /** Whether you can see and click through the parts. */
-  xray: boolean;
+  /** Whether the edges of the parts are drawn as lines. */
+  edges: boolean;
+  /** How strong those are, up to 1. */
+  edgeStrength: number;
+  /** How far you see through the faces: 0 is not at all, and with 1 they are gone. */
+  transparency: number;
+  /** What it goes back to when it is switched on again. */
+  lastTransparency: number;
 }
 
 export const useView = create<View>(() => ({
@@ -44,17 +48,25 @@ export const useView = create<View>(() => ({
   orthographic: false,
   facing: false,
   aspect: 1,
-  shading: "edges",
+  shading: "simple",
   light: "studio",
-  edgeOpacity: 1,
-  xray: false,
+  edges: true,
+  edgeStrength: 1,
+  transparency: 0,
+  lastTransparency: 0.58,
 }));
 const { getState: get, setState: set } = useView;
 
 export const isOrthographic = (view: View) => view.orthographic || view.facing;
 
-/** How much of a part covers what is behind it with X-ray on, from 0 to 1. */
-export const XRAY_OPACITY = 0.42;
+/** With any transparency you can also click through the parts. */
+export const isSeeThrough = () => get().transparency > 0;
+
+export function switchTransparency() {
+  const { transparency, lastTransparency } = get();
+  if (transparency) set({ transparency: 0, lastTransparency: transparency });
+  else set({ transparency: lastTransparency });
+}
 
 /** How long the axes are, in millimeters. */
 export const AXIS_SIZE = 65;

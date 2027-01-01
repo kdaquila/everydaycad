@@ -413,13 +413,6 @@ const drawings = {
       <path {...f} d="M10 3a7 7 0 010 14c-4-4-4-10 0-14z" />
     </>
   ),
-  render: (
-    <>
-      <path d="M3 4h14v12H3z" />
-      <circle {...f} cx="8.5" cy="10.5" r="3" />
-      <path d="M13.2 6.8h.01M11.5 13.5H15" />
-    </>
-  ),
   light: (
     <>
       <circle {...f} cx="10" cy="10" r="3.4" />

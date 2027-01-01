@@ -88,7 +88,7 @@ function Controls({ render }: { render: Render }) {
   return (
     <div
       role="toolbar"
-      aria-label="Render"
+      aria-label="Snapshot"
       className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-bar py-1 pr-1 pl-2.5"
     >
       <output className="min-w-36 tabular-nums">{saying(render, wanted)}</output>
@@ -116,12 +116,12 @@ function Controls({ render }: { render: Render }) {
       <div className="flex items-center">
         {isAgain ? (
           <Tip
-            name="Render again"
+            name="Take again"
             help={isOld ? "The parts have changed since this picture was started." : undefined}
             side="bottom"
           >
             <Button className="text-link" onClick={openRender}>
-              Render again
+              Take again
             </Button>
           </Tip>
         ) : render.stage === "stopping" ? undefined : isBusy(render) ? (
@@ -141,7 +141,7 @@ function Controls({ render }: { render: Render }) {
             Save PNG
           </Button>
         </Tip>
-        <ToolButton compact icon="close" name="Close render" onClick={closeRender} />
+        <ToolButton compact icon="close" name="Close snapshot" onClick={closeRender} />
       </div>
     </div>
   );

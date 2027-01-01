@@ -21,7 +21,7 @@ import { say, useWindow } from "@/state/window";
 import { aimPath, clickPath } from "@/sweep/pickPath";
 import { lensOf, pixelIn } from "@/view/lens";
 import { CORNER_REACH, type Lens, pick, pickFace } from "@/view/pick";
-import { useView } from "@/view/view";
+import { isSeeThrough } from "@/view/view";
 
 import { solidsToPick, useLook } from "./look";
 import { chooseAxis, choosePoint, chooseWhat, toggleCopy } from "./mode";
@@ -129,8 +129,7 @@ function axisUnder(lens: Lens, x: number, y: number): Taken | Picked | null {
   const id = useArray.getState().draft?.id;
   const drawn = lineUnder({ id, kind: "axis" }, lens, x, y, (on) => !isAfter({ on }, id));
   if (drawn) return drawn;
-  const { xray, shading } = useView.getState();
-  const thing = pick(openedUp(solidsToPick()), lens, x, y, xray || shading === "wireframe", false);
+  const thing = pick(openedUp(solidsToPick()), lens, x, y, isSeeThrough(), false);
   // An axis of the origin is often right inside something round, and hidden by it.
   const isGood = thing !== null && typeof axisOf(thing) === "object";
   return isGood ? thing : (originUnder(lens, x, y) ?? thing);

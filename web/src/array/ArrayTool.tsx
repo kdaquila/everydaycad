@@ -1,6 +1,7 @@
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
 import { hover } from "@/model/selection";
+import { Choices } from "@/pieces/Choices";
 import { CheckField, NumberField, SelectField } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { Outcome } from "@/pieces/picked";
@@ -41,35 +42,6 @@ const OF: [Draft["of"], string][] = [
   ["steps", "Features"],
   ["parts", "Parts"],
 ];
-
-/** A few choices side by side. */
-export function Choices<Value extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: Value;
-  options: readonly (readonly [Value, string])[];
-  onChange: (value: Value) => void;
-}) {
-  return (
-    <ToolGroup label={label}>
-      {options.map(([each, name]) => (
-        <button
-          key={each}
-          type="button"
-          aria-pressed={value === each}
-          className={part}
-          onClick={() => onChange(each)}
-        >
-          {name}
-        </button>
-      ))}
-    </ToolGroup>
-  );
-}
 
 export const Problem = ({ text }: { text?: string }) =>
   text && (

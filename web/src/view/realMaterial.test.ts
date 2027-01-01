@@ -42,12 +42,12 @@ test("only a change between clear and solid needs the graphics card to get ready
   wear(surface, { ...steel, opacity: 0.4 });
   expect(surface.version).toBe(clear);
 
-  // X-ray only counts for what isn't clear by itself.
-  const xray = { transparent: true, opacity: 0.3, depthWrite: false };
-  wear(surface, { ...steel, opacity: 0.8 }, xray);
-  expect(surface.opacity).toBe(0.8);
-  wear(surface, steel, xray);
-  expect(surface).toMatchObject(xray);
+  // Transparency comes on top of how clear it is by itself.
+  const clearer = { transparent: true, opacity: 0.3, depthWrite: false };
+  wear(surface, { ...steel, opacity: 0.8 }, clearer);
+  expect(surface.opacity).toBeCloseTo(0.24);
+  wear(surface, steel, clearer);
+  expect(surface).toMatchObject(clearer);
   wear(surface, steel);
   expect(surface).toMatchObject({ transparent: false, opacity: 1, depthWrite: true });
 });

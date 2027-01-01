@@ -27,7 +27,7 @@ import { solidsBefore as savedBefore } from "@/saving/solidsBefore";
 import { say, useWindow } from "@/state/window";
 import { lensOf, pixelIn } from "@/view/lens";
 import { EDGE_REACH, type Lens, pick } from "@/view/pick";
-import { useView } from "@/view/view";
+import { isSeeThrough } from "@/view/view";
 
 /*
  * Picking what a sweep, a quick pipe or an array goes along, in the 3D view: shapes of sketches, and
@@ -165,9 +165,7 @@ function under(draft: PathDraft, element: HTMLElement, mouse: { x: number; y: nu
   const lens = lensOf(element);
   const drawn = shapeUnder(draft, lens, x, y);
   if (drawn) return drawn;
-  const { xray, shading } = useView.getState();
-  const seesThrough = xray || shading === "wireframe";
-  return pick(openedUp(solidsBefore(draft)), lens, x, y, seesThrough, false);
+  return pick(openedUp(solidsBefore(draft)), lens, x, y, isSeeThrough(), false);
 }
 
 /** The piece that is this already. The file may call an edge something else. */

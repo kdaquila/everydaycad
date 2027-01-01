@@ -48,7 +48,7 @@ function ColorField({
   tried,
   onTry,
 }: {
-  label: "Shaded" | "Realistic";
+  label: "Simple" | "Realistic";
   saved: string;
   /** The one that is being picked. */
   tried: string | undefined;
@@ -94,7 +94,7 @@ function Colors({ file, own }: { file: EcadFile; own: OwnMaterial }) {
     <section aria-label="Colors" className="flex flex-col gap-1">
       <h3 className="text-small text-muted">Colors</h3>
       <ColorField
-        label="Shaded"
+        label="Simple"
         saved={saved.shaded}
         tried={tried?.shaded}
         onTry={(color) => tryOut(file, id, (now) => shadeMaterial(now, id, color))}
@@ -111,7 +111,7 @@ function Colors({ file, own }: { file: EcadFile; own: OwnMaterial }) {
           className="self-start px-0"
           onClick={() => changeMaterial((now) => shadeMaterial(now, id, undefined))}
         >
-          Same color for Shaded
+          Same color for Simple
         </Button>
       )}
     </section>

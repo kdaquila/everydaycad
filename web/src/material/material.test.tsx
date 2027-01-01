@@ -77,7 +77,7 @@ beforeEach(() => {
   openForTest(withParts([red], base, arm, leg));
   select(null);
   showPanel("material");
-  useView.setState({ shading: "edges", light: "studio" });
+  useView.setState({ shading: "simple", light: "studio" });
 });
 afterEach(cleanup);
 
@@ -470,7 +470,7 @@ test("a material that is gone is said, and another one can be picked", () => {
 test("picking a light changes neither the mode nor the file", () => {
   const before = openFile();
   runCommand(commandOf("workshop"));
-  expect(useView.getState()).toMatchObject({ shading: "edges", light: "workshop" });
+  expect(useView.getState()).toMatchObject({ shading: "simple", light: "workshop" });
   expect(commandOf("workshop").isOn?.()).toBe(true);
   expect(commandOf("studio").isOn?.()).toBe(false);
   expect(openFile()).toBe(before);

@@ -46,7 +46,7 @@ beforeEach(() => {
   openForTest(file);
   useServer.setState({ solids: { ...useServer.getState().solids!, parts: solids } });
   const pose = lookFrom({ ...HOME, target: new Vector3(0, 0, 40) }, 0, 0, 1);
-  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "edges" });
+  useView.setState({ pose, orthographic: true, facing: false, aspect: 4 / 3, shading: "simple" });
   render(
     <>
       <View />

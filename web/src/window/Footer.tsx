@@ -39,6 +39,7 @@ import { Said } from "@/pieces/Said";
 import { Readout } from "./Readout";
 import { ScriptLabel } from "./ScriptAtWork";
 import { LeftOut } from "./LeftOut";
+import { NothingShows } from "./NothingShows";
 import { ThingName } from "./ThingName";
 
 const USES = { extrude: "push", revolve: "turn", sweep: "sweep" };
@@ -175,6 +176,7 @@ export function Footer() {
         <AsDrawn />
         <div aria-live="polite">
           <LeftOut />
+          <NothingShows />
         </div>
         <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 wrap-anywhere empty:hidden">
           <Message />
