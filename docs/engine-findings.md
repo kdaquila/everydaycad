@@ -191,22 +191,22 @@ Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [b
 
 | | Picks | Worked before | Work now | Parts where all work, before and now | With a note |
 |---|---|---|---|---|---|
-| Fillets | 567 | 491 | 519 | 211 and 233, of 253 | 8 |
-| Chamfers | 584 | 541 | 550 | 178 and 187, of 200 | 5 |
+| Fillets | 527 | 450 | 475 | 194 and 215, of 235 | 7 |
+| Chamfers | 722 | 661 | 672 | 216 and 227, of 246 | 1 |
 
 - One that worked before fails now. There, an edge before it had failed, and works now, so the part isn't the same. An edge that still fails mostly fails on the twin too, also alone. So the kernel can't do it, and no order would help.
 - **Chamfers get all three as well.** They fail less to begin with, so they gain less.
-- **On plain parts it nearly always helps.** One edge at the foot of a block, a hole, and then the upright edge: that worked in 6 of 120 tries before. On such blocks and on an L, with two or three edges of random sizes around one corner and a hole in between, 67 of 68 sets of fillets and 231 of 236 sets of bevels work now. 5 and 23 of them have a note.
+- **On plain parts it nearly always helps.** One edge at the foot of a block, a hole, and then the upright edge: that worked in 6 of 120 tries before. On such blocks and on an L, with two or three edges of random sizes around one corner and a hole in between, 88 of 90 sets of fillets and 317 of 323 sets of bevels work now. 5 and 13 of them have a note.
 
-**What it costs.** With five of these runs at once on one PC, per pick:
+**What it costs.** With six of these runs at once on one PC, per pick:
 
 | | Before, median | Now | Before, 95% within | Now |
 |---|---|---|---|---|
-| Fillets | 33 ms | 45 ms | 114 ms | 244 ms |
-| Chamfers | 27 ms | 35 ms | 65 ms | 153 ms |
+| Fillets | 38 ms | 50 ms | 137 ms | 236 ms |
+| Chamfers | 32 ms | 39 ms | 82 ms | 182 ms |
 
-- Where the old way works as well, that is 44 and 36 ms. What takes longer is mostly what failed before.
-- The worst took 10 s, and 9 s before. In another run that was 15 s and 10 s. Open CASCADE was stuck in those. The new ways wait for it 3 s at a time and not 8, and the rescue starts nothing new after 4 s.
+- Where the old way works as well, that is 50 and 40 ms. What takes longer is mostly what failed before.
+- The worst took 10 s, as before. In another run that was 15 s and 10 s before. Open CASCADE was stuck in those. The new ways wait for it 3 s at a time and not 8, and the rescue starts nothing new after 4 s.
 - The rescue is only tried where something round is near, or some of the edges are near each other. Without that, a part of 164 steps with a fillet of 40 edges that is too big took 6.6 s to say so, and not 3.0 s as before. Now it is 3.3 s.
 
 **Names.** `uv run python tests/test_blend_names.py 0 75 meeting` rounds the edges of one corner in turn, changes sizes and order, and looks up each name from one version in the next. In 672 fillets and chamfers, 307 of them all together, 8,498 edges and 3,612 faces were found, and none in the wrong place.
