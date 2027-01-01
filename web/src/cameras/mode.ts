@@ -34,10 +34,11 @@ function viewNow(shape: Camera["shape"]): CameraView {
   return cameraAt(from, orthographic || facing, shape);
 }
 
-/** How far away the last thing in a snapshot can be, with the shadows, which reach 3 times as far. */
+/** How far away the last thing in a snapshot can be, with the shadows, which reach 3 times as far. The
+ * ground is under all of each part, also of one that is cut open. */
 function farthestIn({ parts }: Render) {
   const { pose } = heading();
-  const around = measure(parts);
+  const around = measure(parts.map((part) => ({ ...part, solid: part.whole })));
   if (!around) return pose.distance;
   const toCenter = pose.target.clone().sub(around.center).dot(axes(pose).back);
   return pose.distance + toCenter + around.radius * 3;

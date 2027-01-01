@@ -7,11 +7,13 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { Camera, EcadFile } from "@/format";
 import { onKeyDown } from "@/commands/shortcuts";
 import { select, useSelection } from "@/model/selection";
+import { solidForTest } from "@/model/solidForTest";
 import { closeRender } from "@/render/mode";
 import { type Render, useRender, WHOLE } from "@/render/state";
 import { useServer } from "@/server/store";
 import { addDocument, newFile } from "@/state/edits";
 import { currentDocument, openDocument, redo, undo } from "@/state/file";
+import { lookOf } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
 import { showPanel, startingWindow, useWindow } from "@/state/window";
 import { HOME, zoom } from "@/view/orbit";
@@ -274,7 +276,7 @@ test.for(STAGES)(
     await user.keyboard("The good one{Escape}");
     expect(names()).toEqual(["Hinge side", "The good one"]);
     expect(useRender.getState()).toEqual(before);
-  expect(useRender.getState().render).toBe(before.render);
+    expect(useRender.getState().render).toBe(before.render);
     expect(view().pose).toBe(pose);
     expectFree();
 
@@ -334,6 +336,29 @@ test("another camera can be moved to the view of a snapshot, but not the one tha
   expect(cameras()[0]).toEqual(front);
   expect(useRender.getState().render).toBe(before);
   expect(view().camera).toBe("front");
+});
+
+const solidAt = (...positions: number[]) => ({
+  ...solidForTest(),
+  positions: new Float32Array(positions),
+});
+test("a camera moves back far enough for the ground under a part that is cut open", async () => {
+  const post = solidAt(0, 0, 0, 10, 10, 100);
+  const top = solidAt(0, 0, 95, 10, 10, 100);
+  const narrow: Camera = { ...front, shape: [9, 16] };
+  const distanceWith = async (solid: typeof post) => {
+    open({ ...file, documents: [{ ...file.documents[0]!, cameras: [narrow] }] });
+    act(() => moveTo({ ...HOME, distance: 150 }));
+    const look = lookOf(null, "plain");
+    const part = { solid, drawn: post, whole: post, look, outline: [], index: 0 };
+    showRender({ ratio: 1.5, parts: [part] });
+    await choose("Hinge side", "Move camera here");
+    const { distance } = poseOf(cameras()[0]!);
+    act(closeRender);
+    cleanup();
+    return distance;
+  };
+  expect(await distanceWith(top)).toBeCloseTo(await distanceWith(post), 3);
 });
 
 test("a draft that is saved under another name keeps the camera", async () => {
