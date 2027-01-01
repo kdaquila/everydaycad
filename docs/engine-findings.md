@@ -1131,7 +1131,8 @@ Measured once more on 2027-01-01 for [issue 474](https://github.com/kdaquila/eve
 - **Steps piled up on the graphics chip.** A page that shows has 60 frames a second, and there was one step for each, although one takes about 45 ms. Up to 132 of them waited, for 7 s. A count of the samples waited behind all of them, so only about 6 came back in a whole render. Now there are never more than two. The tests before were in a page that was covered, which has hardly any frames, so they didn't show it.
 - **The slowest pixel held up the rest.** Each pixel has one path of light at a time. In a hole that can have 32 bounces, while the others get on with their next samples. The first picture waited until the average was at 3 to 5 samples. At one sample on average, only 774 of 990,000 pixels had none.
 - **With that, a picture after each sample costs next to nothing.** The long times are from when other programs used the graphics chip too.
-- The frames of a page that shows were imitated for this, as the page was covered.
+- The frames of a page that shows were imitated for the table, as the page was covered. Then it was tried in Chrome on a page that did show, with a view of 1486 × 715 pixels. The first picture came 1.4 to 2.8 s after Start, and then one about every 0.6 s. 16 samples took 10.4 s from Start to the end, and 12.1 s with removing the grain. The page kept its 60 frames a second.
+- **In a tab that is hidden, the samples go on, but the picture is only finished when someone comes back.** The tracer counts the samples by a clock that stands still while the page is hidden.
 
 ### The sun and the ground
 
