@@ -5,12 +5,14 @@ import { onKeyDown } from "@/commands/shortcuts";
 import { commandOf, runCommand } from "@/commands/commands";
 import { useDeleting } from "@/deleting/state";
 import type { Combine, EcadDocument, EcadFile, Step } from "@/format";
+import { putMarker } from "@/hiding/marker";
 import { useHiding } from "@/hiding/state";
 import { nextProblem } from "@/list/actions";
 import { findRow, isLit, namesForTest, rowForTest } from "@/list/rowForTest";
 import { useList } from "@/list/state";
 import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
+import { useSketch } from "@/sketch/state";
 import { currentDocument } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { choosePanel, isShown, showPanel, startingWindow, useWindow } from "@/state/window";
@@ -84,6 +86,7 @@ beforeEach(() => {
   useHiding.setState(useHiding.getInitialState(), true);
   useDeleting.setState(useDeleting.getInitialState(), true);
   useList.setState(useList.getInitialState(), true);
+  useSketch.setState(useSketch.getInitialState(), true);
   useWindow.setState(startingWindow(1400));
   openForTest(fileWith());
   useServer.setState({
@@ -320,10 +323,8 @@ const eyes = (list: string) =>
     (each) => /^(?:Hide|Show) (.*)$/.exec(each.getAttribute("aria-label")!)?.[1] ?? [],
   );
 
-test("only steps that shape a part have an eye here, and the others have theirs in the Outline", () => {
-  expect(eyes("steps")).toEqual(
-    all.filter((name) => !["Outline", "Shelf", "Ring", "Dot", "Cover"].includes(name)),
-  );
+test("steps have no eyes, and sketches and construction have theirs in the Outline", () => {
+  expect(eyes("steps")).toEqual([]);
   expect(eyes("outline")).toEqual([
     "Origin",
     "Parts",
@@ -422,9 +423,147 @@ test("it goes back to the end after the panel has moved", () => {
   panel.remove();
 });
 
-test("a folded group is grey once all that it does to parts is left out", () => {
-  open(grouped({ cover: "Top", plate: "Top" }));
-  expect(isGrey("Top")).toBe(false);
+// The marker
+
+const marker = () => screen.getByRole("slider", { name: "Steps that show" });
+const at = () => Number(marker().getAttribute("aria-valuenow"));
+const grey = () => tiles().filter(isGrey);
+const nameOf = (each?: Element) => each?.querySelector(".truncate")?.textContent;
+/** What is right before and right after it in the list. */
+const around = () => {
+  const list = [
+    ...document.querySelectorAll('[data-list=steps] [data-row], [data-list=steps] [role="slider"]'),
+  ];
+  const place = list.indexOf(marker());
+  return [nameOf(list[place - 1]), nameOf(list[place + 1])];
+};
+const pressAt = (key: string) => {
+  act(() => marker().focus());
+  press(key);
+};
+/** Each row is 100 pixels wide and high, one after the other. */
+const layOut = () =>
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const index = [...document.querySelectorAll("[data-list=steps] [data-whole]")].indexOf(this);
+    return index < 0
+      ? new DOMRect(-5000, -5000, 10_000, 10_000)
+      : new DOMRect(index * 100, index * 100, 100, 100);
+  });
+const mouse = (kind: string, place: number) =>
+  act(() => {
+    const more = { bubbles: true, cancelable: true, clientX: place, clientY: place, pointerId: 1 };
+    (kind === "pointerdown" ? marker() : window).dispatchEvent(new PointerEvent(kind, more));
+  });
+
+test("the keys move the marker, and all steps after it are grey", () => {
+  expect([at(), grey()]).toEqual([all.length, []]);
+  expect(marker().getAttribute("aria-valuetext")).toBe("At the end, all steps");
+  pressAt("ArrowLeft");
+  press("ArrowUp");
+  expect(marker().getAttribute("aria-valuetext")).toBe("After Outer, 9 of 11 steps");
+  expect(around()).toEqual(["Outer", "Cover"]);
+  // Of all parts, and also what shapes none.
+  expect(grey()).toEqual(["Cover", "Plate"]);
+  expect(document.activeElement).toBe(marker());
+  press("Home");
+  expect(marker().getAttribute("aria-valuetext")).toBe("Before all steps, 0 of 11 steps");
+  expect(grey()).toEqual(all);
+  press("ArrowRight");
+  press("ArrowDown");
+  expect([at(), around()]).toEqual([2, ["Slab", "Shelf"]]);
+  press("End");
+  expect(useHiding.getState().markers.size).toBe(0);
+  // The keys were for the marker, not for the steps.
+  expect(chosen()).toEqual([]);
+});
+
+test.each(["bottom", "left"])("the mouse drags it, with the steps at the %s", (place) => {
+  if (place === "left") act(() => choosePanel("left", "steps"));
+  layOut();
+  mouse("pointerdown", 1100);
+  mouse("pointermove", 420);
+  expect([at(), around()]).toEqual([4, ["Ring", "Rod"]]);
+  mouse("pointermove", 180);
+  expect(at()).toBe(2);
+  mouse("pointerup", 180);
+  // It was let go.
+  mouse("pointermove", 900);
+  expect(at()).toBe(2);
+  // Escape puts it back, and nothing else.
+  select({ kind: "part", part: "base", name: "" });
+  mouse("pointerdown", 200);
+  mouse("pointermove", 5000);
+  expect(at()).toBe(all.length);
+  press("Escape");
+  expect(at()).toBe(2);
+  expect(chosen()).toEqual(["base"]);
+  mouse("pointermove", 900);
+  expect(at()).toBe(2);
+});
+
+test("it goes into a group, and after one that is folded", () => {
+  open(grouped({ dot: "Middle", needle: "Middle", inner: "Middle" }));
+  act(() => useHiding.setState({ markers: new Map() }));
+  pressAt("End");
+  for (let turn = 0; turn < 4; turn++) press("ArrowLeft");
+  expect([at(), around()]).toEqual([7, ["Needle", "Inner"]]);
+  // It is another element in there, and keeps the keyboard.
+  expect(document.activeElement).toBe(marker());
+  expect(isGrey("Middle")).toBe(false);
+  press("ArrowLeft");
+  press("ArrowLeft");
+  expect([at(), around()]).toEqual([5, ["Rod", "Middle"]]);
+  expect(isGrey("Middle")).toBe(true);
+  press("ArrowRight");
+  act(() => screen.getByRole("button", { name: "Fold Middle" }).click());
+  expect([at(), around()]).toEqual([6, ["Middle", "Outer"]]);
+  expect(tile("Middle").textContent).toContain("1 of 3 steps");
+  expect(isGrey("Middle")).toBe(false);
+  // From here, it goes over the group as a whole.
+  press("ArrowRight");
+  expect(at()).toBe(8);
+  press("ArrowLeft");
+  expect(at()).toBe(5);
+});
+
+test("with a filter, it goes right after the step that shows before it", () => {
+  act(() => useList.setState({ filter: "sketches" }));
+  pressAt("ArrowLeft");
+  expect([at(), around()]).toEqual([6, ["Dot", "Cover"]]);
+  act(() => useList.setState({ filter: "all" }));
+  expect(around()).toEqual(["Dot", "Needle"]);
+  // A place that the filter doesn't show is between those that it does.
+  act(() => putMarker("plate"));
+  act(() => useList.setState({ filter: "construction" }));
+  expect(around()).toEqual(["Shelf", undefined]);
+});
+
+test("the menu of a step puts it there, and back at the end", () => {
+  fireEvent.contextMenu(tile("Ring"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Show up to here" }));
+  expect(around()).toEqual(["Ring", "Rod"]);
+  fireEvent.contextMenu(tile("Plate"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Show all steps" }));
+  expect(at()).toBe(all.length);
+});
+
+test("an open tool works with all steps, so the marker waits", () => {
+  act(() => putMarker("rod"));
+  act(() => useSketch.setState({ isPicking: true }));
+  expect([at(), isGrey("Plate")]).toEqual([all.length, false]);
+  pressAt("ArrowLeft");
+  expect(useWindow.getState().notice).toMatch(/works with all steps/);
+  layOut();
+  mouse("pointerdown", 1100);
+  mouse("pointermove", 300);
+  expect(at()).toBe(all.length);
+  act(() => useSketch.setState({ isPicking: false }));
+  expect(around()).toEqual(["Ring", "Rod"]);
+});
+
+test("a hidden part doesn't make its steps grey", () => {
   act(() => useHiding.setState({ hidden: new Set(["lid"]) }));
-  expect(isGrey("Top")).toBe(true);
+  expect(grey()).toEqual([]);
 });

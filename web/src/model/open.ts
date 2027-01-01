@@ -187,14 +187,12 @@ export const savedPlaces = (): PlaceOf =>
 
 // What there is to see
 
-const ALL_STEPS: ReadonlyMap<string, Earlier> = new Map();
-
 function show(
   file: EcadFile | null,
   document: EcadDocument | undefined,
   solids: Solids | null,
   placeOf: PlaceOf,
-  earlier: ReadonlyMap<string, Earlier> = ALL_STEPS,
+  earlier?: Earlier,
 ): ShownPart[] {
   if (!document || !solids) return [];
   const byId = new Map(asShownIn(solids.parts, earlier).map((solid) => [solid.id, solid]));
@@ -303,7 +301,7 @@ export function notInside(solids: Solid[]) {
   return hidden.size ? solids.filter(({ id }) => !hidden.has(id)) : solids;
 }
 
-const savedNow = (earlier?: ReadonlyMap<string, Earlier>) => {
+const savedNow = (earlier?: Earlier) => {
   const { file, solids } = useServer.getState();
   return show(file, currentDocument(), solids, places(), earlier);
 };
@@ -315,7 +313,7 @@ export const shownNow = () => savedNow(earlierNow());
 export const allNow = () => savedNow();
 
 /** The parts for a tool to start with. All of their steps count, as what it makes goes after those. */
-export const partsAtEnd = () => (earlierNow().size ? allNow() : shownParts());
+export const partsAtEnd = () => (earlierNow() ? allNow() : shownParts());
 
 /** The saved solids, as far as they show, where the view has them. For what doesn't go by a preview. */
 export function usePlacedSolids() {

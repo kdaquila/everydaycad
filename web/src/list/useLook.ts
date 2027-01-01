@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 
 import { useDeleting } from "@/deleting/state";
 import type { EcadDocument, Step } from "@/format";
-import { hasEye, isGone, switchOf, turnOn, useEyes, whyNotStep } from "@/hiding/eyes";
+import { isGone, switchOf, turnOn, useEyes } from "@/hiding/eyes";
 import { pointAt } from "@/hiding/pointed";
 import { stepsIn } from "@/model/names";
 import { type Picked, useSelection } from "@/model/selection";
@@ -13,7 +13,7 @@ import { usersIn } from "@/steps/rows";
 
 import { cursorIn, keyOfProblem } from "./actions";
 import { useStaysInSight } from "./inSight";
-import { parentsOf, partThing, type Row, stepThing } from "./rows";
+import { parentsOf, type Row, stepThing } from "./rows";
 import { type ListName, useList } from "./state";
 import { useWhyNot } from "./taking";
 
@@ -31,7 +31,7 @@ export interface RowState {
 
 /** What only some rows have. */
 export interface EyeState {
-  /** Whether its eye is closed. Nothing for a step that has no eye. */
+  /** Whether its eye is closed. */
   isHidden?: boolean;
   /** Why the open tool can't use it. */
   whyNot?: string;
@@ -97,7 +97,7 @@ export function useLook(list: ListName, document: EcadDocument, rows: Row[], pro
     const isHidden = isGone(thing, eyes);
     const whyNot = isReference ? whyNotTake?.(thing) : undefined;
     const isFaint = isReference && isAsking ? whyNot !== undefined : isHidden;
-    const switchedOff = turnOn(switchOf(thing, eyes)) ?? whyNotStep(thing, eyes);
+    const switchedOff = turnOn(switchOf(thing, eyes));
     return { isHidden, whyNot, isFaint, switchedOff };
   };
   return {
@@ -119,9 +119,6 @@ export function useLook(list: ListName, document: EcadDocument, rows: Row[], pro
       isRenaming: key === renaming && list === last,
     }),
     eyeOf,
-    lookOf: (step: Step): EyeState & { isFaint: boolean } =>
-      hasEye(step)
-        ? eyeOf(stepThing(step), isMarker(step))
-        : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) },
+    lookOf: (step: Step) => eyeOf(stepThing(step), isMarker(step)),
   };
 }

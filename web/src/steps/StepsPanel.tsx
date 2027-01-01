@@ -1,8 +1,9 @@
 import { cn } from "cn";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { Fragment, type RefObject, useEffect, useMemo, useRef } from "react";
 
 import type { EcadDocument, EcadFile, Step } from "@/format";
-import { hidesAlone } from "@/hiding/eyes";
+import { useSeenDocument } from "@/hiding/leftOut";
+import { useLeftOut } from "@/hiding/marker";
 import { isShaping } from "@/hiding/steps";
 import { flaggedRows } from "@/list/actions";
 import { Flagged } from "@/list/rowParts";
@@ -20,6 +21,7 @@ import { placeOf, useWindow } from "@/state/window";
 
 import { FilterMenu } from "./FilterMenu";
 import { filtered, filterIn, type Group, rowsIn } from "./rows";
+import { placeIn, StepMarker, useDrag } from "./StepMarker";
 import { GroupItem, StepItem } from "./StepItem";
 
 const NONE: Problem[] = [];
@@ -119,15 +121,17 @@ function Steps({
 
   const isRelated = ({ id, part }: Step) =>
     related.has(id) || (part !== undefined && chosenParts.has(part));
-  /** Sketches and construction have their eyes in the Outline, so here they are only grey for a tool. */
+  const seenNow = useSeenDocument();
+  const leftOut = useLeftOut();
+  /** What is hidden is only grey in the Outline. Here, steps are for the marker or for a tool. */
   const lookOfStep = (step: Step) => {
-    const its = lookOf(step);
-    return hidesAlone(step) ? { whyNot: its.whyNot, isFaint: its.whyNot !== undefined } : its;
+    const { whyNot } = lookOf(step);
+    return { whyNot, isFaint: whyNot !== undefined || leftOut.has(step.id) };
   };
-  const areFaint = (steps: Step[]) => {
-    const shaping = steps.filter((step) => !hidesAlone(step));
-    return (shaping.length ? shaping : steps).every((step) => lookOfStep(step).isFaint);
-  };
+  const count = length - leftOut.size;
+  const markerPlace = placeIn(document, items, folded, count);
+  const drag = useDrag({ document, items, folded, scroller, isSideways, count, isAtEnd });
+  const marker = <StepMarker key="the marker" {...{ document, isSideways, count }} {...drag} />;
   const stepItem = (step: Step, depth: number) => {
     const key = stepKey(step.id);
     return (
@@ -161,15 +165,23 @@ function Steps({
           // What stands out inside it can't be seen then.
           isRelated={isFolded && steps.some((step) => isRelated(step) || chosen.has(step.id))}
           isDoomed={steps.every(({ id }) => doomed.has(id))}
-          // Its sketches and construction are never grey here, so only the others count.
-          isFaint={areFaint(steps)}
+          isFaint={steps.every((step) => lookOfStep(step).isFaint)}
+          shown={isFolded && markerPlace.within === key ? markerPlace.shown : undefined}
           {...stateOf(key)}
         />
-        {!isFolded && steps.map((step) => stepItem(step, 1))}
+        {!isFolded &&
+          steps.map((step) => (
+            <Fragment key={step.id}>
+              {markerPlace.inside === step.id && marker}
+              {stepItem(step, 1)}
+            </Fragment>
+          ))}
       </fieldset>
     );
   };
-  const flagged = <Flagged rows={flaggedRows(document, problems)} isInLine={isSideways} />;
+  const flagged = (
+    <Flagged rows={flaggedRows(document, seenNow ?? document, problems)} isInLine={isSideways} />
+  );
   return (
     <div data-list="steps" className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
@@ -187,7 +199,11 @@ function Steps({
           isSideways && items.length > 0 && "flex items-stretch gap-1 pb-1",
         )}
       >
-        {items.map((item) => (item.kind === "group" ? groupItems(item) : stepItem(item, 0)))}
+        {items.flatMap((item, index) => [
+          markerPlace.index === index && marker,
+          item.kind === "group" ? groupItems(item) : stepItem(item, 0),
+        ])}
+        {items.length > 0 && markerPlace.index === items.length && marker}
         {!items.length &&
           (length ? (
             <EmptyState title="No such steps yet">Choose All steps to see the others.</EmptyState>

@@ -12,6 +12,7 @@ import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { showDocument } from "@/leaving/moves";
 import { hasEye } from "@/hiding/eyes";
+import { useSeenDocument } from "@/hiding/leftOut";
 import { areHidden } from "@/hiding/mode";
 import { isOrigin, whyBuiltIn } from "@/model/origin";
 import { select } from "@/model/selection";
@@ -66,8 +67,12 @@ export function RowMenu({ list }: { list: ListName }) {
   const menu = useList((state) => (state.list === list ? state.menu : undefined));
   const folded = useList((state) => state.folded);
   const document = useCurrentDocument();
+  const seen = useSeenDocument() ?? document;
   const rows =
-    menu && document && (list === "outline" ? outlineOf(document).rows : rowsIn(itemsOf(document)));
+    menu &&
+    document &&
+    seen &&
+    (list === "outline" ? outlineOf(seen).rows : rowsIn(itemsOf(document)));
   const row = rows?.find(({ key }) => key === menu?.key);
   if (!menu || !document || !row) return null;
   const { key, x, y } = menu;
@@ -127,6 +132,13 @@ export function RowMenu({ list }: { list: ListName }) {
             name={isFolded ? "Unfold" : "Fold"}
             onClick={() => setFolded([key], !isFolded)}
           />
+        )}
+        {list === "steps" && (
+          <>
+            <DropdownMenuSeparator />
+            <CommandAction id="showUpTo" />
+            <CommandAction id="showAllSteps" />
+          </>
         )}
         {canHide && (
           <>

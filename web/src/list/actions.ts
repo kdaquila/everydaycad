@@ -9,6 +9,7 @@ import type { EcadDocument, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { editJoint } from "@/joint/mode";
 import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
+import { seenDocument } from "@/hiding/leftOut";
 import { pointAt, usePointed } from "@/hiding/pointed";
 import { isOrigin, whyBuiltIn } from "@/model/origin";
 import { isIn, isSame, type Picked, select, useSelection } from "@/model/selection";
@@ -59,7 +60,9 @@ const { getState: get, setState: set } = useList;
 function rowsNow(list: ListName, filter = get().filter): Row[] {
   const [file, document] = [files.openFile(), files.currentDocument()];
   if (!file || !document) return [];
-  return list === "outline" ? outlineOf(document).rows : rowsIn(filtered(file, document, filter));
+  return list === "outline"
+    ? outlineOf(seenDocument() ?? document).rows
+    : rowsIn(filtered(file, document, filter));
 }
 
 /** Both lists. The one that someone can see comes first, and then the one that was used last. */
@@ -404,19 +407,28 @@ export function keyOfProblem(problem: Problem) {
   return part === undefined ? undefined : partKey(part);
 }
 
-/** The rows that something is wrong with: all steps in their order, and then the parts and joints. */
-export function flaggedRows(document: EcadDocument, problems: Problem[]): Row[] {
+/**
+ * The rows that something is wrong with: all steps in their order, and then the parts and joints. `seen` is
+ * the document as the Outline has it.
+ */
+export function flaggedRows(
+  document: EcadDocument,
+  seen: EcadDocument,
+  problems: Problem[],
+): Row[] {
   if (!problems.length) return [];
   const wrong = new Set(problems.map(keyOfProblem));
   const steps = rowsIn(itemsOf(document));
-  const others = outlineOf(document).rows.filter(({ key }) => !key.startsWith("step "));
+  const others = outlineOf(seen).rows.filter(({ key }) => !key.startsWith("step "));
   return [...steps, ...others].filter(({ key }) => wrong.has(key));
 }
 
 function flaggedNow() {
   const { solids, problems } = useServer.getState();
   const document = files.currentDocument();
-  return document ? flaggedRows(document, solids?.problems ?? problems) : [];
+  return document
+    ? flaggedRows(document, seenDocument() ?? document, solids?.problems ?? problems)
+    : [];
 }
 
 export const whyNotNextProblem = () =>

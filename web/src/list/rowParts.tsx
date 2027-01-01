@@ -35,15 +35,12 @@ export function Eye({
   name,
   isHidden,
   switchedOff,
-  meaning,
 }: {
   things: Picked[];
   name: string;
   isHidden: boolean;
   /** What hides it, whatever this eye says, such as a switch in the View menu. */
   switchedOff?: string;
-  /** What it does, if that is more than its name says. */
-  meaning?: string;
 }) {
   const label = `${isHidden ? "Show" : "Hide"} ${name}`;
   return (
@@ -52,7 +49,7 @@ export function Eye({
       tabIndex={-1}
       aria-label={label}
       aria-disabled={switchedOff !== undefined}
-      title={switchedOff ?? meaning ?? label}
+      title={switchedOff ?? label}
       className={cn(
         "aria-disabled:text-unavailable aria-disabled:hover:bg-transparent",
         !isHidden && "hidden group-hover/row:inline-flex",

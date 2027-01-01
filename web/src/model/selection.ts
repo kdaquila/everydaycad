@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { seenDocument } from "@/hiding/leftOut";
 import type { Thing } from "@/server/messages";
 import type { Face, Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -100,9 +101,10 @@ export function refreshSelection() {
   const { selected, hovered } = get();
   if (!selected.length && !hovered) return;
   const solids = new Map(shownParts().map(({ solid }) => [solid.id, solid]));
-  // Parts and steps are also in the list when they have no shape yet.
+  // Parts and steps are also in the list when they have no shape yet. All steps are, unlike parts.
   const document = currentDocument();
-  const { steps = [], parts = [], joints = [], rigid_groups = [] } = document ?? {};
+  const { steps = [], joints = [], rigid_groups = [] } = document ?? {};
+  const parts = seenDocument()?.parts ?? [];
   const keep = (thing: Picked) => {
     if (thing.kind === "origin") return document ? [thing] : [];
     if (thing.kind === "step") return steps.some(({ id }) => id === thing.name) ? [thing] : [];

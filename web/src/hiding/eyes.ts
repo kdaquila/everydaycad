@@ -8,11 +8,12 @@ import { useSketch } from "@/sketch/state";
 import { hiddenAtFirst } from "@/sketch/shown";
 import { type Belonging, belongingIn } from "@/state/belonging";
 import { usedUp, wholeOf } from "@/state/combining";
-import { currentDocument, useCurrentDocument } from "@/state/file";
+import { useCurrentDocument } from "@/state/file";
 
+import { earlierNow, seenAs, seenDocument, useEarlierNow } from "./leftOut";
 import { eyesIn, withPieces } from "./look";
 import { type Eye, type Kind, useHiding } from "./state";
-import { isShaping, kindOf, leftOutIn } from "./steps";
+import { kindOf } from "./steps";
 
 /*
  * What the eyes in the list say, and what they do. That is what someone chose, while `look.ts` also has
@@ -20,6 +21,7 @@ import { isShaping, kindOf, leftOutIn } from "./steps";
  */
 
 export interface Eyes {
+  /** The document as the view shows it, without what is made after the marker. */
   document: EcadDocument | undefined;
   /** The parts that someone hid. */
   hidden: ReadonlySet<string>;
@@ -32,15 +34,13 @@ export interface Eyes {
   open: string | undefined;
   /** The kinds that are switched off in the View menu. */
   off: ReadonlySet<Kind>;
-  /** The steps that parts show without. */
-  leftOut: ReadonlySet<string>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_SKETCHES: Belonging = new Map();
 
 function read(
-  { hidden, eyes, off, until }: ReturnType<typeof useHiding.getState>,
+  { hidden, eyes, off }: ReturnType<typeof useHiding.getState>,
   document: EcadDocument | undefined,
   base: EcadDocument | undefined,
   open: string | undefined,
@@ -53,28 +53,30 @@ function read(
     atFirst: base ? hiddenAtFirst(base, open) : NONE,
     open,
     off,
-    leftOut: leftOutIn(document, until),
   };
 }
 
 export const eyesNow = () =>
-  read(useHiding.getState(), currentDocument(), baseDocument(), useSketch.getState().open?.id);
+  read(
+    useHiding.getState(),
+    seenDocument(),
+    seenAs(baseDocument(), earlierNow()),
+    useSketch.getState().open?.id,
+  );
 
 export function useEyes() {
   const hiding = useHiding();
-  const document = useCurrentDocument();
+  const earlier = useEarlierNow();
+  const document = seenAs(useCurrentDocument(), earlier);
   // What the open tool is making doesn't use anything yet.
-  const base = useBaseDocument();
+  const base = seenAs(useBaseDocument(), earlier);
   const open = useSketch((state) => state.open?.id);
   return useMemo(() => read(hiding, document, base, open), [hiding, document, base, open]);
 }
 
-/** Whether a step can be hidden alone. One that shapes a part takes the later ones along. */
-export const hidesAlone = (step: Step | undefined): boolean =>
+/** Whether a step has an eye. What shapes a part only goes with all of that. */
+export const hasEye = (step: Step | undefined): boolean =>
   step !== undefined && kindOf(step) !== "bodies";
-
-/** Whether a step has an eye. */
-export const hasEye = (step: Step | undefined): boolean => hidesAlone(step) || isShaping(step);
 
 /** The part that something goes along with, if any. */
 export const homeOfThing = ({ part, name }: Picked, { belonging }: Eyes) =>
@@ -86,30 +88,13 @@ function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
   return eye === undefined ? AXIS_NAMES.includes(name) : eye !== "hidden";
 }
 
-/**
- * The combine that a used up part is in, if the view leaves that out. Then what the part brought to the
- * whole is out of the view too.
- */
-function lostWith(part: string, { document, leftOut }: Eyes) {
-  if (!document || !leftOut.size) return undefined;
-  const used = usedUp(document);
-  const seen = new Set<string>(); // A file by hand could go around in a circle.
-  for (let by = used.get(part); by && !seen.has(by.id); by = used.get(by.part)) {
-    if (leftOut.has(by.id)) return by;
-    seen.add(by.id);
-  }
-  return undefined;
-}
-
-/** Whether the eye of something is closed: of a part, a step that shapes one, a sketch, or a plane, axis, point or UCS. */
+/** Whether the eye of something is closed: of a part, a sketch, or a plane, axis, point or UCS. */
 export function isOff(thing: Picked, now: Eyes) {
   const { kind, part, name } = thing;
-  if (kind === "part") return now.hidden.has(part) || lostWith(part, now) !== undefined;
+  if (kind === "part") return now.hidden.has(part);
   const eye = now.eyes.get(name);
   if (kind === "origin") return !showsOrigin(name, now.eyes);
   if (name === now.open) return false;
-  if (now.leftOut.has(name)) return true;
-  if (lostWith(part, now) && now.document && isShaping(stepIn(now.document, name))) return true;
   if (eye === "alone") return false;
   if (eye === "hidden" || now.hidden.has(homeOfThing(thing, now))) return true;
   return eye === undefined && now.atFirst.has(name);
@@ -144,19 +129,7 @@ export function whyNotPiece(part: string, now: Eyes) {
   const { document } = now;
   if (!document || !usedUp(document).has(part)) return undefined;
   const nameOf = (id: string) => document.parts.find((each) => each.id === id)?.name ?? id;
-  const by = lostWith(part, now);
-  if (by) return `${nameOf(part)} is in ${by.name}, which is left out now. Show that first.`;
   return `${nameOf(part)} is a piece of ${nameOf(wholeOf(document, part))} now. Hide or show that instead.`;
-}
-
-/** What to do first about a step that shapes a part, as its eye does nothing while all of that is hidden. */
-export function whyNotStep({ kind, part, name }: Picked, now: Eyes) {
-  const { document, hidden } = now;
-  if (kind !== "step" || !document || !isShaping(stepIn(document, name))) return undefined;
-  const piece = whyNotPiece(part, now);
-  if (piece) return piece;
-  const own = document.parts.find(({ id }) => id === part)?.name ?? part;
-  return hidden.has(part) ? `${own} is hidden. Show that first.` : undefined;
 }
 
 /** What to do about a switch that hides something. */

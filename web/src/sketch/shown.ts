@@ -1,6 +1,7 @@
 import { EVERY, PATHS } from "@/extrude/state";
 import type { EcadDocument, Sketch, Step } from "@/format";
 import { type HidingNow, notHidden } from "@/hiding/look";
+import { without } from "@/hiding/steps";
 import type { Picked } from "@/model/selection";
 import {
   areasFrom,
@@ -179,7 +180,8 @@ export const whatLostBy = (after: Sketch, was: Sketch, document: EcadDocument | 
  * Whether a sketch that isn't open is in the view: its eye is open, it is selected, or the tool that is
  * open needs its lines. At first that is so while nothing was made from it. `kept` is from
  * `keptSketches`. Those of a hidden part only show if they are asked for by name. While a later sketch is
- * open, that can be tied to this one, so it goes by what was made before that one.
+ * open, that can be tied to this one, so it goes by what was made before that one. One that is made after
+ * the marker in the Steps panel never shows.
  */
 export function isShown(
   sketch: Sketch,
@@ -190,6 +192,7 @@ export function isShown(
   open?: string,
 ) {
   const { id } = sketch;
+  if (hiding.leftOut.has(id)) return false;
   const names = kept?.split(" ") ?? [];
   if (names.includes(id) || selected.some(({ kind, name }) => kind === "step" && name === id))
     return true;
@@ -198,6 +201,6 @@ export function isShown(
     hiding.eyes.has(id) ||
     names.includes(EVERY) ||
     (names.includes(PATHS) && !isOutline(id, document)) ||
-    !hiddenAtFirst(document, open).has(id)
+    !hiddenAtFirst(without(document, hiding.leftOut), open).has(id)
   );
 }

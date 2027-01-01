@@ -3,8 +3,10 @@ import { memo, type ReactNode, useMemo } from "react";
 import type { EcadDocument, Joint, Part, RigidGroup, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
 import { isGone, switchOf, turnOn } from "@/hiding/eyes";
+import { useEarlierNow, useSeenDocument } from "@/hiding/leftOut";
 import { areHidden } from "@/hiding/mode";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
+import { unfinishedIn } from "@/hiding/steps";
 import { nameOfKind } from "@/joint/choice";
 import { editJoint } from "@/joint/mode";
 import { showDocument } from "@/leaving/moves";
@@ -342,21 +344,38 @@ const FolderRow = memo(function FolderRow({
   );
 });
 
-function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
-  const outline = outlineOf(document);
+/** `seen` is the document without what is made after the marker in the Steps panel. */
+function Rows({
+  document,
+  seen,
+  problems,
+}: {
+  document: EcadDocument;
+  seen: EcadDocument;
+  problems: Problem[];
+}) {
+  const outline = outlineOf(seen);
   const { parts, sketches, construction, rows } = outline;
-  const look = useLook("outline", document, rows, problems);
+  const look = useLook("outline", seen, rows, problems);
   const { selected, folded, doomed, removal, eyes, wrong, chosen, chosenParts, related } = look;
   const { stateOf, eyeOf, lookOf } = look;
   const { names, staying, steps, wholes } = useMemo(
     () => ({
       names: new Map(document.parts.map(({ id, name }) => [id, name])),
       staying: canMove(document) ? stayingIn(document) : new Set<string>(),
-      steps: new Map(document.steps.map((step) => [step.id, step])),
-      wholes: new Map(document.parts.map(({ id }) => [id, wholeOf(document, id)])),
+      steps: new Map(seen.steps.map((step) => [step.id, step])),
+      wholes: new Map(seen.parts.map(({ id }) => [id, wholeOf(seen, id)])),
     }),
-    [document],
+    [document, seen],
   );
+  // Joints are about finished parts.
+  const leftOut = useEarlierNow()?.leftOut;
+  const unfinished = useMemo(
+    () => (leftOut ? unfinishedIn(document, leftOut) : new Set<string>()),
+    [document, leftOut],
+  );
+  const isAboutUnfinished = ({ parts: its }: Joint | RigidGroup) =>
+    its.some((id) => unfinished.has(id));
   const file = useServer((state) => state.file);
   const imported = useMemo(() => (file ? importedIn(file) : NO_PARTS), [file]);
   const used = usedUp(document);
@@ -373,13 +392,13 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
   ]);
   const wrongIn = useMemo(() => {
     const found = new Map<string, string[]>();
-    for (const { id, name, part, kind } of document.steps) {
+    for (const { id, name, part, kind } of seen.steps) {
       if (part === undefined || kind === "sketch" || !wrong.has(stepKey(id))) continue;
       const whole = wholes.get(part) ?? part;
       found.set(whole, [...(found.get(whole) ?? []), name]);
     }
     return found;
-  }, [document, wrong, wholes]);
+  }, [seen, wrong, wholes]);
 
   const isResting = (joint: Joint) => joint.parts.some((part) => used.has(part));
   const namesOf = (ids: string[]) => ids.map((id) => names.get(id) ?? "a part that is gone");
@@ -480,7 +499,7 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={isIn(selected, jointThing(joint))}
               isRelated={joint.parts.some((id) => chosenParts.has(id))}
               isDoomed={removal?.joints.includes(joint.id) ?? false}
-              isFaint={false}
+              isFaint={isAboutUnfinished(joint)}
               {...stateOf(jointKey(joint.id))}
             />
           ))}
@@ -498,13 +517,13 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
               isSelected={isIn(selected, rigidGroupThing(group))}
               isRelated={group.parts.some((id) => chosenParts.has(id))}
               isDoomed={removal?.groups.includes(group.id) ?? false}
-              isFaint={false}
+              isFaint={isAboutUnfinished(group)}
               {...stateOf(rigidGroupKey(group.id))}
             />
           ))}
         </>
       ))}
-      <Flagged rows={flaggedRows(document, problems)} />
+      <Flagged rows={flaggedRows(document, seen, problems)} />
       <RowMenu list="outline" />
     </div>
   );
@@ -610,12 +629,13 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
 /** What is in the open document: its parts, sketches, construction and joints. */
 export function PartsList() {
   const document = useCurrentDocument();
+  const seen = useSeenDocument();
   const problems = useProblems();
   const isEmpty = !document?.parts.length && !document?.steps.length;
   return (
     <div className="px-2 pb-2">
       <OtherProblems document={document} problems={problems} />
-      {document && <Rows document={document} problems={problems} />}
+      {document && seen && <Rows {...{ document, seen, problems }} />}
       {isEmpty && (
         <EmptyState title="No parts yet">
           Parts and sketches will be listed here. The Steps panel shows how they are made.

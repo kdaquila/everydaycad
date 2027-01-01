@@ -13,14 +13,13 @@ export type Eye = "shown" | "alone" | "hidden";
 /** What one switch in the View menu hides: the shapes of all parts, all sketches, or all the rest. */
 export type Kind = "bodies" | "sketches" | "reference";
 
-/** Where the steps of a part start that are left out. */
-export interface LeftOut {
-  documentId: string;
-  /** The first one. All later ones of the part are left out too. */
+/** Where the marker in the Steps panel is, if that isn't at the end. */
+export interface Marker {
+  /** The step right after it. That one and all later ones are left out, in all parts. */
   step: string;
   /** The one that was chosen, if that is gone. An undo can bring it back. */
   chosen?: string;
-  /** All that shaped the part when this was chosen, in order. */
+  /** All steps that there were when this was chosen, in order. */
   known: readonly string[];
 }
 
@@ -34,8 +33,8 @@ interface Hiding {
   eyes: ReadonlyMap<string, Eye>;
   /** The kinds that are switched off. That is on top of the eyes, and changes none of them. */
   off: ReadonlySet<Kind>;
-  /** The parts that show without their last steps, by their id. */
-  until: ReadonlyMap<string, LeftOut>;
+  /** The markers that aren't at the end, by the id of their document. */
+  markers: ReadonlyMap<string, Marker>;
 }
 
 /** The same step id can be in several documents. */
@@ -47,7 +46,7 @@ export const useHiding = create<Hiding>(() => ({
   hidden: new Set(),
   eyes: new Map(),
   off: new Set(),
-  until: new Map(),
+  markers: new Map(),
 }));
 
 /** Something else can have taken the id of a part or step meanwhile. Then the one from here has another. */
@@ -57,7 +56,7 @@ function followIds(ids: NewId[]) {
       where.length === 4 && where[2] === "parts" ? [[where[3], id] as const] : [],
     ),
   );
-  const { hidden, eyes, until } = useHiding.getState();
+  const { hidden, eyes, markers } = useHiding.getState();
   const stepOf = (document: string, step: string) =>
     newIdOf(ids, "documents", document, "steps", step);
   const follow = (key: string) => {
@@ -68,14 +67,13 @@ function followIds(ids: NewId[]) {
   useHiding.setState({
     hidden: new Set([...hidden].map((id) => now.get(id) ?? id)),
     eyes: new Map([...eyes].map(([key, eye]) => [follow(key), eye])),
-    until: new Map(
-      [...until].map(([part, { documentId, step, chosen, known }]) => [
-        now.get(part) ?? part,
+    markers: new Map(
+      [...markers].map(([document, { step, chosen, known }]) => [
+        newIdOf(ids, "documents", document),
         {
-          documentId: newIdOf(ids, "documents", documentId),
-          step: stepOf(documentId, step),
-          ...(chosen !== undefined && { chosen: stepOf(documentId, chosen) }),
-          known: known.map((id) => stepOf(documentId, id)),
+          step: stepOf(document, step),
+          ...(chosen !== undefined && { chosen: stepOf(document, chosen) }),
+          known: known.map((id) => stepOf(document, id)),
         },
       ]),
     ),
@@ -96,15 +94,15 @@ function forgetGone({ documents }: EcadFile) {
 }
 
 useServer.subscribe((now, before) => {
-  const { hidden, eyes, off, until } = useHiding.getState();
-  if (now.file === before.file || !(hidden.size || eyes.size || off.size || until.size)) return;
+  const { hidden, eyes, off, markers } = useHiding.getState();
+  if (now.file === before.file || !(hidden.size || eyes.size || off.size || markers.size)) return;
   if (now.name !== before.name) {
     const origin = [...eyes].filter(([key]) => !isOfFile(key));
     useHiding.setState({
       hidden: new Set(),
       eyes: new Map(origin),
       off: new Set(),
-      until: new Map(),
+      markers: new Map(),
     });
     return;
   }

@@ -1,30 +1,26 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
-import { onKeyDown } from "@/commands/shortcuts";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGap } from "@/model/readout";
 import { select, useSelection } from "@/model/selection";
 import { hasParts, partsAtEnd } from "@/model/open";
 import { visibleSolids } from "@/section/shown";
 import { boxForTest } from "@/section/solidsForTest";
-import type { StepAt } from "@/server/messages";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
-import { setMade } from "@/saving/made";
-import { openFile } from "@/state/file";
+import { currentDocument, openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 import { LeftOut } from "@/window/LeftOut";
-import { StepsPanel } from "@/steps/StepsPanel";
+import { outlineOf } from "@/list/rows";
 
-import { eyesNow, isGone, whyNotStep } from "./eyes";
-import { keepUpWithLeftOut } from "./keepUp";
-import { useEarlier } from "./leftOut";
+import { getReady, keepUpWithMarker } from "./keepUp";
+import { seenDocument, useEarlier } from "./leftOut";
+import { putMarker, useLeftOut } from "./marker";
 import { useHiding } from "./state";
-import { isShaping } from "./steps";
 
 const push = (id: string, part = "base"): Step => ({
   id,
@@ -59,63 +55,91 @@ const home: EcadDocument = {
 const file: EcadFile = { version: 2, variables: [], documents: [home] };
 const fileWith = (steps: Step[]): EcadFile => ({ ...file, documents: [{ ...home, steps }] });
 
-/** The base gets longer with each step. A face that the last one takes away has a name of its own. */
-const LONG: Record<string, number> = { one: 10, two: 20, three: 30, four: 40 };
-function baseAfter(step: string): Solid {
-  const solid = boxForTest("base", [0, 0, 0], [LONG[step]!, 5, 5]);
+/** Each part gets longer with each of its steps. A face that the last one of the base takes away has a name of its own. */
+const LONG: Record<string, number> = { one: 10, two: 20, three: 30, four: 40, top: 105 };
+function partAfter(part: string, step: string): Solid {
+  if (part === "lid") return boxForTest("lid", [100, 0, 0], [LONG[step]!, 5, 5]);
+  const solid = boxForTest(part, [0, 0, 0], [LONG[step]!, 5, 5]);
   if (step === "three") return solid;
   const faces = solid.faces.map((face, index) =>
     index ? face : { ...face, name: "early", names: ["early"] },
   );
   return { ...solid, faces };
 }
-const lid = boxForTest("lid", [100, 0, 0], [105, 5, 5]);
 
 /** What the page asked for, with how to answer it. */
-let asked: { at: StepAt; answer: () => Promise<void> }[] = [];
+let asked: { at: string; parts: string[]; answer: (words?: string) => Promise<void> }[] = [];
+const answerNext = async (words?: string) => {
+  await asked.shift()?.answer(words);
+};
 const answerAll = async () => {
-  for (const each of asked.splice(0)) await each.answer();
+  while (asked.length) await answerNext();
 };
 
+/** The parts as the engine has them right before a step. */
+function partsBefore(step: string, parts: string[]) {
+  const { steps } = currentDocument()!;
+  const there = steps.slice(
+    0,
+    steps.findIndex(({ id }) => id === step),
+  );
+  return parts.flatMap((part) => {
+    const last = there.findLast((each) => each.part === part && each.kind === "extrude");
+    return last ? [partAfter(part, last.id)] : [];
+  });
+}
 const solidsOf = (last: string) => ({
   ...useServer.getState().solids!,
   revision: last,
-  parts: [baseAfter(last), lid],
+  parts: [partAfter("base", last), partAfter("lid", "top")],
 });
 
-beforeAll(keepUpWithLeftOut);
+beforeAll(keepUpWithMarker);
 beforeEach(() => {
   useSketch.setState(useSketch.getInitialState(), true);
   useHiding.setState(useHiding.getInitialState(), true);
+  useWindow.setState({ notice: "" });
+  getReady(false);
   asked = [];
   openForTest(file);
   useServer.setState({
     solids: solidsOf("three"),
-    showAfter: (at) =>
+    showBefore: ({ step }, parts) =>
       new Promise((resolve) => {
+        const found = { ...useServer.getState().solids!, parts: partsBefore(step, parts) };
         asked.push({
-          at,
-          answer: async () => {
-            resolve({ ...useServer.getState().solids!, parts: [baseAfter(at.step)] });
-            await Promise.resolve();
-            await Promise.resolve();
+          at: step,
+          parts,
+          answer: async (words) => {
+            resolve(words ?? found);
+            for (let turn = 0; turn < 10; turn++) await Promise.resolve();
           },
         });
       }),
   });
   select(null);
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  useHiding.setState(useHiding.getInitialState(), true);
+  await answerAll();
+});
 
 const step = (name: string, part = "base") => ({ kind: "step", part, name }) as const;
-const face = (name: string) => ({ kind: "face", part: "base", name }) as const;
-const run = async (id: "hidePart" | "showAll" | "hideOthers", ...things: string[]) => {
-  await act(async () => {
+const face = (name: string, part = "base") => ({ kind: "face", part, name }) as const;
+const part = (id: string) => ({ kind: "part", part: id, name: "" }) as const;
+const run = (id: Parameters<typeof commandOf>[0], ...things: string[]) =>
+  act(async () => {
     if (things.length) useSelection.setState({ selected: things.map((name) => step(name)) });
     runCommand(commandOf(id));
     await answerAll();
   });
-};
+/** Puts the marker right before a step, and waits for the view. */
+const goTo = (before: string | undefined) =>
+  act(async () => {
+    putMarker(before);
+    await answerAll();
+  });
 /** How long each part is in the view. */
 const shown = () =>
   Object.fromEntries(
@@ -124,166 +148,181 @@ const shown = () =>
       Math.max(...positions.filter((_, index) => index % 3 === 0)),
     ]),
   );
-const gone = () =>
-  home.steps
-    .filter((each) => isShaping(each) && isGone(step(each.id), eyesNow()))
-    .map(({ id }) => id);
+const ALL = { base: 30, lid: 105 };
+const leftOut = () => [...renderHook(() => useLeftOut()).result.current];
+const listed = () => outlineOf(seenDocument()!).parts.map(({ id }) => id);
 const notice = () => useWindow.getState().notice;
+const join: Step = {
+  id: "join",
+  name: "Join",
+  kind: "combine",
+  part: "base",
+  operation: "join",
+  others: [{ part: "lid" }],
+};
 
-test("a closed eye leaves out the step and all later ones of the part, and an open one goes there", async () => {
-  await run("hidePart", "two");
-  expect(shown()).toEqual({ base: 10, lid: 105 });
-  expect(gone()).toEqual(["two", "three"]);
-  // Up to that one, and no further.
-  await run("hidePart", "two");
+test("everything after the marker is left out, in all parts", async () => {
+  await goTo("three");
   expect(shown()).toEqual({ base: 20, lid: 105 });
-  expect(gone()).toEqual(["three"]);
-  await run("hidePart", "one");
-  expect(shown()).toEqual({ lid: 105 });
-  expect(gone()).toEqual(["one", "two", "three"]);
-  // Nothing of it shows, but tools can still start.
+  expect(leftOut()).toEqual(["three"]);
+  await goTo("top");
+  expect(shown()).toEqual({ base: 20 });
+  expect(listed()).toEqual(["base"]);
+  await goTo("two");
+  expect(shown()).toEqual({ base: 10 });
+  await goTo("drawn");
+  expect(shown()).toEqual({});
+  expect(seenDocument()!.steps).toEqual([]);
+  // Nothing shows, but tools can still start.
   expect(hasParts()).toBe(true);
   expect(partsAtEnd().map(({ solid }) => solid.id)).toEqual(["base", "lid"]);
-  await run("hidePart", "three");
-  expect(shown()).toEqual({ base: 30, lid: 105 });
-  expect(useHiding.getState().until.size).toBe(0);
+  await goTo(undefined);
+  expect(shown()).toEqual(ALL);
   expect(openFile()).toBe(file);
 });
 
-test("the view keeps what it had until the engine has the shape", async () => {
-  await run("hidePart", "three");
-  act(() => {
-    select(step("two"));
-    runCommand(commandOf("hidePart"));
-  });
-  expect(shown()).toEqual({ base: 20, lid: 105 });
-  await act(answerAll);
-  expect(shown()).toEqual({ base: 10, lid: 105 });
+test("a part that is used up later is back before that", async () => {
+  openForTest(fileWith([...home.steps, join]));
+  act(() =>
+    useServer.setState({ solids: { ...solidsOf("three"), parts: [partAfter("base", "three")] } }),
+  );
+  expect(listed()).toEqual(["base"]);
+  await goTo("join");
+  expect(shown()).toEqual(ALL);
+  expect(listed()).toEqual(["base", "lid"]);
+
+  // It can be looked at and hidden, but at the end it is no part of its own.
+  act(() => select(part("lid")));
+  expect(whyNotRun(commandOf("hidePart"))).toBeUndefined();
+  expect(whyNotRun(commandOf("movePart"))).toBe(
+    "Lid is a piece of Base at the end. Show all steps first.",
+  );
+  // A face of it is on the whole by then, where this one has gone.
+  act(() => select(face("lid/s1", "lid")));
+  expect(whyNotRun(commandOf("sketch"))).toMatch(/isn't there at the end of Base/);
+  await goTo(undefined);
+  expect(shown()).toEqual({ base: 30 });
+  expect(useSelection.getState().selected).toEqual([]);
 });
 
-test("the steps nearby are asked for ahead, and going there asks nothing again", async () => {
-  await run("hidePart", "two");
-  expect(asked.map(({ at }) => at.step)).toEqual(["two"]);
-  await act(answerAll);
-  act(() => {
-    select(step("two"));
-    runCommand(commandOf("hidePart"));
-  });
-  await act(async () => {});
+test("the view keeps what it had until all parts are there", async () => {
+  act(() => putMarker("three"));
+  await act(() => answerNext());
+  act(() => putMarker("two"));
+  // The steps are grey right away, and everything else goes together.
+  expect(leftOut()).toEqual(["two", "top", "three"]);
   expect(shown()).toEqual({ base: 20, lid: 105 });
-  expect(asked).toEqual([]);
+  expect(listed()).toEqual(["base", "lid"]);
+  await act(answerAll);
+  expect(shown()).toEqual({ base: 10 });
+  expect(listed()).toEqual(["base"]);
+});
+
+test("while it is dragged, one question goes at a time, and the next one is about the newest place", async () => {
+  act(() => putMarker("three"));
+  act(() => putMarker("top"));
+  act(() => putMarker("two"));
+  expect(asked.map(({ at }) => at)).toEqual(["three"]);
+  await act(() => answerNext());
+  // That is on the way there, so it shows.
+  expect(shown()).toEqual({ base: 20, lid: 105 });
+  expect(asked.map(({ at }) => at)).toEqual(["two"]);
+  await act(() => answerNext());
+  expect(shown()).toEqual({ base: 10 });
+});
+
+test("the places nearby are asked for ahead, and going there asks nothing again", async () => {
+  // Someone is at the marker.
+  await act(async () => {
+    getReady(true);
+    await answerAll();
+  });
+  for (const [place, base] of [
+    ["three", 20],
+    ["two", 10],
+  ] as const) {
+    act(() => putMarker(place));
+    expect(shown()).toMatchObject({ base });
+    expect(asked).toEqual([]);
+  }
 });
 
 test("a slow engine isn't asked ahead", async () => {
   const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-  act(() => {
-    select(step("two"));
-    runCommand(commandOf("hidePart"));
-  });
+  act(() => putMarker("three"));
   clock.mockReturnValue(5000);
-  await act(answerAll);
+  await act(() => answerNext());
   clock.mockRestore();
-  expect(shown()).toEqual({ base: 10, lid: 105 });
-  act(() => select(step("three")));
+  expect(shown()).toEqual({ base: 20, lid: 105 });
   expect(asked).toEqual([]);
 });
 
-test("a part that is combined into another one has all of its steps in there", async () => {
-  await run("hidePart", "two");
-  const join: Step = {
-    id: "join",
-    name: "join",
-    kind: "combine",
-    part: "lid",
-    operation: "join",
-    others: [{ part: "base" }],
-  };
-  act(() => useServer.setState({ file: fileWith([...home.steps, join]) }));
-  expect(useHiding.getState().until.size).toBe(0);
+test("without an answer, the marker goes back to where the view is", async () => {
+  await goTo("three");
+  useServer.setState({ solids: solidsOf("three") });
+  await act(answerAll);
+  act(() => useServer.setState({ solids: { ...solidsOf("three"), revision: "new" } }));
+  await act(() => answerNext());
+  act(() => putMarker("two"));
+  // What is asked ahead first says nothing to anyone.
+  while (asked.length) await act(() => answerNext("The engine is gone."));
+  expect(notice()).toBe("The engine is gone.");
+  expect(leftOut()).toEqual(["three"]);
+  expect(shown()).toEqual({ base: 20, lid: 105 });
 });
 
-test("what a combine used up is grey in the list while that is left out", () => {
-  const join: Step = {
-    id: "join",
-    name: "join",
-    kind: "combine",
-    part: "base",
-    operation: "join",
-    others: [{ part: "lid" }],
-  };
-  openForTest(fileWith([...home.steps, join]));
-  const lost = () => [
-    isGone({ kind: "part", part: "lid", name: "" }, eyesNow()),
-    isGone(step("top", "lid"), eyesNow()),
-  ];
-  const close = (id: string) =>
-    act(() => {
-      select(step(id));
-      runCommand(commandOf("hidePart"));
-    });
-  expect(lost()).toEqual([false, false]);
-  close("join");
-  expect(lost()).toEqual([true, true]);
-  expect(whyNotStep(step("top", "lid"), eyesNow())).toBe(
-    "Lid is in join, which is left out now. Show that first.",
-  );
-  close("join");
-  expect(lost()).toEqual([false, false]);
-  // An earlier step takes the combine along.
-  close("one");
-  expect(lost()).toEqual([true, true]);
-});
-
-test("the list has the eyes, V works, and the view says what is left out", async () => {
-  render(
-    <>
-      <StepsPanel />
-      <LeftOut />
-    </>,
-  );
-  await act(async () => {
-    screen.getByRole("button", { name: "Hide two" }).click();
-    await answerAll();
-  });
-  expect(screen.getByText("Base is shown without two and later.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Show three" })).toBeTruthy();
-  await act(async () => {
-    select(step("three"));
-    onKeyDown(new KeyboardEvent("keydown", { key: "v" }));
-    await answerAll();
-  });
-  expect(screen.queryByText(/is shown without/)).toBeNull();
-  await run("hidePart", "three");
-  expect(screen.getByText("Base is shown without three.")).toBeTruthy();
+test("the commands put it after a step and back, and the view says what is left out", async () => {
+  render(<LeftOut />);
+  expect(whyNotRun(commandOf("showAllSteps"))).toBe("All steps show already.");
+  expect(whyNotRun(commandOf("showUpTo"))).toBe("Select a step first.");
+  // After the last one of them.
+  await run("showUpTo", "two", "one");
+  expect(screen.getByText("Steps after two are left out.")).toBeTruthy();
+  expect(shown()).toEqual({ base: 20 });
   await act(async () => screen.getByRole("button", { name: "Show all steps" }).click());
-  expect(shown()).toEqual({ base: 30, lid: 105 });
+  expect(screen.queryByText(/left out/)).toBeNull();
+  expect(shown()).toEqual(ALL);
+  await goTo("drawn");
+  expect(screen.getByText("All steps are left out.")).toBeTruthy();
+  await run("showAllSteps");
+  expect(shown()).toEqual(ALL);
+  // The last step is the end.
+  await run("showUpTo", "three");
+  expect(useHiding.getState().markers.size).toBe(0);
 });
 
-test("the eye of the part still hides all of it, and Show all brings back the steps", async () => {
-  await run("hidePart", "two");
-  await act(async () => {
-    select({ kind: "part", part: "base", name: "" });
-    runCommand(commandOf("hidePart"));
-  });
+test("the eye of a part still hides it, and Show all brings back the steps too", async () => {
+  await goTo("three");
+  act(() => select(part("base")));
+  await run("hidePart");
   expect(shown()).toEqual({ lid: 105 });
-  select(step("two"));
-  expect(whyNotRun(commandOf("hidePart"))).toBe("Base is hidden. Show that first.");
+  // Steps that shape a part have no eye, and what is left out has nothing to hide.
+  act(() => select(step("two")));
+  expect(whyNotRun(commandOf("hidePart"))).toMatch(/has no eye/);
+  act(() => select(step("three")));
+  expect(whyNotRun(commandOf("hidePart"))).toBe("three is left out now. Show all steps first.");
   await run("showAll");
-  expect(shown()).toEqual({ base: 30, lid: 105 });
+  expect(shown()).toEqual(ALL);
   expect(whyNotRun(commandOf("showAll"))).toBe("Everything shows as it did at first.");
 });
 
-test("an open sketch needs all steps, and the eyes count again after it", async () => {
-  await run("hidePart", "two");
+test("an open tool or sketch needs all steps, and the marker counts again after it", async () => {
+  await goTo("two");
   await act(async () => useSketch.setState({ isPicking: true }));
-  expect(shown()).toEqual({ base: 30, lid: 105 });
+  expect(shown()).toEqual(ALL);
+  expect(listed()).toEqual(["base", "lid"]);
+  expect(leftOut()).toEqual([]);
+  await run("showUpTo", "one");
+  expect(whyNotRun(commandOf("showUpTo"))).toBe(
+    "An open tool or sketch works with all steps. Close it first.",
+  );
   await act(async () => useSketch.setState({ isPicking: false }));
   await act(answerAll);
-  expect(shown()).toEqual({ base: 10, lid: 105 });
+  expect(shown()).toEqual({ base: 10 });
 });
 
-test("a new step brings back the whole part, once its tool is closed", async () => {
-  await run("hidePart", "two");
+test("a new step goes to the end, and so does the marker once the tool is closed", async () => {
+  await goTo("two");
   await act(async () => useSketch.setState({ isPicking: true }));
   // Given up again.
   act(() => useServer.setState({ file: fileWith([...home.steps, push("four")]) }));
@@ -291,58 +330,57 @@ test("a new step brings back the whole part, once its tool is closed", async () 
     useSketch.setState({ isPicking: false });
     useServer.setState({ file });
   });
-  expect(gone()).toEqual(["two", "three"]);
+  expect(leftOut()).toEqual(["two", "top", "three"]);
   await act(async () =>
     useServer.setState({
       file: fileWith([...home.steps, push("four")]),
       solids: solidsOf("four"),
     }),
   );
-  expect(gone()).toEqual([]);
+  expect(leftOut()).toEqual([]);
   expect(shown()).toEqual({ base: 40, lid: 105 });
 });
 
-test("a step that the open tool is making stays new, also after an eye was clicked meanwhile", async () => {
-  await act(async () => useSketch.setState({ isPicking: true }));
-  const result = fileWith([...home.steps, push("four")]);
-  setMade({ base: file, result, saved: result, id: "four" });
-  act(() => useServer.setState({ file: result, solids: solidsOf("four") }));
-  await run("hidePart", "two");
-  expect(notice()).toMatch(/needs all steps/);
-  expect(shown()).toEqual({ base: 40, lid: 105 });
-  setMade(undefined);
-  await act(async () => useSketch.setState({ isPicking: false }));
-  expect(gone()).toEqual([]);
-  expect(shown()).toEqual({ base: 40, lid: 105 });
-});
-
-test("without the step itself, the next one is left out", async () => {
-  await run("hidePart", "two");
+test("without the step right after it, the marker is before the next one", async () => {
+  await goTo("two");
   act(() => useServer.setState({ file: fileWith(home.steps.filter(({ id }) => id !== "two")) }));
-  expect([...eyesNow().leftOut]).toEqual(["three"]);
+  expect(leftOut()).toEqual(["top", "three"]);
   // An undo brings it back as it was.
   act(() => useServer.setState({ file }));
-  expect([...eyesNow().leftOut]).toEqual(["two", "three"]);
-  act(() =>
-    useServer.setState({
-      file: fileWith(home.steps.filter(({ id }) => !["two", "three"].includes(id))),
-    }),
-  );
-  expect(useHiding.getState().until.size).toBe(0);
+  expect(leftOut()).toEqual(["two", "top", "three"]);
+  act(() => useServer.setState({ file: fileWith(home.steps.slice(0, 2)) }));
+  expect(useHiding.getState().markers.size).toBe(0);
 });
 
 test("changed solids are asked for again, and another file starts with all steps", async () => {
-  await run("hidePart", "two");
-  asked = [];
+  await goTo("two");
   act(() => useServer.setState({ solids: { ...solidsOf("three"), revision: "new" } }));
-  expect(asked.map(({ at }) => at)).toEqual([{ document: "d", step: "one" }]);
+  expect(asked.map(({ at, parts }) => [at, parts])).toEqual([["two", ["base"]]]);
   act(() => useServer.setState({ name: "other.ecad.json", file: fileWith(home.steps) }));
-  expect(useHiding.getState().until.size).toBe(0);
-  expect(useEarlier.getState().parts.size).toBe(0);
+  expect(useHiding.getState().markers.size).toBe(0);
+  expect(useEarlier.getState().now).toBeUndefined();
+});
+
+test("a copy of a part that isn't finished there is asked for along with all others", async () => {
+  const copy: Step = { id: "copy", name: "Copy", kind: "insert", part: "twin", original: "base" };
+  openForTest({
+    ...file,
+    documents: [
+      {
+        ...home,
+        parts: [...home.parts, { id: "twin", name: "Twin" }],
+        steps: [drawn, push("one"), push("top", "lid"), push("two"), copy, push("three")],
+      },
+    ],
+  });
+  act(() => putMarker("three"));
+  // The copy has no step of its own after the marker, but its original has.
+  expect(asked[0]!.parts.toSorted()).toEqual(["base", "lid", "twin"]);
+  await act(answerAll);
 });
 
 test("a tool never starts with a face that isn't there at the end of the part", async () => {
-  await run("hidePart", "two");
+  await goTo("two");
   select(face("early"));
   expect(whyNotRun(commandOf("sketch"))).toBe(
     "This face isn't there at the end of Base, as a step that is left out changes it. Show all steps first, or click beside it.",
@@ -360,24 +398,26 @@ test("a tool never starts with a face that isn't there at the end of the part", 
   expect(notice()).toBe("");
 });
 
+test("a part that isn't there yet can't stay selected, but a step can", async () => {
+  useSelection.setState({ selected: [part("lid"), step("top", "lid")] });
+  await goTo("top");
+  expect(useSelection.getState().selected).toEqual([step("top", "lid")]);
+});
+
 test("two things are measured as they show", async () => {
-  await run("hidePart", "two");
+  await goTo("three");
   const calls: unknown[] = [];
   useServer.setState({
-    measure: (_, after) => {
-      calls.push(after);
+    measure: (_, before) => {
+      calls.push(before);
       return Promise.resolve(null);
     },
   });
-  const pair = [
-    { kind: "part", part: "base", name: "" },
-    { kind: "part", part: "lid", name: "" },
-  ] as const;
-  const things = [...pair];
+  const things = [part("base"), part("lid")];
   function Gap() {
     useGap(things);
     return null;
   }
   render(<Gap />);
-  expect(calls).toEqual([[{ document: "d", step: "one" }]]);
+  expect(calls).toEqual([{ document: "d", step: "three" }]);
 });

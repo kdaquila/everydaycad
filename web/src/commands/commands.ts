@@ -52,6 +52,7 @@ import {
   whyNotShowAll,
 } from "@/hiding/mode";
 import { selectAtEnd, whyNotAtEnd } from "@/hiding/atEnd";
+import { showAllSteps, showUpTo, whyNotShowAllSteps, whyNotShowUpTo } from "@/hiding/marker";
 import { startHole, whyNotHole } from "@/hole/mode";
 import { isDrilling } from "@/hole/state";
 import { startQuick, whyNotPipe, whyNotQuick } from "@/quick/mode";
@@ -1413,8 +1414,8 @@ const list = [
     menu: "View",
     icon: "hidden",
     keys: ["V"],
-    help: "Takes the selected parts, sketches, planes, axes and points out of the 3D view. A step that shapes a part goes with all later ones, so you see the part as it was before. All of it stays in the file as it is, and greyed out in the Outline and the Steps panel. For what is hidden, this shows it again.",
-    also: "show visible visibility invisible part sketch plane step before history roll back",
+    help: "Takes the selected parts, sketches, planes, axes and points out of the 3D view. They stay in the file as they are, and greyed out in the Outline. For what is hidden, this shows it again.",
+    also: "show visible visibility invisible part sketch plane",
     startsGroup: true,
     isOn: () => areHidden(),
     isAboutSelected: true,
@@ -1438,10 +1439,32 @@ const list = [
     menu: "View",
     icon: "shown",
     keys: ["Alt+V"],
-    help: "Shows every part again with all its steps, and turns on Bodies, Sketches and Construction. Sketches, planes, axes and points are as they were at first.",
+    help: "Shows every part again, with all steps, and turns on Bodies, Sketches and Construction. Sketches, planes, axes and points are as they were at first.",
     also: "unhide visible parts",
     whyNot: whyNotShowAll,
     run: showAll,
+  },
+  {
+    id: "showUpTo",
+    name: "Show up to here",
+    menu: "View",
+    icon: "steps",
+    help: "Shows the document as it was right after the selected step. All later ones are left out of the 3D view and the Outline, in every part, and stay in the file. It puts the marker in the Steps panel there, which you can also drag.",
+    also: "roll back rollback bar history marker timeline before step earlier",
+    startsGroup: true,
+    isAboutSelected: true,
+    whyNot: whyNotShowUpTo,
+    run: showUpTo,
+  },
+  {
+    id: "showAllSteps",
+    name: "Show all steps",
+    menu: "View",
+    icon: "steps",
+    help: "Puts the marker in the Steps panel back at the end.",
+    also: "roll forward to end history marker timeline",
+    whyNot: whyNotShowAllSteps,
+    run: showAllSteps,
   },
   {
     id: "edges",

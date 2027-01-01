@@ -1,6 +1,7 @@
 import { Box3, Sphere, Vector3 } from "three";
 
 import type { Position, Sketch, Step } from "@/format";
+import { seenDocument } from "@/hiding/leftOut";
 import { isMadeBy, isThreadedBy, type Picked, useSelection } from "@/model/selection";
 import { madeAxes, madePlanes, madePoints, shownPlane } from "@/plane/bases";
 import { visibleSolids } from "@/section/shown";
@@ -57,7 +58,7 @@ const pointsOf = ({ positions, triangles }: Solid, faces: Solid["faces"]) =>
   );
 
 const wholePart = (solids: Solid[], part: string): Sight[] => {
-  const document = currentDocument();
+  const document = seenDocument();
   // One that a combine used up is a piece of another part now.
   const id = document ? wholeOf(document, part) : part;
   return solids
@@ -109,7 +110,7 @@ function sightsOf({ kind, part, name }: Picked, solids: Solid[]): Sight[] {
   if (kind === "origin") return [{ points: [new Vector3()], around: radiusOf(boxOfAll()) }];
   if (kind === "step")
     return ofStep(
-      document?.steps.find(({ id }) => id === name),
+      seenDocument()?.steps.find(({ id }) => id === name),
       solids,
     );
   if (kind === "joint" || kind === "rigid_group") {

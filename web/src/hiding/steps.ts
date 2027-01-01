@@ -1,13 +1,13 @@
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { usedUp } from "@/state/combining";
 import { isMarker } from "@/state/edits";
-import { builds } from "@/state/repeating";
+import { builds, firstPart, isArray } from "@/state/repeating";
 
-import type { Kind, LeftOut } from "./state";
+import type { Kind, Marker } from "./state";
 
 /*
- * Which steps make the shape of a part, and which of them are left out of the view. Closing the eye of one
- * leaves out all later ones of its part too, so there is only one place in each part to know.
+ * What the marker in the Steps panel leaves out. There is one in each document, and everything after it is
+ * gone from all parts. This works out which steps and parts that means.
  */
 
 /** Which switch a step goes by. What makes a part goes by that of the parts. */
@@ -15,53 +15,110 @@ export const kindOf = (step: Step | undefined): Kind =>
   step?.kind === "sketch" ? "sketches" : step && isMarker(step) ? "reference" : "bodies";
 
 /** Whether a step makes or changes the shape of a part. */
-export const isShaping = (step: Step | undefined): boolean =>
+export const isShaping = (step: Step | undefined): step is Step & { part: string } =>
   step !== undefined && step.part !== undefined && builds(step);
 
-/** The ids of the steps that shape a part, in order. */
-export const shapingIn = ({ steps }: EcadDocument, part: string) =>
-  steps.flatMap((step) => (step.part === part && isShaping(step) ? [step.id] : []));
+const NONE: ReadonlySet<string> = new Set();
 
-/** The steps of a document that are left out. */
-export function leftOutIn(
-  document: EcadDocument | undefined,
-  until: ReadonlyMap<string, LeftOut>,
-): ReadonlySet<string> {
-  const gone = new Set<string>();
-  if (!document || !until.size) return gone;
-  for (const [part, { documentId, step }] of until) {
-    if (documentId !== document.id) continue;
-    const steps = shapingIn(document, part);
-    const at = steps.indexOf(step);
-    if (at >= 0) for (const id of steps.slice(at)) gone.add(id);
-  }
-  return gone;
+/** The ids of this step and all later ones, or nothing if it isn't there. */
+export function leftOutFrom({ steps }: EcadDocument, step: string | undefined) {
+  const at = step === undefined ? -1 : steps.findIndex(({ id }) => id === step);
+  return at < 0 ? NONE : new Set(steps.slice(at).map(({ id }) => id));
 }
 
-/** The step that a part shows up to. Nothing if the first one is left out already. */
-export function lastShown(document: EcadDocument, part: string, { step }: LeftOut) {
-  const steps = shapingIn(document, part);
-  return steps[steps.indexOf(step) - 1];
+/** Documents and these sets are never changed in place, so this is only worked out once for each. */
+const known = new WeakMap<EcadDocument, WeakMap<ReadonlySet<string>, EcadDocument>>();
+
+/**
+ * The document without these steps, and without the parts that only they make. Joints stay, as they are
+ * about finished parts.
+ */
+export function without(document: EcadDocument, leftOut: ReadonlySet<string>): EcadDocument {
+  if (!leftOut.size) return document;
+  const all = known.get(document) ?? new WeakMap<ReadonlySet<string>, EcadDocument>();
+  known.set(document, all);
+  const before = all.get(leftOut);
+  if (before) return before;
+  const steps = document.steps.filter(({ id }) => !leftOut.has(id));
+  const partsOf = (some: Step[]) =>
+    new Set(some.flatMap((step) => (isShaping(step) ? step.part : [])));
+  const [made, ever] = [partsOf(steps), partsOf(document.steps)];
+  // One that nothing makes yet has no place in the order.
+  const parts = document.parts.filter(({ id }) => made.has(id) || !ever.has(id));
+  const found = { ...document, steps, parts };
+  all.set(leftOut, found);
+  return found;
+}
+
+/** The parts that steps in here go on with, or that are used up in here. Copies of those go along. */
+export function unfinishedIn(document: EcadDocument, leftOut: ReadonlySet<string>) {
+  if (!leftOut.size) return NONE;
+  const back = usedUp(document);
+  const found = new Set([
+    ...document.steps.flatMap((step) =>
+      isShaping(step) && leftOut.has(step.id) ? [step.part] : [],
+    ),
+    ...[...back].flatMap(([part, by]) => (leftOut.has(by.id) ? [part] : [])),
+  ]);
+  // A copy is never of one that is made later.
+  for (const step of document.steps)
+    if (step.kind === "insert" && found.has(step.original)) found.add(step.part);
+  return found;
 }
 
 /**
- * What is still left out once the file has changed. A new step goes at the end of its part, so then all of
- * that shows. When the first one that was left out is gone, the next one takes its place until that is back. A part that is
- * combined into another one is only a piece of that, with all of its steps.
+ * The parts that aren't as they are in the end, each with a name for what it is instead, or nothing if it
+ * isn't there. With the same name, it has the same shape.
  */
-export function stillLeftOut(file: EcadFile, until: ReadonlyMap<string, LeftOut>) {
-  const left = new Map<string, LeftOut>();
-  for (const [part, out] of until) {
-    const document = file.documents.find(({ id }) => id === out.documentId);
-    if (!document || usedUp(document).has(part)) continue;
-    const steps = shapingIn(document, part);
-    if (steps.some((id) => !out.known.includes(id))) continue;
-    const chosen = out.chosen ?? out.step;
-    const at = out.known.indexOf(chosen);
-    // One that a tool was making isn't known, and is gone if that was given up.
-    const step = at < 0 ? undefined : out.known.slice(at).find((id) => steps.includes(id));
-    if (step !== undefined) left.set(part, step === out.step ? out : { ...out, step, chosen });
+export function versionsIn(document: EcadDocument, leftOut: ReadonlySet<string>) {
+  const versions = new Map<string, string | undefined>();
+  if (!leftOut.size) return versions;
+  const now = without(document, leftOut);
+  const unfinished = unfinishedIn(document, leftOut);
+  const gone = usedUp(now);
+  const last = new Map<string, string>();
+  for (const step of now.steps) if (isShaping(step)) last.set(step.part, step.id);
+  // A copy is like its original is in the end, and not like that was where the copy is made. So when one
+  // is still to be changed, anything could be different that was made since.
+  const early = new Set<string>();
+  const look = (part: string | undefined) => {
+    if (part !== undefined && unfinished.has(part)) early.add(`${part}@${last.get(part) ?? ""}`);
+  };
+  for (const step of now.steps) {
+    if (step.kind !== "insert") continue;
+    look(step.original);
+    const array = now.steps.find(({ id }) => id === step.array);
+    if (isArray(array)) look(firstPart(now.steps, array));
   }
-  const isSame = left.size === until.size && [...left].every(([id, out]) => until.get(id) === out);
-  return isSame ? until : left;
+  const copied = [...early].toSorted().join(" ");
+  for (const { id } of document.parts) {
+    const at = last.get(id);
+    if (at === undefined) {
+      if (unfinished.has(id)) versions.set(id, undefined);
+    } else if (!gone.has(id) && (copied || unfinished.has(id)))
+      versions.set(id, `${at} ${copied}`.trim());
+  }
+  return versions;
+}
+
+/**
+ * The markers once the file has changed. A new step goes at the end, so then all of them show. When the
+ * step right after the marker is gone, the next one takes its place until that is back.
+ */
+export function stillMarked(file: EcadFile, markers: ReadonlyMap<string, Marker>) {
+  const left = new Map<string, Marker>();
+  for (const [documentId, marker] of markers) {
+    const document = file.documents.find(({ id }) => id === documentId);
+    if (!document) continue;
+    const steps = new Set(document.steps.map(({ id }) => id));
+    const before = new Set(marker.known);
+    if ([...steps].some((id) => !before.has(id))) continue;
+    const chosen = marker.chosen ?? marker.step;
+    const step = marker.known.slice(marker.known.indexOf(chosen)).find((id) => steps.has(id));
+    if (step !== undefined)
+      left.set(documentId, step === marker.step ? marker : { ...marker, step, chosen });
+  }
+  const isSame =
+    left.size === markers.size && [...left].every(([id, marker]) => markers.get(id) === marker);
+  return isSame ? markers : left;
 }

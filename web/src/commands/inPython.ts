@@ -286,6 +286,8 @@ export const COMMANDS: Record<CommandId, InPython> = {
   hidePart: LOOKING,
   hideOthers: LOOKING,
   showAll: LOOKING,
+  showUpTo: LOOKING,
+  showAllSteps: LOOKING,
   edges: LOOKING,
   wireframe: LOOKING,
   simple: LOOKING,

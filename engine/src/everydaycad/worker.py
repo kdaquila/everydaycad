@@ -107,7 +107,7 @@ class After:
 
 @dataclass(frozen=True)
 class Before:
-    """Parts of what is saved, as if its document ended right before one of its steps."""
+    """Parts of what is saved, as if its document ended right before a step."""
 
     asker: int
     ask: mt.ShowBefore

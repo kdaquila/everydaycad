@@ -214,9 +214,9 @@ export interface ServerState {
   dismissClash: (clash: OpenClash) => void;
   /**
    * Measure between two things in `solids`. Null if that didn't work, or if the file has changed
-   * since, as new solids are then on their way. `after` is for parts that show up to a step.
+   * since, as new solids are then on their way. `before` is for a document that shows up to a step.
    */
-  measure: (items: [Thing, Thing], after?: StepAt[]) => Promise<Measured | null>;
+  measure: (items: [Thing, Thing], before?: StepAt) => Promise<Measured | null>;
   /** The newest versions of the open file. Null if that didn't work, as with the next ones. */
   listVersions: (count: number) => Promise<Versions | null>;
   /** A text says why it can't be read. */
@@ -241,6 +241,11 @@ export interface ServerState {
    * null if the file has changed since or there is no connection.
    */
   showAfter: (at: StepAt) => Promise<Solids | string | null>;
+  /**
+   * These parts as they are right before a step, in a document of `solids` that ends there. One that
+   * isn't there yet is left out. Otherwise the same as `showAfter`.
+   */
+  showBefore: (at: StepAt, parts: string[]) => Promise<Solids | string | null>;
   /** Make a file for other programs from the open one, as the page has it: of parts, or of one outline. */
   exportParts: (what: Omit<Export, "id" | "kind" | "file">) => Promise<ExportedFile | Refusal>;
   /** Say that nobody waits for that file any more. */
@@ -1128,7 +1133,7 @@ function serverState(
         set({ clashes: get().clashes.filter((each) => each !== clash) });
       },
 
-      async measure(items, after) {
+      async measure(items, before) {
         const { solids } = get();
         if (!solids) return null;
         const { name, revision } = solids;
@@ -1137,7 +1142,7 @@ function serverState(
           name,
           revision,
           items,
-          ...(after?.length && { after }),
+          ...(before && { before }),
         });
       },
 
@@ -1177,6 +1182,13 @@ function serverState(
         if (!solids) return null;
         const { name, revision } = solids;
         return solidsIn(await askAnything({ kind: "show_after", name, revision, at }));
+      },
+
+      async showBefore(at, parts) {
+        const { solids } = get();
+        if (!solids) return null;
+        const { name, revision } = solids;
+        return solidsIn(await askAnything({ kind: "show_before", name, revision, at, parts }));
       },
 
       async exportParts(what) {

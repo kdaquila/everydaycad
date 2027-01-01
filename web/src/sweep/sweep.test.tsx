@@ -406,6 +406,7 @@ test("its path is hidden once it is used, and is there again while one is picked
       eyes: new Map(),
       switched: new Set(),
       belonging: new Map(),
+      leftOut: new Set<string>(),
     });
   expect(isUsed("route", home)).toBe(true);
   expect(isSeen(undefined)).toBe(false);
@@ -417,6 +418,7 @@ test("its path is hidden once it is used, and is there again while one is picked
       eyes: new Map(),
       switched: new Set(),
       belonging: new Map(),
+      leftOut: new Set<string>(),
     }),
   ).toBe(false);
   const around = { ...spring, path: { ...spring.path, axis: "route/l1" } } as Sweep;

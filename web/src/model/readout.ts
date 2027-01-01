@@ -112,16 +112,10 @@ export function useGap(selected: Picked[]) {
   useEffect(() => {
     const pair = pairOf(selected);
     if (!pair || !solids) return undefined;
-    const parts = pair.flatMap(({ part }) => earlier.get(part) ?? []);
-    // Nothing is left of one of them.
-    if (parts.some(({ solid }) => !solid)) return undefined;
     let isWanted = true;
     void useServer
       .getState()
-      .measure(
-        pair,
-        parts.flatMap(({ at }) => at ?? []),
-      )
+      .measure(pair, earlier && { document: earlier.documentId, step: earlier.step })
       .then((measured) => {
         if (isWanted && measured) setGap({ selected, solids, earlier, measured });
       });

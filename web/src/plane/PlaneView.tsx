@@ -7,6 +7,7 @@ import { useAimedPlane, useMirroring } from "@/mirror/state";
 import { usePlaces } from "@/model/open";
 import { useHidingNow } from "@/hiding/look";
 import { usePointed } from "@/hiding/pointed";
+import { without } from "@/hiding/steps";
 import { usePreview } from "@/model/preview";
 import { useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
@@ -252,13 +253,15 @@ function Made() {
   const selected = useSelection((state) => state.selected);
   const doomed = useDeleting((state) => state.doomed);
   const distance = useView((view) => view.pose.distance);
-  const { hidden, eyes, switched } = useHidingNow();
+  const { hidden, eyes, switched, leftOut } = useHidingNow();
+  const seen = document && without(document, leftOut);
   const pointed = usePointed((state) => state.pointed);
   /** How it is drawn, or nothing if it isn't. */
   const lookOf = ({ id, on, part = "" }: { id: string; on: string; part?: string }) => {
     // What the page can work out itself is drawn by `Preview`.
     if (draft && id === ownId(draft) && (isPlain(draft) || !wayOf(draft))) return undefined;
     if (doomed.has(id)) return "doomed";
+    if (leftOut.has(id)) return undefined;
     if (pointed?.kind === "step" && pointed.name === id) return "aimed";
     const isInReach = isTying || tied.has(on);
     if (isSketching && !isInReach) return undefined;
@@ -273,7 +276,7 @@ function Made() {
     if (isInReach) return "faint";
     if (isAsking) return aimed?.on === on ? "aimed" : "plain";
     if (isSelected) return "selected";
-    return eye === undefined && document && hiddenAtFirst(document).has(id) ? undefined : "faint";
+    return eye === undefined && seen && hiddenAtFirst(seen).has(id) ? undefined : "faint";
   };
   return (
     <>

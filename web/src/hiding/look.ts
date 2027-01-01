@@ -4,8 +4,8 @@ import type { EcadDocument } from "@/format";
 import { atWork, partsAt, useAtWork } from "@/model/twins";
 import { type Belonging, belongingIn } from "@/state/belonging";
 import { usedUp, wholeOf } from "@/state/combining";
-import { currentDocument, useCurrentDocument } from "@/state/file";
 
+import { earlierNow, seenDocument, useEarlierNow, useSeenDocument } from "./leftOut";
 import { type Eye, type Kind, useHiding } from "./state";
 import { kindOf } from "./steps";
 
@@ -20,7 +20,7 @@ const worked = (document: EcadDocument, work: string) =>
 
 /** The parts that the open tool or sketch works on. */
 export function partsAtWork() {
-  const document = currentDocument();
+  const document = seenDocument();
   return new Set(document ? worked(document, atWork()) : []);
 }
 
@@ -58,12 +58,12 @@ const bodiesWithout = (
 /** The parts that someone hid with an eye. What is in them goes along, unlike with the switch. */
 export function hiddenByEye() {
   const { hidden } = useHiding.getState();
-  return hidden.size ? without(hidden, currentDocument(), atWork()) : hidden;
+  return hidden.size ? without(hidden, seenDocument(), atWork()) : hidden;
 }
 
 export function useHiddenByEye() {
   const hidden = useHiding((state) => state.hidden);
-  const document = useCurrentDocument();
+  const document = useSeenDocument();
   const work = useAtWork();
   return useMemo(() => without(hidden, document, work), [hidden, document, work]);
 }
@@ -72,15 +72,13 @@ export function useHiddenByEye() {
 export function hiddenNow() {
   const { hidden, off } = useHiding.getState();
   const areOff = off.has("bodies");
-  return hidden.size || areOff
-    ? bodiesWithout(hidden, areOff, currentDocument(), atWork())
-    : hidden;
+  return hidden.size || areOff ? bodiesWithout(hidden, areOff, seenDocument(), atWork()) : hidden;
 }
 
 export function useHidden() {
   const hidden = useHiding((state) => state.hidden);
   const areOff = useHiding(({ off }) => off.has("bodies"));
-  const document = useCurrentDocument();
+  const document = useSeenDocument();
   const work = useAtWork();
   return useMemo(
     () => bodiesWithout(hidden, areOff, document, work),
@@ -90,6 +88,8 @@ export function useHidden() {
 
 /** What is hidden or shown besides the shapes of parts, in the open document. */
 export interface HidingNow {
+  /** The ids of the steps after the marker. */
+  leftOut: ReadonlySet<string>;
   /** The parts that someone hid with an eye. */
   hidden: ReadonlySet<string>;
   /** What else someone hid or showed, by the id of the step, or the name of something of the origin. */
@@ -129,8 +129,9 @@ export function eyesIn(eyes: ReadonlyMap<string, Eye>, documentId: string | unde
 }
 
 export function hidingNow(): HidingNow {
-  const [{ eyes, off }, document] = [useHiding.getState(), currentDocument()];
+  const [{ eyes, off }, document] = [useHiding.getState(), seenDocument()];
   return {
+    leftOut: earlierNow()?.leftOut ?? NO_STEPS,
     hidden: hiddenByEye(),
     eyes: eyesIn(eyes, document?.id),
     switched: switchedIn(off, document),
@@ -142,30 +143,32 @@ export function useHidingNow(): HidingNow {
   const hidden = useHiddenByEye();
   const all = useHiding((state) => state.eyes);
   const off = useHiding((state) => state.off);
-  const document = useCurrentDocument();
+  const document = useSeenDocument();
+  const leftOut = useEarlierNow()?.leftOut ?? NO_STEPS;
   return useMemo(
     () => ({
+      leftOut,
       hidden,
       eyes: eyesIn(all, document?.id),
       switched: switchedIn(off, document),
       belonging: goingAlong(document),
     }),
-    [hidden, all, off, document],
+    [hidden, all, off, document, leftOut],
   );
 }
 
 /**
- * Without what someone hid, by its own eye, that of its part or the switch of its kind. What just isn't
- * there at first, such as a sketch that something was made from, stays.
+ * Without what someone hid, by its own eye, that of its part or the switch of its kind, and without what
+ * is made after the marker. What just isn't there at first, such as a sketch that something was made from, stays.
  */
 export const notHidden = <Thing extends { id: string; part?: string }>(
   things: Thing[],
-  { hidden, eyes, switched, belonging } = hidingNow(),
+  { hidden, eyes, switched, belonging, leftOut } = hidingNow(),
 ): Thing[] =>
-  hidden.size || eyes.size || switched.size
+  hidden.size || eyes.size || switched.size || leftOut.size
     ? things.filter(({ id, part }) => {
         const eye = eyes.get(id);
-        if (switched.has(id)) return false;
+        if (switched.has(id) || leftOut.has(id)) return false;
         if (eye === "hidden") return false;
         const home = part ?? belonging.get(id);
         return eye === "alone" || home === undefined || !hidden.has(home);

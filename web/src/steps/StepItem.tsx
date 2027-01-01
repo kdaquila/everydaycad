@@ -1,11 +1,9 @@
 import { type ComponentProps, memo } from "react";
 
 import type { Step } from "@/format";
-import { hidesAlone } from "@/hiding/eyes";
-import { restOn } from "@/hiding/keepUp";
 import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { openerOf, renameGroup, selectRow } from "@/list/actions";
-import { Eye, foldOf, openMenu, Rewording, RowActions } from "@/list/rowParts";
+import { foldOf, openMenu, Rewording, RowActions } from "@/list/rowParts";
 import { stepKey, stepThing } from "@/list/rows";
 import { useList } from "@/list/state";
 import { takeListed } from "@/list/taking";
@@ -41,7 +39,7 @@ function Field({ isSideways, ...props }: Place & ComponentProps<typeof Rewording
   );
 }
 
-type StepProps = RowState & EyeState & Place & { step: Step; part?: string };
+type StepProps = RowState & Pick<EyeState, "whyNot"> & Place & { step: Step; part?: string };
 
 /** Everything it is given stays the same object while nothing about this step changes. */
 export const StepItem = memo(function StepItem({
@@ -71,8 +69,6 @@ function Plain({
   isSideways,
   depth,
   isRenaming,
-  isHidden,
-  switchedOff,
   ...rest
 }: StepProps & { problems?: string[]; fix?: { name: string; run: () => void } }) {
   const { id, name, description } = step;
@@ -99,46 +95,21 @@ function Plain({
       if (event.shiftKey || !takeListed(things[0]))
         selectRow({ key, things }, event.shiftKey, "steps");
     },
-    onPoint: isMarker(step)
-      ? (isOn) => pointAt(isOn ? things[0] : undefined)
-      : hidesAlone(step)
-        ? undefined
-        : (isOn) => restOn(isOn ? id : undefined),
+    onPoint: isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined,
     onDoubleClick: open,
     onContextMenu: (event) => openMenu(event, { key, things }, "steps"),
   };
-  // Sketches and construction have their eyes in the Outline.
-  const eye = isHidden !== undefined && (
-    <Eye
-      {...{ things, name, isHidden, switchedOff }}
-      meaning={
-        isHidden
-          ? `Show the part up to ${name}`
-          : `Leave out ${name} and all later steps of the part`
-      }
-    />
-  );
   return isSideways ? (
     <StepTile
       {...look}
-      actions={
-        <>
-          <RowActions name={name} things={things} rowKey={key} list="steps" />
-          <span className="ml-auto">{eye}</span>
-        </>
-      }
+      actions={<RowActions name={name} things={things} rowKey={key} list="steps" />}
     />
   ) : (
     <ListRow
       {...look}
       depth={depth}
       hasFoldRoom
-      actions={
-        <>
-          <RowActions name={name} things={things} rowKey={key} list="steps" onEdit={open} />
-          {eye}
-        </>
-      }
+      actions={<RowActions name={name} things={things} rowKey={key} list="steps" onEdit={open} />}
     />
   );
 }
@@ -150,17 +121,26 @@ export const GroupItem = memo(function GroupItem({
   isFolded,
   isRenaming,
   depth,
+  shown,
   ...state
-}: RowState & Place & { group: Group; isFolded: boolean; flags: number }) {
+}: RowState &
+  Place & {
+    group: Group;
+    isFolded: boolean;
+    flags: number;
+    /** How many of its steps show, if the marker is between them. */
+    shown?: number;
+  }) {
   const { key, name, steps } = group;
   const things = steps.map(stepThing);
   if (isRenaming)
     return <Field {...{ isSideways, depth, name }} onKeep={(typed) => renameGroup(group, typed)} />;
+  const count = `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
   const look: ComponentProps<typeof StepTile> = {
     ...state,
     icon: "group",
     name,
-    detail: isSideways ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : undefined,
+    detail: shown === undefined ? (isSideways ? count : undefined) : `${shown} of ${count}`,
     fold: foldOf(key, isFolded),
     onClick: (event) => selectRow({ key, things }, event.shiftKey, "steps"),
     onDoubleClick: () => useList.setState({ renaming: key, list: "steps" }),

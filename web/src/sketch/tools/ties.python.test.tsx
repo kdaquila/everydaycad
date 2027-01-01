@@ -233,6 +233,7 @@ test("a sketch that this one is tied to is needed, and stays in the view once it
     eyes: new Map(),
     switched: new Set<string>(),
     belonging: new Map(),
+    leftOut: new Set<string>(),
   };
   expect(isShown(other, document, [], undefined, none)).toBe(false);
   expect(isShown(other, document, [], undefined, none, "mine")).toBe(true);

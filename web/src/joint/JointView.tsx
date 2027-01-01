@@ -1,6 +1,8 @@
 import { useDeleting } from "@/deleting/state";
 import { directionAt, halfwayAt, isLine, placedPlane } from "@/plane/bases";
 import { coordinateSystem, NoPlace } from "@/plane/maths";
+import { useEarlierNow } from "@/hiding/leftOut";
+import { unfinishedIn } from "@/hiding/steps";
 import { usePlaces } from "@/model/open";
 import { useSelection } from "@/model/selection";
 import { previewOf } from "@/plane/mode";
@@ -86,8 +88,12 @@ function MadeLines({ ids }: { ids: ReadonlySet<string> }) {
   const document = useCurrentDocument();
   const seats = useServer((state) => state.solids?.joints);
   const partAt = usePlaces();
+  const leftOut = useEarlierNow()?.leftOut;
+  // What they are on can look different while later steps are left out.
+  const unfinished = document && leftOut && unfinishedIn(document, leftOut);
   return document?.joints.map((joint) => {
     const { id, parts } = joint;
+    if (parts.some((part) => unfinished?.has(part))) return null;
     // A relationship has no directions of its own, so what it is on is lit up instead.
     if (isRelationship(joint))
       return ids.has(id) && <PickedMarks key={id} sides={choiceOf(joint, isLine).sides} />;
