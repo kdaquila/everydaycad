@@ -28,6 +28,7 @@ const box = boxForTest("box", [0, 0, 0], [10, 10, 10]);
 const subject = (change: Partial<Subject> = {}): Subject => ({
   parts: [{ solid: box, look: lookOf(null, "steel") }],
   light: "studio",
+  lightAngle: 0,
   pose: { target: new Vector3(5, 5, 5), distance: 60, yaw: 0.5, pitch: 0.5 },
   isOrthographic: false,
   around: { center: new Vector3(5, 5, 5), radius: 9, floor: 0 },
@@ -57,35 +58,37 @@ const apart = (one: Color, two: Color) =>
     }),
   );
 
-test.each<Light>(["studio", "workshop", "outdoors"])(
-  "the sun of %s is where it is in the 3D view, and as strong",
-  (light) => {
-    const { picture, width, height } = pictureOfRoom(light);
-    const { toward, color, intensity } = sunOf(light);
-    // The brightest pixel lies in it.
-    let brightest = 0;
-    for (let at = 0; at < picture.length; at += 4)
-      if (picture[at]! > picture[brightest]!) brightest = at;
-    const pixel = brightest / 4;
-    const up = ((Math.floor(pixel / width) + 0.5) / height - 0.5) * Math.PI;
-    const round = (((pixel % width) + 0.5) / width - 0.5) * 2 * Math.PI;
-    const way = new Vector3(
-      Math.cos(round) * Math.cos(up),
-      Math.sin(up),
-      Math.sin(round) * Math.cos(up),
-    );
-    expect((way.angleTo(toward) * 180) / Math.PI).toBeLessThan(1.6);
+test.each<[Light, number]>([
+  ["studio", 0],
+  ["workshop", 0],
+  ["outdoors", 0],
+  ["outdoors", 110],
+])("the sun of %s, turned by %i°, is where it is in the 3D view, and as strong", (light, angle) => {
+  const { picture, width, height } = pictureOfRoom(light, angle);
+  const { toward, color, intensity } = sunOf(light, angle);
+  // The brightest pixel lies in it.
+  let brightest = 0;
+  for (let at = 0; at < picture.length; at += 4)
+    if (picture[at]! > picture[brightest]!) brightest = at;
+  const pixel = brightest / 4;
+  const up = ((Math.floor(pixel / width) + 0.5) / height - 0.5) * Math.PI;
+  const round = (((pixel % width) + 0.5) / width - 0.5) * 2 * Math.PI;
+  const way = new Vector3(
+    Math.cos(round) * Math.cos(up),
+    Math.sin(up),
+    Math.sin(round) * Math.cos(up),
+  );
+  expect((way.angleTo(toward) * 180) / Math.PI).toBeLessThan(1.6);
 
-    // All that comes from there is as much as from the lamp, but for the little of the room behind.
-    let red = 0;
-    for (let at = 0; at < picture.length; at += 4) {
-      if (picture[at]! < picture[brightest]! / 2) continue;
-      const tall = ((Math.floor(at / 4 / width) + 0.5) / height - 0.5) * Math.PI;
-      red += picture[at]! * Math.cos(tall) * (Math.PI / height) * ((2 * Math.PI) / width);
-    }
-    expect(red / (color.r * intensity)).toBeCloseTo(1, 1);
-  },
-);
+  // All that comes from there is as much as from the lamp, but for the little of the room behind.
+  let red = 0;
+  for (let at = 0; at < picture.length; at += 4) {
+    if (picture[at]! < picture[brightest]! / 2) continue;
+    const tall = ((Math.floor(at / 4 / width) + 0.5) / height - 0.5) * Math.PI;
+    red += picture[at]! * Math.cos(tall) * (Math.PI / height) * ((2 * Math.PI) / width);
+  }
+  expect(red / (color.r * intensity)).toBeCloseTo(1, 1);
+});
 
 test("a color comes out of the picture as it went in", () => {
   for (const color of ["#3b4045", "#ffffff", "#101418", "#c83c32"]) {
@@ -111,8 +114,8 @@ test.each<Light>(["studio", "workshop", "outdoors"])(
 const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
 
 /** The light of the room from one way, as a part mirrors it. */
-function roomToward(light: Light, toward: Vector3) {
-  const { picture, width, height } = pictureOfRoom(light);
+function roomToward(light: Light, toward: Vector3, angle = 0) {
+  const { picture, width, height } = pictureOfRoom(light, angle);
   const row = Math.floor((Math.asin(toward.y) / Math.PI + 0.5) * height);
   const column = Math.floor((Math.atan2(toward.z, toward.x) / (2 * Math.PI) + 0.5) * width);
   return new Color().fromArray(picture, (row * width + (column % width)) * 4);
@@ -310,4 +313,12 @@ test("close up, a thread has real grooves in a render", () => {
   grooves!.geometry.applyMatrix4(grooves!.matrix).computeBoundingBox();
   const { min, max } = grooves!.geometry.boundingBox!;
   expect([min.z, max.z]).toEqual([expect.closeTo(10), expect.closeTo(20)]);
+});
+
+test("turned light is the same room, seen from another side", () => {
+  const way = new Vector3(0.8, 0.3, 0.5).normalize();
+  const turned = way.clone().applyAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+  const glowing = [way, turned].map((each) => roomToward("workshop", each).getHex());
+  expect(glowing[0]).not.toBe(glowing[1]);
+  expect(roomToward("workshop", turned, 90).getHex()).toBe(glowing[0]);
 });

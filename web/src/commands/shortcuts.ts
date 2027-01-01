@@ -47,6 +47,8 @@ const SLIDER = "input[type=range]";
 /** What is typed in these is saved as it goes, so undo is that of the file. */
 const SAVING = "form[data-saves]";
 const HISTORY = new Set(["undo", "redo"]);
+/** The menus over the 3D view stay open beside it, so its keys with Alt work there too. */
+const BESIDE_VIEW = "[data-beside-view]";
 const POPUPS = "[role=menu], [role=dialog]";
 
 /** After a mouse click on a button the view gets the keyboard back, so Space won't press it again. */
@@ -104,9 +106,11 @@ export function onKeyDown(event: KeyboardEvent) {
   }
   const command = byKey.get(key);
   const isLeftToUs =
-    !isInPopup &&
-    key.startsWith("Ctrl+") &&
-    (target?.matches(SLIDER) || (command && HISTORY.has(command.id) && target?.closest(SAVING)));
+    (!isInPopup &&
+      key.startsWith("Ctrl+") &&
+      (target?.matches(SLIDER) ||
+        (command && HISTORY.has(command.id) && target?.closest(SAVING)))) ||
+    (key.startsWith("Alt+") && command?.menu === "View" && target?.closest(BESIDE_VIEW));
   // Ctrl+S is ours even while typing, or the browser would offer to save the page. Save as goes with it.
   const isSaving = command?.id === "save" || command?.id === "saveAs";
   if (!command || (isBusy && !isLeftToUs && !isSaving)) return;

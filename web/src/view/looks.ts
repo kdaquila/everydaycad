@@ -17,8 +17,8 @@ export interface Lighting {
 }
 export const lights: Record<Light, Lighting> = numbers.lights;
 
-/** Whether dark lines would get lost on it. They do sooner on what is see-through. */
+/** Whether dark lines would get lost on it. They do sooner on what is see-through, as they are also beside it. */
 export function isDark(color: string, opacity = 1) {
   const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16) / 255);
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! < 0.35 - 0.1 * opacity;
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! < 0.25 + 0.25 * (1 - opacity) ** 2;
 }

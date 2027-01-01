@@ -119,6 +119,7 @@ test("Display works with only the keyboard, and stays open", async () => {
     "Simple",
     "Realistic",
     "Light",
+    "Light angle",
     "Transparency",
     "Take snapshot",
   ]);
@@ -135,7 +136,8 @@ test("what has no use for now is grey, and says what it needs", async () => {
   const light = () => display.getByRole("combobox", { name: "Light" });
   const strength = () => display.getByRole("slider", { name: "Edge strength" });
   expect(light()).toHaveProperty("disabled", true);
-  expect(display.getByText("Turn on Realistic first.")).toBeTruthy();
+  // For the light and its angle.
+  expect(display.getAllByText("Turn on Realistic first.")).toHaveLength(2);
   expect(whyNotRun(commandOf("workshop"))).toBe("Turn on Realistic first.");
   await user.click(display.getByRole("button", { name: "Realistic" }));
   expect(light()).toHaveProperty("disabled", false);
@@ -163,6 +165,30 @@ test("the sliders go in percent, and dragged to 0 the transparency is remembered
   drag(20, 40);
   drag(20, 1, 0);
   expect(useView.getState()).toMatchObject({ transparency: 0, lastTransparency: 0.4 });
+
+  const press = (key: string, value: number) => {
+    fireEvent.keyDown(slider, { key });
+    fireEvent.change(slider, { target: { value } });
+  };
+  act(() => slider.focus());
+  press("ArrowUp", 1);
+  press("ArrowUp", 2);
+  press("ArrowDown", 1);
+  press("ArrowDown", 0);
+  expect(useView.getState()).toMatchObject({ transparency: 0, lastTransparency: 0.02 });
+});
+
+test("the light turns by whole degrees, in Realistic", async () => {
+  act(() => useView.setState({ shading: "realistic" }));
+  const display = within(await openMenu("Display"));
+  const slider = () => display.getByRole("slider", { name: "Light angle" });
+  const angle = slider();
+  expect(angle).toMatchObject({ value: "0", min: "0", max: "360" });
+  fireEvent.change(angle, { target: { value: "135" } });
+  expect(angle.getAttribute("aria-valuetext")).toBe("135°");
+  expect(useView.getState().lightAngle).toBe(135);
+  await user.click(display.getByRole("button", { name: "Simple" }));
+  expect(slider()).toHaveProperty("disabled", true);
 });
 
 test("Wireframe is Edges with a transparency of 100%, and goes back to solid", () => {
@@ -174,6 +200,11 @@ test("Wireframe is Edges with a transparency of 100%, and goes back to solid", (
   expect(wireframe.isOn?.()).toBe(true);
   runCommand(wireframe);
   expect(useView.getState()).toMatchObject({ edges: true, transparency: 0 });
+  useView.setState({ transparency: 0.3 });
+  runCommand(wireframe);
+  runCommand(wireframe);
+  runCommand(commandOf("transparency"));
+  expect(useView.getState().transparency).toBe(0.3);
 });
 
 const helper = () => screen.queryByRole("button", { name: "Turn on Edges" });

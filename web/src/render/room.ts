@@ -1,7 +1,7 @@
 import { Color, Matrix3, Matrix4, Vector3 } from "three";
 
 import { exposure, type Light, lights } from "@/view/looks";
-import { sunOf } from "@/view/realMaterial";
+import { radians, sunOf, UP } from "@/view/realMaterial";
 
 /* The light of a render, from the same numbers as in the 3D view. */
 
@@ -19,8 +19,8 @@ export interface Room {
   onGround: Color;
 }
 
-/** The glowing panels all round, and the sun, as one picture. */
-export function pictureOfRoom(preset: Light): Room {
+/** The glowing panels all round, and the sun, as one picture. All of it is turned by the angle, in degrees. */
+export function pictureOfRoom(preset: Light, angle = 0): Room {
   const { around, panels } = lights[preset];
   const walls = panels.map(({ size, at, glow }) => {
     const middle = new Vector3().fromArray(at);
@@ -42,6 +42,8 @@ export function pictureOfRoom(preset: Light): Room {
     const up = ((Math.floor(pixel / WIDTH) + 0.5) / HEIGHT - 0.5) * Math.PI;
     const round = (((pixel % WIDTH) + 0.5) / WIDTH - 0.5) * 2 * Math.PI;
     toward.set(Math.cos(round) * Math.cos(up), Math.sin(up), Math.sin(round) * Math.cos(up));
+    // What is there once the room is turned was here before.
+    toward.applyAxisAngle(UP, -radians(angle));
     return Math.cos(up) * (Math.PI / HEIGHT) * ((2 * Math.PI) / WIDTH);
   }
   function add(pixel: number, color: number[], covers: number) {

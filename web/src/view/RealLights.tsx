@@ -4,7 +4,7 @@ import { Box3, type DirectionalLight, Object3D, Sphere, Vector3 } from "three";
 
 import type { ShownPart } from "@/model/open";
 
-import { makeRoom, sunOf } from "./realMaterial";
+import { makeRoom, radians, sunOf } from "./realMaterial";
 import { useView } from "./view";
 
 const SHADOW_PIXELS = 2048;
@@ -24,6 +24,7 @@ export function measure(parts: ShownPart[]) {
 /** The light of the Realistic mode: something to reflect, a sun, and shadows on the ground. */
 export function RealLights({ parts }: { parts: ShownPart[] }) {
   const light = useView((view) => view.light);
+  const angle = useView((view) => view.lightAngle);
   const get = useThree((state) => state.get);
   const invalidate = useThree((state) => state.invalidate);
   const sun = useRef<DirectionalLight>(null);
@@ -40,8 +41,15 @@ export function RealLights({ parts }: { parts: ShownPart[] }) {
     };
   }, [get, light, invalidate]);
 
+  // The room stays as it is, so that turning it is quick.
+  useLayoutEffect(() => {
+    const { scene } = get();
+    scene.environmentRotation.z = radians(angle);
+    invalidate();
+  }, [get, angle, invalidate]);
+
   const around = useMemo(() => measure(parts), [parts]);
-  const { toward, color, intensity } = useMemo(() => sunOf(light), [light]);
+  const { toward, color, intensity } = useMemo(() => sunOf(light, angle), [light, angle]);
   // Wide enough for the long shadow of a low sun.
   const reach = (around?.radius ?? 1) * 3;
 

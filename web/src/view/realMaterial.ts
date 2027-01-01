@@ -110,11 +110,14 @@ export function makeRoom(renderer: WebGLRenderer, light: Light) {
   return room;
 }
 
+export const UP = new Vector3(0, 0, 1);
+export const radians = (degrees: number) => (degrees * Math.PI) / 180;
+
 /** The sun of a preset: which way it is, its color, and how strong it is for three.js. */
-export function sunOf(light: Light) {
+export function sunOf(light: Light, angle = 0) {
   const { from, color, strength } = lights[light].sun;
   return {
-    toward: new Vector3().fromArray(from).normalize(),
+    toward: new Vector3().fromArray(from).normalize().applyAxisAngle(UP, radians(angle)),
     color: linear(color),
     intensity: strength * Math.PI,
   };

@@ -33,6 +33,8 @@ export interface View {
   /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
   shading: "simple" | "realistic";
   light: Light;
+  /** How far all of that light is turned around the vertical axis, in degrees, counterclockwise from above. */
+  lightAngle: number;
   /** Whether the edges of the parts are drawn as lines. */
   edges: boolean;
   /** How strong those are, up to 1. */
@@ -50,6 +52,7 @@ export const useView = create<View>(() => ({
   aspect: 1,
   shading: "simple",
   light: "studio",
+  lightAngle: 0,
   edges: true,
   edgeStrength: 1,
   transparency: 0,

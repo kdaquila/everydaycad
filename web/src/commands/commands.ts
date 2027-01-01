@@ -206,6 +206,18 @@ const placing = <const Id extends string>(
 const isRealistic = () => useView.getState().shading === "realistic";
 const isWireframe = () => useView.getState().edges && useView.getState().transparency === 1;
 
+function switchWireframe() {
+  const { transparency, lastTransparency } = useView.getState();
+  if (isWireframe()) useView.setState({ transparency: 0 });
+  // Alt+Z still goes back to what there was before.
+  else
+    useView.setState({
+      edges: true,
+      transparency: 1,
+      lastTransparency: transparency || lastTransparency,
+    });
+}
+
 /** A light for Realistic. */
 const lighting = <const Id extends Light>(
   command: Omit<Command, "id" | "menu" | "icon" | "run" | "isOn" | "whyNot"> & { id: Id },
@@ -1438,8 +1450,7 @@ const list = [
     icon: "wireframe",
     help: "Only the edges: turns them on, with a transparency of 100%.",
     isOn: isWireframe,
-    run: () =>
-      useView.setState(isWireframe() ? { transparency: 0 } : { edges: true, transparency: 1 }),
+    run: switchWireframe,
   },
   {
     id: "simple",

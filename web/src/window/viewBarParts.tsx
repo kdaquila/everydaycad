@@ -28,7 +28,7 @@ export function ViewBarMenu({
         {name}
         <Icon name="down" />
       </PopoverTrigger>
-      <PopoverContent aria-label={name} className={cn("outline-none", className)}>
+      <PopoverContent data-beside-view aria-label={name} className={cn("outline-none", className)}>
         {children(() => setIsOpen(false))}
       </PopoverContent>
     </Popover>

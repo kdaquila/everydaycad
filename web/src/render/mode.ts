@@ -101,6 +101,7 @@ function subjectOf(parts: VisiblePart[], size: Size) {
       look: { ...look, opacity: look.opacity * (1 - view.transparency) },
     })),
     light: view.light,
+    lightAngle: view.lightAngle,
     // The view shows more than the picture of a camera. A render is only of the picture.
     pose: widened(view.pose, 1),
     isOrthographic: isOrthographic(view),

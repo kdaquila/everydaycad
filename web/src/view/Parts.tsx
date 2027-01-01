@@ -40,7 +40,17 @@ import { Grooves, useGrooved } from "./Grooves";
 import { isDark } from "./looks";
 import { Outline } from "./Outline";
 import { spotPlace } from "./pick";
-import { CLEAR, coverOf, HOW_FAR, howFar, NEAREST, PUSHED } from "./seenThrough";
+import {
+  BEHIND_NEAREST,
+  CLEAR,
+  CLEAR_BEHIND,
+  coverOf,
+  HOW_FAR,
+  howFar,
+  howFarGrooves,
+  NEAREST,
+  PUSHED,
+} from "./seenThrough";
 import { linear, realMaterial, wear } from "./realMaterial";
 import { RealLights } from "./RealLights";
 import { themeColor } from "./themeColor";
@@ -81,6 +91,8 @@ const GROOVES = 9;
 const GROOVES_HOVERED = 10;
 /** The grooves are drawn there instead. */
 const LEFT_OUT = -1;
+/** One for every state, or what is left out would be drawn too. */
+const howFarOfAll = Array.from({ length: GROOVES_HOVERED + 1 }, () => howFar);
 
 /** How the faces are drawn. Within one of these only numbers change, which `paint` does. */
 interface Drawing {
@@ -102,11 +114,13 @@ const HOVERED_OPACITY = 0.3;
 function paint(
   materials: (Material & { color: Color })[],
   look: Look,
-  { shading, isClear, isGone }: Drawing,
+  { shading, isClear }: Drawing,
   /** How much a face covers, where its material isn't clear by itself. */
   cover: number,
   /** And how much one does that is selected. */
   litCover: number,
+  /** And at least one that is under the mouse. */
+  hoveredCover: number,
   isBoxed = false,
 ) {
   const [plain, lighter, , , cut, , , ...threaded] = materials;
@@ -125,8 +139,8 @@ function paint(
     if (each instanceof MeshPhysicalMaterial)
       wear(each, threaded.includes(each) ? onThread(look) : look, seen);
   }
-  for (const each of isGone ? [lighter, lighterThread, lighterGrooves] : [])
-    if (each) each.opacity = HOVERED_OPACITY;
+  for (const each of isClear ? [lighter, lighterThread, lighterGrooves] : [])
+    if (each) each.opacity = Math.max(each.opacity, hoveredCover);
   // Only a little lighter would be hard to see through a box that is drawn over it.
   const [lit, much] = isBoxed ? ["hovered", 0.85] : ["light", 0.35];
   for (const each of [lighter, lighterThread, lighterGrooves])
@@ -403,17 +417,28 @@ const Body = memo(function Body(part: BodyProps) {
   const cover = useMemo(() => coverOf(transparency), [transparency]);
   const isClearItself = isReal && look.opacity < 1;
   const showsNearest = cover.nearest > 0 && !isClearItself;
+  const showsClearBehind = cover.nearest > 0 && isClearItself;
+  const clearBehind = useMemo(
+    () =>
+      showsClearBehind
+        ? makeAllMaterials(drawing, index, wires, thread).map((each) =>
+            Object.assign(each, BEHIND_NEAREST),
+          )
+        : [],
+    [showsClearBehind, drawing, index, wires, thread],
+  );
   const nearest = useMemo(
     () => (showsNearest ? makeAllMaterials(drawing, index, wires, thread) : []),
     [showsNearest, drawing, index, wires, thread],
   );
   useLayoutEffect(() => {
     const lit = litOf(cover.all);
-    paint(materials, look, drawing, cover.all, lit, isBoxed);
-    paint(behind, look, drawing, cover.all, lit, isBoxed);
-    paint(nearest, look, drawing, cover.nearest, cover.nearest, isBoxed);
+    paint(materials, look, drawing, cover.all, lit, HOVERED_OPACITY, isBoxed);
+    paint(behind, look, drawing, cover.all, lit, HOVERED_OPACITY, isBoxed);
+    paint(clearBehind, look, drawing, cover.all, lit, HOVERED_OPACITY, isBoxed);
+    paint(nearest, look, drawing, cover.nearest, cover.nearest, 0, isBoxed);
     invalidate();
-  }, [materials, behind, nearest, look, drawing, cover, isBoxed, invalidate]);
+  }, [materials, behind, clearBehind, nearest, look, drawing, cover, isBoxed, invalidate]);
   const holdLook = useHoldLook(solid.id);
   const edgeColor = edgeColorOn(isReal ? look.color : look.shaded, opacity);
   useEffect(() => () => faces.dispose(), [faces]);
@@ -421,6 +446,7 @@ const Body = memo(function Body(part: BodyProps) {
   useEffect(() => () => materials.forEach((each) => each.dispose()), [materials]);
   useEffect(() => () => behind.forEach((each) => each.dispose()), [behind]);
   useEffect(() => () => nearest.forEach((each) => each.dispose()), [nearest]);
+  useEffect(() => () => clearBehind.forEach((each) => each.dispose()), [clearBehind]);
 
   const body = useRef<Mesh>(null);
   const grooved = useGrooved(solid, thread !== undefined, body);
@@ -461,11 +487,26 @@ const Body = memo(function Body(part: BodyProps) {
         castShadow={castShadow}
         renderOrder={renderOrder}
       />
+      {showsClearBehind && (
+        <>
+          <mesh
+            geometry={faces}
+            material={clearBehind}
+            receiveShadow={isReal}
+            renderOrder={CLEAR_BEHIND}
+          />
+          <Grooves
+            threads={grooved}
+            materialOf={(face) => clearBehind[grooveState(face)]}
+            renderOrder={CLEAR_BEHIND}
+          />
+        </>
+      )}
       {showsNearest && (
         <>
-          <mesh geometry={faces} material={howFar} renderOrder={HOW_FAR} />
+          <mesh geometry={faces} material={howFarOfAll} renderOrder={HOW_FAR} />
           <mesh geometry={faces} material={nearest} receiveShadow={isReal} renderOrder={NEAREST} />
-          <Grooves threads={grooved} materialOf={() => howFar} renderOrder={HOW_FAR} />
+          <Grooves threads={grooved} materialOf={() => howFarGrooves} renderOrder={HOW_FAR} />
           <Grooves
             threads={grooved}
             materialOf={(face) => nearest[grooveState(face)]}
@@ -605,11 +646,14 @@ function Faded() {
   useEffect(() => () => faces?.dispose(), [faces]);
   const document = useCurrentDocument();
   const hidden = useHidden();
+  const hasNearest = useView((view) => coverOf(view.transparency).nearest > 0);
   const index = document?.parts.findIndex(({ id }) => id === solid?.id) ?? -1;
   if (!solid || !faces || index < 0 || hidden.has(solid.id)) return null;
-  return (
-    <mesh geometry={faces} renderOrder={1}>
+  // Once in front of see-through parts, and once behind their nearest faces.
+  return [false, ...(hasNearest ? [true] : [])].map((isBehind) => (
+    <mesh key={String(isBehind)} geometry={faces} renderOrder={isBehind ? CLEAR_BEHIND : 1}>
       <meshLambertMaterial
+        {...(isBehind && BEHIND_NEAREST)}
         color={themeColor("light")}
         side={DoubleSide}
         transparent
@@ -620,7 +664,7 @@ function Faded() {
         polygonOffsetUnits={2}
       />
     </mesh>
-  );
+  ));
 }
 
 function Ghosts() {

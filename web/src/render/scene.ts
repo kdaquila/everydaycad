@@ -37,6 +37,8 @@ import { clearFor, lightFor, pictureOfRoom } from "./room";
 export interface Subject {
   parts: { solid: Solid; look: Look }[];
   light: Light;
+  /** How far that is turned around the vertical axis, in degrees. */
+  lightAngle: number;
   pose: Pose;
   isOrthographic: boolean;
   /** The ball around all parts, and how low they go. */
@@ -207,10 +209,10 @@ function seenThrough(look: Look, onGround: Color, behind: Color): Look {
 
 /** A scene of its own, as the 3D view changes its shaders and mixes colors in its own way. */
 export function makeScene(subject: Subject, thread?: ThreadPictures) {
-  const { parts, light, around, background } = subject;
+  const { parts, light, lightAngle, around, background } = subject;
   const scene = new Scene();
   const camera = cameraOf(subject);
-  const { picture, width, height, onGround } = pictureOfRoom(light);
+  const { picture, width, height, onGround } = pictureOfRoom(light, lightAngle);
   const room = new DataTexture(picture, width, height, RGBAFormat, FloatType);
   room.mapping = EquirectangularReflectionMapping;
   room.minFilter = room.magFilter = LinearFilter;

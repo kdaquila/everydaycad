@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type KeyboardEvent, useRef } from "react";
 
 import { type CommandId, commandOf, runCommand } from "@/commands/commands";
 import { Button } from "@/components/ui/button";
@@ -54,26 +54,31 @@ function Choice<Value extends string>({
   );
 }
 
-/** A share of something, in percent. */
-function Share({
+/** A whole number in a range. */
+function Slider({
   name,
   value,
-  min,
-  step,
+  min = 0,
+  max = 100,
+  step = 1,
+  unit = "%",
   whyNot,
   onStart,
+  onKeyDown,
   onChange,
 }: {
   name: string;
   value: number;
-  min: number;
-  step: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
   whyNot?: string;
   /** Before a drag, or when the keyboard gets there. */
   onStart?: () => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
   onChange: (value: number) => void;
 }) {
-  const percent = Math.round(value * 100);
   return (
     <Setting name={name} whyNot={whyNot}>
       <div className={row}>
@@ -84,19 +89,21 @@ function Share({
           <input
             type="range"
             aria-label={name}
-            aria-valuetext={`${percent}%`}
+            aria-valuetext={`${value}${unit}`}
             className="w-0 flex-1 accent-accent disabled:pointer-events-none"
             min={min}
-            max={100}
+            max={max}
             step={step}
             disabled={Boolean(whyNot)}
-            value={percent}
+            value={value}
             onPointerDown={onStart}
             onFocus={onStart}
-            onChange={({ target }) => onChange(Number(target.value) / 100)}
+            onKeyDown={onKeyDown}
+            onChange={({ target }) => onChange(Number(target.value))}
           />
           <span aria-hidden className="w-10 text-right tabular-nums">
-            {percent}%
+            {value}
+            {unit}
           </span>
         </div>
       </div>
@@ -108,33 +115,45 @@ function EdgeStrength() {
   const strength = useView((view) => view.edgeStrength);
   const { whyNot, isOn } = useCommandState(commandOf("edges"));
   return (
-    <Share
+    <Slider
       name="Edge strength"
-      value={strength}
+      value={percent(strength)}
       min={10}
       step={5}
       whyNot={whyNot ?? (isOn ? undefined : "Turn on Edges first.")}
-      onChange={(edgeStrength) => useView.setState({ edgeStrength })}
+      onChange={(now) => useView.setState({ edgeStrength: now / 100 })}
     />
   );
 }
+
+const percent = (share: number) => Math.round(share * 100);
+
+const DOWN = new Set(["ArrowDown", "ArrowLeft", "PageDown", "Home"]);
 
 function Transparency() {
   const transparency = useView((view) => view.transparency);
   const { whyNot } = useCommandState(commandOf("transparency"));
   const before = useRef(transparency);
+  const isGoingDown = useRef(false);
+  const remember = () => (before.current = useView.getState().transparency);
   return (
-    <Share
+    <Slider
       name="Transparency"
-      value={transparency}
-      min={0}
-      step={1}
+      value={percent(transparency)}
       whyNot={whyNot}
-      onStart={() => (before.current = useView.getState().transparency)}
+      onStart={() => {
+        isGoingDown.current = false;
+        remember();
+      }}
+      onKeyDown={({ key }) => {
+        // Going down with the keys is like one drag, which starts with the first of them.
+        if (!DOWN.has(key) || !isGoingDown.current) remember();
+        isGoingDown.current = DOWN.has(key);
+      }}
       onChange={(now) =>
         // Dragged down to 0, it comes back as it was before the drag, and not as the last 1%.
         useView.setState({
-          transparency: now,
+          transparency: now / 100,
           ...(!now && before.current && { lastTransparency: before.current }),
         })
       }
@@ -160,6 +179,21 @@ function LightField() {
         />
       </div>
     </Setting>
+  );
+}
+
+function LightAngle() {
+  const angle = useView((view) => view.lightAngle);
+  const { whyNot } = useCommandState(commandOf("studio"));
+  return (
+    <Slider
+      name="Light angle"
+      value={angle}
+      max={360}
+      unit="°"
+      whyNot={whyNot}
+      onChange={(lightAngle) => useView.setState({ lightAngle })}
+    />
   );
 }
 
@@ -217,6 +251,7 @@ export function DisplayMenu() {
             ]}
           />
           <LightField />
+          <LightAngle />
           <Transparency />
           {canRender && (
             <>

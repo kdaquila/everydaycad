@@ -107,13 +107,24 @@ test.each([
 });
 
 test("from Simple it goes to Realistic first, and the menu makes room for the picture", async () => {
-  useView.setState({ shading: "simple", transparency: 0.5 });
+  useView.setState({ shading: "simple", transparency: 0.5, lightAngle: 90 });
   await start();
   expect(useView.getState().shading).toBe("realistic");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(startTracing.mock.calls[0]![0].parts[0]!.look.opacity).toBe(0.5);
+  expect(startTracing.mock.calls[0]![0].lightAngle).toBe(90);
   // The command doesn't close it again. That is only for its own button.
   expect(whyNotRun(commandOf("snapshot"))).toBe("Close the snapshot first.");
+});
+
+test("Alt+Z works beside the open menu, and other keys stay with it", async () => {
+  await open();
+  const display = await openDisplay();
+  const slider = display.getByRole("slider", { name: "Transparency" });
+  fireEvent.keyDown(slider, { key: "z", code: "KeyZ", altKey: true });
+  expect(useView.getState().transparency).toBe(0.58);
+  fireEvent.keyDown(slider, { key: "Home", code: "Home" });
+  expect(useView.getState().transparency).toBe(0.58);
 });
 
 test("it is in the menu and the search, and says so when it would be empty", async () => {
