@@ -296,3 +296,18 @@ test.each([false, true])("a thread leans along its turns (left-handed: %s)", (is
     expect(Math.sign(around)).toBe(isLeft ? 1 : -1);
   }
 });
+
+test("close up, a thread has real grooves in a render", () => {
+  const solid = rodForTest("rod", "screw");
+  const pictures = { normal: new Texture(), shade: new Texture() };
+  const pose = { target: new Vector3(0, 0, 15), distance: 20, yaw: 0.5, pitch: 0.2 };
+  const parts = [{ solid, look: lookOf(null, "steel") }];
+  const [smooth, grooves, ...others] = meshes(makeScene(subject({ parts, pose }), pictures));
+  expect(others).toHaveLength(1); // The ground.
+  expect(surface(grooves)).toMatchObject({ map: pictures.shade, normalMap: null });
+  // They take the place of the threaded side, which is two triangles for each of its 24 pieces.
+  expect(smooth!.geometry.index!.count).toBe(solid.triangles.length - 24 * 6);
+  grooves!.geometry.applyMatrix4(grooves!.matrix).computeBoundingBox();
+  const { min, max } = grooves!.geometry.boundingBox!;
+  expect([min.z, max.z]).toEqual([expect.closeTo(10), expect.closeTo(20)]);
+});
