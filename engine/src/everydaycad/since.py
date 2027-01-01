@@ -13,6 +13,7 @@ import json
 import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from itertools import chain
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import (
@@ -164,9 +165,15 @@ def needed_by(file: EcadFile, since: Facts | None = None) -> str | None:
     newer = releases and {fact for fact in since if since[fact] in releases}
     if not newer:
         return None
-    used = newer.intersection(used_in(file, since))
-    used |= {fact for fact in newer & BY_HAND.keys() if BY_HAND[fact](file)}
-    return max((since[fact] for fact in used), key=order, default=None)
+    by_hand = (fact for fact in newer & BY_HAND.keys() if BY_HAND[fact](file))
+    latest = order(newest(since))
+    needed = None
+    for fact in chain(used_in(file, since), by_hand):
+        if fact in newer and (not needed or order(since[fact]) > order(needed)):
+            needed = since[fact]
+            if order(needed) == latest:
+                break  # Nothing else in the file can change that.
+    return needed
 
 
 def used_in(thing: BaseModel, since: Facts) -> Iterator[str]:
