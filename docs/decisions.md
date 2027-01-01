@@ -198,7 +198,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 - Extrude can do all that Quick hole does: under More it can get narrower or wider, and have other widths on the way. Quick hole is a shortcut to there, and leaves an ordinary sketch and an ordinary Extrude.
 - Thread marks a round face as threaded, on a rod or in a hole. The shape stays a plain cylinder, and a thread pattern shows on it. It is a step of its own, and not an option of Extrude. For a real thread, use Sweep along a helix.
   - Close up, in Realistic and in Render, it shows real grooves. They are only for show: the part stays a plain cylinder for everything else, and for files and pictures from Python.
-  - Only a plain, whole cylinder has them. Where there is a slot, a flat or a hole in the threaded length, the flat pattern stays. Tapered and rounded ends have no grooves.
+  - Only a plain, whole cylinder has them. Where there is a slot, a flat or a hole in the threaded length, or a wall too thin for grooves, the flat pattern stays. Tapered and rounded ends have no grooves.
   - Threads never have to match. Those of a bolt and its nut may cross in the picture.
 - Extrude gets narrower or wider in one of two ways, and never both:
   - **Taper** leans every wall by the same angle. The shape of the cross section changes a bit, so an ellipse doesn't stay an exact one. Holes in the outline do the opposite of its outside.

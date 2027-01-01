@@ -166,6 +166,40 @@ test("a coarse thread on a thin rod stays flat, as its grooves would meet", () =
   expect(roundThreads(coarse(holeForTest(), 4))).toHaveLength(1);
 });
 
+const extended = (values: Float32Array, more: number[]) => new Float32Array([...values, ...more]);
+
+/** With a flat wall beside it, that far from the axis and between two heights. It is one big triangle. */
+function withWall(solid: Solid, far: number, [low, high]: [number, number]): Solid {
+  const first = solid.positions.length / 3;
+  const wall = {
+    ...solid.faces[1]!,
+    name: "wall",
+    start: solid.triangles.length / 3,
+    triangles: 1,
+  };
+  return {
+    ...solid,
+    positions: extended(solid.positions, [far, -90, low, far, 90, low, far, 0, high]),
+    normals: extended(solid.normals, [1, 0, 0, 1, 0, 0, 1, 0, 0]),
+    turns: extended(solid.turns!, [0, 0, 0, 0, 0, 0]),
+    triangles: new Uint32Array([...solid.triangles, first, first + 1, first + 2]),
+    faces: [...solid.faces, wall],
+  };
+}
+
+test("where the wall is thinner than the grooves are deep, the thread stays flat", () => {
+  // The thread is from 10 to 20, and its grooves are 0.55 deep.
+  const hole = holeForTest();
+  expect(roundThreads(withWall(hole, 3.5, [0, 30]))).toEqual([]);
+  expect(roundThreads(withWall(hole, 3.6, [0, 30]))).toHaveLength(1);
+  // Only beside the thread does it matter.
+  expect(roundThreads(withWall(hole, 3.5, [-20, 10]))).toHaveLength(1);
+  // The same inside of a rod, and what is beside that is out of the way.
+  const rod = rodForTest("rod", "screw");
+  expect(roundThreads(withWall(rod, 2.6, [9, 10.5]))).toEqual([]);
+  expect(roundThreads(withWall(rod, 3.1, [0, 30]))).toHaveLength(1);
+});
+
 test("grooves are freed once nobody draws them", () => {
   const [thread] = roundThreads(rodForTest("rod", "screw"));
   const grooves = groovesOf(thread!);

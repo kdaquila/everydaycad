@@ -11,6 +11,8 @@ import {
 
 import { type Face, type Solid, threadStart } from "@/server/shapes";
 
+import { groovesFit } from "./groovesFit";
+
 /*
  * Real grooves for a thread that is close to the camera. They are only ever drawn: the part stays a plain cylinder, and
  * the mouse, the edges and a section view go by that.
@@ -240,7 +242,8 @@ export function roundThreads(solid: Solid): RoundThread[] {
           wholeThread(solid, index, corners),
         );
         const whole = made.filter((each) => each !== undefined);
-        return whole.length === made.length ? whole : [];
+        const fits = (each: RoundThread) => groovesFit(solid, each, DEPTH * each.pitch);
+        return whole.length === made.length && whole.every(fits) ? whole : [];
       })
     : [];
   found.set(solid, threads);
