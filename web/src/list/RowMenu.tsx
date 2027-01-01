@@ -1,11 +1,9 @@
 import { isMoved } from "@/move/placing";
-import { commandOf, type CommandId, runCommand, whyNotRun } from "@/commands/commands";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import type { IconName } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { isGroundOn } from "@/grouping/ground";
 import { editRigidGroup } from "@/grouping/mode";
@@ -21,23 +19,10 @@ import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
 import { itemsOf, rowsIn } from "@/steps/rows";
 
 import { openerOf, showStepsOf, startDescribing } from "./actions";
+import { CommandAction } from "./CommandAction";
 import { jointKey, outlineOf, partKey, partThing, rigidGroupKey } from "./rows";
 import { type ListName, setFolded, useList } from "./state";
-
-/** Commands work on what is selected, and opening the menu selects its row. */
-function CommandAction({ id, name, icon }: { id: CommandId; name?: string; icon?: IconName }) {
-  const command = commandOf(id);
-  return (
-    <MenuAction
-      icon={icon ?? command.icon}
-      name={name ?? command.name}
-      shortcut={command.keys?.[0]}
-      help={command.help}
-      whyNot={whyNotRun(command)}
-      onClick={() => runCommand(command)}
-    />
-  );
-}
+import { MaterialAction } from "./ThingMenu";
 
 /** Shows the part that a copy was made of, also if that is in another document. */
 function GoToOriginal({ original }: { original: string }) {
@@ -156,7 +141,7 @@ export function RowMenu({ list }: { list: ListName }) {
             name={kind === "group" ? "Ungroup" : "Take out of the group"}
           />
         )}
-        {kind === "part" && <CommandAction id="material" />}
+        {kind === "part" && <MaterialAction x={x} y={y} />}
         {kind === "part" && <CommandAction id="movePart" />}
         {kind === "part" && (
           <CommandAction id="ground" name={isGroundOn() ? "Unground" : "Ground"} />

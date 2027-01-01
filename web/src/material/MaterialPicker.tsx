@@ -1,6 +1,8 @@
+import { cn } from "cn";
 import {
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type RefObject,
   useEffect,
   useRef,
@@ -11,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { BuiltInMaterial, EcadFile, Material } from "@/format";
-import { LabelledRow } from "@/pieces/fields";
 import { Icon } from "@/pieces/Icon";
 import { aboutBuiltIn, BUILT_IN, lookOf, materialName } from "@/state/materials";
 import { useBalls } from "@/view/swatches";
@@ -70,7 +71,7 @@ export interface Choice {
   isOn: boolean;
 }
 
-interface Group {
+export interface Group {
   title: string;
   choices: Choice[];
 }
@@ -213,25 +214,9 @@ function Swatches({
   );
 }
 
-/** A field that shows a material, and opens all that there are to pick from. */
-export function PickerField({
-  label,
-  file,
-  shown,
-  name,
-  note,
-  groups,
-  onCustom,
-  onPick,
-  onMenu,
-}: {
-  label: string;
+/** What there is to pick from, and what happens then. */
+export interface Picking {
   file: EcadFile;
-  /** The one to show, or null if there are several. */
-  shown: Material | null;
-  name: string;
-  /** More about it, which is never cut off. */
-  note?: string;
   /** Only asked for once it is open. */
   groups: () => Group[];
   /** Makes a new one. Without this, there is no button for it. */
@@ -239,91 +224,151 @@ export function PickerField({
   onPick: (material: Choice) => void;
   /** For a right click on one. It closes the picker once something in the menu is picked. */
   onMenu?: (material: Material, x: number, y: number, close: () => void) => void;
+}
+
+/** All materials in a popup, which closes once one is picked. */
+export function Picker({
+  label = "Materials",
+  isOpen,
+  onOpenChange,
+  anchor,
+  picking: { file, groups, onCustom, onPick, onMenu },
+  children,
+}: {
+  label?: string;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  /** Where it opens, if not at what is inside this. */
+  anchor?: { getBoundingClientRect: () => DOMRect };
+  picking: Picking;
+  /** The button that opens it. */
+  children?: ReactNode;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   /** Then the field gets the focus back. After a click, the view has the keys, as everywhere. */
   const isPickedByKey = useRef(false);
-  const look = shown === null ? undefined : lookOf(file, shown);
-  const pictureOf = useBalls(look ? [look] : []);
-  const says = note ? `${name} ${note}` : name;
   const close = ({ detail }: { detail: number }) => {
     isPickedByKey.current = detail === 0;
-    setIsOpen(false);
+    onOpenChange(false);
   };
   return (
-    <LabelledRow stacks label={label}>
-      <Popover
-        open={isOpen}
-        onOpenChange={(open) => {
-          isPickedByKey.current = false;
-          setIsOpen(open);
-        }}
+    <Popover
+      open={isOpen}
+      onOpenChange={(open) => {
+        isPickedByKey.current = false;
+        onOpenChange(open);
+      }}
+    >
+      {children}
+      <PopoverContent
+        anchor={anchor}
+        aria-label={label}
+        onKeyDown={(event) => onPickerKey(event, search.current)}
+        className="flex h-[min(var(--available-height),38rem)] w-104 max-w-(--available-width) min-w-0 flex-col overflow-hidden p-0 outline-none"
+        finalFocus={(closedBy) => closedBy === "keyboard" || isPickedByKey.current}
+        initialFocus={search}
       >
-        <PopoverTrigger
-          aria-label={`${label}: ${says}`}
-          title={says}
-          className="flex min-h-control w-full min-w-0 items-center gap-1.5 rounded-control border border-border bg-input px-1.5 py-0.5 text-left hover:bg-raised aria-expanded:bg-raised"
-        >
-          {look && (
-            <span className="shrink-0">
-              <Ball isSmall picture={pictureOf(look)} color={look.color} />
-            </span>
-          )}
-          {/* Apart from the name, so that a long one never hides the note. */}
-          <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 leading-tight">
-            <span className="line-clamp-2 wrap-anywhere">{name}</span>
-            {note && <span className="text-small text-muted">{note}</span>}
+        <Swatches
+          file={file}
+          groups={groups()}
+          search={search}
+          onCustom={
+            onCustom &&
+            ((event) => {
+              // What it opens has the focus after this.
+              close({ detail: event.detail || 1 });
+              onCustom();
+            })
+          }
+          onPick={(choice, event) => {
+            onPick(choice);
+            close(event);
+          }}
+          onMenu={onMenu && ((material, x, y) => onMenu(material, x, y, () => onOpenChange(false)))}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** A button that shows a material, and opens all that there are to pick from. */
+export function PickerButton({
+  label,
+  title,
+  shown,
+  name,
+  note,
+  className,
+  tabIndex,
+  ...picking
+}: Picking & {
+  label: string;
+  /** What the popup is called. */
+  title?: string;
+  /** The one to show, or null if there are several. */
+  shown: Material | null;
+  name: string;
+  /** More about it, which is never cut off. */
+  note?: string;
+  className?: string;
+  tabIndex?: number;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const look = shown === null ? undefined : lookOf(picking.file, shown);
+  const pictureOf = useBalls(look ? [look] : []);
+  const says = note ? `${name} ${note}` : name;
+  return (
+    <Picker label={title} isOpen={isOpen} onOpenChange={setIsOpen} picking={picking}>
+      <PopoverTrigger
+        aria-label={`${label}: ${says}`}
+        title={says}
+        tabIndex={tabIndex}
+        className={cn(
+          "flex min-h-control w-full min-w-0 items-center gap-1.5 rounded-control border border-border px-1.5 py-0.5 text-left hover:bg-raised aria-expanded:bg-raised",
+          className,
+        )}
+      >
+        {look && (
+          <span className="shrink-0">
+            <Ball isSmall picture={pictureOf(look)} color={look.color} />
           </span>
-          <Icon name="down" />
-        </PopoverTrigger>
-        <PopoverContent
-          aria-label={label === "Finish" ? "Finishes" : "Materials"}
-          onKeyDown={(event) => onPickerKey(event, search.current)}
-          className="flex h-[min(var(--available-height),38rem)] w-104 max-w-(--available-width) min-w-0 flex-col overflow-hidden p-0 outline-none"
-          finalFocus={(closedBy) => closedBy === "keyboard" || isPickedByKey.current}
-          initialFocus={search}
-        >
-          <Swatches
-            file={file}
-            groups={groups()}
-            search={search}
-            onCustom={
-              onCustom &&
-              ((event) => {
-                onCustom();
-                close(event);
-              })
-            }
-            onPick={(choice, event) => {
-              onPick(choice);
-              close(event);
-            }}
-            onMenu={onMenu && ((material, x, y) => onMenu(material, x, y, () => setIsOpen(false)))}
-          />
-        </PopoverContent>
-      </Popover>
-    </LabelledRow>
+        )}
+        {/* Apart from the name, so that a long one never hides the note. */}
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 leading-tight">
+          <span className="line-clamp-2 wrap-anywhere">{name}</span>
+          {note && <span className="text-small text-muted">{note}</span>}
+        </span>
+        <Icon name="down" />
+      </PopoverTrigger>
+    </Picker>
   );
 }
 
 /** What a material that someone made is like in all but its colors. */
-export function FinishField({
+export function BaseButton({
   file,
-  finish,
+  of,
+  base,
   onPick,
+  ...button
 }: {
   file: EcadFile;
-  finish: BuiltInMaterial;
-  onPick: (finish: BuiltInMaterial) => void;
+  /** The name of that material. */
+  of: string;
+  base: BuiltInMaterial;
+  onPick: (base: BuiltInMaterial) => void;
+  className?: string;
+  tabIndex?: number;
 }) {
   return (
-    <PickerField
-      label="Finish"
+    <PickerButton
+      {...button}
+      label={`Base of ${of}`}
+      title="Bases"
       file={file}
-      shown={finish}
-      name={materialName(null, finish)}
-      groups={() => builtInGroups(finish)}
+      shown={base}
+      name={materialName(null, base)}
+      groups={() => builtInGroups(base)}
       onPick={({ material }) => {
         const picked = BUILT_IN.find((it) => it === material);
         if (picked) onPick(picked);

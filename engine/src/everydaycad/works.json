@@ -15,7 +15,7 @@
     },
     {
       "id": "material",
-      "commands": ["material"],
+      "commands": ["materials"],
       "python": ["Part.material", "Part.follows_material"],
       "exact": true,
       "mesh": true

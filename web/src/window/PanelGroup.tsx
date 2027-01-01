@@ -27,6 +27,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
   const group = useGroupRef();
   const element = useRef<HTMLDivElement>(null);
   const open = useWindow((state) => state.open);
+  const isSplit = useWindow((state) => state.shows.under !== undefined);
   const timesPicked = useLayouts((state) => state.timesPicked);
   /** What the panels were last arranged for, and the share that each then got. */
   const arrangedFor = useRef("");
@@ -52,7 +53,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
     return [
       useLayouts.getState().timesPicked,
       orientation === "horizontal" ? box?.width : box?.height,
-      ...mine.map((place) => isOpen[place]),
+      ...mine.map((place) => `${place} ${isOpen[place]}`),
       mine.find((place) => place === opened),
     ].join();
   }, [measure, orientation]);
@@ -92,7 +93,7 @@ export function PanelGroup({ orientation = "horizontal", ...props }: GroupProps)
       group.current?.setLayout({ ...layout, [other]: Math.max(0, 100 - used) }) ?? {};
   }, [group, measure, orientation, reason]);
 
-  useEffect(arrange, [arrange, open, timesPicked]);
+  useEffect(arrange, [arrange, open, isSplit, timesPicked]);
   useEffect(() => {
     // The window can also get larger or smaller.
     const size = new ResizeObserver(arrange);

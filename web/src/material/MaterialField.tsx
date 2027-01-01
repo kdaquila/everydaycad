@@ -1,26 +1,42 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import type { Material } from "@/format";
+import { useSelection } from "@/model/selection";
+import { LabelledRow } from "@/pieces/fields";
 import { MenuAction } from "@/pieces/MenuAction";
-import { customMaterial, setMaterial } from "@/state/file";
-import { isBuiltIn, materialName } from "@/state/materials";
+import { useServer } from "@/server/store";
+import { customMaterial, removeMaterial, setMaterial, useCurrentDocument } from "@/state/file";
+import { isBuiltIn, materialName, materialOn, partsWith } from "@/state/materials";
 
-import { areFollowing, type Chosen, originalOf } from "./chosen";
-import { builtInGroups, PickerField } from "./MaterialPicker";
+import { areFollowing, type Chosen, chosenParts, originalOf, shared } from "./chosen";
+import { builtInGroups, Picker, PickerButton, type Picking } from "./MaterialPicker";
+import { startNaming, useMaterials } from "./state";
 
 /** What a copy has that goes by its original. It is no material, so it can't be the name of one. */
 const AS_ORIGINAL = "";
 
-/** Shows the material of these parts, or that they differ. Click it for all the others. */
-export function MaterialField({
-  material: current,
-  onDelete,
+/** Takes one out of the file. If parts have it, that is a question first. */
+export function askToDelete(material: Material) {
+  const { file } = useServer.getState();
+  if (file && partsWith(file, material).length) useMaterials.setState({ doomed: material });
+  else removeMaterial(material);
+}
+
+/** The material that these parts have, or null if they differ. */
+const materialOf = ({ file, parts }: Chosen) =>
+  shared(parts.map(({ id }) => materialOn(file, id))) ?? null;
+
+/** Whether they are copies that all go by one and the same material of their originals. */
+const isAsOriginal = (chosen: Chosen) =>
+  typeof originalOf(chosen) === "string" && areFollowing(chosen.parts);
+
+/** All that these parts can have. `draw` shows it, and the menu of one of your own comes with that. */
+function Choices({
+  draw,
   ...chosen
 }: Chosen & {
-  /** Null if they have different ones. */
-  material: Material | null;
-  onDelete: (material: Material) => void;
+  draw: (picking: Picking) => ReactNode;
 }) {
   const { file, parts } = chosen;
   const [menu, setMenu] = useState<{
@@ -31,7 +47,8 @@ export function MaterialField({
   }>();
   const ids = parts.map(({ id }) => id);
   const original = originalOf(chosen);
-  const isFollowing = Boolean(original) && areFollowing(parts);
+  const isFollowing = isAsOriginal(chosen);
+  const current = materialOf(chosen);
   const groups = () => {
     const own = (file.materials ?? []).map(({ id, name }) => ({
       material: id,
@@ -54,19 +71,16 @@ export function MaterialField({
   const anchor = menu && { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) };
   return (
     <>
-      <PickerField
-        label="Material"
-        file={file}
-        shown={current}
-        name={current === null ? "Different materials" : materialName(file, current)}
-        note={isFollowing ? "(as original)" : undefined}
-        groups={groups}
-        onCustom={() => customMaterial(ids)}
-        onPick={({ material }) => setMaterial(ids, material || undefined)}
-        onMenu={(material, x, y, close) => {
+      {draw({
+        file,
+        groups,
+        // Its name, base and colors are in the table.
+        onCustom: () => startNaming(customMaterial(ids)),
+        onPick: ({ material }) => setMaterial(ids, material || undefined),
+        onMenu: (material, x, y, close) => {
           if (material && !isBuiltIn(material)) setMenu({ material, x, y, close });
-        }}
-      />
+        },
+      })}
       {menu && (
         <DropdownMenu
           key={`${menu.material} ${menu.x} ${menu.y}`}
@@ -79,12 +93,70 @@ export function MaterialField({
               name="Delete material"
               onClick={() => {
                 menu.close();
-                onDelete(menu.material);
+                askToDelete(menu.material);
               }}
             />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
     </>
+  );
+}
+
+/** Shows the material of these parts, or that they differ. Click it for all the others. */
+export function MaterialField(chosen: Chosen) {
+  const { file } = chosen;
+  const current = materialOf(chosen);
+  const isLost =
+    current !== null && !isBuiltIn(current) && !file.materials?.some(({ id }) => id === current);
+  return (
+    <div>
+      <LabelledRow stacks label="Material">
+        <Choices
+          {...chosen}
+          draw={(picking) => (
+            <PickerButton
+              {...picking}
+              label="Material"
+              shown={current}
+              name={current === null ? "Different materials" : materialName(file, current)}
+              note={isAsOriginal(chosen) ? "(as original)" : undefined}
+              className="bg-input"
+            />
+          )}
+        />
+      </LabelledRow>
+      {isLost && (
+        <p className="mt-1 text-small wrap-anywhere text-error-text">
+          The material “{current}” isn’t in this file. Pick another one.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const closePicker = () => useMaterials.setState({ picking: undefined });
+
+/** All materials for what is selected, where a menu was. */
+export function MaterialPopup() {
+  const at = useMaterials((state) => state.picking);
+  const file = useServer((state) => state.file);
+  const document = useCurrentDocument();
+  const selected = useSelection((state) => state.selected);
+  const parts = at ? chosenParts(document, selected) : [];
+  if (!at || !file || !document || !parts.length) return null;
+  const anchor = { getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) };
+  return (
+    <Choices
+      {...{ file, document, parts }}
+      draw={(picking) => (
+        <Picker
+          isOpen
+          anchor={anchor}
+          onOpenChange={(isOpen) => !isOpen && closePicker()}
+          picking={picking}
+        />
+      )}
+    />
   );
 }

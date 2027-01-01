@@ -10,15 +10,15 @@ import { planCopies } from "./removing";
 export const PANELS = [
   "tools",
   "outline",
-  "material",
   "steps",
   "variables",
+  "materials",
   "history",
   "cameras",
 ] as const;
 export type PanelName = (typeof PANELS)[number];
 
-/** Places that show one panel. "under" is in the same column as "right", below it. */
+/** Places that show one panel. "under" is in the same column as "right", below it, and only there if it has one. */
 export const SIDES = ["left", "right", "under"] as const;
 export type Side = (typeof SIDES)[number];
 
@@ -36,7 +36,7 @@ export const PLACE_SIZES: Record<Place, { usual: number; least: number }> = {
 
 /** Which panel is where. */
 export interface Placing {
-  shows: Record<Side, PanelName>;
+  shows: Record<Exclude<Side, "under">, PanelName> & { under?: PanelName };
   /** The panels at the bottom, in order. */
   tabs: PanelName[];
   /** The tab that is in front. */
@@ -73,8 +73,8 @@ interface WindowState extends Arrangement {
 }
 
 const start: WindowState = {
-  shows: { left: "tools", right: "outline", under: "material" },
-  tabs: ["steps", "variables", "history", "cameras"],
+  shows: { left: "tools", right: "outline" },
+  tabs: ["steps", "variables", "materials", "history", "cameras"],
   front: "steps",
   open: { left: true, right: true, under: false, bottom: true },
   sizes: {},
@@ -147,13 +147,43 @@ export function isShown(name: PanelName, state: WindowState = get()) {
 export function choosePanel(side: Side, name: PanelName) {
   const { shows, tabs, front } = get();
   const old = shows[side];
+  if (!old) return;
   const swap = (each: PanelName) => (each === name ? old : each === old ? name : each);
   set({
-    shows: { left: swap(shows.left), right: swap(shows.right), under: swap(shows.under) },
+    shows: {
+      left: swap(shows.left),
+      right: swap(shows.right),
+      ...(shows.under && { under: swap(shows.under) }),
+    },
     tabs: tabs.map(swap),
     front: swap(front),
   });
   showPanel(name);
+}
+
+/** Puts a second panel in the column on the right. Its name is a menu, so any other can take its place. */
+export function addUnder() {
+  const { shows, tabs, front } = get();
+  const name = tabs.find((each) => each !== front);
+  if (shows.under || !name) return;
+  set({ shows: { ...shows, under: name }, tabs: tabs.filter((each) => each !== name) });
+  showPanel(name);
+}
+
+/** Gives its room to the one above it. What was there becomes a tab at the bottom. */
+export function removeUnder() {
+  const { shows, tabs } = get();
+  const { under, ...others } = shows;
+  if (!under) return;
+  set({ shows: others, tabs: withTab(tabs, under) });
+  setPlace("under", false);
+}
+
+/** The tabs with one more, which comes before those that it is usually before. */
+export function withTab(tabs: PanelName[], name: PanelName): PanelName[] {
+  const later = start.tabs.slice(start.tabs.indexOf(name) + 1);
+  const at = start.tabs.includes(name) ? tabs.findIndex((each) => later.includes(each)) : -1;
+  return tabs.toSpliced(at < 0 ? tabs.length : at, 0, name);
 }
 
 /** Keeps whether there was room for a place. */

@@ -13,6 +13,7 @@ import {
   SIDES,
   startingWindow,
   useWindow,
+  withTab,
 } from "./window";
 
 /**
@@ -71,28 +72,29 @@ function fromBefore(kept: Record<string, unknown>) {
 /** Puts every panel in exactly one place, whatever was kept. */
 function placingFrom(kept: Record<string, unknown>): Placing {
   const usual = startingWindow(Infinity);
-  const keptShows = isObject(kept.shows) ? kept.shows : {};
-  const keptTabs: unknown[] = Array.isArray(kept.tabs) ? kept.tabs : [];
+  // The Material panel was at the right, where it was mostly in the way. Its tab at the bottom took its place.
+  const now = (name: unknown) => (name === "material" ? "materials" : name);
+  const keptShows = isObject(kept.shows) ? { ...kept.shows } : {};
+  if (keptShows.under === "material") delete keptShows.under;
+  const keptTabs: unknown[] = Array.isArray(kept.tabs) ? kept.tabs.map(now) : [];
   let left: PanelName[] = [...PANELS];
   const take = (wanted: unknown) => {
     const found = left.find((name) => name === wanted);
     left = left.filter((name) => name !== found);
     return found;
   };
-  const kepts = SIDES.map((side) => [side, take(keptShows[side])] as const);
-  const shows = { ...usual.shows };
-  for (const [side, found] of kepts)
-    shows[side] = found ?? take(usual.shows[side]) ?? left.shift()!;
-  const tabs = [...keptTabs].flatMap((name) => take(name) ?? []);
+  const [keptLeft, keptRight, under] = SIDES.map((side) => take(now(keptShows[side])));
+  const shows = {
+    left: keptLeft ?? take(usual.shows.left) ?? left.shift()!,
+    right: keptRight ?? take(usual.shows.right) ?? left.shift()!,
+    ...(under && { under }),
+  };
+  let tabs = keptTabs.flatMap((name) => take(name) ?? []);
   // One that is newer than what was kept comes before those that it is usually before.
   for (const name of [...usual.tabs, ...PANELS]) {
-    const found = take(name);
-    if (!found) continue;
-    const later = usual.tabs.slice(usual.tabs.indexOf(found) + 1);
-    const at = usual.tabs.includes(found) ? tabs.findIndex((each) => later.includes(each)) : -1;
-    tabs.splice(at < 0 ? tabs.length : at, 0, found);
+    if (take(name)) tabs = withTab(tabs, name);
   }
-  return { shows, tabs, front: tabs.find((name) => name === kept.front) ?? tabs[0]! };
+  return { shows, tabs, front: tabs.find((name) => name === now(kept.front)) ?? tabs[0]! };
 }
 
 /** Uses what it can of what was kept, which may be damaged or from another version. */

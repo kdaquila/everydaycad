@@ -7,11 +7,11 @@
     { "name": "thickness", "value": 3 }
   ],
   "materials": [
-    { "id": "gray", "name": "Gray", "finish": "plain", "color": "#8a8f98" },
-    { "id": "red", "name": "Red", "finish": "plain", "color": "#c0392b" },
-    { "id": "yellow", "name": "Yellow", "finish": "plain", "color": "#d9a441" },
-    { "id": "brown", "name": "Brown", "finish": "plain", "color": "#9a6b45" },
-    { "id": "cream", "name": "Cream", "finish": "plain", "color": "#d5cbb4" }
+    { "id": "gray", "name": "Gray", "base": "plain", "color": "#8a8f98" },
+    { "id": "red", "name": "Red", "base": "plain", "color": "#c0392b" },
+    { "id": "yellow", "name": "Yellow", "base": "plain", "color": "#d9a441" },
+    { "id": "brown", "name": "Brown", "base": "plain", "color": "#9a6b45" },
+    { "id": "cream", "name": "Cream", "base": "plain", "color": "#d5cbb4" }
   ],
   "documents": [
     {

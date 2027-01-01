@@ -38,6 +38,7 @@ import { whyNotWith } from "@/model/works";
 import { isMoving, useMove } from "@/move/state";
 import { openerOf, selectRow, showMenu } from "@/list/actions";
 import { stepKey, stepThing } from "@/list/rows";
+import { showThingMenu } from "@/list/ThingMenu";
 import { rememberClick } from "@/model/lastClick";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
@@ -276,9 +277,12 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (thing) select({ kind: "part", part: thing.part, name: "" });
     };
     const onMenu = (event: MouseEvent) => {
-      if (isSketching() || takerOf()) return;
+      if (isSketching() || isPickingAgain() || takerOf()) return;
+      const { clientX: x, clientY: y } = event;
       const sketch = sketchAt(element, event);
-      if (sketch) showMenu(rowOf(sketch), event.clientX, event.clientY);
+      const thing = sketch ? null : pickAt(element, event);
+      if (sketch) showMenu(rowOf(sketch), x, y);
+      else if (thing) showThingMenu(thing, x, y);
     };
 
     const listeners = new AbortController();

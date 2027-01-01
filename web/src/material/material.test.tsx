@@ -15,7 +15,12 @@ import { isAllOf } from "@/view/Parts";
 import { useView } from "@/view/view";
 
 import { isFound } from "./finding";
-import { MaterialPanel } from "./MaterialPanel";
+import { DeleteMaterial } from "./DeleteMaterial";
+import { MaterialPopup } from "./MaterialField";
+import { MaterialsPanel } from "./MaterialsPanel";
+import { PartsPanel } from "./PartsPanel";
+import { AT_FIRST } from "./sorting";
+import { useMaterials } from "./state";
 import { useTrying } from "./trying";
 
 const withParts = (materials: OwnMaterial[], ...parts: Part[]): EcadFile => {
@@ -32,11 +37,33 @@ const leg: Part = { id: "leg", name: "Leg", material: "red" };
 const red: OwnMaterial = {
   id: "red",
   name: "Red plastic",
-  finish: "plastic",
+  base: "plastic",
   color: "#c0392b",
 };
 
-const renderPanel = () => render(<MaterialPanel />);
+const renderPanel = () =>
+  render(
+    <>
+      <PartsPanel />
+      <MaterialsPanel />
+      <MaterialPopup />
+      <DeleteMaterial />
+    </>,
+  );
+const table = () => within(screen.getByRole("grid", { name: "Materials" }));
+const row = (name: string) => table().getByRole("row", { name });
+/** The names of the rows, from the top. */
+const rows = () =>
+  table()
+    .getAllByRole("row")
+    .slice(1)
+    .map((it) => it.ariaLabel);
+const head = (name: string) => table().getByRole("button", { name });
+/** Clicks a line in the menu of a row. */
+const choose = async (from: string, name: string) => {
+  fireEvent.contextMenu(row(from));
+  fireEvent.click(await screen.findByRole("menuitem", { name: new RegExp(`^${name}`) }));
+};
 const parts = () => openFile()?.documents[0]?.parts;
 const own = () => openFile()?.materials;
 const button = (name: string) => screen.getByRole("button", { name });
@@ -62,8 +89,12 @@ const listed = () =>
       ]),
   );
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
-const nameField = () => screen.getByLabelText<HTMLInputElement>("Name");
-const colorOf = (section: string) => screen.getByLabelText<HTMLInputElement>(`${section} color`);
+const nameField = (name = "Red plastic") =>
+  screen.getByLabelText<HTMLInputElement>(`Name of ${name}`);
+const colorOf = (section: string) =>
+  screen.getByLabelText<HTMLInputElement>(`${section} color of Red plastic`);
+const baseField = (name = "Red plastic") =>
+  screen.getByRole("button", { name: new RegExp(`^Base of ${name}: `) });
 const pick = (part: string, add = false) =>
   act(() => select({ kind: "part", part, name: "" }, add));
 /** Picks a color in the window for that, and closes it. */
@@ -76,22 +107,23 @@ function give(section: string, color: string) {
 beforeEach(() => {
   openForTest(withParts([red], base, arm, leg));
   select(null);
-  showPanel("material");
+  useMaterials.setState({ sort: AT_FIRST, typed: "", naming: undefined, doomed: undefined });
+  showPanel("materials");
   useView.setState({ shading: "simple", light: "studio" });
 });
 afterEach(cleanup);
 
 test("a material goes on every selected part in one step", () => {
   renderPanel();
-  expect(screen.getByText("No part selected")).toBeDefined();
+  expect(screen.queryByRole("region", { name: "Selected parts" })).toBeNull();
 
   pick("base");
   pick("arm", true);
-  expect(screen.getByText("2 parts")).toBeDefined();
+  const panel = within(screen.getByRole("region", { name: "Selected parts" }));
+  expect(panel.getByText("2 parts")).toBeDefined();
   expect(field().textContent).toBe("Different materials");
-  expect(screen.queryByLabelText("Simple color")).toBeNull();
   expect(ball("Plain")).toBeDefined();
-  expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+  expect(within(grid()!).queryByRole("button", { pressed: true })).toBeNull();
 
   fireEvent.click(ball("Cast iron"));
   expect(grid()).toBeNull();
@@ -219,16 +251,6 @@ test("picking the one that a part has is nothing to undo", () => {
   expect(openFile()).toBe(before);
 });
 
-test("one that is built in shows its name and nothing to change", () => {
-  renderPanel();
-  pick("base");
-  expect(field().textContent).toBe("Plain");
-  expect(screen.getByText(/This one can’t be changed/)).toBeDefined();
-  for (const role of ["slider", "textbox"]) expect(screen.queryByRole(role)).toBeNull();
-  expect(screen.queryByLabelText("Realistic color")).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Finish/ })).toBeNull();
-});
-
 test("Custom material makes one for the selected parts, and shows it", () => {
   renderPanel();
   pick("base");
@@ -236,32 +258,31 @@ test("Custom material makes one for the selected parts, and shows it", () => {
   fireEvent.click(field());
   fireEvent.click(button("Custom material"));
   expect(grid()).toBeNull();
-  const made = { id: "custom-material", name: "Custom material", finish: "plain" };
+  const made = { id: "custom-material", name: "Custom material", base: "plain" };
   const { color } = lookOf(null, "plain");
   expect(own()).toEqual([red, { ...made, color }]);
   expect(parts()?.map(({ material }) => material)).toEqual([made.id, made.id, "red"]);
-  expect(nameField().value).toBe("Custom material");
-  expect(finishField().textContent).toBe("Plain");
-  expect(screen.getByText("Used by 2 parts")).toBeDefined();
+  expect(nameField("Custom material").value).toBe("Custom material");
+  expect(baseField("Custom material").textContent).toBe("Plain");
+  expect(rows()[0]).toBe("Custom material");
+  expect(within(row("Custom material")).getByRole("button", { name: "2 parts" })).toBeDefined();
   act(() => void undo()); // All of it is one step.
   expect(own()).toEqual([red]);
   expect(parts()).toEqual([base, arm, leg]);
 });
 
-const finishField = () => screen.getByRole("button", { name: /^Finish: / });
-
-test("another finish changes every part that has it, and keeps the colors", () => {
+test("another base changes every part that has it, and keeps the colors", () => {
   renderPanel();
   pick("arm");
-  expect(finishField().textContent).toBe("Plastic");
-  fireEvent.click(finishField());
-  const picker = within(screen.getByRole("dialog", { name: "Finishes" }));
+  expect(baseField().textContent).toBe("Plastic");
+  fireEvent.click(baseField());
+  const picker = within(screen.getByRole("dialog", { name: "Bases" }));
   // Only those that are built in can be one.
   expect(picker.queryByRole("button", { name: "Red plastic" })).toBeNull();
   expect(picker.queryByRole("button", { name: "Custom material" })).toBeNull();
   expect(picker.getByRole("button", { name: "Plastic" }).ariaPressed).toBe("true");
   fireEvent.click(picker.getByRole("button", { name: "Varnished spruce" }));
-  expect(own()).toEqual([{ ...red, finish: "varnished spruce" }]);
+  expect(own()).toEqual([{ ...red, base: "varnished spruce" }]);
   expect(parts()).toEqual([base, arm, leg]);
   const { color, coat } = lookOf(openFile(), "red");
   expect(color).toBe("#c0392b");
@@ -270,7 +291,7 @@ test("another finish changes every part that has it, and keeps the colors", () =
   expect(own()).toEqual([red]);
 });
 
-test("the color for Simple is that of Realistic until it is set", () => {
+test("the color for Simple is that of Realistic until it is set", async () => {
   renderPanel();
   pick("arm");
   give("Realistic", "#aa0000");
@@ -278,14 +299,12 @@ test("the color for Simple is that of Realistic until it is set", () => {
   give("Simple", "#00aa00");
   expect(own()).toEqual([{ ...red, color: "#aa0000", shaded_color: "#00aa00" }]);
   expect(colorOf("Realistic").value).toBe("#aa0000");
-  fireEvent.click(button("Same color for Simple"));
+  await choose("Red plastic", "Same color for Simple");
   expect(own()).toEqual([{ ...red, color: "#aa0000" }]);
 });
 
 test("a color shows on every part that has it while it is picked, and is saved once", () => {
   renderPanel();
-  pick("arm");
-  expect(screen.getByText("Used by 2 parts")).toBeDefined();
   const before = openFile();
   const input = colorOf("Realistic");
   expect(input.value).toBe("#c0392b");
@@ -329,14 +348,26 @@ test("Esc in the color window changes nothing", () => {
   expect(openFile()).toBe(before);
 });
 
-test("a separate copy is for the selected part only", () => {
+test("a separate copy is for the selected part only", async () => {
   renderPanel();
   pick("arm");
-  fireEvent.click(button("Make a separate copy"));
+  await choose("Red plastic", "Make a separate copy");
   expect(own()).toEqual([red, { ...red, id: "red-plastic-2", name: "Red plastic 2" }]);
   expect(parts()?.map(({ material }) => material)).toEqual(["plain", "red-plastic-2", "red"]);
-  expect(screen.getByText("Used by 1 part")).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Make a separate copy" })).toBeNull();
+  expect(rows()[0]).toBe("Red plastic 2");
+});
+
+test("one that is built in has nothing to change, but can be copied to customize", async () => {
+  renderPanel();
+  pick("base");
+  const brass = within(row("Brass"));
+  for (const role of ["textbox", "slider"]) expect(brass.queryByRole(role)).toBeNull();
+  expect(brass.queryByRole("button", { name: /^Base/ })).toBeNull();
+  await choose("Brass", "Copy to customize");
+  const { color } = lookOf(null, "brass");
+  expect(own()).toEqual([red, { id: "brass-2", name: "Brass 2", base: "brass", color }]);
+  expect(parts()).toEqual([base, arm, leg]); // Parts only get it when you say so.
+  await waitFor(() => expect(document.activeElement).toBe(nameField("Brass 2")));
 });
 
 test("one of your own can get another name, but not an empty one", () => {
@@ -349,27 +380,30 @@ test("one of your own can get another name, but not an empty one", () => {
   call("  ");
   expect(nameField().value).toBe("Red plastic");
   expect(own()).toEqual([red]);
+  fireEvent.change(nameField(), { target: { value: "Gone" } });
+  fireEvent.keyDown(nameField(), { key: "Escape" });
+  expect(own()).toEqual([red]);
   call(" Rubber ");
   expect(own()).toEqual([{ ...red, name: "Rubber" }]);
   expect(field().textContent).toBe("Rubber");
 });
 
-test("deleting one names its parts, and puts them on the plain one", () => {
+test("deleting one names its parts, and puts them on the plain one", async () => {
   renderPanel();
   pick("arm");
-  fireEvent.click(button("Delete material"));
-  const question = within(screen.getByRole("alertdialog", { name: "Delete Red plastic?" }));
+  await choose("Red plastic", "Delete");
+  const question = within(screen.getByRole("dialog", { name: "Delete Red plastic?" }));
   expect(question.getAllByRole("listitem").map((it) => it.textContent)).toEqual(["Arm", "Leg"]);
   fireEvent.click(question.getByRole("button", { name: "Keep it" }));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(own()).toEqual([red]);
 
-  fireEvent.click(button("Delete material"));
+  await choose("Red plastic", "Delete");
   fireEvent.keyDown(button("Delete"), { key: "Escape" });
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(own()).toEqual([red]);
 
-  fireEvent.click(button("Delete material"));
+  await choose("Red plastic", "Delete");
   fireEvent.click(button("Delete"));
   expect(openFile()).not.toHaveProperty("materials");
   expect(parts()?.map(({ material }) => material)).toEqual(["plain", "plain", "plain"]);
@@ -387,7 +421,7 @@ test("one that no part has goes right away", async () => {
   fireEvent.contextMenu(ball("Red plastic"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete material" }));
   expect(own()).toBeUndefined();
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(grid()).toBeNull();
 });
 
@@ -399,7 +433,7 @@ test("a copy has the material of its original until it gets another one", () => 
   // Not inside of the name, which is cut short if it is long.
   expect(within(field()).getByText("Red plastic").textContent).toBe("Red plastic");
   expect(within(field()).getByText("(as original)")).toBeDefined();
-  expect(screen.getByText("Used by 2 parts")).toBeDefined();
+  expect(button("2 parts")).toBeDefined();
   expect(ball("As original").ariaPressed).toBe("true");
   expect(ball("Red plastic").ariaPressed).toBe("false");
   fireEvent.click(ball("Brass"));
@@ -438,32 +472,13 @@ test("copies of parts with different materials go back to their originals togeth
   expect(within(grid()!).queryByRole("button", { name: "As original" })).toBeNull();
 });
 
-test("copies that follow the selected part count as part of it", () => {
-  const file = withParts([red], base, arm);
-  const { id } = file.documents[0]!;
-  const inserted = ["base", "arm"].reduce(
-    (before, original) => addInsert(before, id, { original, name: `${original} copy` }),
-    file,
-  );
-  openForTest(inserted);
-  renderPanel();
-  // A separate one would take the copy along, so nothing would be separate.
-  pick("arm");
-  expect(screen.getByText("Used by 2 parts")).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Make a separate copy" })).toBeNull();
-
-  pick("arm-copy");
-  fireEvent.click(button("Make a separate copy"));
-  expect(materialOn(openFile(), "arm-copy")).toBe("red-plastic-2");
-  expect(materialOn(openFile(), "arm")).toBe("red");
-});
-
 test("a material that is gone is said, and another one can be picked", () => {
   openForTest(withParts([], arm));
   renderPanel();
+  pick("arm");
   expect(screen.getByText(/isn’t in this file/)).toBeDefined();
   expect(lookOf(openFile(), "red")).toEqual(lookOf(null, "plain"));
-  fireEvent.click(ball("Brass")); // With only one part there is nothing to select first.
+  fireEvent.click(ball("Brass"));
   expect(parts()).toEqual([{ ...arm, material: "brass" }]);
 });
 

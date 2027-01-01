@@ -4,20 +4,37 @@ import type { ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ResizablePanel } from "@/components/ui/resizable";
 import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
-import { choosePanel, PANELS, type Side, useWindow } from "@/state/window";
+import {
+  addUnder,
+  choosePanel,
+  PANELS,
+  removeUnder,
+  type Side,
+  type PanelName,
+  useWindow,
+} from "@/state/window";
 
 import { FoldButton } from "./FoldButton";
 import { panels } from "./panels";
 import { usePlace } from "./usePlace";
 
 /** The name of the panel at a side. Click it to show another one there. */
-function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
-  const shown = useWindow((state) => state.shows[side]);
+function PanelMenu({
+  side,
+  shown,
+  isSideways,
+}: {
+  side: Side;
+  shown: PanelName;
+  isSideways: boolean;
+}) {
+  const isSplit = useWindow((state) => state.shows.under !== undefined);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -42,6 +59,23 @@ function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
             onClick={() => choosePanel(side, name)}
           />
         ))}
+        {(side === "under" || (side === "right" && !isSplit)) && <DropdownMenuSeparator />}
+        {side === "right" && !isSplit && (
+          <MenuAction
+            icon="plus"
+            name="Second panel below"
+            help="Splits this side in two. The name of the new panel is a menu too."
+            onClick={addUnder}
+          />
+        )}
+        {side === "under" && (
+          <MenuAction
+            icon="close"
+            name="Move to the bottom"
+            help="Makes this a tab at the bottom, and the panel above it gets the room."
+            onClick={removeUnder}
+          />
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -50,8 +84,10 @@ function PanelMenu({ side, isSideways }: { side: Side; isSideways: boolean }) {
 /** A place at the side of the window for one panel, which can be resized and folded. It goes in a `PanelGroup`. */
 export function SidePanel({ side, children }: { side: Side; children: ReactNode }) {
   const { isOpen, props } = usePlace(side);
-  const title = panels[useWindow((state) => state.shows[side])].title;
+  const shown = useWindow((state) => state.shows[side]);
   const isSideways = !isOpen && side !== "under";
+  if (!shown) return null;
+  const { title } = panels[shown];
   return (
     <ResizablePanel {...props}>
       <h2
@@ -60,7 +96,7 @@ export function SidePanel({ side, children }: { side: Side; children: ReactNode 
           isSideways ? "flex-col-reverse" : "h-tool items-center",
         )}
       >
-        <PanelMenu side={side} isSideways={isSideways} />
+        <PanelMenu side={side} shown={shown} isSideways={isSideways} />
         <FoldButton place={side} title={title} isOpen={isOpen} isSideways={isSideways} />
       </h2>
       {/* Only hidden while folded, so half-typed text is still there afterwards. */}

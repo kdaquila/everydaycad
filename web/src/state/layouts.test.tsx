@@ -21,7 +21,15 @@ import {
   useLayouts,
 } from "./layouts";
 import { openForTest } from "./openForTest";
-import { choosePanel, hidePanel, PANELS, showPanel, startingWindow, useWindow } from "./window";
+import {
+  addUnder,
+  choosePanel,
+  hidePanel,
+  PANELS,
+  showPanel,
+  startingWindow,
+  useWindow,
+} from "./window";
 
 const user = userEvent.setup({ delay: null });
 const setWidth = (width: number) => vi.stubGlobal("innerWidth", width);
@@ -43,9 +51,9 @@ const now = () => useWindow.getState();
 const names = () => useLayouts.getState().saved.map(({ name }) => name);
 const hasChanged = () => isChanged(now(), pickedLayout());
 
-/** Opens Material, makes the column wider, and folds the tools. */
+/** Opens Materials, makes the column wider, and folds the tools. */
 function rearrange() {
-  showPanel("material");
+  showPanel("materials");
   hidePanel("tools");
   keepDragged({ open: {}, sizes: { right: 400 } });
 }
@@ -69,7 +77,7 @@ test("a layout is saved, picked, updated, renamed, deleted and brought back from
   await choose(/^Model/);
   expect(now()).toMatchObject({ open: startingWindow(1366).open, sizes: {} });
   await choose(/^Materials/);
-  expect(now().open).toMatchObject({ under: true, left: false });
+  expect(now().open).toMatchObject({ bottom: true, left: false });
   expect(now().sizes).toEqual({ right: 400 });
 
   act(() => showPanel("history"));
@@ -88,7 +96,7 @@ test("a layout is saved, picked, updated, renamed, deleted and brought back from
 
   await choose(/^Delete Looks/);
   expect(names()).toEqual([]);
-  expect(now().open.under).toBe(true);
+  expect(now().open.bottom).toBe(true);
   await choose(/^Bring back Looks/);
   expect(names()).toEqual(["Looks"]);
   expect(hasChanged()).toBe(false);
@@ -130,7 +138,7 @@ test("every change is kept right away", () => {
   rearrange();
   restoreLayouts();
 
-  expect(now().open).toMatchObject({ under: true, left: false });
+  expect(now().open).toMatchObject({ bottom: true, left: false });
   expect(now().sizes).toEqual({ right: 400 });
 });
 
@@ -243,8 +251,9 @@ test("layouts have nothing to do with the file", () => {
 const everywhere = () => [...Object.values(now().shows), ...now().tabs];
 
 test("a layout remembers which panel is where, and which tab is in front", () => {
+  addUnder();
   choosePanel("under", "history");
-  showPanel("material");
+  showPanel("materials");
   saveLayout("Mine");
   expect(hasChanged()).toBe(false);
   showPanel("variables");
@@ -252,15 +261,16 @@ test("a layout remembers which panel is where, and which tab is in front", () =>
 
   showLayout("Model");
   expect(now()).toMatchObject({
-    shows: { left: "tools", right: "outline", under: "material" },
-    tabs: ["steps", "variables", "history", "cameras"],
+    shows: { left: "tools", right: "outline" },
+    tabs: ["steps", "variables", "materials", "history", "cameras"],
     front: "steps",
   });
+  expect(now().shows).not.toHaveProperty("under");
   restoreLayouts();
   showLayout("Mine");
   expect(now().shows.under).toBe("history");
-  expect(now().tabs).toEqual(["steps", "variables", "material", "cameras"]);
-  expect(now().front).toBe("material");
+  expect(now().tabs).toEqual(["steps", "materials", "variables", "cameras"]);
+  expect(now().front).toBe("materials");
 });
 
 test("which tab is in front only counts as a change while it can be seen", () => {
@@ -315,7 +325,6 @@ test("every panel is in one place, whatever was kept", () => {
     localStorage.setItem(LAST, JSON.stringify(kept));
     restoreLayouts();
     expect(everywhere().toSorted()).toEqual(all);
-    expect(now().tabs).toHaveLength(4);
     expect(now().tabs).toContain(now().front);
   }
 });
@@ -342,13 +351,15 @@ test("a layout from when there was a panel for notes opens well without it", () 
   render(<App />);
   expect(now()).toMatchObject({
     ...inFront,
-    // What is newer than the layout is where it usually is.
-    tabs: ["steps", "variables", "history", "cameras"],
+    // The material was under the Outline, and is a tab now. What is newer is where it usually is.
+    shows: { left: "tools", right: "outline" },
+    tabs: ["steps", "variables", "materials", "history", "cameras"],
     front: "steps",
   });
   expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
     "Steps",
     "Variables",
+    "Materials",
     "History",
     "Cameras",
   ]);
@@ -358,7 +369,8 @@ test("a layout from when there was a panel for notes opens well without it", () 
   expect(now()).toMatchObject({
     ...atSide,
     shows: { ...atSide.shows, right: "outline" },
-    tabs: ["steps", "variables", "material", "cameras"],
+    tabs: ["steps", "variables", "materials", "cameras"],
+    front: "materials",
   });
   expect(everywhere().toSorted()).toEqual(PANELS.toSorted());
 

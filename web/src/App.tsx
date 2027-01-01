@@ -22,6 +22,10 @@ import { isBringing } from "@/sketch/bringing/state";
 import { isPanelWaiting } from "@/saving/panels";
 import * as files from "@/state/file";
 import { DraftDialog } from "@/leaving/LeavingDialog";
+import { ThingMenu } from "@/list/ThingMenu";
+import { DeleteMaterial } from "@/material/DeleteMaterial";
+import { MaterialPopup } from "@/material/MaterialField";
+import { PartsPanel } from "@/material/PartsPanel";
 import { MoveControls } from "@/move/MoveControls";
 import { RenderBar, RenderView } from "@/render/RenderView";
 import { useRender } from "@/render/state";
@@ -137,10 +141,14 @@ export function App() {
               <ResizablePanel minSize={LEAST_HEIGHT}>
                 <PanelBody name={shows.right} />
               </ResizablePanel>
-              <ResizableHandle />
-              <SidePanel side="under">
-                <PanelBody name={shows.under} />
-              </SidePanel>
+              {shows.under && (
+                <>
+                  <ResizableHandle />
+                  <SidePanel side="under">
+                    <PanelBody name={shows.under} />
+                  </SidePanel>
+                </>
+              )}
             </PanelGroup>
           </SidePanel>
         </PanelGroup>
@@ -148,6 +156,9 @@ export function App() {
       <PanelContents />
       <SketchPanel />
       <SelectionPanel />
+      <PartsPanel />
+      <MaterialPopup />
+      <ThingMenu />
       <PlaneTool />
       <VariableTool />
       <PickAgainTool />
@@ -165,6 +176,7 @@ export function App() {
       <GroupTool />
       <SectionTool />
       <DeleteTool />
+      <DeleteMaterial />
       <ExportTool />
       <ImportTool />
       <InsertTool />
