@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { type RefObject, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Camera,
   type Material,
@@ -13,7 +13,14 @@ import {
 import type { Solid } from "@/server/shapes";
 
 import type { ViewCamera } from "./Camera";
-import { closeFaces, groovesOf, growth, type RoundThread, threadsOn } from "./threadGrooves";
+import {
+  closeFaces,
+  groovesOf,
+  growth,
+  holdGrooves,
+  type RoundThread,
+  threadsOn,
+} from "./threadGrooves";
 
 const NONE: ReadonlySet<string> = new Set();
 const HERE = new Matrix4();
@@ -56,7 +63,9 @@ function Groove({
   castShadow,
 }: Omit<GroovesProps, "threads"> & { thread: RoundThread }) {
   const ref = useRef<Mesh>(null);
+  const { key } = thread;
   const grooves = useMemo(() => groovesOf(thread), [thread]);
+  useEffect(() => holdGrooves(key, grooves), [key, grooves]);
   useFrame(({ camera, size }) => {
     const mesh = ref.current;
     if (!mesh?.parent || !isViewCamera(camera)) return;

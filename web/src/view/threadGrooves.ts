@@ -25,6 +25,8 @@ const [CREST, ROOT] = [0.03, 0.025];
 const DEPTH = 0.55;
 /** How much light gets to the bottom of a groove. Realistic can't work that out by itself, but a render does. */
 const DIM = 0.45;
+/** How much of the radius of a rod a groove may take. A coarse one on a thin rod would meet the other side. */
+const MOST_OF_ROD = 0.6;
 /** One flat piece covers no more than this much of a turn, in radians. */
 const FINEST = 0.14;
 /** A longer thread stays flat, as its grooves would be too much to draw. */
@@ -173,8 +175,11 @@ function wholeThread(solid: Solid, index: number, corners: number[]): RoundThrea
     perHeight = (t1! * a2! - t2! * a1!) / size;
     perAngle = (h1! * t2! - h2! * t1!) / size;
   }
-  if (!largest || Math.abs(covered / (FULL * length) - 1) > 1e-4) return undefined;
+  // Only as much as the points are rounded may be missing, or a small hole would be drawn over.
+  const rounding = 2e-6 * (at.length() + length + radius);
+  if (!largest || Math.abs(covered / FULL - length) > rounding) return undefined;
   const pitch = 1 / Math.abs(perHeight);
+  if (!face.hollow && DEPTH * pitch > MOST_OF_ROD * radius) return undefined;
   if (length / pitch > MOST_TURNS || Math.abs(Math.abs(perAngle) * FULL - 1) > 0.01)
     return undefined;
   // Seen along the other way of the axis, it turns the same way.
@@ -401,15 +406,29 @@ function growingGrooves(thread: RoundThread) {
   return grooves;
 }
 
-const made = new Map<string, WeakRef<BufferGeometry>>();
+const made = new Map<string, BufferGeometry>();
+const users = new WeakMap<BufferGeometry, number>();
 
 /** For the 3D view. Threads that are the same share them, wherever they are. */
 export function groovesOf(thread: RoundThread): BufferGeometry {
-  const known = made.get(thread.key)?.deref();
+  const known = made.get(thread.key);
   if (known) return known;
   const grooves = growingGrooves(thread);
-  made.set(thread.key, new WeakRef(grooves));
+  made.set(thread.key, grooves);
   return grooves;
+}
+
+/** Whoever draws them says so, and gets back how to stop. After the last one they go, also from the graphics card. */
+export function holdGrooves(key: string, grooves: BufferGeometry) {
+  made.set(key, grooves);
+  users.set(grooves, (users.get(grooves) ?? 0) + 1);
+  return () => {
+    const left = users.get(grooves)! - 1;
+    users.set(grooves, left);
+    if (left) return;
+    grooves.dispose();
+    if (made.get(key) === grooves) made.delete(key);
+  };
 }
 
 /**

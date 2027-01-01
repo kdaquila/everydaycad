@@ -9,11 +9,18 @@ import {
 } from "three";
 import { expect, test } from "vite-plus/test";
 
-import type { Solid } from "@/server/shapes";
+import { type Solid, threadStart } from "@/server/shapes";
 import { rodForTest } from "@/thread/rodForTest";
 
 import { place } from "./Camera";
-import { closeFaces, deepGrooves, groovesOf, growth, roundThreads } from "./threadGrooves";
+import {
+  closeFaces,
+  deepGrooves,
+  groovesOf,
+  growth,
+  holdGrooves,
+  roundThreads,
+} from "./threadGrooves";
 
 /** The points of some grooves, where the part is, with how far along the thread they are. */
 function pointsOf(grooves: BufferGeometry, matrix: Matrix4) {
@@ -114,6 +121,63 @@ test("only a whole cylinder has grooves", () => {
   const [side, ...others] = rod.faces;
   const without = { ...side!, triangles: side!.triangles - 1 };
   expect(roundThreads({ ...rod, faces: [without, ...others] })).toEqual([]);
+});
+
+test("a small hole in a long thread counts too", () => {
+  const rod = rodForTest("rod", "screw");
+  const [thread] = roundThreads(rod);
+  // One more point, which leaves out a piece of 0.005% of the thread.
+  const start = threadStart(rod, rod.faces[0]!) * 3;
+  const [a, b] = rod.triangles.subarray(start, start + 2);
+  const between = (values: Float32Array, wide: number) =>
+    Array.from({ length: wide }, (_, at) => {
+      const [from, to] = [values[a! * wide + at]!, values[b! * wide + at]!];
+      return from + (to - from) * 0.0024;
+    });
+  const extra = rod.positions.length / 3;
+  const more = (values: Float32Array, wide: number) =>
+    new Float32Array([...values, ...between(values, wide)]);
+  const holed = {
+    ...rod,
+    positions: more(rod.positions, 3),
+    normals: more(rod.normals, 3),
+    turns: more(rod.turns!, 2),
+    triangles: rod.triangles.map((corner, at) => (at === start ? extra : corner)),
+  };
+  expect(thread).toBeDefined();
+  expect(roundThreads(holed)).toEqual([]);
+});
+
+/** The same with a larger pitch. */
+const coarse = (solid: Solid, times: number) => ({
+  ...solid,
+  // Only along the axis, so that it still goes up by one for each time around.
+  turns: solid.turns!.map((turn, at) =>
+    at % 2 || !turn
+      ? turn
+      : turn + (1 / times - 1) * (solid.positions[(at / 2) * 3 + 2]! - 10) + 20,
+  ),
+});
+
+test("a coarse thread on a thin rod stays flat, as its grooves would meet", () => {
+  expect(roundThreads(coarse(rodForTest("rod", "screw"), 3))).toHaveLength(1);
+  expect(roundThreads(coarse(rodForTest("rod", "screw"), 4))).toEqual([]);
+  // In a hole there is no other side.
+  expect(roundThreads(coarse(holeForTest(), 4))).toHaveLength(1);
+});
+
+test("grooves are freed once nobody draws them", () => {
+  const [thread] = roundThreads(rodForTest("rod", "screw"));
+  const grooves = groovesOf(thread!);
+  let freed = 0;
+  grooves.addEventListener("dispose", () => freed++);
+  const ends = [holdGrooves(thread!.key, grooves), holdGrooves(thread!.key, grooves)];
+  ends[0]!();
+  expect(freed).toBe(0);
+  expect(groovesOf(thread!)).toBe(grooves);
+  ends[1]!();
+  expect(freed).toBe(1);
+  expect(groovesOf(thread!)).not.toBe(grooves);
 });
 
 test("copies in other places share their grooves", () => {
