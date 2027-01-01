@@ -1,7 +1,8 @@
 """One CAD engine for many tests of the server, as each new one takes seconds to load.
 
 A test only gets one that is idle. If its job crashed, got stuck or was given up, the
-process ends, as it does in the app, and the next one is new.
+process ends, as it does in the app, and the next one is new. That one loads while the
+tests before it run.
 """
 
 import multiprocessing
@@ -68,6 +69,10 @@ class Context:
 
     def Pipe(self) -> tuple[Engine, Any]:
         self._engine = idle.pop() if idle else Engine(self._load)
+        if not idle:
+            spare = Engine(self._load)
+            spare.start()
+            idle.append(spare)
         return self._engine, self._engine.theirs
 
     def Process(self, **_: object) -> Engine:

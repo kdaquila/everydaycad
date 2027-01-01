@@ -57,6 +57,11 @@ class Blend:
 
 type Recipe = list[Shape | Blend]
 
+blended_before: dict[tuple[Shape | Blend, ...], tuple[NamedSolid | None, Counter[str]]]
+blended_before = {}
+"""What came of each blend in one run, by all the steps up to it. A run builds the same
+start of a part several times, and only what comes after it is different."""
+
 
 def rod(step: str, radius: float, height: float, at: Place) -> NamedSolid:
     circle = Edge.make_circle(radius, Plane(at))
@@ -90,7 +95,13 @@ def build(recipe: Recipe, tally: Counter[str]) -> NamedSolid | None:
     for number, step in enumerate(recipe):
         if isinstance(step, Blend):
             assert part
-            if after := blended(part, step, tally, behind(recipe[:number], step, done)):
+            same = tuple(recipe[: number + 1])
+            if same not in blended_before:
+                back, counts = behind(recipe[:number], step, done), Counter[str]()
+                blended_before[same] = blended(part, step, counts, back), counts
+            after, counts = blended_before[same]
+            tally.update(counts)
+            if after:
                 part = after
                 done.append(part.rounded[-1])
         elif part is None:
@@ -326,6 +337,7 @@ def random_edit(dice: random.Random, recipe: Recipe) -> Recipe:
 
 
 def session(seed: int, tally: Counter[str], edits: int = 2) -> None:
+    blended_before.clear()
     dice = random.Random(seed)
     recipe: Recipe = [Shape("plate", "new", (40, 28, 8), (0, 0, 0))]
     for number in range(dice.randint(0, 3)):
@@ -352,6 +364,7 @@ def session(seed: int, tally: Counter[str], edits: int = 2) -> None:
 def meeting(seed: int, tally: Counter[str], edits: int = 3) -> None:
     """Edges that meet at a corner, rounded one by one, and mostly with something else
     between two of them. Then in other sizes, and in another order."""
+    blended_before.clear()
     dice = random.Random(f"meeting {seed}")
     recipe: Recipe = [Shape("plate", "new", (40, 28, 8), (0, 0, 0))]
     recipe += [random_shape(dice, f"s{number}") for number in range(dice.randint(1, 3))]

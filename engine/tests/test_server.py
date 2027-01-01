@@ -30,17 +30,25 @@ from aiohttp import (
 )
 from dormant import dormant
 from kept_engine import Context
+from strange_engines import (
+    CRASHES,
+    NEVER_ENDS,
+    SLOW,
+    STOPPABLE,
+    STUCK,
+    broken,
+    lacking,
+    slow_to_load,
+    strange_engine,
+)
 
 import everydaycad as ecad
 from everydaycad import message_types as mt
 from everydaycad.disk import patiently
 from everydaycad.folder import Folder
 from everydaycad.format import parse, write
-from everydaycad.format_types import EcadFile
 from everydaycad.kept import sha256
-from everydaycad.rebuild import Rebuild
 from everydaycad.server import BIGGEST_MESSAGE, make_app
-from everydaycad.system_libraries import MissingLibraries
 from everydaycad.worker import (
     After,
     Answer,
@@ -1009,10 +1017,6 @@ def test_turns_other_websites_away(tmp_path: Path):
     run(tmp_path, test)
 
 
-def slow_to_load() -> None:
-    time.sleep(1)
-
-
 def test_answers_while_the_engine_loads(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
@@ -1020,10 +1024,6 @@ def test_answers_while_the_engine_loads(tmp_path: Path):
         assert await hear(ws, wait=60) == {"kind": "engine", "status": "ready"}
 
     run(tmp_path, test, slow_to_load)
-
-
-def broken() -> None:
-    raise ImportError("no such library")
 
 
 def test_says_when_the_engine_does_not_load(tmp_path: Path):
@@ -1040,10 +1040,6 @@ def test_says_when_the_engine_does_not_load(tmp_path: Path):
         assert reply["about"] == "The CAD engine isn't running."
 
     run(tmp_path, test, broken)
-
-
-def lacking() -> None:
-    raise MissingLibraries("Install them with this command")
 
 
 def test_says_when_system_libraries_are_missing(
@@ -1081,38 +1077,6 @@ def test_survives_messages_it_does_not_know(tmp_path: Path, text: str):
 
 
 # Building the solids, away from everything above
-
-CRASHES, NEVER_ENDS, STUCK, SLOW, STOPPABLE = 666, 777, 888, 999, 85
-
-
-def strange_engine() -> None:
-    """The real one, with some widths that go wrong."""
-    from everydaycad import rebuild as module
-
-    real = module.rebuild
-
-    def strange(
-        file: EcadFile,
-        is_outdated: Callable[[], bool] = lambda: False,
-        *others: Any,
-        **more: Any,
-    ) -> Rebuild:
-        width = file.variables[0].value if file.variables else None
-        if width in (CRASHES, CRASHES + 1):
-            time.sleep(1)
-            os._exit(3)
-        while width == STUCK:  # as one endless step would be, which asks nobody
-            time.sleep(0.05)
-        if width == SLOW:
-            time.sleep(1)
-        end = time.monotonic() + (0.6 if width == STOPPABLE else 0)
-        while width == NEVER_ENDS or time.monotonic() < end:
-            if is_outdated():
-                raise module.Outdated
-            sum(range(100_000))  # busy, as Open CASCADE would be
-        return real(file, is_outdated, *others, **more)
-
-    module.rebuild = strange
 
 
 class NoPipe:
@@ -1376,7 +1340,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
 ):
     # Shorter than in the app, but enough for the builds that do end on a busy computer.
     # Those would be given up too, and each time the CAD libraries load again.
-    monkeypatch.setattr("everydaycad.worker.PATIENCE", 3)
+    monkeypatch.setattr("everydaycad.worker.PATIENCE", 2)
     monkeypatch.setattr("everydaycad.worker.MOST_TRIES", 2)
     (tmp_path / "other.ecad.json").write_text(BRACKET, encoding="utf-8")
 
@@ -1387,7 +1351,7 @@ def test_a_build_that_never_ends_only_stops_when_others_wait(
         await other.shapes()
         await page.widen(STUCK)
         with pytest.raises(TimeoutError):  # Nothing waits, so it may take its time.
-            await page.ws.receive(timeout=3.5)
+            await page.ws.receive(timeout=2.5)
         await other.widen(75)
         assert width_of(await other.shapes()) == 75
         # It gets a second try, until something waits for that too.
