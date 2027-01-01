@@ -286,7 +286,7 @@ export function StepMarker({
           ? undefined
           : "Drag this to see the document as it was there. Steps after it are left out of the view, and stay in the file."
       }
-      className="group/marker relative z-10 -mx-1.5 flex w-4 shrink-0 cursor-ew-resize touch-none flex-col items-center justify-center self-stretch rounded-control outline-none"
+      className="group/marker relative z-10 -mx-1.5 scroll-mx-28 flex w-4 shrink-0 cursor-ew-resize touch-none flex-col items-center justify-center self-stretch rounded-control outline-none"
       onPointerEnter={() => getReady(true)}
       onPointerLeave={() => {
         if (!isDragging) getReady(false);
