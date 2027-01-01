@@ -129,7 +129,7 @@ export function TopBar() {
       className="group/bar grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 bg-bar px-2 max-sm:gap-1 max-sm:px-1"
     >
       <div className="flex items-center">
-        <img className="size-7 shrink-0 max-sm:hidden" src={logo} alt="" />
+        <img className="size-7 shrink-0" src={logo} alt="" />
         <span className="ml-1.5 text-large group-data-[room~=no-wordmark]/bar:hidden">
           Everyday<b className="font-semibold text-brand">CAD</b>
         </span>

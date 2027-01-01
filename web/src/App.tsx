@@ -39,7 +39,6 @@ import { SelectionPanel } from "@/sketch/selected/SelectionPanel";
 import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
 import { hasUnsavedDraft } from "@/state/file";
-import { useWindow } from "@/state/window";
 import { Viewport } from "@/view/Viewport";
 import { BottomPanel } from "@/window/BottomPanel";
 import { CommandSearch } from "@/window/CommandSearch";
@@ -47,7 +46,7 @@ import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
 import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
-import { PanelBody, PanelContents } from "@/window/panels";
+import { PanelBody } from "@/window/panels";
 import { PickAgainTool } from "@/window/PickAgainTool";
 import { ScriptBorder } from "@/window/ScriptAtWork";
 import { SidePanel } from "@/window/SidePanel";
@@ -75,7 +74,6 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
 }
 
 export function App() {
-  const shows = useWindow((state) => state.shows);
   useEffect(() => {
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -94,7 +92,7 @@ export function App() {
         <TopBar />
         <PanelGroup className="min-h-0 flex-1">
           <SidePanel side="left">
-            <PanelBody name={shows.left} />
+            <PanelBody name="tools" />
           </SidePanel>
           <ResizableHandle />
           <ResizablePanel minSize={VIEW_WIDTH}>
@@ -119,17 +117,16 @@ export function App() {
           <SidePanel side="right">
             <PanelGroup orientation="vertical">
               <ResizablePanel minSize={LEAST_HEIGHT}>
-                <PanelBody name={shows.right} />
+                <PanelBody name="outline" />
               </ResizablePanel>
               <ResizableHandle />
               <SidePanel side="under">
-                <PanelBody name={shows.under} />
+                <PanelBody name="material" />
               </SidePanel>
             </PanelGroup>
           </SidePanel>
         </PanelGroup>
       </div>
-      <PanelContents />
       <SketchPanel />
       <SelectionPanel />
       <PlaneTool />

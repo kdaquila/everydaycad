@@ -13,7 +13,7 @@ import { FlapOut } from "@/pieces/FlapOut";
 import { MenuAction } from "@/pieces/MenuAction";
 import { ToolGroup } from "@/pieces/ToolButton";
 import { useTools } from "@/state/toolChoice";
-import { isShown, placeOf, useWindow } from "@/state/window";
+import { isShown, useWindow } from "@/state/window";
 
 import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
@@ -23,13 +23,12 @@ import { useAnswer } from "./useCommandState";
 const ONE_COLUMN = 15;
 
 /** The last line of every flap-out. Only one section at a time can be customized. */
-function CustomizeItem({ section, side }: { section: string; side: "left" | "right" }) {
+function CustomizeItem({ section }: { section: string }) {
   return (
     <MenuAction
       icon="grip"
       name="Customize"
       help="Choose which tools are always in sight, and their order."
-      tipSide={side}
       onClick={() => startCustomizing(section)}
     />
   );
@@ -45,7 +44,6 @@ function SectionFlapOut({
   isCustomizing: boolean;
   panel: () => Element | null | undefined;
 }) {
-  const place = useWindow((state) => placeOf("tools", state));
   const isSeen = useWindow((state) => isShown("tools", state));
   const inUse = useAnswer(
     () =>
@@ -56,19 +54,16 @@ function SectionFlapOut({
     () => flapOut.length > 0 && !isCustomizing && flapOut.map(commandOf).every(whyNotRun),
   );
   const returnsFocus = useCustomizing((state) => state.endedByKeys);
-  const side = place === "right" || place === "under" ? "left" : "right";
   return (
     <FlapOut
-      // Closes it when the panel folds or goes elsewhere, as the row isn't where it was then.
-      key={`${place} ${isSeen}`}
+      // Closes it when the panel folds, as the row isn't where it was then.
+      key={String(isSeen)}
       {...(column.length
         ? { icon: "more", name: "More", label: `More in ${title}` }
         : { icon: commandOf(flapOut[0]!).icon, name: title })}
       inUse={inUse}
       areAllGrey={areAllGrey}
-      side={side}
-      // At the bottom, there is nothing beside the panel.
-      panel={place === "bottom" ? undefined : panel}
+      panel={panel}
       box={isCustomizing && isSeen ? <CustomizeBox section={section} /> : undefined}
       boxFocus={firstTool}
       returnsFocus={returnsFocus}
@@ -77,7 +72,7 @@ function SectionFlapOut({
         {inGroups(flapOut, groups).map(({ label, tools }) => (
           <DropdownMenuGroup key={label ?? ""} label={label}>
             {tools.map((id) => (
-              <CommandMenuItem key={id} command={commandOf(id)} tipSide={side} />
+              <CommandMenuItem key={id} command={commandOf(id)} />
             ))}
           </DropdownMenuGroup>
         ))}
@@ -86,7 +81,7 @@ function SectionFlapOut({
         <p className="px-2 py-1.5 text-small text-muted">All of its tools are in sight.</p>
       )}
       <DropdownMenuSeparator />
-      <CustomizeItem section={section} side={side} />
+      <CustomizeItem section={section} />
     </FlapOut>
   );
 }

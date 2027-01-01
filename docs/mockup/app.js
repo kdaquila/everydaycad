@@ -125,8 +125,8 @@ const LIB = [
 
 const LAY = { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 190, tabs: ['steps', 'vars', 'cams'], on: 'steps' } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
-// What was kept by an earlier version may name panels that no longer exist.
-const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'steps', 'vars', 'cams']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['steps', 'bottom'], ['vars', 'bottom'], ['cams', 'bottom']]) if (!seen.has(t)) L[a].tabs[t === 'steps' ? 'unshift' : 'push'](t); return L; };
+// Of what an earlier version kept, only the sizes, what is folded and the tab in front count. Each panel has its place.
+const tidy = L => { const R = clone(LAY); for (const a of ['left', 'right', 'bottom']) { const k = L?.[a] || {}; if (k.size > 0) R[a].size = k.size; R[a].closed = !!k.closed; if (R[a].tabs.includes(k.on)) R[a].on = k.on; } return R; };
 let S = { v: 3, file: seed(), dirty: false, L: clone(LAY), recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
@@ -1020,13 +1020,12 @@ function drawModel() {
   const isOff = k => !folderKeys(k).some(i => feat(i) ? sketchShows(feat(i)) : shows(i));
   P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + folder('foldO', 'Origin', isOff('foldO'), origin) + folder('foldP', 'Parts', d.parts.length > 0 && d.parts.every(p => gone.has(p.id)), parts) + folder('foldS', 'Sketches', sketches.length > 0 && isOff('foldS'), sketches) + folder('foldC', 'Construction', false, []) + (joints.length ? `<div class="part ${S.foldJ ? 'shut' : ''}" data-fold="foldJ"><span class="tw"></span>Joints</div>` + (S.foldJ ? '' : joints.join('')) : '');
 }
-// Every step in its order. At the bottom they go from left to right, and at a side from top to bottom.
+// Every step in its order. They go from left to right.
 function drawSteps() {
   const d = doc(), e = P.steps.el, box = e.querySelector('.strip'), gone = box?.scrollLeft, atEnd = !box || box.scrollWidth - box.clientWidth - gone < 2, at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, nameOf = f => f.type === 'sketch' ? '' : d.parts.find(p => p.id === f.part)?.name || '';
   const needs = id => { const own = new Set(), go = f => { if (!f || own.has(f.id)) return; own.add(f.id); go(feat(f.sketch)); d.feats.filter(o => (f.others || []).includes(o.part)).forEach(go); }; d.feats.filter(f => homeOf(f) === id).forEach(go); return own; };
   if (!['', 'sketch'].includes(S.only) && !d.parts.some(p => p.id === S.only)) S.only = '';
   const own = S.only && S.only !== 'sketch' ? needs(S.only) : null, list = d.feats.filter(f => f.part !== 'mates' && (own ? own.has(f.id) : !S.only || f.type === 'sketch')), opt = (v, n) => `<option value="${v}" ${S.only === v ? 'selected' : ''}>${esc(n)}</option>`;
-  e.className = areaOf('steps') === 'bottom' ? '' : 'down';
   e.innerHTML = `<select aria-label="Which steps">${opt('', 'All steps')}${opt('sketch', 'Sketches')}${d.parts.map(p => opt(p.id, p.name)).join('')}</select><div class="strip">${list.map(f => { const i = d.feats.indexOf(f); return `<button class="step ${chosen(f.id) ? 'sel' : chosen(f.part) ? 'lit' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''}" data-f="${f.id}" title="${esc(trouble(f) || '')}">${trouble(f) ? '<span class="warn">!</span>' : ''}${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span><small>${esc(nameOf(f))}</small></button>`; }).join('') || '<p class="none">No steps yet</p>'}</div>`;
   const now = e.querySelector('.strip'), one = now.querySelector('.sel'); now.scrollLeft = atEnd && !one ? now.scrollWidth : gone; one?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -1282,23 +1281,18 @@ function hint() {
 /* ---------- layout ---------- */
 function drawLayout() {
   for (const a of ['left', 'right', 'bottom']) {
-    const L = S.L[a], n = $('#' + a), g = $(`.grip[data-area=${a}]`); n.hidden = g.hidden = !L.tabs.length; if (!L.tabs.length) { n.replaceChildren(); continue; }
-    if (!L.tabs.includes(L.on)) L.on = L.tabs[0]; n.classList.toggle('closed', !!L.closed); n.style[a === 'bottom' ? 'height' : 'width'] = L.size + 'px'; n.style[a === 'bottom' ? 'width' : 'height'] = '';
-    const tabs = document.createElement('div'); tabs.className = 'tabs'; tabs.innerHTML = L.tabs.map(t => `<button draggable="true" data-tab="${t}" class="${!L.closed && (L.stack || L.on === t) ? 'on' : ''}">${P[t].name}</button>`).join('') + `<button class="fold" aria-label="${L.closed ? 'Open' : 'Collapse'} this area">${{ left: '«»', right: '»«', bottom: '⌄⌃' }[a][L.closed ? 1 : 0]}</button>`;
-    const kids = [tabs]; if (!L.closed) for (const t of L.stack ? L.tabs : [L.on]) { const b = document.createElement('div'); b.className = 'pbody'; b.append(P[t].el); kids.push(b); } n.replaceChildren(...kids);
+    const L = S.L[a], n = $('#' + a);
+    n.classList.toggle('closed', !!L.closed); n.style[a === 'bottom' ? 'height' : 'width'] = L.size + 'px'; n.style[a === 'bottom' ? 'width' : 'height'] = '';
+    const tabs = document.createElement('div'); tabs.className = 'tabs'; tabs.innerHTML = L.tabs.map(t => `<button data-tab="${t}" class="${!L.closed && L.on === t ? 'on' : ''}">${P[t].name}</button>`).join('') + `<button class="fold" aria-label="${L.closed ? 'Open' : 'Collapse'} this area">${{ left: '«»', right: '»«', bottom: '⌄⌃' }[a][L.closed ? 1 : 0]}</button>`;
+    const kids = [tabs]; if (!L.closed) { const b = document.createElement('div'); b.className = 'pbody'; b.append(P[L.on].el); kids.push(b); } n.replaceChildren(...kids);
   }
   size();
 }
 const narrow = () => { if (innerWidth < 620) { S.L.bottom.closed = true; S.L.left.closed = innerWidth < 480; S.L.left.size = 150; S.L.right.closed = true; } else if (innerWidth < 860) { S.L.left.size = 158; S.L.right.size = Math.min(S.L.right.size, 220); } };
 const areaOf = t => ['left', 'right', 'bottom'].find(a => S.L[a].tabs.includes(t));
-function move(t, to) { const L = S.L, a = areaOf(t); L[a].tabs = L[a].tabs.filter(x => x !== t); if (L[a].tabs.length < 2) L[a].stack = false; L[to].tabs.push(t); L[to].on = t; L[to].closed = false; drawLayout(); }
 for (const a of ['left', 'right', 'bottom']) {
   const n = $('#' + a);
   n.addEventListener('click', e => { const L = S.L[a], t = e.target.closest('[data-tab]'); if (e.target.closest('.fold')) L.closed = !L.closed; else if (t) { L.on = t.dataset.tab; L.closed = false; } else return; drawLayout(); });
-  n.addEventListener('contextmenu', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t) return; e.preventDefault(); popup(e.clientX, e.clientY, [...['left', 'right', 'bottom'].filter(x => x !== a).map(x => ({ n: 'Move to ' + x, f: () => move(t, x) })), ...(S.L[a].tabs.length > 1 ? [{ n: S.L[a].stack ? 'Show one at a time' : 'Show all, stacked', f: () => { S.L[a].stack = !S.L[a].stack; drawLayout(); } }] : [])]); });
-  n.addEventListener('dragstart', e => { const t = e.target.closest?.('[data-tab]'); if (t) e.dataTransfer.setData('text/plain', t.dataset.tab); });
-  n.addEventListener('dragover', e => { e.preventDefault(); n.classList.add('drop'); }); n.addEventListener('dragleave', () => n.classList.remove('drop'));
-  n.addEventListener('drop', e => { e.preventDefault(); n.classList.remove('drop'); const t = e.dataTransfer.getData('text/plain'); if (P[t] && areaOf(t) !== a) move(t, a); });
 }
 $$('.grip').forEach(g => { g.onpointerdown = e => { const a = g.dataset.area, L = S.L[a], s = L.size, x = e.clientX, y = e.clientY; if (L.closed) return; g.setPointerCapture(e.pointerId); g.onpointermove = m => { const v = a === 'left' ? m.clientX - x : a === 'right' ? x - m.clientX : y - m.clientY; L.size = clamp(s + v, 130, (a === 'bottom' ? innerHeight : innerWidth) * .6); $('#' + a).style[a === 'bottom' ? 'height' : 'width'] = L.size + 'px'; size(); }; g.onpointerup = () => { g.onpointermove = null; }; }; });
 const resetPanels = () => { S.L = clone(LAY); narrow(); drawLayout(); };
@@ -1334,7 +1328,7 @@ function all() { rebuild(); drawModel(); drawSteps(); drawActions(); drawVars();
 function everything() { drawLayout(); drawView(); drawLab(); all(); }
 let booted = false;
 function start(saved) {
-  if (booted) return; booted = true; if (saved?.v === 3) { S = { ...S, ...saved }; tidy(S.L); } else narrow();
+  if (booted) return; booted = true; if (saved?.v === 3) { S = { ...S, ...saved }; S.L = tidy(S.L); } else narrow();
   $('#wait').hidden = true; rebuild(); everything();
   new ResizeObserver(size).observe($('#view')); requestAnimationFrame(frameLoop);
 }

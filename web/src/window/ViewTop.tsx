@@ -46,7 +46,8 @@ export function ViewTop() {
         </div>
         <div
           className={cn(
-            "col-span-full row-start-2 flex min-w-0 justify-center self-start has-data-news:mt-2",
+            // Unfolded in a narrow view, it lies over the view cube.
+            "col-span-full row-start-2 flex min-w-0 justify-center self-start has-data-news:mt-2 has-data-unfolded:z-10",
             isBackShown && "@max-2xl:has-data-news:mt-12",
             // On a line of its own, a long message doesn't ask for more than there is.
             hasCamera

@@ -6,19 +6,14 @@ const rowsOf = (list: ListName, which: string) => [
   ...document.querySelectorAll<HTMLElement>(`[data-list=${list}] ${which}`),
 ];
 
-/** Calls `run` when what scrolls a list gets another size, or goes to another place. */
+/** Calls `run` when what scrolls a list gets another size. */
 export function whenItChanges(scroller: Element, run: () => void) {
-  const box = scroller.closest("[data-panel-box]");
   const watcher = new ResizeObserver(run);
   watcher.observe(scroller);
-  box?.addEventListener("moved", run);
-  return () => {
-    watcher.disconnect();
-    box?.removeEventListener("moved", run);
-  };
+  return () => watcher.disconnect();
 }
 
-/** The row that is selected stays in sight when its panel gets another size, or goes to another place. */
+/** The row that is selected stays in sight when its panel gets another size. */
 export function useStaysInSight(list: ListName, at: string | undefined) {
   useEffect(() => {
     const box = rowsOf(list, "[data-row]")[0]?.closest(".overflow-auto");

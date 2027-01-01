@@ -6,24 +6,18 @@ import { useServer } from "@/server/store";
 import { deleteDocument, deleteVariable, openFile, whenRefused } from "./file";
 import { planCopies } from "./removing";
 
-/** What a panel can show. Each of these is in exactly one place. */
-export const PANELS = [
-  "tools",
-  "outline",
-  "material",
-  "steps",
-  "variables",
-  "history",
-  "cameras",
-] as const;
-export type PanelName = (typeof PANELS)[number];
+/** The panel at each side. "under" is in the same column as "right", below it. */
+export const SIDES = { left: "tools", right: "outline", under: "material" } as const;
+export type Side = keyof typeof SIDES;
 
-/** Places that show one panel. "under" is in the same column as "right", below it. */
-export const SIDES = ["left", "right", "under"] as const;
-export type Side = (typeof SIDES)[number];
+/** The panels at the bottom, in the order of their tabs. */
+export const TABS = ["steps", "variables", "history", "cameras"] as const;
+export type TabName = (typeof TABS)[number];
 
-/** Every place for panels. The one at the bottom has a tab for each of its panels. */
-export const PLACES = [...SIDES, "bottom"] as const;
+/** Each panel has one place, and is always there. */
+export type PanelName = (typeof SIDES)[Side] | TabName;
+
+export const PLACES = ["left", "right", "under", "bottom"] as const;
 export type Place = (typeof PLACES)[number];
 
 /** In pixels: how large each place is when it opens for the first time, and at least. */
@@ -34,17 +28,10 @@ export const PLACE_SIZES: Record<Place, { usual: number; least: number }> = {
   bottom: { usual: 190, least: 120 },
 };
 
-/** Which panel is where. */
-export interface Placing {
-  shows: Record<Side, PanelName>;
-  /** The panels at the bottom, in order. */
-  tabs: PanelName[];
-  /** The tab that is in front. */
-  front: PanelName;
-}
-
 /** How the panels are arranged. Only places that someone resized have a size. */
-export interface Arrangement extends Placing {
+export interface Arrangement {
+  /** The tab that is in front. */
+  front: TabName;
   /** The ones that someone wants open. In a small window, some of those can still be folded. */
   open: Record<Place, boolean>;
   sizes: Partial<Record<Place, number>>;
@@ -73,8 +60,6 @@ interface WindowState extends Arrangement {
 }
 
 const start: WindowState = {
-  shows: { left: "tools", right: "outline", under: "material" },
-  tabs: ["steps", "variables", "history", "cameras"],
   front: "steps",
   open: { left: true, right: true, under: false, bottom: true },
   sizes: {},
@@ -115,19 +100,17 @@ whenRefused(say);
 export const setPlace = (place: Place, open: boolean) =>
   set({ open: { ...get().open, [place]: open }, ...(open && { opened: place }) });
 
-/** Where a panel is right now. */
-export const placeOf = (name: PanelName, { shows } = get()): Place =>
-  SIDES.find((side) => shows[side] === name) ?? "bottom";
+const placeOf = (name: PanelName): Place =>
+  PLACES.find((place) => place !== "bottom" && SIDES[place] === name) ?? "bottom";
 
-/** Brings a panel to the front if it is behind another tab. That doesn't unfold anything. */
-export function bringToFront(name: PanelName) {
-  if (get().tabs.includes(name)) set({ front: name });
-}
+/** Brings a tab to the front. That doesn't unfold anything. */
+export const bringToFront = (front: TabName) => set({ front });
 
-/** Opens a panel wherever it is. */
+/** Opens a panel, and brings it to the front if it is behind another tab. */
 export function showPanel(name: PanelName) {
   const place = placeOf(name);
-  bringToFront(name);
+  const tab = TABS.find((each) => each === name);
+  if (tab) bringToFront(tab);
   if (place === "under") setPlace("right", true); // They are in the same column.
   setPlace(place, true);
 }
@@ -137,23 +120,10 @@ export const hidePanel = (name: PanelName) => setPlace(placeOf(name), false);
 
 /** Whether a panel can be seen: its place is open, there is room for it, and it is in front. */
 export function isShown(name: PanelName, state: WindowState = get()) {
-  const place = placeOf(name, state);
+  const place = placeOf(name);
   const isOpen = (each: Place) => state.open[each] && !state.squeezed[each];
   if (place === "under" && !isOpen("right")) return false;
   return isOpen(place) && (place !== "bottom" || state.front === name);
-}
-
-/** Shows a panel at a side. What was there goes to where that panel came from, so nothing is lost. */
-export function choosePanel(side: Side, name: PanelName) {
-  const { shows, tabs, front } = get();
-  const old = shows[side];
-  const swap = (each: PanelName) => (each === name ? old : each === old ? name : each);
-  set({
-    shows: { left: swap(shows.left), right: swap(shows.right), under: swap(shows.under) },
-    tabs: tabs.map(swap),
-    front: swap(front),
-  });
-  showPanel(name);
 }
 
 /** Keeps whether there was room for a place. */

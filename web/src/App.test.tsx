@@ -345,7 +345,7 @@ test("a hovered name covers a message, which lasts until the next action", async
 
 test("a mouse click doesn't leave the keyboard on a button", async () => {
   act(() => showPanel("variables"));
-  for (const name of ["Outline", "Fold Outline", "New variable", "Fold Variables"]) {
+  for (const name of ["Fold Outline", "New variable", "Fold Variables"]) {
     await user.click(screen.getAllByRole("button", { name })[0]!);
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
   }
