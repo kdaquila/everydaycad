@@ -2,7 +2,7 @@
 
 A free, lightweight CAD app for hobbyists who design parts together with an AI agent. You draw in the app, your agent writes Python, and both of you change the same file.
 
-![The app, with a piano hammer made of eight parts. The tools are on the left, and the list of parts and steps is on the right.](docs/pictures/app.jpg)
+![The app, with a piano hammer made of eight parts. The tools are on the left, and what is in the document is on the right.](docs/pictures/app.jpg)
 
 - **You draw an outline and turn it into a solid.** Every step stays in a list, so you can go back and change a size later.
 - **Your agent can do all of it too.** You see what it changed, with an Undo button.

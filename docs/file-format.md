@@ -236,7 +236,7 @@ The full list of fields is in the [JSON Schema](../schema/ecad.schema.json). The
   - `symmetric` takes one as the line to mirror across (`about`), and a `diameter` as the line it goes around.
   - A version from before this can't open a file that uses one. Files without them stay as they were.
 - **Steps run in order**, and can only use what comes before them.
-- **Steps can be in a group**, with `"group": "Bolts"` on each of them. Steps of one part with the same group are shown together in the list, where the first of them is. It changes no shape and not the order they run in, and a group is gone once nothing is in it.
+- **Steps can be in a group**, with `"group": "Bolts"` on each of them. Steps with the same group that come right after each other are shown together in the Steps panel, under that name, and can be of more than one part. Others with that group stay where they are, as a group of their own. It changes no shape and not the order they run in, and a group is gone once nothing is in it.
   - A version from before groups can't open a file that has one. Files without them stay as they were.
 - **A plane is a step** too, with the kind `plane`. A sketch goes on it by its name, such as `"on": "pin-plane/plane"`.
   - `place` says where it is: `{ "kind": "lean", "on": "slab/top", "at": [40, 20], "toward_x": 5, "toward_y": 0 }`. What is 0 is left out. The other kinds are below.

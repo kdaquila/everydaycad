@@ -122,11 +122,11 @@ const LIB = [
   mat('Rubber, stone and ceramic', 'Terracotta', '#b9653f', .95, 0, 0, 'clay ceramic pottery rough matte brick'),
 ];
 
-const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 230, tabs: ['vars'], on: 'vars', closed: true } } };
+const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 190, tabs: ['steps', 'vars'], on: 'steps' } } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
 // Layouts saved by an earlier version may name panels that no longer exist.
-const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['vars', 'bottom']]) if (!seen.has(t)) { L[a].tabs.push(t); if (t === 'vars') L[a].closed = true; } return L; };
-let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldR: false, sketches: true,
+const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'steps', 'vars']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['steps', 'bottom'], ['vars', 'bottom']]) if (!seen.has(t)) L[a].tabs[t === 'steps' ? 'unshift' : 'push'](t); return L; };
+let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
 try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
@@ -469,10 +469,9 @@ const atFirst = k => 'xyz'.includes(k) && k.length === 1 || feat(k)?.type === 's
 const shows = (k, first = atFirst(k)) => S.eyes[k] ?? first, lit = k => listHot === k || sel.some(s => s.t === 'origin' && s.id === k);
 // A sketch on a face is in the part of that, and any other one in the only part that uses it, if there is one.
 const homeOf = f => { if (f.type !== 'sketch' || f.host) return f.part; const by = new Set(doc().feats.filter(o => o.sketch === f.id).map(o => o.part)); return by.size === 1 ? [...by][0] : null; };
-// Which combine has used up a part. Such a part is listed inside that step, and is hidden with the part that stays.
+// Which combine has used up a part. Such a part isn't in the Outline, and is hidden with the part that stays.
 const usedUp = () => new Map(doc().feats.flatMap(f => f.type === 'combine' && !f.keep ? f.others.map(p => [p, f]) : []));
 const hiddenParts = () => { const up = usedUp(), whole = id => up.has(id) ? whole(up.get(id).part) : id; return new Set(doc().parts.filter(p => doc().parts.find(q => q.id === whole(p.id)).hidden).map(p => p.id)); };
-const looseOnes = () => doc().feats.filter(f => homeOf(f) === null);
 const flipEyes = ks => { const on = !ks.some(k => shows(k)); ks.forEach(k => { S.eyes[k] = on; }); }, axesOn = () => ['x', 'y', 'z'].some(k => shows(k));
 function flipAxes() { flipEyes(['x', 'y', 'z']); all(); }
 const PLANES = [['xy', null], ['xz', { base: 'xz' }], ['yz', { base: 'yz' }]].map(([k, h]) => ({ k, n: k.toUpperCase() + ' plane', M: Model.frame(h) }));
@@ -926,7 +925,7 @@ function drawRead() { const f = facts(); $('#read').hidden = !f.length; $('#read
 $('#read').onclick = e => { const v = e.target.closest('[data-copy]')?.dataset.copy; if (!v) return; const n = v.replace(/[^\d.\-]/g, '').replace(/\.$/, '') || v; navigator.clipboard?.writeText(n).then(() => say(`Copied ${n}.`), () => say("The browser didn't allow copying here.")); };
 
 /* ---------- panels ---------- */
-const P = { actions: { name: 'Actions', el: el('div', 'p-actions') }, model: { name: 'Model', el: el('div', 'p-model') }, material: { name: 'Material', el: el('div', 'p-material') }, vars: { name: 'Variables', el: el('div', 'p-vars') } };
+const P = { actions: { name: 'Actions', el: el('div', 'p-actions') }, model: { name: 'Outline', el: el('div', 'p-model') }, material: { name: 'Material', el: el('div', 'p-material') }, steps: { name: 'Steps', el: el('div', 'p-steps') }, vars: { name: 'Variables', el: el('div', 'p-vars') } };
 function el(t, id) { const e = document.createElement(t); e.id = id; return e; }
 
 /* ---------- hover cards, pictures rendered by the app itself ---------- */
@@ -985,39 +984,48 @@ document.addEventListener('contextmenu', e => {
   popup(e.clientX, e.clientY, [{ n: g ? 'Remove from sidebar' : 'Add to sidebar', f: () => { if (g) g[1].splice(g[1].indexOf(id), 1); else { const m = act(id).menu; let t = S.pins.find(p => p[0] === (act(id).shape ? 'Sketch' : ['Create', 'Modify'].includes(m) ? 'Solid' : m)); if (!t) S.pins.push(t = [m, []]); t[1].push(id); } drawActions(); } }]);
 });
 const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate', combine: 'combine' };
+// The Outline shows what there is, and the Steps panel how it was made.
+const madeFrom = id => doc().feats.some(f => f.sketch === id), sketchShows = f => shows(f.id, !madeFrom(f.id)), troubles = fs => fs.filter(f => trouble(f)), chosen = id => sel.some(s => s.id === id);
+const folderKeys = k => k === 'foldO' ? ORIGIN.map(o => o[0]) : k === 'foldS' ? doc().feats.filter(f => f.type === 'sketch').map(f => f.id) : [];
 function drawModel() {
-  const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
-  const up = usedUp(), gone = hiddenParts(), into = px => px ? `style="padding-left:${px}px"` : '';
-  const row = (f, deep = '', px = 0, tw = '') => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) || gone.has(f.part) ? 'off' : ''}" ${into(px)} data-f="${f.id}">${tw}${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
-  const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
-  const loose = looseOnes(), names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
-  const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
-  const top = head('foldR', 'Reference geometry', S.foldR, [...names, ...loose.map(f => f.id)]) + (S.foldR ? '' : head('foldO', 'Origin', S.foldO, names, true) + (S.foldO ? '' : origin) + (loose.length ? head('foldS', 'Sketches', S.foldS, loose.map(f => f.id), true) + (S.foldS ? '' : loose.map(f => row(f, 'deep')).join('')) : ''));
-  const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
-  // A part with its steps, on its own or inside the combine that has used it up.
-  const partRows = (p, deep = 0) => {
-    const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id), inside = f => d.parts.filter(q => up.get(q.id) === f);
-    // If one of these steps can fold, all of them leave room for its arrow, so that the icons are in one column.
-    const arrow = f => !fs.some(o => inside(o).length) ? '' : inside(f).length ? `<span class="tw ${f.shut ? 'shut' : ''}" data-shutf="${f.id}"></span>` : '<span class="tw gap"></span>';
-    return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30, arrow(f)) + (f.shut ? [] : inside(f)).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
-  };
-  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.filter(p => !up.has(p.id)).map(p => partRows(p)).join('');
+  const d = doc(), up = usedUp(), gone = hiddenParts(), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`, warn = t => t ? `<span class="warn" title="${esc(t)}">!</span>` : '';
+  const folder = (k, n, isOff, rows) => `<div class="part ${S[k] ? 'shut' : ''} ${isOff ? 'off' : ''}" data-fold="${k}"><span class="tw"></span>${n}${k === 'foldC' ? '' : `<button data-looks="${k}">${isOff ? 'Show' : 'Hide'}</button>`}</div>` + (S[k] ? '' : rows.join('') || '<p class="none">None yet</p>');
+  const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; });
+  // A used up part is a piece of another one, so that stands out for its steps.
+  const whole = id => up.has(id) ? whole(up.get(id).part) : id, lit = new Set(sel.filter(s => s.t === 'feat').map(s => whole(feat(s.id)?.part)));
+  const parts = d.parts.filter(p => !up.has(p.id)).map(p => `<div class="row ${chosen(p.id) ? 'sel' : lit.has(p.id) ? 'lit' : ''} ${gone.has(p.id) ? 'off' : ''}" data-p="${p.id}">${ic('part')}<span class="n">${esc(p.name)}</span>${warn(troubles(d.feats.filter(f => whole(f.part) === p.id)).map(f => `${f.name} needs a look. The Steps panel says why.`).join(' '))}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button></div>`);
+  const sketches = d.feats.filter(f => f.type === 'sketch').map(f => `<div class="row ${chosen(f.id) ? 'sel' : ''} ${edit?.id === f.id ? 'edit' : ''} ${!sketchShows(f) || gone.has(f.part) ? 'off' : ''}" data-f="${f.id}">${ic('sketch')}<span class="n">${esc(f.name)}</span>${warn(trouble(f))}${eye(f.id, sketchShows(f))}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`);
+  const joints = d.feats.filter(f => f.part === 'mates').map(f => `<div class="row ${chosen(f.id) ? 'sel' : ''}" data-f="${f.id}">${ic('mate')}<span class="n">${esc(f.name)}</span>${warn(trouble(f))}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`);
+  const isOff = k => !folderKeys(k).some(i => feat(i) ? sketchShows(feat(i)) : shows(i));
+  P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + folder('foldO', 'Origin', isOff('foldO'), origin) + folder('foldP', 'Parts', d.parts.length > 0 && d.parts.every(p => gone.has(p.id)), parts) + folder('foldS', 'Sketches', sketches.length > 0 && isOff('foldS'), sketches) + folder('foldC', 'Construction', false, []) + (joints.length ? `<div class="part ${S.foldJ ? 'shut' : ''}" data-fold="foldJ"><span class="tw"></span>Joints</div>` + (S.foldJ ? '' : joints.join('')) : '');
 }
+// Every step in its order. At the bottom they go from left to right, and at a side from top to bottom.
+function drawSteps() {
+  const d = doc(), e = P.steps.el, box = e.querySelector('.strip'), gone = box?.scrollLeft, atEnd = !box || box.scrollWidth - box.clientWidth - gone < 2, at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, nameOf = f => f.type === 'sketch' ? '' : d.parts.find(p => p.id === f.part)?.name || '';
+  const needs = id => { const own = new Set(), go = f => { if (!f || own.has(f.id)) return; own.add(f.id); go(feat(f.sketch)); d.feats.filter(o => (f.others || []).includes(o.part)).forEach(go); }; d.feats.filter(f => homeOf(f) === id).forEach(go); return own; };
+  if (!['', 'sketch'].includes(S.only) && !d.parts.some(p => p.id === S.only)) S.only = '';
+  const own = S.only && S.only !== 'sketch' ? needs(S.only) : null, list = d.feats.filter(f => f.part !== 'mates' && (own ? own.has(f.id) : !S.only || f.type === 'sketch')), opt = (v, n) => `<option value="${v}" ${S.only === v ? 'selected' : ''}>${esc(n)}</option>`;
+  e.className = areaOf('steps') === 'bottom' ? '' : 'down';
+  e.innerHTML = `<select aria-label="Which steps">${opt('', 'All steps')}${opt('sketch', 'Sketches')}${d.parts.map(p => opt(p.id, p.name)).join('')}</select><div class="strip">${list.map(f => { const i = d.feats.indexOf(f); return `<button class="step ${chosen(f.id) ? 'sel' : chosen(f.part) ? 'lit' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''}" data-f="${f.id}" title="${esc(trouble(f) || '')}">${trouble(f) ? '<span class="warn">!</span>' : ''}${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span><small>${esc(nameOf(f))}</small></button>`; }).join('') || '<p class="none">No steps yet</p>'}</div>`;
+  const now = e.querySelector('.strip'), one = now.querySelector('.sel'); now.scrollLeft = atEnd && !one ? now.scrollWidth : gone; one?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function pickStep(id) { if (edit) return; const f = feat(id); sel = [{ t: 'feat', id: f.id, label: f.name }]; msg = ''; want = null; paint(); drawModel(); drawSteps(); drawActions(); drawMat(); drawRead(); hint(); P.model.el.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); }
+P.steps.el.onchange = e => { S.only = e.target.value; drawSteps(); };
+P.steps.el.onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; if (e.detail > 1) return open(b.dataset.f); pickStep(b.dataset.f); };
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
   if (t.closest('#docbtn')) return docMenu(); if (b = t.closest('[data-open]')) return open(b.dataset.open);
-  if (b = t.closest('[data-shutf]')) { const f = feat(b.dataset.shutf); f.shut = !f.shut; return drawModel(); }
-  if (b = t.closest('[data-looks]')) { const k = b.dataset.looks; flipEyes([...(k === 'foldS' ? [] : ORIGIN.map(o => o[0])), ...(k === 'foldO' ? [] : looseOnes().map(f => f.id))]); return all(); }
-  if (b = t.closest('[data-look]')) { const k = b.dataset.look, f = feat(k); S.eyes[k] = !shows(k, f ? !d.feats.some(o => o.sketch === k) : undefined); listHot = null; sel = sel.filter(s => s.id !== k); return all(); }
+  if (b = t.closest('[data-looks]')) { const k = b.dataset.looks; if (k === 'foldP') { const on = d.parts.every(p => p.hidden); d.parts.forEach(p => { p.hidden = !on; }); } else { const ks = folderKeys(k), on = !ks.some(i => feat(i) ? sketchShows(feat(i)) : shows(i)); ks.forEach(i => { S.eyes[i] = on; }); } return all(); }
+  if (b = t.closest('[data-look]')) { const k = b.dataset.look, f = feat(k); S.eyes[k] = !shows(k, f ? !madeFrom(k) : undefined); listHot = null; sel = sel.filter(s => s.id !== k); return all(); }
   if (b = t.closest('[data-fold]')) { S[b.dataset.fold] = !S[b.dataset.fold]; return drawModel(); }
   if (b = t.closest('[data-o]')) { const k = b.dataset.o; if (want?.planes) { if (k.length !== 2) return say('Pick a plane or a flat face.'); const w = want; want = planeHot = listHot = null; return w.plane(k); } sel = [{ t: 'origin', id: k, label: ORIGIN.find(o => o[0] === k)[1] }]; msg = ''; return all(); }
   if (b = t.closest('[data-eye]')) { const p = d.parts.find(p => p.id === b.dataset.eye); p.hidden = !p.hidden; return all(); }
-  if (b = t.closest('.part')) { const p = d.parts.find(p => p.id === b.dataset.p); if (!p) return; if (t.closest('.tw')) { p.shut = !p.shut; return drawModel(); } giveWay(); doc().open = p.id; sel = [{ t: 'part', id: p.id, label: p.name }]; msg = ''; want = null; return all(); }
-  if (b = t.closest('.row')) { if (e.detail > 1) return open(b.dataset.f); if (edit) return; const f = feat(b.dataset.f); sel = [{ t: 'feat', id: f.id, label: f.name }]; msg = ''; want = null; paint(); $$('.row').forEach(r => r.classList.toggle('sel', r.dataset.f === f.id)); $$('.part').forEach(r => r.classList.remove('sel')); drawActions(); drawMat(); drawRead(); hint(); }
+  if (b = t.closest('[data-p]')) { const p = d.parts.find(p => p.id === b.dataset.p); giveWay(); doc().open = p.id; sel = [{ t: 'part', id: p.id, label: p.name }]; msg = ''; want = null; return all(); }
+  if (b = t.closest('.row')) { if (e.detail > 1) return open(b.dataset.f); pickStep(b.dataset.f); }
 };
 P.model.el.onmouseover = e => { const k = e.target.closest('[data-o]')?.dataset.o ?? null; if (k !== listHot) { listHot = k; dirty = true; } };
 P.model.el.onmouseleave = () => { if (listHot) { listHot = null; dirty = true; } };
-P.model.el.oncontextmenu = e => { const b = e.target.closest('.row'); if (!b) return; e.preventDefault(); const id = b.dataset.f; popup(e.clientX, e.clientY, [{ n: 'Edit', f: () => open(id) }, { n: 'Delete', i: 'del', k: 'Del', f: () => { giveWay(); if (!feat(id)) return; sel = [{ t: 'feat', id }]; run('del'); } }]); };
+P.model.el.oncontextmenu = P.steps.el.oncontextmenu = e => { const b = e.target.closest('[data-f]'); if (!b) return; e.preventDefault(); const id = b.dataset.f; popup(e.clientX, e.clientY, [{ n: 'Edit', f: () => open(id) }, { n: 'Delete', i: 'del', k: 'Del', f: () => { giveWay(); if (!feat(id)) return; sel = [{ t: 'feat', id }]; run('del'); } }]); };
 function docMenu() {
   giveWay(); const r = $('#docbtn').getBoundingClientRect(), f = file(), list = f.docs.map((d, i) => ({ n: d.name, i: 'file', on: i === f.di, f: () => { f.di = i; sel = []; msg = ''; want = null; all(); zoomTo(false); }, more: (x, y) => popup(x, y, [
     { n: 'Rename', f: () => ask(r.left, r.bottom + 4, 'New name', d.name, n => { touch(snapFile()); d.name = n; all(); }) },
@@ -1248,7 +1256,7 @@ function drawLayout() {
   $('#layouts').innerHTML = [...Object.keys(LAY), ...Object.keys(S.mine)].map(k => `<button data-l="${esc(k)}" class="${S.lname === k ? 'on' : ''}" aria-pressed="${S.lname === k}">${esc(k)}</button>`).join('') + '<button id="savel" aria-label="Save this layout" data-tip="Keeps this arrangement of panels as a new button.">+</button>';
   size();
 }
-const narrow = () => { if (innerWidth < 620) { S.L.left.closed = innerWidth < 480; S.L.left.size = 150; S.L.right.closed = true; } else if (innerWidth < 860) { S.L.left.size = 158; S.L.right.size = Math.min(S.L.right.size, 220); } };
+const narrow = () => { if (innerWidth < 620) { S.L.bottom.closed = true; S.L.left.closed = innerWidth < 480; S.L.left.size = 150; S.L.right.closed = true; } else if (innerWidth < 860) { S.L.left.size = 158; S.L.right.size = Math.min(S.L.right.size, 220); } };
 const areaOf = t => ['left', 'right', 'bottom'].find(a => S.L[a].tabs.includes(t));
 function move(t, to) { const L = S.L, a = areaOf(t); L[a].tabs = L[a].tabs.filter(x => x !== t); if (L[a].tabs.length < 2) L[a].stack = false; L[to].tabs.push(t); L[to].on = t; L[to].closed = false; S.lname = ''; drawLayout(); }
 for (const a of ['left', 'right', 'bottom']) {
@@ -1269,7 +1277,7 @@ $('#layouts').onclick = e => {
 /* ---------- mockup strip ---------- */
 const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Close the sketch'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
-$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldR: false, sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
+$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
 /* ---------- keyboard ---------- */
 let pieKey = null;
@@ -1293,7 +1301,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (e.key === 'Control') flip = false; if (e.key === ' ' && e.target.matches?.('button')) e.preventDefault(); if (pie && e.key.toLowerCase() === pieKey && pie.i >= 0) shutPie(pie.i); });
 
 /* ---------- start ---------- */
-function all() { rebuild(); drawModel(); drawActions(); drawVars(); drawMat(); panel(); hint(); drawRead(); drawTop(); }
+function all() { rebuild(); drawModel(); drawSteps(); drawActions(); drawVars(); drawMat(); panel(); hint(); drawRead(); drawTop(); }
 function everything() { drawLayout(); drawView(); drawLab(); all(); }
 let booted = false;
 function start(saved) {

@@ -50,8 +50,8 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 #p-actions{padding:6px 8px 12px}
 #p-actions h4{margin:0}
 #p-actions h4 button{width:100%;text-align:left;font-weight:500;font-size:13px;color:var(--dim);padding:10px 2px 5px;display:flex;gap:6px;align-items:center}
-#p-actions h4 button::before,.part .tw::before,.row .tw::before{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
-#p-actions h4 button.shut::before,.part.shut .tw::before,.row .tw.shut::before{transform:rotate(-45deg)}
+#p-actions h4 button::before,.part .tw::before{content:"";width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}
+#p-actions h4 button.shut::before,.part.shut .tw::before{transform:rotate(-45deg)}
 .act{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;text-align:left;background:#1f2123;border-bottom:1px solid var(--pane)}
 .grp .act:first-of-type{border-radius:6px 6px 0 0}.grp .act:last-of-type{border-radius:0 0 6px 6px;border:0}
 .grp .act:first-of-type:last-of-type{border-radius:6px}
@@ -68,20 +68,30 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 #docbtn:hover{background:var(--raise)}
 #docbtn::after{content:"";margin-left:auto;width:7px;height:7px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px);flex:none}
 .part{display:flex;align-items:center;gap:8px;padding:8px 8px 5px 12px;font-weight:600;cursor:pointer}
-.part .open{font-weight:400;font-size:13px;color:#8fc0ff}
-.part .tw::before,.row .tw::before{display:block}
-.row .tw{flex:none;width:7px}
-.row .tw.gap{visibility:hidden}
+.row .open{font-weight:400;font-size:13px;color:#8fc0ff}
+.part .tw::before{display:block}
 .part button{margin-left:auto;color:var(--dim);font-weight:400;font-size:13px;padding:2px 6px}
 .row{display:flex;align-items:center;gap:9px;padding:0 8px 0 24px;min-height:32px;cursor:pointer}
 .row:hover{background:var(--raise)}
-.row.sel{background:#4a3524}
+.row.sel,.step.sel{background:#4a3524}
+.row.lit,.step.lit{background:#35302b}
 .row.edit{background:var(--act)}
 .row.later{opacity:.42;font-style:italic}
 .row.off .n,.row.off .i,.part.off{opacity:.5}
 .row.off button[data-look],.part.off button{visibility:visible}
-.row.deep{padding-left:44px}
-.part.in{padding-left:24px;font-weight:400}
+#p-steps{display:flex;flex-direction:column;min-height:0;flex:1;padding:6px 8px}
+#p-steps select{align-self:flex-start;margin-bottom:6px}
+.strip{display:flex;gap:4px;overflow:auto;flex:1}
+.step{position:relative;flex:none;width:88px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border-radius:6px;text-align:center}
+.step:hover{background:var(--raise)}
+.step.edit{background:var(--act)}
+.step.later{opacity:.42;font-style:italic}
+.step .n,.step small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.step small{color:var(--dim);font-size:12px}
+.step .warn{position:absolute;top:4px;right:8px}
+.down .strip{flex-direction:column;gap:0}
+.down .step{width:auto;flex-direction:row;gap:9px;padding:7px 8px}
+.down .step small{margin-left:auto}
 .row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row button+button{margin-left:0}
 .row button:first-of-type{margin-left:auto}
@@ -174,7 +184,6 @@ body{user-select:none;-webkit-user-select:none}input{user-select:text;-webkit-us
 #fname i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffb46b;margin-left:8px;vertical-align:middle}
 #layouts{margin-left:0}
 .act.grey{opacity:1;color:#7d8388}.act.grey svg{opacity:.45}
-.part.sel{background:#4a3524}
 .warn{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#e0a03a;color:#1d1f21;font-weight:600;font-size:13px;flex:none}
 #viewbar .chev{width:24px}
 #viewbar .chev::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}

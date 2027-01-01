@@ -1,6 +1,6 @@
 """What goes when steps or parts are taken out of a document, and what needs them.
 
-`web/src/state/removing.ts` works it out in the same way, for the list in the app.
+`web/src/state/removing.ts` works it out in the same way, for the app.
 Keep this free of the CAD libraries.
 """
 

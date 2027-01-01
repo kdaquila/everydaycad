@@ -5,7 +5,7 @@ part can use it. While only one does, it belongs there, and goes along with that
 This is worked out from what uses it, and never written down, so it can't be wrong after
 a change.
 
-`web/src/state/belonging.ts` works it out in the same way, for the list in the app.
+`web/src/state/belonging.ts` works it out in the same way, for the app.
 Keep this free of the CAD libraries.
 """
 

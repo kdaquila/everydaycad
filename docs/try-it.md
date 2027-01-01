@@ -47,11 +47,11 @@ npm start $HOME\hinge\hinge.ecad.json
 
 Your browser opens the app, with the hinge showing. With only the folder, `npm start $HOME\hinge`, the app starts with an empty draft, and you pick the file with Open file, in the File menu. With nothing behind it, `npm start` does the same in the EverydayCAD folder in your Documents. A draft isn't on the disk until you click Save at the top, so an agent can't see it before that.
 
-**You should see** the base and the arm, with their steps in the Outline panel on the right. Drag with the middle button to turn the view, or hold Alt and drag with the left one. Scroll to zoom. Click the long edge at the front of the base: the bottom right says it is 60 mm long.
+**You should see** the base and the arm in the Outline on the right, and the steps that made them in the Steps panel at the bottom. Drag with the middle button to turn the view, or hold Alt and drag with the left one. Scroll to zoom. Click the long edge at the front of the base: the bottom right says it is 60 mm long.
 
 ## 3. You change it
 
-Click the Variables tab at the bottom to unfold it. Click the value of `length`, change it to `90` and press Enter.
+Click the Variables tab at the bottom. Click the value of `length`, change it to `90` and press Enter.
 
 **You should see** the base get longer, and the pin and arm move along with its end. Ctrl+Z takes it back, and Ctrl+Y does it again. Leave it at 90. The app saves by itself.
 
