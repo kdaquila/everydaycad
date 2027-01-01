@@ -197,6 +197,13 @@ test("a part that is used up later is back before that", async () => {
   expect(whyNotRun(commandOf("movePart"))).toBe(
     "Lid is a piece of Base at the end. Show all steps first.",
   );
+  // Other tools start without it.
+  expect(whyNotRun(commandOf("sketch"))).toBeUndefined();
+  act(() => runCommand(commandOf("sketch")));
+  expect(useSketch.getState().isPicking).toBe(true);
+  expect(useSelection.getState().selected).toEqual([]);
+  act(() => useSketch.setState({ isPicking: false }));
+  await act(answerAll);
   // A face of it is on the whole by then, where this one has gone.
   act(() => select(face("lid/s1", "lid")));
   expect(whyNotRun(commandOf("sketch"))).toMatch(/isn't there at the end of Base/);
