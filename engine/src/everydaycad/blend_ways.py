@@ -421,7 +421,9 @@ class _Rescue:
     _bases: dict[object, NamedSolid | None] = field(default_factory=dict)
 
     def solid(self) -> NamedSolid | None:
-        part, twin = self.ways.part, self.ways.behind.sharp()
+        part = self.ways.part
+        # Without one nearby, the twin is the same there, and it would fail again.
+        twin = self.ways.behind.sharp() if self._is_near_round() else None
         if twin is None:
             return None
         self.twin = twin
@@ -445,6 +447,27 @@ class _Rescue:
             if not self.was_smooth:
                 return None
         return None
+
+    def _is_near_round(self) -> bool:
+        """Whether anything is round already where these edges are to be."""
+        part = self.ways.part
+        round_ones = [
+            face.bounding_box() for face, own in part.names.items() if _is_round(own)
+        ]
+        for it in self.runs:
+            for edge in (edge for run in it.runs for edge in run):
+                box = edge.bounding_box()
+                near = 2 * it.size
+                if any(
+                    all(
+                        getattr(box.min, way) - near <= getattr(other.max, way)
+                        and getattr(other.min, way) <= getattr(box.max, way) + near
+                        for way in "XYZ"
+                    )
+                    for other in round_ones
+                ):
+                    return True
+        return False
 
     def _earlier(self, picked: Collection[Edge]) -> list[tuple[str, float, Edge]]:
         """The edges of the twin that the steps before have rounded."""
