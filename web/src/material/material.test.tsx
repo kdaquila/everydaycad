@@ -3,13 +3,16 @@ import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
-import { select } from "@/model/selection";
+import { useHiding } from "@/hiding/state";
+import { showThingMenu, ThingMenu } from "@/list/ThingMenu";
+import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
+import { usePanelBounds } from "@/pieces/ToolPanel";
 import { addInsert, newFile } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { BUILT_IN, lookOf, materialOn } from "@/state/materials";
 import { openForTest } from "@/state/openForTest";
-import { showPanel } from "@/state/window";
+import { showPanel, useWindow } from "@/state/window";
 import { isDark } from "@/view/looks";
 import { isAllOf } from "@/view/Parts";
 import { useView } from "@/view/view";
@@ -490,6 +493,146 @@ test("picking a light changes neither the mode nor the file", () => {
   expect(commandOf("workshop").isOn?.()).toBe(true);
   expect(commandOf("studio").isOn?.()).toBe(false);
   expect(openFile()).toBe(before);
+});
+
+/** The heads that say that they are sorted by. */
+const sortedBy = () =>
+  table()
+    .getAllByRole("columnheader")
+    .filter((it) => it.ariaSort);
+const find = (value: string) =>
+  fireEvent.change(screen.getByLabelText("Search the table"), { target: { value } });
+const panel = () => screen.queryByRole("region", { name: "Selected parts" });
+const apply = (name: string) => within(row(name)).queryByRole("button", { name: /^Apply to/ });
+
+test("only the row that you are at has a button, and it puts the material on the selected parts", () => {
+  renderPanel();
+  expect(screen.getByText("Select parts first, to give them a material.")).toBeDefined();
+  fireEvent.pointerEnter(row("Brass"));
+  expect(apply("Brass")).toBeNull();
+
+  pick("base");
+  act(() => select({ kind: "face", part: "arm", name: "top" }, true)); // It stands for its part.
+  expect(screen.getByText("2 parts selected")).toBeDefined();
+  expect(apply("Brass")?.textContent).toBe("Apply to 2 parts");
+  expect(apply("Steel")).toBeNull();
+  fireEvent.click(apply("Brass")!);
+  expect(parts()?.map(({ material }) => material)).toEqual(["brass", "brass", "red"]);
+  expect(apply("Brass")?.ariaDisabled).toBe("true"); // They have it now.
+
+  fireEvent.pointerLeave(row("Brass"));
+  fireEvent.click(row("Steel"));
+  fireEvent.pointerEnter(row("Oak"));
+  expect(apply("Steel")).not.toBeNull();
+  expect(apply("Oak")).not.toBeNull();
+  act(() => row("Chrome").focus());
+  expect(apply("Chrome")).not.toBeNull();
+});
+
+test("no row moves until a head is clicked or the tab is opened again", () => {
+  renderPanel();
+  const before = rows();
+  expect(before.slice(0, 2)).toEqual(["Red plastic", "Plain"]);
+  pick("arm");
+  pick("leg", true);
+  fireEvent.click(row("Steel"));
+  fireEvent.click(apply("Steel")!);
+  expect(rows()).toEqual(before);
+  fireEvent.click(button("New material"));
+  expect(rows()).toEqual(["Custom material", ...before]);
+
+  act(() => showPanel("history"));
+  expect(screen.queryByRole("grid")).toBeNull();
+  act(() => showPanel("materials"));
+  expect(rows()[0]).toBe("Steel");
+
+  expect(sortedBy().map((it) => it.textContent)).toEqual(["Used by"]);
+  fireEvent.click(head("Material"));
+  expect(rows()[0]).toBe("Acrylic");
+  expect(sortedBy().map((it) => it.ariaSort)).toEqual(["ascending"]);
+  fireEvent.click(head("Material"));
+  expect(rows().at(-1)).toBe("Acrylic");
+  expect(sortedBy().map((it) => it.ariaSort)).toEqual(["descending"]);
+});
+
+test("the search of the table finds families too", () => {
+  renderPanel();
+  find("custom");
+  expect(rows()).toEqual(["Red plastic"]);
+  find("wood oiled");
+  expect(rows()).toEqual(["Oiled maple", "Oiled oak", "Oiled walnut"]);
+  find("nothing like it");
+  expect(screen.getByText("No material fits that.")).toBeDefined();
+});
+
+test("the number of parts selects them", () => {
+  renderPanel();
+  fireEvent.click(within(row("Red plastic")).getByRole("button", { name: "2 parts" }));
+  expect(useSelection.getState().selected.map(({ part }) => part)).toEqual(["arm", "leg"]);
+  expect(within(row("Steel")).queryByRole("button", { name: /part/ })).toBeNull();
+});
+
+test("the table works with the keyboard", async () => {
+  renderPanel();
+  pick("base");
+  act(() => row("Red plastic").focus());
+  press("ArrowDown");
+  expect(document.activeElement).toBe(row("Plain"));
+  press("Delete"); // Never the selected part.
+  expect(useWindow.getState().notice).toContain("Plain is built in");
+  expect(parts()).toEqual([base, arm, leg]);
+  press("End");
+  expect(document.activeElement?.ariaLabel).toBe(rows().at(-1));
+  press("Home");
+  press("Enter");
+  expect(parts()?.[0]?.material).toBe("red");
+  press("F2");
+  await waitFor(() => expect(document.activeElement).toBe(nameField()));
+  fireEvent.change(nameField(), { target: { value: "Ruby" } });
+  press("Enter");
+  expect(own()?.[0]?.name).toBe("Ruby");
+  expect(document.activeElement).toBe(row("Ruby"));
+  press("Delete");
+  expect(screen.getByRole("dialog", { name: "Delete Ruby?" })).toBeDefined();
+});
+
+test("the small panel says what is selected, hides it, and gives way to tools", () => {
+  renderPanel();
+  act(() => select({ kind: "face", part: "arm", name: "top" }));
+  expect(panel()?.textContent).toContain("Face of Arm");
+  act(() => select({ kind: "edge", part: "leg", name: "e" }, true));
+  expect(panel()?.textContent).toContain("2 things of 2 parts");
+  act(() => select({ kind: "origin", part: "", name: "XY" }));
+  expect(panel()).toBeNull();
+
+  pick("arm");
+  fireEvent.click(within(panel()!).getByRole("button", { name: "Hide" }));
+  expect(useHiding.getState().hidden.size).toBe(1);
+  pick("arm"); // In the Outline, where it still is.
+  expect(within(panel()!).getByRole("button", { name: "Show" })).toBeDefined();
+  act(() => usePanelBounds.setState({ bounds: { left: 0, right: 1, top: 0, bottom: 1 } }));
+  expect(panel()).toBeNull();
+  act(() => usePanelBounds.setState({ bounds: undefined }));
+  fireEvent.click(within(panel()!).getByRole("button", { name: "Deselect" }));
+  expect(panel()).toBeNull();
+  act(() => useHiding.setState(useHiding.getInitialState()));
+});
+
+test("the menu in the view has the material, for all that is selected", async () => {
+  renderPanel();
+  render(<ThingMenu />);
+  pick("base");
+  const face = { kind: "face", part: "arm", name: "top" } as const;
+  act(() => select(face, true));
+  act(() => showThingMenu(face, 10, 10)); // It is selected already, so the others stay.
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Material/ }));
+  await waitFor(() => expect(grid()).not.toBeNull());
+  fireEvent.click(ball("Brass"));
+  expect(parts()?.map(({ material }) => material)).toEqual(["brass", "brass", "red"]);
+
+  act(() => showThingMenu({ kind: "edge", part: "leg", name: "e" }, 10, 10));
+  expect(useSelection.getState().selected).toEqual([{ kind: "edge", part: "leg", name: "e" }]);
+  act(() => select(null));
 });
 
 test("a part and a copy that follows another one have the same material", () => {

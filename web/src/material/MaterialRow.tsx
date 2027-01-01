@@ -15,8 +15,12 @@ import { BaseButton } from "./MaterialPicker";
 
 /** Gone in a narrow panel, where the menu of the row has it. */
 export const WIDE = "@max-3xl:hidden";
-/** So is this, but the menu still presses what is in it, and that opens where the row is. */
-const PRESSED = "@max-3xl:invisible @max-3xl:absolute @max-3xl:left-8 @max-3xl:bottom-0";
+/**
+ * This has no width there, but it isn't gone: the menu still presses what is in it, and that opens where
+ * the row is.
+ */
+export const PRESSED =
+  "@max-3xl:w-0 @max-3xl:p-0 @max-3xl:*:invisible @max-3xl:*:absolute @max-3xl:*:bottom-0 @max-3xl:*:left-8 @max-3xl:*:w-40 @max-sm:absolute";
 /** In a very narrow one, a row has two lines. */
 export const LINES =
   "@max-sm:grid @max-sm:grid-cols-[minmax(0,1fr)_--spacing(26)_--spacing(8)] @max-sm:items-center";
@@ -51,12 +55,12 @@ interface Props extends RowActions {
 
 const Swatch = ({ name, color }: { name: string; color: string }) => (
   <span
-    role="img"
-    aria-label={`${name} color ${color}`}
     title={`${color}, which can’t be changed`}
     className="block h-5 w-11 rounded-control"
     style={{ background: color }}
-  />
+  >
+    <span className="sr-only">{`${name} color ${color}`}</span>
+  </span>
 );
 
 function Cell({
@@ -69,11 +73,15 @@ function Cell({
   "data-base"?: boolean;
 }) {
   return (
-    <td role="gridcell" className={cn("px-1.5 py-0.5", className)} {...props}>
+    <td className={cn("px-1.5 py-0.5", className)} {...props}>
       {children}
     </td>
   );
 }
+
+/** What is in a popup of the row counts as in it for React, but isn't. */
+const isIn = ({ currentTarget, target }: { currentTarget: Element; target: EventTarget }) =>
+  target instanceof Node && currentTarget.contains(target);
 
 /** A material in the table. One of your own is changed right in its cells. */
 export const MaterialRow = memo(function MaterialRow(props: Props) {
@@ -84,12 +92,8 @@ export const MaterialRow = memo(function MaterialRow(props: Props) {
   const family = familyOf(material);
   // The arrow keys go from row to row, and Tab only through what is in this one.
   const tabIndex = isAt ? 0 : -1;
-  /** What is in a popup of the row counts as in it for React, but isn't. */
-  const isIn = ({ currentTarget, target }: { currentTarget: Element; target: EventTarget }) =>
-    target instanceof Node && currentTarget.contains(target);
   return (
     <tr
-      role="row"
       aria-label={name}
       aria-selected={isClicked}
       data-material={material}
@@ -147,7 +151,7 @@ export const MaterialRow = memo(function MaterialRow(props: Props) {
         )}
       </Cell>
       {(["Simple", "Realistic"] as const).map((kind) => (
-        <Cell key={kind} className={own ? PRESSED : WIDE}>
+        <Cell key={kind} className={PRESSED}>
           {own ? (
             <ColorCell {...{ file, own, kind, tabIndex }} />
           ) : (
@@ -155,7 +159,7 @@ export const MaterialRow = memo(function MaterialRow(props: Props) {
           )}
         </Cell>
       ))}
-      <Cell className="@max-sm:col-start-1 @max-sm:row-start-2 @max-sm:pl-7.5">
+      <Cell className="@max-sm:col-start-1 @max-sm:row-start-2 @max-sm:px-0">
         {used > 0 && (
           <Tip
             name={`Select ${count(here)}`}
@@ -173,7 +177,7 @@ export const MaterialRow = memo(function MaterialRow(props: Props) {
             <button
               type="button"
               tabIndex={tabIndex}
-              className="h-7 rounded-control px-1.5 text-link tabular-nums hover:underline aria-disabled:text-muted aria-disabled:hover:no-underline"
+              className="h-7 rounded-control px-1.5 whitespace-nowrap text-link tabular-nums hover:underline aria-disabled:text-muted aria-disabled:hover:no-underline"
               onClick={() => here > 0 && props.onSelectParts(material)}
             >
               {count(used)}

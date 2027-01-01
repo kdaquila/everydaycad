@@ -3,7 +3,6 @@ import { type ReactNode, useState } from "react";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import type { Material } from "@/format";
 import { useSelection } from "@/model/selection";
-import { LabelledRow } from "@/pieces/fields";
 import { MenuAction } from "@/pieces/MenuAction";
 import { useServer } from "@/server/store";
 import { customMaterial, removeMaterial, setMaterial, useCurrentDocument } from "@/state/file";
@@ -31,12 +30,12 @@ const materialOf = ({ file, parts }: Chosen) =>
 const isAsOriginal = (chosen: Chosen) =>
   typeof originalOf(chosen) === "string" && areFollowing(chosen.parts);
 
-/** All that these parts can have. `draw` shows it, and the menu of one of your own comes with that. */
+/** All that these parts can have. `renderPicker` shows it, and the menu of one of your own comes with that. */
 function Choices({
-  draw,
+  renderPicker,
   ...chosen
 }: Chosen & {
-  draw: (picking: Picking) => ReactNode;
+  renderPicker: (picking: Picking) => ReactNode;
 }) {
   const { file, parts } = chosen;
   const [menu, setMenu] = useState<{
@@ -71,7 +70,7 @@ function Choices({
   const anchor = menu && { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) };
   return (
     <>
-      {draw({
+      {renderPicker({
         file,
         groups,
         // Its name, base and colors are in the table.
@@ -111,10 +110,11 @@ export function MaterialField(chosen: Chosen) {
     current !== null && !isBuiltIn(current) && !file.materials?.some(({ id }) => id === current);
   return (
     <div>
-      <LabelledRow stacks label="Material">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+        <span className="text-muted">Material</span>
         <Choices
           {...chosen}
-          draw={(picking) => (
+          renderPicker={(picking) => (
             <PickerButton
               {...picking}
               label="Material"
@@ -125,7 +125,7 @@ export function MaterialField(chosen: Chosen) {
             />
           )}
         />
-      </LabelledRow>
+      </div>
       {isLost && (
         <p className="mt-1 text-small wrap-anywhere text-error-text">
           The material “{current}” isn’t in this file. Pick another one.
@@ -149,7 +149,7 @@ export function MaterialPopup() {
   return (
     <Choices
       {...{ file, document, parts }}
-      draw={(picking) => (
+      renderPicker={(picking) => (
         <Picker
           isOpen
           anchor={anchor}

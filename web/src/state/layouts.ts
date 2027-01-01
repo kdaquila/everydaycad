@@ -69,21 +69,22 @@ function fromBefore(kept: Record<string, unknown>) {
   };
 }
 
+/** The Material panel was at the right, where it was mostly in the way. A tab at the bottom took its place. */
+const renamed = (name: unknown) => (name === "material" ? "materials" : name);
+
 /** Puts every panel in exactly one place, whatever was kept. */
 function placingFrom(kept: Record<string, unknown>): Placing {
   const usual = startingWindow(Infinity);
-  // The Material panel was at the right, where it was mostly in the way. Its tab at the bottom took its place.
-  const now = (name: unknown) => (name === "material" ? "materials" : name);
   const keptShows = isObject(kept.shows) ? { ...kept.shows } : {};
   if (keptShows.under === "material") delete keptShows.under;
-  const keptTabs: unknown[] = Array.isArray(kept.tabs) ? kept.tabs.map(now) : [];
+  const keptTabs: unknown[] = Array.isArray(kept.tabs) ? kept.tabs.map(renamed) : [];
   let left: PanelName[] = [...PANELS];
   const take = (wanted: unknown) => {
     const found = left.find((name) => name === wanted);
     left = left.filter((name) => name !== found);
     return found;
   };
-  const [keptLeft, keptRight, under] = SIDES.map((side) => take(now(keptShows[side])));
+  const [keptLeft, keptRight, under] = SIDES.map((side) => take(renamed(keptShows[side])));
   const shows = {
     left: keptLeft ?? take(usual.shows.left) ?? left.shift()!,
     right: keptRight ?? take(usual.shows.right) ?? left.shift()!,
@@ -94,7 +95,7 @@ function placingFrom(kept: Record<string, unknown>): Placing {
   for (const name of [...usual.tabs, ...PANELS]) {
     if (take(name)) tabs = withTab(tabs, name);
   }
-  return { shows, tabs, front: tabs.find((name) => name === now(kept.front)) ?? tabs[0]! };
+  return { shows, tabs, front: tabs.find((name) => name === renamed(kept.front)) ?? tabs[0]! };
 }
 
 /** Uses what it can of what was kept, which may be damaged or from another version. */

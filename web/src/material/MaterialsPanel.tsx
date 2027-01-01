@@ -18,7 +18,7 @@ import { chosenParts, count } from "./chosen";
 import { isFoundWithFamily } from "./finding";
 import { askToDelete } from "./MaterialField";
 import { MaterialMenu } from "./MaterialMenu";
-import { LINES, MaterialRow, type RowActions, WIDE } from "./MaterialRow";
+import { LINES, MaterialRow, PRESSED, type RowActions, WIDE } from "./MaterialRow";
 import { type Column, inOrder, sortAgain, sorted, usesIn } from "./sorting";
 import { startNaming, useMaterials } from "./state";
 
@@ -230,7 +230,7 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
           New material
         </Button>
         {/* Always one line, so that the table stays where it is. */}
-        <p className="min-w-0 truncate px-1.5 text-small text-muted @max-md:basis-full">
+        <p className="min-w-0 truncate px-1.5 text-small text-muted @max-2xl:basis-full">
           {parts.length
             ? `${count(parts.length)} selected`
             : "Select parts first, to give them a material."}
@@ -256,14 +256,14 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
               <Head column="family" className={cn("w-[16%]", WIDE)} onSort={onSort}>
                 Family
               </Head>
-              <Head column="base" className={cn("w-[18%]", WIDE)} onSort={onSort}>
+              <Head column="base" className={cn("w-[18%]", PRESSED)} onSort={onSort}>
                 Base
               </Head>
-              <th scope="col" className={cn("w-15 px-1.5 font-medium", WIDE)}>
-                Simple
+              <th scope="col" className={cn("w-15 px-1.5 font-medium", PRESSED)}>
+                <span>Simple</span>
               </th>
-              <th scope="col" className={cn("w-18 px-1.5 font-medium", WIDE)}>
-                Realistic
+              <th scope="col" className={cn("w-18 px-1.5 font-medium", PRESSED)}>
+                <span>Realistic</span>
               </th>
               <Head
                 column="used"

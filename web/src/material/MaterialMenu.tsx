@@ -27,8 +27,7 @@ function Facts({ file, material }: { file: EcadFile; material: Material }) {
       {familyOf(material)}
       {!ownMaterial(file, material) && (
         <span
-          role="img"
-          aria-label={`Color ${color}`}
+          title={color}
           className="h-3 w-6 rounded-sm border border-border"
           style={{ background: color }}
         />
