@@ -2434,7 +2434,7 @@ class Model(_Repeats["Part | Array"]):
         what is in front of a flat face, plane or UCS, moved the way that faces. `parts`
         draws only those.
 
-        Parts have the color for Simple of their material. `realistic=True` shows them as
+        Parts have the Simple color of their material. `realistic=True` shows them as
         Realistic does in the app, with `light` from the "studio", the "workshop" or
         "outdoors". Giving a `light` is enough for that.
 
