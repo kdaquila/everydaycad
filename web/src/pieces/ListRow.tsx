@@ -147,7 +147,7 @@ export function ListRow({
     <div
       className={cn(
         "group/row relative flex rounded-control hover:bg-raised",
-        (tag || depth > 2) && "@container/row",
+        (tag || depth > 0) && "@container/row",
         isRelated && "bg-raised",
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
@@ -192,8 +192,8 @@ export function ListRow({
             onDoubleClick={onDoubleClick}
           >
             <span
-              // That deep there is little room for the name once the actions are beside it.
-              title={depth > 2 && whyNot === undefined && !description?.trim() ? name : undefined}
+              // An indented row has little room for the name once the actions are beside it.
+              title={depth > 0 && whyNot === undefined && !description?.trim() ? name : undefined}
               className={cn(
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.

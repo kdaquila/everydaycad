@@ -279,8 +279,8 @@ function RowActions({
         <Button
           variant="link"
           tabIndex={-1}
-          // Deep in a narrow list there is no room for it. A double click does the same.
-          className="px-1 @max-[8rem]/row:hidden"
+          // In a narrow list, or deep in it, the name needs that room. A double click does the same.
+          className="px-1 @max-[10rem]/row:hidden"
           aria-label={`Edit ${name}`}
           onClick={onEdit}
         >
@@ -290,6 +290,8 @@ function RowActions({
       <Button
         size="icon"
         tabIndex={-1}
+        // A right click does the same.
+        className="@max-[7rem]/row:hidden"
         aria-haspopup="menu"
         aria-label={`Options for ${name}`}
         onClick={(event) => openMenu(event, rowKey, things)}
