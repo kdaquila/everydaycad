@@ -450,6 +450,16 @@ test("a group can be removed as a whole, and only from its own size", () => {
   expect(useLit.getState().inPanel).toEqual([]);
 });
 
+test("what a group lit up goes out along with its row", () => {
+  run("fillet");
+  for (const name of [TOP, TOP_TOO]) edge(name);
+  fireEvent.pointerEnter(group().parentElement!);
+  expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  // The mouse doesn't leave a row that is gone.
+  edge(TOP_TOO);
+  expect(useLit.getState().inPanel).toEqual([]);
+});
+
 /** As if the engine had said this about what the panel has now. */
 const show = (troubles: Trouble[]) =>
   act(() => {

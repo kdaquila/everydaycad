@@ -36,10 +36,18 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
   const list = useId();
   // A click takes the keyboard away from its button, and the mouse is still there then.
   const hasMouse = useRef(false);
-  const point = (isOn: boolean) => {
-    hasMouse.current = isOn;
-    light(isOn ? edges : undefined);
+  const [isOn, setIsOn] = useState(false);
+  const point = (isThere: boolean) => {
+    hasMouse.current = isThere;
+    setIsOn(isThere);
   };
+  const names = edges.join("\n");
+  useEffect(() => {
+    if (!isOn) return undefined;
+    light(names.split("\n"));
+    // Also when the row goes away under the mouse, as with Undo.
+    return () => light();
+  }, [isOn, names]);
   return (
     <li className="flex flex-col gap-1">
       <div
@@ -50,8 +58,8 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
         )}
         onPointerEnter={() => point(true)}
         onPointerLeave={() => point(false)}
-        onFocus={() => light(edges)}
-        onBlur={() => hasMouse.current || light()}
+        onFocus={() => setIsOn(true)}
+        onBlur={() => setIsOn(hasMouse.current)}
       >
         <button
           type="button"
@@ -81,10 +89,7 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
           aria-label={`Remove all ${edges.length}: ${words}`}
           title="Remove these edges"
           className="my-1 self-start rounded-control px-1.5 hover:bg-raised"
-          onClick={() => {
-            light();
-            onRemove();
-          }}
+          onClick={onRemove}
         >
           ✕
         </button>
