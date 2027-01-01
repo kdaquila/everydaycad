@@ -67,7 +67,13 @@ from everydaycad.blend_reasons import (
     a_little_less,
     same_edge,
 )
-from everydaycad.blend_ways import Behind, Tries, blend
+from everydaycad.blend_ways import (
+    Behind,
+    Tries,
+    TwinTooSlow,
+    blend,
+    ran_out_of_time,
+)
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.doubting import WrongResult
@@ -791,8 +797,10 @@ class _Bench:
         def sharp() -> NamedSolid | None:
             try:
                 return self.solid(part.without(kind))
-            except _Astray:  # A step goes by something that only a fillet made.
-                return None
+            except _Astray as error:
+                if ran_out_of_time(error):
+                    raise TwinTooSlow from error
+                return None  # A step goes by something that only a fillet made.
 
         @cache
         def earlier() -> list[Rounded]:

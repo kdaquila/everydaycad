@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from itertools import permutations
 from multiprocessing import Pipe
 from typing import Any
@@ -11,9 +12,11 @@ from test_blend_names import meeting
 
 import everydaycad as ecad
 from everydaycad.api import Part
-from everydaycad.blend import _Blend, _No
+from everydaycad.blend import Group, NotBlended, _Blend, _No
+from everydaycad.blend_ways import Behind, TwinTooSlow, blend, ran_out_of_time
 from everydaycad.format import to_text
 from everydaycad.message_types import Shapes
+from everydaycad.shapes import find_shapes
 from everydaycad.worker import Build, _Desk
 
 FOOT = "plate/top & block/"
@@ -112,6 +115,54 @@ def test_something_else_between_two_fillets(
     assert model.notes == []
     assert part.face("upright/side(block/p2)").radius == 3
     assert before < side_names(part)
+
+
+def test_an_array_repeats_fillets_around_something_else():
+    """The copies are rounded in all three ways too, and the original keeps its note."""
+    model = ecad.new("Test")
+    part = model.add_part("Part")
+    under = part.add_sketch("Under")
+    under.rectangle(130, 60)
+    part.extrude(under, 10, name="Plate")
+    shape = part.add_sketch("Shape", on="plate/top")
+    shape.rectangle(50, 20, at=(5, 5))
+    shape.rectangle(20, 50, at=(5, 5))
+    block = part.extrude(shape, 20, name="Block", areas=shape.areas)
+    part.fillet(f"{TOP}l3", 1, name="First")
+    drill(part, "block/top", (9, 42))
+    part.fillet(INNER, 1, name="Inner")
+    part.fillet(f"{TOP}l6", 9, name="Last")
+    assert [note.place for note in model.notes] == ["Part, step Last"]
+    drill(part, "plate/top", (120, 55))
+    part.fillet(f"{TOP}l7", 1, name="End")
+    part.array_line(block, "X", 62, count=2, name="Row")
+    assert model.problems == []
+    # On the copy all are made at once, and smooth. The notch on the original stays.
+    assert [note.place for note in model.notes] == ["Part, step Last"]
+
+
+def test_a_twin_that_took_too_long_is_tried_again():
+    model, part = block()
+    part.fillet(f"{FOOT}l1", 3, name="Foot")
+    solid = replace(model.rebuild().parts[part.id], rounded=())
+    edge = next(it for it in find_shapes(solid).edges if it.name == "block/p2")
+
+    def sharp() -> None:
+        try:
+            try:
+                no = NotBlended("slow", 0, 0)
+                no.ran_out_of_time = True
+                raise no
+            except NotBlended as error:
+                raise ValueError from error
+        except ValueError as error:
+            assert ran_out_of_time(error)
+            raise TwinTooSlow from error
+
+    groups = [Group(3, [edge.shape])]
+    with pytest.raises(NotBlended) as caught:
+        blend("Upright", "fillet", solid, groups, behind=Behind(sharp, tuple))
+    assert caught.value.ran_out_of_time
 
 
 def test_a_face_of_a_rescued_fillet_keeps_its_name():

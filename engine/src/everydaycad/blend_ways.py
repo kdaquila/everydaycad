@@ -50,12 +50,26 @@ Nearly all take a few hundredths of a second."""
 type Run = tuple[Edge, ...]
 
 
+class TwinTooSlow(Exception):
+    """The sharp part wasn't made in time. It may be the next time."""
+
+
+def ran_out_of_time(error: BaseException | None) -> bool:
+    """Whether a part couldn't be made only because a fillet on it was stopped."""
+    while error:
+        if isinstance(error, NotBlended) and error.ran_out_of_time:
+            return True
+        error = error.__cause__
+    return False
+
+
 @dataclass(frozen=True)
 class Behind:
     """What a part was like without its fillets."""
 
     sharp: Callable[[], NamedSolid | None]
-    """The same part without the steps of this kind. None if that can't be made."""
+    """The same part without the steps of this kind. None if that can't be made. Raises
+    `TwinTooSlow` if there wasn't enough time for it."""
     earlier: Callable[[], Sequence[Rounded]]
     """Those steps, from old to new."""
 
@@ -423,7 +437,11 @@ class _Rescue:
     def solid(self) -> NamedSolid | None:
         part = self.ways.part
         # Otherwise the twin is the same there, and it would fail again.
-        twin = self.ways.behind.sharp() if self._is_worth_it() else None
+        try:
+            twin = self.ways.behind.sharp() if self._is_worth_it() else None
+        except TwinTooSlow:
+            self.ways.note_slow()
+            return None
         if twin is None:
             return None
         self.twin = twin

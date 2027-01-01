@@ -20,7 +20,7 @@ from functools import cache
 from build123d import Edge
 
 from everydaycad.blend import Group, Kind, NotBlended
-from everydaycad.blend_ways import Behind, blend
+from everydaycad.blend_ways import Behind, TwinTooSlow, blend, ran_out_of_time
 from everydaycad.combining import put, ready_to_mirror
 from everydaycad.doubting import WrongResult
 from everydaycad.format_types import (
@@ -194,7 +194,11 @@ class Making:
             message = "Open CASCADE makes a broken solid here. Move the "
             message += "plane a " if self.is_mirror else "copies a "
             raise NotRepeated(message + "little, so that round faces don't just touch.")
-        return replace(now, is_rough=is_rough) if now.is_rough != is_rough else now
+        # The copies go by the names of the original steps, and those stay as they are,
+        # unless nothing but fillets was in between.
+        own = set() if is_changed else {it.step for it in part.rounded}
+        made_anew = tuple(it for it in now.made_anew if it in own)
+        return replace(now, is_rough=is_rough, made_anew=made_anew)
 
     def _behind(self, number: int, kind: Kind, done: list[NamedSolid]) -> Behind | None:
         """What is known at this place in the work, for a fillet on the copies."""
@@ -210,7 +214,9 @@ class Making:
             try:
                 before = replace(self, work=self.work[:number])
                 return before.without(kind).build(start)
-            except (RuntimeError, ValueError):
+            except (RuntimeError, ValueError) as error:
+                if ran_out_of_time(error):
+                    raise TwinTooSlow from error
                 return None
 
         def earlier() -> list[Rounded]:
