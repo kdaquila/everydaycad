@@ -33,6 +33,7 @@ import { isGrouping, useGrouping } from "@/grouping/state";
 import { togglePart as toggleCopied } from "@/duplicating/mode";
 import { isDuplicating, useDuplicate } from "@/duplicating/state";
 import { chooseShown, isPickingAgain } from "@/model/pickAgain";
+import { onParts } from "@/material/chosen";
 import { hover, select, useSelection } from "@/model/selection";
 import { whyNotWith } from "@/model/works";
 import { isMoving, useMove } from "@/move/state";
@@ -40,6 +41,7 @@ import { openerOf, selectRow, showMenu } from "@/list/actions";
 import { stepKey, stepThing } from "@/list/rows";
 import { showThingMenu } from "@/list/ThingMenu";
 import { rememberClick } from "@/model/lastClick";
+import { currentDocument } from "@/state/file";
 import { aimBase, clickBase } from "@/plane/pickBase";
 import { isPlacing, usePlane } from "@/plane/state";
 import { aimSection, clickSection } from "@/section/pickBase";
@@ -284,6 +286,18 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
       if (sketch) showMenu(rowOf(sketch), x, y);
       else if (thing) showThingMenu(thing, x, y);
     };
+    /** The menu key, for what is selected. After a click in the view, no element has the keyboard. */
+    const onMenuKey = (event: MouseEvent) => {
+      if (event.target !== document.body || event.button === 2) return;
+      if (isSketching() || isPickingAgain() || takerOf()) return;
+      const { selected } = useSelection.getState();
+      const thing = onParts(currentDocument(), selected).findLast(({ kind }) => kind !== "step");
+      if (!thing) return;
+      event.preventDefault();
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const { x, y } = mouse ?? { x: left + width / 2, y: top + height / 2 };
+      showThingMenu(thing, x, y);
+    };
 
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -296,6 +310,7 @@ export function usePicking(ref: RefObject<HTMLElement | null>) {
     element.addEventListener("click", onClick, { signal });
     element.addEventListener("dblclick", onDoubleClick, { signal });
     element.addEventListener("contextmenu", onMenu, { signal });
+    window.addEventListener("contextmenu", onMenuKey, { signal });
     // Things also move under a mouse that stays still.
     const stopView = useView.subscribe(look);
     const stopSketch = useSketch.subscribe((now, before) => {

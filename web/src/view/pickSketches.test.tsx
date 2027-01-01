@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef } from "react";
 import { PerspectiveCamera, Vector3 } from "three";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
@@ -8,6 +8,7 @@ import { useExtrude } from "@/extrude/state";
 import type { EcadFile, Position, Sketch, Step } from "@/format";
 import { useHiding } from "@/hiding/state";
 import { RowMenu } from "@/list/RowMenu";
+import { ThingMenu } from "@/list/ThingMenu";
 import { useList } from "@/list/state";
 import { useLastClick } from "@/model/lastClick";
 import { select, useSelection } from "@/model/selection";
@@ -238,6 +239,21 @@ test("a right click opens the menu of its row, and keeps what else is selected w
   act(() => useList.setState({ menu: undefined }));
   fireEvent.contextMenu(view(), over([20, 0]));
   expect(selected()).toEqual(["step side"]);
+});
+
+const menu = () => screen.queryByRole("menu");
+
+test("the menu key opens the menu of the face that is selected", () => {
+  render(<ThingMenu />);
+  fireEvent.contextMenu(document.body, { button: 0 });
+  expect(menu()).toBeNull(); // Nothing is selected.
+
+  act(() => select({ kind: "face", part: "plate", name: "plate/top" }));
+  fireEvent.contextMenu(document.body, { button: 2 });
+  expect(menu()).toBeNull(); // That is the mouse, beside the view.
+  fireEvent.contextMenu(document.body, { button: 0 });
+  expect(screen.getByText(/^Face of /)).toBeDefined();
+  expect(within(menu()!).getByRole("menuitem", { name: /^Material/ })).toBeDefined();
 });
 
 test("a tool, a lost face and a box go on as they were", async () => {
