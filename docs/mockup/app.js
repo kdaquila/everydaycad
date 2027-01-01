@@ -988,7 +988,7 @@ const FI = { sketch: 'sketch', extrude: 'extrude', fillet: 'fillet', mate: 'mate
 function drawModel() {
   const d = doc(), at = edit ? d.feats.findIndex(f => f.id === edit.id) : 1e9, seen = new Set(sel.map(s => s.id));
   const up = usedUp(), gone = hiddenParts(), into = px => px ? `style="padding-left:${px}px"` : '';
-  const row = (f, deep = '', px = 0) => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) || gone.has(f.part) ? 'off' : ''}" ${into(px)} data-f="${f.id}">${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
+  const row = (f, deep = '', px = 0, tw = '') => { const i = d.feats.indexOf(f); return `<div class="row ${deep} ${seen.has(f.id) ? 'sel' : ''} ${i === at ? 'edit' : ''} ${i > at ? 'later' : ''} ${f.type === 'sketch' && !shows(f.id, !used.has(f.id)) || gone.has(f.part) ? 'off' : ''}" ${into(px)} data-f="${f.id}">${tw}${ic(f.op === 'Remove' ? 'cut' : FI[f.type])}<span class="n">${esc(f.name)}</span>${trouble(f) ? `<span class="warn" title="${esc(trouble(f))}">!</span>` : ''}${f.type === 'sketch' ? eye(f.id, shows(f.id, !used.has(f.id))) : ''}<button data-open="${f.id}" aria-label="Edit ${esc(f.name)}">Edit</button></div>`; };
   const used = new Set(d.feats.map(f => f.sketch)), eye = (k, on) => `<button data-look="${k}">${on ? 'Hide' : 'Show'}</button>`;
   const loose = looseOnes(), names = ORIGIN.map(o => o[0]), head = (k, n, shut, ks, deep) => `<div class="part ${shut ? 'shut' : ''} ${deep ? 'in' : ''} ${ks.some(k => shows(k)) ? '' : 'off'}" data-fold="${k}"><span class="tw"></span>${n}<button data-looks="${k}">${ks.some(k => shows(k)) ? 'Hide' : 'Show'}</button></div>`;
   const origin = ORIGIN.map(([k, n, i]) => { const no = want?.planes && k.length !== 2; return `<div class="row deep ${sel.some(s => s.t === 'origin' && s.id === k) ? 'sel' : ''} ${no || !want?.planes && !shows(k) ? 'off' : ''}" data-o="${k}" ${no ? 'title="Pick a plane or a flat face."' : ''}>${ic(i)}<span class="n">${n}</span>${eye(k, shows(k))}</div>`; }).join('');
@@ -996,14 +996,17 @@ function drawModel() {
   const groups = [...d.parts, ...(d.feats.some(f => f.part === 'mates') ? [{ id: 'mates', name: 'Mates' }] : [])];
   // A part with its steps, on its own or inside the combine that has used it up.
   const partRows = (p, deep = 0) => {
-    const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id);
-    return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30) + d.parts.filter(q => up.get(q.id) === f).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
+    const fs = d.feats.filter(f => homeOf(f) === p.id), own = p.id !== 'mates' && !up.has(p.id), inside = f => d.parts.filter(q => up.get(q.id) === f);
+    // If one of these steps can fold, all of them leave room for its arrow, so that the icons are in one column.
+    const arrow = f => !fs.some(o => inside(o).length) ? '' : inside(f).length ? `<span class="tw ${f.shut ? 'shut' : ''}" data-shutf="${f.id}"></span>` : '<span class="tw none"></span>';
+    return `<div class="part ${p.shut ? 'shut' : ''} ${seen.has(p.id) ? 'sel' : ''} ${gone.has(p.id) ? 'off' : ''}" ${into(deep && 4 + deep * 32)} data-p="${p.id}"><span class="tw"></span>${esc(p.name)}${p.id === d.open && d.parts.length > 1 ? '<span class="open">open</span>' : ''}${own ? `<button data-eye="${p.id}">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}</div>` + (p.shut ? '' : fs.map(f => row(f, '', deep && 24 + deep * 30, arrow(f)) + (f.shut ? [] : inside(f)).map(q => partRows(q, deep + 1)).join('')).join('') || '<p class="none">No steps yet</p>');
   };
   P.model.el.innerHTML = `<button id="docbtn" style="width:calc(100% - 16px)" aria-label="Current document: ${esc(d.name)}. Switch document">${ic('file')}<span>${esc(d.name)}</span></button>` + top + groups.filter(p => !up.has(p.id)).map(p => partRows(p)).join('');
 }
 P.model.el.onclick = e => {
   const t = e.target, d = doc(); let b;
   if (t.closest('#docbtn')) return docMenu(); if (b = t.closest('[data-open]')) return open(b.dataset.open);
+  if (b = t.closest('[data-shutf]')) { const f = feat(b.dataset.shutf); f.shut = !f.shut; return drawModel(); }
   if (b = t.closest('[data-looks]')) { const k = b.dataset.looks; flipEyes([...(k === 'foldS' ? [] : ORIGIN.map(o => o[0])), ...(k === 'foldO' ? [] : looseOnes().map(f => f.id))]); return all(); }
   if (b = t.closest('[data-look]')) { const k = b.dataset.look, f = feat(k); S.eyes[k] = !shows(k, f ? !d.feats.some(o => o.sketch === k) : undefined); listHot = null; sel = sel.filter(s => s.id !== k); return all(); }
   if (b = t.closest('[data-fold]')) { S[b.dataset.fold] = !S[b.dataset.fold]; return drawModel(); }

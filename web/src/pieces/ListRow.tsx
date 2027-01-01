@@ -19,8 +19,14 @@ const DEEPER = 12; // for each one after that, so that there is still room for t
 
 const ROOMY = 230; // pixels. In a list that is narrower than this, the rows are indented less.
 
-/** How far a row starts from the left with this many around it, and with some more on top. */
-export function indentOf(depth: number, more = 0) {
+const FOLD_ROOM = 14; // pixels, for the button that folds a row
+
+/**
+ * How far the icon of a row is from the left with this many around it, and with some more on top.
+ * `hasFoldRoom` is for a list in which any row can fold, so that all of its icons are in one column.
+ */
+export function indentOf(depth: number, hasFoldRoom = false, extra = 0) {
+  const more = extra + (hasFoldRoom ? FOLD_ROOM : 0);
   const wide = INDENT[depth] ?? INDENT.at(-1)! + (depth - INDENT.length + 1) * DEEPER;
   return `calc(min(${wide}px, ${((wide / ROOMY) * 100).toFixed(1)}%) + ${more}px)`;
 }
@@ -64,6 +70,7 @@ export function ListRow({
   isHeading,
   depth = 0,
   fold,
+  hasFoldRoom = fold !== undefined,
   isSelected,
   isRelated,
   isDoomed,
@@ -96,6 +103,8 @@ export function ListRow({
   depth?: number;
   /** For a row that can hide the ones inside it. */
   fold?: { isFolded: boolean; onFold: () => void };
+  /** Leaves room for that button, also without one. Every row of a list gets the same. */
+  hasFoldRoom?: boolean;
   isSelected?: boolean;
   /** Has to do with what is selected, such as the step that made a face. */
   isRelated?: boolean;
@@ -143,7 +152,7 @@ export function ListRow({
         isSelected && "bg-selected-row hover:bg-selected-row",
         isDoomed && "bg-doomed-row hover:bg-doomed-row",
       )}
-      style={{ paddingLeft: indentOf(depth) }}
+      style={{ paddingLeft: indentOf(depth, hasFoldRoom) }}
       onContextMenu={onContextMenu}
       onPointerEnter={onPoint && (() => onPoint(true))}
       onPointerLeave={onPoint && (() => onPoint(false))}
@@ -155,7 +164,8 @@ export function ListRow({
           aria-label={`${fold.isFolded ? "Unfold" : "Fold"} ${name}`}
           aria-expanded={!fold.isFolded}
           className={cn(
-            "-mr-1.5 flex h-control w-5 shrink-0 items-center justify-center text-muted hover:text-text",
+            // As wide as FOLD_ROOM with its margins, and in that room.
+            "-mr-1.5 -ml-3.5 flex h-control w-5 shrink-0 items-center justify-center text-muted hover:text-text",
             fold.isFolded && "-rotate-90",
           )}
           onClick={fold.onFold}
@@ -187,7 +197,7 @@ export function ListRow({
               className={cn(
                 "flex h-control items-center gap-2.5",
                 // In a narrow panel the tag is under the name, which would have no room beside it.
-                tag && "@max-[13rem]/row:mb-4.5",
+                tag && "@max-[12.125rem]/row:mb-4.5",
                 // The eye of what is hidden is always there.
                 isFlagged && isFaint && "pr-8",
                 isFlagged && Boolean(actions) && "group-hover/row:pr-24",
@@ -199,7 +209,7 @@ export function ListRow({
                 {tag && (
                   <span
                     title={tag.meaning}
-                    className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted @max-[13rem]/row:absolute @max-[13rem]/row:top-full @max-[13rem]/row:left-0"
+                    className="shrink-0 rounded-control border border-current px-1 text-small leading-4 font-normal text-muted @max-[12.125rem]/row:absolute @max-[12.125rem]/row:top-full @max-[12.125rem]/row:left-0"
                   >
                     <span aria-hidden="true">{tag.text}</span>
                     <span className="sr-only">, {tag.meaning}</span>
