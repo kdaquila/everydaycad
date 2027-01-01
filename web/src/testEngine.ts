@@ -9,6 +9,11 @@ import { createInterface } from "node:readline";
 
 const ENGINE = path.resolve(import.meta.dirname, "../../engine");
 const PORT = "ECAD_TEST_ENGINE_PORT";
+/** In ms. Vitest has no limit of its own for what a file does before its first test. */
+const LONGEST_SCRIPT = 60_000;
+
+const hasEnded = ({ exitCode, signalCode }: ChildProcessWithoutNullStreams) =>
+  exitCode !== null || signalCode !== null;
 
 /** Vitest calls this once, before all tests. Nothing starts until a test asks for an engine. */
 export default async function setup() {
@@ -30,14 +35,20 @@ export default async function setup() {
   }
 
   function lend(borrower: Socket) {
-    const python = idle.pop() ?? start();
+    let python = idle.pop();
+    while (python && hasEnded(python)) python = idle.pop();
+    python ??= start();
+    serve(borrower, python);
+  }
+
+  function serve(borrower: Socket, python: ChildProcessWithoutNullStreams) {
     let asked = 0;
     let isOver = false;
     const replies = createInterface(python.stdout);
     const stopped = () => borrower.destroy();
     /** It can still be busy with something that the tests no longer wait for. */
     const giveBack = () => {
-      if (!isOver || asked || python.exitCode !== null) return;
+      if (!isOver || asked || hasEnded(python)) return;
       replies.close();
       python.off("exit", stopped);
       python.off("error", stopped);
@@ -70,10 +81,12 @@ export default async function setup() {
     server.close();
     await Promise.all(
       [...all].map(async (python) => {
-        if (python.exitCode !== null || python.signalCode !== null) return;
+        if (hasEnded(python)) return;
         const exited = once(python, "exit");
         python.stdin.end();
+        const tooLong = setTimeout(() => python.kill(), 5000); // It is still busy.
         await exited;
+        clearTimeout(tooLong);
       }),
     );
   };
@@ -127,9 +140,15 @@ export async function borrowEngine(): Promise<Engine> {
 /** What a script prints, in the folder `engine`. It reads what it is given from `sys.stdin`. */
 export async function runPython(script: string, given = ""): Promise<string> {
   const engine = await borrowEngine();
+  let tooLong: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await engine.ask({ do: "run", script, given });
+    const limit = new Promise<never>((_, reject) => {
+      const error = new Error("The script took too long.");
+      tooLong = setTimeout(() => reject(error), LONGEST_SCRIPT);
+    });
+    return await Promise.race([engine.ask({ do: "run", script, given }), limit]);
   } finally {
+    clearTimeout(tooLong);
     engine.giveBack();
   }
 }

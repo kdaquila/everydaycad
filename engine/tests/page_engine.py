@@ -1,6 +1,6 @@
 """The real engine, for the page's tests that compare the two.
 
-`web/src/engineForTests.ts` starts this, and lends it to one file of tests after the
+`web/src/testEngine.ts` starts this, and lends it to one file of tests after the
 other, as loading the libraries takes seconds. Each line that comes in is one job, and
 gets one line back.
 """
@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
+import everydaycad.importing  # noqa: F401 -- `run` only puts back what is here already.
 from everydaycad.format import FormatError
 from everydaycad.joint_desk import JointDesk
 from everydaycad.joint_desk import Question as AboutJoints
@@ -25,14 +26,20 @@ questions: TypeAdapter[Any] = TypeAdapter(AboutSketch | AboutJoints)
 
 
 def run(script: str, given: str) -> str:
-    """What it prints, as if it had a process for itself."""
+    """What it prints, as if it had a process for itself: what it replaces in a module
+    of the engine is put back, for the next one."""
     printed, before = StringIO(), sys.stdin
+    modules = [it for name, it in sys.modules.items() if name.startswith("everydaycad")]
+    kept = [(vars(module), dict(vars(module))) for module in modules]
     sys.stdin = StringIO(given)
     try:
         with redirect_stdout(printed):
             exec(compile(script, "script", "exec"), {"__name__": "__main__"})
     finally:
         sys.stdin = before
+        for now, then in kept:
+            now.clear()
+            now.update(then)
     return printed.getvalue()
 
 
