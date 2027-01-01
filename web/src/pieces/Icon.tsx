@@ -525,7 +525,7 @@ export function Icon({ name, isLarge }: { name: IconName; isLarge?: boolean }) {
     <svg
       className={cn(
         "pointer-events-none shrink-0 fill-none stroke-current",
-        isLarge ? "size-icon-large stroke-[1.25]" : "size-icon stroke-[1.5]",
+        isLarge ? "size-icon-large stroke-[1.15]" : "size-icon stroke-[1.5]",
       )}
       viewBox="0 0 20 20"
       strokeLinecap="round"

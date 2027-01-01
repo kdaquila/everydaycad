@@ -66,7 +66,7 @@ export function StepTile({
           })}
           title={whyNot ?? (description?.trim() ? undefined : name)}
           className={cn(
-            "flex max-w-36 min-w-20 flex-col items-center rounded-control px-2 pt-2 pb-1.5 text-center",
+            "flex max-w-36 min-w-24 flex-col items-center rounded-control px-2 pt-2 pb-1.5 text-center",
             isFaint && "opacity-50",
           )}
           onClick={onClick}
