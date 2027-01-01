@@ -14,9 +14,10 @@ import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 import { goTo, switchEdge } from "@/cameras/mode";
 import { poseOf } from "@/cameras/pose";
+import { slideView } from "@/view/pivot";
 import { useCameras } from "@/cameras/state";
 import type { Camera } from "@/format";
-import { moveTo, useView } from "@/view/view";
+import { useView } from "@/view/view";
 
 import type { Subject } from "./scene";
 import { openRender } from "./mode";
@@ -190,11 +191,12 @@ test("a render from a camera is only of its picture, also while the view is on i
   expect(subject.pose).toEqual(poseOf(upright));
 });
 
-test("a render goes by the edge that shows: after a turn too, and not once it is off", async () => {
-  const turned = { ...poseOf(upright), pitch: 0.4 };
-  const subject = await renderFrom(() => moveTo(turned));
-  expect(subject).toMatchObject({ width: 735, height: 1306, pose: turned });
-  expect(subject.pose.wide).toBeUndefined();
+test("a render is of the whole view after leaving the camera, or without the edge", async () => {
+  const subject = await renderFrom(() => slideView(0.1, 0));
+  expect(subject).toMatchObject({ width: 1200, height: 800 });
+  // Leaving it didn't change how much shows, so the render has all of that too.
+  expect(subject.pose).toEqual(useView.getState().pose);
+  expect(subject.pose.wide).toBeCloseTo(1.1);
   cleanup();
   startTracing.mockClear();
   useRender.setState({ render: undefined });

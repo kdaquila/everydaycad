@@ -306,7 +306,6 @@ const FolderRow = memo(function FolderRow({
   flags,
   isFolded,
   switchedOff,
-  isRenaming: _,
   ...state
 }: RowState & {
   folder: FolderKey;

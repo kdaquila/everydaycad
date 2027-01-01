@@ -8,7 +8,7 @@ import { useView } from "@/view/view";
 import { ratioOf } from "./pose";
 import { useActiveCamera, useCameras } from "./state";
 
-/** Where the picture of the camera ends that someone went to. The view makes room for it. */
+/** Where the picture of the camera ends that you look through. The view makes room for it. */
 export function PictureEdge() {
   const camera = useActiveCamera();
   const showsEdge = useCameras((state) => state.showsEdge);

@@ -19,7 +19,7 @@ import { say } from "@/state/window";
 
 import { fit } from "./orbit";
 import { spotPlace } from "./pick";
-import { boxOfAll, flyTo, heading, shapeToFit, zoomToFit } from "./view";
+import { boxOfAll, flyTo, heading, useView, zoomToFit } from "./view";
 
 /* Takes the view to what is selected, from the side it is seen from already. */
 
@@ -158,7 +158,7 @@ export function zoomToSelection() {
   if (seen.length) {
     const box = new Box3().setFromPoints(seen.flatMap(({ points }) => points));
     const around = Math.max(...seen.map((sight) => sight.around));
-    flyTo(fit(heading().pose, box, shapeToFit(), around));
+    flyTo(fit(heading().pose, box, useView.getState().aspect, around));
     return;
   }
   zoomToFit();

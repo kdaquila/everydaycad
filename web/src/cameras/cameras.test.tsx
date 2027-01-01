@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import type { Camera, EcadFile } from "@/format";
+import { onKeyDown } from "@/commands/shortcuts";
+import { select, useSelection } from "@/model/selection";
 import { useRender } from "@/render/state";
 import { useServer } from "@/server/store";
 import { addDocument, newFile } from "@/state/edits";
@@ -12,7 +14,16 @@ import { currentDocument, openDocument, redo, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { showPanel, startingWindow, useWindow } from "@/state/window";
 import { HOME, zoom } from "@/view/orbit";
-import { goHome, isOrthographic, moveTo, useView, wideOf } from "@/view/view";
+import { slideView, turnView } from "@/view/pivot";
+import {
+  isOrthographic,
+  leaveCamera,
+  moveTo,
+  useView,
+  type View,
+  wideOf,
+  zoomAt,
+} from "@/view/view";
 
 import { poseOf } from "./pose";
 import { useCameras } from "./state";
@@ -21,6 +32,8 @@ const user = userEvent.setup({ delay: null });
 const cameras = () => currentDocument()?.cameras ?? [];
 const names = () => cameras().map(({ name }) => name);
 const view = useView.getState;
+const label = () => screen.queryByRole("group", { name: "Looking through Hinge side" });
+const escape = () => act(() => onKeyDown(new KeyboardEvent("keydown", { key: "Escape" })));
 const edge = () => screen.queryByTestId("picture-edge");
 
 const front: Camera = {
@@ -39,7 +52,8 @@ const withFront: EcadFile = {
 
 beforeEach(() => {
   useCameras.setState(useCameras.getInitialState(), true);
-  useView.setState({ pose: HOME, orthographic: false, facing: false, aspect: 1.5 });
+  useSelection.setState({ selected: [] });
+  useView.setState({ ...useView.getInitialState(), aspect: 1.5 });
   useWindow.setState(startingWindow(1366));
 });
 afterEach(cleanup);
@@ -93,10 +107,10 @@ test("zooming out from a camera very far away doesn't go in", () => {
   expect(zoom(far, 0.9).distance).toBe(27_000);
 });
 
-test("update, duplicate, rename and delete, and undo takes each of them back", async () => {
+test("move, duplicate, rename and delete, and undo takes each of them back", async () => {
   open(withFront);
   act(() => moveTo({ ...HOME, distance: 90 }));
-  await choose("Hinge side", "Update from this view");
+  await choose("Hinge side", "Move camera here");
   expect(poseOf(cameras()[0]!).distance).toBeCloseTo(90, 3);
   expect(cameras()[0]).toMatchObject({ id: "front", name: "Hinge side", shape: [16, 9] });
   expect(cameras()[0]).not.toHaveProperty("lens");
@@ -135,8 +149,8 @@ test("the view makes room for all of the picture, until its edge is switched off
   expect(view().pose.wide).toBeCloseTo(1.1);
   act(() => useView.setState({ aspect: 0.5 }));
   expect(view().pose.wide).toBeCloseTo(2.2);
-  act(goHome);
-  expect(view().pose.wide).toBeCloseTo(wideOf(view()));
+  // That leaves the camera where it is.
+  expect(label()).not.toBeNull();
 
   act(() => runCommand(commandOf("pictureEdge")));
   expect(edge()).toBeNull();
@@ -168,7 +182,7 @@ test("the edge goes away with its camera and its document", async () => {
   expect(view().frame).toBeUndefined();
 });
 
-test("a camera that gets another id is still the one that you went to", async () => {
+test("a camera that gets another id is still the one that you look through", async () => {
   open(withFront);
   await user.click(screen.getByRole("button", { name: "Hinge side" }));
   const { file: now } = useServer.getState();
@@ -188,7 +202,7 @@ test("a camera that gets another id is still the one that you went to", async ()
       newIds: [{ where: ["documents", "document-1", "cameras", "front"], id: "front-2" }],
     }),
   );
-  expect(useCameras.getState().active).toBe("front-2");
+  expect(view().camera).toBe("front-2");
   act(() => void undo());
 });
 
@@ -216,10 +230,14 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
 
   const { pose } = view();
   const before = cameras();
-  for (const name of ["Hinge side", "Save this view", "Update from this view"]) {
+  for (const name of ["Hinge side", "Save this view"]) {
     await user.click(screen.getByRole("button", { name }));
     expect(useWindow.getState().notice).toBe("Close the snapshot first.");
   }
+  const close = screen.getByRole("button", { name: "Leave this camera" });
+  expect(close.ariaDisabled).toBe("true");
+  await user.click(close);
+  escape();
   await user.selectOptions(screen.getByLabelText("Lens"), "Perspective");
   await user.selectOptions(screen.getByLabelText("Shape"), "1:1");
   await user.click(screen.getByLabelText("Edge of the picture"));
@@ -228,7 +246,7 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
   expect(edge()).not.toBeNull();
   expect(isRendered()).toBe(true);
 
-  // Without its camera the view shows less around it, so it isn't the view of the render any more.
+  // Without its camera the view is free, so a render would be of all of it.
   await choose("Hinge side", "Delete");
   expect(isRendered()).toBe(false);
 });
@@ -237,5 +255,128 @@ test("a draft that is saved under another name keeps the camera", async () => {
   open(withFront);
   await user.click(screen.getByRole("button", { name: "Hinge side" }));
   act(() => useServer.setState({ name: "Saved" }));
-  expect(useCameras.getState().active).toBe("front");
+  expect(view().camera).toBe("front");
+});
+
+/** In the free view nothing says that there is a camera. */
+function expectFree() {
+  expect(label()).toBeNull();
+  expect(edge()).toBeNull();
+  expect(screen.queryByLabelText("Lens")).toBeNull();
+  const row = screen.getByRole("button", { name: "Hinge side" });
+  expect(row.ariaCurrent).not.toBe("true");
+  expect(view()).toMatchObject({ camera: undefined, frame: undefined });
+}
+
+const LEAVING: [string, () => void][] = [
+  ["a turn", () => turnView(0.1, 0)],
+  ["a slide", () => slideView(0.1, 0)],
+  ["the wheel", () => zoomAt(1.1, { right: 0, up: 0 })],
+  ["a side of the cube", () => runCommand(commandOf("top"))],
+  ["Zoom to fit", () => runCommand(commandOf("zoomToFit"))],
+  ["Reset view", () => runCommand(commandOf("home"))],
+  ["another lens", () => runCommand(commandOf("orthographic"))],
+];
+test.for(LEAVING)("%s leaves the camera", async ([, move]) => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  expect(label()).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Hinge side" }).ariaCurrent).toBe("true");
+  expect(screen.getByLabelText("Lens")).toBeDefined();
+  act(move);
+  expectFree();
+});
+
+const clickClose = () => fireEvent.click(screen.getByRole("button", { name: "Leave this camera" }));
+test("its button and Esc leave the camera, and the view stays exactly where it is", async () => {
+  open(withFront);
+  for (const out of [clickClose, escape]) {
+    await user.click(screen.getByRole("button", { name: "Hinge side" }));
+    const { pose, orthographic } = view();
+    out();
+    expectFree();
+    expect(view()).toMatchObject({ pose, orthographic });
+  }
+  // Zoom to fit has no use for the room around the picture.
+  expect(view().pose.wide).toBeGreaterThan(1);
+  act(() => runCommand(commandOf("zoomToFit")));
+  expect(view().pose.wide).toBeUndefined();
+});
+
+test("Esc first ends what else there is", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  act(() => select({ kind: "origin", part: "", name: "xy" }));
+  act(() => runCommand(commandOf("newVariable")));
+  escape();
+  expect(useSelection.getState().selected).toHaveLength(1);
+  expect(label()).not.toBeNull();
+  escape();
+  expect(useSelection.getState().selected).toEqual([]);
+  expect(label()).not.toBeNull();
+  // After a click on this it has the keyboard, but nothing is typed in it.
+  await user.click(screen.getByLabelText("Edge of the picture"));
+  await user.keyboard("{Escape}");
+  expectFree();
+});
+
+test("Esc in the name of a new camera only ends the typing", async () => {
+  open();
+  await user.click(screen.getByRole("button", { name: "Save this view" }));
+  await user.keyboard("Hinge side{Escape}");
+  expect(names()).toEqual(["Hinge side"]);
+  expect(label()).not.toBeNull();
+});
+
+test("a camera that was left and moved a little keeps the size of its picture", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  act(() => slideView(0.1, 0));
+  const { pose } = view();
+  await choose("Hinge side", "Move camera here");
+  expect(label()).not.toBeNull();
+  expect(view().pose.distance).toBeCloseTo(100);
+  expect(view().pose.wide).toBeCloseTo(pose.wide!);
+  expect(view().pose.target.distanceTo(pose.target)).toBeLessThan(1e-3);
+});
+
+test("undo takes the view along with the camera that you look through, but not a free one", async () => {
+  open(withFront);
+  act(() => moveTo({ ...HOME, distance: 90 }));
+  await choose("Hinge side", "Move camera here");
+  act(() => void undo());
+  expect(view()).toMatchObject({ camera: "front", orthographic: true });
+  expect(view().pose.distance).toBeCloseTo(100);
+  act(redo);
+  expect(view()).toMatchObject({ camera: "front", orthographic: false });
+  expect(view().pose.distance).toBeCloseTo(90, 3);
+
+  act(leaveCamera);
+  const { pose } = view();
+  act(() => void undo());
+  expect(cameras()).toEqual([front]);
+  expect(view().pose).toBe(pose);
+  expectFree();
+});
+
+/** How much shows, as a distance. */
+const seen = ({ pose }: View) => pose.distance * (pose.wide ?? 1);
+test("a view that is saved after leaving a wide camera has all in its picture that you saw", async () => {
+  open(withFront);
+  act(() => useView.setState({ aspect: 0.75 }));
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  escape();
+  const before = seen(view());
+  await user.click(screen.getByRole("button", { name: "Save this view" }));
+  expect(cameras()[1]?.shape).toEqual([3, 4]);
+  expect(seen(view())).toBeCloseTo(before, 2);
+  expect(view().camera).toBe(cameras()[1]?.id);
+});
+
+test("the camera that you look through can't be moved to where it is", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  const before = useServer.getState().file;
+  await choose("Hinge side", "Move camera here");
+  expect(useServer.getState().file).toBe(before);
 });

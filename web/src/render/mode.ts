@@ -102,8 +102,8 @@ function subjectOf(parts: VisiblePart[], size: Size) {
     })),
     light: view.light,
     lightAngle: view.lightAngle,
-    // The view shows more than the picture of a camera. A render is only of the picture.
-    pose: widened(view.pose, 1),
+    // The view shows more than the picture of a camera, and then a render is only of the picture.
+    pose: view.frame === undefined ? view.pose : widened(view.pose, 1),
     isOrthographic: isOrthographic(view),
     around,
     background: themeColor("view"),

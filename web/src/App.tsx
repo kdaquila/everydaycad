@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { CameraLabel } from "@/cameras/CameraLabel";
 import { PictureEdge } from "@/cameras/PictureEdge";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { CombineTool } from "@/combining/CombineTool";
@@ -111,8 +112,16 @@ export function App() {
                   <ScriptBorder />
                   <SketchOverlay />
                   <MoveControls />
-                  <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-2 pl-2 *:pointer-events-auto">
-                    <ViewBar />
+                  <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-end gap-2 *:pointer-events-auto">
+                    {/* The name of a camera is in the middle, or as near to it as the menus let it. */}
+                    <div className="pointer-events-none! grid w-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(max-content,1fr)] gap-2 *:pointer-events-auto">
+                      <div className="col-start-2 min-w-0">
+                        <CameraLabel />
+                      </div>
+                      <div className="col-start-3 justify-self-end">
+                        <ViewBar />
+                      </div>
+                    </div>
                     {isRendering ? <RenderBar /> : <ViewCube />}
                   </div>
                   <Footer />

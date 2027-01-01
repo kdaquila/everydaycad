@@ -10,10 +10,10 @@ import {
 } from "@/state/file";
 import { isRendering } from "@/render/state";
 import { say, showPanel } from "@/state/window";
-import { flyTo, heading, isOrthographic, switchProjection, useView } from "@/view/view";
+import { heading, leaveCamera, useView, wideOf } from "@/view/view";
 
-import { cameraAt, nearestShape, poseOf } from "./pose";
-import { activeCamera, useCameras } from "./state";
+import { cameraAt, nearestShape, ratioOf } from "./pose";
+import { activeCamera, lookThrough, useCameras } from "./state";
 
 /** The panel stays open during a render, which locks the view. Says so if that is in the way. */
 function isLocked() {
@@ -24,7 +24,12 @@ function isLocked() {
 /** Where the view is, or where it is on its way to. */
 function viewNow(shape: Camera["shape"]): CameraView {
   const { pose, orthographic, facing } = heading();
-  return cameraAt(pose, orthographic || facing, shape);
+  const { aspect } = useView.getState();
+  const frame = useCameras.getState().showsEdge ? ratioOf(shape) : undefined;
+  // The view still shows more after leaving a camera. What the next one shows is never less than that.
+  const more = Math.max(1, (pose.wide ?? 1) / wideOf({ frame, aspect }));
+  const from = { ...pose, distance: pose.distance * more };
+  return cameraAt(from, orthographic || facing, shape);
 }
 
 function nextName() {
@@ -34,28 +39,35 @@ function nextName() {
   return `Camera ${number}`;
 }
 
-/** Saves the current view, and lets you type a name for it. */
+/** Saves the current view, looks through that camera, and lets you type a name for it. */
 export function saveCamera() {
   if (whyNoDocument() || isLocked()) return;
   const shape = activeCamera()?.shape ?? nearestShape(useView.getState().aspect);
   const camera = addCamera(nextName(), viewNow(shape));
   if (!camera) return;
-  useCameras.setState({ active: camera.id, renaming: camera.id });
+  lookThrough(camera);
+  useCameras.setState({ renaming: camera.id });
   showPanel("cameras");
 }
 
 /** Takes the 3D view to a camera. */
 export function goTo(id: string) {
   const camera = cameraIn(currentDocument(), id);
-  if (!camera || isLocked()) return;
-  useCameras.setState({ active: id });
-  flyTo(poseOf(camera), undefined, { orthographic: camera.lens === "orthographic" });
+  if (camera && !isLocked()) lookThrough(camera);
 }
 
-export function updateCamera({ id, shape }: Camera) {
+/** Back to the free view, which stays where it is. Gives back whether there was a camera to leave. */
+export function leave() {
+  if (!activeCamera() || isRendering()) return false;
+  leaveCamera();
+  return true;
+}
+
+/** Gives a camera the view as it is now, and looks through it again. */
+export function moveCameraHere({ id, shape }: Camera) {
   if (isLocked()) return;
   changeCamera(id, viewNow(shape));
-  useCameras.setState({ active: id });
+  goTo(id);
 }
 
 export function copyCamera(id: string) {
@@ -67,13 +79,11 @@ export function setShape(camera: Camera, shape: Camera["shape"]) {
   if (!isLocked()) changeCamera(camera.id, { ...camera, shape });
 }
 
-/** The 3D view goes along, so that the edge is still around what will be in the picture. */
+/** The 3D view goes along, as it looks through this camera. */
 export function setLens(camera: Camera, lens: Camera["lens"]) {
   if (isLocked()) return;
-  const isFlat = lens === "orthographic";
   const { lens: _, ...others } = camera;
-  changeCamera(camera.id, { ...others, ...(isFlat && { lens }) });
-  if (isOrthographic({ ...useView.getState(), ...heading() }) !== isFlat) switchProjection();
+  changeCamera(camera.id, { ...others, ...(lens === "orthographic" && { lens }) });
 }
 
 export const whyNotEdge = () => (activeCamera() ? undefined : "Save a camera or go to one first.");

@@ -115,6 +115,7 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
 
   A right drag slides the view too, and a right click opens the menu. In an open sketch it selects instead, as all that can be done is in a panel. Where no box can be drawn, a left drag does nothing.
 - **A box selects all that is in it.** In a sketch that is points, lines and other shapes, but not constraints and dimensions. In the 3D view it is whole parts, also those behind others, but not hidden ones. From left to right it takes only what is completely inside, and its edge is solid. From right to left it also takes what it touches, and its edge is dashed. Shift adds to the selection, and Esc gives the box up. There is no box while a tool asks for something in the view. A drag that starts on something that can be dragged moves that instead.
+- **The view looks through a saved camera, or it is free.** A click on a camera goes there, with its name and a way out at the top of the view, and the edge of its picture. Whatever moves the view leaves the camera, and never moves it along. "Move camera here" is for that.
 - Turning the view goes around the place on the parts that is under the mouse, as Blender does with Auto Depth. That place stays still, and a small dot shows it until the drag ends. With nothing under the mouse, and on the view cube, it is the middle of the view.
 - A readout at the bottom right measures the selection. Click a number to copy it.
 - Near the mouse, edges win over faces.
