@@ -14,6 +14,7 @@ import { say, useWindow } from "@/state/window";
 import { lengthsNow } from "@/units/now";
 
 import { groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
+import { aimAt } from "./lit";
 import { edgeCalled, saving } from "./look";
 import { type Draft, type Group, isBlending, type Kind, useBlend } from "./state";
 
@@ -148,9 +149,10 @@ export function removeSize(place: number) {
   hover(null);
 }
 
-export function removeEdge(group: number, edge: number) {
+/** Takes edges out of a size, by their places in it. */
+export function removeEdges(group: number, places: number[]) {
   const { draft } = get();
-  const edges = draft?.groups[group]?.edges.filter((_, at) => at !== edge);
+  const edges = draft?.groups[group]?.edges.filter((_, at) => !places.includes(at));
   if (!draft || !edges) return;
   choose({ groups: withGroup(draft, group, { edges }), active: group, replacing: undefined });
   hover(null);
@@ -216,6 +218,7 @@ function clear() {
   if (!isBlending()) return;
   set({ draft: undefined });
   hover(null);
+  aimAt(undefined);
   useWindow.setState({ hovered: "" });
 }
 

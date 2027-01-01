@@ -10,6 +10,7 @@ import { isSeeThrough, useView } from "@/view/view";
 import { WideLine } from "@/view/WideLine";
 
 import { useOnCopies } from "./copies";
+import { useLit } from "./lit";
 import { edgeCalled, solidOf, type Trouble, useLook } from "./look";
 import { useBlend } from "./state";
 
@@ -65,11 +66,12 @@ export function BlendView() {
   );
   useServer((state) => state.solids);
   const alsoPicked = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft);
+  const inPanel = useLit((state) => state.inPanel);
   const isOnEdge = hovered?.kind === "edge" && hovered.part === (draft?.part ?? hovered.part);
   const over = isOnEdge ? hovered : undefined;
   const alsoAimed = useOnCopies(
-    over ? [over.name] : [],
-    draft && over && { ...draft, part: over.part },
+    over ? [over.name] : inPanel,
+    draft && { ...draft, part: over?.part ?? draft.part },
   );
   const showsAll = useView(isSeeThrough);
   if (!draft) return null;
@@ -86,13 +88,19 @@ export function BlendView() {
       {draft.groups.flatMap(({ edges }, at) =>
         edges.map((name, place) => {
           const edge = edgeCalled(name, draft.part);
+          const isLit = inPanel.includes(name);
           const isWrong = troubles?.some(
             (it) => it.group === at && it.edge === place && !alsoPicked.some(isNamedIn(it)),
           );
           return (
             edge &&
             edge !== aimed && (
-              <WideLine key={name} points={edge.line} width={4} {...look(isWrong)} />
+              <WideLine
+                key={name}
+                points={edge.line}
+                width={4}
+                {...(isLit ? { color: "hovered", onTop: true, order: 2 } : look(isWrong))}
+              />
             )
           );
         }),

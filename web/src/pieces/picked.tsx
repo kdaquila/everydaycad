@@ -10,6 +10,10 @@ interface RowProps {
   thing: Picked & { kind: "face" | "edge" };
   /** What to call one, by its name. */
   describe: (name: string) => string;
+  /** What to show in place of that, where the words are in the row above it. */
+  label?: { text: string; detail?: string };
+  /** Whether the mouse is on it in the view. Then it is scrolled to. */
+  isLit?: boolean;
   /** What is wrong with it, and what to pick from instead if it is lost. */
   trouble?: { message: string; choices: Thing[] };
   /** Something to know about it, while nothing is wrong yet. */
@@ -29,7 +33,7 @@ interface RowProps {
  */
 export function PickedRow(props: RowProps) {
   const { thing, describe, trouble, isReplacing, onRemove, onPickAgain, onChoose } = props;
-  const { note, comesIntoView } = props;
+  const { note, comesIntoView, label, isLit } = props;
   const { kind, name } = thing;
   const isLost = Boolean(trouble?.choices.length);
   const row = useRef<HTMLLIElement>(null);
@@ -40,22 +44,29 @@ export function PickedRow(props: RowProps) {
   useEffect(() => {
     if (said) row.current?.scrollIntoView?.({ block: "nearest" });
   }, [said]);
+  useEffect(() => {
+    if (isLit) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [isLit]);
   return (
     <li ref={row} className="flex flex-col gap-1">
       <div
         className={cn(
           "flex rounded-control bg-chosen py-1 pr-1 pl-2",
           trouble && "bg-error text-on-accent",
+          isLit && "outline-2 -outline-offset-2 outline-hovered",
         )}
         onPointerEnter={() => hover(thing)}
         onPointerLeave={() => hover(null)}
         onFocus={() => hover(thing)}
         onBlur={() => hover(null)}
       >
-        <span className="min-w-0 flex-1 wrap-anywhere">{describe(name)}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{label?.text ?? describe(name)}</span>
+        {label?.detail && (
+          <span className={cn("shrink-0 pr-1", !trouble && "text-muted")}>{label.detail}</span>
+        )}
         <button
           type="button"
-          aria-label={`Remove ${describe(name)}`}
+          aria-label={`Remove ${describe(name)}${label ? `, ${label.text}` : ""}`}
           title={`Remove this ${kind}`}
           className="self-start rounded-control px-1.5 hover:bg-raised"
           onClick={onRemove}

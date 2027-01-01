@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
@@ -17,6 +18,8 @@ import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { startingWindow, useWindow } from "@/state/window";
 
+import { aimAt, useLit } from "./lit";
+import { type Trouble, useLook } from "./look";
 import { chooseEdge, editBlend } from "./mode";
 import { isBlending, useBlend } from "./state";
 
@@ -380,11 +383,186 @@ test("the mouse can go right from the view onto a row, and that lights up", () =
   edge(TOP);
   edge("plate/l2 & plate/top");
   const view = screen.getByRole("region", { name: "3D view" });
-  const [first] = screen.getAllByRole("button", { name: "Remove Top of Slab" });
+  fireEvent.click(group());
+  const first = button("Remove Top of Slab, Edge 1");
   // A browser sends these two, in this order.
   fireEvent(view, new PointerEvent("pointerout", { bubbles: true, relatedTarget: first }));
   fireEvent(view, new PointerEvent("pointerleave", { relatedTarget: first }));
   expect(useSelection.getState().hovered).toMatchObject({ kind: "edge", name: TOP });
+});
+
+/** Another edge between the same two things, so it has the same words as `TOP`. */
+const TOP_TOO = "plate/l2 & plate/top";
+const group = () => button(/^Top of Slab\s?, 2 edges$/);
+const isOpen = () => group().getAttribute("aria-expanded") === "true";
+const isMarked = (row: Element) => row.className.includes("outline-hovered");
+
+test("the size comes first, also with several", () => {
+  run("fillet");
+  edge(TOP);
+  fireEvent.click(button("+ Another size"));
+  edge(BOTTOM);
+  for (const size of screen.getAllByRole("group", { name: /^Size/ })) {
+    const list = within(size).getByRole("list", { name: "Edges" });
+    const field = within(size).getByRole("textbox", { name: /^Radius/ });
+    expect(field.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+});
+
+test("edges with the same words are one row, which unfolds with the keyboard", async () => {
+  const user = userEvent.setup();
+  run("fillet");
+  edge(TOP);
+  edge(BOTTOM);
+  expect(screen.queryByRole("button", { expanded: false, name: /Slab/ })).toBeNull();
+  edge(TOP_TOO);
+  expect(within(panel()!).getAllByRole("listitem")).toHaveLength(2);
+  expect(isOpen()).toBe(false);
+  expect(group().textContent).toContain("Top of Slab ×2");
+
+  act(() => group().focus());
+  expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  await user.keyboard("{Enter}");
+  expect(isBlending()).toBe(true);
+  expect(isOpen()).toBe(true);
+  // Past the button that removes all of them.
+  await user.tab();
+  await user.tab();
+  expect(useLit.getState().inPanel).toEqual([]);
+  expect(document.activeElement).toBe(button("Remove Top of Slab, Edge 1"));
+  expect(useSelection.getState().hovered?.name).toBe(TOP);
+  await user.keyboard("{Enter}");
+  // What is left has the words for itself.
+  expect(draft().groups[0]!.edges).toEqual([BOTTOM, TOP_TOO]);
+  expect(button("Remove Top of Slab").parentElement!.textContent).toBe("Top of Slab✕");
+});
+
+test("a group can be removed as a whole, and only from its own size", () => {
+  run("fillet");
+  for (const name of [TOP, BOTTOM, TOP_TOO]) edge(name);
+  fireEvent.pointerEnter(group().parentElement!);
+  // A click leaves the keyboard with the view, and the mouse is still on the row.
+  act(() => group().focus());
+  act(() => group().blur());
+  expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  fireEvent.click(button("Remove all 2: Top of Slab"));
+  expect(draft().groups).toEqual([{ edges: [BOTTOM], size: "2" }]);
+  expect(useLit.getState().inPanel).toEqual([]);
+});
+
+test("what a group lit up goes out along with its row", () => {
+  run("fillet");
+  for (const name of [TOP, TOP_TOO]) edge(name);
+  fireEvent.pointerEnter(group().parentElement!);
+  expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  // The mouse doesn't leave a row that is gone.
+  edge(TOP_TOO);
+  expect(useLit.getState().inPanel).toEqual([]);
+});
+
+test("the group with the keyboard stays lit when the mouse passes by", () => {
+  run("fillet");
+  const others = [BOTTOM, "plate/l2 & plate/bottom"];
+  for (const name of [TOP, TOP_TOO, ...others]) edge(name);
+  act(() => group().focus());
+  const own = group().parentElement!;
+  const other = button(/^Bottom of Slab\s?, 2 edges$/).parentElement!;
+  for (const [row, lit] of [
+    [own, [TOP, TOP_TOO]],
+    [other, others],
+  ] as const) {
+    fireEvent.pointerEnter(row);
+    expect(useLit.getState().inPanel).toEqual(lit);
+    fireEvent.pointerLeave(row);
+    expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  }
+  act(() => group().blur());
+  expect(useLit.getState().inPanel).toEqual([]);
+});
+
+/** As if the engine had said this about what the panel has now. */
+const show = (troubles: Trouble[]) =>
+  act(() => {
+    const { wanted } = useLook.getState();
+    useLook.setState({ look: { file: wanted!.file, troubles, breaks: [] } });
+  });
+
+test("a group unfolds by itself for a message, and can be folded again", async () => {
+  run("fillet");
+  const where = "documents/d/steps/fillet-1/groups/item 1/edges/item 2";
+  edge(TOP);
+  answer = solidsWith([{ where, message: "Smooth already" }]);
+  edge(TOP_TOO);
+  expect(isOpen()).toBe(false);
+  await settle();
+  expect(isOpen()).toBe(true);
+  expect(screen.getByText("Smooth already").closest("li")?.textContent).toContain("Edge 2");
+  fireEvent.click(group());
+  expect(isOpen()).toBe(false);
+  expect(group().parentElement!.className).toContain("bg-error");
+  const [trouble] = useLook.getState().look!.troubles;
+  show([]);
+  expect(isOpen()).toBe(false);
+  expect(group().parentElement!.className).not.toContain("bg-error");
+  show([trouble!]);
+  expect(isOpen()).toBe(true);
+  // Or it would jump with every key that is typed.
+  show([]);
+  expect(isOpen()).toBe(true);
+});
+
+test("a group unfolds for a lost edge and while the reason is looked for", async () => {
+  const lost: Fillet = { ...rim, groups: [{ edges: [TOP, TOP_TOO], radius: 1 }] };
+  const problems: Problem[] = [
+    {
+      where: "documents/d/steps/rim/groups/item 1/edges/item 2",
+      message: `There is no edge "${TOP_TOO}" at this point.`,
+      choices: [{ kind: "edge", part: "plate", name: BOTTOM }],
+    },
+  ];
+  open(withStep(lost), problems);
+  act(() => editBlend("rim"));
+  expect(isOpen()).toBe(true);
+  press("Escape");
+
+  open(base);
+  let failing: (() => void) | undefined;
+  useServer.setState({
+    showPreview: (_, __, fails) => {
+      failing = fails;
+      return new Promise(() => {});
+    },
+  });
+  run("fillet");
+  edge(TOP);
+  edge(TOP_TOO);
+  await settle();
+  expect(isOpen()).toBe(false);
+  act(() => failing!()); // That was about the first one alone.
+  act(() => failing!());
+  expect(isOpen()).toBe(true);
+  expect(looking()?.closest("li")?.textContent).toContain("Edge 2");
+});
+
+test("the mouse on a picked edge in the view lights up its row, or its group", () => {
+  run("fillet");
+  for (const name of [TOP, BOTTOM, TOP_TOO]) edge(name);
+  const row = button("Remove Bottom of Slab").parentElement!;
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  // The view has another name for it.
+  act(() => aimAt("plate/bottom & plate/l1"));
+  expect(isMarked(row)).toBe(true);
+  expect(scroll.mock.contexts).toEqual([row.closest("li")]);
+  act(() => aimAt(TOP_TOO));
+  expect([isMarked(row), isMarked(group().parentElement!)]).toEqual([false, true]);
+  expect(scroll.mock.contexts.at(-1)).toBe(group().parentElement);
+  fireEvent.click(group());
+  expect(isMarked(group().parentElement!)).toBe(false);
+  expect(isMarked(button("Remove Top of Slab, Edge 2").parentElement!)).toBe(true);
+  expect(isMarked(button("Remove Top of Slab, Edge 1").parentElement!)).toBe(false);
+  act(() => aimAt(undefined));
+  expect(isMarked(button("Remove Top of Slab, Edge 2").parentElement!)).toBe(false);
+  scroll.mockRestore();
 });
 
 test("what a message lit up goes out along with the message", async () => {
