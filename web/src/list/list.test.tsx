@@ -18,9 +18,11 @@ import { currentDocument, openFile, renameStep, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 import { DeleteTool } from "@/deleting/DeleteTool";
+import { StepsPanel } from "@/steps/StepsPanel";
 import { PartsList } from "@/window/PartsList";
 
 import { takeAtCursor, whyNotGroup, whyNotRename } from "./actions";
+import { findRow, isLit, namesForTest, rowForTest } from "./rowForTest";
 import { useList } from "./state";
 
 const sketch = (id: string, name: string, part: string | undefined, on: string): Step => ({
@@ -100,14 +102,15 @@ beforeEach(() => {
   render(
     <>
       <PartsList />
+      <StepsPanel />
       <DeleteTool />
     </>,
   );
 });
 afterEach(cleanup);
 
-const row = (name: string) =>
-  screen.getByRole("button", { name: new RegExp(`^${name}(Also|Used|!|\\d|$)`) });
+const row = (name: string) => rowForTest("outline", name);
+const tile = (name: string) => rowForTest("steps", name);
 const press = (key: string, with_: KeyboardEventInit = {}) =>
   act(() => {
     const target = document.activeElement ?? document.body;
@@ -121,118 +124,82 @@ const chosen = () => useSelection.getState().selected.map(({ part, name }) => na
 const steps = () => currentDocument()?.steps.map(({ id }) => id);
 const settle = () => act(() => Promise.resolve());
 
-test("a sketch or plane says which other parts use it, and those steps light up", () => {
-  expect(row("Lid").textContent).toBe("LidAlso used by Arm");
-  expect(row("Outline").textContent).toBe("Outline");
-  expect(
-    within(screen.getByRole("region", { name: "Sketches" })).getByRole("button", {
-      name: "Doodle",
-    }),
-  ).toBeTruthy();
-});
-
-/** The names in a section of the list, from the top. */
-const namesIn = (section: string) =>
-  within(screen.getByRole("region", { name: section }))
-    .queryAllByRole("button", { name: /^[A-Z]/ })
-    .map((each) => each.textContent)
-    .filter((name) =>
-      /^(?:Doodle|Slot|Rib|Guide|Slab|Outline|Lid|Spare|Holes|Arm|Lever)/.test(name),
-    );
-const cut = (id: string, name: string, part: string, from: string, group?: string): Step => ({
-  ...extrude(id, name, part, from),
-  operation: "cut",
-  ...(group && { group }),
-});
-const withSteps = (...more: Step[]): EcadFile => {
+test("the Outline has a folder for each kind, and a part has no steps in it", () => {
+  expect(namesForTest("outline")).toEqual([
+    "Origin",
+    "Parts",
+    "Base",
+    "Arm",
+    "Sketches",
+    "Outline",
+    "Spare",
+    "Arm outline",
+    "Doodle",
+    "Construction",
+    "Lid",
+    "Joints",
+    "Pin",
+  ]);
   const [home] = file.documents;
-  return { ...file, documents: [{ ...home!, steps: [...home!.steps, ...more] }] };
-};
-
-test("a sketch that one part uses is in that part, and one that several use is not", () => {
-  act(() => openForTest(withSteps(cut("slot", "Slot", "base", "doodle"))));
-  expect(namesIn("Base")).toEqual(
-    ["Outline", "Slab", "Lid", "Spare", "Doodle", "Slot"].map((it) =>
-      it === "Lid" ? "LidAlso used by Arm" : it,
-    ),
-  );
-  // Without any there is no row for them, and nothing in the file says where it is.
-  expect(screen.queryByRole("region", { name: "Sketches" })).toBeNull();
-  expect(currentDocument()?.steps.find(({ id }) => id === "doodle")?.part).toBeUndefined();
-  act(() =>
-    openForTest(
-      withSteps(cut("slot", "Slot", "base", "doodle"), cut("rib", "Rib", "arm", "doodle")),
-    ),
-  );
-  expect(namesIn("Sketches")).toEqual(["DoodleUsed by Base, Arm"]);
-  // Those are in the reference geometry, and fold with it.
-  const reference = screen.getByRole("region", { name: "Reference geometry" });
-  expect(within(reference).getByRole("region", { name: "Sketches" })).toBeTruthy();
-  row("Doodle").focus();
-  fireEvent.click(row("Doodle"));
-  press("ArrowLeft");
-  press("ArrowLeft");
-  press("ArrowLeft");
-  press("ArrowLeft");
-  expect(screen.queryByRole("region", { name: "Sketches" })).toBeNull();
+  act(() => openForTest({ ...file, documents: [{ ...home!, steps: [], joints: [] }] }));
+  // They are always there, so that it is clear where things will go. Only joints aren't.
+  expect(namesForTest("outline")).toEqual([
+    "Origin",
+    "Parts",
+    "Base",
+    "Arm",
+    "Sketches",
+    "Construction",
+  ]);
 });
 
-test("a sketch comes before the group of the step that uses it, and goes back once nothing does", async () => {
-  const rib = cut("rib", "Rib", "base", "spare", "Holes");
-  act(() => openForTest(withSteps(rib, cut("slot", "Slot", "base", "doodle", "Holes"))));
-  expect(namesIn("Base").slice(-4)).toEqual(["Doodle", "Holes", "Rib", "Slot"]);
-  // It can go in a group with the steps of that part.
-  select({ kind: "step", part: "base", name: "slab" });
-  select({ kind: "step", part: "", name: "doodle" }, true);
-  expect(whyNotGroup()).toBeUndefined();
-  act(() => select({ kind: "step", part: "base", name: "slot" }));
-  press("Delete");
-  await waitFor(() => expect(namesIn("Sketches")).toEqual(["Doodle"]));
-});
-
-test("the arrow keys go through the list, fold it and reach its ends", () => {
+test("a sketch or plane that is selected lights up the steps that use it, and their parts", () => {
+  fireEvent.click(row("Lid"));
+  expect(isLit(tile("Arm outline"))).toBe(true);
+  expect(isLit(tile("Lever"))).toBe(false);
+  expect(isLit(row("Arm outline"))).toBe(true);
   fireEvent.click(row("Outline"));
-  row("Outline").focus();
-  press("ArrowDown");
-  expect(chosen()).toEqual(["slab"]);
-  expect(document.activeElement).toBe(row("Slab"));
-  press("ArrowDown", { shiftKey: true });
-  expect(chosen()).toEqual(["slab", "lid"]);
-  press("ArrowLeft");
-  expect(chosen()).toEqual(["base"]);
-  press("ArrowLeft");
-  expect(screen.queryByRole("button", { name: /^Outline/ })).toBeNull();
+  expect(isLit(tile("Slab"))).toBe(true);
+  expect(isLit(row("Base"))).toBe(true);
+  expect(isLit(row("Arm"))).toBe(false);
+});
+
+test("the arrow keys go through the Outline, fold it and reach its ends", () => {
+  fireEvent.click(row("Base"));
+  row("Base").focus();
   press("ArrowDown");
   expect(chosen()).toEqual(["arm"]);
+  expect(document.activeElement).toBe(row("Arm"));
+  press("ArrowUp");
+  press("ArrowDown", { shiftKey: true });
+  expect(chosen()).toEqual(["base", "arm"]);
+  press("ArrowLeft");
+  expect(document.activeElement).toBe(row("Parts"));
+  press("ArrowLeft");
+  expect(findRow("outline", "Base")).toBeUndefined();
+  press("ArrowDown");
+  expect(document.activeElement).toBe(row("Sketches"));
+  press("ArrowDown");
+  expect(chosen()).toEqual(["outline"]);
   press("End");
   expect(chosen()).toEqual(["pin"]);
   // The origin is folded at first.
   press("Home");
-  press("ArrowDown");
   press("ArrowRight");
-  press("ArrowDown");
+  press("ArrowRight");
   press("ArrowDown");
   expect(chosen()).toEqual(["X"]);
-  press("ArrowUp");
-  press("ArrowUp");
-  press("ArrowLeft");
-  press("ArrowDown");
-  press("ArrowDown");
-  expect(chosen()).toEqual(["doodle"]);
-  press("ArrowDown");
-  press("ArrowRight");
-  expect(row("Outline")).toBeTruthy();
 });
 
 test("F2 renames, and undo takes it back", () => {
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("F2");
   const field = screen.getByRole("textbox", { name: "New name for Slab" });
   fireEvent.change(field, { target: { value: " Plate " } });
   fireEvent.keyDown(field, { key: "Enter" });
-  expect(row("Plate")).toBeTruthy();
+  expect(tile("Plate")).toBeTruthy();
   act(() => void undo());
-  expect(row("Slab")).toBeTruthy();
+  expect(tile("Slab")).toBeTruthy();
 });
 
 const inName = (name: string) => screen.getByRole("textbox", { name: `New name for ${name}` });
@@ -242,7 +209,7 @@ const slab = () => currentDocument()?.steps[1];
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
 test("a name and its description are changed together, as one step to undo", () => {
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("F2");
   type(inName("Slab"), "Plate");
   act(() => inDescription("Slab").focus());
@@ -250,7 +217,7 @@ test("a name and its description are changed together, as one step to undo", () 
   fireEvent.keyDown(inDescription("Slab"), { key: "Enter", shiftKey: true }); // Another line.
   fireEvent.keyDown(inDescription("Slab"), { key: "Enter" });
   expect(slab()).toMatchObject({ name: "Plate", description: "Cut from one sheet" });
-  expect(row("Plate").textContent).toBe("Plate"); // It takes no room in the list.
+  expect(tile("Plate").textContent).toBe("PlateBase"); // It takes no room in the list.
   act(() => void undo());
   expect(slab()).toEqual(file.documents[0]?.steps[1]);
 });
@@ -261,8 +228,7 @@ test("parts, joints and steps can be described, but a group of steps can't", () 
     ["Pin", () => currentDocument()?.joints[0]],
     ["Doodle", () => currentDocument()?.steps.at(-1)],
   ] as const) {
-    const line = screen.getByRole("button", { name: new RegExp(`^${name}($|Revolute)`) });
-    fireEvent.contextMenu(line);
+    fireEvent.contextMenu(row(name));
     fireEvent.click(screen.getByRole("menuitem", { name: "Add description" }));
     expect(document.activeElement).toBe(inDescription(name));
     type(inDescription(name), "Oak");
@@ -281,7 +247,7 @@ test("parts, joints and steps can be described, but a group of steps can't", () 
 });
 
 test("typing a description leaves a name alone that something else changed meanwhile", () => {
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("F2");
   act(() => renameStep("slab", "Plate"));
   type(screen.getByRole("textbox", { name: /^Description/ }), "Oak");
@@ -293,7 +259,7 @@ test("typing a description leaves a name alone that something else changed meanw
 test("looking at a description with line breaks from Windows changes nothing", () => {
   act(() => renameStep("slab", "Slab", "Oak\r\n4 mm"));
   const before = slab();
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("F2");
   fireEvent.keyDown(inName("Slab"), { key: "Escape" });
   expect(slab()).toBe(before);
@@ -301,35 +267,42 @@ test("looking at a description with line breaks from Windows changes nothing", (
 
 test("hovering over a row shows its description", async () => {
   act(() => renameStep("slab", "", "Cut from\none sheet"));
-  expect(row("Slab").getAttribute("aria-describedby")).toBeTruthy();
+  expect(tile("Slab").getAttribute("aria-describedby")).toBeTruthy();
   expect(row("Outline").getAttribute("aria-describedby")).toBeNull();
-  await userEvent.hover(row("Slab"));
+  await userEvent.hover(tile("Slab"));
   // One of them is for screen readers, and always there.
   await waitFor(() => expect(screen.getAllByText(/Cut from\s+one sheet/)).toHaveLength(2));
 });
 
 test("steps are grouped, renamed as a group, and taken out again", () => {
-  fireEvent.click(row("Outline"));
-  fireEvent.click(row("Spare"), { shiftKey: true });
+  fireEvent.click(tile("Lid"));
+  fireEvent.click(tile("Spare"), { shiftKey: true });
   press("g", { ctrlKey: true });
   const field = screen.getByRole("textbox", { name: "New name for Group 1" });
   fireEvent.change(field, { target: { value: "Drawings" } });
   fireEvent.keyDown(field, { key: "Enter" });
   const group = screen.getByRole("group", { name: "Drawings" });
-  expect(within(group).getAllByRole("button", { name: /^(Outline|Spare)$/ })).toHaveLength(2);
+  expect(within(group).getAllByRole("button", { name: /^(Lid|Spare)$/ })).toHaveLength(2);
   expect(steps()).toEqual(file.documents[0]?.steps.map(({ id }) => id));
-  fireEvent.click(row("Drawings"));
-  expect(chosen()).toEqual(["outline", "spare"]);
+  fireEvent.click(tile("Drawings"));
+  expect(chosen()).toEqual(["lid", "spare"]);
+  // In the Outline they stay with their kind.
+  expect(namesForTest("outline")).not.toContain("Drawings");
   press("G", { ctrlKey: true, shiftKey: true });
   expect(openFile()).toEqual(file);
 });
 
-test("steps of two parts can't be one group", () => {
-  fireEvent.click(row("Outline"));
-  fireEvent.click(row("Lever"), { shiftKey: true });
+test("only steps that come right after each other can be a group, also of two parts", () => {
+  fireEvent.click(tile("Outline"));
+  fireEvent.click(tile("Spare"), { shiftKey: true });
   press("g", { ctrlKey: true });
   expect(openFile()).toEqual(file);
-  expect(useWindow.getState().notice).toBe("A group holds steps of one part.");
+  expect(useWindow.getState().notice).toBe(
+    "Only steps that come right after each other can be in a group.",
+  );
+  fireEvent.click(tile("Spare"));
+  fireEvent.click(tile("Arm outline"), { shiftKey: true });
+  expect(whyNotGroup()).toBeUndefined();
 });
 
 test("a step that nothing needs goes right away, and says how to get it back", async () => {
@@ -392,7 +365,7 @@ test("a problem that only the engine finds is told first too", async () => {
 });
 
 const remove = (name: string) => {
-  fireEvent.click(row(name));
+  fireEvent.click(tile(name));
   press("Delete");
 };
 const waits = (id: string) => {
@@ -456,28 +429,36 @@ test("deleting stops when someone else deletes it first", async () => {
   expect(useDeleting.getState().deletion).toBeUndefined();
 });
 
-test("the strip goes from one problem to the next, also in a folded part", () => {
+test("the button for problems goes from one to the next, also in a folded group", () => {
   const problems = ["slab", "lever"].map((id) => ({
     where: `documents/d/steps/${id}`,
     message: "Lost.",
   }));
+  const [home] = file.documents;
+  const grouped = home!.steps.map((step) =>
+    step.id === "lever" ? { ...step, group: "End" } : step,
+  );
+  act(() => openForTest({ ...file, documents: [{ ...home!, steps: grouped }] }));
   act(() => {
     useServer.setState({ solids: { ...none, problems } });
-    useList.setState({ folded: new Set(["part arm"]) });
+    useList.setState({ folded: new Set(["group lever"]), filter: "sketches" });
   });
-  const strip = screen.getByRole("button", { name: "2 steps need a look" });
-  expect(row("Arm").textContent).toBe("Arm!");
-  fireEvent.click(strip);
+  const [strip] = screen.getAllByRole("button", { name: "2 steps need a look" });
+  // The part only says which step it is. What is wrong is with that.
+  expect(row("Arm").textContent).toBe("Arm!, Lever needs a look. The Steps panel says why.");
+  fireEvent.click(strip!);
   expect(chosen()).toEqual(["slab"]);
-  fireEvent.click(strip);
+  expect(useList.getState().filter).toBe("all");
+  expect(tile("End").textContent).toBe("!End1 step");
+  fireEvent.click(strip!);
   expect(chosen()).toEqual(["lever"]);
-  expect(screen.getByText("Lever")).toBeTruthy();
-  fireEvent.click(strip);
+  expect(tile("Lever")).toBeTruthy();
+  fireEvent.click(strip!);
   expect(chosen()).toEqual(["slab"]);
 });
 
 test("the menu of a row works on that row", () => {
-  fireEvent.contextMenu(row("Slab"));
+  fireEvent.contextMenu(tile("Slab"));
   expect(chosen()).toEqual(["slab"]);
   fireEvent.click(screen.getByRole("menuitem", { name: /^Rename/ }));
   expect(screen.getByRole("textbox", { name: "New name for Slab" })).toBeTruthy();
@@ -554,16 +535,16 @@ const takeSlab = () => {
 };
 
 test("a name that is being typed stays with its step when that gets another id", () => {
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("F2");
   takeSlab();
   expect(screen.getByRole("textbox", { name: "New name for Slab" })).toBeTruthy();
   expect(useList.getState()).toMatchObject({ renaming: "step slab-2", cursor: "step slab-2" });
-  expect(row("Theirs")).toBeTruthy();
+  expect(tile("Theirs")).toBeTruthy();
 });
 
 test("deleting goes on with a step that gets another id", () => {
-  fireEvent.click(row("Slab"));
+  fireEvent.click(tile("Slab"));
   press("Delete");
   takeSlab();
   expect(useDeleting.getState().deletion?.asked.steps).toEqual(["slab-2"]);
@@ -573,7 +554,7 @@ test("deleting goes on with a step that gets another id", () => {
 });
 
 const joints = () => currentDocument()?.joints.map(({ name }) => name);
-const joint = () => screen.getByRole("button", { name: /^Pin/ });
+const joint = () => row("Pin");
 
 test("a joint is in the list with its kind and parts, and can be renamed and deleted there", async () => {
   expect(joint().textContent).toBe("PinRevolute · Base and Arm");
@@ -623,7 +604,7 @@ const unfoldOrigin = () => fireEvent.click(screen.getByRole("button", { name: "U
 test("the planes, axes and point of the origin can't be changed, and say why", () => {
   unfoldOrigin();
   fireEvent.contextMenu(row("XY plane"));
-  for (const name of ["Edit", "Rename", "Group", "Delete"]) {
+  for (const name of ["Edit", "Rename", "Delete"]) {
     const item = screen.getByRole("menuitem", { name: new RegExp(`^${name}`) });
     fireEvent.click(item);
   }
@@ -651,9 +632,8 @@ test("a click in the list counts for a tool that asks for a plane, and what it c
 test("the keyboard can give a tool something from the list too", () => {
   unfoldOrigin();
   act(() => startPlacing("point"));
-  row("Reference geometry").focus();
-  act(() => useList.setState({ cursor: "reference" }));
-  press("ArrowDown");
+  row("Origin").focus();
+  act(() => useList.setState({ cursor: "origin" }));
   press("ArrowDown");
   // That only goes there, and selects nothing.
   expect(chosen()).toEqual([]);

@@ -116,7 +116,7 @@ beforeEach(() => {
   render(
     <>
       <View />
-      <RowMenu />
+      <RowMenu list="outline" />
     </>,
   );
   vi.spyOn(view(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));

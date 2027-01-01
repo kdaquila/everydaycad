@@ -59,8 +59,10 @@ function fromBefore(kept: Record<string, unknown>) {
   const front = (["variables", "history"] as const).find(
     (name) => wasOpen[name] === true && (name === "variables" || isColumnOpen),
   );
+  // If it doesn't say, the place is as it usually is.
+  const isSaid = [wasOpen.variables, wasOpen.history].some((each) => typeof each === "boolean");
   return {
-    open: { ...byPlace(wasOpen), bottom: front !== undefined },
+    open: { ...byPlace(wasOpen), bottom: isSaid ? front !== undefined : undefined },
     sizes: byPlace(sizes),
     front,
   };

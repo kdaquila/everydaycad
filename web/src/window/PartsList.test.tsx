@@ -13,6 +13,9 @@ import { currentDocument, openDocument } from "@/state/file";
 import { useWindow } from "@/state/window";
 
 import { Footer } from "./Footer";
+import { rowForTest } from "@/list/rowForTest";
+import { StepsPanel } from "@/steps/StepsPanel";
+
 import { PartsList } from "./PartsList";
 
 const extrude = {
@@ -56,6 +59,9 @@ const solids: Solids = {
 const selected = () => useSelection.getState().selected;
 const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 
+/** What is said on the step Arm, and beside it. */
+const aroundArm = () => rowForTest("steps", "Arm").closest(String.raw`.group\/row`)!.textContent;
+
 beforeEach(() => {
   useServer.setState({ name: "a.ecad.json", file, solids, engine: "ready", isBuilding: false });
   select(null);
@@ -63,18 +69,23 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-test("a row selects its part or step, and Shift adds", () => {
+test("a row selects its part, and Shift adds", () => {
   render(<PartsList />);
   fireEvent.click(row("Plate part"));
   expect(selected()).toEqual([{ kind: "part", part: "plate", name: "" }]);
-  fireEvent.click(row("Slab"), { shiftKey: true });
+  fireEvent.click(row("Arm part"), { shiftKey: true });
   expect(selected()).toHaveLength(2);
-  expect(row("Slab").getAttribute("aria-current")).toBe("true");
+  expect(row("Arm part").getAttribute("aria-current")).toBe("true");
 });
 
 test("every problem of a step is shown on it, and the rest above the list", () => {
-  render(<PartsList />);
-  expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
+  render(
+    <>
+      <PartsList />
+      <StepsPanel />
+    </>,
+  );
+  expect(aroundArm()).toBe("!ArmArm partThis sketch isn't closed.No size.");
   expect(screen.getByRole("region", { name: "Other problems" }).textContent).toBe(
     "Something else.",
   );
@@ -90,10 +101,8 @@ test("a note is under its step, and flags nothing", () => {
   const message = "There is a crease where this meets other edges.";
   const notes = [{ where: "documents/d/steps/arm", message }];
   useServer.setState({ problems: [], solids: { ...solids, problems: [], notes } });
-  render(<PartsList />);
-  const button = screen.getByText(message).closest("button")!;
-  expect(button.textContent).toContain("Arm");
-  expect(button.textContent).not.toContain("!");
+  render(<StepsPanel />);
+  expect(aroundArm()).toBe(`ArmArm part${message}`);
 });
 
 test("a problem with a variable is under its name, without its place in the file", () => {
@@ -130,7 +139,12 @@ test("a problem in another document says where it is, and a click goes there", (
     solids: { ...solids, problems },
   });
   openDocument("new");
-  render(<PartsList />);
+  render(
+    <>
+      <PartsList />
+      <StepsPanel />
+    </>,
+  );
   expect(otherProblems()).toEqual([
     ["Something else."],
     ["In D", "Arm: This sketch isn't closed.", "Arm: No size."],
@@ -139,7 +153,7 @@ test("a problem in another document says where it is, and a click goes there", (
 
   fireEvent.click(screen.getByRole("button", { name: /^In D/ }));
   expect(currentDocument()?.id).toBe("d");
-  expect(row("Arm ?This").textContent).toBe("Arm!This sketch isn't closed.No size.");
+  expect(aroundArm()).toBe("!ArmArm partThis sketch isn't closed.No size.");
   expect(otherProblems()).toEqual([
     ["Something else."],
     ["In Lid", "Disc: This part can't be drawn.", "Disc: This points nowhere."],
@@ -304,7 +318,7 @@ test("a part from a file has a tag with its type, and so do its copies", () => {
     true,
     true,
   ]);
-  expect(["Plate part", "Slab copy", "Motor$"].map((name) => isTagged(name))).toEqual([
+  expect(["Plate part", "Slab copy", "Bust part"].map((name) => isTagged(name))).toEqual([
     false,
     false,
     false,

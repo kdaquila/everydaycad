@@ -59,7 +59,7 @@ test("View has Snapping, and the rest in sections, each line with its key", asyn
   expect(sections).toEqual([
     ["Camera", "Reset viewH", "Zoom to fitHome", "Orthographic5"],
     ["Section", "Section view", "Edit section", "Flip section"],
-    ["Show", "Grid✓", "Axes✓", "Bodies✓", "Sketches✓", "Reference geometry✓"],
+    ["Show", "Grid✓", "Axes✓", "Bodies✓", "Sketches✓", "Construction✓"],
   ]);
 });
 
@@ -83,7 +83,7 @@ test("View works with only the keyboard, and stays open", async () => {
   const options = await screen.findByRole("dialog", { name: "View" });
   const wasOrthographic = isOrthographic(useView.getState());
   const pressed = ["Orthographic", "Axes", "Bodies"];
-  expect(await tabThrough(options, "Reference geometry", pressed)).toEqual([
+  expect(await tabThrough(options, "Construction", pressed)).toEqual([
     "Snapping",
     "Reset view",
     "Zoom to fit",
@@ -96,7 +96,7 @@ test("View works with only the keyboard, and stays open", async () => {
     "Axes",
     "Bodies",
     "Sketches",
-    "Reference geometry",
+    "Construction",
   ]);
   expect(isOrthographic(useView.getState())).toBe(!wasOrthographic);
   expect(areAxesShown()).toBe(false);

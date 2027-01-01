@@ -18,7 +18,7 @@ import { openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
 import { LeftOut } from "@/window/LeftOut";
-import { PartsList } from "@/window/PartsList";
+import { StepsPanel } from "@/steps/StepsPanel";
 
 import { eyesNow, isGone, whyNotStep } from "./eyes";
 import { keepUpWithLeftOut } from "./keepUp";
@@ -237,7 +237,7 @@ test("what a combine used up is grey in the list while that is left out", () => 
 test("the list has the eyes, V works, and the view says what is left out", async () => {
   render(
     <>
-      <PartsList />
+      <StepsPanel />
       <LeftOut />
     </>,
   );

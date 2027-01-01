@@ -178,7 +178,7 @@ export function neededBy(
   part: string,
 ): ReadonlySet<string> {
   const waiting = nodesOf(file).nodes.filter(
-    ({ step, home }) => home === document && step.part === part,
+    ({ step, home }) => home.id === document.id && step.part === part,
   );
   const seen = new Set(waiting);
   for (const node of waiting)
@@ -187,7 +187,7 @@ export function neededBy(
         seen.add(other);
         waiting.push(other);
       }
-  return new Set(waiting.flatMap(({ step, home }) => (home === document ? [step.id] : [])));
+  return new Set(waiting.flatMap(({ step, home }) => (home.id === document.id ? [step.id] : [])));
 }
 
 /** Files are never changed in place either. */

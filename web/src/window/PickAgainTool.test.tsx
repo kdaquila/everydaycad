@@ -13,9 +13,9 @@ import { useSketch } from "@/sketch/state";
 import { openFile, undo } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
 import { useWindow } from "@/state/window";
+import { StepsPanel } from "@/steps/StepsPanel";
 import { closeVariable, startVariable } from "@/variables/newVariable";
 
-import { PartsList } from "./PartsList";
 import { PickAgainTool } from "./PickAgainTool";
 
 const sketch: Sketch = {
@@ -62,7 +62,7 @@ beforeEach(() => {
   build([top, face("plate/bottom"), inside]);
   render(
     <>
-      <PartsList />
+      <StepsPanel />
       <PickAgainTool />
     </>,
   );

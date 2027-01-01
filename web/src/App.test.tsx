@@ -234,7 +234,7 @@ const fold = (isOpen: boolean) => act(() => setPlace("bottom", isOpen));
 
 test("folding a panel keeps text that couldn't be used", async () => {
   act(() => openVariables({ name: "wall", value: 3 }));
-  fold(true);
+  act(() => showPanel("variables"));
   await user.clear(screen.getByLabelText("Name"));
   await user.keyboard("2 walls{Enter}");
 
@@ -291,7 +291,8 @@ test("a hovered name covers a message, which lasts until the next action", async
 });
 
 test("a mouse click doesn't leave the keyboard on a button", async () => {
-  for (const name of ["Outline", "Fold Outline", "Unfold Variables", "New variable"]) {
+  act(() => showPanel("variables"));
+  for (const name of ["Outline", "Fold Outline", "New variable", "Fold Variables"]) {
     await user.click(screen.getAllByRole("button", { name })[0]!);
     expect(document.activeElement?.tagName).not.toBe("BUTTON");
   }

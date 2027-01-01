@@ -42,17 +42,19 @@ async function change(from: string, to: string) {
 }
 
 test("the name of a panel is a menu that swaps it with a tab at the bottom", async () => {
-  expect(tabs()).toEqual(["Variables", "History", "Cameras"]);
+  expect(tabs()).toEqual(["Steps", "Variables", "History", "Cameras"]);
+  act(() => setPlace("bottom", false));
   await change("Material", "History");
 
-  expect(tabs()).toEqual(["Variables", "Material", "Cameras"]);
-  expect(frontTab()).toBe("Variables");
+  expect(tabs()).toEqual(["Steps", "Variables", "Material", "Cameras"]);
+  expect(frontTab()).toBe("Steps");
   expect(placeAt("under").getByText(/^Looking it up/)).toBeDefined();
   expect(placeAt("bottom").getByText("No part selected")).toBeDefined();
   expect(now().open).toMatchObject({ under: true, bottom: false }); // Choosing one unfolds it.
 });
 
 test("what takes the place of the front tab is in front, and sides swap with each other", async () => {
+  act(() => showPanel("variables"));
   await change("Tools", "Variables");
   expect(frontTab()).toBe("Tools");
   expect(placeAt("left").getByLabelText("Name")).toHaveProperty("value", "wall");
@@ -61,7 +63,7 @@ test("what takes the place of the front tab is in front, and sides swap with eac
   await change("Outline", "Variables");
   expect(now().shows).toEqual({ left: "outline", right: "variables", under: "material" });
   expect(placeAt("left").getByRole("button", { name: /^Current document/ })).toBeDefined();
-  expect(tabs()).toEqual(["Tools", "History", "Cameras"]);
+  expect(tabs()).toEqual(["Steps", "Tools", "History", "Cameras"]);
 });
 
 test("any swaps leave every panel in one place, and drawn once", () => {
@@ -93,8 +95,11 @@ test("typed text stays through another tab, a swap and another layout", async ()
 });
 
 test("arrow keys go through the tabs, and Enter unfolds them", async () => {
-  const [variables] = screen.getAllByRole("tab");
-  act(() => variables!.focus());
+  act(() => setPlace("bottom", false));
+  const [first] = screen.getAllByRole("tab");
+  act(() => first!.focus());
+  await user.keyboard("{ArrowRight}");
+  expect(frontTab()).toBe("Variables");
   await user.keyboard("{ArrowRight}");
   expect(frontTab()).toBe("History");
   expect(document.activeElement?.textContent).toBe("History");
@@ -109,12 +114,12 @@ test("arrow keys go through the tabs, and Enter unfolds them", async () => {
   await user.keyboard("{Home}{End}");
   expect(frontTab()).toBe("Cameras");
   await user.keyboard("{ArrowRight}");
-  expect(frontTab()).toBe("Variables");
+  expect(frontTab()).toBe("Steps");
   const { pose } = useView.getState();
   await user.keyboard("{Home}");
   expect(useView.getState().pose).toBe(pose); // Home isn't for the view here.
   await user.keyboard("{End}{Home}");
-  expect(frontTab()).toBe("Variables");
+  expect(frontTab()).toBe("Steps");
 });
 
 test("the menu of a panel works by keyboard, which can go on from there", async () => {
@@ -135,7 +140,7 @@ test("a panel is opened wherever it is, with its tab in front", () => {
     choosePanel("left", "history");
     choosePanel("right", "variables");
   });
-  expect(now().tabs).toEqual(["material", "tools", "cameras"]);
+  expect(now().tabs).toEqual(["steps", "material", "tools", "cameras"]);
   act(() => {
     for (const place of ["left", "right", "under", "bottom"] as const) setPlace(place, false);
   });

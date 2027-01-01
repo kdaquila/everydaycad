@@ -253,17 +253,19 @@ test("a layout remembers which panel is where, and which tab is in front", () =>
   showLayout("Model");
   expect(now()).toMatchObject({
     shows: { left: "tools", right: "outline", under: "material" },
-    tabs: ["variables", "history", "cameras"],
-    front: "variables",
+    tabs: ["steps", "variables", "history", "cameras"],
+    front: "steps",
   });
   restoreLayouts();
   showLayout("Mine");
   expect(now().shows.under).toBe("history");
-  expect(now().tabs).toEqual(["variables", "material", "cameras"]);
+  expect(now().tabs).toEqual(["steps", "variables", "material", "cameras"]);
   expect(now().front).toBe("material");
 });
 
 test("which tab is in front only counts as a change while it can be seen", () => {
+  hidePanel("steps");
+  saveLayout("Mine");
   showPanel("history");
   hidePanel("history");
   expect(hasChanged()).toBe(false);
@@ -313,7 +315,7 @@ test("every panel is in one place, whatever was kept", () => {
     localStorage.setItem(LAST, JSON.stringify(kept));
     restoreLayouts();
     expect(everywhere().toSorted()).toEqual(all);
-    expect(now().tabs).toHaveLength(3);
+    expect(now().tabs).toHaveLength(4);
     expect(now().tabs).toContain(now().front);
   }
 });
@@ -340,10 +342,12 @@ test("a layout from when there was a panel for notes opens well without it", () 
   render(<App />);
   expect(now()).toMatchObject({
     ...inFront,
-    tabs: ["variables", "history", "cameras"],
-    front: "variables",
+    // What is newer than the layout is where it usually is.
+    tabs: ["steps", "variables", "history", "cameras"],
+    front: "steps",
   });
   expect(screen.getAllByRole("tab").map(({ textContent }) => textContent)).toEqual([
+    "Steps",
     "Variables",
     "History",
     "Cameras",
@@ -354,7 +358,7 @@ test("a layout from when there was a panel for notes opens well without it", () 
   expect(now()).toMatchObject({
     ...atSide,
     shows: { ...atSide.shows, right: "outline" },
-    tabs: ["variables", "material", "cameras"],
+    tabs: ["steps", "variables", "material", "cameras"],
   });
   expect(everywhere().toSorted()).toEqual(PANELS.toSorted());
 
@@ -363,5 +367,5 @@ test("a layout from when there was a panel for notes opens well without it", () 
   localStorage.setItem(LAST, JSON.stringify({ picked: "Model", open: alone, sizes: {} }));
   act(restoreLayouts);
   expect(now().open).toEqual({ left: true, right: true, under: true, bottom: false });
-  expect(now().front).toBe("variables");
+  expect(now().front).toBe("steps");
 });

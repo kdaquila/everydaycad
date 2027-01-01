@@ -111,10 +111,10 @@ test("the card of a grey row stays away from its open menu", async () => {
   expect(screen.queryByText(ALL_GREY)).toBeNull();
 });
 
-test("Reference geometry goes grey like the others", () => {
-  expect(saidOf("Reference geometry")).toBeNull();
+test("Construction goes grey like the others", () => {
+  expect(saidOf("Construction")).toBeNull();
   act(() => useServer.setState({ name: null, file: null }));
-  expect(saidOf("Reference geometry")).toBe(ALL_GREY);
+  expect(saidOf("Construction")).toBe(ALL_GREY);
 });
 
 test("a grey row opens with only the keyboard", async () => {
@@ -161,9 +161,9 @@ test("Create has a menu for each shape, and picking a tool there closes both", a
   expect(useSketch.getState().tool).toBe("arcSlot");
 });
 
-test("Reference geometry is one row without a heading", async () => {
-  expect(screen.queryByRole("heading", { name: "Reference geometry" })).toBeNull();
-  await openRow("Reference geometry");
+test("Construction is one row without a heading", async () => {
+  expect(screen.queryByRole("heading", { name: "Construction" })).toBeNull();
+  await openRow("Construction");
   expect(lines()).toEqual(["Plane", "Axis", "Point in space", "UCS"]);
 });
 

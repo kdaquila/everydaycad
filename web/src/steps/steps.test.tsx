@@ -1,0 +1,345 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+
+import { onKeyDown } from "@/commands/shortcuts";
+import { commandOf, runCommand } from "@/commands/commands";
+import { useDeleting } from "@/deleting/state";
+import type { Combine, EcadDocument, EcadFile, Step } from "@/format";
+import { nextProblem } from "@/list/actions";
+import { findRow, isLit, namesForTest, rowForTest } from "@/list/rowForTest";
+import { useList } from "@/list/state";
+import { select, useSelection } from "@/model/selection";
+import { useServer } from "@/server/store";
+import { currentDocument } from "@/state/file";
+import { openForTest } from "@/state/openForTest";
+import { choosePanel, isShown, showPanel, startingWindow, useWindow } from "@/state/window";
+import { PartsList } from "@/window/PartsList";
+
+import { filtered, type Filter, itemsOf } from "./rows";
+import { StepsPanel } from "./StepsPanel";
+
+const idOf = (name: string) => name.toLowerCase();
+const sketch = (name: string, on = "XY"): Step => ({
+  id: idOf(name),
+  name,
+  kind: "sketch",
+  on,
+  points: [],
+  shapes: [],
+  constraints: [],
+  dimensions: [],
+});
+const extrude = (name: string, part: string, from: string): Step => ({
+  id: idOf(name),
+  name,
+  kind: "extrude",
+  part,
+  operation: "new",
+  sketch: idOf(from),
+  extent: { kind: "distance", distance: 10 },
+});
+const combine = (name: string, part: string, other: string, more = {}): Combine => ({
+  id: idOf(name),
+  name,
+  kind: "combine",
+  part,
+  operation: "join",
+  others: [{ part: other }],
+  ...more,
+});
+const home: EcadDocument = {
+  id: "d",
+  name: "D",
+  parts: ["Base", "Peg", "Pin", "Lid"].map((name) => ({ id: idOf(name), name })),
+  steps: [
+    sketch("Outline"),
+    extrude("Slab", "base", "Outline"),
+    { id: "shelf", name: "Shelf", kind: "plane", place: { kind: "lean", on: "slab/top" } },
+    sketch("Ring", "shelf/plane"),
+    extrude("Rod", "peg", "Ring"),
+    sketch("Dot"),
+    extrude("Needle", "pin", "Dot"),
+    combine("Inner", "peg", "pin"),
+    combine("Outer", "base", "peg"),
+    sketch("Cover"),
+    extrude("Plate", "lid", "Cover"),
+  ],
+  joints: [],
+};
+const fileWith = (steps = home.steps): EcadFile => ({
+  version: 2,
+  variables: [],
+  documents: [{ ...home, steps }],
+});
+const grouped = (names: Record<string, string>) =>
+  home.steps.map((step) => {
+    const group = names[step.id];
+    return group ? { ...step, group } : step;
+  });
+const open = (steps?: Step[]) => act(() => openForTest(fileWith(steps)));
+const all = home.steps.map(({ name }) => name);
+
+beforeEach(() => {
+  useDeleting.setState(useDeleting.getInitialState(), true);
+  useList.setState(useList.getInitialState(), true);
+  useWindow.setState(startingWindow(1400));
+  openForTest(fileWith());
+  useServer.setState({
+    solids: { name: "test.ecad.json", revision: "1", parts: [], sketches: [], problems: [] },
+  });
+  select(null);
+  render(
+    <>
+      <PartsList />
+      <StepsPanel />
+    </>,
+  );
+  window.addEventListener("keydown", onKeyDown);
+});
+afterEach(() => {
+  window.removeEventListener("keydown", onKeyDown);
+  cleanup();
+});
+
+const tile = (name: string) => rowForTest("steps", name);
+const row = (name: string) => rowForTest("outline", name);
+const tiles = () => namesForTest("steps");
+const chosen = () => useSelection.getState().selected.map(({ name, part }) => name || part);
+const press = (key: string, more: KeyboardEventInit = {}) =>
+  act(() => {
+    const target = document.activeElement ?? document.body;
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }),
+    );
+  });
+const start = (name: string) => {
+  fireEvent.click(tile(name));
+  tile(name).focus();
+};
+const show = (...wheres: string[]) => {
+  const problems = wheres.map((where) => ({ where, message: "No size." }));
+  act(() => useServer.setState({ solids: { ...useServer.getState().solids!, problems } }));
+};
+
+test("every step is there in the order of the file, with the part that it shapes", () => {
+  expect(tiles()).toEqual(all);
+  expect(tile("Slab").textContent).toBe("SlabBase");
+  expect(tile("Needle").textContent).toBe("NeedlePin");
+  expect(tile("Ring").textContent).toBe("Ring");
+  expect(tile("Shelf").textContent).toBe("Shelf");
+});
+
+const parts = () => namesForTest("outline").filter((name) => /^(Base|Peg|Pin|Lid)$/.test(name));
+
+test("a part that a combine used up is only in the steps, unless it is kept", () => {
+  expect(parts()).toEqual(["Base", "Lid"]);
+  open(
+    home.steps.map((it) =>
+      it.id === "outer" ? combine("Outer", "base", "peg", { keep: true }) : it,
+    ),
+  );
+  expect(parts()).toEqual(["Base", "Peg", "Lid"]);
+  // In a file by hand they can use each other, and then none of them is in another.
+  open([...home.steps, combine("Back", "pin", "base")]);
+  expect(parts()).toEqual(["Base", "Peg", "Pin", "Lid"]);
+});
+
+const names = (filter: Filter) =>
+  filtered(fileWith(), home, filter).flatMap((item) => (item.kind === "group" ? [] : item.name));
+
+test("the filter shows a kind, or a part with what it needs of others", () => {
+  expect(names("all")).toEqual(all);
+  expect(names("sketches")).toEqual(["Outline", "Ring", "Dot", "Cover"]);
+  expect(names("construction")).toEqual(["Shelf"]);
+  expect(names("part lid")).toEqual(["Cover", "Plate"]);
+  // The peg is drawn on a plane on the base, and has the pin in it.
+  expect(names("part peg")).toEqual([
+    "Outline",
+    "Slab",
+    "Shelf",
+    "Ring",
+    "Rod",
+    "Dot",
+    "Needle",
+    "Inner",
+  ]);
+  expect(names("part gone")).toEqual(all);
+});
+
+test("the filter is chosen above the steps, or from the menu of a part", () => {
+  fireEvent.click(screen.getByRole("button", { name: "Steps that show: All steps" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Construction/ }));
+  expect(tiles()).toEqual(["Shelf"]);
+  act(() => useWindow.setState({ front: "history" }));
+  fireEvent.contextMenu(row("Lid"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Show its steps" }));
+  expect(tiles()).toEqual(["Cover", "Plate"]);
+  expect(isShown("steps")).toBe(true);
+  expect(screen.getByRole("button", { name: "Steps that show: Lid" })).toBeTruthy();
+});
+
+test("what is selected, renamed or deleted in one list is so in both", () => {
+  fireEvent.click(tile("Ring"));
+  expect(row("Ring").getAttribute("aria-current")).toBe("true");
+  fireEvent.click(row("Shelf"));
+  expect(tile("Shelf").getAttribute("aria-current")).toBe("true");
+  tile("Shelf").focus();
+  press("F2");
+  // Only one of them has the field.
+  const field = screen.getByRole("textbox", { name: "New name for Shelf" });
+  fireEvent.change(field, { target: { value: "Ledge" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(row("Ledge") && tile("Ledge")).toBeTruthy();
+  fireEvent.click(tile("Plate"));
+  press("Delete");
+  act(() => useDeleting.getState().deletion && press("Enter"));
+  expect(findRow("steps", "Plate")).toBeUndefined();
+});
+
+test("what is selected in one list is scrolled to in the other, and keeps the keyboard", () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  row("Cover").focus();
+  fireEvent.click(row("Cover"));
+  expect(scroll.mock.contexts).toContain(tile("Cover"));
+  expect(document.activeElement).toBe(row("Cover"));
+  scroll.mockRestore();
+});
+
+test("a part that is selected lights up its steps, and a step its part", () => {
+  fireEvent.click(row("Lid"));
+  expect(isLit(tile("Plate"))).toBe(true);
+  expect(isLit(tile("Slab"))).toBe(false);
+  // The pin is in the peg, and that is in the base.
+  fireEvent.click(tile("Needle"));
+  expect(isLit(row("Base"))).toBe(true);
+  expect(isLit(row("Lid"))).toBe(false);
+});
+
+test("at the bottom, left and right go through the steps, and up and down fold a group", () => {
+  open(grouped({ ring: "Peg", rod: "Peg" }));
+  start("Shelf");
+  press("ArrowRight");
+  expect(chosen()).toEqual(["ring", "rod"]);
+  press("ArrowRight");
+  expect(chosen()).toEqual(["ring"]);
+  expect(document.activeElement).toBe(tile("Ring"));
+  press("ArrowRight", { shiftKey: true });
+  expect(chosen()).toEqual(["ring", "rod"]);
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(findRow("steps", "Ring")).toBeUndefined();
+  expect(document.activeElement).toBe(tile("Peg"));
+  press("ArrowRight");
+  expect(chosen()).toEqual(["dot"]);
+  press("ArrowLeft");
+  press("ArrowDown");
+  expect(tile("Ring")).toBeTruthy();
+  press("End");
+  expect(chosen()).toEqual(["plate"]);
+  press("Home");
+  expect(chosen()).toEqual(["outline"]);
+});
+
+test("at a side it is a list from top to bottom, with the keys of a list", () => {
+  act(() => choosePanel("left", "steps"));
+  start("Shelf");
+  press("ArrowDown");
+  expect(chosen()).toEqual(["ring"]);
+  press("ArrowUp");
+  press("ArrowUp");
+  expect(chosen()).toEqual(["slab"]);
+  expect(tile("Slab").textContent).toBe("SlabBase");
+});
+
+test("steps of a group that aren't next to each other stay where they are", () => {
+  open(grouped({ slab: "Deep", shelf: "Deep", rod: "Deep" }));
+  const groups = itemsOf(currentDocument()!).filter(({ kind }) => kind === "group");
+  expect(groups.map((it) => it.kind === "group" && it.steps.map(({ id }) => id))).toEqual([
+    ["slab", "shelf"],
+    ["rod"],
+  ]);
+  expect(tiles().slice(0, 7)).toEqual(["Outline", "Deep", "Slab", "Shelf", "Ring", "Deep", "Rod"]);
+  // They fold on their own.
+  fireEvent.click(screen.getAllByRole("button", { name: "Fold Deep" })[0]!);
+  expect(tiles().slice(0, 5)).toEqual(["Outline", "Deep", "Ring", "Deep", "Rod"]);
+});
+
+test("others join the group of a step beside them, also in front of it", () => {
+  open(grouped({ ring: "Peg", rod: "Peg" }));
+  act(() => useList.setState({ folded: new Set(["group ring"]) }));
+  fireEvent.click(tile("Shelf"));
+  fireEvent.click(tile("Peg"), { shiftKey: true });
+  press("g", { ctrlKey: true });
+  expect(currentDocument()?.steps.filter(({ group }) => group === "Peg")).toHaveLength(3);
+  // It goes by its first step, which is another one now, and is still folded.
+  expect([...useList.getState().folded]).toEqual(["group ring", "group shelf"]);
+  expect(tiles()).not.toContain("Shelf");
+});
+
+test("with the name of the group beside it, two groups become one", () => {
+  open(grouped({ ring: "Peg", rod: "Peg", dot: "Pin", needle: "Pin" }));
+  fireEvent.doubleClick(tile("Pin"));
+  const field = screen.getByRole("textbox", { name: "New name for Pin" });
+  fireEvent.change(field, { target: { value: "Peg" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(tiles().filter((name) => name === "Peg")).toHaveLength(1);
+  expect(useWindow.getState().notice).toBe(
+    "There was a group Peg right beside it, so these are in it now.",
+  );
+});
+
+test("a folded group stands out for what is in it, and counts its problems", () => {
+  open(grouped({ ring: "Peg", rod: "Peg" }));
+  act(() => useList.setState({ folded: new Set(["group ring"]) }));
+  show("documents/d/steps/ring", "documents/d/steps/rod");
+  expect(tile("Peg").textContent).toBe("2Peg2 steps");
+  act(() => select({ kind: "step", part: "peg", name: "rod" }));
+  expect(isLit(tile("Peg"))).toBe(true);
+  act(() => nextProblem());
+  expect(tile("Ring")).toBeTruthy();
+});
+
+test("a problem is on its step, and the part that it ended up in only has a mark", () => {
+  show("documents/d/steps/needle");
+  const region = tile("Needle").closest(String.raw`.group\/row`)!;
+  expect(region.textContent).toContain("No size.");
+  expect(row("Base").textContent).toBe("Base!, Needle needs a look. The Steps panel says why.");
+  expect(row("Lid").textContent).toBe("Lid");
+  // A part that isn't listed says it above the list.
+  show("parts/pin");
+  expect(screen.getByRole("region", { name: "Other problems" }).textContent).toBe("PinNo size.");
+});
+
+const eyes = (list: string) =>
+  [...document.querySelectorAll(`[data-list=${list}] [aria-label]`)].flatMap(
+    (each) => /^(?:Hide|Show) (.*)$/.exec(each.getAttribute("aria-label")!)?.[1] ?? [],
+  );
+
+test("only steps that shape a part have an eye here, and the others have theirs in the Outline", () => {
+  expect(eyes("steps")).toEqual(
+    all.filter((name) => !["Outline", "Shelf", "Ring", "Dot", "Cover"].includes(name)),
+  );
+  expect(eyes("outline")).toEqual([
+    "Origin",
+    "Parts",
+    "Base",
+    "Lid",
+    "Sketches",
+    "Outline",
+    "Ring",
+    "Dot",
+    "Cover",
+    "Construction",
+    "Shelf",
+  ]);
+});
+
+test("the command opens the panel wherever it is, and folds it again", () => {
+  const command = commandOf("steps");
+  expect(isShown("steps")).toBe(true);
+  act(() => runCommand(command));
+  expect(isShown("steps")).toBe(false);
+  act(() => showPanel("variables"));
+  act(() => runCommand(command));
+  expect(isShown("steps")).toBe(true);
+});

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Vector3 } from "three";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
@@ -88,11 +88,6 @@ const under = () =>
 const drawn = () => shownSketches().length;
 const ids = () => [...useHiding.getState().hidden];
 const row = () => screen.getByRole("button", { name: "Lid" });
-/** The row of the lid, once it is inside the combine that used it. */
-const piece = () =>
-  within(screen.getByRole("region", { name: "Lid, used by Joined" })).getByRole("button", {
-    name: "Lid",
-  });
 const press = (code: KeyboardEventInit) =>
   onKeyDown(new KeyboardEvent("keydown", { key: "v", ...code }));
 /** Opens a sketch, without turning the view to it. */
@@ -274,7 +269,7 @@ test("what a combine used up is hidden with the part it is in now, and never by 
   };
   act(() => change([{ ...home, steps: [...home.steps, combine] }]));
   render(<PartsList />);
-  expect(piece().className).not.toContain("opacity-50");
+  expect(screen.queryByRole("button", { name: "Lid" })).toBeNull();
   expect(whyNot("showAll")).toBe("Everything shows as it did at first.");
   act(() => select(part("lid")));
   expect(whyNot("hidePart")).toBe("Lid is a piece of Base now. Hide or show that instead.");
@@ -282,7 +277,6 @@ test("what a combine used up is hidden with the part it is in now, and never by 
   run("hidePart");
   // Its planes and sketches go by this too.
   expect([...hiddenNow()].toSorted()).toEqual(["base", "lid"]);
-  expect(piece().className).toContain("opacity-50");
   run("showAll");
   expect(hiddenNow().size).toBe(0);
 });
@@ -480,14 +474,16 @@ test("a sketch that only one part uses goes along with that, also in the view", 
   expect(drawn()).toBe(1);
 });
 
-test("the rows that hold others have an eye for all that is in them", () => {
+test("the folders have an eye for all that is in them", () => {
   open(many);
   render(<PartsList />);
   fireEvent.click(eye("Hide Sketches")!);
   expect(closed(thing("doodle"))).toEqual(["doodle"]);
   expect(eye("Show doodle")).toBeTruthy();
-  fireEvent.click(eye("Hide Reference geometry")!);
-  expect(closed(thing("wall"), originThing("Z"))).toEqual(["wall", "Z"]);
+  fireEvent.click(eye("Hide Construction")!);
+  expect(closed(thing("wall"), originThing("Z"))).toEqual(["wall"]);
+  fireEvent.click(eye("Hide Origin")!);
+  expect(closed(originThing("Z"))).toEqual(["Z"]);
   fireEvent.click(eye("Show Origin")!);
   expect(closed(thing("wall"), ...ORIGIN_NAMES.map(originThing))).toEqual(["wall"]);
   // Those that were hidden already only showed because they were selected.
@@ -496,8 +492,8 @@ test("the rows that hold others have an eye for all that is in them", () => {
   run("hidePart");
   expect(selected()).toEqual([]);
   expect(closed(...ORIGIN_NAMES.map(originThing))).toEqual([...ORIGIN_NAMES]);
-  // An extrude has one too, which is about its part.
-  expect(eye("Hide Disk")?.title).toBe("Leave out Disk and all later steps of the part");
+  fireEvent.click(eye("Hide Parts")!);
+  expect(hiddenNow().size).toBe(home.parts.length);
 });
 
 const flip = (id: "showBodies" | "showSketches" | "showReference") =>
@@ -549,7 +545,7 @@ test("without bodies their sketches and planes still show, and the eyes stay as 
   expect(openFile()).toBe(mixed);
 });
 
-test("sketches and reference geometry have switches too, apart from the open sketch", () => {
+test("sketches and construction have switches too, apart from the open sketch", () => {
   openMixed();
   switchHidden([thing("doodle")]);
   // This one only showed because it is selected.
@@ -568,7 +564,7 @@ test("sketches and reference geometry have switches too, apart from the open ske
   flip("showReference");
   expect(shownOrigin()).toEqual([]);
   expect(steps()).toEqual(["round", "spare"]);
-  expect(whyNotRun(commandOf("showAxes"))).toBe("Turn on Reference geometry first.");
+  expect(whyNotRun(commandOf("showAxes"))).toBe("Turn on Construction first.");
   expect(commandOf("showAxes").isOn?.()).toBe(true);
   flip("showReference");
   expect(shownOrigin()).toEqual(["X", "Y", "Z"]);
@@ -609,7 +605,7 @@ test("the list greys out what a switch hides, and its eye says which one", () =>
   expect(eye("Show Sketches")!.title).toBe("Turn on Sketches in the View menu first.");
   expect(eye("Show round")!.title).toBe("Turn on Sketches in the View menu first.");
   flip("showReference");
-  expect(eye("Show Origin")!.title).toBe("Turn on Reference geometry in the View menu first.");
+  expect(eye("Show Origin")!.title).toBe("Turn on Construction in the View menu first.");
   run("showAll");
   expect(eye("Hide Lid")!.ariaDisabled).toBe("false");
 });

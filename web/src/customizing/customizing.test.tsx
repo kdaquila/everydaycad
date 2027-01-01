@@ -94,13 +94,13 @@ test("dragging moves a tool to the other list and changes the order, and that is
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("dragging a tool out of Reference geometry makes it a section with a heading", async () => {
-  await customize("Reference geometry");
+test("dragging a tool out of Construction makes it a section with a heading", async () => {
+  await customize("Construction");
   drag("Axis", 40, 300);
   letGo();
   await user.click(button("Close"));
-  expect(screen.getByRole("heading", { name: "Reference geometry" })).toBeDefined();
-  expect(namesIn(section("Reference geometry"))).toEqual(["Axis", "More in Reference geometry"]);
+  expect(screen.getByRole("heading", { name: "Construction" })).toBeDefined();
+  expect(namesIn(section("Construction"))).toEqual(["Axis", "More in Construction"]);
 });
 
 test("a press without moving does nothing, and Esc during a drag puts the tool back", async () => {
@@ -119,7 +119,7 @@ test("a press without moving does nothing, and Esc during a drag puts the tool b
 });
 
 test("all of it works with the keyboard", async () => {
-  act(() => button("Reference geometry").focus());
+  act(() => button("Construction").focus());
   await user.keyboard("{Enter}");
   const plane = await screen.findByRole("menuitem", { name: "Plane" });
   await waitFor(() => expect(document.activeElement).toBe(plane));
@@ -141,12 +141,12 @@ test("all of it works with the keyboard", async () => {
   expect(useCustomizing.getState().lists.flapOut).toEqual(["plane", "placePoint", "ucs"]);
   await user.keyboard("{Tab}{Tab}{Enter}");
   expect(kept().reference).toEqual({ column: ["axis"], flapOut: ["plane", "placePoint", "ucs"] });
-  const row = button("More in Reference geometry");
+  const row = button("More in Construction");
   await waitFor(() => expect(document.activeElement).toBe(row));
 });
 
 test("another tool that gets the focus puts down the one that the keyboard holds", async () => {
-  await customize("Reference geometry");
+  await customize("Construction");
   act(() => button("Plane").focus());
   await user.keyboard(" {ArrowDown}");
   await user.click(button("UCS"));
@@ -184,7 +184,7 @@ test("tools run meanwhile, and customizing another section just switches to that
 });
 
 test("Reset to default counts at once", async () => {
-  await customize("Reference geometry");
+  await customize("Construction");
   expect(button("Reset to default").getAttribute("aria-disabled")).toBe("true");
   drag("UCS", 40, 110);
   letGo();
@@ -192,13 +192,13 @@ test("Reset to default counts at once", async () => {
   await user.click(button("Reset to default"));
   expect(kept()).toEqual({});
   await user.click(button("Close"));
-  expect(screen.queryByRole("heading", { name: "Reference geometry" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Construction" })).toBeNull();
 });
 
 test("a row stays with nothing in it, and isn't grey", async () => {
   const { flapOut } = defaultOf("reference");
   act(() => keepTools("reference", { column: flapOut, flapOut: [] }));
-  const row = button("More in Reference geometry");
+  const row = button("More in Construction");
   expect(row.getAttribute("aria-description")).toBeNull();
   await user.click(row);
   expect(await screen.findByText("All of its tools are in sight.")).toBeDefined();
@@ -210,7 +210,7 @@ test("a row stays with nothing in it, and isn't grey", async () => {
 });
 
 test("what is half done is still there after the panel was folded", async () => {
-  await customize("Reference geometry");
+  await customize("Construction");
   drag("Axis", 40, 110);
   letGo();
   act(() => noteSqueezed("left", true));
@@ -218,5 +218,5 @@ test("what is half done is still there after the panel was folded", async () => 
   await user.keyboard("{Escape}"); // For something else, as this can't be seen.
   act(() => noteSqueezed("left", false));
   expect(await screen.findByRole("dialog")).toBeDefined();
-  expect(namesIn(section("Reference geometry"))).toContain("Axis");
+  expect(namesIn(section("Construction"))).toContain("Axis");
 });

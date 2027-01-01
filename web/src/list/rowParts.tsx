@@ -150,7 +150,7 @@ export function Flagged({ rows, isInLine }: { rows: Row[]; isInLine?: boolean })
       className={cn(
         "gap-2.5 px-2",
         !isInLine &&
-          "sticky -bottom-2 z-10 flex h-auto min-h-tool w-full justify-start rounded-none bg-surface text-left",
+          "sticky -bottom-2 z-10 flex h-auto min-h-tool w-full justify-start rounded-none bg-surface text-left whitespace-normal",
       )}
       onClick={nextProblem}
     >

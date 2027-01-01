@@ -154,8 +154,9 @@ function Steps({
           isAtEnd.current = across - box.scrollLeft < 2 && down - box.scrollTop < 2;
         }}
         className={cn(
-          "min-h-0 flex-1 overflow-auto px-2 py-1",
-          isSideways && items.length > 0 && "flex items-stretch gap-1",
+          "min-h-0 flex-1 overflow-auto px-2 pt-1",
+          !isSideways && "pb-2",
+          isSideways && items.length > 0 && "flex items-stretch gap-1 pb-1",
         )}
       >
         {items.map((item) => (item.kind === "group" ? groupItems(item) : stepItem(item, 0)))}

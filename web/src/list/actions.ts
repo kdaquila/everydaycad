@@ -154,7 +154,7 @@ export function onListKey(pressed: string, focused?: ListName) {
   const shown = shownRows(rows, folded).filter(({ things }) => things.length > 0);
   // In a folded group, it goes on from that.
   const seen = at && [at.key, ...parentsOf(rows, at.key)];
-  const index = shown.findIndex(({ key: each }) => seen?.includes(each));
+  const index = shown.findLastIndex((row) => seen?.includes(row.key));
   const go = (row: Row | undefined, isAdding = false) => {
     if (row && isTaking()) {
       const [thing, ...others] = row.things;

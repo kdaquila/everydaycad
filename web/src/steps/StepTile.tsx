@@ -59,7 +59,9 @@ export function StepTile({
           tabIndex={isCurrent ? undefined : -1}
           aria-current={isSelected}
           aria-disabled={whyNot !== undefined || undefined}
-          aria-describedby={hasMessage ? messageId : undefined}
+          {...(hasMessage && {
+            "aria-describedby": description?.trim() ? `${descriptionId} ${messageId}` : messageId,
+          })}
           title={whyNot ?? (description?.trim() ? undefined : name)}
           className={cn(
             "flex max-w-36 min-w-20 scroll-mx-6 flex-col items-center rounded-control px-2 pt-2 pb-1.5 text-center",
