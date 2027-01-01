@@ -89,10 +89,10 @@ kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:auto;padding-left:1
 .step .n,.step small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .step small{color:var(--dim);font-size:12px}
 .step .warn{position:absolute;top:4px;right:8px}
-.mark{position:relative;flex:none;width:2px;margin:0 5px;background:#7b8286;cursor:ew-resize;touch-action:none}
-.mark::before{content:"";position:absolute;inset:0 -7px}
-.mark::after{content:"";position:absolute;left:-3px;top:calc(50% - 10px);width:8px;height:20px;border-radius:4px;background:#9aa1a5}
-.mark:hover,.mark:focus,.mark:hover::after,.mark:focus::after{background:#6ba6f5}
+.mark{position:relative;flex:none;width:12px;cursor:ew-resize;touch-action:none}
+.mark::before{content:"";position:absolute;inset:0 -2px}
+.mark::after{content:"";position:absolute;inset:0;background:#9aa1a5;clip-path:polygon(0 0,100% 0,calc(50% + 1px) 10px,calc(50% + 1px) calc(100% - 10px),100% 100%,0 100%,calc(50% - 1px) calc(100% - 10px),calc(50% - 1px) 10px)}
+.mark:hover::after,.mark:focus::after{background:#6ba6f5}
 .row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row button+button{margin-left:0}
 .row button:first-of-type{margin-left:auto}

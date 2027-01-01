@@ -100,6 +100,8 @@ export function useDrag(around: Around) {
     now.current = around;
   });
   const [isDragging, setDragging] = useState(false);
+  // The ring around it is for the keys. After the mouse, it would only hide the shape.
+  const [isByMouse, setByMouse] = useState(false);
   const stop = useRef<() => void>(undefined);
   useEffect(
     () => () => {
@@ -137,6 +139,7 @@ export function useDrag(around: Around) {
     stop.current?.();
     // Or it would select text, and the focus would go by itself.
     event.preventDefault();
+    setByMouse(true);
     handle.current?.focus({ preventScroll: true });
     const { pointerId } = event;
     const [before, home] = [now.current.count, now.current.document.id];
@@ -228,6 +231,7 @@ export function useDrag(around: Around) {
     }[event.key];
     if (!next) return;
     event.preventDefault();
+    setByMouse(false);
     const problem = whyNotMark();
     const place = next();
     if (problem) say(problem);
@@ -240,6 +244,7 @@ export function useDrag(around: Around) {
   return {
     handle,
     isDragging,
+    isByMouse,
     onPointerDown,
     onKeyDown,
     onFocus: () => {
@@ -251,15 +256,26 @@ export function useDrag(around: Around) {
       if (!handle.current?.isConnected) return;
       hasKeyboard.current = false;
       getReady(false);
+      // It still has the focus if only the window has lost it.
+      if (document.activeElement !== handle.current) setByMouse(false);
     },
   };
 }
+
+/** A thin line with a triangle at each end, both pointing to the middle. A handle there looks like a scroll bar. */
+const SHAPE = `polygon(${[
+  "0 0, 100% 0",
+  "calc(50% + 1px) 10px, calc(50% + 1px) calc(100% - 10px)",
+  "100% 100%, 0 100%",
+  "calc(50% - 1px) calc(100% - 10px), calc(50% - 1px) 10px",
+].join(", ")})`;
 
 export function StepMarker({
   document,
   count,
   handle,
   isDragging,
+  isByMouse,
   ...does
 }: { document: EcadDocument; count: number } & ReturnType<typeof useDrag>) {
   const { length } = document.steps;
@@ -286,7 +302,10 @@ export function StepMarker({
           ? undefined
           : "Drag this to see the document as it was there. Steps after it are left out of the view, and stay in the file."
       }
-      className="group/marker relative z-10 -mx-1.5 scroll-mx-28 flex w-4 shrink-0 cursor-ew-resize touch-none flex-col items-center justify-center self-stretch rounded-control outline-none"
+      className={cn(
+        "group/marker relative z-10 -mx-1.5 scroll-mx-28 flex w-4 shrink-0 cursor-ew-resize touch-none justify-center self-stretch rounded-control",
+        isByMouse ? "outline-none" : "focus-visible:outline-link focus-visible:outline-offset-0",
+      )}
       onPointerEnter={() => getReady(true)}
       onPointerLeave={() => {
         if (!isDragging) getReady(false);
@@ -295,15 +314,11 @@ export function StepMarker({
     >
       <span
         className={cn(
-          "absolute inset-y-0 w-0.5 rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link",
+          "w-3 group-hover/marker:bg-link",
           isOut || isDragging ? "bg-link" : "bg-muted",
+          !isByMouse && "group-focus-visible/marker:bg-link",
         )}
-      />
-      <span
-        className={cn(
-          "relative h-6 w-2 rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link group-focus-visible/marker:ring-2 group-focus-visible/marker:ring-link group-focus-visible/marker:ring-offset-2 group-focus-visible/marker:ring-offset-panel",
-          isOut || isDragging ? "bg-link" : "bg-muted",
-        )}
+        style={{ clipPath: SHAPE }}
       />
     </div>
   );
