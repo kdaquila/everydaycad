@@ -102,6 +102,8 @@ function Placed(props: {
     const size = new ResizeObserver(again);
     const view = window.document.querySelector("main");
     if (view) size.observe(view);
+    // News comes and goes.
+    for (const clear of view?.querySelectorAll("[data-keep-clear]") ?? []) size.observe(clear);
     window.addEventListener("resize", again);
     return () => {
       size.disconnect();
