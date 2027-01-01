@@ -12,6 +12,8 @@ interface Props {
   edges: string[];
   /** What there is to say at one of them, or nothing. It unfolds whenever that becomes something else. */
   said: string;
+  /** Whether one of them fails or is lost. That is red here while its own row is out of sight. */
+  isWrong: boolean;
   /** Whether the mouse is on one of them in the view. */
   isLit: boolean;
   onRemove: () => void;
@@ -20,7 +22,7 @@ interface Props {
 }
 
 /** Edges with the same words, as one row that unfolds. All of them light up in the view with it. */
-export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Props) {
+export function EdgeGroup({ words, edges, said, isWrong, isLit, onRemove, children }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [wasSaid, setWasSaid] = useState("");
   if (said !== wasSaid) {
@@ -30,23 +32,19 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
   }
   const row = useRef<HTMLDivElement>(null);
   const isLitHere = isLit && !isOpen;
+  const isRed = isWrong && !isOpen;
   useEffect(() => {
     if (isLitHere) row.current?.scrollIntoView?.({ block: "nearest" });
   }, [isLitHere]);
   const list = useId();
   // A click takes the keyboard away from its button, and the mouse is still there then.
-  const hasMouse = useRef(false);
-  const [isOn, setIsOn] = useState(false);
-  const point = (isThere: boolean) => {
-    hasMouse.current = isThere;
-    setIsOn(isThere);
-  };
+  const [hasMouse, setHasMouse] = useState(false);
+  const [hasKeyboard, setHasKeyboard] = useState(false);
+  const isOn = hasMouse || hasKeyboard;
   const names = edges.join("\n");
   useEffect(() => {
-    if (!isOn) return undefined;
-    light(names.split("\n"));
-    // Also when the row goes away under the mouse, as with Undo.
-    return () => light();
+    // It also goes out when the row goes away under the mouse, as with Undo.
+    return isOn ? light(names.split("\n")) : undefined;
   }, [isOn, names]);
   return (
     <li className="flex flex-col gap-1">
@@ -54,12 +52,13 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
         ref={row}
         className={cn(
           "flex rounded-control bg-chosen pr-1",
+          isRed && "bg-error text-on-accent",
           isLitHere && "outline-2 -outline-offset-2 outline-hovered",
         )}
-        onPointerEnter={() => point(true)}
-        onPointerLeave={() => point(false)}
-        onFocus={() => setIsOn(true)}
-        onBlur={() => setIsOn(hasMouse.current)}
+        onPointerEnter={() => setHasMouse(true)}
+        onPointerLeave={() => setHasMouse(false)}
+        onFocus={() => setHasKeyboard(true)}
+        onBlur={() => setHasKeyboard(false)}
       >
         <button
           type="button"
@@ -70,7 +69,8 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
         >
           <span
             className={cn(
-              "flex h-lh shrink-0 items-center text-muted [&_svg]:size-3.5",
+              "flex h-lh shrink-0 items-center [&_svg]:size-3.5",
+              !isRed && "text-muted",
               !isOpen && "-rotate-90",
             )}
           >
@@ -78,7 +78,7 @@ export function EdgeGroup({ words, edges, said, isLit, onRemove, children }: Pro
           </span>
           <span className="min-w-0 wrap-anywhere">
             {words}
-            <span aria-hidden="true" className="whitespace-nowrap text-muted">
+            <span aria-hidden="true" className={cn("whitespace-nowrap", !isRed && "text-muted")}>
               {` ×${edges.length}`}
             </span>
             <span className="sr-only">, {edges.length} edges</span>

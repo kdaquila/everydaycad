@@ -460,6 +460,26 @@ test("what a group lit up goes out along with its row", () => {
   expect(useLit.getState().inPanel).toEqual([]);
 });
 
+test("the group with the keyboard stays lit when the mouse passes by", () => {
+  run("fillet");
+  const others = [BOTTOM, "plate/l2 & plate/bottom"];
+  for (const name of [TOP, TOP_TOO, ...others]) edge(name);
+  act(() => group().focus());
+  const own = group().parentElement!;
+  const other = button(/^Bottom of Slab\s?, 2 edges$/).parentElement!;
+  for (const [row, lit] of [
+    [own, [TOP, TOP_TOO]],
+    [other, others],
+  ] as const) {
+    fireEvent.pointerEnter(row);
+    expect(useLit.getState().inPanel).toEqual(lit);
+    fireEvent.pointerLeave(row);
+    expect(useLit.getState().inPanel).toEqual([TOP, TOP_TOO]);
+  }
+  act(() => group().blur());
+  expect(useLit.getState().inPanel).toEqual([]);
+});
+
 /** As if the engine had said this about what the panel has now. */
 const show = (troubles: Trouble[]) =>
   act(() => {
@@ -479,9 +499,11 @@ test("a group unfolds by itself for a message, and can be folded again", async (
   expect(screen.getByText("Smooth already").closest("li")?.textContent).toContain("Edge 2");
   fireEvent.click(group());
   expect(isOpen()).toBe(false);
+  expect(group().parentElement!.className).toContain("bg-error");
   const [trouble] = useLook.getState().look!.troubles;
   show([]);
   expect(isOpen()).toBe(false);
+  expect(group().parentElement!.className).not.toContain("bg-error");
   show([trouble!]);
   expect(isOpen()).toBe(true);
   // Or it would jump with every key that is typed.

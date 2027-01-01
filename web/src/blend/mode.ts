@@ -14,7 +14,7 @@ import { say, useWindow } from "@/state/window";
 import { lengthsNow } from "@/units/now";
 
 import { groupsOf, PICK_EDGES, usedGroups, whyNotKind, whyNotReady } from "./choices";
-import { aimAt, light } from "./lit";
+import { aimAt } from "./lit";
 import { edgeCalled, saving } from "./look";
 import { type Draft, type Group, isBlending, type Kind, useBlend } from "./state";
 
@@ -218,7 +218,6 @@ function clear() {
   if (!isBlending()) return;
   set({ draft: undefined });
   hover(null);
-  light();
   aimAt(undefined);
   useWindow.setState({ hovered: "" });
 }

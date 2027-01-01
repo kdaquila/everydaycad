@@ -179,9 +179,9 @@ test("one shows through from its row", async () => {
 
 test("all of a group show through from its row", async () => {
   await openRim();
-  await act(async () => light([TOP, BOTTOM]));
+  const putOut = await act(async () => light([TOP, BOTTOM]));
   expect(showsThrough()).toEqual({ 0: true, 10: true });
-  await act(async () => light());
+  await act(async () => putOut());
   expect(showsThrough()).toEqual({ 0: false, 10: false });
 });
 

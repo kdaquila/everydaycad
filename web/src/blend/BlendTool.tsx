@@ -163,6 +163,7 @@ function GroupRows({ draft, document, group, at, troubles, waiting }: GroupProps
                   said={places
                     .flatMap((place) => [saidAt(place), isReplacing(place) ? `${place}` : ""])
                     .join("")}
+                  isWrong={troubles.some(({ edge }) => edge !== undefined && places.includes(edge))}
                   isLit={aimed !== undefined && names.includes(aimed)}
                   onRemove={() => removeEdges(at, places)}
                 >
