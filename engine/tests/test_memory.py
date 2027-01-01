@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
+from math import hypot
 from typing import Any, override
 
 import pytest
@@ -26,7 +27,7 @@ from everydaycad.memory import Memory, Shelf
 from everydaycad.outside import with_outside
 from everydaycad.rebuild import Outdated, Rebuild, rebuild
 from everydaycad.solver import solve
-from everydaycad.worker import After, Answer, Build, Preview, Question, _Desk
+from everydaycad.worker import After, Answer, Before, Build, Preview, Question, _Desk
 
 type Data = dict[str, Any]
 
@@ -1538,18 +1539,97 @@ def test_the_page_gets_a_part_as_it_is_right_after_a_step(counter: Counter):
     # Whatever is asked for, the engine has it already.
     assert len(counter._done) == done
 
-    # Two things are measured as the part is then, when there is no pin yet.
-    def measured(*steps: str) -> float | None:
-        at = [mt.StepAt(document=model.file.documents[0].id, step=it) for it in steps]
-        items = [
-            mt.Thing(kind="face", part="base", name="pin/top"),
-            mt.Thing(kind="face", part="lid", name="lid/top"),
-        ]
-        ask = mt.Measure(kind="measure", items=items, after=at or None, **asked)
-        reply = desk._do(Question(1, ask, build))
+    assert desk._build(build).message == whole
+
+
+class Page:
+    """Asks for a file as it was before one of its steps."""
+
+    def __init__(self, model: ecad.Model) -> None:
+        self.document = model.file.documents[0]
+        self.build = Build("a", "1", format.to_text(model.file).encode())
+        self.desk = _Desk(NoPipe())
+        self.desk._build(self.build)
+        self.asked = {"id": 5, "name": "a.ecad.json", "revision": "1"}
+
+    def at(self, step: str) -> mt.StepAt:
+        return mt.StepAt(document=self.document.id, step=step)
+
+    def before(self, step: str, *parts: str) -> dict[str, mt.PartShape]:
+        asked = [*(parts or (it.id for it in self.document.parts))]
+        ask = mt.ShowBefore(
+            kind="show_before", at=self.at(step), parts=asked, **self.asked
+        )
+        reply = self.desk._do(Before(1, ask, self.build))
+        assert isinstance(reply, Answer) and isinstance(reply.reply, bytes)
+        size = int.from_bytes(reply.reply[:4], "little")
+        shapes = mt.Shapes.model_validate_json(reply.reply[4 : 4 + size])
+        assert (shapes.reply_to, shapes.revision) == (5, "1")
+        return {it.id: it for it in shapes.parts}
+
+    def distance(
+        self, one: tuple[str, str], other: tuple[str, str], before: str | None = None
+    ) -> float | None:
+        kind = "face" if one[1] else "part"
+        ask = mt.Measure(
+            kind="measure",
+            items=[mt.Thing(kind=kind, part=it[0], name=it[1]) for it in (one, other)],
+            before=self.at(before) if before else None,
+            **self.asked,
+        )
+        reply = self.desk._do(Question(1, ask, self.build))
         assert isinstance(reply, Answer) and isinstance(reply.reply, mt.Measured)
         return reply.reply.distance
 
-    assert measured("post") is None
-    assert measured("pin") == measured() is not None
-    assert desk._build(build).message == whole
+
+def test_the_page_gets_all_parts_as_they_are_before_a_step(counter: Counter):
+    page = Page(two_parts())
+    done = len(counter._done)
+    volumes = {
+        step: {id: round(it.volume) for id, it in page.before(step).items()}
+        for step in ("outline", "post", "pin", "lid")
+    }
+    plate = 40 * 30 * 5
+    assert volumes["outline"] == {}
+    assert volumes["post"] == {"base": plate}
+    assert volumes["pin"]["base"] < volumes["lid"]["base"]
+    assert [*volumes["lid"]] == ["base"]
+    # Only what is asked for comes, and the engine has all of it already.
+    assert [*page.before("lid", "lid")] == []
+    assert len(counter._done) == done
+    top, pin = ("lid", "lid/top"), ("base", "pin/top")
+    assert page.distance(pin, top) is not None
+    assert page.distance(pin, top, "pin") is None
+
+
+def test_a_copy_is_like_its_original_at_that_place():
+    """It has the later steps of its original too, but not those that are left out."""
+    model = ecad.new("Test")
+    peg = model.add_part("Peg")
+    outline = peg.add_sketch("Outline")
+    outline.rectangle(10, 10)
+    block = peg.extrude(outline, 10, name="Block")
+    twin = model.insert_part(peg, name="Twin")
+    more = peg.add_sketch("More", on=block.top)
+    more.rectangle(4, 4)
+    peg.extrude(more, 5, name="Knob")
+    page = Page(model)
+    whole = page.before("knob")
+    assert whole["peg"].volume == pytest.approx(1000)
+    assert whole[twin.id].volume == pytest.approx(1000)
+
+
+def test_a_part_that_is_used_up_later_is_back_where_the_whole_has_it():
+    model = ecad.new("Test")
+    parts = [model.add_part(name) for name in ("Base", "Pin", "Far")]
+    for at, part in zip((0, 10, 100), parts, strict=True):
+        sketch = part.add_sketch(f"{part.name} outline")
+        sketch.rectangle(10, 10, at=(at, 0))
+        part.extrude(sketch, 10, name=f"{part.name} block")
+    base, pin, far = parts
+    base.combine(pin, name="Join")
+    base.move((0, 50, 0))
+    page = Page(model)
+    assert [*page.before("join")] == ["base", "pin", "far"]
+    pair = (pin.id, ""), (far.id, "")
+    assert page.distance(*pair, "join") == pytest.approx(hypot(80, 40))

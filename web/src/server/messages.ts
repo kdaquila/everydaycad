@@ -20,6 +20,7 @@ export type PageMessage =
   | SaveCopy
   | Measure
   | ShowAfter
+  | ShowBefore
   | Preview
   | Export
   | StopExport
@@ -268,9 +269,9 @@ export interface Measure {
    */
   items: [Thing, Thing];
   /**
-   * Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after.
+   * Measure the things as they are right before this step, for a page that shows its document like that, with show_before.
    */
-  after?: StepAt[];
+  before?: StepAt;
 }
 /**
  * A part, or a face, edge or corner of one. A spot is a point on a mesh.
@@ -305,6 +306,23 @@ export interface ShowAfter {
    */
   revision: Revision;
   at: StepAt;
+}
+/**
+ * Get parts of the open file as they would be if its document ended right before one of its steps. Parts that a later step uses up are there too, and a copy of a part is like its original at that place. The reply is shapes with reply_to, with only those of the parts that are there by then, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+ */
+export interface ShowBefore {
+  kind: "show_before";
+  id: number;
+  name: FileName;
+  /**
+   * The one that came with the shapes.
+   */
+  revision: Revision;
+  at: StepAt;
+  /**
+   * Their ids.
+   */
+  parts: string[];
 }
 /**
  * Build a version of the open file that isn't saved, to look at it first. The reply is shapes with reply_to, or previewed when there are none. It may come after replies to later messages. Only the newest one of a page counts, and only until it saves or opens something.
@@ -1103,7 +1121,7 @@ export interface Shapes {
   kind: "shapes";
   name: FileName;
   /**
-   * The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved.
+   * The preview, show_after or show_before that these are for. For a preview, the revision is empty. Left out for what is saved.
    */
   reply_to?: number;
   revision: Revision;

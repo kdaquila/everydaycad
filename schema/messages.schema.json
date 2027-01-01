@@ -14,6 +14,7 @@
         { "$ref": "#/$defs/SaveCopy" },
         { "$ref": "#/$defs/Measure" },
         { "$ref": "#/$defs/ShowAfter" },
+        { "$ref": "#/$defs/ShowBefore" },
         { "$ref": "#/$defs/Preview" },
         { "$ref": "#/$defs/Export" },
         { "$ref": "#/$defs/StopExport" },
@@ -461,10 +462,9 @@
           "minItems": 2,
           "maxItems": 2
         },
-        "after": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/StepAt" },
-          "description": "Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after."
+        "before": {
+          "$ref": "#/$defs/StepAt",
+          "description": "Measure the things as they are right before this step, for a page that shows its document like that, with show_before."
         }
       }
     },
@@ -492,6 +492,27 @@
           "description": "The one that came with the shapes."
         },
         "at": { "$ref": "#/$defs/StepAt" }
+      }
+    },
+    "ShowBefore": {
+      "type": "object",
+      "description": "Get parts of the open file as they would be if its document ended right before one of its steps. Parts that a later step uses up are there too, and a copy of a part is like its original at that place. The reply is shapes with reply_to, with only those of the parts that are there by then, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.",
+      "additionalProperties": false,
+      "required": ["kind", "id", "name", "revision", "at", "parts"],
+      "properties": {
+        "kind": { "const": "show_before" },
+        "id": { "type": "integer" },
+        "name": { "$ref": "#/$defs/FileName" },
+        "revision": {
+          "$ref": "#/$defs/Revision",
+          "description": "The one that came with the shapes."
+        },
+        "at": { "$ref": "#/$defs/StepAt" },
+        "parts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Their ids."
+        }
       }
     },
     "Thing": {
@@ -655,7 +676,7 @@
         "name": { "$ref": "#/$defs/FileName" },
         "reply_to": {
           "type": "integer",
-          "description": "The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved."
+          "description": "The preview, show_after or show_before that these are for. For a preview, the revision is empty. Left out for what is saved."
         },
         "revision": { "$ref": "#/$defs/Revision" },
         "ends_at": {

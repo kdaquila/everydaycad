@@ -490,6 +490,7 @@ def rebuild(
     first: str | None = None,
     only: tuple[str, str] | None = None,
     stumble: Callable[[str], None] = lambda _: None,
+    wanted: Collection[str] | None = None,
 ) -> Rebuild:
     """Build everything in a file.
 
@@ -504,6 +505,7 @@ def rebuild(
     a sketch, that gives every part as the sketch takes it.
     `stumble` is called with a fillet or chamfer that doesn't work in the usual way, as
     finding another way, or the reason, can take seconds.
+    `wanted` are the only parts that someone asks for. The others are left out.
     """
     started = perf_counter()
     imports = imports or ImportFiles()
@@ -511,10 +513,16 @@ def rebuild(
     memory = Memory() if memory is None else memory
     ending = _Ending(first, only, started)
     try:
-        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
+        return _rebuild(
+            *(file, is_outdated, memory, problems, imports, ending, stumble),
+            wanted=wanted,
+        )
     except _Astray:
         memory.forget()
-        return _rebuild(file, is_outdated, memory, problems, imports, ending, stumble)
+        return _rebuild(
+            *(file, is_outdated, memory, problems, imports, ending, stumble),
+            wanted=wanted,
+        )
 
 
 @dataclass(frozen=True)
@@ -542,6 +550,7 @@ def _rebuild(
     stumble: Callable[[str], None],
     *,
     is_trial: bool = False,
+    wanted: Collection[str] | None = None,
 ) -> Rebuild:
     """In a trial, a fillet or chamfer that fails doesn't look for the reason."""
     result = Rebuild(problems=list(found))
@@ -589,13 +598,16 @@ def _rebuild(
             if limits:
                 result.limits[joint.id] = limits
     made = bench.finished()
+    if wanted is not None:
+        made = {id: each for id, each in made.items() if id in wanted}
     for id, each in made.items():
         if is_outdated():
             raise Outdated
         result.parts[id] = bench.solid(each)
         if each.marks:
             result.threads[id] = each.marks
-    memory.last = {each.key: result.parts[id] for id, each in made.items()}
+    if wanted is None:
+        memory.last = {each.key: result.parts[id] for id, each in made.items()}
     _sort(file, result.problems, len(found))
     result.problems[:] = in_words(file, result.problems)
     return result

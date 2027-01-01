@@ -25,7 +25,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
-from everydaycad.format import FormatError, Note, Problem, in_words, parse
+from everydaycad.format import FormatError, Note, Problem, check, in_words, parse
 from everydaycad.imports import ImportFiles, NotImported, is_mesh, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.joints import Tie
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
 KEPT = 4  # builds whose solids stay ready for measuring
 KEPT_EARLIER = 16  # parts as they were after one of their steps, for the same
+KEPT_CUTS = 4  # files as they were before one of their steps
 PICTURE_SIZE = (640, 480)
 PATIENCE = 5  # seconds that other work waits for a job that doesn't end
 EXPORT_PATIENCE = 60  # the same for an export, as a person asked for that and waits
@@ -101,6 +102,15 @@ class After:
 
     asker: int
     ask: mt.ShowAfter
+    build: Build
+
+
+@dataclass(frozen=True)
+class Before:
+    """Parts of what is saved, as if its document ended right before one of its steps."""
+
+    asker: int
+    ask: mt.ShowBefore
     build: Build
 
 
@@ -256,11 +266,13 @@ class Loaded:
     error: str | None = None
 
 
-type Job = Build | Question | After | Preview | Export | Draw | Import | Compare
+type Job = (
+    Build | Question | After | Before | Preview | Export | Draw | Import | Compare
+)
 type News = Built | Answer | Loaded
 type Reply = Built | Answer | Dropped
 
-ORDER = (Question, After, Build, Import, Compare, Export, Preview, Draw)
+ORDER = (Question, After, Before, Build, Import, Compare, Export, Preview, Draw)
 
 
 def _is_urgent(job: Job) -> bool:
@@ -409,7 +421,7 @@ class Worker:
         if isinstance(reply, Built | Answer):
             self._imported.update(used)
             self._hear(reply)
-        elif isinstance(job, After | Preview | Export) and reply is None:
+        elif isinstance(job, After | Before | Preview | Export) and reply is None:
             what = "Exporting" if isinstance(job, Export) else "Building"
             self._hear(_no_answer(job, f"{what} this crashes the CAD engine."))
         elif isinstance(job, Import | Compare) and reply is None:
@@ -457,7 +469,7 @@ class Worker:
 
 def _folder_of(job: Job) -> Path | None:
     match job:
-        case Question() | After() | Preview():
+        case Question() | After() | Before() | Preview():
             return job.build.folder
         case Import():  # It brings the file along.
             return None
@@ -469,7 +481,7 @@ def _imports_in(job: Job) -> tuple[str, ...]:
     match job:
         case Build() | Export():
             return named_in(job.data)
-        case Question() | After() | Preview():
+        case Question() | After() | Before() | Preview():
             return named_in(job.build.data)
         case Draw():
             return tuple(name for look in job.looks for name in named_in(look.data))
@@ -478,7 +490,7 @@ def _imports_in(job: Job) -> tuple[str, ...]:
 
 
 def _no_answer(
-    job: Question | After | Preview | Export | Draw | Import | Compare,
+    job: Question | After | Before | Preview | Export | Draw | Import | Compare,
     problem: str | None = None,
 ) -> Answer:
     if isinstance(job, Compare):
@@ -489,7 +501,7 @@ def _no_answer(
         return Answer(job.asker, not_exported(job.ask.id, problem or ""))
     if isinstance(job, Draw):
         return Answer(job.asker, without_pictures(job))
-    if isinstance(job, After):
+    if isinstance(job, After | Before):
         reply = Previewed(kind="previewed", reply_to=job.ask.id, problem=problem)
         return Answer(job.asker, reply)
     if isinstance(job, Preview):
@@ -722,6 +734,20 @@ class _Ready:
 
 
 @dataclass(frozen=True)
+class _Cut:
+    """A file with one document that ends before one of its steps."""
+
+    build: Build
+    at: tuple[str, str]
+    """That document and step."""
+    file: "EcadFile"
+    problems: list[Problem]
+    """What `check` says about it."""
+    drawings: "dict[str, Drawing | MeshDrawing | None]"
+    """Nothing for a part that isn't there by then."""
+
+
+@dataclass(frozen=True)
 class _Earlier:
     """What there is right after one step."""
 
@@ -741,6 +767,9 @@ class _Desk:
         self._is_dropped = False
         self._ready: dict[Build, _Ready] = {}
         self._earlier: dict[tuple[Build, str, str], _Earlier] = {}
+        self._whole: tuple[Build, EcadFile] | None = None
+        """What was read last to cut it short."""
+        self._cuts: list[_Cut] = []
         self._ended: Drawing | MeshDrawing | None = None
         """The last part that was drawn before all of its steps were carried out."""
         self._memory: Memory | None = None  # made once the CAD libraries are there
@@ -767,6 +796,8 @@ class _Desk:
                 return Answer(job.asker, built.message)
             if isinstance(job, After):
                 return self._show_after(job)
+            if isinstance(job, Before):
+                return self._show_before(job)
             if isinstance(job, Export):
                 return self._export(job)
             if isinstance(job, Import):
@@ -882,7 +913,7 @@ class _Desk:
         known = [ready.drawings.get(id) for ready in self._ready.values()]
         if self._ended and self._ended.part.id == id:
             known.append(self._ended)
-        for earlier in self._earlier.values():
+        for earlier in (*self._earlier.values(), *self._cuts):
             known.append(earlier.drawings.get(id))
         for drawing in known:
             if drawing and drawing.source is solid and drawing.marks == marks:
@@ -935,7 +966,7 @@ class _Desk:
             draw_sketch,
         )
         from everydaycad.meshes import PartMesh
-        from everydaycad.placing import Placing
+        from everydaycad.placing import Placing, in_wholes
         from everydaycad.rebuild import Outdated
 
         drawings: dict[str, Drawing | MeshDrawing] = {}
@@ -990,6 +1021,10 @@ class _Desk:
             points += [draw_point(id, at) for id, at in built.points.items()]
             ucs += [draw_plane(id, plane) for id, plane in built.ucs.items()]
             lofts += [draw_loft(id, it.lines()) for id, it in built.lofts.items()]
+            # Before the combine that used them up, they are where that has them.
+            placings |= {
+                id: at for it in homes for id, at in in_wholes(it, placings).items()
+            }
             for id, place in built.places.items():
                 sketches.append(draw_sketch(id, place, built.sketches.get(id)))
             for id, solid in (*built.parts.items(), *built.meshes.items()):
@@ -1075,6 +1110,75 @@ class _Desk:
         )
         return Answer(job.asker, message)
 
+    def _cut(self, build: Build, at: mt.StepAt) -> _Cut:
+        """The file without this step and all later ones of its document."""
+        for known in self._cuts:
+            if known.build == build and known.at == (at.document, at.step):
+                return known
+        # Reading it takes longer than all the rest, and someone who drags through the
+        # steps asks again and again.
+        if not self._whole or self._whole[0] != build:
+            self._whole = build, parse(build.data)[0]
+        whole = self._whole[1]
+        home = next(it for it in whole.documents if it.id == at.document)
+        place = next(i for i, it in enumerate(home.steps) if it.id == at.step)
+        # Joints are about finished parts, and never change a shape.
+        less = {"steps": home.steps[:place], "joints": [], "rigid_groups": None}
+        cut_short = home.model_copy(update=less)
+        documents = [cut_short if it is home else it for it in whole.documents]
+        file = whole.model_copy(update={"documents": documents})
+        cut = _Cut(build, (at.document, at.step), file, check(file), {})
+        self._cuts = [*self._cuts[1 - KEPT_CUTS :], cut]
+        return cut
+
+    def _before(
+        self, build: Build, at: mt.StepAt, parts: Iterable[str]
+    ) -> "dict[str, Drawing | MeshDrawing]":
+        """These parts as they are right before a step, without those that aren't there
+        by then."""
+        from everydaycad.drawing import draw, draw_mesh
+        from everydaycad.memory import Memory
+        from everydaycad.meshes import PartMesh
+        from everydaycad.rebuild import rebuild
+
+        cut = self._cut(build, at)
+        asked = [*dict.fromkeys(parts)]
+        if missing := [id for id in asked if id not in cut.drawings]:
+            self._memory = self._memory or Memory()
+            built = rebuild(
+                cut.file,
+                lambda: self._is_dropped,
+                self._memory,
+                cut.problems,
+                self._imports,
+                wanted=missing,
+            )
+            for id in missing:
+                solid = built.parts.get(id) or built.meshes.get(id)
+                marks = built.threads.get(id, ())
+                cut.drawings[id] = solid and (
+                    self._drawn(id, solid, marks)
+                    or (
+                        draw_mesh(id, solid)
+                        if isinstance(solid, PartMesh)
+                        else draw(id, solid, marks)
+                    )
+                )
+        return {id: it for id in asked if (it := cut.drawings[id])}
+
+    def _show_before(self, job: Before) -> Answer:
+        from everydaycad.rebuild import Outdated
+
+        try:
+            found = self._before(job.build, job.ask.at, job.ask.parts)
+        except Outdated:
+            raise
+        except Exception as error:
+            log.exception("Something went wrong while building a part of a file.")
+            return _no_answer(job, f"That can't be shown: {error}")
+        message = pack(job.build, [*found.values()], [], reply_to=job.ask.id)
+        return Answer(job.asker, message)
+
     def _measure(self, question: Question) -> Answer:
         from everydaycad.measure import Exact, angle, distance, in_place
         from everydaycad.rebuild import Outdated
@@ -1082,17 +1186,20 @@ class _Desk:
         measured = Measured(kind="measured", reply_to=question.measure.id)
         ready = self._ready[question.build]
 
-        earlier: dict[str, Drawing | MeshDrawing] = {}
+        items, before = question.measure.items, question.measure.before
 
         def find(thing: mt.Thing) -> Exact:
-            drawing = earlier.get(thing.part) or ready.drawings[thing.part]
+            drawing = drawings[thing.part]
             exact = drawing.find(thing)
             return in_place(exact, ready.placings[thing.part])
 
         try:
-            for at in question.measure.after or []:
-                earlier |= self._after(question.build, at).drawings
-            a, b = map(find, question.measure.items)
+            drawings = (
+                self._before(question.build, before, [it.part for it in items])
+                if before
+                else ready.drawings
+            )
+            a, b = map(find, items)
             measured.distance = distance(a, b)
             measured.angle = angle(a, b)
         except Outdated:

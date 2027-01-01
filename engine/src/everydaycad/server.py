@@ -89,6 +89,7 @@ from everydaycad.message_types import (
     ServerMessage,
     Shift,
     ShowAfter,
+    ShowBefore,
     ShowVersion,
     StopExport,
     Sway,
@@ -469,12 +470,13 @@ class Server:
                     return Measured(kind="measured", reply_to=message.id)
                 self._worker.give(Question(id(page), message, now))
                 return None
-            case ShowAfter():
+            case ShowAfter() | ShowBefore():
                 now = page.showing
                 asked = (message.name, message.revision)
                 if not self._worker or not now or (now.name, now.revision) != asked:
                     return Previewed(kind="previewed", reply_to=message.id)
-                self._worker.give(worker.After(id(page), message, now))
+                job = worker.After if isinstance(message, ShowAfter) else worker.Before
+                self._worker.give(job(id(page), message, now))
                 return None
             case Preview():
                 if not self._worker or self.engine.status == "failed":

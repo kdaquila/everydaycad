@@ -274,6 +274,28 @@ class ShowAfter(BaseModel):
     at: StepAt
 
 
+class ShowBefore(BaseModel):
+    """
+    Get parts of the open file as they would be if its document ended right before one of its steps. Parts that a later step uses up are there too, and a copy of a part is like its original at that place. The reply is shapes with reply_to, with only those of the parts that are there by then, or previewed when there are none, such as when the file has changed since. It may come after replies to later messages.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["show_before"]
+    id: int
+    name: FileName
+    revision: Revision
+    """
+    The one that came with the shapes.
+    """
+    at: StepAt
+    parts: list[str]
+    """
+    Their ids.
+    """
+
+
 class Thing(BaseModel):
     """
     A part, or a face, edge or corner of one. A spot is a point on a mesh.
@@ -1820,9 +1842,9 @@ class Measure(BaseModel):
     The one that came with the shapes.
     """
     items: tuple[Thing, Thing]
-    after: list[StepAt] | None = None
+    before: StepAt | None = None
     """
-    Steps after which their parts are measured, instead of after all of their steps. That is for parts that the page shows like that, with show_after.
+    Measure the things as they are right before this step, for a page that shows its document like that, with show_before.
     """
 
 
@@ -2479,6 +2501,7 @@ type PageMessage = (
     | SaveCopy
     | Measure
     | ShowAfter
+    | ShowBefore
     | Preview
     | Export
     | StopExport
@@ -2590,7 +2613,7 @@ class Shapes(BaseModel):
     name: FileName
     reply_to: int | None = None
     """
-    The preview or show_after that these are for. For a preview, the revision is empty. Left out for what is saved.
+    The preview, show_after or show_before that these are for. For a preview, the revision is empty. Left out for what is saved.
     """
     revision: Revision
     ends_at: str | None = None
