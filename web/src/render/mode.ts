@@ -183,7 +183,12 @@ export function trace(size: Size) {
           // Giving it a size clears it, which takes a while.
           if (picture.width !== width || picture.height !== height)
             Object.assign(picture, { width, height });
-          picture.getContext("2d")?.drawImage(canvas, 0, 0);
+          const to = picture.getContext("2d");
+          if (to) {
+            // Nothing of the picture before may shine through.
+            to.globalCompositeOperation = "copy";
+            to.drawImage(canvas, 0, 0);
+          }
           const { size: last } = get();
           if (!isOver && (last?.width !== width || last.height !== height))
             set({ size: { width, height }, zoom: WHOLE });
