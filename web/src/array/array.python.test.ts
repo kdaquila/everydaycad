@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Makes, deletes and copies the same arrays with the Python API, and compares the files.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadFile } from "@/format";
 import type { ArrayCopies } from "@/server/messages";
 import { duplicateParts } from "@/state/duplicating";
@@ -116,12 +115,8 @@ const inShort = (value: unknown): unknown =>
     typeof each === "number" ? Number(each.toFixed(7)) + 0 : each,
   );
 
-test("the page and the Python API change arrays in the same way", () => {
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    encoding: "utf8",
-    maxBuffer: 2 ** 24,
-  });
+test("the page and the Python API change arrays in the same way", async () => {
+  const output = await runPython(script);
   const cases: Case[] = JSON.parse(output);
   expect(cases).toHaveLength(10);
   for (const each of cases) {

@@ -1,10 +1,9 @@
 // @vitest-environment node
 // What the page shades and picks has to be the areas that the engine finds, where a curve crosses a line.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { beforeAll, expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import { areasOf } from "@/area/areas";
 import { areaSeenAt } from "@/area/drawn";
 import type { Position, Sketch } from "@/format";
@@ -49,12 +48,8 @@ print(json.dumps(answers))
 `;
 
 let found: AreaShape[][];
-beforeAll(() => {
-  const answer = execFileSync("uv", ["run", "python", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../../engine"),
-    encoding: "utf8",
-    input: JSON.stringify([once, more, mirrored].map(fileWith)),
-  });
+beforeAll(async () => {
+  const answer = await runPython(script, JSON.stringify([once, more, mirrored].map(fileWith)));
   found = JSON.parse(answer);
 }, 60_000);
 

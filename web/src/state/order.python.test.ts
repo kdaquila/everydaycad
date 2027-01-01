@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Looks for copies that can't be built in random files, and compares that with what the engine says.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { Combine, EcadDocument, EcadFile, Step } from "../format";
 import { circlesIn, whyNotCopies } from "./order";
 
@@ -91,7 +90,7 @@ for text, step, originals in json.load(sys.stdin):
     print(json.dumps([found, reasons]))
 `;
 
-test("the page and the engine agree about which copies can't be built, and why", () => {
+test("the page and the engine agree about which copies can't be built, and why", async () => {
   const cases = Array.from({ length: 60 }, (_, seed) => {
     const file = make(seed + 1);
     const steps = file.documents.flatMap((document) => document.steps);
@@ -100,11 +99,7 @@ test("the page and the engine agree about which copies can't be built, and why",
     const originals = file.documents.flatMap(({ parts }) => parts.map(({ id }) => id));
     return [file, step, originals] as const;
   });
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    input: JSON.stringify(cases),
-    encoding: "utf8",
-  });
+  const output = await runPython(script, JSON.stringify(cases));
   const theirs: unknown[] = output
     .trim()
     .split("\n")

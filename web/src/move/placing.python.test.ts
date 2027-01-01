@@ -1,11 +1,10 @@
 // @vitest-environment node
 // Puts parts in the same places with `placing.py`, and compares every number.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { PartPlace } from "@/format";
 
 import {
@@ -88,12 +87,8 @@ function expectSame(mine: ReturnType<typeof answersOf>, theirs: ReturnType<typeo
   numbers(mine).forEach((each, index) => expect(each).toBeCloseTo(expected[index]!, 9));
 }
 
-test("the page and the engine agree on where a part is", () => {
-  const root = path.resolve(import.meta.dirname, "../../../engine");
-  const answer = execFileSync("uv", ["run", "--directory", root, "python", "-c", inPython], {
-    input: JSON.stringify(turns),
-    encoding: "utf8",
-  });
+test("the page and the engine agree on where a part is", async () => {
+  const answer = await runPython(inPython, JSON.stringify(turns));
   const theirs: ReturnType<typeof answersOf>[][] = JSON.parse(answer);
   expect(theirs).toHaveLength(turns.length);
   let whole = DRAWN;

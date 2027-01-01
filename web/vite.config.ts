@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: "src/testSetup.ts",
+    globalSetup: "src/testEngine.ts",
     // A busy computer can take several times longer than usual.
     testTimeout: 20_000,
     hookTimeout: 20_000,

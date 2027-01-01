@@ -1,15 +1,12 @@
 // @vitest-environment node
 // Places the same things as the engine does, and compares where they come out.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import { type Plane, planeOf } from "../sketch/plane";
 import * as maths from "./maths";
-
-const engine = path.resolve(import.meta.dirname, "../../../engine");
 
 type Numbers = [number, number, number];
 interface Input {
@@ -117,13 +114,9 @@ function answers({ a: first, b: second, points, sizes: [u = 0, v = 0, w = 0] }: 
   ];
 }
 
-test("a preview is where the engine will put it", () => {
+test("a preview is where the engine will put it", async () => {
   const given = inputs();
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: engine,
-    input: JSON.stringify(given),
-    encoding: "utf8",
-  });
+  const output = await runPython(script, JSON.stringify(given));
   const theirs: (string | number[] | number[][])[][] = JSON.parse(output);
   const wrong = given.flatMap((each, index) =>
     answers(each).flatMap((mine, way) => {

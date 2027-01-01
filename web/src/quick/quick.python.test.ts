@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadFile, Position, Sketch } from "@/format";
 import { solidForTest } from "@/model/solidForTest";
 import type { Solid } from "@/server/shapes";
@@ -183,7 +181,7 @@ function made(kind: Draft["kind"], at: Position, more: Partial<Draft> = {}, file
   return fileWith(draft, file, file.documents[0]!)!.file;
 }
 
-test("the sketch is held by its dimensions, and grows from its middle", () => {
+test("the sketch is held by its dimensions, and grows from its middle", async () => {
   const files = [
     made("box", [0, 0]),
     made("box", [-7.5, 3], { depth: "wall * 2", height: "wall" }),
@@ -204,13 +202,7 @@ test("the sketch is held by its dimensions, and grows from its middle", () => {
     made("pipe", [0, 0], { path: [{ id: "s1", on: RIM }], operation: "add", part: "disk" }, disk),
   ];
   const held = { problems: [], loose: [], freedoms: [] };
-  const found: unknown = JSON.parse(
-    execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", inPython], {
-      cwd: path.resolve(import.meta.dirname, "../../../engine"),
-      input: JSON.stringify(files),
-      encoding: "utf8",
-    }),
-  );
+  const found: unknown = JSON.parse(await runPython(inPython, JSON.stringify(files)));
   expect(found).toMatchObject([
     { ...held, low: [-15, -6, 0], high: [15, 6, 10] },
     { ...held, low: [-22.5, -1, 0], high: [7.5, 7, 4] },

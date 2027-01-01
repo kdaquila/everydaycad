@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Combines the same parts with the Python API, and compares the files.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadDocument, EcadFile, PartPlace } from "@/format";
 
 import { bodiesIn, stayingIn } from "./bodies";
@@ -158,12 +157,8 @@ function same({ before, add, change, remove, copy }: Case): EcadFile | undefined
   })?.file;
 }
 
-test("the page and the Python API combine the same", () => {
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    encoding: "utf8",
-    maxBuffer: 2 ** 24,
-  });
+test("the page and the Python API combine the same", async () => {
+  const output = await runPython(script);
   const {
     cases,
     rules,

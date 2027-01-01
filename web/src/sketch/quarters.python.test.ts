@@ -1,11 +1,10 @@
 // @vitest-environment node
 // The quarters of a tilted circle that the page offers have to be those that the engine finds by their names.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { OutsideShape } from "@/server/messages";
 import { type Edge, readShapes } from "@/server/shapes";
 
@@ -20,7 +19,6 @@ import {
   whichQuarters,
 } from "./quarters";
 
-const root = path.resolve(import.meta.dirname, "../../..");
 const script = `
 import base64, json, random
 import everydaycad as ecad
@@ -87,14 +85,7 @@ interface Answer {
   answer: { at: Place; x: Place; y: Place; out: Place; seen: Seen[][] }[];
 }
 
-const { message, words, answer }: Answer = JSON.parse(
-  execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.join(root, "engine"),
-    encoding: "utf8",
-    maxBuffer: 1e9,
-    timeout: 60_000,
-  }),
-);
+const { message, words, answer }: Answer = JSON.parse(await runPython(script));
 const { parts } = readShapes(new Uint8Array(Buffer.from(message, "base64")).buffer);
 
 const ringOf = ({ ring, radius }: Edge) => {

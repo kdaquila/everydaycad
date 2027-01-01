@@ -1,9 +1,8 @@
 // Makes, changes and deletes the same mirrors with the Python API, and compares the files.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadFile } from "@/format";
 import { solidForTest } from "@/model/solidForTest";
 import type { SketchPlane } from "@/server/messages";
@@ -113,12 +112,8 @@ const inShort = (value: unknown): unknown =>
     typeof each === "number" ? Number(each.toFixed(7)) + 0 : each,
   );
 
-test("the page and the Python API mirror in the same way", () => {
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    encoding: "utf8",
-    maxBuffer: 2 ** 24,
-  });
+test("the page and the Python API mirror in the same way", async () => {
+  const output = await runPython(script);
   const found: {
     cases: Case[];
     faces: Record<string, SketchPlane>;

@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Names every mix of what is free, and turns places over, with `freeing.py`, and compares them.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { Joint, JointPlace } from "@/format";
 
 import {
@@ -62,12 +61,8 @@ const tidy = ({ turn, offset, ...place }: JointPlace) => ({
   offset: offset ?? [0, 0, 0],
 });
 
-test("names, and places that are turned over, are those of Python", () => {
-  const engine = path.resolve(import.meta.dirname, "../../../engine");
-  const text = execFileSync("uv", ["run", "--directory", engine, "python", "-c", inPython], {
-    input: JSON.stringify({ every, places }),
-    encoding: "utf8",
-  });
+test("names, and places that are turned over, are those of Python", async () => {
+  const text = await runPython(inPython, JSON.stringify({ every, places }));
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- It is what was just written.
   const answer = JSON.parse(text) as Record<"over" | "half", JointPlace[]> & { named: unknown[] };
   expect(

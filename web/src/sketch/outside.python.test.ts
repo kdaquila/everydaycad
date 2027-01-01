@@ -1,11 +1,10 @@
 // @vitest-environment node
 // What the page shows of an edge or face has to be what the engine holds a sketch to.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadFile } from "@/format";
 import { fits } from "@/model/fits";
 import type { OutsideShape, SketchPlane } from "@/server/messages";
@@ -17,7 +16,6 @@ import { alongIn } from "./others";
 import { seenAlong, seenAsFace, seenFrom, wholeAlong, wholeFrom } from "./outside";
 import { type Plane, planeOf } from "./plane";
 
-const root = path.resolve(import.meta.dirname, "../../..");
 const script = `
 import base64, json, math
 import everydaycad as ecad
@@ -251,14 +249,7 @@ function isNear(ours: OutsideShape | undefined, theirs: OutsideShape | null) {
   );
 }
 
-const answer: Answer = JSON.parse(
-  execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.join(root, "engine"),
-    encoding: "utf8",
-    maxBuffer: 1e9,
-    timeout: 60_000,
-  }),
-);
+const answer: Answer = JSON.parse(await runPython(script));
 const { parts, sketches } = readShapes(
   new Uint8Array(Buffer.from(answer.message, "base64")).buffer,
 );

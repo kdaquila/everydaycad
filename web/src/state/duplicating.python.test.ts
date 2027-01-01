@@ -1,10 +1,9 @@
 // @vitest-environment node
 // Copies the same parts with the Python API, and compares the files.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadDocument, EcadFile, Joint } from "@/format";
 import type { JointSeat } from "@/server/messages";
 
@@ -213,12 +212,8 @@ const inShort = (value: unknown): unknown =>
 
 const none = () => [];
 
-test("the page and the Python API make the same copies", () => {
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    encoding: "utf8",
-    maxBuffer: 2 ** 24,
-  });
+test("the page and the Python API make the same copies", async () => {
+  const output = await runPython(script);
   const cases: Case[] = JSON.parse(output);
   expect(cases.length).toBe(33);
   for (const { name, before, after, seats, parts, by, outside } of cases) {

@@ -1,10 +1,9 @@
 // @vitest-environment node
 // The page and the engine each work out what an array repeats and what its copies are called.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { Array1, EcadDocument, PartPlace, Sketch, Step } from "@/format";
 import type { Places } from "@/move/state";
 
@@ -158,7 +157,7 @@ const inShort = (value: unknown): unknown =>
     typeof each === "number" ? Number(each.toFixed(7)) + 0 : each,
   );
 
-test("the page and the engine agree about what arrays repeat, and the names on copies", () => {
+test("the page and the engine agree about what arrays repeat, and the names on copies", async () => {
   const inside = ["peg", "inner"];
   const edges = ["peg/o1 & peg/top", "plate/l1 & plate/top"];
   const arrays = [
@@ -175,11 +174,7 @@ test("the page and the engine agree about what arrays repeat, and the names on c
     edges,
     arrays: arrays.map((each) => [each.id, each.inside, each.copies]),
   };
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.resolve(import.meta.dirname, "../../../engine"),
-    input: JSON.stringify(asked),
-    encoding: "utf8",
-  });
+  const output = await runPython(script, JSON.stringify(asked));
   const all = document.steps.filter(isRepeating);
   const spreading = arrays.map((each) => ({ ...each, inside: new Set(each.inside) }));
   const ours = {

@@ -1,11 +1,11 @@
 // @vitest-environment node
 // Makes the same changes with the Python API, and compares the files.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadFile, Position, Sketch } from "../format";
 import { conicAt, rhoThrough } from "../sketch/conic";
 import { type Corner, Draft } from "../sketch/tools/shapes/draft";
@@ -2189,7 +2189,7 @@ import everydaycad as ecad
 from everydaycad import format
 from everydaycad.rebuild import Memory
 
-plates = open(sys.argv[1], encoding="utf-8").read()
+plates = open(${JSON.stringify(example)}, encoding="utf-8").read()
 memory = Memory()  # so that what is the same in many of these is only built once
 results = {}
 for name, (page, python, start) in json.load(sys.stdin).items():
@@ -2216,18 +2216,14 @@ interface Output {
 
 const sorted = (names: Iterable<string>) => [...names].toSorted();
 
-test("the page and the Python API make the same changes", () => {
+test("the page and the Python API make the same changes", async () => {
   const input = Object.fromEntries(
     Object.entries(changes).map(([name, [page, python, start]]) => [
       name,
       [page, python ?? null, start ?? null],
     ]),
   );
-  const output = execFileSync(
-    "uv",
-    ["run", "--locked", "python", "-X", "utf8", "-c", script, example],
-    { cwd: path.join(root, "engine"), input: JSON.stringify(input), encoding: "utf8" },
-  );
+  const output = await runPython(script, JSON.stringify(input));
   const { results, lists }: Output = JSON.parse(output);
 
   const wrong = Object.entries(results).filter(

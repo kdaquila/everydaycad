@@ -1,16 +1,13 @@
 // @vitest-environment node
 // Works out where sketches belong with the Python API as well, and compares the two.
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import type { EcadDocument, EcadFile, Joint, JointPlace, Sketch, Step } from "../format";
 import { belongingIn } from "./belonging";
 import { extrudePart } from "./edits";
 import { planRemoval } from "./removing";
-
-const root = path.resolve(import.meta.dirname, "../../..");
 
 const sketch = (id: string, on = "XY", part?: string): Sketch => ({
   id,
@@ -89,7 +86,7 @@ const document: EcadDocument = {
   joints: [ball("held", "own-side", "only-joint"), ball("crossed", "other-side", "only-joint")],
 };
 
-test("the app and Python agree on which part a sketch belongs to, and what goes with that", () => {
+test("the app and Python agree on which part a sketch belongs to, and what goes with that", async () => {
   const file: EcadFile = { version: 2, variables: [], documents: [document] };
   const script = `
 import json, sys
@@ -100,11 +97,7 @@ file = EcadFile.model_validate(json.loads(sys.stdin.read()))
 [document] = file.documents
 gone = removing.plan(document, parts={"arm"})
 print(json.dumps([belonging_in(document), gone.steps, gone.freed]))`;
-  const output = execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-    cwd: path.join(root, "engine"),
-    input: JSON.stringify(file),
-    encoding: "utf8",
-  });
+  const output = await runPython(script, JSON.stringify(file));
   const homes = Object.fromEntries(belongingIn(document));
   const { steps, freed } = planRemoval(document, { parts: ["arm"] });
   expect(homes).toEqual({

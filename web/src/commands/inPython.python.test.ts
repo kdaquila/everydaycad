@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-
 import { expect, test } from "vite-plus/test";
 
+import { runPython } from "@/testEngine";
 import { commands } from "./commands";
 import {
   COMMANDS,
@@ -33,14 +31,10 @@ print(json.dumps([name for name in json.load(sys.stdin) if not is_there(name)]))
 
 const all: Record<string, InPython> = { ...COMMANDS, ...FILE_EDITS, ...SKETCH_EDITS, ...ELSEWHERE };
 
-test("everything that the app can do is in Python, or there is a reason", () => {
+test("everything that the app can do is in Python, or there is a reason", async () => {
   const names = Object.values(all).flatMap((use) => ("why" in use ? [] : use));
   const missing: unknown = JSON.parse(
-    execFileSync("uv", ["run", "--locked", "python", "-X", "utf8", "-c", script], {
-      cwd: path.resolve(import.meta.dirname, "../../../engine"),
-      input: JSON.stringify([...names, "Model.fly", "Model.picture(fly)", "fly"]),
-      encoding: "utf8",
-    }),
+    await runPython(script, JSON.stringify([...names, "Model.fly", "Model.picture(fly)", "fly"])),
   );
 
   // The last three show that it would notice.
