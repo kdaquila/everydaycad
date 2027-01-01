@@ -454,6 +454,26 @@ test("the keys move the marker, and all steps after it are grey", () => {
   expect(chosen()).toEqual([]);
 });
 
+test("only the keys put a ring around it, as it would hide the shape", () => {
+  layOut();
+  const hasRing = () => !marker().classList.contains("outline-none");
+  act(() => marker().focus());
+  expect(hasRing()).toBe(true);
+  mouse("pointerdown", 1100);
+  mouse("pointermove", 420);
+  mouse("pointerup", 420);
+  expect([document.activeElement === marker(), hasRing()]).toEqual([true, false]);
+  press("ArrowLeft");
+  expect(hasRing()).toBe(true);
+  // Someone who leaves it after the mouse can come back with the Tab key.
+  mouse("pointerdown", 300);
+  mouse("pointerup", 300);
+  expect(hasRing()).toBe(false);
+  act(() => marker().blur());
+  act(() => marker().focus());
+  expect(hasRing()).toBe(true);
+});
+
 test("the mouse drags it", () => {
   layOut();
   mouse("pointerdown", 1100);
