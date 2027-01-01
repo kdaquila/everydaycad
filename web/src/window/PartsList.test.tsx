@@ -91,9 +91,9 @@ test("a note is under its step, and flags nothing", () => {
   const notes = [{ where: "documents/d/steps/arm", message }];
   useServer.setState({ problems: [], solids: { ...solids, problems: [], notes } });
   render(<PartsList />);
-  const row = screen.getByText(message).closest("button")!;
-  expect(row.textContent).toContain("Arm");
-  expect(row.textContent).not.toContain("!");
+  const button = screen.getByText(message).closest("button")!;
+  expect(button.textContent).toContain("Arm");
+  expect(button.textContent).not.toContain("!");
 });
 
 test("a problem with a variable is under its name, without its place in the file", () => {
