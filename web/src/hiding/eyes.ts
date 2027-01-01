@@ -25,7 +25,7 @@ export interface Eyes {
   hidden: ReadonlySet<string>;
   eyes: ReadonlyMap<string, Eye>;
   /** The sketches that go along with a part without being in it. */
-  belonging: ReadonlyMap<string, Belonging>;
+  belonging: Belonging;
   /** The steps that don't show at first. */
   atFirst: ReadonlySet<string>;
   /** The open sketch, which always shows. */
@@ -37,7 +37,7 @@ export interface Eyes {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-const NO_SKETCHES: ReadonlyMap<string, Belonging> = new Map();
+const NO_SKETCHES: Belonging = new Map();
 
 function read(
   { hidden, eyes, off, until }: ReturnType<typeof useHiding.getState>,
@@ -78,7 +78,7 @@ export const hasEye = (step: Step | undefined): boolean => hidesAlone(step) || i
 
 /** The part that something goes along with, if any. */
 export const homeOfThing = ({ part, name }: Picked, { belonging }: Eyes) =>
-  part || (belonging.get(name)?.part ?? "");
+  part || (belonging.get(name) ?? "");
 
 /** At first there are only the axes. The planes and the point would be in the way. */
 function showsOrigin(name: string, eyes: ReadonlyMap<string, Eye>) {
@@ -118,7 +118,7 @@ export function isOff(thing: Picked, now: Eyes) {
 const KINDS: Record<Kind, string> = {
   bodies: "Bodies",
   sketches: "Sketches",
-  reference: "Reference geometry",
+  reference: "Construction",
 };
 
 const known = new WeakMap<EcadDocument, Map<string, Step>>();

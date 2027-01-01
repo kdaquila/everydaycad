@@ -5,6 +5,7 @@ import { CamerasPanel } from "@/cameras/CamerasPanel";
 import { MaterialPanel } from "@/material/MaterialPanel";
 import type { IconName } from "@/pieces/Icon";
 import { PANELS, type PanelName } from "@/state/window";
+import { StepsPanel } from "@/steps/StepsPanel";
 
 import { HistoryPanel } from "./HistoryPanel";
 import { OutlinePanel } from "./OutlinePanel";
@@ -17,6 +18,7 @@ export const panels: Record<PanelName, { title: string; icon: IconName; Content:
     tools: { title: "Tools", icon: "sketch", Content: ToolsPanel },
     outline: { title: "Outline", icon: "part", Content: OutlinePanel },
     material: { title: "Material", icon: "materials", Content: MaterialPanel },
+    steps: { title: "Steps", icon: "steps", Content: StepsPanel },
     variables: { title: "Variables", icon: "dimension", Content: VariablesPanel },
     history: { title: "History", icon: "history", Content: HistoryPanel },
     cameras: { title: "Cameras", icon: "camera", Content: CamerasPanel },

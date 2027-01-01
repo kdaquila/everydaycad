@@ -97,7 +97,7 @@ export interface HidingNow {
   /** The ids of the steps whose whole kind is switched off. */
   switched: ReadonlySet<string>;
   /** The sketches that go along with a part without being in it. */
-  belonging: ReadonlyMap<string, Belonging>;
+  belonging: Belonging;
 }
 
 const NO_STEPS: ReadonlySet<string> = new Set();
@@ -112,7 +112,7 @@ function switchedIn(off: ReadonlySet<Kind>, document: EcadDocument | undefined) 
 }
 
 const NONE: ReadonlyMap<string, Eye> = new Map();
-const NO_SKETCHES: ReadonlyMap<string, Belonging> = new Map();
+const NO_SKETCHES: Belonging = new Map();
 const goingAlong = (document: EcadDocument | undefined) =>
   document ? belongingIn(document) : NO_SKETCHES;
 
@@ -167,7 +167,7 @@ export const notHidden = <Thing extends { id: string; part?: string }>(
         const eye = eyes.get(id);
         if (switched.has(id)) return false;
         if (eye === "hidden") return false;
-        const home = part ?? belonging.get(id)?.part;
+        const home = part ?? belonging.get(id);
         return eye === "alone" || home === undefined || !hidden.has(home);
       })
     : things;

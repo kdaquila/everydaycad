@@ -133,10 +133,10 @@ function takerNow(): Taker | undefined {
 const NOT_ON_PART = "That isn't in a part. Pick something on one of the parts.";
 const NOT_THERE = "It couldn't be placed, so nothing can go by it.";
 
-/** Whether a tool asks for something that the reference geometry in the list can be. */
+/** Whether a tool asks for something that the origin or the construction in the lists can be. */
 export const isTaking = () => takerNow() !== undefined;
 
-/** Whether this is reference geometry, which such a tool could use. */
+/** Whether this is of the origin or construction, which such a tool could use. */
 export const canBe = (thing: Picked, document = currentDocument()) =>
   isOrigin(thing) ||
   (thing.kind === "step" && isMarker(document?.steps.find(({ id }) => id === thing.name)));

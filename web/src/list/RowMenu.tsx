@@ -18,19 +18,11 @@ import { select } from "@/model/selection";
 import { usedUp } from "@/state/combining";
 import { homesOf, insertOf } from "@/state/copies";
 import { currentDocument, openFile, useCurrentDocument } from "@/state/file";
+import { itemsOf, rowsIn } from "@/steps/rows";
 
-import { openerOf, startRename } from "./actions";
-import {
-  jointKey,
-  ORIGIN,
-  partKey,
-  partThing,
-  REFERENCE,
-  rigidGroupKey,
-  rowsOf,
-  SKETCHES,
-} from "./rows";
-import { setFolded, useList } from "./state";
+import { openerOf, showStepsOf, startDescribing } from "./actions";
+import { jointKey, outlineOf, partKey, partThing, rigidGroupKey } from "./rows";
+import { type ListName, setFolded, useList } from "./state";
 
 /** Commands work on what is selected, and opening the menu selects its row. */
 function CommandAction({ id, name, icon }: { id: CommandId; name?: string; icon?: IconName }) {
@@ -69,13 +61,15 @@ function GoToOriginal({ original }: { original: string }) {
   );
 }
 
-/** The menu of the row that was right-clicked, or whose button was clicked. */
-export function RowMenu() {
-  const menu = useList((state) => state.menu);
+/** The menu of the row that was right-clicked, or whose button was clicked, if that is in this list. */
+export function RowMenu({ list }: { list: ListName }) {
+  const menu = useList((state) => (state.list === list ? state.menu : undefined));
   const folded = useList((state) => state.folded);
   const document = useCurrentDocument();
-  const row = menu && document && rowsOf(document).find(({ key }) => key === menu.key);
-  if (!menu || !row) return null;
+  const rows =
+    menu && document && (list === "outline" ? outlineOf(document).rows : rowsIn(itemsOf(document)));
+  const row = rows?.find(({ key }) => key === menu?.key);
+  if (!menu || !document || !row) return null;
   const { key, x, y } = menu;
   const [kind] = key.split(" ");
   const step = kind === "step" && document.steps.find(({ id }) => key === `step ${id}`);
@@ -89,8 +83,6 @@ export function RowMenu() {
   // A group of steps is only a name.
   const described = step || joint || group || part;
   const insert = insertOf(document, step ? (step.kind === "insert" ? step.part : undefined) : made);
-  // What isn't in the file has nothing to change.
-  const isFixed = ["built-in", ORIGIN, REFERENCE, SKETCHES].includes(kind!);
   const isBuiltIn = row.things.some(isOrigin);
   const steps = new Map(document.steps.map((each) => [each.id, each]));
   const canHide = row.things.some(
@@ -125,7 +117,7 @@ export function RowMenu() {
             icon="describe"
             name={described.description?.trim() ? "Edit description" : "Add description"}
             help="Says what it is. It shows when you hover over the name."
-            onClick={() => startRename(key, true)}
+            onClick={() => startDescribing(key)}
           />
         )}
         {kind === "part" && <CommandAction id="copyName" />}
@@ -149,8 +141,16 @@ export function RowMenu() {
           </>
         )}
         <DropdownMenuSeparator />
-        {(kind === "step" || isFixed) && <CommandAction id="group" />}
-        {(kind === "group" || (step && step.group !== undefined)) && (
+        {part && (
+          <MenuAction
+            icon="steps"
+            name="Show its steps"
+            help="Shows only the steps of this part in the Steps panel, with those of others that it needs."
+            onClick={() => showStepsOf(part.id)}
+          />
+        )}
+        {list === "steps" && kind === "step" && <CommandAction id="group" />}
+        {list === "steps" && (kind === "group" || (step && step.group !== undefined)) && (
           <CommandAction
             id="ungroup"
             name={kind === "group" ? "Ungroup" : "Take out of the group"}

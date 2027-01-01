@@ -344,6 +344,12 @@ const drawings = {
   ),
   ground: <path d="M10 3v7M3.5 10h13M6 13.5h8M8.5 17h3" />,
   group: <path d="M3 5h5l2 2.5h7V16H3z" />,
+  steps: (
+    <>
+      <path d="M6 10h2M12 10h2M2 7h4v6H2zM8 7h4v6H8z" />
+      <path {...f} d="M14 7h4v6h-4z" />
+    </>
+  ),
   part: <path d={`${box}M3 7l7 4 7-4M10 11v7`} />,
   undo: <path d="M7 5L3 9l4 4M3 9h9a4 4 0 010 8H9" />,
   redo: <path d="M13 5l4 4-4 4M17 9H8a4 4 0 000 8h3" />,

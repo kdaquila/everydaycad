@@ -7,7 +7,15 @@ import { deleteDocument, deleteVariable, openFile, whenRefused } from "./file";
 import { planCopies } from "./removing";
 
 /** What a panel can show. Each of these is in exactly one place. */
-export const PANELS = ["tools", "outline", "material", "variables", "history", "cameras"] as const;
+export const PANELS = [
+  "tools",
+  "outline",
+  "material",
+  "steps",
+  "variables",
+  "history",
+  "cameras",
+] as const;
 export type PanelName = (typeof PANELS)[number];
 
 /** Places that show one panel. "under" is in the same column as "right", below it. */
@@ -23,7 +31,7 @@ export const PLACE_SIZES: Record<Place, { usual: number; least: number }> = {
   left: { usual: 176, least: 150 },
   right: { usual: 250, least: 180 },
   under: { usual: 410, least: 120 },
-  bottom: { usual: 230, least: 120 },
+  bottom: { usual: 190, least: 120 },
 };
 
 /** Which panel is where. */
@@ -66,9 +74,9 @@ interface WindowState extends Arrangement {
 
 const start: WindowState = {
   shows: { left: "tools", right: "outline", under: "material" },
-  tabs: ["variables", "history", "cameras"],
-  front: "variables",
-  open: { left: true, right: true, under: false, bottom: false },
+  tabs: ["steps", "variables", "history", "cameras"],
+  front: "steps",
+  open: { left: true, right: true, under: false, bottom: true },
   sizes: {},
   opened: undefined,
   squeezed: {},
@@ -86,7 +94,7 @@ const start: WindowState = {
 /** Small windows start with the side panels folded, so there is room for the view. */
 export const startingWindow = (width: number): WindowState => ({
   ...start,
-  open: { ...start.open, left: width >= 620, right: width >= 860 },
+  open: { ...start.open, left: width >= 620, right: width >= 860, bottom: width >= 620 },
 });
 
 export const useWindow = create<WindowState>(() => startingWindow(window.innerWidth));

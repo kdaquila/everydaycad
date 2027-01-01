@@ -81,7 +81,15 @@ function placingFrom(kept: Record<string, unknown>): Placing {
   const shows = { ...usual.shows };
   for (const [side, found] of kepts)
     shows[side] = found ?? take(usual.shows[side]) ?? left.shift()!;
-  const tabs = [...keptTabs, ...usual.tabs, ...PANELS].flatMap((name) => take(name) ?? []);
+  const tabs = [...keptTabs].flatMap((name) => take(name) ?? []);
+  // One that is newer than what was kept comes before those that it is usually before.
+  for (const name of [...usual.tabs, ...PANELS]) {
+    const found = take(name);
+    if (!found) continue;
+    const later = usual.tabs.slice(usual.tabs.indexOf(found) + 1);
+    const at = usual.tabs.includes(found) ? tabs.findIndex((each) => later.includes(each)) : -1;
+    tabs.splice(at < 0 ? tabs.length : at, 0, found);
+  }
   return { shows, tabs, front: tabs.find((name) => name === kept.front) ?? tabs[0]! };
 }
 

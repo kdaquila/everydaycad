@@ -32,15 +32,17 @@ export function indentOf(depth: number, hasFoldRoom = false, extra = 0) {
 }
 
 /** Shows what something is when you hover over it. Without a description there is no card at all. */
-function Described({
+export function Described({
   id,
   name,
   description,
+  side = "left",
   children,
 }: {
   id: string;
   name: string;
   description?: string;
+  side?: "left" | "top";
   children: ReactElement;
 }) {
   if (!description?.trim()) return children;
@@ -51,12 +53,26 @@ function Described({
         {description}
       </span>
       <TooltipTrigger render={children} aria-describedby={id} />
-      <TooltipContent side="left">
+      <TooltipContent side={side}>
         <p className="font-semibold wrap-anywhere">{name}</p>
         <p className="mt-1.5 line-clamp-12 whitespace-pre-line wrap-anywhere">{description}</p>
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/** Scrolls to a row once `isAt` says so. The keyboard goes along, but only if it was in the same list. */
+export function useScrolledTo(isAt: boolean | undefined) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!isAt || !button.current) return;
+    button.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const before = document.activeElement?.closest("[data-row]");
+    // The Outline and the Steps panel can both have a row for the same thing.
+    const isSameList = before?.closest("[data-list]") === button.current.closest("[data-list]");
+    if (before && isSameList) button.current.focus();
+  }, [isAt]);
+  return button;
 }
 
 /** One thing in a list. Its actions, such as a menu, sit at the end. */
@@ -81,6 +97,7 @@ export function ListRow({
   problems = [],
   note,
   flags = 0,
+  flagged,
   fix,
   onClick,
   onDoubleClick,
@@ -126,8 +143,10 @@ export function ListRow({
   problems?: string[];
   /** Something that is good to know about it, in the same place as a problem but quiet. */
   note?: string;
-  /** How many things are wrong in the rows that are folded away. */
+  /** How many things are wrong that only show somewhere else, such as in the rows that are folded away. */
   flags?: number;
+  /** Which ones those are. */
+  flagged?: string;
   /** What can be done about that. */
   fix?: { name: string; run: () => void };
   onClick: MouseEventHandler;
@@ -138,13 +157,7 @@ export function ListRow({
   actions?: ReactNode;
 }) {
   const descriptionId = useId();
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!isAt || !button.current) return;
-    button.current.scrollIntoView({ block: "nearest" });
-    // The keyboard goes along, but only if it was in the list.
-    if (document.activeElement?.closest("[data-row]")) button.current.focus();
-  }, [isAt]);
+  const button = useScrolledTo(isAt);
   const isFlagged = problems.length > 0;
   const hasMessage = isFlagged || Boolean(note);
   return (
@@ -233,9 +246,10 @@ export function ListRow({
               {(isFlagged || flags > 0) && (
                 <span
                   className="ml-auto flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-warning px-1 text-small leading-none font-bold text-on-tip"
-                  aria-hidden="true"
+                  title={flagged}
                 >
-                  {flags > 1 ? flags : "!"}
+                  <span aria-hidden="true">{flags > 1 ? flags : "!"}</span>
+                  {flagged && <span className="sr-only">, {flagged}</span>}
                 </span>
               )}
             </span>

@@ -87,7 +87,7 @@ export const TOOL_SECTIONS: ToolSection[] = [
   },
   {
     id: "reference",
-    title: "Reference geometry",
+    title: "Construction",
     column: [],
     flapOut: ["plane", "axis", "placePoint", "ucs"],
   },

@@ -1,104 +1,47 @@
-import { cn } from "cn";
-import {
-  type ComponentProps,
-  Fragment,
-  memo,
-  type MouseEvent,
-  useEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { memo, type ReactNode, useMemo } from "react";
 
-import { isMoved } from "@/move/placing";
-import { editCombine } from "@/combining/mode";
-import { usedUp } from "@/state/combining";
-import { areasOf } from "@/area/areas";
-import { editBlend } from "@/blend/mode";
-import { editLoft } from "@/loft/mode";
-import { editArray } from "@/array/mode";
-import { editShell } from "@/shell/mode";
-import { editThread } from "@/thread/mode";
-import { Button } from "@/components/ui/button";
-import { useDeleting } from "@/deleting/state";
-import { pieceAt, targetField } from "@/extrude/choices";
-import { editExtrude } from "@/extrude/mode";
-import type { EcadDocument, Joint, Part, RigidGroup, Sketch, Step } from "@/format";
+import type { EcadDocument, Joint, Part, RigidGroup, Step } from "@/format";
 import { editRigidGroup } from "@/grouping/mode";
+import { isGone, switchOf, turnOn } from "@/hiding/eyes";
+import { areHidden } from "@/hiding/mode";
+import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { nameOfKind } from "@/joint/choice";
 import { editJoint } from "@/joint/mode";
-import {
-  cursorIn,
-  flaggedRows,
-  isWhole,
-  nextProblem,
-  isRounds,
-  openerOf,
-  renameGroup,
-  selectRow,
-  showMenu,
-  stopRename,
-  unfoldUsed,
-} from "@/list/actions";
+import { showDocument } from "@/leaving/moves";
+import { flaggedRows, isWhole, openerOf, selectRow } from "@/list/actions";
+import { Eye, Flagged, foldOf, openMenu, Rewording, RowActions } from "@/list/rowParts";
 import { RowMenu } from "@/list/RowMenu";
 import {
-  alsoUsedBy,
-  canFold,
-  type Group,
+  type FolderKey,
+  FOLDERS,
   jointKey,
   jointThing,
-  keysIn,
-  keysUnder,
-  partKey,
-  ORIGIN,
   originKey,
+  outlineOf,
+  partKey,
   partThing,
-  REFERENCE,
-  referenceThings,
   rigidGroupKey,
   rigidGroupThing,
-  type Row,
-  rowsOf,
-  type Section,
-  sectionsOf,
-  SKETCHES,
-  sketchThings,
   stepKey,
   stepThing,
-  usersIn,
 } from "@/list/rows";
-import { setFolded, useList } from "@/list/state";
-import { showDocument } from "@/leaving/moves";
-import { jointOf, rigidGroupOf, stepOf } from "@/model/effects";
-import { hasEye, hidesAlone, isGone, switchOf, turnOn, useEyes, whyNotStep } from "@/hiding/eyes";
-import { restOn } from "@/hiding/keepUp";
-import { areHidden, switchHidden, whyNotSwitch } from "@/hiding/mode";
-import { pointAt, useForgetPointed } from "@/hiding/pointed";
-import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
-import { takeListed, useWhyNot } from "@/list/taking";
-import { stepsIn } from "@/model/names";
-import { useNote, useProblems } from "@/model/open";
-import { startPickAgain } from "@/model/pickAgain";
-import { editImport } from "@/importing/mode";
-import { editInsert } from "@/inserting/mode";
-import { editMirror } from "@/mirror/mode";
-import { isIn, type Picked, useSelection } from "@/model/selection";
+import { useList } from "@/list/state";
+import { takeListed } from "@/list/taking";
+import { type EyeState, type RowState, useLook } from "@/list/useLook";
+import { useProblems } from "@/model/open";
+import { isOrigin, ORIGIN_NAMES, originName, originThing, PLANE_NAMES } from "@/model/origin";
+import { isIn, type Picked } from "@/model/selection";
+import { isMoved } from "@/move/placing";
 import { EmptyState } from "@/pieces/EmptyState";
-import { Icon, type IconName } from "@/pieces/Icon";
-import { indentOf, ListRow } from "@/pieces/ListRow";
-import { RenameField } from "@/pieces/RenameField";
+import { ListRow } from "@/pieces/ListRow";
+import { Said } from "@/pieces/Said";
 import { iconOf } from "@/pieces/stepIcon";
-import { editPlaced } from "@/plane/mode";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
-import { useBuilt } from "@/sketch/built";
-import { lostIn } from "@/sketch/lost";
-import { editSketch, startTool } from "@/sketch/mode";
-import { pickRuleAgain } from "@/sketch/pickRule";
-import { rulesOf } from "@/sketch/rules";
-import { openSketch } from "@/sketch/state";
-import { importedIn } from "@/state/copies";
-import { isFromSketch, isMarker } from "@/state/edits";
 import { canMove, stayingIn } from "@/state/bodies";
+import { usedUp, wholeOf } from "@/state/combining";
+import { importedIn } from "@/state/copies";
+import { isMarker } from "@/state/edits";
 import {
   renameJoint,
   renamePart,
@@ -106,78 +49,9 @@ import {
   renameStep,
   useCurrentDocument,
 } from "@/state/file";
-import { isMirrorImage } from "@/state/repeating";
-import { isShown, say, useWindow } from "@/state/window";
-import { Said } from "@/pieces/Said";
+import { messagesOf } from "@/steps/pickAgain";
 
-/** Steps that a selected face, edge or corner is named after. */
-const madeBy = (selected: Picked[]) =>
-  selected.flatMap(({ kind, name }) =>
-    kind === "face" || kind === "edge" || kind === "corner" ? stepsIn(name) : [],
-  );
-
-/** A field that names what a plane, axis, point or UCS is measured from. */
-const LOST = /\/place\/(?:(?:.+\/)?(?:on|face|item \d+)|through|z|x)$/;
-
-/** That field, if the problem is about this step. */
-function lostField({ where }: Problem, id: string) {
-  const [, field] = where.split(`/steps/${id}/place/`);
-  return field !== undefined && LOST.test(where) ? [field] : [];
-}
-
-/** Whether something else has to be picked. Planes, axes and points can lose more than a face. */
-const canPickAgain = ({ where, choices }: Problem, step: Step) =>
-  step.kind === "import" || step.kind === "mesh"
-    ? /\/(?:file|solid)$/.test(where)
-    : step.kind === "insert"
-      ? where.endsWith("/original") || where.endsWith("/across")
-      : step.kind === "combine"
-        ? where.includes("/others/")
-        : step.kind === "loft"
-          ? /\/(?:sections|matches)\//.test(where)
-          : isFromSketch(step)
-            ? where.endsWith(`/${targetField(step.kind)}`) ||
-              (pieceAt(where) !== undefined && Boolean(choices?.length)) ||
-              (where.endsWith("/areas") && areasOf(step.sketch).length > 0)
-            : Boolean(choices?.length) ||
-              (isMarker(step) && LOST.test(where)) ||
-              (step.kind === "sketch" && lostRule(where, step) !== undefined);
-
-/** The constraint or dimension that a problem is about, if what it was tied to is gone. */
-function lostRule(where: string, sketch: Sketch) {
-  const id = /\/(?:constraints|dimensions)\/([^/]+)/.exec(where)?.[1];
-  const rule = rulesOf(sketch).find((each) => each.id === id);
-  return rule && lostIn(sketch, rule) !== undefined ? rule.id : undefined;
-}
-
-const messagesOf = (problems: Problem[]) => [...new Set(problems.map(({ message }) => message))];
-
-/** Everything but the face of a sketch is asked for in a panel, as there is more to pick from. */
-function pickAgain(step: Step, problems: Problem[], where: string) {
-  const { kind, id } = step;
-  const rule = kind === "sketch" ? lostRule(where, step) : undefined;
-  if (rule !== undefined) {
-    if (openSketch()?.id !== id) editSketch(id);
-    if (openSketch()?.id !== id) return;
-    startTool("pickAgain"); // Puts away what is being drawn.
-    pickRuleAgain(rule);
-  } else if (isMarker(step))
-    editPlaced(
-      id,
-      problems.flatMap((problem) => lostField(problem, id)),
-    );
-  else if (isFromSketch(step)) editExtrude(id);
-  else if (isRounds(step)) editBlend(id);
-  else if (kind === "loft") editLoft(id);
-  else if (kind === "shell") editShell(id);
-  else if (kind === "thread") editThread(id);
-  else if (kind === "array") editArray(id);
-  else if (kind === "import" || kind === "mesh") editImport(id);
-  else if (kind === "mirror" || isMirrorImage(step)) editMirror(id);
-  else if (kind === "insert") editInsert(id);
-  else if (kind === "combine") editCombine(id);
-  else startPickAgain(where);
-}
+/* What there is in the document. `steps/StepsPanel.tsx` has how it was made. */
 
 const NONE: Problem[] = [];
 /** What stands behind the name of a part that comes from a file. */
@@ -188,273 +62,58 @@ const TAGS: Record<string, { text: string; meaning: string }> = {
 };
 const NO_PARTS: ReadonlyMap<string, string> = new Map();
 
-/** Things by the step, joint or part that they are about, so that no row has to look through all of them. */
-function byOwner(problems: Problem[]) {
-  const found = new Map<string, Problem[]>();
-  for (const problem of problems) {
-    const step = stepOf(problem);
-    const part = /^parts\/([^/]+)/.exec(problem.where)?.[1];
-    const joint = jointOf(problem);
-    const group = rigidGroupOf(problem);
-    const key =
-      group !== undefined
-        ? rigidGroupKey(group)
-        : step !== undefined
-          ? stepKey(step)
-          : joint !== undefined
-            ? jointKey(joint)
-            : part !== undefined && partKey(part);
-    if (key) found.set(key, [...(found.get(key) ?? []), problem]);
-  }
-  return found;
-}
+/** What is wrong in the steps of a row, in words. What to do about it is in the Steps panel. */
+const inWords = (names: string[]) =>
+  `${names.join(", ")} ${names.length === 1 ? "needs" : "need"} a look. The Steps panel says why.`;
 
-/** Shows the menu of a row at the mouse, or under what was used to ask for it. */
-function openMenu(event: MouseEvent, key: string, things: Picked[]) {
-  event.preventDefault();
-  // The menu key and the button have no place of their own.
-  const box = event.currentTarget.getBoundingClientRect();
-  const isAtMouse = event.type === "contextmenu" && event.clientX + event.clientY > 0;
-  const [x, y] = isAtMouse ? [event.clientX, event.clientY] : [box.left, box.bottom];
-  showMenu({ key, things }, x, y);
-}
-
-/**
- * Takes things out of the 3D view, and shows them again. For what is hidden it is always there. It is the
- * last one in every row, so that all of them are in one column.
- */
-function Eye({
-  things,
-  name,
-  isHidden,
-  switchedOff,
-  meaning,
-}: {
-  things: Picked[];
-  name: string;
-  isHidden: boolean;
-  /** What hides it, whatever this eye says, such as a switch in the View menu. */
-  switchedOff?: string;
-  /** What it does, if that is more than its name says. */
-  meaning?: string;
-}) {
-  const label = `${isHidden ? "Show" : "Hide"} ${name}`;
-  return (
-    <Button
-      size="icon"
-      tabIndex={-1}
-      aria-label={label}
-      aria-disabled={switchedOff !== undefined}
-      title={switchedOff ?? meaning ?? label}
-      className={cn(
-        "aria-disabled:text-unavailable aria-disabled:hover:bg-transparent",
-        !isHidden && "hidden group-hover/row:inline-flex",
-      )}
-      onClick={() => {
-        const problem = whyNotSwitch(things);
-        if (problem) say(problem);
-        else switchHidden(things);
-      }}
-    >
-      <Icon name={isHidden ? "hidden" : "shown"} />
-    </Button>
-  );
-}
-
-/** They only show up under the mouse and on the selected row, as in the mockup. */
-function RowActions({
-  name,
-  things,
-  rowKey,
-  onEdit,
-}: {
-  name: string;
-  things: Picked[];
-  rowKey: string;
-  onEdit?: () => void;
-}) {
-  return (
-    <span className="hidden shrink-0 group-hover/row:flex has-focus-visible:flex">
-      {onEdit && (
-        <Button
-          variant="link"
-          tabIndex={-1}
-          // In a narrow list, or deep in it, the name needs that room. A double click does the same.
-          className="px-1 @max-[10rem]/row:hidden"
-          aria-label={`Edit ${name}`}
-          onClick={onEdit}
-        >
-          Edit
-        </Button>
-      )}
-      <Button
-        size="icon"
-        tabIndex={-1}
-        // A right click does the same.
-        className="@max-[7rem]/row:hidden"
-        aria-haspopup="menu"
-        aria-label={`Options for ${name}`}
-        onClick={(event) => openMenu(event, rowKey, things)}
-      >
-        <Icon name="more" />
-      </Button>
-    </span>
-  );
-}
-
-/** Where a row starts. All rows of one list have the same. */
-interface Place {
-  depth: number;
-  /** Whether any row of that list can fold. */
-  hasFoldRoom: boolean;
-}
-
-interface RowState {
-  isSelected: boolean;
-  isRelated: boolean;
-  isDoomed: boolean;
-  /** Whether it was taken out of the 3D view, or the open tool has no use for it. */
-  isFaint: boolean;
-  isCurrent: boolean;
-  isAt: boolean;
-  isRenaming: boolean;
-}
-
-/** What only some steps have. */
-interface StepState {
-  /** Whether its eye is closed. Nothing for a step that has no eye. */
-  isHidden?: boolean;
-  /** Why the open tool can't use it. */
-  whyNot?: string;
-  /** Which switch of the View menu hides it. */
-  switchedOff?: string;
-  /** Nothing if no parts are listed inside it. */
-  isFolded?: boolean;
-  /** How many things in those have a problem, while they are folded away. */
-  flags?: number;
-}
-
-/** Everything it is given stays the same object while nothing about this step changes. */
+/** A sketch, or a plane, axis, point or UCS. */
 const StepRow = memo(function StepRow({
-  problems,
-  ...rest
-}: RowState & StepState & Place & { step: Step; problems: Problem[]; detail?: string }) {
-  if (problems.length) return <FlaggedRow {...{ problems, ...rest }} />;
-  return <PlainRow {...rest} />;
-});
-
-/** The name of a row and its description, if it can have one, both ready to change. */
-function Rewording({
-  depth = 0,
-  hasFoldRoom,
-  ...props
-}: Omit<ComponentProps<typeof RenameField>, "onClose" | "isDescribing"> & Partial<Place>) {
-  const isDescribing = useList((state) => state.isDescribing);
-  return (
-    <div style={{ paddingLeft: indentOf(depth, hasFoldRoom) }}>
-      <RenameField {...props} isDescribing={isDescribing} onClose={stopRename} />
-    </div>
-  );
-}
-
-/** The button that folds a row, if there is anything in it. */
-const foldOf = (key: string, isFolded?: boolean) =>
-  isFolded === undefined ? undefined : { isFolded, onFold: () => setFolded([key], !isFolded) };
-
-function PlainRow({
   step,
+  isFlagged,
   isRenaming,
-  problems,
-  fix,
   isHidden,
   switchedOff,
-  isFolded,
-  depth,
-  hasFoldRoom,
-  ...rest
-}: RowState &
-  StepState &
-  Place & {
-    step: Step;
-    detail?: string;
-    problems?: string[];
-    fix?: { name: string; run: () => void };
-  }) {
-  const [key, things] = [stepKey(step.id), [stepThing(step)]];
+  ...state
+}: RowState & EyeState & { step: Step; isFlagged: boolean }) {
+  const { id, name, description } = step;
+  const [key, things] = [stepKey(id), [stepThing(step)]];
   useForgetPointed();
-  const note = useNote(step.id);
   if (isRenaming)
     return (
       <Rewording
-        name={step.name}
-        description={step.description ?? ""}
-        {...{ depth, hasFoldRoom }}
-        onKeep={(...typed) => renameStep(step.id, ...typed)}
+        depth={1}
+        hasFoldRoom
+        name={name}
+        description={description ?? ""}
+        onKeep={(...typed) => renameStep(id, ...typed)}
       />
     );
   const open = openerOf(step);
   return (
     <ListRow
-      {...rest}
-      {...{ depth, hasFoldRoom }}
-      fold={foldOf(key, isFolded)}
+      {...state}
+      depth={1}
+      hasFoldRoom
       icon={iconOf(step)}
-      name={step.name}
-      description={step.description}
-      problems={problems}
-      note={problems ? undefined : note}
-      fix={fix}
+      name={name}
+      description={description}
+      flags={isFlagged ? 1 : 0}
+      flagged={isFlagged ? inWords([name]) : undefined}
       onClick={(event) => {
         if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);
       }}
-      onPoint={
-        isMarker(step)
-          ? (isOn) => pointAt(isOn ? things[0] : undefined)
-          : hidesAlone(step)
-            ? undefined
-            : (isOn) => restOn(isOn ? step.id : undefined)
-      }
+      onPoint={isMarker(step) ? (isOn) => pointAt(isOn ? things[0] : undefined) : undefined}
       onDoubleClick={open}
-      onContextMenu={(event) => openMenu(event, key, things)}
+      onContextMenu={(event) => openMenu(event, { key, things }, "outline")}
       actions={
         <>
-          <RowActions name={step.name} things={things} rowKey={key} onEdit={open} />
-          {isHidden !== undefined && (
-            <Eye
-              {...{ things, isHidden, switchedOff }}
-              name={step.name}
-              meaning={
-                hidesAlone(step)
-                  ? undefined
-                  : isHidden
-                    ? `Show the part up to ${step.name}`
-                    : `Leave out ${step.name} and all later steps of the part`
-              }
-            />
-          )}
+          <RowActions name={name} things={things} rowKey={key} list="outline" onEdit={open} />
+          <Eye {...{ things, name, switchedOff }} isHidden={isHidden === true} />
         </>
       }
     />
   );
-}
-
-/** Only these have to know which areas there are to pick from. */
-function FlaggedRow({
-  step,
-  problems,
-  ...rest
-}: RowState & StepState & Place & { step: Step; problems: Problem[]; detail?: string }) {
-  useBuilt();
-  const lost = problems.find((problem) => canPickAgain(problem, step));
-  return (
-    <PlainRow
-      {...rest}
-      step={step}
-      problems={messagesOf(problems)}
-      fix={lost && { name: "Pick again", run: () => pickAgain(step, problems, lost.where) }}
-    />
-  );
-}
+});
 
 /** A field that names what a joint sits on. */
 const PLACE =
@@ -473,6 +132,8 @@ const JointRow = memo(function JointRow({
   if (isRenaming)
     return (
       <Rewording
+        depth={1}
+        hasFoldRoom
         name={name}
         description={description ?? ""}
         onKeep={(...typed) => renameJoint(id, ...typed)}
@@ -488,14 +149,15 @@ const JointRow = memo(function JointRow({
       icon="joint"
       name={name}
       description={description}
-      depth={0}
+      depth={1}
+      hasFoldRoom
       detail={`${isResting ? "Off · " : ""}${nameOfKind(joint)} · ${between}`}
       problems={messagesOf(problems)}
       fix={lost.length ? { name: "Pick again", run: () => editJoint(id, lost) } : undefined}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={open}
-      onContextMenu={(event) => openMenu(event, key, things)}
-      actions={<RowActions name={name} things={things} rowKey={key} onEdit={open} />}
+      onContextMenu={(event) => openMenu(event, { key, things }, "outline")}
+      actions={<RowActions name={name} things={things} rowKey={key} list="outline" onEdit={open} />}
     />
   );
 });
@@ -512,6 +174,8 @@ const RigidGroupRow = memo(function RigidGroupRow({
   if (isRenaming)
     return (
       <Rewording
+        depth={1}
+        hasFoldRoom
         name={name}
         description={description ?? ""}
         onKeep={(...typed) => renameRigidGroup(id, ...typed)}
@@ -524,93 +188,78 @@ const RigidGroupRow = memo(function RigidGroupRow({
       icon="rigidGroup"
       name={name}
       description={description}
-      depth={0}
+      depth={1}
+      hasFoldRoom
       detail={holds}
       problems={messagesOf(problems)}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
       onDoubleClick={open}
-      onContextMenu={(event) => openMenu(event, key, things)}
-      actions={<RowActions name={name} things={things} rowKey={key} onEdit={open} />}
+      onContextMenu={(event) => openMenu(event, { key, things }, "outline")}
+      actions={<RowActions name={name} things={things} rowKey={key} list="outline" onEdit={open} />}
     />
   );
 });
 
-/** A part, or a group of steps in it. As with the steps, it only gets things that stay the same. */
-const HeadingRow = memo(function HeadingRow({
-  of,
-  depth,
-  hasFoldRoom,
-  problems = NONE,
-  flags,
-  isFolded,
+/** As with the steps, it only gets things that stay the same. */
+const PartRow = memo(function PartRow({
+  part,
+  problems,
+  wrongSteps,
   isRenaming,
   isStaying,
   importedAs,
-  isUsed = false,
   switchedOff,
   ...state
-}: RowState &
-  Place & {
-    of: Part | Group;
-    /** Whether a combine has made it a piece of another part, which it is hidden and moved with. */
-    isUsed?: boolean;
-    /** Which switch of the View menu hides it. */
-    switchedOff?: string;
-    /** Whether it stays when joints move the others, if that says something here. */
-    isStaying?: boolean;
-    /** The kind of file that it comes from, such as `STL`. */
-    importedAs?: string;
-    problems?: Problem[];
-    /** How many things in it have a problem, while it is folded. */
-    flags: number;
-    /** Nothing if it has nothing in it. */
-    isFolded?: boolean;
-  }) {
-  const { name } = of;
-  const group = "steps" in of ? of : undefined;
-  const [key, things] = group
-    ? [group.key, group.steps.map(stepThing)]
-    : [partKey("id" in of ? of.id : ""), "id" in of ? [partThing(of.id)] : []];
-  const description = "id" in of ? of.description : undefined;
-  const rename = (typed: string, described?: string) => {
-    if (group) renameGroup(group.part, name, group.steps, typed);
-    else if ("id" in of) renamePart(of.id, typed, described);
-  };
+}: RowState & {
+  part: Part;
+  problems: Problem[];
+  /** The names of its steps that have a problem, one on each line. */
+  wrongSteps: string;
+  /** Which switch of the View menu hides it. */
+  switchedOff?: string;
+  /** Whether it stays when joints move the others, if that says something here. */
+  isStaying: boolean;
+  /** The kind of file that it comes from, such as `STL`. */
+  importedAs?: string;
+}) {
+  const { id, name, description } = part;
+  const [key, things] = [partKey(id), [partThing(id)]];
   if (isRenaming)
     return (
       <Rewording
+        depth={1}
+        hasFoldRoom
         name={name}
-        description={group ? undefined : (description ?? "")}
-        {...{ depth, hasFoldRoom }}
-        onKeep={rename}
+        description={description ?? ""}
+        onKeep={(...typed) => renamePart(id, ...typed)}
       />
     );
+  const wrong = wrongSteps ? wrongSteps.split("\n") : [];
   return (
     <ListRow
       {...state}
-      icon={group ? "group" : "part"}
+      depth={1}
+      hasFoldRoom
+      icon="part"
       name={name}
       description={description}
-      isHeading={!group}
       tag={importedAs === undefined ? undefined : TAGS[importedAs]}
       marks={[
         ...(isStaying ? [{ icon: "ground" as const, name: "Stays still" }] : []),
-        ...("place" in of && !isUsed && isMoved(of)
+        ...(isMoved(part)
           ? [{ icon: "move" as const, name: "Moved from where it was drawn" }]
           : []),
       ]}
-      {...{ depth, hasFoldRoom, flags }}
+      flags={wrong.length}
+      flagged={wrong.length ? inWords(wrong) : undefined}
       problems={messagesOf(problems)}
-      fold={foldOf(key, isFolded)}
       onClick={(event) => selectRow({ key, things }, event.shiftKey)}
-      onDoubleClick={() => useList.setState({ renaming: key })}
-      onContextMenu={(event) => openMenu(event, key, things)}
+      onDoubleClick={() => useList.setState({ renaming: key, list: "outline" })}
+      onContextMenu={(event) => openMenu(event, { key, things }, "outline")}
       actions={
         <>
-          <RowActions name={name} things={things} rowKey={key} />
-          {"id" in of && !isUsed && (
-            <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
-          )}
+          <RowActions name={name} things={things} rowKey={key} list="outline" />
+          <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
         </>
       }
     />
@@ -623,7 +272,7 @@ const OriginRow = memo(function OriginRow({
   isHidden,
   switchedOff,
   ...state
-}: RowState & StepState & { of: string }) {
+}: RowState & EyeState & { of: string }) {
   const [key, thing] = [originKey(of), originThing(of)];
   useForgetPointed();
   const name = originName(of);
@@ -632,16 +281,17 @@ const OriginRow = memo(function OriginRow({
       {...state}
       icon={of === "origin" ? "point" : PLANE_NAMES.includes(of) ? "plane" : "axis"}
       name={name}
-      depth={2}
+      depth={1}
+      hasFoldRoom
       onClick={(event) => {
         if (event.shiftKey || !takeListed(thing))
           selectRow({ key, things: [thing] }, event.shiftKey);
       }}
       onPoint={(isOn) => pointAt(isOn ? thing : undefined)}
-      onContextMenu={(event) => openMenu(event, key, [thing])}
+      onContextMenu={(event) => openMenu(event, { key, things: [thing] }, "outline")}
       actions={
         <>
-          <RowActions name={name} things={[thing]} rowKey={key} />
+          <RowActions name={name} things={[thing]} rowKey={key} list="outline" />
           <Eye things={[thing]} {...{ name, switchedOff }} isHidden={isHidden === true} />
         </>
       }
@@ -649,396 +299,193 @@ const OriginRow = memo(function OriginRow({
   );
 });
 
-/** The row above what is in no part. It has an eye for all of that. */
-const FixedRow = memo(function FixedRow({
-  rowKey,
-  name,
-  icon,
-  depth,
+/** The row of a folder. It has an eye for all that is in it, if that can be hidden. */
+const FolderRow = memo(function FolderRow({
+  folder,
   things,
   flags,
   isFolded,
   switchedOff,
+  isRenaming: _,
   ...state
 }: RowState & {
-  rowKey: string;
-  name: string;
-  icon: IconName;
-  depth: 0 | 1;
+  folder: FolderKey;
   things: Picked[];
+  /** How many things in it have a problem. */
   flags: number;
   isFolded: boolean;
   switchedOff?: string;
 }) {
+  const { name, icon } = FOLDERS[folder];
+  const isEmpty = !things.length;
   return (
     <ListRow
       {...state}
       icon={icon}
       name={name}
-      isHeading={depth === 0}
-      depth={depth}
+      isHeading
       flags={isFolded ? flags : 0}
-      fold={foldOf(rowKey, isFolded)}
-      onClick={(event) => selectRow({ key: rowKey, things }, event.shiftKey)}
-      onContextMenu={(event) => openMenu(event, rowKey, things)}
+      hasFoldRoom
+      fold={isEmpty ? undefined : foldOf(folder, isFolded)}
+      onClick={(event) => selectRow({ key: folder, things }, event.shiftKey)}
+      onContextMenu={(event) => openMenu(event, { key: folder, things }, "outline")}
       actions={
-        <>
-          <RowActions name={name} things={things} rowKey={rowKey} />
-          <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
-        </>
+        !isEmpty && (
+          <>
+            <RowActions name={name} things={things} rowKey={folder} list="outline" />
+            {folder !== "joints" && (
+              <Eye {...{ things, name, switchedOff }} isHidden={state.isFaint} />
+            )}
+          </>
+        )
       }
     />
   );
 });
 
-/**
- * Goes from one step with a problem to the next, as they can be anywhere in a long list. It stays in
- * sight at the bottom, where it doesn't push the rows away when it comes and goes.
- */
-function Flagged({ rows }: { rows: Row[] }) {
-  const count = rows.length;
-  if (!count) return null;
-  const joints = rows.filter(({ things: [thing] }) => thing?.kind === "joint").length;
-  const groups = rows.filter(({ things: [thing] }) => thing?.kind === "rigid_group").length;
-  const alike = joints === count ? "joint" : groups === count ? "rigid group" : "thing";
-  const what = joints + groups === 0 ? "step" : alike;
-  return (
-    <Button
-      variant="link"
-      className="sticky -bottom-2 z-10 flex h-auto min-h-tool w-full rounded-none bg-surface justify-start gap-2.5 px-2 text-left"
-      onClick={nextProblem}
-    >
-      <span
-        aria-hidden="true"
-        className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-warning text-small leading-none font-bold text-on-tip"
-      >
-        !
-      </span>
-      {count === 1 ? `1 ${what} needs a look` : `${count} ${what}s need a look`}
-    </Button>
-  );
-}
-
-const ofOrigin = ORIGIN_NAMES.map(originThing);
-
 function Rows({ document, problems }: { document: EcadDocument; problems: Problem[] }) {
-  const selected = useSelection((state) => state.selected);
-  const { folded, renaming, cursor } = useList();
-  const doomed = useDeleting((state) => state.doomed);
-  const eyes = useEyes();
-  const whyNotTake = useWhyNot();
-  const isAsking = whyNotTake !== undefined;
-  useEffect(() => {
-    // The keyboard was at one for the tool.
-    if (!isAsking) pointAt(undefined);
-  }, [isAsking]);
-  // What was selected out of sight is scrolled to once the list shows.
-  const isSeen = useWindow((state) => isShown("outline", state));
-  const doomedParts = useDeleting((state) => state.deletion?.removal.parts);
-  const doomedJoints = useDeleting((state) => state.deletion?.removal.joints);
-  const doomedGroups = useDeleting((state) => state.deletion?.removal.groups);
-  const { sections, ofReference, ofSketches, rows, users, parts, staying } = useMemo(() => {
-    const found = sectionsOf(document);
-    return {
-      sections: found,
-      ofReference: referenceThings(found),
-      ofSketches: sketchThings(found),
-      rows: rowsOf(document),
-      users: usersIn(document),
-      parts: new Map(document.parts.map(({ id, name }) => [id, name])),
+  const outline = outlineOf(document);
+  const { parts, sketches, construction, rows } = outline;
+  const look = useLook("outline", document, rows, problems);
+  const { selected, folded, doomed, removal, eyes, wrong, chosen, chosenParts, related } = look;
+  const { stateOf, eyeOf, lookOf } = look;
+  const { names, staying, steps, wholes } = useMemo(
+    () => ({
+      names: new Map(document.parts.map(({ id, name }) => [id, name])),
       staying: canMove(document) ? stayingIn(document) : new Set<string>(),
-    };
-  }, [document]);
+      steps: new Map(document.steps.map((step) => [step.id, step])),
+      wholes: new Map(document.parts.map(({ id }) => [id, wholeOf(document, id)])),
+    }),
+    [document],
+  );
   const file = useServer((state) => state.file);
   const imported = useMemo(() => (file ? importedIn(file) : NO_PARTS), [file]);
   const used = usedUp(document);
-  const wrong = useMemo(() => byOwner(problems), [problems]);
-  const chosen = new Set(selected.flatMap(({ kind, name }) => (kind === "step" ? [name] : [])));
-  const chosenParts = new Set(
-    selected.flatMap(({ kind, part }) => (kind === "part" ? [part] : [])),
-  );
-  const related = new Set([
-    ...madeBy(selected),
-    // Where a sketch or plane is used, wherever that is.
-    ...[...chosen].flatMap((id) => users.get(id)?.map((step) => step.id) ?? []),
-  ]);
-  /** What a folded row stands out for. */
-  const notable = new Set([
-    ...[...related, ...chosen].flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
-    ...[...chosenParts].map(partKey),
-  ]);
-  const { rigid_groups: groups = [] } = document;
-  const at = cursorIn(rows, selected, cursor)?.key;
-  // Without one, Tab goes back to where you were.
-  const current = at ?? (rows.find(({ key }) => key === cursor) ?? rows[0])?.key;
 
-  const wasSelected = useRef<Picked[]>([]);
-  useEffect(() => {
-    // The others were there before, and may have been folded since.
-    const added = selected.filter((thing) => !isIn(wasSelected.current, thing));
-    wasSelected.current = selected;
-    unfoldUsed([
-      ...madeBy(added).flatMap((id) => (id === undefined ? [] : [stepKey(id)])),
-      ...added.flatMap(({ kind, part, name }) =>
-        kind === "part" ? [partKey(part)] : kind === "step" ? [stepKey(name)] : [],
-      ),
-    ]);
-  }, [selected]);
-  const wasWrong = useRef<ReadonlyMap<string, Problem[]>>(new Map());
-  useEffect(() => {
-    // Only for a new one, so that the part can be folded while the problem lasts.
-    const added = [...wrong.keys()].filter((key) => !wasWrong.current.has(key));
-    wasWrong.current = wrong;
-    unfoldUsed(added);
-  }, [wrong]);
-  useEffect(() => {
-    unfoldUsed([...[...doomed].map(stepKey), ...(doomedParts ?? []).map(partKey)]);
-  }, [doomed, doomedParts]);
+  /** The part in the list that a step is in by now. */
+  const wholeWith = (step: string | undefined) => {
+    const part = step === undefined ? undefined : steps.get(step)?.part;
+    return part === undefined ? undefined : wholes.get(part);
+  };
+  // A part stands out for its steps, which are only in the Steps panel.
+  const relatedParts = new Set([
+    ...[...related, ...chosen].map(wholeWith),
+    ...[...chosenParts].map((id) => wholes.get(id)),
+  ]);
+  const wrongIn = useMemo(() => {
+    const found = new Map<string, string[]>();
+    for (const { id, name, part, kind } of document.steps) {
+      if (part === undefined || kind === "sketch" || !wrong.has(stepKey(id))) continue;
+      const whole = wholes.get(part) ?? part;
+      found.set(whole, [...(found.get(whole) ?? []), name]);
+    }
+    return found;
+  }, [document, wrong, wholes]);
 
-  const stateOf = (key: string) => ({
-    isCurrent: key === current,
-    isAt: isSeen && key === at,
-    isRenaming: key === renaming,
-  });
-  const isResting = (joint: string) =>
-    document.joints.some((it) => it.id === joint && it.parts.some((part) => used.has(part)));
-  /** While a tool asks for something, it is grey if that can't use it, and not if it is hidden. */
-  const eyeOf = (thing: Picked, isReference: boolean) => {
-    const isHidden = isGone(thing, eyes);
-    const whyNot = isReference ? whyNotTake?.(thing) : undefined;
-    const isFaint = isReference && isAsking ? whyNot !== undefined : isHidden;
-    const switchedOff = turnOn(switchOf(thing, eyes)) ?? whyNotStep(thing, eyes);
-    return { isHidden, whyNot, isFaint, switchedOff };
-  };
-  const lookOf = (step: Step) =>
-    hasEye(step)
-      ? eyeOf(stepThing(step), isMarker(step))
-      : { isFaint: step.part !== undefined && isGone(partThing(step.part), eyes) };
-  /** What is to be said of the rows in a folded one, which can't be seen then. */
-  const heading = (isFolded: boolean, keysOf: () => string[]) => {
-    const keys = isFolded ? keysOf() : [];
-    return {
-      flags: keys.filter((key) => wrong.has(key)).length,
-      isRelated: keys.some((key) => notable.has(key)),
-    };
-  };
-  /** Whether the rows of a list leave room for the button that folds one. */
-  const haveFoldRoom = (items: (Step | Group | Section)[]) =>
-    items.some((item) => canFold(item, sections.inside));
-  const stepRow = (step: Step, depth: number, hasFoldRoom: boolean) => {
-    const key = stepKey(step.id);
-    const inside = sections.inside.get(step.id);
-    const isFolded = folded.has(key);
-    const { flags, isRelated } = heading(inside !== undefined && isFolded, () =>
-      keysUnder(step, sections.inside),
+  const isResting = (joint: Joint) => joint.parts.some((part) => used.has(part));
+  const namesOf = (ids: string[]) => ids.map((id) => names.get(id) ?? "a part that is gone");
+
+  const folderOf = (folder: FolderKey, content: () => ReactNode) => {
+    const things = outline.things[folder];
+    if (!things) return null;
+    const isFolded = folded.has(folder);
+    const inside = rows.filter(({ parent }) => parent === folder);
+    const isRelated = (thing: Picked) =>
+      isIn(selected, thing) ||
+      (thing.kind === "step" && related.has(thing.name)) ||
+      (thing.kind === "part" && relatedParts.has(thing.part));
+    return (
+      <section aria-label={FOLDERS[folder].name} className="mb-1">
+        <FolderRow
+          {...{ folder, things, isFolded }}
+          flags={
+            inside.filter(({ key, things: [it] }) => wrong.has(key) || wrongIn.has(it?.part ?? ""))
+              .length
+          }
+          isSelected={isWhole(things, selected)}
+          // What stands out inside it can't be seen then.
+          isRelated={isFolded && things.some(isRelated)}
+          isDoomed={false}
+          isFaint={folder !== "joints" && things.length > 0 && areHidden(things, eyes)}
+          switchedOff={things[0] && turnOn(switchOf(things[0], eyes))}
+          {...stateOf(folder)}
+        />
+        {!isFolded && content()}
+      </section>
     );
-    const homes = alsoUsedBy(step, users.get(step.id), parts, document);
-    const row = (
+  };
+  const stepRow = (step: Step) => {
+    const key = stepKey(step.id);
+    return (
       <StepRow
         key={step.id}
-        {...{ step, depth, hasFoldRoom, flags }}
-        isFolded={inside && isFolded}
-        problems={wrong.get(key) ?? NONE}
-        detail={
-          homes.length ? `${step.part ? "Also used" : "Used"} by ${homes.join(", ")}` : undefined
-        }
+        step={step}
+        isFlagged={wrong.has(key)}
         isSelected={chosen.has(step.id)}
-        isRelated={isRelated || related.has(step.id)}
+        isRelated={related.has(step.id)}
         isDoomed={doomed.has(step.id)}
         {...lookOf(step)}
         {...stateOf(key)}
       />
     );
-    // The same around a folded one, as the row would be made anew otherwise, and lose the keyboard.
-    return inside ? (
-      <Fragment key={step.id}>
-        {row}
-        {!isFolded &&
-          inside.map((section) => partRows(section, depth + 1, haveFoldRoom(inside), step))}
-      </Fragment>
-    ) : (
-      row
-    );
   };
-  const groupRows = (group: Group, depth: number, hasFoldRoom: boolean) => {
-    const { key, name, steps } = group;
-    const isFolded = folded.has(key);
+  const partRow = (part: Part) => {
+    const { id } = part;
+    const key = partKey(id);
+    const thing = partThing(id);
     return (
-      <fieldset key={key} aria-label={name} className="min-w-0">
-        <HeadingRow
-          of={group}
-          {...{ depth, hasFoldRoom }}
-          isFolded={isFolded}
-          isSelected={steps.every(({ id }) => chosen.has(id))}
-          isDoomed={steps.every(({ id }) => doomed.has(id))}
-          isFaint={steps.every((step) => lookOf(step).isFaint)}
-          {...heading(isFolded, () => keysIn([group], sections.inside))}
-          {...stateOf(key)}
-        />
-        {!isFolded && steps.map((step) => stepRow(step, depth + 1, haveFoldRoom(steps)))}
-      </fieldset>
-    );
-  };
-
-  const contentOf = (items: Section["items"], depth: number, hasFoldRoom = haveFoldRoom(items)) =>
-    items.map((item) =>
-      item.kind === "group"
-        ? groupRows(item, depth, hasFoldRoom)
-        : stepRow(item, depth, hasFoldRoom),
-    );
-  /** A part with its steps, on its own or inside the combine that has used it up. */
-  function partRows(section: Section, depth: number, hasFoldRoom: boolean, by?: Step) {
-    const { part, items } = section;
-    if (!part) return null;
-    const key = partKey(part.id);
-    const isFolded = folded.has(key);
-    const thing = partThing(part.id);
-    return (
-      <section
-        key={part.id}
-        aria-label={by ? `${part.name}, used by ${by.name}` : part.name}
-        // The browser skips what is scrolled out of sight, which counts with 200 parts.
-        className={
-          by ? undefined : "mb-2 [contain-intrinsic-height:auto_100px] [content-visibility:auto]"
-        }
-      >
-        <HeadingRow
-          of={part}
-          {...{ depth, hasFoldRoom }}
-          problems={wrong.get(key) ?? NONE}
-          isFolded={canFold(section, sections.inside) ? isFolded : undefined}
-          isSelected={chosenParts.has(part.id)}
-          isDoomed={doomedParts?.includes(part.id) ?? false}
-          isStaying={staying.has(part.id)}
-          isFaint={isGone(thing, eyes)}
-          switchedOff={turnOn(switchOf(thing, eyes))}
-          importedAs={imported.get(part.id)}
-          isUsed={by !== undefined}
-          {...heading(isFolded, () => keysIn(items, sections.inside))}
-          {...stateOf(key)}
-        />
-        {!isFolded && contentOf(items, depth + 1)}
-        {!items.length && (
-          <p
-            className="py-1 pr-2 text-small text-muted"
-            style={{ paddingLeft: indentOf(depth, hasFoldRoom, 38) }}
-          >
-            No steps yet
-          </p>
-        )}
-      </section>
-    );
-  }
-  /** The row above what is in no part. */
-  const fixedRow = (
-    rowKey: string,
-    {
-      name,
-      icon,
-      depth,
-      things,
-    }: Pick<ComponentProps<typeof FixedRow>, "name" | "icon" | "depth" | "things">,
-  ) => {
-    const isFolded = folded.has(rowKey);
-    const ids = things.flatMap((thing) => (thing.kind === "step" ? [thing.name] : []));
-    return (
-      <FixedRow
-        {...{ rowKey, name, icon, depth, things, isFolded }}
-        flags={ids.filter((id) => wrong.has(stepKey(id))).length}
-        isSelected={isWhole(things, selected)}
-        // What stands out inside it can't be seen then.
-        isRelated={
-          isFolded && (ids.some((id) => related.has(id)) || things.some((it) => isIn(selected, it)))
-        }
-        isDoomed={false}
-        isFaint={areHidden(things, eyes)}
-        // The sketches in the reference geometry have a switch of their own.
-        switchedOff={turnOn(
-          things.every((thing) => switchOf(thing, eyes)) ? switchOf(things[0]!, eyes) : undefined,
-        )}
-        {...stateOf(rowKey)}
+      <PartRow
+        key={id}
+        part={part}
+        problems={wrong.get(key) ?? NONE}
+        wrongSteps={wrongIn.get(id)?.join("\n") ?? ""}
+        isSelected={chosenParts.has(id)}
+        isRelated={relatedParts.has(id)}
+        isDoomed={removal?.parts.includes(id) ?? false}
+        isStaying={staying.has(id)}
+        isFaint={isGone(thing, eyes)}
+        switchedOff={turnOn(switchOf(thing, eyes))}
+        importedAs={imported.get(id)}
+        {...stateOf(key)}
       />
     );
   };
 
   return (
-    <>
-      <section aria-label="Reference geometry" className="mb-2">
-        {fixedRow(REFERENCE, {
-          name: "Reference geometry",
-          icon: "group",
-          depth: 0,
-          things: ofReference,
-        })}
-        {!folded.has(REFERENCE) && (
-          <>
-            {fixedRow(ORIGIN, { name: "Origin", icon: "ucs", depth: 1, things: ofOrigin })}
-            {!folded.has(ORIGIN) &&
-              ORIGIN_NAMES.map((name) => (
-                <OriginRow
-                  key={name}
-                  of={name}
-                  isSelected={selected.some((it) => isOrigin(it) && it.name === name)}
-                  isRelated={false}
-                  isDoomed={false}
-                  {...eyeOf(originThing(name), true)}
-                  {...stateOf(originKey(name))}
-                />
-              ))}
-            {sections.sketches.length > 0 && (
-              <section aria-label="Sketches">
-                {fixedRow(SKETCHES, {
-                  name: "Sketches",
-                  icon: "group",
-                  depth: 1,
-                  things: ofSketches,
-                })}
-                {!folded.has(SKETCHES) && contentOf(sections.sketches, 2)}
-              </section>
-            )}
-            {/* Origin is in the same list, and can always fold. */}
-            {contentOf(sections.reference, 1, true)}
-          </>
-        )}
-      </section>
-      {sections.rest.map((section) => {
-        if (!section.part)
-          return (
-            <section key="" aria-label="Other steps">
-              <h3 className="px-2 py-1.5 text-small text-muted">Other steps</h3>
-              {contentOf(section.items, 0)}
-            </section>
-          );
-        // Reference geometry is in the same list, and can always fold.
-        return partRows(section, 0, true);
-      })}
-      {document.joints.length > 0 && (
-        <section aria-label="Joints">
-          <h3 className="px-2 py-1.5 text-small text-muted">Joints</h3>
+    <div data-list="outline">
+      {folderOf("origin", () =>
+        ORIGIN_NAMES.map((name) => (
+          <OriginRow
+            key={name}
+            of={name}
+            isSelected={selected.some((it) => isOrigin(it) && it.name === name)}
+            isRelated={false}
+            isDoomed={false}
+            {...eyeOf(originThing(name), true)}
+            {...stateOf(originKey(name))}
+          />
+        )),
+      )}
+      {folderOf("parts", () => parts.map(partRow))}
+      {folderOf("sketches", () => sketches.map(stepRow))}
+      {folderOf("construction", () => construction.map(stepRow))}
+      {folderOf("joints", () => (
+        <>
           {document.joints.map((joint) => (
             <JointRow
               key={joint.id}
               joint={joint}
-              between={joint.parts
-                .map((id) => parts.get(id) ?? "a part that is gone")
-                .join(" and ")}
-              isResting={isResting(joint.id)}
+              between={namesOf(joint.parts).join(" and ")}
+              isResting={isResting(joint)}
               problems={wrong.get(jointKey(joint.id)) ?? NONE}
-              isSelected={selected.some(
-                (thing) => thing.kind === "joint" && thing.name === joint.id,
-              )}
+              isSelected={isIn(selected, jointThing(joint))}
               isRelated={joint.parts.some((id) => chosenParts.has(id))}
-              isDoomed={doomedJoints?.includes(joint.id) ?? false}
+              isDoomed={removal?.joints.includes(joint.id) ?? false}
               isFaint={false}
               {...stateOf(jointKey(joint.id))}
             />
           ))}
-        </section>
-      )}
-      {groups.length > 0 && (
-        <section aria-label="Rigid groups">
-          <h3 className="px-2 py-1.5 text-small text-muted">Rigid groups</h3>
-          {groups.map((group) => (
+          {document.rigid_groups?.map((group) => (
             <RigidGroupRow
               key={group.id}
               group={group}
@@ -1046,23 +493,21 @@ function Rows({ document, problems }: { document: EcadDocument; problems: Proble
                 (group.parts.filter((id) => !used.has(id)).length < 2 &&
                 group.parts.some((id) => used.has(id))
                   ? "Off · "
-                  : "") + group.parts.map((id) => parts.get(id) ?? "a part that is gone").join(", ")
+                  : "") + namesOf(group.parts).join(", ")
               }
               problems={wrong.get(rigidGroupKey(group.id)) ?? NONE}
-              isSelected={selected.some(
-                (thing) => thing.kind === "rigid_group" && thing.name === group.id,
-              )}
+              isSelected={isIn(selected, rigidGroupThing(group))}
               isRelated={group.parts.some((id) => chosenParts.has(id))}
-              isDoomed={doomedGroups?.includes(group.id) ?? false}
+              isDoomed={removal?.groups.includes(group.id) ?? false}
               isFaint={false}
               {...stateOf(rigidGroupKey(group.id))}
             />
           ))}
-        </section>
-      )}
-      <Flagged rows={flaggedRows(rows, problems)} />
-      <RowMenu />
-    </>
+        </>
+      ))}
+      <Flagged rows={flaggedRows(document, problems)} />
+      <RowMenu list="outline" />
+    </div>
   );
 }
 
@@ -1089,7 +534,7 @@ function namesIn(document: EcadDocument) {
 }
 
 /** The part, step or joint that a problem is about, without the field in it. */
-function thingOf({ where }: Problem) {
+function thingOf({ where }: Pick<Problem, "where">) {
   const path = where.split("/");
   return path.slice(0, path[0] === "parts" ? 2 : 4).join("/");
 }
@@ -1123,9 +568,13 @@ function ProblemsIn({ document, problems }: { document: EcadDocument; problems: 
 function OtherProblems({ document, problems }: { document?: EcadDocument; problems: Problem[] }) {
   const documents = useServer((state) => state.file?.documents);
   const homes = useMemo(() => byPlace(documents ?? []), [documents]);
+  const used = document && usedUp(document);
+  const pieces = new Map(
+    document?.parts.flatMap(({ id, name }) => (used?.has(id) ? [[`parts/${id}`, name]] : [])),
+  );
   const here = new Set([
     ...(document?.steps.map(({ id }) => `documents/${document.id}/steps/${id}`) ?? []),
-    ...(document?.parts.map(({ id }) => `parts/${id}`) ?? []),
+    ...(document?.parts.flatMap(({ id }) => (used?.has(id) ? [] : `parts/${id}`)) ?? []),
     ...(document?.joints.map(({ id }) => `documents/${document.id}/joints/${id}`) ?? []),
     ...(document?.rigid_groups?.map(({ id }) => `documents/${document.id}/rigid_groups/${id}`) ??
       []),
@@ -1144,7 +593,7 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
   if (!others.length && !elsewhere.size) return null;
   return (
     <section aria-label="Other problems" className="px-2 py-1.5 text-small">
-      {others.map(({ where, place, message }) => (
+      {others.map(({ where, place = pieces.get(thingOf({ where })), message }) => (
         <p key={`${where} ${message}`} className="mb-1.5">
           {place && <span className="block text-muted">{place}</span>}
           <span className="text-error-text">
@@ -1159,7 +608,7 @@ function OtherProblems({ document, problems }: { document?: EcadDocument; proble
   );
 }
 
-/** The parts of the open document, each with the steps that make it. */
+/** What is in the open document: its parts, sketches, construction and joints. */
 export function PartsList() {
   const document = useCurrentDocument();
   const problems = useProblems();
@@ -1170,7 +619,7 @@ export function PartsList() {
       {document && <Rows document={document} problems={problems} />}
       {isEmpty && (
         <EmptyState title="No parts yet">
-          Parts and the steps that make them will be listed here.
+          Parts and sketches will be listed here. The Steps panel shows how they are made.
         </EmptyState>
       )}
     </div>

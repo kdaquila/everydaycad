@@ -296,6 +296,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   saveCamera: ["Model.add_camera", "Model.picture(camera)"],
   cameras: ["Model.cameras", "Document.cameras"],
   pictureEdge: LOOKING,
+  steps: ["Document.steps", "Part.steps"],
   history: ["history", "compare", "PastVersion.changes"],
   modelLayout: WINDOW,
   saveLayout: WINDOW,

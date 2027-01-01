@@ -81,6 +81,11 @@ export function onKeyDown(event: KeyboardEvent) {
 
   // Enter opens a row of the list, and Space is for searching there too.
   const isOnRow = Boolean(target?.closest("[data-row]"));
+  const list = isOnRow
+    ? target?.closest("[data-list=steps]")
+      ? ("steps" as const)
+      : ("outline" as const)
+    : undefined;
   const isOnButton = !isOnRow && Boolean(target?.closest("button"));
 
   if (key === "Escape" && !isInPopup) {
@@ -100,7 +105,7 @@ export function onKeyDown(event: KeyboardEvent) {
   // A click on nothing in a tab gives the focus to the whole panel.
   const isInView = !target || target === document.body || target.matches("[role=tabpanel]");
   const canMoveInList = isOnRow ? !isDeleting() : isInView && !isBesideTool;
-  if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, isOnRow)) {
+  if (canMoveInList && !isBusy && !useSketch.getState().open && onListKey(key, list)) {
     event.preventDefault();
     return;
   }

@@ -212,7 +212,7 @@ export function areHidden(things = chosen(), now = eyesNow()) {
 /** Which switch to turn on first, as the eyes of what it hides do nothing that anyone could see. */
 function whyNotSeen(things: Picked[], now = eyesNow()) {
   const kinds = things.map((thing) => switchOf(thing, now));
-  // The row of the reference geometry has sketches in it too, and its eye still counts for the others.
+  // Things of more than one kind can be selected, and then the eyes still count for the others.
   return kinds.every(Boolean) ? turnOn(kinds[0]) : undefined;
 }
 
@@ -293,7 +293,7 @@ export function switchAxes() {
 
 /** All three go by the switch of their kind first. Its line is right beside this one. */
 export const whyNotAxes = () =>
-  useHiding.getState().off.has("reference") ? "Turn on Reference geometry first." : undefined;
+  useHiding.getState().off.has("reference") ? "Turn on Construction first." : undefined;
 
 // Whole kinds, which have a switch there too
 

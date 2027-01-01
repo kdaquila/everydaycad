@@ -105,7 +105,7 @@ print(json.dumps([belonging_in(document), gone.steps, gone.freed]))`;
     input: JSON.stringify(file),
     encoding: "utf8",
   });
-  const homes = Object.fromEntries([...belongingIn(document)].map(([id, { part }]) => [id, part]));
+  const homes = Object.fromEntries(belongingIn(document));
   const { steps, freed } = planRemoval(document, { parts: ["arm"] });
   expect(homes).toEqual({
     early: "base",
@@ -116,7 +116,6 @@ print(json.dumps([belonging_in(document), gone.steps, gone.freed]))`;
   });
   expect(steps).toEqual(expect.arrayContaining(["guide", "on-guide", "under-inner"]));
   expect(JSON.parse(output)).toEqual([homes, steps, freed]);
-  expect(belongingIn(document).get("early")?.before).toBe("one");
 });
 
 test("a sketch is in the new part that is made from it, while no other part uses it", () => {
@@ -126,7 +125,7 @@ test("a sketch is in the new part that is made from it, while no other part uses
     const made = extrudePart(file, "d", { partName: "New", name: "Up", sketch: from, extent });
     const [after] = made.documents;
     const step = after!.steps.find(({ id }) => id === from)!;
-    return [step.part, belongingIn(after!).get(from)?.part];
+    return [step.part, belongingIn(after!).get(from)];
   };
   expect(homeAfter("unused")).toEqual([undefined, "new"]);
   expect(homeAfter("early")).toEqual([undefined, undefined]);

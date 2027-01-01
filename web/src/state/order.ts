@@ -170,6 +170,26 @@ function inWords(way: Node[]) {
   );
 }
 
+/** The steps of this document that a part can't be built without: its own, and those of other parts that
+ * they go by. */
+export function neededBy(
+  file: EcadFile,
+  document: EcadDocument,
+  part: string,
+): ReadonlySet<string> {
+  const waiting = nodesOf(file).nodes.filter(
+    ({ step, home }) => home === document && step.part === part,
+  );
+  const seen = new Set(waiting);
+  for (const node of waiting)
+    for (const other of node.needs)
+      if (!seen.has(other)) {
+        seen.add(other);
+        waiting.push(other);
+      }
+  return new Set(waiting.flatMap(({ step, home }) => (home === document ? [step.id] : [])));
+}
+
 /** Files are never changed in place either. */
 const found = new WeakMap<EcadFile, ReadonlyMap<string, string>>();
 
