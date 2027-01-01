@@ -179,10 +179,11 @@ export function trace(size: Size) {
           if (!isStopping || stage === "denoising") update({ stage, samples: soFar });
         },
         onPicture: (canvas, shown) => {
-          picture.width = canvas.width;
-          picture.height = canvas.height;
-          picture.getContext("2d")?.drawImage(canvas, 0, 0);
           const { width, height } = canvas;
+          // Giving it a size clears it, which takes a while.
+          if (picture.width !== width || picture.height !== height)
+            Object.assign(picture, { width, height });
+          picture.getContext("2d")?.drawImage(canvas, 0, 0);
           const { size: last } = get();
           if (!isOver && (last?.width !== width || last.height !== height))
             set({ size: { width, height }, zoom: WHOLE });

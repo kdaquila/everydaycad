@@ -168,6 +168,8 @@ test("Go on keeps the clean picture until there are more samples, and cleans onc
   expect(news()).toEqual([]);
   reach(20);
   reach(40);
+  // That hardly looks any better.
+  reach(43);
   reach(64);
   clean();
   expect(news()).toEqual(["grain 20", "grain 40", "grain 64", "denoising", "clean 64", "done"]);

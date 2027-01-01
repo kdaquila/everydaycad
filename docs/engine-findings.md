@@ -1109,6 +1109,16 @@ Measured again on 2026-12-31 for [issue 393](https://github.com/kdaquila/everyda
 - **Only fewer pixels or samples would make it faster.** 3, 4, 8 or 32 bounces of light take equally long, and so do more or less work at a time (0.41 to 0.46 s for each sample).
 - **A render nearly stood still when its page was covered.** A browser then gives a page one frame a second, or none, and there was one step per frame: 29 samples took 91 s. Now `pace.ts` goes on as soon as the graphics chip is done, and those times above are from a page like that. A page that was in view the whole time was not measured, nor one in a background tab of Chrome.
 
+Measured again on 2027-01-01 for [issue 464](https://github.com/kdaquila/everydaycad/issues/464), when the picture began to show while the samples come in, also with Denoise. Two small parts, a view of 846 × 420 pixels, and the same graphics chip. The times are from the first sample to the picture without grain, in seconds:
+
+| Samples | Only at the end | Twice a second | Twice a second, and only with 10% more samples |
+|---|---|---|---|
+| 64 | 9.7 to 13.6 | 13.0 to 16.7 | 9.7 to 11.1 |
+| 256 | 35.3 to 38.7 | 45.0, once | 36.3 and 37.5 |
+
+- **Showing a picture takes time from the next samples.** So the later ones, which hardly look different, come less often: 28 with 256 samples.
+- Other programs were running, so a difference of a second or two says little.
+
 ### The sun and the ground
 
 - **The sun is a small bright disk in the picture of the room**, 3° across, and not a lamp of three.js. It has the same strength, and its shadow gets softer farther from the part, as a real one does. A lamp works too, but its shadow is sharp everywhere.

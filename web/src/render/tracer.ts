@@ -22,8 +22,12 @@ const TURN = 30;
  * spots in a deep hole in chrome.
  */
 const BOUNCES = 32;
-/** While the samples come in, there is a new picture this often, in milliseconds. */
+/**
+ * While the samples come in, there is a new picture after this many milliseconds and this much more
+ * samples. Each one takes time from the next samples, and the later ones hardly look different.
+ */
 const EVERY = 500;
+const MORE = 1.1;
 
 export interface Wanted {
   samples: number;
@@ -199,7 +203,7 @@ export async function startTracing(
     onProgress("rendering", samples);
     if (finished >= 1) settle();
     // A clean picture only makes room for one that has more samples.
-    else if (min >= 1 && samples > last.samples && performance.now() - last.at > EVERY)
+    else if (min >= 1 && samples > last.samples * MORE && performance.now() - last.at > EVERY)
       show(samples, false);
   }
 
