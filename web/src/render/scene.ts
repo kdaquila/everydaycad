@@ -29,7 +29,7 @@ import { axes, type Pose } from "@/view/orbit";
 import { layersOf, linear } from "@/view/realMaterial";
 import type { measure } from "@/view/RealLights";
 import { loadThread, onThread, type ThreadPictures } from "@/view/threadPictures";
-import { closeFaces, groovesOf, type RoundThread, threadsOn } from "@/view/threadGrooves";
+import { closeFaces, deepGrooves, type RoundThread, threadsOn } from "@/view/threadGrooves";
 
 import { clearFor, lightFor, pictureOfRoom } from "./room";
 
@@ -221,13 +221,12 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
   const behind = lightFor(linear(background));
   scene.background = behind;
 
-  // Copies as well, for the same reason as in `shapeOf`. Threads that are the same share one.
-  const copies = new Map<BufferGeometry, BufferGeometry>();
-  const ownGrooves = (each: RoundThread) => {
-    const grooves = groovesOf(each);
-    const copy = copies.get(grooves) ?? grooves.clone();
-    copies.set(grooves, copy);
-    return copy;
+  // Threads that are the same share their grooves. The tracer sorts those as well, so they aren't the ones of the 3D view.
+  const made = new Map<string, BufferGeometry>();
+  const grooves = (one: RoundThread) => {
+    const known = made.get(one.key) ?? deepGrooves(one);
+    made.set(one.key, known);
+    return known;
   };
   for (const { solid, look } of parts) {
     if (!solid.triangles.length) continue;
@@ -239,7 +238,7 @@ export function makeScene(subject: Subject, thread?: ThreadPictures) {
     const threads = threadsOn(solid, grooved);
     const surface = threads.length ? surfaceOf(seen, { shade: thread?.shade }) : undefined;
     for (const each of threads) {
-      const mesh = new Mesh(ownGrooves(each), surface);
+      const mesh = new Mesh(grooves(each), surface);
       mesh.applyMatrix4(each.matrix);
       scene.add(mesh);
     }

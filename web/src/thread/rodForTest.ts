@@ -33,10 +33,14 @@ export function rodForTest(id: string, step?: string, isLeft = false): Solid {
       ];
       return point([x, y, z], [x / 3, y / 3, 0], hasThread ? places : undefined);
     };
+    // As from the engine, neighbors share their points, except where the face meets itself.
+    const rows = Array.from({ length: CORNERS + 1 }, (_, corner) => [
+      at(corner, low),
+      at(corner, high),
+    ]);
     for (let corner = 0; corner < CORNERS; corner++) {
-      const [a, b] = [at(corner, low), at(corner + 1, low)];
-      const [c, d] = [at(corner + 1, high), at(corner, high)];
-      triangles.push(a, b, c, a, c, d);
+      const [[a, d], [b, c]] = [rows[corner]!, rows[corner + 1]!];
+      triangles.push(a!, b!, c!, a!, c!, d!);
     }
   };
   const disk = (z: number) => {

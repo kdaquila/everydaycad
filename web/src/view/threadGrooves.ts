@@ -35,8 +35,11 @@ const CORNERS = [
   [0.5 + ROOT, DEPTH],
   [1 - CREST, 0],
 ] as const;
-/** How steep a side is. */
+/** How steep a side is, and how steep it seems in the flat pattern, which is `STEEPEST` in `thread_pattern.py`. */
 const STEEP = DEPTH / (0.5 - ROOT - CREST);
+const SEEMS = Math.tan((42 * Math.PI) / 180);
+/** How far the wall at an end leans inwards, for its depth. In one plane with the end, it would show through. */
+const SLANT = 0.1;
 
 /** How deep the thread is there, for the pitch. */
 function depthAt(turn: number) {
@@ -265,12 +268,14 @@ function anglesOf(rings: [Ring, Ring]) {
 function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: RoundThread) {
   const angles = anglesOf(rings);
   const into = isHole ? 1 : -1;
-  const places: number[] = [];
-  const normals: number[] = [];
+  // Each twice: as it is in the flat pattern, and with real grooves.
+  const places: [number[], number[]] = [[], []];
+  const normals: [number[], number[]] = [[], []];
   const turns: number[] = [];
   const triangles: number[] = [];
 
   const turnAt = (angle: number, z: number) => first + z / pitch - (hand * angle) / FULL;
+  const normal = new Vector3();
   const columns = angles.map((angle) => ({
     angle,
     cos: Math.cos(angle),
@@ -278,26 +283,39 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
     ends: rings.map((ring) => outAt(ring, angle)),
   }));
   type Column = (typeof columns)[number];
+  // As far in as the walls lean, or the grooves wouldn't meet them.
+  const rim = SLANT * DEPTH * pitch * 1.001;
   const crestAt = ({ ends }: Column, z: number) =>
-    z <= 0 ? ends[0]! : z >= length ? ends[1]! : radius;
+    z <= rim ? ends[0]! : z >= length - rim ? ends[1]! : radius;
 
-  const point = ({ cos, sin }: Column, out: number, z: number, normal: Vector3, turn: number) => {
-    places.push(out * cos, out * sin, z);
-    normals.push(normal.x, normal.y, normal.z);
-    turns.push(turn, 0);
-    return places.length / 3 - 1;
+  /** `z` is where it is on the thread, before the slant of an end. */
+  const point = (column: Column, z: number, depth: number, lean: number, wall = 0) => {
+    const { cos, sin } = column;
+    const crest = crestAt(column, z);
+    const out = crest + into * depth * pitch;
+    const slant = SLANT * depth * pitch;
+    const place = [out * cos, out * sin, Math.min(Math.max(z, slant), length - slant)];
+    [[crest * cos, crest * sin, z], place].forEach((each, at) => places[at]!.push(...each));
+    [SEEMS, STEEP].forEach((steep, at) => {
+      const around = (-hand * pitch * lean * steep) / FULL / radius;
+      if (wall) normal.set(0, 0, wall);
+      else
+        normal
+          .set(-into * cos - around * sin, -into * sin + around * cos, lean * steep)
+          .normalize();
+      normals[at]!.push(normal.x, normal.y, normal.z);
+    });
+    turns.push(turnAt(column.angle, z), 0);
+    return turns.length / 2 - 1;
   };
-  const surfacePoint = (column: Column, z: number, normal: Vector3) => {
-    const turn = turnAt(column.angle, z);
-    return point(column, crestAt(column, z) + into * depthAt(turn) * pitch, z, normal, turn);
-  };
+  const depthOn = ({ angle }: Column, z: number) => depthAt(turnAt(angle, z));
   const [p, q, r, n] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   /** Goes around the way that its normals point, and leaves out what has no size. */
   const triangle = (a: number, b: number, c: number) => {
-    p.fromArray(places, a * 3);
-    q.fromArray(places, b * 3).sub(p);
-    r.fromArray(places, c * 3).sub(p);
-    const size = q.cross(r).dot(n.fromArray(normals, a * 3));
+    p.fromArray(places[1], a * 3);
+    q.fromArray(places[1], b * 3).sub(p);
+    r.fromArray(places[1], c * 3).sub(p);
+    const size = q.cross(r).dot(n.fromArray(normals[1], a * 3));
     if (Math.abs(size) < 1e-12 * radius * radius) return;
     triangles.push(a, ...(size > 0 ? [b, c] : [c, b]));
   };
@@ -310,12 +328,10 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
   // Each side and each flat piece is a strip of its own, as the edges between them are sharp.
   const from = Math.floor(turnAt(hand > 0 ? FULL : 0, 0)) - 1;
   const to = Math.ceil(turnAt(hand > 0 ? 0 : FULL, length)) + 1;
-  const normal = new Vector3();
   for (let whole = from; whole <= to; whole++)
     CORNERS.forEach(([start], index) => {
       const end = CORNERS[index + 1]?.[0] ?? 1 + CREST;
-      const lean = index === 0 ? STEEP : index === 2 ? -STEEP : 0;
-      const around = (-hand * pitch) / FULL / radius;
+      const lean = index === 0 ? 1 : index === 2 ? -1 : 0;
       const rows = columns.map(({ angle }) => {
         const [low, high] = [start, end].map((along) => {
           const z = (whole + along - turnAt(angle, 0)) * pitch;
@@ -328,12 +344,8 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
       columns.forEach((column, i) => {
         // Past an end, both of its points are at the same place.
         if (!isOpen(i - 1) && !isOpen(i) && !isOpen(i + 1)) return (before = undefined);
-        const { cos, sin } = column;
-        normal
-          .set(-into * cos - lean * around * sin, -into * sin + lean * around * cos, lean)
-          .normalize();
         const [low, high] = rows[i]!;
-        const on = (z: number) => surfacePoint(column, z, normal);
+        const on = (z: number) => point(column, z, depthOn(column, z), lean);
         const now: [number, number] = [on(low), on(high)];
         if (before) band(before, now);
         return (before = now);
@@ -341,40 +353,63 @@ function makeGrooves({ radius, length, pitch, isHole, hand, first, rings }: Roun
     });
 
   // A small flat wall, where the cylinder ends and the grooves with it.
-  [0, length].forEach((z) => {
-    normal.set(0, 0, z ? -1 : 1);
+  for (const z of [0, length]) {
+    const wall = z ? -1 : 1;
     let before: [number, number] | undefined;
     for (const column of columns) {
-      const turn = turnAt(column.angle, z);
       const now: [number, number] = [
-        point(column, crestAt(column, z), z, normal, Math.round(turn)),
-        surfacePoint(column, z, normal),
+        point(column, z, 0, 0, wall),
+        point(column, z, depthOn(column, z), 0, wall),
       ];
       if (before) band(before, now);
       before = now;
     }
-  });
+  }
+  return { places, normals, turns, triangles };
+}
 
+const numbers = (values: number[], wide: number) =>
+  new BufferAttribute(new Float32Array(values), wide);
+
+/** The grooves of a thread, at its own place, as deep as they get. */
+export function deepGrooves(thread: RoundThread) {
+  const { places, normals, turns, triangles } = makeGrooves(thread);
   return new BufferGeometry()
-    .setAttribute("position", new BufferAttribute(new Float32Array(places), 3))
-    .setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3))
-    .setAttribute("uv1", new BufferAttribute(new Float32Array(turns), 2))
-    .setIndex(new BufferAttribute(new Uint32Array(triangles), 1));
+    .setAttribute("position", numbers(places[1], 3))
+    .setAttribute("normal", numbers(normals[1], 3))
+    .setAttribute("uv1", numbers(turns, 2))
+    .setIndex(triangles);
+}
+
+/** The same, but flat like the pattern, with the deep ones to morph to. */
+function growingGrooves(thread: RoundThread) {
+  const { places, normals, turns, triangles } = makeGrooves(thread);
+  const grooves = new BufferGeometry()
+    .setAttribute("position", numbers(places[0], 3))
+    .setAttribute("normal", numbers(normals[0], 3))
+    .setAttribute("uv1", numbers(turns, 2))
+    .setIndex(triangles);
+  grooves.morphAttributes.position = [numbers(places[1], 3)];
+  grooves.morphAttributes.normal = [numbers(normals[1], 3)];
+  return grooves;
 }
 
 const made = new Map<string, WeakRef<BufferGeometry>>();
 
-/** The grooves of a thread, at its own place. Threads that are the same share them. */
+/** For the 3D view. Threads that are the same share them, wherever they are. */
 export function groovesOf(thread: RoundThread): BufferGeometry {
   const known = made.get(thread.key)?.deref();
   if (known) return known;
-  const grooves = makeGrooves(thread);
+  const grooves = growingGrooves(thread);
   made.set(thread.key, new WeakRef(grooves));
   return grooves;
 }
 
-/** From how many pixels for a turn on there are grooves. Going back takes a little less, so that it doesn't flicker. */
-const [CLOSE, STILL_CLOSE] = [5, 4];
+/**
+ * From how many pixels for a turn on there are grooves, and when they are as deep as they get. They start out flat, so
+ * nobody sees where the pattern ends. Going back takes a little less, so that it doesn't flicker.
+ */
+const [CLOSE, STILL_CLOSE, DEEP] = [5, 4, 14];
 
 /** How many pixels one turn is, where the thread is nearest to the camera. */
 function pixelsPerTurn(
@@ -426,3 +461,7 @@ export function closeFaces(
 
 export const threadsOn = (solid: Solid, faces: ReadonlySet<string>) =>
   faces.size ? roundThreads(solid).filter(({ face }) => faces.has(solid.faces[face]!.name)) : [];
+
+/** How deep the grooves are at that distance, from 0 to 1. */
+export const growth = (...of: Parameters<typeof pixelsPerTurn>) =>
+  Math.min(Math.max((pixelsPerTurn(...of) - CLOSE) / (DEEP - CLOSE), 0), 1);

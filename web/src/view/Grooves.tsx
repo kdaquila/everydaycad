@@ -1,8 +1,10 @@
 import { useFrame } from "@react-three/fiber";
-import { type RefObject, useMemo, useState } from "react";
+import { type RefObject, useMemo, useRef, useState } from "react";
 import {
+  type Camera,
   type Material,
   Matrix4,
+  type Mesh,
   type Object3D,
   OrthographicCamera,
   PerspectiveCamera,
@@ -10,10 +12,14 @@ import {
 
 import type { Solid } from "@/server/shapes";
 
-import { closeFaces, groovesOf, type RoundThread, threadsOn } from "./threadGrooves";
+import type { ViewCamera } from "./Camera";
+import { closeFaces, groovesOf, growth, type RoundThread, threadsOn } from "./threadGrooves";
 
 const NONE: ReadonlySet<string> = new Set();
 const HERE = new Matrix4();
+
+const isViewCamera = (camera: Camera): camera is ViewCamera =>
+  camera instanceof PerspectiveCamera || camera instanceof OrthographicCamera;
 
 const isSame = (one: ReadonlySet<string>, two: ReadonlySet<string>) =>
   one.size === two.size && [...one].every((each) => two.has(each));
@@ -23,8 +29,7 @@ export function useGrooved(solid: Solid, isOn: boolean, body: RefObject<Object3D
   // By the names of the faces, so that a part that changes keeps them from the first picture on.
   const [close, setClose] = useState(NONE);
   useFrame(({ camera, size }) => {
-    if (!isOn) return;
-    if (!(camera instanceof PerspectiveCamera || camera instanceof OrthographicCamera)) return;
+    if (!isOn || !isViewCamera(camera)) return;
     body.current?.updateWorldMatrix(true, false);
     const toWorld = body.current?.matrixWorld ?? HERE;
     const now = closeFaces(solid, toWorld, camera, size.height, close);
@@ -40,17 +45,32 @@ interface GroovesProps {
   castShadow: boolean;
 }
 
-/** They are drawn in place of the flat pattern. */
-export function Grooves({ threads, materialOf, castShadow }: GroovesProps) {
-  return threads.map((thread, index) => (
+/** They are drawn in place of the flat pattern, and get deeper the closer the camera is. */
+export function Grooves({ threads, ...rest }: GroovesProps) {
+  return threads.map((thread, index) => <Groove key={index} thread={thread} {...rest} />);
+}
+
+function Groove({
+  thread,
+  materialOf,
+  castShadow,
+}: Omit<GroovesProps, "threads"> & { thread: RoundThread }) {
+  const ref = useRef<Mesh>(null);
+  const grooves = useMemo(() => groovesOf(thread), [thread]);
+  useFrame(({ camera, size }) => {
+    const mesh = ref.current;
+    if (!mesh?.parent || !isViewCamera(camera)) return;
+    mesh.morphTargetInfluences = [growth(thread, mesh.parent.matrixWorld, camera, size.height)];
+  });
+  return (
     <mesh
-      key={index}
-      geometry={groovesOf(thread)}
+      ref={ref}
+      geometry={grooves}
       material={materialOf(thread.face)}
       matrix={thread.matrix}
       matrixAutoUpdate={false}
       castShadow={castShadow}
       receiveShadow
     />
-  ));
+  );
 }
