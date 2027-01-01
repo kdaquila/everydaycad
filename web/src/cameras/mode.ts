@@ -8,14 +8,16 @@ import {
   duplicateCamera,
   whyNoDocument,
 } from "@/state/file";
-import { isRendering } from "@/render/state";
+import { isRendering, type Render, useRender } from "@/render/state";
 import { say, showPanel } from "@/state/window";
+import { axes } from "@/view/orbit";
+import { measure } from "@/view/RealLights";
 import { heading, leaveCamera, useView, wideOf } from "@/view/view";
 
-import { cameraAt, nearestShape, ratioOf } from "./pose";
+import { cameraAt, movedBack, nearestShape, ratioOf, shapeAround } from "./pose";
 import { activeCamera, lookThrough, useCameras } from "./state";
 
-/** The panel stays open during a render, which locks the view. Says so if that is in the way. */
+/** The panel stays open during a render, which locks the view. Says so if something would change that. */
 function isLocked() {
   if (isRendering()) say("Close the snapshot first.");
   return isRendering();
@@ -32,6 +34,33 @@ function viewNow(shape: Camera["shape"]): CameraView {
   return cameraAt(from, orthographic || facing, shape);
 }
 
+/** How far away the last thing in a snapshot can be, with the shadows, which reach 3 times as far. */
+function farthestIn({ parts }: Render) {
+  const { pose } = heading();
+  const around = measure(parts);
+  if (!around) return pose.distance;
+  const toCenter = pose.target.clone().sub(around.center).dot(axes(pose).back);
+  return pose.distance + toCenter + around.radius * 3;
+}
+
+/**
+ * The view that a snapshot was made from, which is locked since then. All of its picture is in that of
+ * the camera, which has the best shape for that if it has none yet. The 3D view can have another shape
+ * by now, as the panels can still be folded.
+ */
+function viewOfSnapshot(render: Render, its?: Camera["shape"]): CameraView {
+  const { pose, orthographic, facing } = heading();
+  const { frame, aspect } = useView.getState();
+  const { ratio = frame ?? aspect } = render;
+  // With the edge of a camera's picture, it is only of what is inside that.
+  const through = frame === undefined ? undefined : activeCamera()?.shape;
+  const wide = through ? 1 : (pose.wide ?? 1);
+  const shape = its ?? through ?? shapeAround(ratio);
+  const more = wide * Math.max(1, ratio / ratioOf(shape));
+  const isFlat = orthographic || facing;
+  return cameraAt(movedBack(pose, more, isFlat, farthestIn(render)), isFlat, shape);
+}
+
 function nextName() {
   const names = new Set(currentDocument()?.cameras?.map(({ name }) => name));
   let number = 1;
@@ -39,13 +68,15 @@ function nextName() {
   return `Camera ${number}`;
 }
 
-/** Saves the current view, looks through that camera, and lets you type a name for it. */
+/** Saves the current view, looks through that camera, and lets you type a name for it. A snapshot
+ * stays as it is, so the view doesn't go to the camera then. */
 export function saveCamera() {
-  if (whyNoDocument() || isLocked()) return;
+  if (whyNoDocument()) return;
+  const { render } = useRender.getState();
   const shape = activeCamera()?.shape ?? nearestShape(useView.getState().aspect);
-  const camera = addCamera(nextName(), viewNow(shape));
+  const camera = addCamera(nextName(), render ? viewOfSnapshot(render) : viewNow(shape));
   if (!camera) return;
-  lookThrough(camera);
+  if (!render) lookThrough(camera);
   useCameras.setState({ renaming: camera.id });
   showPanel("cameras");
 }
@@ -63,11 +94,11 @@ export function leave() {
   return true;
 }
 
-/** Gives a camera the view as it is now, and looks through it again. */
+/** Gives a camera the view as it is now, and looks through it again, unless there is a snapshot. */
 export function moveCameraHere({ id, shape }: Camera) {
-  if (isLocked()) return;
-  changeCamera(id, viewNow(shape));
-  goTo(id);
+  const { render } = useRender.getState();
+  changeCamera(id, render ? viewOfSnapshot(render, shape) : viewNow(shape));
+  if (!render) goTo(id);
 }
 
 export function copyCamera(id: string) {

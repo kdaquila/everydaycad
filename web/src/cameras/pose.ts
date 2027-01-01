@@ -26,6 +26,14 @@ export function nearestShape(aspect: number): Shape {
   return SHAPES.reduce((best, shape) => (off(shape) < off(best) ? shape : best));
 }
 
+/** The first one that is as wide as this or wider. If none is, one of its own, which the file allows
+ * up to 10 times as wide as high. */
+export const shapeAround = (ratio: number): Shape =>
+  SHAPES.findLast((shape) => ratioOf(shape) >= ratio) ?? [
+    Math.min(Math.ceil(ratio * 100) / 100, 10),
+    1,
+  ];
+
 /** Without a turn it is upright, or has x to the right if it looks straight down or up. */
 function lookingAt(at: Vector3, target: Vector3): Pose {
   const distance = at.distanceTo(target);
@@ -39,6 +47,17 @@ function lookingAt(at: Vector3, target: Vector3): Pose {
 export function poseOf({ at, look_at, turn }: CameraView): Pose {
   const pose = lookingAt(new Vector3(...at), new Vector3(...look_at));
   return turn ? { ...pose, roll: MathUtils.degToRad(turn) } : pose;
+}
+
+/**
+ * Moves the view back until a picture that has to show `more` times as much has all that it showed.
+ * With perspective, what is farther away than the target needs more than that. `farthest` is how far
+ * away the last of it is.
+ */
+export function movedBack(pose: Pose, more: number, isOrthographic: boolean, farthest: number) {
+  if (more <= 1) return pose;
+  const beyond = isOrthographic ? 1 : Math.max(1, farthest / pose.distance);
+  return { ...pose, distance: pose.distance * (1 + (more - 1) * beyond) };
 }
 
 /** Not -0, which is another number in the file. */

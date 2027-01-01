@@ -117,6 +117,8 @@ export function trace(size: Size) {
   const started = get().render;
   if (!started) return () => {};
   const { picture, parts } = started;
+  const ratio = useView.getState().frame ?? size.width / size.height;
+  set({ render: { ...started, ratio } });
   let isOver = false;
   let mine: Tracing | undefined;
   /** Nothing that comes late may change another render. */

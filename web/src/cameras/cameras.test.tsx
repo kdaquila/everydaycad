@@ -7,7 +7,8 @@ import { commandOf, runCommand } from "@/commands/commands";
 import type { Camera, EcadFile } from "@/format";
 import { onKeyDown } from "@/commands/shortcuts";
 import { select, useSelection } from "@/model/selection";
-import { useRender } from "@/render/state";
+import { closeRender } from "@/render/mode";
+import { type Render, useRender, WHOLE } from "@/render/state";
 import { useServer } from "@/server/store";
 import { addDocument, newFile } from "@/state/edits";
 import { currentDocument, openDocument, redo, undo } from "@/state/file";
@@ -55,6 +56,7 @@ beforeEach(() => {
   useSelection.setState({ selected: [] });
   useView.setState({ ...useView.getInitialState(), aspect: 1.5 });
   useWindow.setState(startingWindow(1366));
+  useRender.setState(useRender.getInitialState(), true);
 });
 afterEach(cleanup);
 
@@ -207,10 +209,13 @@ test("a camera that gets another id is still the one that you look through", asy
 });
 
 /** A finished render. */
-function showRender() {
+function showRender(change: Partial<Render> = {}) {
   const picture = Object.assign(document.createElement("canvas"), { width: 1600, height: 900 });
   const done = { stage: "done", samples: 64, shown: 64, picture, parts: [] } as const;
   act(() => useRender.setState({ render: { ...done, parts: [] } }));
+  // The view has no size in a test, so the shape of the picture is given here.
+  const { render: started } = useRender.getState();
+  act(() => useRender.setState({ render: { ...started!, ...change } }));
 }
 const isRendered = () => useRender.getState().render !== undefined;
 
@@ -230,10 +235,8 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
 
   const { pose } = view();
   const before = cameras();
-  for (const name of ["Hinge side", "Save this view"]) {
-    await user.click(screen.getByRole("button", { name }));
-    expect(useWindow.getState().notice).toBe("Close the snapshot first.");
-  }
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  expect(useWindow.getState().notice).toBe("Close the snapshot first.");
   const close = screen.getByRole("button", { name: "Leave this camera" });
   expect(close.ariaDisabled).toBe("true");
   await user.click(close);
@@ -249,6 +252,88 @@ test("a render keeps the edge on top, and the panel leaves its view alone", asyn
   // Without its camera the view is free, so a render would be of all of it.
   await choose("Hinge side", "Delete");
   expect(isRendered()).toBe(false);
+});
+
+const saveWithButton = () => user.click(screen.getByRole("button", { name: "Save this view" }));
+const saveWithCommand = async () => act(() => runCommand(commandOf("saveCamera")));
+const STAGES: [string, Partial<Render>, () => Promise<void>][] = [
+  ["preparing", { stage: "preparing", samples: 0, shown: undefined }, saveWithButton],
+  ["rendering", { stage: "rendering", samples: 20, shown: 16 }, saveWithCommand],
+  ["done", {}, saveWithButton],
+];
+test.for(STAGES)(
+  "a view is saved while a snapshot is %s, which stays as it is",
+  async ([, now, save]) => {
+    open(withFront);
+    act(() => moveTo({ ...HOME, distance: 90, yaw: 2 }));
+    showRender({ ratio: 1.4, ...now });
+    act(() => useRender.setState({ zoom: { scale: 3, x: 0.3, y: 0.6 } }));
+    const [before, { pose }] = [useRender.getState(), view()];
+    await save();
+    expect(useWindow.getState().notice).toBe("");
+    await user.keyboard("The good one{Escape}");
+    expect(names()).toEqual(["Hinge side", "The good one"]);
+    expect(useRender.getState()).toEqual(before);
+  expect(useRender.getState().render).toBe(before.render);
+    expect(view().pose).toBe(pose);
+    expectFree();
+
+    // All of the picture is in it, as the next shape that is wide enough.
+    expect(cameras()[1]?.shape).toEqual([3, 2]);
+    act(closeRender);
+    expect(view().pose).toBe(pose);
+    expect(useRender.getState().zoom).toBe(WHOLE);
+    await user.click(screen.getByRole("button", { name: "The good one" }));
+    expect(view().pose.distance).toBeCloseTo(90, 3);
+    expect(view().pose.target.distanceTo(pose.target)).toBeLessThan(1e-3);
+  },
+);
+
+test("a camera from a snapshot goes by the shape of the picture, not of the view now", async () => {
+  open();
+  showRender({ ratio: 1.941 });
+  act(() => useView.setState({ aspect: 3 }));
+  await saveWithButton();
+  // None of the usual shapes is wide enough, and moving back would change the perspective.
+  expect(cameras()[0]?.shape).toEqual([1.95, 1]);
+  expect(poseOf(cameras()[0]!).distance).toBeCloseTo(HOME.distance, 3);
+});
+
+test("saving during a snapshot through a camera gives the same picture again", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  showRender({ ratio: 16 / 9 });
+  await saveWithButton();
+  const { at, look_at, lens, shape } = front;
+  expect(cameras()[1]).toMatchObject({ at, look_at, lens, shape });
+  expect(view().camera).toBe("front");
+  expect(isRendered()).toBe(true);
+});
+
+test("with the edge off, a snapshot through a camera is of the whole view, and so is what it saves", async () => {
+  open(withFront);
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  act(() => runCommand(commandOf("pictureEdge")));
+  showRender({ ratio: 2.5 });
+  await saveWithButton();
+  expect(cameras()[1]?.shape).toEqual([2.5, 1]);
+});
+
+test("another camera can be moved to the view of a snapshot, but not the one that it's through", async () => {
+  const back: Camera = { ...front, id: "back", name: "Back", at: [0, 50, 0], shape: [1, 1] };
+  const [document] = file.documents;
+  open({ ...file, documents: [{ ...document!, cameras: [front, back] }] });
+  await user.click(screen.getByRole("button", { name: "Hinge side" }));
+  showRender({ ratio: 16 / 9 });
+  const { render: before } = useRender.getState();
+  await choose("Back", "Move camera here");
+  // It keeps its own shape, so it has to be farther away for all of the width.
+  expect(cameras()[1]).toMatchObject({ look_at: [0, 0, 0], shape: [1, 1], lens: "orthographic" });
+  expect(poseOf(cameras()[1]!).distance).toBeCloseTo((100 * 16) / 9, 2);
+  await choose("Hinge side", "Move camera here");
+  expect(cameras()[0]).toEqual(front);
+  expect(useRender.getState().render).toBe(before);
+  expect(view().camera).toBe("front");
 });
 
 test("a draft that is saved under another name keeps the camera", async () => {

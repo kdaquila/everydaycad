@@ -7,7 +7,7 @@ import type { CameraView } from "@/state/edits";
 import { place } from "@/view/Camera";
 import { axes, HOME, lookFrom, turn } from "@/view/orbit";
 
-import { cameraAt, nearestShape, poseOf } from "./pose";
+import { cameraAt, movedBack, nearestShape, poseOf, shapeAround } from "./pose";
 
 type Spot = [number, number, number];
 const middle: Spot = [8, 8, 10];
@@ -24,6 +24,39 @@ function seen(view: CameraView) {
     return [x, y];
   });
 }
+
+test.each([
+  [1.5, [3, 2]],
+  [1.51, [16, 9]],
+  [0.3, [9, 16]],
+  [1.941, [1.95, 1]],
+  [14, [10, 1]],
+])("a picture with the shape %f is in one of %j", (ratio, shape) => {
+  expect(shapeAround(ratio)).toEqual(shape);
+});
+
+test.each([true, false])("moved back, it still has all that was in it (flat: %s)", (isFlat) => {
+  const pose = { ...HOME, distance: 100, wide: 1.4 };
+  const { right, up, back } = axes(pose);
+  const moved = movedBack({ ...pose, wide: undefined }, 1.4, isFlat, 160);
+  const [before, after] = [pose, moved].map((each) => {
+    const camera = isFlat ? new OrthographicCamera() : new PerspectiveCamera();
+    place(camera, each, 1.5);
+    return camera;
+  });
+  // The corners of what shows, near and as far away as it goes.
+  for (const depth of [20, 100, 160]) {
+    const half = Math.tan((16 * Math.PI) / 180) * 1.4 * (isFlat ? 100 : depth);
+    const corner = pose.target
+      .clone()
+      .addScaledVector(back, 100 - depth)
+      .addScaledVector(right, half * 1.5)
+      .addScaledVector(up, half);
+    expect(corner.clone().project(before!).x).toBeCloseTo(1);
+    expect(corner.clone().project(after!).x).toBeLessThan(1 + 1e-6);
+    expect(corner.clone().project(after!).y).toBeLessThan(1 + 1e-6);
+  }
+});
 
 test("rounding doesn't turn a camera that looks straight down", () => {
   const view: CameraView = { at: [0.1 + 0.2, 0, 100], look_at: [0.3, 0, 0], shape: [4, 3] };

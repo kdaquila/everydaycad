@@ -204,6 +204,7 @@ test("a render is of the whole view after leaving the camera, or without the edg
   // Leaving it didn't change how much shows, so the render has all of that too.
   expect(subject.pose).toEqual(useView.getState().pose);
   expect(subject.pose.wide).toBeCloseTo(1.1);
+  expect(useRender.getState().render?.ratio).toBe(1.5);
   cleanup();
   startTracing.mockClear();
   useRender.setState({ render: undefined });
@@ -226,6 +227,7 @@ test("the view is locked meanwhile, and free again afterwards", async () => {
   // It has a panel of its own, which would close the render.
   expect(whyNotRun(commandOf("newVariable"))).toBe("Close the snapshot first.");
   expect(whyNotRun(commandOf("history"))).toBeUndefined();
+  expect(whyNotRun(commandOf("saveCamera"))).toBeUndefined();
   await press("Close snapshot");
   expect(tracing.end).toHaveBeenCalled();
   expect(picture()).toBeNull();

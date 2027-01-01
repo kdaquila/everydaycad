@@ -18,6 +18,8 @@ export interface Render {
   picture: HTMLCanvasElement;
   /** What it was made of, to say when that has changed. */
   parts: VisiblePart[];
+  /** How wide the picture is to how high. It is known once the picture is started on. */
+  ratio?: number;
 }
 
 /** How the picture is looked at. */
@@ -54,7 +56,7 @@ export const useRender = create<RenderState>(() => ({
 export const isRendering = () => useRender.getState().render !== undefined;
 
 /** Commands that still work beside a render, although others of their menu don't. */
-const BESIDE = new Set(["materials", "steps", "history", "cameras", "resetPanels"]);
+const BESIDE = new Set(["materials", "steps", "history", "cameras", "saveCamera", "resetPanels"]);
 /** They zoom the picture, once there is one. */
 const FOR_PICTURE = new Set(["zoomIn", "zoomOut", "zoomToFit"]);
 const OFF = new Set(["Create", "Modify", "Assemble", "View"]);
