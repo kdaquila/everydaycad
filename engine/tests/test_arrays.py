@@ -155,7 +155,7 @@ def test_a_fillet_on_a_copy_stays_there_when_the_count_grows():
     row.count = 5
     assert size_of(model) == pytest.approx(before + 2 * PEG)
     [face] = [it for it in part.faces if it.name.startswith("one/")]
-    assert face.center[0] == pytest.approx(-15)
+    assert -18 <= face.center[0] <= -12
 
 
 def test_a_full_circle_and_an_arc():

@@ -135,7 +135,7 @@ const editing = t => edit && (!t || feat(edit.id)?.type === t) ? feat(edit.id) :
 const step = k => { if (!S.steps[k]) { S.steps[k] = 1; drawLab(); } };
 
 /* ---------- variables ---------- */
-const DIMS = { sketch: ['w', 'h', 'r'], extrude: ['depth'], fillet: ['r'] }, WORD = { w: 'width', h: 'height', r: 'radius', depth: 'distance' };
+const DIMS = { sketch: ['w', 'h', 'r'], extrude: ['depth'], fillet: ['r'], array: ['dist'] }, WORD = { w: 'width', h: 'height', r: 'radius', depth: 'distance', dist: 'distance' };
 const dimKeys = f => f.type !== 'sketch' ? DIMS[f.type] || [] : [...DIMS.sketch.filter(k => f.lock[k] === 'dim'), ...(f.cons || []).filter(c => c.t === 'dist').map(c => c.id)];
 const con = (f, k) => f.cons?.find(c => c.id === k), wordOf = (f, k) => WORD[k] || (con(f, k)?.ax === 'x' ? 'left-right distance' : 'up-down distance');
 const eachDim = fn => file().docs.forEach(d => d.feats.forEach(f => dimKeys(f).forEach(k => fn(f, k, d))));
@@ -1240,9 +1240,9 @@ function panel() {
   else if (f.type === 'fillet') b = num('fr', 'Radius', f, 'r') + edgeList(f);
   else if (f.type === 'combine') { const n = id => esc(doc().parts.find(p => p.id === id)?.name || ''); b = `<div class="f"><span>Stays</span><span>${n(f.part)}</span></div><div class="f"><span>With</span><span>${f.others.map(n).join(', ')}</span></div><label class="f"><span>Keep the used parts too</span><input type="checkbox" id="keep" ${f.keep ? 'checked' : ''}></label>`; }
   else if (f.type === 'array') {
-    const tick = (k, n) => `<label class="f"><span>${n}</span><input type="checkbox" data-tick="${k}" ${f[k] ? 'checked' : ''}></label>`, go = (v, n) => `<button data-both="${v}" aria-pressed="${f.both === !!v}">${n}</button>`;
+    const tick = (k, n) => `<label class="f tick"><input type="checkbox" data-tick="${k}" ${f[k] ? 'checked' : ''}>${n}</label>`, go = (v, n) => `<button data-both="${v}" aria-pressed="${f.both === !!v}">${n}</button>`;
     b = `<div class="f"><span>Repeat</span><span>${esc(feat(f.of)?.name || '')}</span></div><label class="f"><span>Along</span><select id="ax">${opt(['X', 'Y'], f.axis)}</select></label><label class="f"><span>Count</span><input id="an" type="number" min="1" max="50" value="${f.count}"></label><p class="odd" ${trouble(f) ? '' : 'hidden'}>${ODD}</p>`
-      + num('ad', f.whole ? f.both ? 'End to end' : 'To the last' : 'Distance', f, 'dist') + `<div class="f"><span>Copies go</span><span class="two" role="group" aria-label="Copies go">${go(0, 'One way')}${go(1, 'Both ways')}</span></div>` + tick('whole', f.both ? 'Measure from end to end' : 'Measure to the last copy') + (f.both ? '' : tick('back', 'Go the opposite way'));
+      + num('ad', f.whole ? f.both ? 'End to end' : 'To the last' : 'Distance', f, 'dist') + `<div class="f go"><span>Copies go</span><span class="two" role="group" aria-label="Copies go">${go(0, 'One way')}${go(1, 'Both ways')}</span></div>` + tick('whole', f.both ? 'Measure from end to end' : 'Measure to the last copy') + (f.both ? '' : tick('back', 'Go the opposite way'));
   }
   else b = `<label class="f"><span>Type</span><select id="mk">${opt(['Fixed', 'Hinge', 'Slider'], f.kind)}</select></label><div class="f"><span>Connects</span><span>${esc(f.on)}</span></div>`;
   p.setAttribute('aria-label', f.name); p.classList.toggle('wide', f.type === 'fillet'); p.innerHTML = `<header>${esc(f.name)}<button class="shut" id="no" aria-label="Close" title="Close (Esc)">✕</button></header>${b}`; p.hidden = false; placePanel(); selPanel();

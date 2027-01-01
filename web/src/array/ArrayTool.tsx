@@ -283,7 +283,7 @@ function ShapeFields({ draft, document, troubles }: FieldsProps) {
   );
   const isBoth = goesBothWays(draft);
   const ways = canGoBothWays(draft) && (
-    <div className={`${row} items-center`}>
+    <div className="flex flex-col gap-1">
       <span className="text-muted">Copies go</span>
       <Choices
         label="Copies go"
