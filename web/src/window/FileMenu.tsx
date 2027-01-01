@@ -15,7 +15,7 @@ import { Icon } from "@/pieces/Icon";
 import { MenuAction } from "@/pieces/MenuAction";
 import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { hasUnsavedDraft, shortName } from "@/state/file";
+import { hasUnsavedDraft, isNotSaved, shortName } from "@/state/file";
 import { recentFiles } from "@/state/recent";
 
 import { CommandMenuItem } from "./CommandMenuItem";
@@ -66,10 +66,7 @@ export function FileMenu() {
   const opening = useServer((server) => server.opening);
   const folder = useServer((server) => server.folderName);
   const path = useServer((server) => server.folderPath);
-  // Saving takes a moment after every change. Only say so when something is in the way.
-  const isStuck = useServer(
-    ({ saved, stuck, connection }) => !saved && (stuck || connection !== "connected"),
-  );
+  const isStuck = useServer(isNotSaved);
   const inFolder = folder ? `, in the folder ${folder}` : "";
   const shown = useRef<HTMLSpanElement>(null);
   const [isCut, setIsCut] = useState(false);
@@ -128,6 +125,7 @@ export function FileMenu() {
         </Tooltip>
         <DropdownMenuContent sideOffset={2}>
           {name && <CommandMenuItem command={commandOf(isUnsaved ? "save" : "renameFile")} />}
+          {name && <CommandMenuItem command={commandOf("copyPath")} />}
           {name && <DropdownMenuSeparator />}
           <DropdownMenuGroup label={path ? <Path path={path} /> : undefined}>
             <CommandMenuItem command={commandOf("open")} />

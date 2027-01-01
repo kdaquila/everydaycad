@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { ReactNode } from "react";
 
 /* Our own drawings, 20 by 20. `f` is the part that gets the blue fill. */
@@ -518,10 +519,14 @@ const drawings = {
 
 export type IconName = keyof typeof drawings;
 
-export function Icon({ name }: { name: IconName }) {
+/** A large one is for a picture that stands above its text, and its lines are as thin as those of the others. */
+export function Icon({ name, isLarge }: { name: IconName; isLarge?: boolean }) {
   return (
     <svg
-      className="pointer-events-none size-icon shrink-0 fill-none stroke-current stroke-[1.5]"
+      className={cn(
+        "pointer-events-none shrink-0 fill-none stroke-current",
+        isLarge ? "size-icon-large stroke-[1.25]" : "size-icon stroke-[1.5]",
+      )}
       viewBox="0 0 20 20"
       strokeLinecap="round"
       strokeLinejoin="round"

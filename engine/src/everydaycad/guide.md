@@ -88,7 +88,7 @@ model.picture("after.png")
 
 - Once a file is saved, go on with `ecad.open`, also to fix your own first version. `ecad.new` with `overwrite=True` would replace what the person did since.
 - `save()` without a path changes the file you opened. There is one file with a history, so don't make numbered copies.
-- What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save.
+- What the person has open can be a draft that isn't saved yet. It says "Unsaved draft" at the top of the app. It is not on the disk, so you can't see or change it. If you can't find the file they talk about, ask them to click Save. For a file that is saved, Copy file path in the File menu copies its path, to paste into the chat.
 - Use one name in `by` every time, also in `ecad.open`, and say in `note` what you did. The person sees both, with an Undo button.
 - To say what a thing is for, give it a `description`: `set_variable`, `add_part`, every step and every joint take one. The person sees it when they hover over it in the app. Read those that are there before you change something, and correct one that isn't true any more.
 - `model.parts`, `steps`, `sketches`, `extrudes` and so on find by id or name. A loop over them gives ids, so use `.values()`.

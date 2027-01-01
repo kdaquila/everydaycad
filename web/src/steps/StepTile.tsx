@@ -73,7 +73,7 @@ export function StepTile({
           onDoubleClick={onDoubleClick}
         >
           <span className="relative mb-1">
-            <Icon name={icon} />
+            <Icon name={icon} isLarge />
             {(isFlagged || flags > 0) && (
               <span
                 aria-hidden="true"

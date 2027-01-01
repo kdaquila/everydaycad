@@ -111,6 +111,7 @@ test("the File menu is about files, and the search still finds what is done to d
     "Open file…",
     "Open from another folder…",
     "Rename file…",
+    "Copy file path",
     "Save",
     "Save as…",
     "Millimeters",

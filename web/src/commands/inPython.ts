@@ -29,6 +29,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   open: ["open"],
   openElsewhere: ["open"],
   renameFile: ["Model.rename_file"],
+  copyPath: why("A script opens a file by its path, so it has that already."),
   save: ["Model.save"],
   saveAs: ["Model.save"],
   unitMillimeters: ["Model.unit"],

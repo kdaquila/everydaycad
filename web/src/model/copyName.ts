@@ -9,11 +9,11 @@ import { isOnlyCounted, type Picked, useSelection } from "./selection";
  * into a chat or a script as it is.
  */
 
-/** Puts text on the clipboard, and says so. */
-export async function copyText(text: string, said = text) {
+/** Puts text on the clipboard, and says so. `more` is a sentence to say after that. */
+export async function copyText(text: string, said = text, more = "") {
   try {
     await navigator.clipboard.writeText(text);
-    sayExactly(`Copied ${said}.`);
+    sayExactly(`Copied ${said}.${more && ` ${more}`}`);
   } catch {
     say("The browser didn't allow copying.");
   }
