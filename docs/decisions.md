@@ -223,6 +223,13 @@ Until [issue 332](https://github.com/kdaquila/everydaycad/issues/332), every pan
   - What is better for the part goes first: adding the edge to the earlier fillet that is in the way, or a step of its own, and only then a smaller size.
   - The message is right under the edge that fails, which is red. The size only turns red if a smaller one works.
   - No fillet algorithms of our own, no other kernel, and no buttons that rearrange the steps.
+- **Fillets and chamfers don't depend on earlier ones,** as far as that can be done ([issue 430](https://github.com/kdaquila/everydaycad/issues/430)). Combining them behind the scenes was ruled out before, and is what happens now. A step tries three ways, and takes the first sound solid:
+  1. **All together.** If it meets edges that steps of the same kind right before it have rounded, it goes back to the part from before those, and does all of them in one go.
+  2. **On the part as it is.**
+  3. **The rescue.** The same part without any fillets is rounded there, and the sliver which that takes away or adds is cut from the real part, or added to it. For a bevel it is the part without bevels. If that doesn't work, it is the part without both.
+  - They stay separate steps in the Outline, each with its own edges and sizes. A step only fails if none of the three works.
+  - The rescue can leave a crease or notch where it meets other edges. Then the step has a quiet note, in the Outline, in its panel and in `model.notes`. It isn't a problem, but it matters for a simulation.
+  - A name means the same in all three, so what is built on a fillet stays there if another way takes over.
 - Shell, Combine and Move/Copy.
 - Combine works on whole parts: Join, Cut or Intersect. It is a step of the part that stays.
   - **It takes the parts where they are at that moment**, and writes that down. Moving a part or a joint later never changes the shape.

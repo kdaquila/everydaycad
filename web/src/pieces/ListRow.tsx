@@ -79,6 +79,7 @@ export function ListRow({
   isCurrent,
   isAt,
   problems = [],
+  note,
   flags = 0,
   fix,
   onClick,
@@ -123,6 +124,8 @@ export function ListRow({
   isAt?: boolean;
   /** What is wrong with it. */
   problems?: string[];
+  /** Something that is good to know about it, in the same place as a problem but quiet. */
+  note?: string;
   /** How many things are wrong in the rows that are folded away. */
   flags?: number;
   /** What can be done about that. */
@@ -143,6 +146,7 @@ export function ListRow({
     if (document.activeElement?.closest("[data-row]")) button.current.focus();
   }, [isAt]);
   const isFlagged = problems.length > 0;
+  const hasMessage = isFlagged || Boolean(note);
   return (
     <div
       className={cn(
@@ -199,8 +203,8 @@ export function ListRow({
                 // In a narrow panel the tag is under the name, which would have no room beside it.
                 tag && "@max-[12.125rem]/row:mb-4.5",
                 // The eye of what is hidden is always there.
-                isFlagged && isFaint && "pr-8",
-                isFlagged && Boolean(actions) && "group-hover/row:pr-24",
+                hasMessage && isFaint && "pr-8",
+                hasMessage && Boolean(actions) && "group-hover/row:pr-24",
               )}
             >
               <Icon name={icon} />
@@ -240,6 +244,9 @@ export function ListRow({
                 {detail}
               </span>
             )}
+            {note && (
+              <span className="-mt-1 block pb-1.5 pl-7.5 text-small text-muted">{note}</span>
+            )}
             {problems.map((problem) => (
               <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">
                 <Said text={problem} />
@@ -260,7 +267,7 @@ export function ListRow({
         )}
       </div>
       {/* Beside a message it would wrap in another way, and move the button that you go to click. */}
-      {isFlagged ? <div className="absolute top-0 right-0 flex">{actions}</div> : actions}
+      {hasMessage ? <div className="absolute top-0 right-0 flex">{actions}</div> : actions}
     </div>
   );
 }

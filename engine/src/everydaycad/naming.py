@@ -50,6 +50,19 @@ THINNEST = 1e-6  # mm. Anything thinner is only rounding error.
 
 
 @dataclass(frozen=True)
+class Rounded:
+    """A fillet or chamfer that was made, to make it again together with others."""
+
+    step: str
+    kind: str
+    part: "NamedSolid"
+    """As it was right before."""
+    runs: tuple[tuple[float, tuple[tuple[Edge, ...], ...]], ...]
+    """Each size, with the edges that it goes along: all that run on into each other
+    smoothly, in a row."""
+
+
+@dataclass(frozen=True)
 class NamedSolid:
     """A part. `shape` and `names` are what to show, measure and export.
 
@@ -70,6 +83,12 @@ class NamedSolid:
     keep two faces apart."""
     frames: Frames = AS_DRAWN
     """Where the copies on it are, or all of it if it is a copy itself."""
+    rounded: tuple[Rounded, ...] = ()
+    """The last steps, as far back as all of them are fillets, or all are chamfers."""
+    made_anew: tuple[str, ...] = ()
+    """The steps from before that the last one made again together with its own."""
+    is_rough: bool = False
+    """Whether the last step left a crease or a notch where it meets another one."""
 
     @cached_property
     def is_valid(self) -> bool:
@@ -299,6 +318,36 @@ class NamedSolid:
                     faces.append(first)
         # In the part's own order, so that the same file always gives the same list.
         return {edge: beside[edge] for edge in self.shape.edges() if edge in beside}
+
+    @cached_property
+    def _edge_boxes(self) -> list[tuple[Edge, Vector, Vector]]:
+        boxes = [(edge, edge.bounding_box()) for edge in self.whole_edges]
+        room = Vector(1, 1, 1) * 1e-4
+        return [(edge, box.min - room, box.max + room) for edge, box in boxes]
+
+    def edges_around(self, places: Sequence[Vector]) -> list[Edge]:
+        """Those of `whole_edges` that all of these places can be on."""
+        return [
+            edge
+            for edge, low, high in self._edge_boxes
+            if all(
+                low.X <= it.X <= high.X
+                and low.Y <= it.Y <= high.Y
+                and low.Z <= it.Z <= high.Z
+                for it in places
+            )
+        ]
+
+    def edges_near(self, edge: Edge) -> list[Edge]:
+        """Those of `whole_edges` whose box meets the one around this edge."""
+        box = edge.bounding_box()
+        return [
+            other
+            for other, low, high in self._edge_boxes
+            if low.X <= box.max.X and box.min.X <= high.X
+            if low.Y <= box.max.Y and box.min.Y <= high.Y
+            if low.Z <= box.max.Z and box.min.Z <= high.Z
+        ]
 
     @cached_property
     def first_piece(self) -> dict[Face, Face]:

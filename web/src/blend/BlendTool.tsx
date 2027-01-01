@@ -2,6 +2,7 @@ import { cn } from "cn";
 
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
+import { useNote } from "@/model/open";
 import { NumberField } from "@/pieces/fields";
 import { Outcome, PickedRow } from "@/pieces/picked";
 import { Tip } from "@/pieces/Tip";
@@ -153,6 +154,7 @@ export function BlendTool() {
   const now = useLook();
   const { look, wanted } = now;
   useServer((state) => state.solids);
+  const note = useNote(draft?.id);
   const copied = useOnCopies(draft?.groups.flatMap(({ edges }) => edges) ?? [], draft).length;
   if (!draft || !document) return null;
   const name = document.steps.find(({ id }) => id === draft.id)?.name;
@@ -193,6 +195,7 @@ export function BlendTool() {
           {`Also goes on ${copied} ${copied === 1 ? "edge" : "edges"} of copies, as the original leads.`}
         </p>
       )}
+      {note && !troubles.length && <p className="text-small text-muted">{note}</p>}
       <Outcome {...{ look, wanted }} />
     </ToolPanel>
   );

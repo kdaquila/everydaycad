@@ -23,6 +23,21 @@ A whole EverydayCAD file. Python checks it with everydaycad.format.
 """
 
 
+class Note(BaseModel):
+    """
+    Something about a step that is built, and still good to know.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    where: str
+    """
+    The path of the step, as in a problem.
+    """
+    message: str
+
+
 class Author(BaseModel):
     """
     Who made a version.
@@ -2626,6 +2641,10 @@ class Shapes(BaseModel):
     problems: Problems
     """
     Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
+    """
+    notes: list[Note] | None = None
+    """
+    What is good to know about steps that are built. Left out if there is nothing.
     """
 
 

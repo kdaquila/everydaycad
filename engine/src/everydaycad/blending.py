@@ -129,6 +129,54 @@ def each(numbered: Numbered) -> Iterator[TopoDS_Shape]:
 def carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
     if job["kind"] == "shell":
         return hollow(job, _read(data))
+    if job["kind"] == "check":
+        return _look_over(job, _read(data))
+    if job.get("is_only_runs"):
+        solid = _read(data)
+        return {"runs": _all_runs(job, solid)}, TopoDS_Shape()
+    reply, result = _carry_out(job, data)
+    return {**reply, "runs": _all_runs(job, _read(data))}, result
+
+
+def _all_runs(job: dict[str, Any], solid: TopoDS_Shape) -> list[list[list[int]]]:
+    """All edges that each group goes along, as they run on into each other. Each run
+    is in the order in which it goes. Nothing is made for this, only looked up."""
+    owner: dict[int, int] = {}
+    edges = number(solid, EDGE)
+    is_fillet = job["kind"] == "fillet"
+    work = (BRepFilletAPI_MakeFillet if is_fillet else BRepFilletAPI_MakeChamfer)(solid)
+    found: list[list[list[int]]] = []
+    for place, group in enumerate(job["groups"]):
+        runs: list[list[int]] = []
+        for index in group["edges"]:
+            edge = TopoDS.Edge(edges.FindKey(index + 1))
+            if contour := work.Contour(edge):
+                if owner.get(contour) != place:
+                    raise Failed("clash", index)
+                continue
+            try:
+                work.Add(group["size"], edge)
+            except Exception:  # Any of Open CASCADE's, as beside a curve that stands
+                runs.append([index])  # still at its end. Then it is on its own.
+                continue
+            if contour := work.Contour(edge):
+                owner[contour] = place
+                count = work.NbEdges(contour)
+                along = [work.Edge(contour, at) for at in range(1, count + 1)]
+                runs.append([edges.FindIndex(it) - 1 for it in along])
+        found.append(runs)
+    return found
+
+
+def _look_over(job: dict[str, Any], solid: TopoDS_Shape) -> tuple[Reply, TopoDS_Shape]:
+    """The checks of a blend, for a solid that booleans put together from some."""
+    faces = list(each(number(solid, FACE)))
+    touched = [faces[at] for at in job["touched"]]
+    _check(solid, touched, [faces[at] for at in job["made"]])
+    return {}, TopoDS_Shape()
+
+
+def _carry_out(job: dict[str, Any], data: bytes) -> tuple[Reply, TopoDS_Shape]:
     if job.get("is_soft"):
         return _blend_soft(job, data)
     if job.get("is_otherwise"):
@@ -1988,7 +2036,7 @@ def main() -> None:
 def _answer(job: dict[str, Any], data: bytes) -> tuple[Reply, bytes]:
     try:
         reply, result = carry_out(job, data)
-        return reply, BinTools.Write_s(result)
+        return reply, b"" if result.IsNull() else BinTools.Write_s(result)
     except Failed as failure:
         return failure.reply, b""
     except Exception as error:

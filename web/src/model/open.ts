@@ -327,6 +327,13 @@ export function usePlacedSolids() {
   );
 }
 
+/** What is good to know about a step of the document on screen, if it is built. */
+export function useNote(step: string | undefined) {
+  const home = useCurrentDocument()?.id;
+  const where = `documents/${home}/steps/${step}`;
+  return useServer((state) => state.solids?.notes?.find((note) => note.where === where)?.message);
+}
+
 /** Everything wrong with the file. The rebuild finds more than opening does, so it wins. */
 export function useProblems(): Problem[] {
   const found = useServer((state) => state.problems);

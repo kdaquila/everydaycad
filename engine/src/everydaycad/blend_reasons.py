@@ -7,13 +7,14 @@ fillet that takes the edge along, or a step of its own, and only then a smaller 
 """
 
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import floor, log10
 from typing import Literal, Protocol
 
 from build123d import Edge, Vertex
 
-from everydaycad.blend import SAME, STOPPED, Group, Kind, Tries, budget
+from everydaycad.blend import SAME, STOPPED, Group, Kind, budget
+from everydaycad.blend_ways import Behind, Tries
 from everydaycad.naming import NamedSolid
 from everydaycad.shapes import find_shapes
 
@@ -83,13 +84,15 @@ class Search:
         picked: Collection[Place],
         keep_going: Callable[[], None],
         unit: float = 1,
+        behind: Behind | None = None,
     ) -> None:
         """`unit` is what the file counts in, in mm. Sizes are round ones in that."""
         self._kind: Kind = kind
         self._groups = groups
         self._keep_going = keep_going
         self._unit = unit
-        self._tries = Tries(kind, part, keep_going)
+        self._behind = behind
+        self._tries = Tries(kind, part, keep_going, behind)
         self._left = budget()
         self._at = failed[0]
         self._size = groups[self._at].size
@@ -161,7 +164,11 @@ class Search:
         edges = list(dict.fromkeys(edge for edge in found if edge))
         if None in found:
             return False
-        tries = Tries(self._kind, solid, self._keep_going)
+        old = self._behind
+        behind = old and replace(
+            old, earlier=lambda: [*old.earlier(), *solid.rounded[-1:]]
+        )
+        tries = Tries(self._kind, solid, self._keep_going, behind)
         works = tries.why_not([Group(self._size, edges)]) is None
         self.has_run_out |= tries.was_slow
         return works

@@ -1156,6 +1156,10 @@ export interface Shapes {
    * Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps.
    */
   problems: Problems;
+  /**
+   * What is good to know about steps that are built. Left out if there is nothing.
+   */
+  notes?: Note[];
 }
 export interface PartShape {
   id: string;
@@ -1571,6 +1575,16 @@ export interface AddedCopy {
    * The step that it comes after in the list.
    */
   after_step: string;
+}
+/**
+ * Something about a step that is built, and still good to know.
+ */
+export interface Note {
+  /**
+   * The path of the step, as in a problem.
+   */
+  where: string;
+  message: string;
 }
 /**
  * There are no shapes to show.

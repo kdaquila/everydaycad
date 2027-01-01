@@ -86,6 +86,16 @@ const otherProblems = () =>
     [...each.children].map(({ textContent }) => textContent),
   );
 
+test("a note is under its step, and flags nothing", () => {
+  const message = "There is a crease where this meets other edges.";
+  const notes = [{ where: "documents/d/steps/arm", message }];
+  useServer.setState({ problems: [], solids: { ...solids, problems: [], notes } });
+  render(<PartsList />);
+  const button = screen.getByText(message).closest("button")!;
+  expect(button.textContent).toContain("Arm");
+  expect(button.textContent).not.toContain("!");
+});
+
 test("a problem with a variable is under its name, without its place in the file", () => {
   const message = "There is no variable called \u201cnope\u201d.";
   const problem = { where: "variables/width/value", place: "Variable width", message };

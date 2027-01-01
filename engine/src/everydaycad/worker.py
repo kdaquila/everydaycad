@@ -25,7 +25,7 @@ from threading import Thread
 from typing import TYPE_CHECKING, Any, Protocol
 
 from everydaycad import message_types as mt
-from everydaycad.format import FormatError, Problem, in_words, parse
+from everydaycad.format import FormatError, Note, Problem, in_words, parse
 from everydaycad.imports import ImportFiles, NotImported, is_mesh, named_in
 from everydaycad.imports import Stamp as ImportStamp
 from everydaycad.joints import Tie
@@ -560,6 +560,7 @@ def pack(
     synced: Sequence[mt.SyncedCopies] = (),
     reply_to: int | None = None,
     ends_at: str | None = None,
+    notes: Iterable[Note] = (),
 ) -> bytes:
     """The binary `Shapes` message. The schema says how it is laid out."""
     shapes = Shapes(
@@ -580,6 +581,7 @@ def pack(
         arrays=list(arrays) or None,
         synced=list(synced) or None,
         problems=to_messages(problems),
+        notes=[mt.Note(where=it.where, message=it.message) for it in notes] or None,
     )
     return _binary(shapes, *(drawing.numbers for drawing in drawings))
 
@@ -726,6 +728,7 @@ class _Earlier:
     drawings: "Mapping[str, Drawing | MeshDrawing]"
     """Only the part of the step, or none if nothing was made of it by then."""
     problems: tuple[Problem, ...]
+    notes: tuple[Note, ...]
 
 
 class _Desk:
@@ -910,6 +913,7 @@ class _Desk:
             arrays=[_array_copies(step, array)] if array else [],
             reply_to=reply_to,
             ends_at=step,
+            notes=built.notes,
         )
         return _built(build, message)
 
@@ -947,11 +951,13 @@ class _Desk:
         joints: list[mt.JointSeat] = []
         lofts: list[mt.LoftShape] = []
         problems: list[Problem] = []
+        notes: list[Note] = []
         try:
             file, built = self._rebuild(build.data, first, stumble=stumble)
             if built.ends_at:
                 return self._end_at(build, built, reply_to)
             problems += built.problems
+            notes += built.notes
             homes = file.documents
             placings = {it.id: Placing.of(it.place) for at in homes for it in at.parts}
             for id, on in built.joints.items():
@@ -1024,6 +1030,7 @@ class _Desk:
             arrays,
             synced,
             reply_to,
+            notes=notes,
         )
         return _built(build, message)
 
@@ -1040,7 +1047,9 @@ class _Desk:
             or draw(id, solid, marks)
             for id, solid in built.parts.items()
         }
-        self._earlier[key] = _Earlier(drawings, tuple(built.problems))
+        self._earlier[key] = _Earlier(
+            drawings, tuple(built.problems), tuple(built.notes)
+        )
         if len(self._earlier) > KEPT_EARLIER:
             del self._earlier[next(iter(self._earlier))]
         return self._earlier[key]
@@ -1062,6 +1071,7 @@ class _Desk:
             earlier.problems,
             reply_to=job.ask.id,
             ends_at=at.step,
+            notes=earlier.notes,
         )
         return Answer(job.asker, message)
 
