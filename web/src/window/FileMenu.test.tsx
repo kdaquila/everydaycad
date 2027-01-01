@@ -155,7 +155,11 @@ test.each([
 ])("copies the path of a file in %s from both menus", async (folderPath, path) => {
   act(() => useServer.setState({ folderPath }));
   await openMenu("File: test");
-  await user.keyboard("{ArrowDown}{Enter}");
+  // The keys only work once the menu has taken the focus, which is a moment after it is there.
+  await waitFor(() => expect(document.activeElement?.closest("[role=menu]")).toBeTruthy());
+  await user.keyboard("{ArrowDown}");
+  await waitFor(async () => expect(document.activeElement).toBe(await pathLine()));
+  await user.keyboard("{Enter}");
   expect(await screen.findByText(`Copied ${path}.`)).toBeDefined();
   expect(await copied()).toBe(path);
 
