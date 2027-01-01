@@ -100,7 +100,7 @@ export function App() {
           <ResizablePanel minSize={VIEW_WIDTH}>
             <PanelGroup orientation="vertical">
               <ResizablePanel minSize={LEAST_HEIGHT}>
-                <main className="relative h-full overflow-hidden">
+                <main className="relative h-full overflow-hidden [container-type:size]">
                   <Viewport />
                   <RenderView />
                   <PictureEdge />

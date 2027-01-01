@@ -252,10 +252,10 @@ function News({ items }: { items: [Item, ...Item[]] }) {
         {!isOpen && close && <CloseButton onClick={close} />}
       </div>
       {isOpen && (
-        // Under the line, and clear of the view cube where there is room.
+        // Under the line, and clear of the view cube where there is room. It scrolls within the view.
         <ul
           data-unfolded
-          className="absolute inset-x-0 mx-auto mt-1 max-h-[60vh] max-w-160 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float @sm:right-35 @2xl:left-35"
+          className="absolute inset-x-0 mx-auto mt-1 max-h-[clamp(4rem,100cqh-8.5rem,60vh)] max-w-160 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float @sm:right-35 @2xl:left-35"
         >
           {items.map((item) => (
             <li key={item.key} className="py-1.5">
