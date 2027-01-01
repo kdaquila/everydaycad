@@ -13,9 +13,9 @@ the joined shape, and the lines are put back afterwards.
 """
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
-from itertools import product
+from itertools import combinations, product
 from math import hypot, remainder
 from typing import Any, Literal
 from weakref import ref
@@ -42,9 +42,9 @@ from nanocct.ShapeAnalysis import ShapeAnalysis_Surface
 from nanocct.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from nanocct.TopExp import TopExp
 
-from everydaycad.format import is_of_axis
+from everydaycad.format import age, is_of_axis
 from everydaycad.helper import Budget, Helper, TookTooLong
-from everydaycad.naming import NamedSolid, carry_out, pass_on
+from everydaycad.naming import NamedSolid, Rounded, carry_out, pass_on
 
 type Kind = Literal["fillet", "chamfer"]
 type Why = Literal[
@@ -91,6 +91,8 @@ class Group:
 
     size: float
     edges: list[Edge]
+    step: str = ""
+    """The one that it belongs to, if several are made at once."""
 
 
 class NotBlended(ValueError):
@@ -110,70 +112,6 @@ class NotBlended(ValueError):
     def is_explained(self) -> bool:
         """Whether there is nothing more to find out about it."""
         return self.is_unsure or self.why in {*CERTAIN, *STOPPED, "uneven"}
-
-
-def blend(
-    step: str,
-    kind: Kind,
-    solid: NamedSolid,
-    groups: Sequence[Group],
-    keep_going: Callable[[], None] = lambda: None,
-    stumble: Callable[[], None] = lambda: None,
-    *,
-    is_trial: bool = False,
-) -> NamedSolid:
-    """Round or bevel these edges, each with those that it runs on into smoothly.
-
-    Raises `NotBlended` if the result wouldn't be a sound solid. Finding out why can
-    take seconds, so `keep_going` is called along the way, and can raise to stop it.
-    `stumble` is called once if it doesn't work in the usual way. It mostly fails then.
-    In a trial, nobody needs to know which edge it is, so any can be blamed.
-    """
-    has_stumbled = False
-
-    def stumble_once() -> None:
-        nonlocal has_stumbled
-        if not has_stumbled:
-            has_stumbled = True
-            stumble()
-
-    work = _Blend(step, kind, solid, keep_going)
-    done = work.attempt(groups, stumble_once)
-    if isinstance(done, NamedSolid):
-        return done
-    stumble_once()
-    if is_trial:
-        no = NotBlended(done.why, 0, 0)
-        no.ran_out_of_time = work.was_slow
-        raise no
-    try:
-        return work.blame(groups, done)
-    except NotBlended as error:
-        error.ran_out_of_time = error.is_unsure or work.was_slow
-        raise
-
-
-class Tries:
-    """Tries sizes and edges on a part, only to see whether they work."""
-
-    def __init__(
-        self, kind: Kind, solid: NamedSolid, keep_going: Callable[[], None]
-    ) -> None:
-        self._work = _Blend("try", kind, solid, keep_going)
-
-    @property
-    def was_slow(self) -> bool:
-        """Whether anything was stopped for taking too long."""
-        return self._work.was_slow
-
-    def why_not(self, groups: Sequence[Group]) -> Why | None:
-        no = self._work.look(groups)
-        return no.why if no else None
-
-    def solid(self, groups: Sequence[Group]) -> NamedSolid | None:
-        """What comes of it, if it works."""
-        found = self._work.attempt(groups)
-        return found if isinstance(found, NamedSolid) else None
 
 
 def bend_after(edge: Edge, others: Iterable[tuple[str, Edge]]) -> str:
@@ -269,6 +207,8 @@ class Yes:
     by_edge: list[tuple[Edge, list[Face]]]
     by_corner: list[tuple[Vertex, list[Face]]]
     by_face: list[tuple[Face, list[Face]]] = field(default_factory=list)
+    runs: list[list[list[Edge]]] = field(default_factory=list)
+    """The edges that each group went along, one run after the other."""
 
 
 class Namer:
@@ -279,6 +219,9 @@ class Namer:
 
     def __init__(self, step: str, solid: NamedSolid) -> None:
         self._step = step
+        self._steps: tuple[str, ...] = (step,)
+        self._made_by: dict[Edge | Vertex, str] = {}
+        """The step of each edge and corner, if there are several."""
         self._solid = solid
         self._beside: dict[Edge, list[Face]] = {}
         self._around: dict[Vertex, list[Face]] = {}
@@ -293,8 +236,8 @@ class Namer:
         names = _handed_on(solid.raw_names, found.faces, found.shape.faces())
         self.name_new(
             names,
-            ((made, [edge]) for edge, made in found.by_edge),
-            ((made, vertex) for vertex, made in found.by_corner),
+            ((made, [edge], self.step_of(edge)) for edge, made in found.by_edge),
+            ((made, vertex, self.step_of(vertex)) for vertex, made in found.by_corner),
             ((made, [face]) for face, made in found.by_face),
         )
         points: dict[Edge, list[str]] = {}
@@ -307,23 +250,26 @@ class Namer:
     def name_new(
         self,
         names: dict[Face, list[str]],
-        sides: Iterable[tuple[list[Face], list[Edge]]],
-        corners: Iterable[tuple[list[Face], Vertex]],
+        sides: Iterable[tuple[list[Face], list[Edge], str | None]],
+        corners: Iterable[tuple[list[Face], Vertex, str | None]],
         walls: Iterable[tuple[list[Face], list[Face]]] = (),
     ) -> None:
         """`sides` says which edges of `raw` each new face was, `corners` which corner,
-        and `walls` which faces it is the other side of. One that comes from something
-        without a name gets none either."""
-        for made, edges in sides:
+        and `walls` which faces it is the other side of. The first two also say which
+        step made it, if there are several. One that comes from something without a name
+        gets none either."""
+        for made, edges, step in sides:
             called = [self._called(edge) for edge in edges]
-            self._add(names, made, "side", called)
+            self._add(names, made, "side", called, step)
             for others in product(*map(self._all_called, edges)):
-                self._add(names, made, "side", list(others))
-        for made, vertex in corners:
+                self._add(names, made, "side", list(others), step)
+        for made, vertex, step in corners:
             around = [self._oldest(face) for face in self._around.get(vertex, [])]
-            self._add(names, made, "corner", around)
+            self._add(names, made, "corner", around, step)
             for others in product(*map(self._all_of, self._around.get(vertex, []))):
-                self._add(names, made, "corner", list(others))
+                self._add(names, made, "corner", list(others), step)
+            for others in self._bends_at(vertex, step):
+                self._add(names, made, "side", others, step)
         for made, faces in walls:
             for face in faces:
                 # All of them, as any can be used for the first side too.
@@ -336,14 +282,50 @@ class Namer:
         made: list[Face],
         what: str,
         sources: list[str | None],
+        step: str | None = None,
     ) -> None:
         known = [source for source in dict.fromkeys(sources) if source]
         if not known or None in sources:
             return
-        name = f"{self._step}/{what}({'+'.join(sorted(known, key=self._solid.age))})"
+        inside = "+".join(sorted(known, key=self._solid.age))
+        name = f"{step or self._step}/{what}({inside})"
         for face in made:
             if name not in names[face]:
                 names[face].append(name)
+
+    def step_of(self, thing: Edge | Vertex) -> str | None:
+        return self._made_by.get(thing)
+
+    def _bends_at(self, vertex: Vertex, step: str | None) -> Iterable[list[str | None]]:
+        """What the new face at a corner is called if the steps come one by one.
+
+        If an earlier one has rounded the upright edge there, this one goes round that,
+        along the edge between the new face and the top. If the earlier ones have
+        rounded two others, this one goes along the edge where those meet."""
+        there = [
+            (edge, by, name)
+            for edge, by in self._made_by.items()
+            if isinstance(edge, Edge) and edge in self._beside
+            if vertex in edge.vertices() and (name := self._called(edge))
+        ]
+        own = [it for it in there if it[1] == step]
+        before = [(it[0], f"{it[1]}/side({it[2]})") for it in there if it[1] != step]
+
+        def beside_both(a: Edge, b: Edge) -> list[str]:
+            faces = [face for face in self._beside[a] if face in self._beside[b]]
+            return [name for face in faces if (name := self._oldest(face))]
+
+        def inside(*names: str) -> list[str | None]:
+            steps = (*self._solid.steps, *self._steps)
+            return ["+".join(sorted(names, key=lambda it: age(it, steps)))]
+
+        for _, name in before:
+            for (a, *_), (b, *_) in combinations(own, 2):
+                yield from (inside(it, name) for it in beside_both(a, b))
+        if own:
+            for (a, one), (b, other) in combinations(before, 2):
+                if beside_both(a, b):
+                    yield inside(one, other)
 
     def _called(self, edge: Edge) -> str | None:
         """What a new face says about the edge it was."""
@@ -388,7 +370,7 @@ class Namer:
         return NamedSolid(
             solids[0] if len(solids) == 1 else shape,
             names,
-            tuple(dict.fromkeys((*self._solid.steps, self._step))),
+            tuple(dict.fromkeys((*self._solid.steps, *self._steps))),
             points,
             tuple(dict.fromkeys(kept)),
             self._solid.frames,
@@ -430,11 +412,16 @@ class _Blend(Namer):
         kind: Kind,
         solid: NamedSolid,
         keep_going: Callable[[], None],
+        steps: tuple[str, ...] = (),
     ) -> None:
+        """`steps` are all that are made at once, in their order, if that is more than
+        this one. Then each group says which one it is of."""
         super().__init__(step, solid)
+        self._steps = steps or self._steps
         self._keep_going = keep_going
         self.was_slow = False
         """Whether anything was stopped for taking too long."""
+        self.patience: float = PATIENCE
         self._can_be_otherwise = True
         """Until that crashed or was stopped, as it would for each size after that."""
         self._kind: Kind = kind
@@ -470,21 +457,20 @@ class _Blend(Namer):
         picked, groups = (
             groups,
             [
-                Group(
-                    it.size,
-                    [raw for edge in it.edges for raw in whole.get(edge, [edge])],
+                replace(
+                    it, edges=[e for edge in it.edges for e in whole.get(edge, [edge])]
                 )
                 for it in groups
             ],
         )
         under = solid.raw_edges_in
         raw_groups = [
-            Group(it.size, [raw for edge in it.edges for raw in under[edge]])
+            replace(it, edges=[raw for edge in it.edges for raw in under[edge]])
             for it in groups
         ]
         found = self._ask(solid.raw, raw_groups)
         if isinstance(found, Yes):
-            return self.named(found)
+            return self._done(found, raw_groups)
         if found.edge:
             above = {raw: edge for edge, raws in under.items() for raw in raws}
             edge = _picked_with(above[found.edge], picked, whole)
@@ -496,7 +482,7 @@ class _Blend(Namer):
         if found.why in CERTAIN | STOPPED and not is_unsure:
             return found
         joined = self._ask(solid.shape, groups) if has_seams else None
-        if isinstance(joined, Yes) and (done := self._put_back(joined)):
+        if isinstance(joined, Yes) and (done := self._put_back(joined, groups)):
             return done
         if is_unsure:
             found = _No("failed", None)
@@ -513,19 +499,58 @@ class _Blend(Namer):
         ):
             other = self._ask(solid.raw, raw_groups, otherwise=True)
             if isinstance(other, Yes):
-                return self.named(other)
+                return self._done(other, raw_groups)
         if (
             isinstance(joined, _No)
             and joined.why in MAYBE_OTHERWISE
             and self._can_be_otherwise
         ):
             other = self._ask(solid.shape, groups, otherwise=True)
-            if isinstance(other, Yes) and (done := self._put_back(other)):
+            if isinstance(other, Yes) and (done := self._put_back(other, groups)):
                 return done
         return found
 
-    def _put_back(self, joined: Yes) -> NamedSolid | None:
-        return Seams(self, self._solid, joined).put_back()
+    def _done(self, found: Yes, groups: Sequence[Group]) -> NamedSolid:
+        self._note_owners(found, groups)
+        return self._with_record(self.named(found), found, groups)
+
+    def _put_back(self, joined: Yes, groups: Sequence[Group]) -> NamedSolid | None:
+        self._note_owners(joined, groups)
+        done = Seams(self, self._solid, joined).put_back()
+        return self._with_record(done, joined, groups) if done else None
+
+    def _with_record(
+        self, done: NamedSolid, found: Yes, groups: Sequence[Group]
+    ) -> NamedSolid:
+        whole = {
+            it: edge for edge, its in self._solid.raw_edges_in.items() for it in its
+        }
+
+        def joined(run: list[Edge]) -> tuple[Edge, ...]:
+            return tuple(dict.fromkeys(whole.get(edge, edge) for edge in run))
+
+        runs = tuple(
+            (group.size, tuple(map(joined, own)))
+            for group, own in zip(groups, found.runs, strict=True)
+        )
+        record = Rounded(self._step, self._kind, self._solid, runs)
+        return replace(done, rounded=(record,))
+
+    def _note_owners(self, found: Yes, groups: Sequence[Group]) -> None:
+        self._made_by = {}
+        if len(self._steps) < 2:
+            return
+        order = {step: at for at, step in enumerate(self._steps)}
+        under = self._solid.raw_edges_in
+        for group, runs in zip(groups, found.runs, strict=True):
+            for edge in (it for run in runs for it in run):
+                for each in {edge, *under.get(edge, ())}:
+                    self._made_by[each] = group.step
+                    for corner in each.vertices():
+                        # The last step is the one that finishes it.
+                        before = self._made_by.get(corner, group.step)
+                        last = max(before, group.step, key=order.__getitem__)
+                        self._made_by[corner] = last
 
     def _ask(
         self,
@@ -535,14 +560,24 @@ class _Blend(Namer):
         otherwise: bool = False,
     ) -> Yes | _No:
         self._keep_going()
-        found = _ask(self._kind, shape, groups, self._keep_going, otherwise=otherwise)
+        found = _ask(
+            *(self._kind, shape, groups, self._keep_going, self.patience),
+            otherwise=otherwise,
+        )
         self.was_slow |= isinstance(found, _No) and found.why in STOPPED
         if otherwise and isinstance(found, _No) and found.why in {*STOPPED, "crashed"}:
             self._can_be_otherwise = False
         return found
 
-    def blame(self, groups: Sequence[Group], no: _No) -> NamedSolid:
-        """Raises `NotBlended` about the edge that can't be done."""
+    def blame(
+        self,
+        groups: Sequence[Group],
+        no: _No,
+        look: Callable[[Sequence[Group]], _No | None] | None = None,
+    ) -> NamedSolid:
+        """Raises `NotBlended` about the edge that can't be done. `look` says whether
+        some of them can."""
+        look = look or self.look
         if no.why == "busy":  # Then nothing says that it is about an edge.
             raise NotBlended(no.why, 0, 0)
         flat = [(g, e) for g, it in enumerate(groups) for e in range(len(it.edges))]
@@ -561,7 +596,7 @@ class _Blend(Namer):
         left = budget()
         while high - low > 1 and not left.is_spent:
             middle = (low + high) // 2
-            tried = self.look(only(flat[:middle]))
+            tried = look(only(flat[:middle]))
             if tried:
                 if tried.why == "busy":
                     raise NotBlended(tried.why, 0, 0)
@@ -640,9 +675,12 @@ class Seams:
         # The lines between flush faces only cut those, and never what is new.
         self._namer.name_new(
             names,
-            ((pieces(made, news), edges_in[edge]) for edge, made in found.by_edge),
             (
-                (pieces(made, news), self._corner(vertex))
+                (pieces(made, news), edges_in[edge], self._namer.step_of(edge))
+                for edge, made in found.by_edge
+            ),
+            (
+                (pieces(made, news), self._corner(vertex), self._namer.step_of(vertex))
                 for vertex, made in found.by_corner
             ),
             ((pieces(made, news), faces_in[face]) for face, made in found.by_face),
@@ -781,6 +819,7 @@ def _ask(
     shape: Solid | Compound,
     groups: Iterable[Group],
     keep_going: Callable[[], None],
+    patience: float = PATIENCE,
     *,
     otherwise: bool = False,
 ) -> Yes | _No:
@@ -795,7 +834,7 @@ def _ask(
         ],
         "edges": len(edges),
     }
-    seconds = PATIENCE + len(edges) / 20
+    seconds = patience + len(edges) / 20
     if otherwise:
         job["is_otherwise"] = True
     found = ask(job, shape, seconds, keep_going)
@@ -822,17 +861,7 @@ def ask(
     """What came of the shape, or `why` not, and what else is known about that.
 
     `seconds` is how long it may work on it: see `helper.py`."""
-    sent = BinTools.Write_s(shape.wrapped)
-    job = {**job, "seconds": seconds}
-    try:
-        try:
-            reply, data = _helper.ask(job, sent, keep_going)
-        except EOFError:  # Something else may have stopped it. A real crash comes back.
-            reply, data = _helper.ask(job, sent, keep_going)
-    except TookTooLong as error:
-        return {"why": "busy" if error.was_busy else "slow"}
-    except EOFError:
-        return {"why": "crashed"}
+    reply, data = _send(job, shape, seconds, keep_going)
     if "why" in reply:
         return reply
 
@@ -856,6 +885,7 @@ def ask(
     def made[T](things: list[T], by: str) -> list[tuple[T, list[Face]]]:
         return [(things[place], pick(news, at)) for place, at in reply.get(by, [])]
 
+    runs = [[pick(edges, run) for run in own] for own in reply.get("runs", [])]
     return Yes(
         compound,
         _paired(faces, reply["faces"], news),
@@ -863,7 +893,70 @@ def ask(
         made(edges, "by_edge"),
         made(vertices, "by_corner"),
         made(faces, "by_face"),
+        runs,
     )
+
+
+def _send(
+    job: dict[str, Any],
+    shape: Solid | Compound,
+    seconds: float,
+    keep_going: Callable[[], None],
+) -> tuple[dict[str, Any], bytes]:
+    sent = BinTools.Write_s(shape.wrapped)
+    job = {**job, "seconds": seconds}
+    try:
+        try:
+            return _helper.ask(job, sent, keep_going)
+        except EOFError:  # Something else may have stopped it. A real crash comes back.
+            return _helper.ask(job, sent, keep_going)
+    except TookTooLong as error:
+        return {"why": "busy" if error.was_busy else "slow"}, b""
+    except EOFError:
+        return {"why": "crashed"}, b""
+
+
+def runs_of(
+    kind: Kind,
+    solid: NamedSolid,
+    groups: Sequence[Group],
+    keep_going: Callable[[], None],
+) -> list[list[list[Edge]]] | None:
+    """The edges of `shape` that each group goes along, run by run, without making
+    anything. None if that can't be told."""
+    shape, whole = solid.shape, solid.whole_edges
+    edges = numbered(shape, TopAbs_ShapeEnum.TopAbs_EDGE, Edge)
+    places = {edge: place for place, edge in enumerate(edges)}
+    picked = [
+        {
+            "size": it.size,
+            "edges": [places[e] for edge in it.edges for e in whole.get(edge, [edge])],
+        }
+        for it in groups
+    ]
+    job = {"kind": kind, "groups": picked, "edges": len(edges), "is_only_runs": True}
+    reply, _ = _send(job, shape, PATIENCE, keep_going)
+    if "why" in reply:
+        return None
+    return [[[edges[at] for at in run] for run in own] for own in reply["runs"]]
+
+
+def is_sound(
+    solid: NamedSolid,
+    touched: Collection[Face],
+    made: Collection[Face],
+    keep_going: Callable[[], None],
+) -> bool:
+    """Whether a solid that booleans made passes all checks of a blend. `touched` are
+    the faces that aren't as they were before, and `made` the new ones among them."""
+    faces = numbered(solid.raw, TopAbs_ShapeEnum.TopAbs_FACE, Face)
+    job = {
+        "kind": "check",
+        "touched": [at for at, face in enumerate(faces) if face in touched],
+        "made": [at for at, face in enumerate(faces) if face in made],
+    }
+    reply, _ = _send(job, solid.raw, PATIENCE + len(faces) / 10, keep_going)
+    return "why" not in reply
 
 
 def numbered[T: (Face, Edge, Vertex)](

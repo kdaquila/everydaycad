@@ -7,7 +7,7 @@ where the face or edge has to be. Sizes are at most 1 mm and everything else is 
 
 import random
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 import pytest
@@ -17,9 +17,10 @@ from nanocct.BRep import BRep_Tool
 from nanocct.GeomAPI import GeomAPI_ProjectPointOnCurve, GeomAPI_ProjectPointOnSurf
 from test_naming_trials import Outline, box
 
-from everydaycad.blend import Group, Kind, NotBlended, blend
+from everydaycad.blend import Group, Kind, NotBlended
+from everydaycad.blend_ways import Behind, blend
 from everydaycad.faces import FlatFace
-from everydaycad.naming import NamedSolid, combine, extrude
+from everydaycad.naming import NamedSolid, Rounded, combine, extrude
 from everydaycad.revolve import Turn, revolve
 from everydaycad.shapes import NameLost, Shapes, find, find_shapes
 
@@ -85,10 +86,13 @@ def solid_of(shape: Shape) -> NamedSolid:
 
 def build(recipe: Recipe, tally: Counter[str]) -> NamedSolid | None:
     part: NamedSolid | None = None
-    for step in recipe:
+    done: list[Rounded] = []
+    for number, step in enumerate(recipe):
         if isinstance(step, Blend):
             assert part
-            part = blended(part, step, tally) or part
+            if after := blended(part, step, tally, behind(recipe[:number], step, done)):
+                part = after
+                done.append(part.rounded[-1])
         elif part is None:
             part = solid_of(step)
         else:
@@ -103,7 +107,17 @@ def build(recipe: Recipe, tally: Counter[str]) -> NamedSolid | None:
     return part
 
 
-def blended(part: NamedSolid, step: Blend, tally: Counter[str]) -> NamedSolid | None:
+def behind(recipe: Recipe, step: Blend, done: list[Rounded]) -> Behind:
+    """As the rebuild has it: the same part without the steps of this kind."""
+    kind = step.kind
+    sharp = [it for it in recipe if not isinstance(it, Blend) or it.kind != kind]
+    earlier = [it for it in done if it.kind == kind]
+    return Behind(lambda: build(sharp, Counter()), lambda: earlier)
+
+
+def blended(
+    part: NamedSolid, step: Blend, tally: Counter[str], back: Behind
+) -> NamedSolid | None:
     edges = find_shapes(part).edges
     groups: list[Group] = []
     for size, names in step.picks:
@@ -114,11 +128,13 @@ def blended(part: NamedSolid, step: Blend, tally: Counter[str]) -> NamedSolid | 
             return None
         groups.append(Group(size, found))
     try:
-        result = blend(step.step, step.kind, part, groups)
+        result = blend(step.step, step.kind, part, groups, behind=back)
     except NotBlended as error:
         tally[f"refused: {error.why}"] += 1
         return None
     tally["blends"] += 1
+    tally["all together"] += bool(result.made_anew)
+    tally["rough"] += result.is_rough
     check_blend(part, step, result, tally)
     return result
 
@@ -160,9 +176,16 @@ def check_blend(
         for name in names:
             if name.startswith(own):
                 continue
+            if name not in old:
+                # Made again with this one, where it was in two pieces or had no corner.
+                assert name.partition("/")[0] in after.made_anew, name
+                tally["new names from steps before"] += 1
+                continue
             for spot in inside(face):
                 # It can grow a bit: a corner that stood on it uncovers it when rounded.
                 assert min(it.distance_to(spot) for it in old[name]) < NEAR, name
+                if name.partition("/")[0] in after.made_anew:
+                    continue  # A corner can be another surface now.
                 assert min(off_surface(it, spot) for it in old[name]) < 1e-5, name
             tally["old faces"] += 1
         if not names:
@@ -193,6 +216,8 @@ def check_blend(
         for name in names:
             if not name.startswith(f"{own}side("):
                 continue
+            if any(it.startswith(f"{own}corner(") for it in names):
+                continue  # The other names that a corner has, as if made one by one.
             source = name.removeprefix(f"{own}side(")[:-1]
             if source in was:
                 spots = inside(face)
@@ -324,6 +349,53 @@ def session(seed: int, tally: Counter[str], edits: int = 2) -> None:
             tally["versions compared"] += 1
 
 
+def meeting(seed: int, tally: Counter[str], edits: int = 3) -> None:
+    """Edges that meet at a corner, rounded one by one, and mostly with something else
+    between two of them. Then in other sizes, and in another order."""
+    dice = random.Random(f"meeting {seed}")
+    recipe: Recipe = [Shape("plate", "new", (40, 28, 8), (0, 0, 0))]
+    recipe += [random_shape(dice, f"s{number}") for number in range(dice.randint(1, 3))]
+    part = build(recipe, Counter())
+    if part is None:
+        return
+    shapes = find_shapes(part)
+    corners = [it for it in shapes.corners if not it.on_seam]
+    corner = dice.choice(corners).shape
+    names = [
+        edge.name
+        for edge in shapes.edges
+        if edge.lasting and corner in edge.shape.vertices()
+    ]
+    dice.shuffle(names)
+    kind: Kind = "fillet" if dice.random() < 0.8 else "chamfer"
+    steps = [
+        Blend(f"b{number}", kind, ((dice.choice([0.5, 0.5, 0.8]), (name,)),))
+        for number, name in enumerate(names)
+    ]
+    between = random_shape(dice, "between")
+    has_between = dice.random() < 0.6
+
+    def ordered(steps: Sequence[Blend]) -> Recipe:
+        more = [between] if has_between else []
+        return [*recipe, *steps[:-1], *more, *steps[-1:]]
+
+    part = build(ordered(steps), tally)
+    if part is None:
+        return
+    first = find_shapes(part)
+    for _ in range(edits):
+        changed = [
+            replace(it, picks=((dice.choice([0.3, 0.5, 0.9]), it.picks[0][1]),))
+            for it in steps
+        ]
+        if dice.random() < 0.6:
+            dice.shuffle(changed)
+        other = build(ordered(changed), tally)
+        if other is not None:
+            compare(first, find_shapes(other), tally)
+            tally["versions compared"] += 1
+
+
 # Together, the awake ones have every way to be refused except "swallows", which takes
 # longest, and edges that are lost, only counted, or make one side together.
 @pytest.mark.parametrize("seed", only_awake((5, 9), range(12)))
@@ -331,12 +403,13 @@ def test_names_after_random_blends_and_edits(seed: int):
     session(seed, Counter())
 
 
-def many(seeds: Sequence[int]) -> Counter[str]:
-    """For a longer run by hand: `python tests/test_blend_names.py 0 1000`."""
+def many(seeds: Sequence[int], run: Callable[..., None] = session) -> Counter[str]:
+    """For a longer run by hand: `python tests/test_blend_names.py 0 1000`, and with
+    `meeting` after that for edges that meet."""
     tally = Counter[str]()
     for seed in seeds:
         try:
-            session(seed, tally)
+            run(seed, tally)
         except AssertionError as error:
             tally["WRONG"] += 1
             print(seed, str(error)[:200], flush=True)
@@ -349,4 +422,5 @@ def many(seeds: Sequence[int]) -> Counter[str]:
 if __name__ == "__main__":
     import sys
 
-    print(dict(many(range(int(sys.argv[1]), int(sys.argv[2])))))
+    run = meeting if "meeting" in sys.argv else session
+    print(dict(many(range(int(sys.argv[1]), int(sys.argv[2])), run)))

@@ -15,10 +15,12 @@ A mirror that repeats steps is made here too, as an array with one copy that is 
 from collections.abc import Callable, Collection, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from functools import cache
 
 from build123d import Edge
 
-from everydaycad.blend import Group, NotBlended, blend
+from everydaycad.blend import Group, Kind, NotBlended
+from everydaycad.blend_ways import Behind, blend
 from everydaycad.combining import put, ready_to_mirror
 from everydaycad.doubting import WrongResult
 from everydaycad.format_types import (
@@ -33,6 +35,7 @@ from everydaycad.format_types import (
 from everydaycad.frames import Frame, Frames
 from everydaycad.naming import (
     NamedSolid,
+    Rounded,
     adds_up,
     combine,
     does_something,
@@ -160,6 +163,13 @@ class Making:
     keep_going: Callable[[], None]
     is_mirror: bool = False
     """Whether what it makes is the other side of something."""
+    behind: Callable[[Kind], Behind] | None = None
+    """What its part was like without its fillets, or without its chamfers."""
+
+    def without(self, kind: Kind) -> "Making":
+        """All but the fillets, or all but the chamfers."""
+        work = [it for it in self.work if isinstance(it, tuple) or it.kind != kind]
+        return replace(self, work=work, behind=None)
 
     def _say(self, of_array: str, of_mirror: str) -> NotRepeated:
         return NotRepeated(of_mirror if self.is_mirror else of_array)
@@ -167,10 +177,16 @@ class Making:
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
         now = ready_to_mirror(part) if self.is_mirror else part
-        is_changed = False
-        for work in self.work:
+        is_changed = is_rough = False
+        done: list[NamedSolid] = []
+        for number, work in enumerate(self.work):
             if isinstance(work, (Fillet, Chamfer)):
-                now = self._blend(now, work)
+                behind = self._behind(number, work.kind, done)
+                blended = self._blend(now, work, behind)
+                if blended is not now:
+                    done.append(blended)
+                    is_rough |= blended.is_rough
+                now = blended
             else:
                 now = self._add_or_cut(now, *work)
                 is_changed = True
@@ -178,7 +194,30 @@ class Making:
             message = "Open CASCADE makes a broken solid here. Move the "
             message += "plane a " if self.is_mirror else "copies a "
             raise NotRepeated(message + "little, so that round faces don't just touch.")
-        return now
+        return replace(now, is_rough=is_rough) if now.is_rough != is_rough else now
+
+    def _behind(self, number: int, kind: Kind, done: list[NamedSolid]) -> Behind | None:
+        """What is known at this place in the work, for a fillet on the copies."""
+        if not self.behind:
+            return None
+        old = self.behind(kind)
+        so_far = [*done]
+
+        @cache
+        def sharp() -> NamedSolid | None:
+            if (start := old.sharp()) is None:
+                return None
+            try:
+                before = replace(self, work=self.work[:number])
+                return before.without(kind).build(start)
+            except (RuntimeError, ValueError):
+                return None
+
+        def earlier() -> list[Rounded]:
+            own = [record for it in so_far for record in it.rounded[-1:]]
+            return [*old.earlier(), *(it for it in own if it.kind == kind)]
+
+        return Behind(sharp, earlier)
 
     def _add_or_cut(
         self, part: NamedSolid, tool: Tool, items: list[Item]
@@ -301,7 +340,9 @@ class Making:
             return f"Copy {which} doesn't touch the part. Skip it, or move the copies."
         return f"Copies {which} don't touch the part. Skip them, or move the copies."
 
-    def _blend(self, part: NamedSolid, step: Fillet | Chamfer) -> NamedSolid:
+    def _blend(
+        self, part: NamedSolid, step: Fillet | Chamfer, behind: Behind | None
+    ) -> NamedSolid:
         """What a fillet or chamfer did on the originals, on the copies."""
         finder = EdgeFinder(part, find_shapes(part))
         groups: list[Group] = []
@@ -326,7 +367,8 @@ class Making:
         if not groups:
             return part
         try:
-            return blend(step.id, step.kind, part, groups, self.keep_going)
+            looking = self.keep_going
+            return blend(step.id, step.kind, part, groups, looking, behind=behind)
         except NotBlended as error:
             name = called[error.group][error.edge]
             message = f'"{step.name}" is on the original, but it can\'t go on "{name}"'

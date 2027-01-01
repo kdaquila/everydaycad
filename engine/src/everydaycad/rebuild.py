@@ -20,7 +20,7 @@ from collections.abc import (
 )
 from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
-from functools import cached_property
+from functools import cache, cached_property, partial
 from math import inf, isfinite
 from time import monotonic, perf_counter
 from typing import Any, Literal, NamedTuple, override
@@ -54,10 +54,9 @@ from everydaycad.arraying import (
 )
 from everydaycad.blend import (
     Group,
+    Kind,
     NotBlended,
-    Tries,
     bend_after,
-    blend,
     sharp_end_after,
 )
 from everydaycad.blend_reasons import (
@@ -68,6 +67,7 @@ from everydaycad.blend_reasons import (
     a_little_less,
     same_edge,
 )
+from everydaycad.blend_ways import Behind, Tries, blend
 from everydaycad.closest import instead, quoted
 from everydaycad.combining import NotCombined, Other, called_from, combine_parts, put
 from everydaycad.doubting import WrongResult
@@ -203,6 +203,7 @@ from everydaycad.meshes import PartMesh
 from everydaycad.mirroring import keep_mirrored
 from everydaycad.naming import (
     NamedSolid,
+    Rounded,
     adds_up,
     combine,
     does_something,
@@ -356,6 +357,14 @@ ON_PART = (Fillet, Chamfer, Shell, Thread)
 """Steps that only go on faces and edges of their own part."""
 
 
+KINDS: tuple[Kind, ...] = "fillet", "chamfer"
+
+ROUGH = (
+    "A corner here isn't fully smooth. Open CASCADE couldn't round it in one go, so "
+    "there is a small crease or notch. That can matter for a simulation."
+)
+
+
 class Outdated(Exception):
     """Nobody needs this rebuild any more."""
 
@@ -419,6 +428,15 @@ class ArrayResult:
 
 
 @dataclass(frozen=True)
+class Note:
+    """Something about a step that is built, and still good to know."""
+
+    where: str
+    """The path of the step, as in a problem."""
+    message: str
+
+
+@dataclass(frozen=True)
 class Rebuild:
     parts: MutableMapping[str, NamedSolid] = field(default_factory=dict)
     """The solid of each part, by part id. A part that no step made yet isn't here."""
@@ -452,6 +470,8 @@ class Rebuild:
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
+    notes: list["Note"] = field(default_factory=list)
+    """What is good to know about steps that did work."""
     ends_at: str = ""
     """The step that this ends at, if it was asked for first and the rest would have
     taken longer. Then only its own part is here, as it is right after that step."""
@@ -680,6 +700,14 @@ class _Made:
     marks: tuple[Mark, ...] = ()
     """The threads on it. The solid is the same without them, so the key doesn't have
     them."""
+    twins: "Mapping[Kind, _Made]" = field(default_factory=dict)
+    """The same part without any of its fillets, or without its chamfers. Only those
+    that would be different. They are hardly ever built: see `blend_ways.py`."""
+    blend: Kind | None = None
+    """What the last step is, if it is one of those."""
+
+    def without(self, kind: Kind) -> "_Made":
+        return self.twins.get(kind, self)
 
 
 type _Version = tuple[int, _Made | None]
@@ -764,6 +792,28 @@ class _Bench:
         assert solid
         return solid
 
+    def behind(self, part: _Made, kind: Kind) -> Behind:
+        """What a part was like without its fillets, for one that comes next."""
+
+        @cache
+        def sharp() -> NamedSolid | None:
+            try:
+                return self.solid(part.without(kind))
+            except _Astray:  # A step goes by something that only a fillet made.
+                return None
+
+        @cache
+        def earlier() -> list[Rounded]:
+            found: list[Rounded] = []
+            at: _Made | None = part
+            while at:
+                if at.blend == kind:
+                    found += self.solid(at).rounded[-1:]
+                at = at.before
+            return found[::-1]
+
+        return Behind(sharp, earlier)
+
     def _find(self, made: _Made) -> NamedSolid | None:
         return self._held.get(made.key) or self.memory.solid(made.key)
 
@@ -820,6 +870,9 @@ class _Builder:
         self._shaped: dict[str, _Shaped] = {}
         """What each step adds or cuts, for the arrays that repeat it."""
         self._arrays: dict[str, _Array] = {}
+        self._rough: list[str] = []
+        """The steps with a corner that isn't smooth. One that a later step has made
+        again together with its own isn't here any more."""
 
     def _keep_going(self) -> None:
         if self._is_outdated():
@@ -913,6 +966,9 @@ class _Builder:
                 found = tuple(it for it in found if it.name in among)
             problems[index] = replace(problems[index], choices=found)
         self._index = len(self._document.steps)
+        for step in self._rough:
+            where = f"documents/{self._document.id}/steps/{step}"
+            self._result.notes.append(Note(where, ROUGH))
         for id, array in self._arrays.items():
             if id in self._result.arrays or isinstance(array.step, Mirror):
                 continue
@@ -1992,9 +2048,13 @@ class _Builder:
             arrays,
             None if self._bench.is_trial else self._earlier_at,
             INCH if self._bench.file.unit == "in" else 1,
+            self._bench.behind(before, step.kind),
         )
         refused = self._change(
-            step, key, before, blending.build, more=lambda: self._all_before(key)
+            *(step, key, before, blending.build),
+            more=lambda: self._all_before(key),
+            # The part of a twin has what is known about it with it.
+            on_twin=lambda _: replace(blending, behind=None, earlier_at=None).build,
         )
         if refused:
             raise WrongFields(refused.wrong)
@@ -2244,7 +2304,9 @@ class _Builder:
             tuple(sorted(given)),
         )
 
-        def build(part: NamedSolid | None) -> NamedSolid:
+        def build(
+            part: NamedSolid | None, others: Sequence[_Made] = others
+        ) -> NamedSolid:
             assert part
             used: list[Other] = []
             for other, made in zip(step.others, others, strict=True):
@@ -2273,7 +2335,13 @@ class _Builder:
             for other, made in zip(step.others, others, strict=True)
             for mark in made.marks
         ]
-        refused = self._change(step, key, before, build, brought, marks)
+        refused = self._change(
+            *(step, key, before, build, brought, marks),
+            on_twin=lambda kind: partial(
+                build, others=[it.without(kind) for it in others]
+            ),
+            also=others,
+        )
         if refused:
             raise WrongFields(refused.wrong)
         if not step.keep:
@@ -2334,7 +2402,7 @@ class _Builder:
             *(("across", plane) if plane else ()),
         )
 
-        def build(_: NamedSolid | None) -> NamedSolid:
+        def build(_: NamedSolid | None, original: _Made = original) -> NamedSolid:
             solid = self._bench.solid(original)
             if flip:
                 return put(solid.as_copy(step.id, given), flip)
@@ -2347,7 +2415,12 @@ class _Builder:
             replace(it.moved(there), face=on_copy(step.id, it.face))
             for it in original.marks
         ]
-        self._change(step, key, None, build, marks=marks)
+        self._change(
+            *(step, key, None, build),
+            marks=marks,
+            on_twin=lambda kind: partial(build, original=original.without(kind)),
+            also=[original],
+        )
 
     def _place_of_copy(self, step: Insert) -> Placing | None:
         """Where the solid of this copy is seen from its original, if it is in an array.
@@ -2431,6 +2504,7 @@ class _Builder:
         making = Making(
             *(laid, ahead, work, left_out, self._formulas.length, self._keep_going),
             is_mirror=isinstance(step, Mirror),
+            behind=partial(self._bench.behind, before),
         )
         places = tuple(
             (it.copy, it.placing.turn, it.placing.moved) for it in array.copies
@@ -2439,7 +2513,10 @@ class _Builder:
             *(step.id, self._text(step), before.key, given_key, places),
             *(tuple(keys), tuple(sorted(left_out))),
         )
-        refused = self._change(step, key, before, making.build)
+        refused = self._change(
+            *(step, key, before, making.build),
+            on_twin=lambda kind: making.without(kind).build,
+        )
         if refused:
             raise StepError(refused.why)
         self._arrays[step.id] = array
@@ -2667,14 +2744,32 @@ class _Builder:
         brought: frozenset[str] = frozenset(),
         marks: Iterable[Mark] = (),
         more: Callable[[], Key] | None = None,
+        on_twin: Callable[[Kind], Callable[[NamedSolid | None], NamedSolid]]
+        | None = None,
+        also: Iterable[_Made] = (),
     ) -> Refused | None:
         """Carry out a step that changes a part, or say why it can't be. `brought` are
         the steps of other parts whose names are on it from now on, and `marks` the
         threads that come with them. `more` is the key for a refusal that goes by more
-        than `key`."""
+        than `key`. `on_twin` carries it out on the part without its fillets, or
+        without its chamfers, if that goes another way, and `also` are the other parts
+        that go into it."""
         steps = (before.steps if before else frozenset()) | brought | {step.id}
         had = before.marks if before else ()
-        made = _Made(key, before, steps, build, add_marks(had, marks))
+        own_kind = step.kind if isinstance(step, (Fillet, Chamfer)) else None
+        twins: dict[Kind, _Made] = {}
+        for kind in KINDS:
+            if kind == own_kind:
+                assert before
+                twins[kind] = before.without(kind)
+            elif any(kind in it.twins for it in (before, *also) if it):
+                twins[kind] = _Made(
+                    key_of("without", kind, key),
+                    before.without(kind) if before else None,
+                    steps,
+                    on_twin(kind) if on_twin else build,
+                )
+        made = _Made(key, before, steps, build, add_marks(had, marks), twins, own_kind)
         solid = None
         has_run_out = False
         why_key = None if key in self._memory.made or not more else more()
@@ -2721,9 +2816,15 @@ class _Builder:
             # Any other error is Open CASCADE's. Those are tried again every time.
             if not has_run_out:
                 self._memory.made.put(key, refused)
+            if solid and (solid.made_anew or solid.is_rough):
+                self._memory.blends.put(key, (solid.made_anew, solid.is_rough))
         if not refused:
             assert step.part is not None
             self._bench.put((self._number, step.part), self._index, made, solid)
+            made_anew, is_rough = self._memory.blends.get(key) or ((), False)
+            self._rough = [it for it in self._rough if it not in made_anew]
+            if is_rough:
+                self._rough.append(step.id)
         return refused
 
     def _stop(self, step: Extrude) -> tuple["_Stop", Plain]:
@@ -3550,6 +3651,7 @@ class _Blending:
     reason isn't looked for. What that finds goes by more than the key."""
     unit: float = 1
     """What the file counts in, in mm."""
+    behind: Behind | None = None
 
     def build(self, part: NamedSolid | None) -> NamedSolid:
         assert part
@@ -3585,6 +3687,7 @@ class _Blending:
             looking = self.keep_going, self.stumble
             return blend(
                 *(self.step.id, self.step.kind, part, groups, *looking),
+                behind=self.behind,
                 is_trial=self.earlier_at is None,
             )
         except NotBlended as error:
@@ -3615,7 +3718,7 @@ class _Blending:
         picked = [(g, e) for e, it in enumerate(called[g]) if it.place == place]
         search = Search(
             *(self.step.kind, part, groups, (g, error.edge), picked),
-            *(self.keep_going, self.unit),
+            *(self.keep_going, self.unit, self.behind),
         )
         original = groups[g].edges[place - 1]
         places = [[it.place for it in own] for own in called]

@@ -145,6 +145,11 @@ class Memory:
     made: Shelf[Refused | None] = field(default_factory=lambda: Shelf(200_000))
     """Whether each of those steps could be built. This is small, so it stays when the
     solid has to go, and the steps after it still don't have to be redone."""
+    blends: Shelf[tuple[tuple[str, ...], bool]] = field(
+        default_factory=lambda: Shelf(200_000)
+    )
+    """For fillets: which steps before it one has made again with its own, and whether
+    it left a corner that isn't smooth. Only those where there is something to say."""
     flat: Shelf[FlatSketch | Refused] = field(
         default_factory=lambda: Shelf(300_000, _count_flat)
     )

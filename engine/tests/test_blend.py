@@ -18,8 +18,9 @@ import everydaycad as ecad
 from everydaycad import helper
 from everydaycad import rebuild as rebuilding
 from everydaycad.api import Extrude, Part, PathPoint
-from everydaycad.blend import Group, NotBlended, _helper, bend_after, blend
+from everydaycad.blend import Group, NotBlended, _helper, bend_after
 from everydaycad.blend_reasons import Reason, Search
+from everydaycad.blend_ways import blend
 from everydaycad.format import Choice, Problem, parse, to_text
 from everydaycad.helper import TookTooLong
 from everydaycad.measure import volume
