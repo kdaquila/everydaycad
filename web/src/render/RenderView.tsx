@@ -125,7 +125,7 @@ function Settings() {
     </Button>
   );
   return (
-    <div role="toolbar" aria-label="Snapshot" className={BAR}>
+    <div role="toolbar" aria-label="Snapshot" data-starts className={BAR}>
       <Quality />
       <div className="flex items-center gap-1">
         {whyNot ? (

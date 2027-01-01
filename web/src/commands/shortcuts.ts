@@ -102,6 +102,12 @@ export function onKeyDown(event: KeyboardEvent) {
       else if (!isForField) leave();
     }
   }
+  // The fields beside Start: what was just chosen there is what it starts with.
+  const isBesideStart = target?.closest("[data-starts]") && !target.closest(OPEN_LIST);
+  if (key === "Enter" && isBesideStart && !isOnButton && startFromSettings()) {
+    event.preventDefault();
+    return;
+  }
   // Moving parts leaves the list free to be used.
   const isBesideTool = isPanelOpen() && !isMoving();
   // Inside a tool panel, Enter reaches its button by itself.

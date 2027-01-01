@@ -215,6 +215,14 @@ test("Esc in a field is about that field, and the settings stay", async () => {
   expect(isSettingUp()).toBe(false);
 });
 
+test.each(["Samples", "Denoise"])("Enter starts it from %s too", async (name) => {
+  await open();
+  await take();
+  const field = bar().getByLabelText(name);
+  await act(async () => void fireEvent.keyDown(field, { key: "Enter" }));
+  await vi.waitFor(() => expect(startTracing).toHaveBeenCalledOnce());
+});
+
 test("Start waits while the picture would be empty, also with Enter", async () => {
   await open();
   await take();
