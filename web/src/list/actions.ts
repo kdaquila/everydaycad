@@ -25,6 +25,7 @@ import { isMirrorImage } from "@/state/repeating";
 import { isShown, placeOf, say, showPanel } from "@/state/window";
 
 import {
+  type Filter,
   filtered,
   type Group,
   groupAround,
@@ -54,13 +55,11 @@ import { canBe, isTaking, takeListed } from "./taking";
 
 const { getState: get, setState: set } = useList;
 
-/** The rows of one of the lists, also those that are folded away. */
-function rowsNow(list: ListName): Row[] {
+/** The rows of one of the lists, also those that are folded away. The filter can leave some out. */
+function rowsNow(list: ListName, filter = get().filter): Row[] {
   const [file, document] = [files.openFile(), files.currentDocument()];
   if (!file || !document) return [];
-  return list === "outline"
-    ? outlineOf(document).rows
-    : rowsIn(filtered(file, document, get().filter));
+  return list === "outline" ? outlineOf(document).rows : rowsIn(filtered(file, document, filter));
 }
 
 /** Both lists. The one that someone can see comes first, and then the one that was used last. */
@@ -252,11 +251,15 @@ const whyNotNow = files.whyNoDocument;
 /** The one row that is selected, and the list that it is in. */
 function selectedRow() {
   const selected = selectedNow();
+  const find = (list: ListName, filter?: Filter) => {
+    const row = cursorIn(rowsNow(list, filter), selected, get().cursor);
+    return row && row.things.length === selected.length ? { ...row, list } : undefined;
+  };
   for (const list of listsNow()) {
-    const row = cursorIn(rowsNow(list), selected, get().cursor);
-    if (row && row.things.length === selected.length) return { ...row, list };
+    const row = find(list);
+    if (row) return row;
   }
-  return undefined;
+  return find("steps", "all"); // The filter can leave it out.
 }
 
 export function whyNotRename() {
@@ -274,17 +277,33 @@ export function startRename(row: { key: string; list: ListName } | undefined = s
 }
 export const startDescribing = (key: string) => openField({ key, list: get().list }, true);
 
+/** Shows all steps, if the filter leaves this one out. */
+function showInFilter(key: string, list: ListName) {
+  if (!rowsNow(list).some((row) => row.key === key)) set({ filter: "all" });
+}
+
 function openField({ key, list }: { key: string; list: ListName }, isDescribing: boolean) {
   showPanel(list);
+  showInFilter(key, list);
   setFolded(parentsOf(rowsNow(list), key), false);
   set({ renaming: key, isDescribing, cursor: key, list });
 }
 
 export const stopRename = () => set({ renaming: undefined, isDescribing: false });
 
+/** A group with all of its steps, by its key. */
+function wholeGroup(key: string | undefined) {
+  const document = files.currentDocument();
+  return (
+    document && itemsOf(document).find((item): item is Group => "key" in item && item.key === key)
+  );
+}
+
 /** With the same name as a group right beside it, they become one. */
-export function renameGroup({ key, name, steps }: Group, typed: string) {
+export function renameGroup({ key, name, steps: shown }: Group, typed: string) {
   const next = typed.trim();
+  // The filter can leave out some of its steps, but they are all in it.
+  const steps = wholeGroup(key)?.steps ?? shown;
   const [first] = steps;
   if (!next || !first) return;
   files.groupSteps(
@@ -358,8 +377,9 @@ export const whyNotUngroup = () =>
   (selectedSteps().some(({ group }) => group !== undefined) ? undefined : "Select a group first.");
 
 export function ungroupSelected() {
+  const whole = wholeGroup(selectedRow()?.key);
   files.groupSteps(
-    selectedSteps().map(({ id }) => id),
+    (whole?.steps ?? selectedSteps()).map(({ id }) => id),
     undefined,
   );
 }
@@ -420,7 +440,7 @@ export function nextProblem() {
   if (!next) return;
   const list = next.key.startsWith("step ") ? "steps" : "outline";
   showPanel(list);
-  if (!rowsNow(list).some(({ key }) => key === next.key)) set({ filter: "all" });
+  showInFilter(next.key, list);
   setFolded(parentsOf(rowsNow(list), next.key), false);
   selectRow(next, false, list);
   if (flagged.length === 1 && at === 0) say("That's the only one.");

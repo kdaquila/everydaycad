@@ -101,6 +101,7 @@ afterEach(() => {
   cleanup();
 });
 
+const namesOfGroups = () => currentDocument()?.steps.flatMap(({ group }) => group ?? []);
 const tile = (name: string) => rowForTest("steps", name);
 const row = (name: string) => rowForTest("outline", name);
 const tiles = () => namesForTest("steps");
@@ -342,4 +343,41 @@ test("the command opens the panel wherever it is, and folds it again", () => {
   act(() => showPanel("variables"));
   act(() => runCommand(command));
   expect(isShown("steps")).toBe(true);
+});
+
+test("a group stays whole when it is renamed or dissolved while the filter hides some of it", () => {
+  open(grouped({ ring: "Peg", rod: "Peg" }));
+  act(() => useList.setState({ filter: "sketches" }));
+  fireEvent.click(tile("Peg"));
+  act(() => runCommand(commandOf("rename")));
+  const field = screen.getByLabelText("New name for Peg");
+  fireEvent.change(field, { target: { value: "Foot" } });
+  fireEvent.blur(field);
+  expect(namesOfGroups()).toEqual(["Foot", "Foot"]);
+
+  fireEvent.click(tile("Foot"));
+  act(() => runCommand(commandOf("ungroup")));
+  expect(namesOfGroups()).toEqual([]);
+});
+
+test("a step that the filter hides can be renamed, and then all steps show", () => {
+  open();
+  fireEvent.click(tile("Slab"));
+  act(() => useList.setState({ filter: "sketches" }));
+  act(() => runCommand(commandOf("rename")));
+  expect(screen.getByLabelText("New name for Slab")).toBeDefined();
+  expect(useList.getState().filter).toBe("all");
+});
+
+test("it goes to the end for a new last step, but not for one that comes back in the middle", () => {
+  open();
+  const box = tile("Slab").closest(".overflow-auto")!;
+  Object.defineProperty(box, "scrollWidth", { value: 900, configurable: true });
+  open(home.steps.filter(({ id }) => id !== "slab"));
+  box.scrollLeft = 100;
+  fireEvent.scroll(box);
+  open(home.steps);
+  expect(box.scrollLeft).toBe(100);
+  open([...home.steps, sketch("Late")]);
+  expect(box.scrollLeft).toBe(900);
 });

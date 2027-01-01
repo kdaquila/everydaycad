@@ -77,19 +77,20 @@ function Steps({
   // It starts at the end, and goes there for each new step, as that is where the work is.
   const scroller = useRef<HTMLDivElement>(null);
   useWheel(scroller, isSideways);
-  const seen = useRef({ showing: "", count: 0 });
+  const seen = useRef<{ showing: string; last?: string }>({ showing: "" });
   const isAtEnd = useRef(true);
   const { length } = document.steps;
+  const last = document.steps.at(-1)?.id;
   useEffect(() => {
     const box = scroller.current;
     if (!isSeen || !box) return;
     const showing = `${document.id} ${filter} ${isSideways}`;
     const before = seen.current;
-    seen.current = { showing, count: length };
+    seen.current = { showing, last };
     const isOther = before.showing !== showing;
-    const isLonger = !isOther && length > before.count;
+    const isNew = !isOther && last !== before.last;
     // It also stays there when a message makes the list longer. What is selected has to stay in sight.
-    if (isLonger || (at === undefined && (isOther || isAtEnd.current))) {
+    if (isNew || (at === undefined && (isOther || isAtEnd.current))) {
       goToEnd(box);
     }
   });
