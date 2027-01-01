@@ -43,6 +43,8 @@ const byKey = new Map(
 
 /** Something can be typed in these. */
 const TYPED = "input:not([type=checkbox], [type=radio], [type=range]), textarea";
+/** A list that is open. Browsers that don't know `:open` skip what is in `:is`. */
+const OPEN_LIST = ":is(select:open)";
 /** These need the keyboard for themselves. */
 const FIELDS = "input, textarea, select";
 /** A slider needs the arrows and the like, but has no undo of its own. */
@@ -90,8 +92,8 @@ export function onKeyDown(event: KeyboardEvent) {
     // One thing at a time: a tool panel first, then the selection, and then the camera.
     if (!stopRender() && !escapePanel()) {
       if (useSelection.getState().selected.length) select(null);
-      // In a field where something is typed, Esc is about that.
-      else if (!target?.closest(TYPED)) leave();
+      // In a field where something is typed, and in an open list, Esc is about that.
+      else if (!target?.closest(`${TYPED}, ${OPEN_LIST}`)) leave();
     }
   }
   // Moving parts leaves the list free to be used.
