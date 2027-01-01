@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
-import { startSavingPicture } from "@/leaving/browsing";
+import { chooseKind, startSavingPicture } from "@/leaving/browsing";
 import { nextName, PICTURES } from "@/leaving/pictures";
 import { useServer } from "@/server/store";
 import { openForTest } from "@/state/openForTest";
@@ -115,6 +115,7 @@ test("the number is free in the folder that shows, and that folder comes first t
   // It is gone by now.
   delete disk["C:\\pictures"];
   open();
+  act(() => chooseKind("jpg")); // While it still looks for that one.
   await screen.findByText("C:\\cad");
   await offers("lamp-3");
 });

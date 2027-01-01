@@ -303,7 +303,8 @@ function begin(called?: string, toSave?: ToSave, folder?: string) {
   if (folder && folder !== here)
     void browseTo(folder).then(() => {
       const { listing, busy, toSave: now } = get();
-      if (here && now === toSave && !listing && !busy) void browseTo(here);
+      // Its type can have been chosen meanwhile.
+      if (here && now?.picture === toSave?.picture && !listing && !busy) void browseTo(here);
     });
   else if (here) void browseTo(here);
   const before = asked;
