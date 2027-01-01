@@ -127,7 +127,7 @@ Built for [issue 27](https://github.com/kdaquila/everydaycad/issues/27), in [ble
   - **The upright one first:** the line leaves the corner in the direction of the wall, so it looked like a second wall that only just touches the first. Now the joined shape decides whether there is one.
   - Of 208 tries on random blocks, 42 failed before and none do now, as on plain blocks of the same outline. In a longer run, all 360 worked. The same goes for a key that was turned down to its shaft, a round one or a cone: of 80 tries, 22 failed before that work on a shaft without a cut, and none do now.
   - **On a cone, joining the flush faces can end in an error** ("Courbes non jointives") after a fillet that worked. Nothing said so, and the part couldn't be shown. Now those faces stay apart, with a line between them.
-  - The foot first and then the upright one still mostly fails, as it does [on a plain block](#in-which-order).
+  - The foot first and then the upright one still mostly failed, as it did [on a plain block](#in-which-order). [A sharp twin](#fillets-that-dont-depend-on-earlier-ones) helps with that now.
 
 So it runs in a process of its own, which is started again after a crash, and is stopped after 8 seconds of work, or a bit more for many edges. That is the time that the process really worked. On a busy computer it takes longer by the clock, and nothing is wrong with the step, so the clock only stops it after six times that. If it is stopped, the step is a problem, and everything else goes on. It needs a normal Python to start, so fillets don't work in a program with Python built in, such as Blender.
 
@@ -174,6 +174,46 @@ So after everything else has failed, it is tried in the other direction, in the 
 - **Checked:** 125 random single picks that worked in both directions had the same faces from the same edges. 169 random blends of several edges, which worked at once and in the other ways, had the same volume, and the same faces from the same edges and corners. 16 blends that had been refused were compared with the next sizes up and down, and all had a volume in between.
 - **What it costs:** nothing where the first try works. On the real part, the end of the blade takes 0.9 s with 0.5 mm, and 0.2 to 0.3 s with 0.3 or 0.1 mm, about as long as refusing it took before. With 2 mm it is still refused, in 3.4 s instead of 2.6 s, but the message now says that about 0.53 mm works. All the fillets of that part in one step take 0.9 s, where the refusal took 0.4 s. On a small blade like it, a refusal went from 5.0 to 1.4 s, as a size that works is found sooner.
 - **What still can't be done:** more than about 0.5 mm there, where the edges before it were rounded by 0.5 mm. The new rounding has to go around those corners, and they are no larger. And a bevel on the foot and the rims of a blade in one step is still refused, also on one side alone.
+
+### Fillets that don't depend on earlier ones
+
+Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [blend_ways.py](../engine/src/everydaycad/blend_ways.py), for what the tables on [the order](#in-which-order) show: edges at once mostly work, and one after the other often don't. A step now tries all together, then the part as it is, and then a sharp twin. [The decisions](decisions.md) say what each does.
+
+- **The sharp twin** is the part with every step but the fillets, or but the chamfers for a chamfer. It is only built when something needs it, and is remembered like any other part.
+- **Which edge is which** goes by place: some points of the edge on the real part have to be on one edge of the twin. An earlier fillet can have cut a bit off it, or have made it longer, as the wall beside it goes on.
+- **An edge that goes round a rounded corner** is two edges with a sharp corner on the twin. That corner is rounded there first, and then both, so the sliver goes round as well.
+- **The sliver** is the difference between the twin with and without the new fillet. The edges beside it that are round already are rounded on both, which makes a smooth corner. If that can't be put on the part, they are left out, and that leaves the crease or the notch.
+- **Edges that meet go together.** If that doesn't work, they go one by one.
+- **Every boolean is checked.** Open CASCADE sometimes gives back most of the part as the sliver, or nothing. So its volume has to be the difference of the two, it has to lie along its edge, the part has to change by just that, and the solid passes the same checks as any other fillet.
+- **Poor corners** are found by looking at the faces that meet there: two round ones that weren't made together and that don't run on into each other smoothly.
+
+**How often it helps.** One edge after the other around a corner of random small parts, half of them with something else in between, by the old way and the new one on the same parts:
+
+| | Picks | Worked before | Work now | Parts where all work, before and now | With a note |
+|---|---|---|---|---|---|
+| Fillets | 324 | 275 | 290 | 121 and 132, of 145 | 4 |
+| Chamfers | 372 | 347 | 351 | 114 and 118, of 126 | 2 |
+
+- None that worked before fails now. An edge that still fails mostly fails on the twin too, also alone. So the kernel can't do it, and no order would help.
+- **Chamfers get all three as well.** They fail less to begin with, so they gain less.
+- **On plain parts it nearly always helps.** One edge at the foot of a block, a hole, and then the upright edge: that worked in 6 of 120 tries before. On such blocks and on an L, with two or three edges of random sizes around one corner and a hole in between, 222 of 227 sets of bevels work now, and 23 of those have a note.
+
+**What it costs.** With five of these runs at once on one PC, per pick:
+
+| | Before, median | Now | Before, 95% within | Now |
+|---|---|---|---|---|
+| Fillets | 48 ms | 67 ms | 203 ms | 364 ms |
+| Chamfers | 38 ms | 52 ms | 100 ms | 250 ms |
+
+- Where the old way works as well, that is 62 and 49 ms. What takes longer is mostly what failed before.
+- The worst took 15 s, and 10 s before. Open CASCADE was stuck in those. The new ways wait for it 3 s at a time and not 8, and the rescue starts nothing new after 4 s.
+
+**Names.** `uv run python tests/test_blend_names.py 0 75 meeting` rounds the edges of one corner in turn, changes sizes and order, and looks up each name from one version in the next. In 672 fillets and chamfers, 310 of them all together, 8,498 edges and 3,612 faces were found, and none in the wrong place.
+
+- A corner has another name if it is made at once than if one edge runs on over the other. So it gets both.
+- In a notch, a bit of an edge that was round already can show up again. It doesn't get its old name back, as nobody means that by it.
+
+**Not tested:** real parts with many fillets and other steps in turn.
 
 ### Beside a curve without a handle
 
@@ -259,6 +299,8 @@ The first rows are few edges, so take those shares as rough. "What helps" counts
 - An edge that runs out beside an earlier fillet: 30. All of these need that fillet.
 
 #### In which order
+
+This is how Open CASCADE does on its own. [Later the app got ways around it](#fillets-that-dont-depend-on-earlier-ones).
 
 The plainest case is a block on a plate, with two edges at its foot and the upright one between them. 60 random sizes, both ways round:
 

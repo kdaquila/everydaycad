@@ -468,6 +468,21 @@ test("changing one picks from what was there before it", async () => {
   expect(last()).toEqual({ ...rim, groups: [{ edges: [TOP, BOTTOM], radius: 4 }] });
 });
 
+test("a corner that isn't smooth has a quiet note in the panel", async () => {
+  const message = "There is a small crease where this meets other edges.";
+  open(withStep(rim));
+  act(() => editBlend("rim"));
+  await settle();
+  expect(panel("Rim")?.textContent).not.toContain(message);
+  const notes = [{ where: "documents/d/steps/rim", message }];
+  act(() => useServer.setState({ solids: { ...solidsWith(), notes } }));
+  expect(panel("Rim")?.textContent).toContain(message);
+  // It is about that step only.
+  const others = [{ where: "documents/d/steps/plate", message }];
+  act(() => useServer.setState({ solids: { ...solidsWith(), notes: others } }));
+  expect(panel("Rim")?.textContent).not.toContain(message);
+});
+
 test("nothing changes when nothing was changed", async () => {
   open(withStep(rim));
   const before = openFile();

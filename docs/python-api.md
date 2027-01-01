@@ -1241,15 +1241,16 @@ print(block.face(corners.side("slab/p1")).radius)  # 6.0
 foot = block.chamfer(f"{slab.side('l1')} & {slab.bottom}", 1, name="Foot")
 print(len([face for face in block.faces if face.name.startswith("foot/")]))  # 5
 
-corners.resize(30, "slab/p1")
+corners.resize(41, "slab/p1")
 print(model.problems[0].message)
-# "slab/p2" can't be rounded by 30 mm together with the other edges here. It works up to about 29 mm.
+# "slab/p1" can't be rounded by 41 mm together with the other edges here. It works up to about 39 mm.
 corners.resize(5, "slab/p1")
 print(corners.sizes)  # [(5.0, ['slab/p1', 'slab/p2']), ('soft', ['slab/l3 & slab/top'])]
 ```
 
 - Pass one edge or a list, as names or as what `part.edge` and `part.edges` give. Sizes can be formulas.
-- Put edges that meet in a corner in one step, also when their sizes differ. In steps of their own, the second one has to work around the first.
+- Edges that meet in a corner can be in one step or in several, also when their sizes differ. Steps right after each other are made together, so their order doesn't matter much. With something else between them, one step is still the surest way to a smooth corner.
+- `model.notes` says where a corner isn't smooth: "There is a small crease or notch where this meets other edges." That is no problem for the part, but it can matter for a simulation. Each note has `place`, `where` and `message`.
 - An edge that runs on smoothly into others takes them along, all the way round. Leave those out of the list.
 - `add_edges(edges, size)` and `remove_edges(edges)` change which edges it takes, `resize(size, edge)` changes the size, `sizes` lists what there is, and `model.fillets` and `model.chamfers` find a step again.
 - `side(edge)` is the name of the new face where that edge was, for a sketch or a measurement.
