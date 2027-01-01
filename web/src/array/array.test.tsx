@@ -217,6 +217,64 @@ test("every shape has its own sizes", async () => {
   });
 });
 
+const shown = (name: string) => screen.queryByRole("checkbox", { name }) !== null;
+const isPressed = (name: string) => button(name).getAttribute("aria-pressed") === "true";
+
+test("a line can go both ways from the original, with an odd count", async () => {
+  await start();
+  await pickStep("peg");
+  expect(isPressed("One way")).toBe(true);
+  await type("Count", "4");
+  await click("Both ways");
+  expect(shape()).toMatchObject({ shape: { count: 5, both_ways: true } });
+  expect(shown("Go the opposite way")).toBe(false);
+  await act(
+    async () =>
+      void fireEvent.click(screen.getByRole("checkbox", { name: "Measure from end to end" })),
+  );
+  await type("End to end", "60");
+  expect(shape()).toMatchObject({ shape: { distance: 60, to_last: true, both_ways: true } });
+
+  await type("Count", "6");
+  expect(panel()?.textContent).toContain("Both ways needs an odd count, such as 3 or 5.");
+  expect(shape()).not.toMatchObject({ shape: { count: 6 } });
+  // A formula is for the engine to work out, so it stays as it is.
+  await click("One way");
+  await type("Count", "gap");
+  await click("Both ways");
+  expect(shape()).toMatchObject({ shape: { count: "gap", both_ways: true } });
+  await type("Count", "3");
+  await click("X, Y and Z");
+  expect(shape()).toMatchObject({ shape: { by: [20, 0, 0], both_ways: true } });
+  await click("Close");
+
+  const { id } = last()!;
+  await does(() => editArray(id));
+  expect(isPressed("Both ways")).toBe(true);
+  await click("One way");
+  await click("Close");
+  expect(last()).toMatchObject({ shape: { count: 3, to_last: true } });
+  expect(last()).not.toHaveProperty("shape.both_ways");
+});
+
+test("a circle can only go both ways over an angle", async () => {
+  await start();
+  await pickStep("peg");
+  await chooseIn("Shape", "circle");
+  await does(() => chooseAxis("Z"));
+  expect(screen.queryByRole("button", { name: "Both ways" })).toBeNull();
+  await type("Angle", "90");
+  await click("Both ways");
+  expect(shape()).toMatchObject({ shape: { count: 3, angle: 90, both_ways: true } });
+  await type("Count", "6");
+  expect(shape()).not.toMatchObject({ shape: { count: 6 } });
+  await type("Angle", "");
+  expect(shape()).toMatchObject({ shape: { kind: "circle", count: 6 } });
+  expect(shape()).not.toHaveProperty("shape.both_ways");
+  await chooseIn("Shape", "transform");
+  expect(screen.queryByRole("button", { name: "Both ways" })).toBeNull();
+});
+
 test("what can't be repeated is said, and a fillet has to come after", async () => {
   await start();
   await pickStep("soft");

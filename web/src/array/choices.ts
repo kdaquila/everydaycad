@@ -29,6 +29,7 @@ const START = {
   goesBy: "count",
   by: ["20", "0", "0"],
   toLast: false,
+  bothWays: false,
   reverse: false,
   angle: "",
   turn: "30",
@@ -55,6 +56,7 @@ function drawn(shape: ArrayShape): Partial<Draft> {
     ...("distance" in shape &&
       shape.distance !== undefined && { distance: String(shape.distance) }),
     ...("reverse" in shape && { reverse: shape.reverse ?? false }),
+    ...("both_ways" in shape && { bothWays: shape.both_ways ?? false }),
   };
   switch (shape.kind) {
     case "line":
@@ -112,6 +114,20 @@ export const draftOf = (step: ArrayStep, documentId: string): Draft => ({
 type Field = "count" | "distance" | "angle" | "turn" | "x" | "y" | "z";
 
 const WHOLE = "The count has to be a whole number, 1 or more.";
+const ODD = "Both ways needs an odd count, such as 3 or 5.";
+
+/** Whether it has two ends, so that the original can be in the middle. */
+export const canGoBothWays = ({ kind, angle }: Draft) =>
+  kind === "line" || (kind === "circle" && angle.trim() !== "");
+
+export const goesBothWays = (draft: Draft) => draft.bothWays && canGoBothWays(draft);
+
+/** What choosing one or both ways changes. There is only a middle one if the count is odd. */
+export function inWays({ count }: Draft, bothWays: boolean): Partial<Draft> {
+  const many = plainSize(count);
+  const isEven = many !== undefined && many > 0 && many % 2 === 0;
+  return { bothWays, ...(bothWays && isEven && { count: String(many + 1) }) };
+}
 
 export const textOf = (draft: Draft, field: Field) =>
   field === "x" || field === "y" || field === "z"
@@ -125,7 +141,10 @@ export function sizeProblem(draft: Draft, field: Field) {
   const value = plainSize(typed);
   const wrong = valueProblem(typed);
   if (wrong || value === undefined) return wrong;
-  if (field === "count") return value >= 1 && Number.isInteger(value) ? undefined : WHOLE;
+  if (field === "count") {
+    if (value < 1 || !Number.isInteger(value)) return WHOLE;
+    return goesBothWays(draft) && value % 2 === 0 ? ODD : undefined;
+  }
   return (field === "distance" || field === "angle") && value <= 0
     ? "It has to be more than 0."
     : undefined;
@@ -187,16 +206,19 @@ function shapeOf(draft: Draft): ArrayShape | undefined {
   const { kind, way, axis, goesBy, angle, path, align, sketch, first } = draft;
   const count = toSize(draft.count);
   const distance = toSize(draft.distance);
+  const bothWays = goesBothWays(draft);
+  const ways = bothWays ? { both_ways: true } : draft.reverse && { reverse: true };
   const reverse = draft.reverse && { reverse: true };
   const many = goesBy === "count" ? { count } : { distance };
   if (kind === "line") {
     const toLast = draft.toLast && { to_last: true };
-    if (way === "by") return { kind, count, by: sizes(draft.by), ...toLast };
-    return axis === undefined ? undefined : { kind, count, axis, distance, ...reverse, ...toLast };
+    if (way === "by")
+      return { kind, count, by: sizes(draft.by), ...toLast, ...(bothWays && { both_ways: true }) };
+    return axis === undefined ? undefined : { kind, count, axis, distance, ...ways, ...toLast };
   }
   if (kind === "circle") {
     const part = angle.trim() ? { angle: toSize(angle) } : {};
-    return axis === undefined ? undefined : { kind, axis, ...many, ...part, ...reverse };
+    return axis === undefined ? undefined : { kind, axis, ...many, ...part, ...ways };
   }
   if (kind === "curve") {
     const [start, ...others] = path;

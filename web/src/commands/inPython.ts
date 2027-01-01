@@ -206,6 +206,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
     "Array.by",
     "Array.reverse",
     "Array.to_last",
+    "Array.both_ways",
     "Array.align",
     "Array.go_along",
     "Array.go_around",

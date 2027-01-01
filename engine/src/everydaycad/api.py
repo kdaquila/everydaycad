@@ -374,6 +374,7 @@ class _Repeats[T]:
         count: Size,
         by: tuple[Size, Size, Size] | None = None,
         to_last: bool = False,
+        both_ways: bool = False,
         reverse: bool = False,
         skip: "Iterable[int]" = (),
         name: str | None = None,
@@ -390,6 +391,11 @@ class _Repeats[T]:
         one to the next. Or give `by=(20, 10, 0)` in place of both. With `to_last` that
         is how far the last one is from the original. `count` is how many there are in
         all, with the original. It can be a formula.
+
+        With `both_ways` the original is the middle one, so a hole on the center line
+        makes a centered row. `count` then has to be odd, and with `to_last` the
+        distance is from end to end. 2 and 3 are next to the original, 4 and 5 next to
+        those, and so on.
 
         The original is number 1, and the copies go on from 2. A number stays with its
         copy when the count changes. `skip=[3, 4]` leaves those out.
@@ -408,6 +414,7 @@ class _Repeats[T]:
             distance=distance,
             by=by,
             to_last=_yes(to_last),
+            both_ways=_yes(both_ways),
             reverse=_yes(reverse),
         )
         return self._add_array(what, shape, skip, name, description)
@@ -420,6 +427,7 @@ class _Repeats[T]:
         count: Size | None = None,
         distance: Size | None = None,
         angle: Size | None = None,
+        both_ways: bool = False,
         reverse: bool = False,
         skip: "Iterable[int]" = (),
         name: str | None = None,
@@ -430,7 +438,8 @@ class _Repeats[T]:
 
         `around` is an axis, a straight edge, a round face, or "X", "Y" or "Z". They go
         all the way around, or over an `angle`, by the right-hand rule. Give `count`, or
-        the `distance` between two along the circle.
+        the `distance` between two along the circle. With `both_ways` the original is
+        the middle one, and half of the `angle` goes each way.
         """
         _, home = self._array_home(what)
         axis = _name(home, around)
@@ -441,6 +450,7 @@ class _Repeats[T]:
             count=count,
             distance=distance,
             angle=angle,
+            both_ways=_yes(both_ways),
             reverse=_yes(reverse),
         )
         return self._add_array(what, shape, skip, name, description)
@@ -7739,7 +7749,8 @@ class Array(Step[ft.Array]):
 
     @property
     def angle(self) -> Size | None:
-        """How far around the last one is, or for a transform each one."""
+        """How far around the last one is, or for a transform each one. With `both_ways`
+        it is from end to end."""
         return getattr(self.data.shape, "angle", None)
 
     @angle.setter
@@ -7760,7 +7771,7 @@ class Array(Step[ft.Array]):
 
     @property
     def reverse(self) -> bool:
-        """Whether it goes the opposite way."""
+        """Whether it goes the opposite way. With `both_ways` it makes no difference."""
         return getattr(self.data.shape, "reverse", False)
 
     @reverse.setter
@@ -7769,12 +7780,23 @@ class Array(Step[ft.Array]):
 
     @property
     def to_last(self) -> bool:
-        """Whether a line's distance is how far the last one is from the original."""
+        """Whether a line's distance is how far the last one is from the original, or
+        with `both_ways` how long the whole row is."""
         return getattr(self.data.shape, "to_last", False)
 
     @to_last.setter
     def to_last(self, to_last: bool) -> None:
         self._set(to_last=_yes(to_last))
+
+    @property
+    def both_ways(self) -> bool:
+        """Whether the original is the middle one, for a line, or a circle with an
+        angle. The count then has to be odd."""
+        return getattr(self.data.shape, "both_ways", False)
+
+    @both_ways.setter
+    def both_ways(self, both_ways: bool) -> None:
+        self._set(both_ways=_yes(both_ways))
 
     @property
     def align(self) -> bool:

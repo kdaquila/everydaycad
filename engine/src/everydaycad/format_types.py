@@ -1142,7 +1142,11 @@ class LineArray(BaseModel):
     """
     to_last: bool = False
     """
-    True if distance or by is how far the last one is from the original, with the others spread evenly between them.
+    True if distance or by is how far the last one is from the original, with the others spread evenly between them. With both_ways, it is the length of the whole row, from end to end.
+    """
+    both_ways: bool = False
+    """
+    True if the original is the middle one, with the same number of copies on both sides. The count then has to be odd. 2 and 3 are next to the original, 4 and 5 next to those, and so on, with the even ones on the side that the axis or by points to. reverse makes no difference then.
     """
 
 
@@ -1174,6 +1178,10 @@ class CircleArray(BaseModel):
     reverse: bool = False
     """
     True to go around the opposite way.
+    """
+    both_ways: bool = False
+    """
+    True if the original is the middle one, with the same number of copies on both sides. Needs angle, which is then from end to end, half of it each way. A count has to be odd. 2 and 3 are next to the original, 4 and 5 next to those, and so on, with the even ones on the side that the right-hand rule goes to. reverse makes no difference then.
     """
 
 

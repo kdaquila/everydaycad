@@ -2521,6 +2521,9 @@ def _check_array_shape(
             both = ", but not both" if shape.count is not None else ""
             message = f"Say how many there are with either count or distance{both}."
             yield Problem(here, message)
+        if isinstance(shape, CircleArray) and shape.both_ways and shape.angle is None:
+            message = "Going both ways needs an angle, as all the way around has no "
+            yield Problem(f"{here}/both_ways", f"{message}ends.")
     elif isinstance(shape, TransformArray):
         if (shape.axis is None) != (shape.angle is None):
             message = "To turn each copy, give both axis and angle."
