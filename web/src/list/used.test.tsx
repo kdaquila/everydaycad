@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { useDeleting } from "@/deleting/state";
@@ -203,6 +203,118 @@ test("picking in the view and deleting unfold what hides it, and clicks in the l
 
   act(() => useDeleting.setState({ doomed: new Set(["needle"]) }));
   expect(row("Needle")).not.toBeNull();
+});
+
+test("a combine folds away what it used up, by its button and with the keys", () => {
+  fireEvent.click(screen.getByRole("button", { name: "Fold Outer" }));
+  expect(folded()).toEqual(["origin", "step outer"]);
+  expect(["Peg", "Rod", "Needle"].map(row)).toEqual([null, null, null]);
+  expect(row("Rib")).not.toBeNull();
+  fireEvent.click(row("Outer")!);
+  press("ArrowDown");
+  expect(at()).toEqual(["rib"]);
+  press("ArrowUp");
+  press("ArrowRight");
+  expect(row("Needle")).not.toBeNull();
+  press("ArrowLeft");
+  expect(row("Peg")).toBeNull();
+});
+
+test("the keyboard stays on a combine while it folds and unfolds", () => {
+  fireEvent.click(row("Outer")!);
+  row("Outer")!.focus();
+  press("ArrowLeft");
+  expect(document.activeElement).toBe(row("Outer"));
+  press("ArrowRight");
+  expect(document.activeElement).toBe(row("Outer"));
+});
+
+test("a combine that has nothing inside can't be folded", () => {
+  act(() => openForTest(fileWith(swap(combine("Outer", "base", ["peg"], { keep: true })))));
+  expect(screen.queryByRole("button", { name: "Fold Outer" })).toBeNull();
+  // The other one still holds the pin.
+  expect(screen.getByRole("button", { name: "Fold Inner" })).not.toBeNull();
+});
+
+/** Whether the row stands out for something that isn't itself. */
+const isLit = (name: string) =>
+  row(name)!
+    .closest(String.raw`.group\/row`)!
+    .classList.contains("bg-raised");
+
+test("a folded combine counts the problems inside, and stands out for what is selected there", () => {
+  show("needle", "rod");
+  expect(row("Outer")!.textContent).toBe("Outer");
+  fold("step outer");
+  expect(row("Outer")!.textContent).toBe("Outer2");
+  const { solids } = useServer.getState();
+  const problems = [...solids!.problems, { where: "parts/pin", message: "It can't be drawn." }];
+  act(() => useServer.setState({ solids: { ...solids!, problems } }));
+  // A new one unfolds it, so that it can be seen.
+  expect(row("Pin")).toBeNull();
+  expect(screen.getByRole("button", { name: /^Pin/ })).not.toBeNull();
+  fold("step outer");
+  expect(row("Outer")!.textContent).toBe("Outer3");
+
+  expect(isLit("Outer")).toBe(false);
+  act(() => select({ kind: "part", part: "pin", name: "" }));
+  fold("step outer");
+  expect(isLit("Outer")).toBe(true);
+  fold();
+  expect(isLit("Outer")).toBe(false);
+});
+
+test("a folded combine unfolds for a pick in the view, a new problem and a delete", () => {
+  fold("step outer");
+  act(() => select({ kind: "face", part: "base", name: "needle/top" }));
+  expect(folded()).toEqual([]);
+  fold("step outer", "step inner");
+  show("needle");
+  expect(folded()).toEqual([]);
+  fold("step outer", "step inner");
+  act(() => useDeleting.setState({ doomed: new Set(["needle"]) }));
+  expect(folded()).toEqual([]);
+});
+
+const startOf = (inside: Element | null) =>
+  inside!.closest<HTMLElement>("[style]")!.style.paddingLeft;
+/** How much room a row leaves for the button that folds, in pixels. */
+const roomOf = (name: string) => Number(/(\d+)px \+/.exec(startOf(row(name)))![1]);
+const rooms = (...names: string[]) => names.map(roomOf);
+
+test("if one row of a list can fold, all rows of that list leave room for the button", () => {
+  expect(rooms("Outline", "Slab", "Outer", "Rib")).toEqual([14, 14, 14, 14]);
+  expect(rooms("Ring", "Rod", "Inner")).toEqual([14, 14, 14]);
+  // Nothing in these can fold.
+  expect(rooms("Needle", "Plate")).toEqual([0, 0]);
+
+  const steps = home.steps
+    .filter(({ id }) => id !== "inner" && id !== "outer")
+    .map((step) => (step.id === "rib" ? { ...step, group: "End" } : step));
+  const shelf: Step = {
+    id: "shelf",
+    name: "Shelf",
+    kind: "plane",
+    place: { kind: "lean", on: "XY" },
+  };
+  act(() => openForTest(fileWith([...steps, shelf])));
+  expect(rooms("Outline", "Slab", "End", "Rib")).toEqual([14, 14, 14, 0]);
+  expect(rooms("Ring", "Rod")).toEqual([0, 0]);
+  // Beside Origin.
+  expect(rooms("Origin", "Shelf")).toEqual([14, 14]);
+});
+
+test("the field to rename and No steps yet start where the icon of the row does", () => {
+  for (const name of ["Slab", "Needle", "Outer"]) {
+    const was = startOf(row(name));
+    act(() => useList.setState({ renaming: `step ${name.toLowerCase()}` }));
+    expect(startOf(screen.getByLabelText(`New name for ${name}`))).toBe(was);
+    act(() => useList.setState({ renaming: undefined }));
+  }
+  act(() => openForTest(fileWith(home.steps.filter(({ id }) => id !== "plate"))));
+  const lid = within(screen.getByRole("region", { name: "Lid" }));
+  expect(roomOf("Lid")).toBe(14);
+  expect(startOf(lid.getByText("No steps yet"))).toContain("52px +");
 });
 
 test("a click on a folded group in a used part selects its steps and leaves it folded", () => {

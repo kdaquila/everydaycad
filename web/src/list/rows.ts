@@ -157,21 +157,22 @@ export const rigidGroupThing = ({ id }: RigidGroup): Picked => ({
   name: id,
 });
 
-const rowOf = (step: Step, parent?: string): Row => ({
-  key: stepKey(step.id),
-  things: [stepThing(step)],
-  parent,
-  canFold: false,
-});
+/** Whether something is listed inside it, so that it can fold. */
+export const canFold = (item: Step | Group | Section, inside: Sections["inside"]) =>
+  "items" in item ? item.items.length > 0 : item.kind === "group" || inside.has(item.id);
 
 const stepsOf = (items: (Step | Group)[]) =>
   items.flatMap((item) => (item.kind === "group" ? item.steps : [item]));
 
-/** All steps in these, with those of the parts that are listed under a combine. */
-export const allStepsOf = (items: Section["items"], inside: Sections["inside"]): Step[] =>
-  stepsOf(items).flatMap((step) => [
-    step,
-    ...(inside.get(step.id) ?? []).flatMap((section) => allStepsOf(section.items, inside)),
+/** The keys of all steps in these, and of the parts that are listed under a combine, with all in them. */
+export const keysIn = (items: Section["items"], inside: Sections["inside"]): string[] =>
+  stepsOf(items).flatMap((step) => [stepKey(step.id), ...keysUnder(step, inside)]);
+
+/** The same for what is listed under one step. */
+export const keysUnder = (step: Step, inside: Sections["inside"]): string[] =>
+  (inside.get(step.id) ?? []).flatMap(({ part, items }) => [
+    ...(part ? [partKey(part.id)] : []),
+    ...keysIn(items, inside),
   ]);
 
 export const sketchThings = ({ sketches }: Sections) => stepsOf(sketches).map(stepThing);
@@ -187,8 +188,8 @@ export function rowsOf(document: EcadDocument): Row[] {
   const sections = sectionsOf(document);
   const { reference, sketches, rest, inside: used } = sections;
   /** A step, and the parts that it has used up. */
-  const withUsed = (step: Step, home?: string): Row[] => [
-    rowOf(step, home),
+  const withUsed = (step: Step, parent?: string): Row[] => [
+    { key: stepKey(step.id), things: [stepThing(step)], parent, canFold: canFold(step, used) },
     ...(used.get(step.id) ?? []).flatMap((section) => ofSection(section, stepKey(step.id))),
   ];
   const inside = (items: (Step | Group)[], home?: string) =>
@@ -200,11 +201,12 @@ export function rowsOf(document: EcadDocument): Row[] {
           ]
         : withUsed(item, home),
     );
-  function ofSection({ part, items }: Section, parent?: string): Row[] {
+  function ofSection(section: Section, parent?: string): Row[] {
+    const { part, items } = section;
     if (!part) return inside(items);
     const key = partKey(part.id);
-    const own = inside(items, key);
-    return [{ key, things: [partThing(part.id)], parent, canFold: own.length > 0 }, ...own];
+    const own = { key, things: [partThing(part.id)], parent, canFold: canFold(section, used) };
+    return [own, ...inside(items, key)];
   }
   const loose: Row[] = [
     { key: REFERENCE, things: referenceThings(sections), canFold: true },
