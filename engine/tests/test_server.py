@@ -1482,9 +1482,9 @@ def test_measures_whatever_is_shown(tmp_path: Path):
             pass
         assert (head["ends_at"], head["revision"]) == (first, page.revision)
         assert [part["id"] for part in head["parts"]] == ["plate"]
-        # So does the document as it was before that one, where the part isn't there yet.
-        before = {"kind": "show_before", "id": 302, "name": page.name, "at": at}
-        await page.ws.send_json({**before, "revision": page.revision, "parts": ["plate"]})
+        # So does the document as it was before that one, without the part.
+        before = {**ask, "kind": "show_before", "id": 302, "parts": ["plate"]}
+        await page.ws.send_json({**before, "revision": page.revision})
         while (head := (await shapes(page.ws))[0]).get("reply_to") != 302:
             pass
         assert (head["revision"], head["parts"]) == (page.revision, [])

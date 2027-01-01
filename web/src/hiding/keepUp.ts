@@ -21,7 +21,7 @@ import { leftOutFrom, stillMarked, versionsIn } from "./steps";
 const NEAREST = 16;
 /** An answer that takes longer than this, in milliseconds, says that the engine has no time to spare. */
 const SLOW = 1500;
-/** How many parts are kept. The oldest ones go first. */
+/** How many parts are kept besides those of the last place. The oldest ones go first. */
 const KEPT = 400;
 
 /** What the engine said about these solids, by part and version. Nothing for a part that isn't there. */
@@ -77,13 +77,18 @@ function wanted() {
   return place?.leftOut.size ? place : undefined;
 }
 
-/** Puts the marker back to where the view is. */
+/** Puts the marker back to where the view is. To the end, if there is no answer for that either now. */
 function giveUp({ documentId }: Place) {
+  const document = currentDocument();
   const markers = new Map(useHiding.getState().markers);
   const { now } = useEarlier.getState();
   const before = markers.get(documentId);
+  const isThere =
+    document?.id === documentId &&
+    now?.documentId === documentId &&
+    !missingFor(placeAt(document, now.step)).length;
   const marker: Marker | undefined =
-    before && now?.documentId === documentId ? { step: now.step, known: before.known } : undefined;
+    before && isThere ? { step: now.step, known: before.known } : undefined;
   if (marker) markers.set(documentId, marker);
   else markers.delete(documentId);
   useHiding.setState({ markers });
@@ -135,7 +140,7 @@ async function ask(place: Place, isAhead: boolean) {
   if (!isAhead && now?.documentId === place.documentId && !needsAll()) put(place);
   const [used, { parts }] = [new Set([...place.versions].map(keyOf)), mine];
   for (const key of parts.keys()) {
-    if (parts.size <= KEPT) break;
+    if (parts.size <= KEPT + used.size) break;
     if (!used.has(key)) parts.delete(key);
   }
   return true;

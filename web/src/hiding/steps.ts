@@ -26,6 +26,10 @@ export function leftOutFrom({ steps }: EcadDocument, step: string | undefined) {
   return at < 0 ? NONE : new Set(steps.slice(at).map(({ id }) => id));
 }
 
+/** The parts that these steps make or change. */
+const partsOf = (steps: Step[]) =>
+  new Set(steps.flatMap((step) => (isShaping(step) ? step.part : [])));
+
 /** Documents and these sets are never changed in place, so this is only worked out once for each. */
 const known = new WeakMap<EcadDocument, WeakMap<ReadonlySet<string>, EcadDocument>>();
 
@@ -40,8 +44,6 @@ export function without(document: EcadDocument, leftOut: ReadonlySet<string>): E
   const before = all.get(leftOut);
   if (before) return before;
   const steps = document.steps.filter(({ id }) => !leftOut.has(id));
-  const partsOf = (some: Step[]) =>
-    new Set(some.flatMap((step) => (isShaping(step) ? step.part : [])));
   const [made, ever] = [partsOf(steps), partsOf(document.steps)];
   // One that nothing makes yet has no place in the order.
   const parts = document.parts.filter(({ id }) => made.has(id) || !ever.has(id));

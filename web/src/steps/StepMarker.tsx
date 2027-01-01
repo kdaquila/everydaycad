@@ -89,13 +89,21 @@ export function useDrag(around: Around) {
   });
   const [isDragging, setDragging] = useState(false);
   const stop = useRef<() => void>(undefined);
-  useEffect(() => () => stop.current?.(), []);
+  useEffect(
+    () => () => {
+      stop.current?.();
+      getReady(false);
+    },
+    [],
+  );
 
   const goTo = (place: number) => putMarker(now.current.document.steps[place]?.id);
 
   // In a group, it is another element for React, which doesn't have the keyboard.
   const hasKeyboard = useRef(false);
   useLayoutEffect(() => {
+    // With nothing in the list there is no marker, and a later one doesn't take the keyboard.
+    if (!handle.current) hasKeyboard.current = false;
     if (!hasKeyboard.current || !handle.current) return;
     if (document.activeElement !== handle.current) handle.current.focus({ preventScroll: true });
   });

@@ -278,6 +278,38 @@ test("without an answer, the marker goes back to where the view is", async () =>
   expect(shown()).toEqual({ base: 20, lid: 105 });
 });
 
+test("a place that fails once the file has changed is only asked for once", async () => {
+  await goTo("three");
+  act(() => useServer.setState({ solids: { ...solidsOf("three"), revision: "new" } }));
+  for (let turn = 0; turn < 3; turn++) await act(() => answerNext("That can't be shown."));
+  expect(asked).toEqual([]);
+  // The view doesn't show that place any more, so the marker is at the end.
+  expect(notice()).toBe("That can't be shown.");
+  expect(useHiding.getState().markers.size).toBe(0);
+  expect(shown()).toEqual(ALL);
+});
+
+test("asking ahead comes to an end, however many parts there are", async () => {
+  const ids = Array.from({ length: 450 }, (_, index) => `part${index}`);
+  const steps = ["a", "b", "c"].flatMap((turn) => ids.map((id) => push(`${id}${turn}`, id)));
+  const parts = ids.map((id) => ({ id, name: id }));
+  openForTest({ ...file, documents: [{ ...home, parts, steps }] });
+  const { solids } = useServer.getState();
+  let count = 0;
+  useServer.setState({
+    showBefore: async (_, names) => {
+      if (++count > 60) return null;
+      return { ...solids!, parts: names.map((id) => boxForTest(id, [0, 0, 0], [1, 1, 1])) };
+    },
+  });
+  await act(async () => {
+    putMarker("part0c");
+    for (let turn = 0; turn < 500; turn++) await Promise.resolve();
+  });
+  expect(count).toBeGreaterThan(1);
+  expect(count).toBeLessThan(40);
+});
+
 test("the commands put it after a step and back, and the view says what is left out", async () => {
   render(<LeftOut />);
   expect(whyNotRun(commandOf("showAllSteps"))).toBe("All steps show already.");
@@ -308,8 +340,17 @@ test("the eye of a part still hides it, and Show all brings back the steps too",
   expect(whyNotRun(commandOf("hidePart"))).toMatch(/has no eye/);
   act(() => select(step("three")));
   expect(whyNotRun(commandOf("hidePart"))).toBe("three is left out now. Show all steps first.");
+  expect(whyNotRun(commandOf("hideOthers"))).toBe("three is left out now. Show all steps first.");
   await run("showAll");
   expect(shown()).toEqual(ALL);
+  // What is made later isn't there to be hidden.
+  await goTo("top");
+  act(() => select(part("base")));
+  expect(whyNotRun(commandOf("hideOthers"))).toBeUndefined();
+  await run("hideOthers");
+  await goTo(undefined);
+  expect(shown()).toEqual(ALL);
+  await run("showAll");
   expect(whyNotRun(commandOf("showAll"))).toBe("Everything shows as it did at first.");
 });
 

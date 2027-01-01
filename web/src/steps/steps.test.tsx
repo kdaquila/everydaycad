@@ -540,6 +540,15 @@ test("with a filter, it goes right after the step that shows before it", () => {
   expect(around()).toEqual(["Shelf", undefined]);
 });
 
+test("once it was gone from the list, it doesn't take the keyboard any more", () => {
+  open(home.steps.filter(({ id }) => id !== "shelf"));
+  pressAt("ArrowLeft");
+  act(() => useList.setState({ filter: "construction" }));
+  expect(screen.queryByRole("slider")).toBeNull();
+  act(() => useList.setState({ filter: "all" }));
+  expect(document.activeElement).not.toBe(marker());
+});
+
 test("the menu of a step puts it there, and back at the end", () => {
   fireEvent.contextMenu(tile("Ring"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Show up to here" }));

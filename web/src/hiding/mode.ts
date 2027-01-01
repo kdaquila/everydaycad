@@ -186,6 +186,12 @@ function whyNotSeen(things: Picked[], now = eyesNow()) {
   return kinds.every(Boolean) ? turnOn(kinds[0]) : undefined;
 }
 
+/** What to do first about a step after the marker. */
+function whyNotLater(things: Picked[]) {
+  const later = things.find(({ kind, name }) => kind === "step" && isLeftOut(name));
+  return later && `${names([later])} is left out now. Show all steps first.`;
+}
+
 const SELECT = "Select a part, step, sketch, plane, axis or point first.";
 
 /** Why these can't be hidden, or be shown again. */
@@ -200,8 +206,8 @@ export function whyNotHide(things = chosen()) {
     .map(({ kind, part }) => (kind === "part" ? whyNotPiece(part, now) : undefined))
     .find(Boolean);
   if (piece) return piece;
-  const later = things.find(({ kind, name }) => kind === "step" && isLeftOut(name));
-  if (later) return `${names([later])} is left out now. Show all steps first.`;
+  const later = whyNotLater(things);
+  if (later) return later;
   if (things.every(isShapingStep))
     return "A step that shapes a part has no eye. Drag the marker in the Steps panel, or select the part to hide that.";
   return whyNotSeen(things);
@@ -297,7 +303,8 @@ function withOnly(keep: Picked[]) {
   const change = new Change();
   if (!document) return change;
   const used = usedUp(document);
-  for (const { id } of partsNow())
+  // What is made after the marker isn't in the view either way.
+  for (const { id } of document.parts)
     if (!used.has(id)) change.turn(partThing(id), isIn(keep, partThing(id)));
   for (const thing of stepThings()) {
     if (isIn(keep, thing)) change.turn(thing, true);
@@ -315,7 +322,7 @@ export function whyNotHideOthers() {
   const keep = wanted();
   if (!keep.length) return SELECT;
   // What a tool works on shows anyway.
-  const problem = whyNotSeen(chosen());
+  const problem = whyNotLater(chosen()) ?? whyNotSeen(chosen());
   if (problem) return problem;
   return withOnly(keep).isNew() ? undefined : "There's nothing else in the view.";
 }
