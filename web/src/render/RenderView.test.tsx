@@ -78,6 +78,12 @@ const start = async () => {
   return startTracing.mock.calls[0]![2];
 };
 async function inMenu() {
+  // Display has to be closed first, as a real press does before it opens another menu. A bare click
+  // does both at once, and then Display takes the focus back, which closes the other one again.
+  if (screen.queryByRole("dialog")) {
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Display" })));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
   act(() => screen.getByRole("menuitem", { name: "View" }).focus());
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "View" })));
   const menu = within(await screen.findByRole("menu"));
