@@ -20,7 +20,13 @@ from functools import cache
 from build123d import Edge
 
 from everydaycad.blend import Group, Kind, NotBlended
-from everydaycad.blend_ways import Behind, TwinTooSlow, blend, ran_out_of_time
+from everydaycad.blend_ways import (
+    Behind,
+    TwinTooSlow,
+    Without,
+    blend,
+    ran_out_of_time,
+)
 from everydaycad.combining import put, ready_to_mirror
 from everydaycad.doubting import WrongResult
 from everydaycad.format_types import (
@@ -166,9 +172,13 @@ class Making:
     behind: Callable[[Kind], Behind] | None = None
     """What its part was like without its fillets, or without its chamfers."""
 
-    def without(self, kind: Kind) -> "Making":
-        """All but the fillets, or all but the chamfers."""
-        work = [it for it in self.work if isinstance(it, tuple) or it.kind != kind]
+    def without(self, kind: Without) -> "Making":
+        """All but the fillets, the chamfers, or both."""
+        work = [
+            it
+            for it in self.work
+            if isinstance(it, tuple) or (kind != "both" and it.kind != kind)
+        ]
         return replace(self, work=work, behind=None)
 
     def _say(self, of_array: str, of_mirror: str) -> NotRepeated:
@@ -207,13 +217,13 @@ class Making:
         old = self.behind(kind)
         so_far = [*done]
 
-        @cache
-        def sharp() -> NamedSolid | None:
-            if (start := old.sharp()) is None:
+        def twin(what: Without) -> NamedSolid | None:
+            start = old.bare() if what == "both" else old.sharp()
+            if start is None:
                 return None
             try:
                 before = replace(self, work=self.work[:number])
-                return before.without(kind).build(start)
+                return before.without(what).build(start)
             except (RuntimeError, ValueError) as error:
                 if ran_out_of_time(error):
                     raise TwinTooSlow from error
@@ -223,7 +233,8 @@ class Making:
             own = [record for it in so_far for record in it.rounded[-1:]]
             return [*old.earlier(), *(it for it in own if it.kind == kind)]
 
-        return Behind(sharp, earlier)
+        made = cache(twin)
+        return Behind(lambda: made(kind), earlier, lambda: made("both"))
 
     def _add_or_cut(
         self, part: NamedSolid, tool: Tool, items: list[Item]

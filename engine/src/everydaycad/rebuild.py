@@ -71,6 +71,7 @@ from everydaycad.blend_ways import (
     Behind,
     Tries,
     TwinTooSlow,
+    Without,
     blend,
     ran_out_of_time,
 )
@@ -364,7 +365,7 @@ ON_PART = (Fillet, Chamfer, Shell, Thread)
 """Steps that only go on faces and edges of their own part."""
 
 
-KINDS: tuple[Kind, ...] = "fillet", "chamfer"
+WITHOUT: tuple[Without, ...] = "fillet", "chamfer", "both"
 
 ROUGH = (
     "There is a crease or notch where this meets other edges. That can matter "
@@ -698,13 +699,13 @@ class _Made:
     marks: tuple[Mark, ...] = ()
     """The threads on it. The solid is the same without them, so the key doesn't have
     them."""
-    twins: "Mapping[Kind, _Made]" = field(default_factory=dict)
-    """The same part without any of its fillets, or without its chamfers. Only those
+    twins: "Mapping[Without, _Made]" = field(default_factory=dict)
+    """The same part without any of its fillets, its chamfers, or both. Only those
     that would be different. They are hardly ever built: see `blend_ways.py`."""
     blend: Kind | None = None
     """What the last step is, if it is one of those."""
 
-    def without(self, kind: Kind) -> "_Made":
+    def without(self, kind: Without) -> "_Made":
         return self.twins.get(kind, self)
 
 
@@ -793,10 +794,9 @@ class _Bench:
     def behind(self, part: _Made, kind: Kind) -> Behind:
         """What a part was like without its fillets, for one that comes next."""
 
-        @cache
-        def sharp() -> NamedSolid | None:
+        def twin(what: Without) -> NamedSolid | None:
             try:
-                return self.solid(part.without(kind))
+                return self.solid(part.without(what))
             except _Astray as error:
                 if ran_out_of_time(error):
                     raise TwinTooSlow from error
@@ -812,7 +812,12 @@ class _Bench:
                 at = at.before
             return found[::-1]
 
-        return Behind(sharp, earlier)
+        @cache
+        def bare() -> NamedSolid | None:
+            other: Kind = "chamfer" if kind == "fillet" else "fillet"
+            return twin("both") if other in part.twins else None
+
+        return Behind(cache(partial(twin, kind)), earlier, bare)
 
     def _find(self, made: _Made) -> NamedSolid | None:
         return self._held.get(made.key) or self.memory.solid(made.key)
@@ -2745,7 +2750,7 @@ class _Builder:
         brought: frozenset[str] = frozenset(),
         marks: Iterable[Mark] = (),
         more: Callable[[], Key] | None = None,
-        on_twin: Callable[[Kind], Callable[[NamedSolid | None], NamedSolid]]
+        on_twin: Callable[[Without], Callable[[NamedSolid | None], NamedSolid]]
         | None = None,
         also: Iterable[_Made] = (),
     ) -> Refused | None:
@@ -2758,9 +2763,9 @@ class _Builder:
         steps = (before.steps if before else frozenset()) | brought | {step.id}
         had = before.marks if before else ()
         own_kind = step.kind if isinstance(step, (Fillet, Chamfer)) else None
-        twins: dict[Kind, _Made] = {}
-        for kind in KINDS:
-            if kind == own_kind:
+        twins: dict[Without, _Made] = {}
+        for kind in WITHOUT:
+            if own_kind and kind in (own_kind, "both"):
                 assert before
                 twins[kind] = before.without(kind)
             elif any(kind in it.twins for it in (before, *also) if it):

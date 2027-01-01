@@ -7,7 +7,7 @@ fillet that takes the edge along, or a step of its own, and only then a smaller 
 """
 
 from collections.abc import Callable, Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import floor, log10
 from typing import Literal, Protocol
 
@@ -165,8 +165,8 @@ class Search:
         if None in found:
             return False
         old = self._behind
-        behind = old and Behind(
-            old.sharp, lambda: [*old.earlier(), *solid.rounded[-1:]]
+        behind = old and replace(
+            old, earlier=lambda: [*old.earlier(), *solid.rounded[-1:]]
         )
         tries = Tries(self._kind, solid, self._keep_going, behind)
         works = tries.why_not([Group(self._size, edges)]) is None

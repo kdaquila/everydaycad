@@ -165,6 +165,19 @@ def test_a_twin_that_took_too_long_is_tried_again():
     assert caught.value.ran_out_of_time
 
 
+def test_a_round_edge_further_away_can_still_be_in_the_way():
+    """A boss covers the foot of the upright edge, so that only starts far above the
+    fillet. Both are on the same wall."""
+    model, part = block()
+    part.fillet(f"{FOOT}l1", 3, name="Foot")
+    beside = part.add_sketch("Beside", on="plate/top")
+    beside.circle(8, at=(48, 12))
+    part.extrude(beside, 12, name="Boss")
+    part.fillet("block/p2", 2, name="Upright")
+    assert model.problems == []
+    assert "upright/side(block/p2)" in side_names(part)
+
+
 def test_a_face_of_a_rescued_fillet_keeps_its_name():
     model, part = block()
     foot = part.fillet(f"{FOOT}l1", 3, name="Foot")
@@ -266,6 +279,21 @@ def test_a_bevel_beside_an_earlier_one():
     part.chamfer(f"{TOP}l3", 5, name="Second")
     assert model.problems == []
     assert "second/side(block/l3+block/top)" in side_names(part)
+
+
+@pytest.mark.parametrize("has_hole", [False, True])
+def test_a_bevel_beside_an_earlier_fillet(has_hole: bool):
+    model, part = block()
+    part.fillet(f"{FOOT}l1", 3, name="Foot")
+    if has_hole:
+        drill(part)
+    before = part.volume
+    part.chamfer("block/p2", 3, name="Upright")
+    assert model.problems == []
+    assert "upright/side(block/p2)" in side_names(part)
+    assert "foot/side(plate/top+block/l1)" in side_names(part)
+    # Its foot is round, so it takes a bit less than the whole length.
+    assert 60 < before - part.volume < 90 + 0.01
 
 
 def test_bevels_that_meet_in_a_line_need_no_note():

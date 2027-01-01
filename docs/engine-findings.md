@@ -179,7 +179,7 @@ So after everything else has failed, it is tried in the other direction, in the 
 
 Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [blend_ways.py](../engine/src/everydaycad/blend_ways.py), for what the tables on [the order](#in-which-order) show: edges at once mostly work, and one after the other often don't. A step now tries all together, then the part as it is, and then a sharp twin. [The decisions](decisions.md) say what each does.
 
-- **The sharp twin** is the part with every step but the fillets, or but the chamfers for a chamfer. It is only built when something needs it, and is remembered like any other part.
+- **The sharp twin** is the part with every step but the fillets, or but the chamfers for a chamfer. If the part has both, one without either is tried last, as a fillet can also be in the way of a bevel. A twin is only built when something needs it, and is remembered like any other part.
 - **Which edge is which** goes by place: some points of the edge on the real part have to be on one edge of the twin. An earlier fillet can have cut a bit off it, or have made it longer, as the wall beside it goes on.
 - **An edge that goes round a rounded corner** is two edges with a sharp corner on the twin. That corner is rounded there first, and then both, so the sliver goes round as well.
 - **The sliver** is the difference between the twin with and without the new fillet. The edges beside it that are round already are rounded on both, which makes a smooth corner. If that can't be put on the part, they are left out, and that leaves the crease or the notch.
@@ -207,7 +207,7 @@ Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [b
 
 - Where the old way works as well, that is 50 and 40 ms. What takes longer is mostly what failed before.
 - The worst took 10 s, as before. In another run that was 15 s and 10 s before. Open CASCADE was stuck in those. The new ways wait for it 3 s at a time and not 8, and the rescue starts nothing new after 4 s.
-- The rescue is only tried where something round is near, or some of the edges are near each other. Without that, a part of 164 steps with a fillet of 40 edges that is too big took 6.6 s to say so, and not 3.0 s as before. Now it is 3.3 s.
+- The rescue is only tried where something round is near or on a face beside the edge, or where some of the edges are near each other. Without that, a part of 164 steps with a fillet of 40 edges that is too big took 6.6 s to say so, and not 3.0 s as before. Now it is 3.3 s.
 
 **Names.** `uv run python tests/test_blend_names.py 0 75 meeting` rounds the edges of one corner in turn, changes sizes and order, and looks up each name from one version in the next. In 672 fillets and chamfers, 307 of them all together, 8,498 edges and 3,612 faces were found, and none in the wrong place.
 

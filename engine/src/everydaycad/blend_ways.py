@@ -16,6 +16,7 @@ Open CASCADE makes every fillet. Here they are only put together.
 
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 from build123d import BoundBox, Edge, Face, Vector, Vertex
 
@@ -32,6 +33,7 @@ from everydaycad.blend import (
     is_sound,
     runs_of,
 )
+from everydaycad.helper import Budget
 from everydaycad.measure import volume
 from everydaycad.naming import NamedSolid, Rounded, adds_up, combine
 
@@ -48,6 +50,8 @@ LESS_PATIENCE = 3
 Nearly all take a few hundredths of a second."""
 
 type Run = tuple[Edge, ...]
+type Without = Kind | Literal["both"]
+"""What a sharp twin is made without."""
 
 
 class TwinTooSlow(Exception):
@@ -72,6 +76,9 @@ class Behind:
     `TwinTooSlow` if there wasn't enough time for it."""
     earlier: Callable[[], Sequence[Rounded]]
     """Those steps, from old to new."""
+    bare: Callable[[], NamedSolid | None] = lambda: None
+    """The part without any fillets or chamfers, if it has both. A bevel can also have a
+    fillet in its way, and the other way round. It can raise the same."""
 
 
 def blend(
@@ -435,16 +442,25 @@ class _Rescue:
     _bases: dict[object, NamedSolid | None] = field(default_factory=dict)
 
     def solid(self) -> NamedSolid | None:
-        part = self.ways.part
         # Otherwise the twin is the same there, and it would fail again.
-        try:
-            twin = self.ways.behind.sharp() if self._is_worth_it() else None
-        except TwinTooSlow:
-            self.ways.note_slow()
+        if not self._is_worth_it():
             return None
-        if twin is None:
-            return None
+        left = budget()
+        for make in (self.ways.behind.sharp, self.ways.behind.bare):
+            try:
+                twin = make()
+            except TwinTooSlow:
+                self.ways.note_slow()
+                continue
+            if twin and (done := self._on(twin, left)):
+                return done
+        return None
+
+    def _on(self, twin: NamedSolid, left: Budget) -> NamedSolid | None:
+        part = self.ways.part
         self.twin = twin
+        self.was_smooth = False
+        self._bases.clear()
         found = [
             _mapped(twin, part, run, it.size) for it in self.runs for run in it.runs
         ]
@@ -452,7 +468,6 @@ class _Rescue:
         if len(picks) < len(found):
             return None
         self.earlier = self._earlier({edge for it in picks for edge in it.edges})
-        left = budget()
         # Smooth corners first. Open CASCADE can't always put those on the part.
         for is_plain in (False, True):
             self.is_plain = is_plain
@@ -467,15 +482,18 @@ class _Rescue:
         return None
 
     def _is_worth_it(self) -> bool:
-        """Whether anything is round already where these edges are to be, or some of
-        them are that near to each other."""
-        names = self.ways.part.names
-        round_ones = [
-            face.bounding_box() for face, own in names.items() if _is_round(own)
-        ]
+        """Whether anything is round already near these edges or on a face beside them,
+        or some of them are that near to each other."""
+        part = self.ways.part
+        found = [face for face, own in part.names.items() if _is_round(own)]
+        ends = {corner for face in found for corner in face.vertices()}
+        round_ones = [face.bounding_box() for face in found]
         before: list[BoundBox] = []
         for it in self.runs:
             for run in it.runs:
+                beside = (face for edge in run for face in part.beside.get(edge, []))
+                if any(not ends.isdisjoint(face.vertices()) for face in beside):
+                    return True
                 own = [edge.bounding_box() for edge in run]
                 others = [*round_ones, *before]
                 if any(_is_near(a, b, 2 * it.size) for a in own for b in others):
