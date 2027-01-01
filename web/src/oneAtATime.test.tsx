@@ -1,5 +1,5 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
 import { useAreas } from "@/area/state";
@@ -191,7 +191,7 @@ const file: EcadFile = {
 };
 const LOST = "documents/d/steps/drawn/on";
 
-beforeEach(() => {
+function startOver() {
   usePlane.setState(usePlane.getInitialState(), true);
   useSketch.setState(useSketch.getInitialState(), true);
   useExtrude.setState(useExtrude.getInitialState(), true);
@@ -212,10 +212,6 @@ beforeEach(() => {
   useImport.setState(useImport.getInitialState(), true);
   useInsert.setState(useInsert.getInitialState(), true);
   useDuplicate.setState(useDuplicate.getInitialState(), true);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => new Promise(() => {})),
-  );
   useMove.setState(useMove.getInitialState(), true);
   useWindow.setState(startingWindow(1366));
   openForTest(file);
@@ -233,9 +229,18 @@ beforeEach(() => {
     },
     showPreview: () => Promise.resolve(null),
   });
+}
+// One window for all tests, as each new one takes longer than most of these do.
+beforeAll(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise(() => {})),
+  );
+  startOver();
   render(<App />);
 });
-afterEach(() => {
+beforeEach(() => act(startOver));
+afterAll(() => {
   cleanup();
   vi.unstubAllGlobals();
 });

@@ -112,9 +112,17 @@ test.each<Light>(["studio", "workshop", "outdoors"])(
 
 const screen = (light: Color) => toneMapped(light).convertLinearToSRGB();
 
+const rooms = new Map<string, ReturnType<typeof pictureOfRoom>>();
+/** The same picture for every look at a room, as it takes a while to work out. */
+function roomOf(light: Light, angle: number) {
+  const known = rooms.get(`${light} ${angle}`) ?? pictureOfRoom(light, angle);
+  rooms.set(`${light} ${angle}`, known);
+  return known;
+}
+
 /** The light of the room from one way, as a part mirrors it. */
 function roomToward(light: Light, toward: Vector3, angle = 0) {
-  const { picture, width, height } = pictureOfRoom(light, angle);
+  const { picture, width, height } = roomOf(light, angle);
   const row = Math.floor((Math.asin(toward.y) / Math.PI + 0.5) * height);
   const column = Math.floor((Math.atan2(toward.z, toward.x) / (2 * Math.PI) + 0.5) * width);
   return new Color().fromArray(picture, (row * width + (column % width)) * 4);
