@@ -126,12 +126,13 @@ const TITLES = {
   elsewhere: "Open from another folder",
   save: "Save draft",
   saveAs: "Save as",
+  picture: "Save picture",
 };
 
-/** Opens a file from the folder or from another one, saves a draft or a copy, or gives the open file another name. */
+/** Opens a file from the folder or from another one, saves a draft, a copy or a picture, or gives the open file another name. */
 export function FileDialog() {
   const dialog = useWindow((state) => state.fileDialog);
-  const isBrowser = dialog === "elsewhere" || dialog === "save" || dialog === "saveAs";
+  const isBrowser = dialog !== undefined && dialog !== "open" && dialog !== "rename";
   return (
     <CommandDialog
       title={TITLES[dialog ?? "open"]}

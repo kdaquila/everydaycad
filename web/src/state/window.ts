@@ -45,7 +45,7 @@ interface WindowState extends Arrangement {
   choosingDocument: boolean;
   showsSettings: boolean;
   /** Which of the windows about files is showing. */
-  fileDialog: "open" | "rename" | "elsewhere" | "save" | "saveAs" | undefined;
+  fileDialog: "open" | "rename" | "elsewhere" | "save" | "saveAs" | "picture" | undefined;
   renamingId: string | undefined;
   /** The combined version whose two sides are showing. */
   comparing: string | undefined;

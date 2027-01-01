@@ -7,6 +7,7 @@ other is in `schema/messages.schema.json`. To add a message, put it there, run
 It listens on this computer only, turns other websites away, and only touches the
 `.ecad.json` files directly inside a folder, and what is in `pictures` and `imports`
 there. That is the folder it was started for, or one that the person at the app chose.
+Only the picture of a snapshot goes in any folder, and never over another file.
 A file that isn't saved yet is a draft, and only in memory. `drafts.py` has those.
 Each page stays with one folder, which is in its address: `/ws?folder=<id>`.
 """
@@ -31,7 +32,7 @@ from aiohttp import WSMsgType, web
 from aiohttp.typedefs import Handler
 from pydantic import Field, TypeAdapter, ValidationError
 
-from everydaycad import format, imports, linework, pictures, worker
+from everydaycad import format, imports, linework, pictures, snapshots, worker
 from everydaycad.browsing import aside, list_folder, path_from, usual_places
 from everydaycad.disk import Busy
 from everydaycad.drafts import Drafts, IsSaved, WentTo, is_draft
@@ -117,6 +118,7 @@ PORT = 4870
 LOOK_EVERY = 0.25  # seconds
 REST_AFTER = 60  # seconds
 RECENT = 5  # folders
+SAVE_PATIENCE = 60  # seconds to write a big picture to a slow drive
 TIDY_EVERY = 15  # seconds
 BIGGEST_MESSAGE = 64 * 1024 * 1024  # bytes, the same as in store.ts
 BUILT_PAGE = Path(__file__).parents[3] / "web" / "dist"
@@ -1107,12 +1109,15 @@ class Folders:
         return web.json_response(_opens(folder, name))
 
     async def list(self, request: web.Request) -> web.StreamResponse:
-        """The folders and files in the folder with this path, for the page's window."""
+        """The folders and files in the folder with this path, for the page's window. Or
+        the pictures, to save another one beside them."""
         _only_from_page(request)
+        is_for_pictures = request.query.get("for") == "pictures"
+        is_listed = pictures.is_plain if is_for_pictures else is_allowed
         try:
             path = await _path_in(request)
             try:
-                found = await aside(lambda: list_folder(path))
+                found = await aside(lambda: list_folder(path, is_listed))
             except (FileNotFoundError, NotADirectoryError):
                 raise NotThere(f"The folder {path} can't be found.") from None
             except OSError as error:
@@ -1164,6 +1169,43 @@ class Folders:
             chosen = _refused(problem)
         return web.json_response(chosen)
 
+    async def save_picture(self, request: web.Request) -> web.StreamResponse:
+        """Save the picture of a snapshot, in any folder that the person picked."""
+        _only_from_page(request)
+        try:
+            # What is sent has the path too, as addresses end up in more places.
+            sent = await request.clone(client_max_size=snapshots.BIGGEST).post()
+        except web.HTTPRequestEntityTooLarge:
+            return web.json_response(_refused(NotThere("The picture is too big.")))
+        except ValueError:
+            raise web.HTTPBadRequest(text="That isn't a picture to save.") from None
+        path, name, picture = (sent.get(key) for key in ("path", "name", "picture"))
+        if not (
+            isinstance(path, str)
+            and isinstance(name, str)
+            and isinstance(picture, web.FileField)
+        ):
+            raise web.HTTPBadRequest(text="That isn't a picture to save.")
+        try:
+            folder = _path_of(path)
+            try:
+                await aside(
+                    lambda: snapshots.save(folder, name, picture.file.read()),
+                    SAVE_PATIENCE,
+                )
+            except snapshots.NotSaved as error:
+                is_taken = isinstance(error, snapshots.NameTaken)
+                refused = _refused(NotThere(str(error)))
+                return web.json_response({**refused, "isTaken": is_taken})
+            except (FileNotFoundError, NotADirectoryError):
+                raise NotThere(f"The folder {folder} can't be found.") from None
+            except OSError as error:
+                why = error.strerror or error
+                raise NotThere(f"It can't be saved in {folder}: {why}.") from None
+        except NotThere as problem:
+            return web.json_response(_refused(problem))
+        return web.json_response({"kind": "saved", "path": _shown(folder)})
+
     async def _is_folder(self, path: Path) -> bool:
         try:
             return await aside(path.is_dir)
@@ -1200,7 +1242,11 @@ class Folders:
 
 
 async def _path_in(request: web.Request) -> Path:
-    path = path_from(await request.text())
+    return _path_of(await request.text())
+
+
+def _path_of(text: str) -> Path:
+    path = path_from(text)
     if path is None:
         example = "C:\\my\\parts" if sys.platform == "win32" else "/home/me/parts"
         raise NotThere(f"Type the whole path, such as {example}.")
@@ -1275,6 +1321,7 @@ def make_app(
     app.router.add_post("/folders/list", folders.list)
     app.router.add_post("/folders/places", folders.places)
     app.router.add_post("/folders/open", folders.open)
+    app.router.add_post("/folders/picture", folders.save_picture)
     app.router.add_get("/folders/{id}", folders.look)
     inside = folders.inside
     app.router.add_get("/pictures/{name}", inside(Server.get_picture))

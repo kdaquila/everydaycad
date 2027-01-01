@@ -18,14 +18,16 @@ interface Folder {
   id: string;
   name: string;
 }
-interface Refused {
+export interface Refused {
   kind: "refused";
   problem: string;
   isGone?: boolean;
+  /** Whether there is a file with that name already. */
+  isTaken?: boolean;
 }
 type Reply = { kind: "opens"; folder: Folder; file: string | null } | Refused;
 
-/** What is in one folder. Files are only the ones that EverydayCAD can open. */
+/** What is in one folder. Files are only the ones that EverydayCAD can open, or only pictures. */
 export interface Listing {
   kind: "lists";
   path: string;
@@ -105,18 +107,20 @@ async function goOn(asking: Promise<Reply>): Promise<Reply | undefined> {
 }
 
 /** Paths go in the body, as addresses end up in more places. */
-const post = <T>(address: string, body = "") => ask<T>(address, { method: "POST", body });
+export const send = <T>(address: string, body: string | FormData = "") =>
+  ask<T>(address, { method: "POST", body });
 
-export const listFolder = (path: string) => post<Listing>("/folders/list", path);
+export const listFolder = (path: string, isForPictures = false) =>
+  send<Listing>(`/folders/list${isForPictures ? "?for=pictures" : ""}`, path);
 
 export async function quickPlaces(): Promise<Places> {
-  const places = await post<Places & { kind: "places" }>("/folders/places");
+  const places = await send<Places & { kind: "places" }>("/folders/places");
   return places.kind === "refused" ? { usual: [], recent: [] } : places;
 }
 
 /** Opens a file or a folder anywhere on this computer. Gives back why it didn't work, if it didn't. */
 export async function openPath(path: string) {
-  const reply = await goOn(post<Reply>("/folders/open", path));
+  const reply = await goOn(send<Reply>("/folders/open", path));
   return reply?.kind === "refused" ? reply.problem : undefined;
 }
 

@@ -12,6 +12,9 @@ import {
   browseTo,
   browseUp,
   callIt,
+  chooseKind,
+  isFileHere,
+  kindNow,
   openLine,
   openThisFolder,
   openTyped,
@@ -19,7 +22,8 @@ import {
   useBrowsing,
   whyNotCalled,
 } from "@/leaving/browsing";
-import { isFile, isPath, pathOf } from "@/leaving/folders";
+import { isPath, pathOf } from "@/leaving/folders";
+import { kindName } from "@/leaving/pictures";
 import { Input } from "@/components/ui/input";
 import { Icon } from "@/pieces/Icon";
 import { useSaving } from "@/state/askToSave";
@@ -75,27 +79,27 @@ const matches = (name: string, text: string) => name.toLowerCase().includes(text
 
 /** What is in the folder, or what a path leads to that someone types. */
 function Lines({ goOn }: { goOn: (go: () => void) => void }) {
-  const { listing, lines, text, called } = useBrowsing();
+  const { listing, lines, text, called, toSave } = useBrowsing();
   const isSaving = called !== undefined;
   if (isPath(text)) {
     const path = pathOf(text);
     return (
       <CommandItem value="typed" onSelect={() => goOn(() => openTyped(path))}>
-        <Icon name={isFile(path) ? "file" : "folder"} />
+        <Icon name={isFileHere(path) ? (toSave ? "picture" : "file") : "folder"} />
         <span className="truncate">
-          {isFile(path) && !isSaving ? "Open" : "Go to"} {path}
+          {isFileHere(path) && !isSaving ? "Open" : "Go to"} {path}
         </span>
       </CommandItem>
     );
   }
   const shown = lines
-    .map((line) => ({ line, name: line.isFolder ? line.name : shortName(line.name) }))
+    .map((line) => ({ line, name: line.isFolder || toSave ? line.name : shortName(line.name) }))
     .filter(({ name }) => matches(name, text.trim()));
   return (
     <>
       {shown.map(({ line, name }) => (
         <CommandItem key={line.id} value={line.id} onSelect={() => goOn(() => openLine(line))}>
-          <Icon name={line.isFolder ? "folder" : "file"} />
+          <Icon name={line.isFolder ? "folder" : toSave ? "picture" : "file"} />
           <span className="truncate">{name}</span>
         </CommandItem>
       ))}
@@ -103,21 +107,48 @@ function Lines({ goOn }: { goOn: (go: () => void) => void }) {
         <CommandEmpty>
           {lines.length
             ? "Nothing here has that name."
-            : "There are no folders or EverydayCAD files in here."}
+            : `There are no folders or ${toSave ? "pictures" : "EverydayCAD files"} in here.`}
         </CommandEmpty>
       )}
     </>
   );
 }
 
-/** The name for the draft or the copy, and the button that makes a file of it in the folder that is shown. */
+/** The type of a picture. */
+function KindChoice() {
+  const { toSave } = useBrowsing();
+  const kind = useBrowsing(kindNow);
+  if (!toSave) return null;
+  return (
+    <select
+      aria-label="Type"
+      className="h-control rounded-control border border-border bg-input px-1.5 text-text"
+      value={kind}
+      onKeyDown={keepKeys}
+      onChange={({ target }) => {
+        const chosen = toSave.kinds.find((each) => each === target.value);
+        if (chosen) chooseKind(chosen);
+      }}
+    >
+      {toSave.kinds.map((each) => (
+        <option key={each} value={each}>
+          {kindName(each)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The name for the draft, the copy or the picture, and the button that makes a file of it in the folder that is shown. */
 function SaveRow() {
-  const { called = "", listing, busy } = useBrowsing();
+  const { called = "", listing, busy, isUntouched } = useBrowsing();
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  // The name of a picture is only there after a moment, and is another one in another folder.
+  const offered = isUntouched ? called : undefined;
   useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
+    if (offered && document.activeElement === input.current) input.current?.select();
+  }, [offered]);
   return (
     <form
       className="flex shrink-0 items-center gap-2 max-sm:w-full"
@@ -137,6 +168,7 @@ function SaveRow() {
         value={called}
         onChange={(event) => callIt(event.target.value)}
       />
+      <KindChoice />
       <OwnButton
         type="submit"
         variant="main"
@@ -148,9 +180,9 @@ function SaveRow() {
   );
 }
 
-/** Goes through the folders of this computer, to open a file, to work in one, or to save a draft or a copy. */
+/** Goes through the folders of this computer, to open a file, to work in one, or to save a draft, a copy or a picture. */
 export function FolderBrowser() {
-  const { listing, text, chosen, problem, busy, called, isUntouched } = useBrowsing();
+  const { listing, text, chosen, problem, busy, called, isUntouched, toSave } = useBrowsing();
   const why = useSaving((state) => state.why);
   const isCopy = useWindow((state) => state.fileDialog === "saveAs");
   const isSaving = called !== undefined;
@@ -164,7 +196,15 @@ export function FolderBrowser() {
   };
   return (
     <Command
-      label={isCopy ? "Save as" : isSaving ? "Save draft" : "Open from another folder"}
+      label={
+        toSave
+          ? "Save picture"
+          : isCopy
+            ? "Save as"
+            : isSaving
+              ? "Save draft"
+              : "Open from another folder"
+      }
       loop
       shouldFilter={false}
       value={chosen}
@@ -173,10 +213,12 @@ export function FolderBrowser() {
     >
       {isSaving && (
         <p className="px-2.5 pt-1 pb-2">
-          {isCopy
-            ? "Pick a folder or another name for the copy. You go on in the copy, and the file that is open now stays as it is."
-            : (why ??
-              "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too.")}
+          {toSave
+            ? "Pick a folder and a name. All of the picture is saved, in full size, as it was when this window opened."
+            : isCopy
+              ? "Pick a folder or another name for the copy. You go on in the copy, and the file that is open now stays as it is."
+              : (why ??
+                "Pick a folder and a name. From then on it saves by itself, and agents and Python can work on it too.")}
         </p>
       )}
       <CommandInput

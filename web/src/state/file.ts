@@ -59,7 +59,7 @@ export const openFile = () => useServer.getState().file;
 
 const ENDING = ".ecad.json";
 /** The names in the history are longer, and they have to fit on the disk too. */
-const LONGEST_NAME = 150;
+export const LONGEST_NAME = 150;
 /** A file's name the way people see it. */
 export const shortName = (name: string) =>
   isDraft(name) ? "the draft" : name.replace(/\.ecad\.json$/, "");
@@ -276,13 +276,13 @@ export function goBackTo(file: EcadFile, note: string) {
 export const fullName = (typed: string) => `${shortName(typed.trim())}${ENDING}`;
 
 /** What is wrong with a name for a file, beside others that are there, or nothing. */
-export function fileNameProblem(typed: string, others: string[]) {
+export function fileNameProblem(typed: string, others: string[], full = fullName) {
   const name = typed.trim();
   if (!name) return "Type a name.";
   if (/[<>:"/\\|?*]/.test(name)) return 'Leave out < > : " / \\ | ? and *.';
   if (name.startsWith(".")) return "Don't start with a dot.";
   if (name.length > LONGEST_NAME) return `Use a shorter name, of ${LONGEST_NAME} letters at most.`;
-  if (others.some((file) => file.toLowerCase() === fullName(name).toLowerCase()))
+  if (others.some((file) => file.toLowerCase() === full(name).toLowerCase()))
     return "There's already a file with this name.";
   return undefined;
 }

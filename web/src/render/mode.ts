@@ -1,10 +1,13 @@
 import { mustWait } from "@/saving/panels";
-import { download, fileNameFor } from "@/export/mode";
+import { fileNameFor } from "@/export/mode";
 import { isSame } from "@/isSame";
+import { startSavingPicture } from "@/leaving/browsing";
+import { withoutEnding } from "@/leaving/pictures";
 import { shownParts } from "@/model/open";
 import { type VisiblePart, visibleParts, wholeParts } from "@/section/shown";
+import { isDraft } from "@/server/drafts";
 import { useServer } from "@/server/store";
-import { currentDocument, useFile, whyNoDocument } from "@/state/file";
+import { currentDocument, shortName, useFile, whyNoDocument } from "@/state/file";
 import { say } from "@/state/window";
 import { measure } from "@/view/RealLights";
 import { widened } from "@/view/orbit";
@@ -254,18 +257,21 @@ export function choose(chosen: { samples: number } | { denoise: boolean }) {
   else if ("denoise" in chosen) tracing?.aim({ samples: stoppedAt, denoise: chosen.denoise });
 }
 
+/** Asks for a name and a folder for what shows now. It can go on getting better meanwhile. */
 export function savePicture() {
   const { render } = get();
   if (render?.shown === undefined) return;
-  const name = fileNameFor(currentDocument()?.name ?? "Snapshot", "png");
-  render.picture.toBlob((data) => {
-    if (!data) {
-      say("The browser couldn't make a PNG of it.");
-      return;
-    }
-    download(data, name);
-    say(`Saved the picture. It's in your browser's downloads as ${name}.`);
-  }, "image/png");
+  const copy = document.createElement("canvas");
+  copy.width = render.picture.width;
+  copy.height = render.picture.height;
+  copy.getContext("2d")?.drawImage(render.picture, 0, 0);
+  const { name } = useServer.getState();
+  // A draft has no name of its own yet.
+  const own =
+    name && !isDraft(name)
+      ? shortName(name)
+      : withoutEnding(fileNameFor(currentDocument()?.name ?? "Snapshot", "png"));
+  startSavingPicture(copy, own);
 }
 
 // It is a picture of one document. Another one needs another picture.

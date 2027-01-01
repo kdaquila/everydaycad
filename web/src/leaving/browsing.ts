@@ -19,10 +19,21 @@ import {
   type Places,
   quickPlaces,
 } from "./folders";
+import {
+  isPicture,
+  keepPicture,
+  type Kind,
+  kindIn,
+  kindsHere,
+  lastPicture,
+  nextName,
+  sendPicture,
+  withoutEnding,
+} from "./pictures";
 
 /*
  * The window that goes through the folders of this computer: which one it shows, and what happens. It
- * opens files, and gives a draft or a copy its name and place.
+ * opens files, and gives a draft, a copy or the picture of a snapshot its name and place.
  */
 
 export interface Line {
@@ -32,11 +43,28 @@ export interface Line {
   isFolder: boolean;
 }
 
+/** The picture of a snapshot that is being saved. */
+interface ToSave {
+  /** As it showed when the window was opened. */
+  picture: HTMLCanvasElement;
+  /** What it was made of, to tell its names from those for other files. */
+  of: string;
+  /** What to call the first one. */
+  own: string;
+  /** What the last one was called. */
+  last: string | undefined;
+  /** The types that there are to choose from. */
+  kinds: Kind[];
+  kind: Kind;
+}
+
 interface Browsing {
-  /** The name for the draft or the copy that is being saved. Without one, this opens files. */
+  /** The name for what is being saved. Without one, this opens files. */
   called: string | undefined;
-  /** Whether it still has the name that it started with. That one is taken, which is no news yet. */
+  /** Whether nobody has typed a name yet. Save as starts with one that is taken, which is no news. */
   isUntouched: boolean;
+  /** Without one, it is a draft or a copy. */
+  toSave: ToSave | undefined;
   places: Places;
   /** Stays until the next folder is there. */
   listing: Listing | undefined;
@@ -51,6 +79,7 @@ interface Browsing {
 const start: Browsing = {
   called: undefined,
   isUntouched: true,
+  toSave: undefined,
   places: { usual: [], recent: [] },
   listing: undefined,
   lines: [],
@@ -79,7 +108,7 @@ async function wait<T>(busy: string, ask: () => Promise<T>): Promise<T | undefin
 
 /** Shows this folder, with the line of the folder that someone came from ready. */
 export async function browseTo(path: string, from?: string) {
-  const answer = await wait(`Looking in ${path}…`, () => listFolder(path));
+  const answer = await wait(`Looking in ${path}…`, () => listFolder(path, Boolean(get().toSave)));
   if (answer?.kind === "refused") set({ problem: answer.problem });
   if (answer?.kind !== "lists") return;
   const lines = [
@@ -88,6 +117,7 @@ export async function browseTo(path: string, from?: string) {
   ];
   const old = lines.find((line) => line.isFolder && joined(answer.path, line.name) === from);
   set({ listing: answer, lines, text: "", chosen: (old ?? lines[0])?.id ?? "" });
+  offerName();
 }
 
 export function browseUp() {
@@ -105,18 +135,22 @@ export function openLine({ name, isFolder }: Line) {
   if (!listing) return;
   const path = joined(listing.path, name);
   if (!isFolder && get().called !== undefined) {
-    callIt(shortName(name));
+    callIt(get().toSave ? name : shortName(name));
     return;
   }
   void (isFolder ? browseTo(path) : open(path));
 }
 
+/** Whether this path leads to a file of the kind that the window is for. */
+export const isFileHere = (path: string) => (get().toSave ? isPicture(path) : isFile(path));
+
 export function openTyped(path: string) {
-  if (!isFile(path)) void browseTo(path);
+  if (!isFileHere(path)) void browseTo(path);
   else if (get().called === undefined) void open(path);
   else {
     const at = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
-    callIt(shortName(path.slice(at)));
+    const name = path.slice(at);
+    callIt(get().toSave ? name : shortName(name));
     void browseTo(path.slice(0, at));
   }
 }
@@ -126,16 +160,66 @@ export function openThisFolder() {
   if (listing) void open(listing.path);
 }
 
-// Saving a draft or a copy
+// Saving a draft, a copy or a picture
 
 export const callIt = (called: string) => set({ called, isUntouched: false, problem: undefined });
 
+const filesIn = (lines: Line[]) => lines.filter((line) => !line.isFolder).map(({ name }) => name);
+
 /** What is wrong with the name, in the folder that is shown. */
-export function whyNotCalled({ called = "", lines } = get()) {
-  return fileNameProblem(
-    called,
-    lines.filter((line) => !line.isFolder).map(({ name }) => name),
-  );
+export function whyNotCalled({ called = "", lines, toSave } = get()) {
+  return fileNameProblem(called, filesIn(lines), toSave ? pictureName : fullName);
+}
+
+/** The next name that is free in this folder, until someone types another one. */
+function offerName() {
+  const { toSave, isUntouched, lines } = get();
+  if (toSave && isUntouched) set({ called: nextName(toSave.own, toSave.last, filesIn(lines)) });
+}
+
+/** The type of the picture. An ending that someone types counts more than what was chosen before. */
+export function kindNow({ toSave, called = "" } = get()): Kind {
+  const typed = kindIn(called);
+  return typed && toSave?.kinds.includes(typed) ? typed : (toSave?.kind ?? "png");
+}
+
+export function chooseKind(kind: Kind) {
+  const { toSave, called = "" } = get();
+  if (!toSave) return;
+  keepPicture({ kind });
+  const name = kindIn(called) ? withoutEnding(called.trim()) : called;
+  set({ toSave: { ...toSave, kind }, called: name, problem: undefined });
+}
+
+/** With the ending, also when that was typed. */
+function pictureName(typed: string) {
+  const kind = kindNow();
+  const name = typed.trim();
+  return kindIn(name) === kind ? name : `${name}.${kind}`;
+}
+
+async function savePicture({ picture, of }: ToSave, folder: string, called: string) {
+  const name = pictureName(called);
+  const kind = kindNow();
+  const saving = sendPicture(folder, name, picture, kind);
+  await wait(`Saving ${name}…`, () => saving);
+  // Someone can have closed the window meanwhile. It is saved all the same, or not.
+  const answer = await saving;
+  const isOpen = get().toSave?.picture === picture;
+  if (answer.kind === "refused") {
+    if (!isOpen) say(answer.problem);
+    // Something else has put it there since, so it goes in the list, and the next name is offered.
+    else if (answer.isTaken) {
+      const line = { id: `taken ${name}`, name, isFolder: false };
+      if (get().listing?.path === folder) set({ lines: [...get().lines, line] });
+      offerName();
+    }
+    if (isOpen) set({ problem: answer.problem });
+    return;
+  }
+  keepPicture({ folder: answer.path, kind, name: withoutEnding(name), of });
+  if (isOpen) useWindow.setState({ fileDialog: undefined });
+  say(`Saved the picture as ${name}, in ${answer.path}.`);
 }
 
 /** Whether something isn't in the file yet, as the server or the engine is still at it. */
@@ -151,11 +235,15 @@ async function copyTo(path: string, name: string) {
 }
 
 export async function saveHere() {
-  const { listing, called = "", busy } = get();
+  const { listing, called = "", busy, toSave } = get();
   if (!listing || busy) return;
   const problem = whyNotCalled();
   if (problem) {
     set({ problem });
+    return;
+  }
+  if (toSave) {
+    await savePicture(toSave, listing.path, called);
     return;
   }
   const name = fullName(called);
@@ -190,11 +278,34 @@ export function startSaveAs() {
 /** Opens the window to look for a file. */
 export const startBrowsing = () => useWindow.setState({ fileDialog: "elsewhere" });
 
-/** At the folder that this page works in. */
-function begin(called?: string) {
-  set({ ...start, called }, true);
+/** Asks where to save this picture of the open file. `own` is what to call the first one. */
+export function startSavingPicture(picture: HTMLCanvasElement, own: string) {
+  const { folder, name } = useServer.getState();
+  const of = `${folder}/${name}`;
+  const last = lastPicture();
+  const kinds = kindsHere();
+  const toSave = {
+    picture,
+    of,
+    own,
+    last: last.of === of ? last.name : undefined,
+    kinds,
+    kind: kinds.includes(last.kind) ? last.kind : "png",
+  } as const;
+  set({ ...start, called: "", toSave }, true);
+  useWindow.setState({ fileDialog: "picture" });
+}
+
+/** At the folder that this page works in, or at this one if it is still there. */
+function begin(called?: string, toSave?: ToSave, folder?: string) {
+  set({ ...start, called, toSave }, true);
   const here = useServer.getState().folderPath;
-  if (here) void browseTo(here);
+  if (folder && folder !== here)
+    void browseTo(folder).then(() => {
+      const { listing, busy, toSave: now } = get();
+      if (here && now === toSave && !listing && !busy) void browseTo(here);
+    });
+  else if (here) void browseTo(here);
   const before = asked;
   void quickPlaces().then((places) => {
     set({ places });
@@ -204,7 +315,7 @@ function begin(called?: string) {
 }
 
 const isBrowsing = (dialog?: string) =>
-  dialog === "elsewhere" || dialog === "save" || dialog === "saveAs";
+  dialog === "elsewhere" || dialog === "save" || dialog === "saveAs" || dialog === "picture";
 
 useWindow.subscribe(({ fileDialog: now }, { fileDialog: before }) => {
   if (now === before) return;
@@ -212,7 +323,9 @@ useWindow.subscribe(({ fileDialog: now }, { fileDialog: before }) => {
     // Closing the window also stops what was still being opened. A draft can still get saved.
     asked += 1;
     giveUp();
+    if (before === "picture") set({ toSave: undefined });
   }
+  if (now === "picture") begin("", get().toSave, lastPicture().folder);
   if (now === "elsewhere") begin();
   if (now === "save") begin("");
   if (now === "saveAs") begin(shortName(useServer.getState().name ?? ""));

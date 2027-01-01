@@ -1,7 +1,8 @@
 """What the page's window for picking a file shows: one folder at a time.
 
-It only tells the names of folders and of `.ecad.json` files. Nothing here says whether
-there are other files, or what is in one.
+It only tells the names of folders and of `.ecad.json` files, or of pictures in the
+window that saves one. Nothing here says whether there are other files, or what is in
+one.
 """
 
 import asyncio
@@ -35,7 +36,7 @@ class NoAnswer(OSError):
 _waiting = threading.BoundedSemaphore(MOST_WAITING)
 
 
-async def aside[R](work: Callable[[], R]) -> R:
+async def aside[R](work: Callable[[], R], patience: float | None = None) -> R:
     """Do this in a thread of its own. One that is stuck then never takes the place of
     saving and the like, and never keeps the server from stopping."""
     if not _waiting.acquire(blocking=False):
@@ -64,7 +65,7 @@ async def aside[R](work: Callable[[], R]) -> R:
 
     threading.Thread(target=carry_out, daemon=True).start()
     try:
-        return await asyncio.wait_for(done, PATIENCE)
+        return await asyncio.wait_for(done, patience or PATIENCE)
     except TimeoutError:
         raise NoAnswer from None
 
@@ -91,7 +92,7 @@ class Listing:
     """Whether there is more than this."""
 
 
-def list_folder(folder: Path) -> Listing:
+def list_folder(folder: Path, is_listed: Callable[[str], bool] = is_allowed) -> Listing:
     """Hidden ones are left out, but can still be typed."""
     folders: list[str] = []
     files: list[str] = []
@@ -107,7 +108,7 @@ def list_folder(folder: Path) -> Listing:
                     continue
                 if entry.is_dir():
                     folders.append(entry.name)
-                elif is_allowed(entry.name) and entry.is_file(follow_symlinks=False):
+                elif is_listed(entry.name) and entry.is_file(follow_symlinks=False):
                     files.append(entry.name)
             except OSError:  # It is just gone, or not for this user.
                 continue

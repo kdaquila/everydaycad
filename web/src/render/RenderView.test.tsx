@@ -11,6 +11,7 @@ import { solidForTest } from "@/model/solidForTest";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import { openForTest } from "@/state/openForTest";
+import { useBrowsing } from "@/leaving/browsing";
 import { startingWindow, useWindow } from "@/state/window";
 import { goTo, switchEdge } from "@/cameras/mode";
 import { poseOf } from "@/cameras/pose";
@@ -158,7 +159,7 @@ test("the settings come first, and the view is free until Start", async () => {
   expect(useView.getState().shading).toBe("realistic");
   const startButton = bar().getByRole("button", { name: "Start" });
   await vi.waitFor(() => expect(document.activeElement).toBe(startButton));
-  expect(bar().queryByRole("button", { name: "Save PNG" })).toBeNull();
+  expect(bar().queryByRole("button", { name: "Save picture…" })).toBeNull();
   expect(screen.getByRole("region", { name: "View cube" })).toBeTruthy();
 
   for (const id of ["top", "zoomToFit", "outdoors", "section", "saveCamera", "extrude"] as const)
@@ -257,7 +258,7 @@ test("the 3D view shows until the first picture is there", async () => {
   act(() => tell.onProgress("rendering", 5));
   expect(status()).toBe("5 of 64 samples");
   expect(isSeen()).toBe(false);
-  expect(bar().getByRole("button", { name: "Save PNG" }).ariaDisabled).toBe("true");
+  expect(bar().getByRole("button", { name: "Save picture…" }).ariaDisabled).toBe("true");
   act(() => tell.onPicture(canvas, 8));
   expect(isSeen()).toBe(true);
   act(() => {
@@ -430,22 +431,20 @@ test("samples and Denoise can change while it runs, and the picture stays", asyn
   expect(isSeen()).toBe(true);
 });
 
-test("Save PNG saves it under the name of the document", async () => {
-  const saved: string[] = [];
-  URL.createObjectURL = () => "blob:test";
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click(
-    this: HTMLAnchorElement,
-  ) {
-    saved.push(this.download);
-  });
-  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((give) =>
-    give(new Blob(["picture"])),
-  );
+test("Save picture asks where, for what shows now", async () => {
   const tell = await start();
   act(() => tell.onPicture(canvas, 8));
-  await press("Save PNG");
-  expect(saved).toEqual(["Hinge.png"]);
-  expect(useWindow.getState().notice).toContain("Hinge.png");
+  const { picture } = useRender.getState().render!;
+  await press("Save picture…");
+  expect(useWindow.getState().fileDialog).toBe("picture");
+  // It is a copy, as the snapshot goes on getting better behind the window.
+  const { toSave } = useBrowsing.getState();
+  expect(toSave?.own).toBe("test");
+  expect(toSave?.picture).not.toBe(picture);
+  expect([toSave?.picture.width, toSave?.picture.height]).toEqual([picture.width, picture.height]);
+  expect(useRender.getState().render?.stage).toBe("preparing");
+  act(() => useWindow.setState({ fileDialog: undefined }));
+  expect(useBrowsing.getState().toSave).toBeUndefined();
 });
 
 test("when the parts change, it says so and can be made again", async () => {
