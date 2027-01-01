@@ -79,7 +79,7 @@ Run `uv run --project ../everydaycad/engine python -m everydaycad` and read the 
 
 The second hole appears in the app by itself. A line at the top says who did it and what changed, with an Undo button.
 
-The agent can only see what is saved, so save a new part before you ask about it. To show it which face or edge you mean, click that in the app, then **Copy name** in the Edit menu, and paste it in the chat.
+The agent can only see what is saved, so save a new part before you ask about it. **Copy file path**, in the File menu, copies where the open file is, to paste in the chat. To show it which face or edge you mean, click that in the app, then **Copy name** in the Edit menu, and paste it in the chat.
 
 ## Run a Python script
 

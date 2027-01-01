@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /* ---------- icons ---------- */
 const box = '<path d="M3 7l7-4 7 4v7l-7 4-7-4zM3 7l7 4 7-4M10 11v7"/>';
 const I = {
-  camera: '<path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z"/><circle class="f" cx="10" cy="11" r="3"/>', rename: '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
+  copy: '<path d="M7 7h9v9H7z"/><path d="M13 7V4H4v9h3"/>', camera: '<path d="M2.5 6.5h3L7 4h6l1.5 2.5h3V16h-15z"/><circle class="f" cx="10" cy="11" r="3"/>', rename: '<path d="M4 16l1-4 8-8 3 3-8 8z"/>',
   select: '<path d="M5 3l10 7-5 1-2 5z"/>',
   sketch: '<path d="M3 13l5-9 9 3-4 9z"/><path class="f" d="M9 11l5-5 2 2-5 5H9z"/>',
   rect: '<path d="M4 5h12v10H4z"/><circle class="f" cx="4" cy="5" r="1.6"/><circle class="f" cx="16" cy="15" r="1.6"/>',
@@ -175,7 +175,7 @@ function useField(r) { if (!r.make) return r.src; file().vars.push({ id: uid(), 
 const stub = (id, name, menu, icon = id) => ({ id, name, menu, icon, stub: 1 });
 const way = (shape, id, name, icon) => ({ ...stub(id, name, 'Create', icon), shape });
 const A = [
-  { id: 'newdoc', name: 'New document', where: 'Documents', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } }, { ...stub('saveas', 'Save as…', 'File', 'save'), key: 'Ctrl Shift S' }, '-',
+  { id: 'newdoc', name: 'New document', where: 'Documents', icon: 'file', run: newDoc }, '-', stub('open', 'Open file…', 'File', 'file'), stub('copypath', 'Copy file path', 'File', 'copy'), { id: 'save', name: 'Save', menu: 'File', key: 'Ctrl S', run: () => { S.dirty = false; drawTop(); say("Marked as saved. This mockup doesn't really store files."); } }, { ...stub('saveas', 'Save as…', 'File', 'save'), key: 'Ctrl Shift S' }, '-',
   stub('import', 'Import from another file…', 'File', 'insert'), '-', stub('step', 'Export STEP…', 'File', 'file'), stub('gltf', 'Export glTF…', 'File', 'file'), stub('stl', 'Export STL or 3MF…', 'File', 'file'),
   { id: 'undo', name: 'Undo', menu: 'Edit', key: 'Ctrl Z', run: () => undo('u', 'r') }, { id: 'redo', name: 'Redo', menu: 'Edit', key: 'Ctrl Y', run: () => undo('r', 'u') },
   { id: 'del', name: 'Delete', menu: 'Edit', key: 'Del', run: del },

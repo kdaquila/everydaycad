@@ -64,6 +64,7 @@ import { isGroundOn, switchGround, whyNotGround } from "@/grouping/ground";
 import { startRigidGroup, whyNotRigidGroup } from "@/grouping/mode";
 import { isGrouping } from "@/grouping/state";
 import { startBrowsing, startSaveAs } from "@/leaving/browsing";
+import { copyPath, whyNotCopyPath } from "@/leaving/copyPath";
 import { isEnding, putBack, switchMove, whyNotMove, whyNotPutBack } from "@/move/mode";
 import { isMoving } from "@/move/state";
 import { type Kind, usePlane } from "@/plane/state";
@@ -310,6 +311,16 @@ const list = [
     icon: "rename",
     whyNot: whyNotRenameFile,
     run: () => useWindow.setState({ fileDialog: "rename" }),
+  },
+  {
+    id: "copyPath",
+    name: "Copy file path",
+    menu: "File",
+    icon: "copy",
+    help: "Copies where the open file is on this computer. Paste it into a chat to tell an agent which file to work on.",
+    also: "folder location agent",
+    whyNot: whyNotCopyPath,
+    run: copyPath,
   },
   {
     id: "save",

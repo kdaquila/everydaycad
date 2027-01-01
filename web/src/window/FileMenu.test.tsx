@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { App } from "@/App";
+import { commandOf, whyNotRun } from "@/commands/commands";
 import { browser } from "@/leaving/folders";
+import { DRAFT } from "@/server/drafts";
 import { useServer } from "@/server/store";
 import { newFile } from "@/state/edits";
 import { openForTest } from "@/state/openForTest";
@@ -145,6 +147,53 @@ test("a file that can't be saved can't be renamed, and says so", async () => {
   expect(useWindow.getState().fileDialog).toBeUndefined();
 });
 
+const copied = () => navigator.clipboard.readText();
+const pathLine = () => screen.findByRole("menuitem", { name: "Copy file path" });
+
+test.each([
+  ["C:\\cad", "C:\\cad\\test.ecad.json"],
+  ["C:\\", "C:\\test.ecad.json"],
+  ["/cad/parts", "/cad/parts/test.ecad.json"],
+])("copies the path of a file in %s from both menus", async (folderPath, path) => {
+  act(() => useServer.setState({ folderPath }));
+  await openMenu("File: test");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(await screen.findByText(`Copied ${path}.`)).toBeDefined();
+  expect(await copied()).toBe(path);
+
+  await navigator.clipboard.writeText("");
+  act(() => screen.getByRole("menuitem", { name: "File" }).focus());
+  await user.keyboard("{Enter}");
+  await user.click(await pathLine());
+  await waitFor(async () => expect(await copied()).toBe(path));
+});
+
+test("says that the file is behind, when the bar says that it isn't saved", async () => {
+  act(() => useServer.setState({ folderPath: "/cad", saved: false }));
+  await openMenu("File: test");
+  await user.click(await pathLine());
+  expect(await screen.findByText("Copied /cad/test.ecad.json.")).toBeDefined();
+
+  act(() => useServer.setState({ stuck: true }));
+  await openMenu("File: test");
+  await user.click(await pathLine());
+  const said = "Copied /cad/test.ecad.json. The file doesn't have the latest changes yet.";
+  expect(await screen.findByText(said)).toBeDefined();
+  expect(await copied()).toBe("/cad/test.ecad.json");
+});
+
+test("a draft has no path to copy yet, and says so", async () => {
+  await navigator.clipboard.writeText("before");
+  act(() => useServer.setState({ name: DRAFT, folderPath: "/cad" }));
+  await openMenu("Unsaved draft");
+  expect((await lines()).slice(0, 2)).toEqual(["SaveCtrl+S", "Copy file path"]);
+  const line = await pathLine();
+  expect(line).toHaveProperty("ariaDisabled", "true");
+  await user.click(line);
+  expect(whyNotRun(commandOf("copyPath"))).toBe("Save the draft first.");
+  expect(await copied()).toBe("before");
+});
+
 /** Another file, as if it was opened. */
 const openAs = (name: string) => act(() => useServer.setState({ name, file: newFile(name) }));
 
@@ -164,7 +213,13 @@ test("lists the files that were open before, with their folders", async () => {
   for (const name of files("test")) openAs(name);
 
   await openMenu("File: test, in the folder here");
-  const own = ["Rename file…", "Open file…", "New draft", "Open from another folder…"];
+  const own = [
+    "Rename file…",
+    "Copy file path",
+    "Open file…",
+    "New draft",
+    "Open from another folder…",
+  ];
   expect(await lines()).toEqual([
     ...own,
     "test, in there",

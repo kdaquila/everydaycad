@@ -316,6 +316,10 @@ export function hasUnsavedDraft({ name, file } = useServer.getState()) {
   return !isSame(rest, EMPTY);
 }
 
+/** Whether something is in the way of saving. Every change takes a moment to save, and that isn't it. */
+export const isNotSaved = ({ saved, stuck, connection } = useServer.getState()) =>
+  !saved && (stuck || connection !== "connected");
+
 /** What new files are in. */
 let newUnit: LengthUnit = "mm";
 const emptyFile = () => edits.changeUnit(EMPTY, newUnit);
