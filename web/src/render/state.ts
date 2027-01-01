@@ -15,6 +15,8 @@ export interface Render {
   samples: number;
   /** Samples in the picture that shows. Without one, the 3D view still does. */
   shown: number | undefined;
+  /** How many samples there were at Stop. It stays at those until it goes on. */
+  stoppedAt?: number;
   /** The picture. It stays the same one, and gets better. */
   picture: HTMLCanvasElement;
   /** What it was made of, to say when that has changed. */

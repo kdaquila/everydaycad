@@ -188,7 +188,7 @@ They are in `web/src/pieces/`. Use these before writing anything new.
   - `pace.ts` keeps it going while the page is covered.
   - Only Chrome on Windows was tried, with Intel graphics.
   - `guides.ts` draws what helps the denoiser with clear parts. What changes the plain color of a surface has to be in there as well.
-  - The picture is a plain canvas over the 3D view, and only whole pictures are copied into it. So with Denoise on, nobody sees grain.
+  - The picture is a plain canvas over the 3D view, and only whole pictures are copied into it, twice a second at most. With Denoise too, they have grain until all samples are there. Only then the denoiser runs, once, and `isDenoising` in `tracer.ts` says so. Stop goes the same way, with the samples that are there, and `stoppedAt` in `state.ts` keeps it at those.
   - While the edge of a camera's picture shows, a render is only of the picture, and the PNG too. `size.ts` gives it as many pixels as the whole view has, so it can be larger than on the screen. `useZoom` in `zoom.ts` puts it where the edge is.
   - `zoom.ts` is how the picture is looked at: how far it is zoomed in, and what of it is in the middle of the view. The edge of a camera's picture goes by it too, so it stays around the picture. `onMouse` in `view/useMouse.ts` has the drags and the wheel for both the 3D view and the picture. The commands Zoom in, Zoom out and Zoom to fit are for the picture while there is one.
   - `whyNotWhileRendering` in `state.ts` says which commands wait, as the view is locked. What the trial of it showed is in [engine-findings.md](engine-findings.md#rendering-in-the-3d-view).

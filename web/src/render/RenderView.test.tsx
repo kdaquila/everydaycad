@@ -339,7 +339,8 @@ test("the view is locked meanwhile, and free again afterwards", async () => {
   expect(whyNotRun(commandOf("top"))).toBeUndefined();
 });
 
-test("Stop keeps the best picture so far, and Go on makes it better", async () => {
+test("without Denoise, Stop keeps the picture so far, and Go on makes it better", async () => {
+  useRender.setState({ denoise: false });
   const tell = await start();
   act(() => {
     tell.onPicture(canvas, 8);
@@ -350,6 +351,43 @@ test("Stop keeps the best picture so far, and Go on makes it better", async () =
   expect(status()).toBe("Stopped at 8 samples");
   await press("Go on");
   expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ samples: 64 }));
+});
+
+test("with Denoise, Stop removes the grain from what there is, and shows it until then", async () => {
+  const tell = await start();
+  act(() => {
+    tell.onPicture(canvas, 8);
+    tell.onProgress("rendering", 20);
+  });
+  expect(isSeen()).toBe(true);
+  await press("Stop");
+  expect(tracing.stop).not.toHaveBeenCalled();
+  expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: true });
+  act(() => {
+    tell.onPicture(canvas, 20);
+    tell.onProgress("denoising", 20);
+  });
+  expect(status()).toBe("Removing the grain…");
+  expect(isSeen()).toBe(true);
+  // That is the last thing it does, so there is nothing to stop or to go on with.
+  for (const name of ["Stop", "Go on"]) expect(bar().queryByRole("button", { name })).toBeNull();
+  await key("Escape");
+  expect(tracing.aim).toHaveBeenCalledOnce();
+  act(() => {
+    tell.onPicture(canvas, 20);
+    tell.onDone();
+  });
+  expect(status()).toBe("Stopped at 20 samples");
+
+  // Denoise can be switched, and it stays stopped. More samples wait for "Go on".
+  fireEvent.click(bar().getByLabelText("Denoise"));
+  expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: false });
+  fireEvent.change(bar().getByLabelText("Samples"), { target: { value: "256" } });
+  expect(tracing.aim).toHaveBeenCalledTimes(2);
+  await press("Go on");
+  expect(tracing.aim).toHaveBeenLastCalledWith(
+    expect.objectContaining({ samples: 256, denoise: false }),
+  );
 });
 
 test("Esc before the first picture makes one of what there is", async () => {
@@ -376,7 +414,7 @@ test("Stop with nothing to show yet gives up", async () => {
   expect(tracing.end).toHaveBeenCalled();
 });
 
-test("samples and Denoise can change while it runs, and grain never shows with Denoise on", async () => {
+test("samples and Denoise can change while it runs, and the picture stays", async () => {
   const tell = await start();
   fireEvent.change(bar().getByLabelText("Samples"), { target: { value: "256" } });
   expect(tracing.aim).toHaveBeenLastCalledWith(
@@ -386,8 +424,8 @@ test("samples and Denoise can change while it runs, and grain never shows with D
   expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ denoise: false }));
   act(() => tell.onPicture(canvas, 3));
   expect(useRender.getState().render?.shown).toBe(3);
-  act(() => tell.onNoPicture());
-  expect(isSeen()).toBe(false);
+  fireEvent.click(bar().getByLabelText("Denoise"));
+  expect(isSeen()).toBe(true);
 });
 
 test("Save PNG saves it under the name of the document", async () => {

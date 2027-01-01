@@ -12,6 +12,7 @@ import { onMouse } from "@/view/useMouse";
 import { useAnswer } from "@/window/useCommandState";
 
 import {
+  canStop,
   choose,
   closeSnapshot,
   findOut,
@@ -179,13 +180,14 @@ function Controls({ render }: { render: Render }) {
               Take again
             </Button>
           </Tip>
-        ) : render.stage === "stopping" ? undefined : isBusy(render) ? (
-          <Tip name="Stop" shortcut="Esc" help="Keeps the best picture so far." side="bottom">
+        ) : canStop(render) ? (
+          <Tip name="Stop" shortcut="Esc" help="Keeps the picture so far." side="bottom">
             <Button className={ACTION} onClick={stopRender}>
               Stop
             </Button>
           </Tip>
         ) : (
+          !isBusy(render) &&
           (render.shown ?? 0) < wanted && (
             <Button className={ACTION} onClick={goOn}>
               Go on

@@ -175,7 +175,8 @@ export function trace(size: Size) {
       { samples, denoise },
       {
         onProgress: (stage, soFar) => {
-          if (!get().render?.stage.startsWith("stop")) update({ stage, samples: soFar });
+          const isStopping = get().render?.stage.startsWith("stop");
+          if (!isStopping || stage === "denoising") update({ stage, samples: soFar });
         },
         onPicture: (canvas, shown) => {
           picture.width = canvas.width;
@@ -187,10 +188,10 @@ export function trace(size: Size) {
             set({ size: { width, height }, zoom: WHOLE });
           update({ shown });
         },
-        onNoPicture: () => update({ shown: undefined }),
         onDone: () => {
           const shown = get().render?.shown ?? 0;
-          update({ stage: shown < get().samples ? "stopped" : "done", samples: shown });
+          if (shown < get().samples) update({ stage: "stopped", samples: shown });
+          else update({ stage: "done", samples: shown, stoppedAt: undefined });
         },
         onProblem: fail,
       },
@@ -212,20 +213,24 @@ export function trace(size: Size) {
   };
 }
 
-export const isBusy = ({ stage }: Render) =>
-  ["preparing", "rendering", "denoising", "stopping"].includes(stage);
+export const canStop = ({ stage }: Render) => stage === "preparing" || stage === "rendering";
+export const isBusy = (render: Render) =>
+  canStop(render) || render.stage === "denoising" || render.stage === "stopping";
 
-/** Keeps the best picture so far. Without one, it makes one of what there is, or gives up. */
+/** Makes a picture of the samples that are there, without grain if that is wanted, or gives up. */
 export function stopRender() {
   const { render, denoise } = get();
   if (!render || !isBusy(render)) return false;
-  if (render.stage === "stopping") return true;
-  if (render.shown !== undefined) {
+  // All that is left to do then is the last picture.
+  if (!canStop(render)) return true;
+  if (render.shown !== undefined && !denoise) {
     tracing?.stop();
-    set({ render: { ...render, stage: "stopped", samples: render.shown } });
+    const samples = render.shown;
+    set({ render: { ...render, stage: "stopped", samples, stoppedAt: samples } });
   } else if (tracing && render.samples >= 1) {
-    set({ render: { ...render, stage: "stopping" } });
-    tracing.aim({ samples: render.samples, denoise });
+    const { samples } = render;
+    set({ render: { ...render, stage: "stopping", stoppedAt: samples } });
+    tracing.aim({ samples, denoise });
   } else closeRender();
   return true;
 }
@@ -233,7 +238,7 @@ export function stopRender() {
 export function goOn() {
   const { render, samples, denoise } = get();
   if (!render || !tracing) return;
-  set({ render: { ...render, stage: "rendering" } });
+  set({ render: { ...render, stage: "rendering", stoppedAt: undefined } });
   tracing.aim({ samples, denoise });
 }
 
@@ -241,12 +246,10 @@ export function choose(chosen: { samples: number } | { denoise: boolean }) {
   set(chosen);
   const { render } = get();
   if (!render || render.stage === "failed") return;
-  if (render.stage !== "stopped") goOn();
+  const { stoppedAt } = render;
+  if (stoppedAt === undefined) goOn();
   // It stays stopped, and more samples wait for "Go on".
-  else if ("denoise" in chosen && render.shown !== undefined) {
-    set({ render: { ...render, stage: "denoising" } });
-    tracing?.aim({ samples: render.shown, denoise: chosen.denoise });
-  }
+  else if ("denoise" in chosen) tracing?.aim({ samples: stoppedAt, denoise: chosen.denoise });
 }
 
 export function savePicture() {

@@ -22,7 +22,6 @@ import { linear, sunOf } from "@/view/realMaterial";
 import { clearFor, lightFor, pictureOfRoom, toneMapped } from "./room";
 import { makeScene, type Subject } from "./scene";
 import { sizeOf } from "./size";
-import { nextPicture } from "./steps";
 
 const box = boxForTest("box", [0, 0, 0], [10, 10, 10]);
 const subject = (change: Partial<Subject> = {}): Subject => ({
@@ -232,25 +231,6 @@ test("without the edge of a camera it has the size of the view, and no side is t
   expect(sizeOf({ width: 1201, height: 799 })).toEqual({ width: 1201, height: 799 });
   expect(sizeOf({ width: 3840, height: 2160 }, 10)).toEqual({ width: 8192, height: 819 });
   expect(sizeOf({ width: 3840, height: 2160 }, 1 / 10)).toEqual({ width: 819, height: 8192 });
-});
-
-function allPictures(wanted: number) {
-  const pictures: number[] = [];
-  let have = 0;
-  while (have < wanted) {
-    have = nextPicture(have, wanted, true);
-    pictures.push(have);
-  }
-  return pictures;
-}
-
-test("with Denoise there is a picture early, then after four times as many samples", () => {
-  expect(allPictures(3)).toEqual([3]);
-  expect(allPictures(16)).toEqual([16]);
-  expect(allPictures(64)).toEqual([8, 64]);
-  expect(allPictures(256)).toEqual([8, 32, 256]);
-  expect(allPictures(1024)).toEqual([8, 32, 128, 1024]);
-  expect(nextPicture(0, 1024, false)).toBe(1024);
 });
 
 test("a coat and a sheen are in a render, and only where a look has them", () => {

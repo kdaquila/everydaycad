@@ -10,7 +10,6 @@ import { exposure } from "@/view/looks";
 import { Denoiser } from "./guides";
 import { keepGoing } from "./pace";
 import { makeScene, type Subject, threadFor } from "./scene";
-import { nextPicture } from "./steps";
 
 /* The libraries for renders are big, so only `mode.ts` loads this file, for the first render. */
 
@@ -23,7 +22,7 @@ const TURN = 30;
  * spots in a deep hole in chrome.
  */
 const BOUNCES = 32;
-/** With grain, there is a new picture this often, in milliseconds. */
+/** While the samples come in, there is a new picture this often, in milliseconds. */
 const EVERY = 500;
 
 export interface Wanted {
@@ -36,8 +35,6 @@ export interface Listener {
   onProgress: (stage: "preparing" | "rendering" | "denoising", samples: number) => void;
   /** The canvas only has the picture during the call. */
   onPicture: (canvas: HTMLCanvasElement, samples: number) => void;
-  /** Denoise was switched on, so the picture with grain has to go. */
-  onNoPicture: () => void;
   onDone: () => void;
   onProblem: (problem: unknown) => void;
 }
@@ -83,7 +80,7 @@ function queueOf(renderer: WebGPURenderer) {
 export async function startTracing(
   subject: Subject,
   first: Wanted,
-  { onProgress, onPicture, onNoPicture, onDone, onProblem }: Listener,
+  { onProgress, onPicture, onDone, onProblem }: Listener,
 ): Promise<Tracing> {
   const [renderer, thread] = await Promise.all([makeRenderer(subject), threadFor(subject)]);
   const queue = queueOf(renderer);
@@ -101,9 +98,10 @@ export async function startTracing(
   let stopSteps: (() => void) | undefined;
   /** Samples that every pixel has. */
   let have = 0;
-  let shownAt = 0;
-  /** Whether a picture with grain is the one that shows. */
-  let isGrainy = false;
+  /** The picture that shows. */
+  let last = { samples: 0, isClean: false, at: 0 };
+  /** Whether all samples are there, and only the grain still has to go. */
+  let isDenoising = false;
   /** Goes up with every `aim` and `stop`, so that an older one that still waits gives up. */
   let turn = 0;
 
@@ -114,7 +112,7 @@ export async function startTracing(
   tracer.targetFrameTime = TURN;
   tracer.maxBounces = BOUNCES;
   tracer.setDenoiser(denoiser);
-  tracer.maxSamples = nextPicture(0, wanted.samples, wanted.denoise);
+  tracer.maxSamples = wanted.samples;
 
   function end() {
     if (isOver) return;
@@ -139,6 +137,7 @@ export async function startTracing(
   function halt() {
     turn += 1;
     isRunning = false;
+    isDenoising = false;
     stopSteps?.();
   }
   function run() {
@@ -155,47 +154,53 @@ export async function startTracing(
       () => queue.onSubmittedWorkDone(),
     );
   }
-  function show(samples: number) {
-    isGrainy = !wanted.denoise;
-    tracer.renderTo(null, { output: isGrainy ? "accumulated" : "beauty" });
-    shownAt = performance.now();
+  function show(samples: number, isClean: boolean) {
+    tracer.renderTo(null, { output: isClean ? "beauty" : "accumulated" });
+    last = { samples, isClean, at: performance.now() };
     onPicture(renderer.domElement, samples);
   }
   function finish() {
     halt();
     onDone();
   }
+  /** All samples are there. The picture with grain shows until the clean one is ready. */
+  function settle() {
+    // Fewer may be wanted than there are already.
+    const samples = Math.max(tracer.maxSamples, have);
+    if (last.samples !== samples || (last.isClean && !wanted.denoise)) show(samples, false);
+    if (wanted.denoise && !last.isClean) {
+      isDenoising = true;
+      onProgress("denoising", samples);
+      run();
+    } else finish();
+  }
 
-  /** Goes for the next picture. What is there already counts. */
+  /** Goes on to what is wanted now. What is there already counts. */
   async function aim(now: Wanted) {
     wanted = now;
     halt();
     const mine = turn;
-    if (wanted.denoise && isGrainy) {
-      isGrainy = false;
-      onNoPicture();
-    }
     ({ min: have } = await tracer.getSampleCountsAsync());
     if (mine !== turn || isOver) return;
-    tracer.maxSamples = nextPicture(have, wanted.samples, wanted.denoise);
+    tracer.maxSamples = wanted.samples;
     denoiser.reset();
     // The tracer goes by the last count, which was for the old number.
     const { finished } = await tracer.getSampleCountsAsync();
     if (mine !== turn || isOver) return;
-    if (finished >= 1 && !wanted.denoise) {
-      show(have);
-      finish();
-    } else run();
+    if (finished >= 1) settle();
+    else run();
   }
 
   function onSamples({ avg, min, finished }: SampleCounts) {
+    // One more count can still come in after the last sample.
+    if (isDenoising) return;
     have = min;
-    onProgress("rendering", Math.min(Math.floor(avg), wanted.samples));
-    if (wanted.denoise) return;
-    if (finished >= 1) {
-      show(tracer.maxSamples);
-      finish();
-    } else if (min >= 1 && performance.now() - shownAt > EVERY) show(Math.floor(avg));
+    const samples = Math.min(Math.floor(avg), wanted.samples);
+    onProgress("rendering", samples);
+    if (finished >= 1) settle();
+    // A clean picture only makes room for one that has more samples.
+    else if (min >= 1 && samples > last.samples && performance.now() - last.at > EVERY)
+      show(samples, false);
   }
 
   tracer.addEventListener("progress", ({ stage, samples }) => {
@@ -203,14 +208,11 @@ export async function startTracing(
     if (stage === "rendering") {
       if (samples) onSamples(samples);
     } else if (stage !== "denoising") onProgress("preparing", 0);
-    else if (wanted.denoise) onProgress("denoising", tracer.maxSamples);
   });
   tracer.addEventListener("complete", () => {
-    if (!isRunning || isOver || !wanted.denoise) return;
-    const samples = tracer.maxSamples;
-    show(samples);
-    if (samples >= wanted.samples) finish();
-    else void aim(wanted).catch(fail);
+    if (!isDenoising || isOver) return;
+    show(last.samples, true);
+    finish();
   });
   denoiser.addEventListener("error", ({ error }) => fail(error));
   renderer.onDeviceLost = ({ message }) => fail(message);
