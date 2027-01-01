@@ -475,8 +475,11 @@ class Server:
                 asked = (message.name, message.revision)
                 if not self._worker or not now or (now.name, now.revision) != asked:
                     return Previewed(kind="previewed", reply_to=message.id)
-                job = worker.After if isinstance(message, ShowAfter) else worker.Before
-                self._worker.give(job(id(page), message, now))
+                self._worker.give(
+                    worker.After(id(page), message, now)
+                    if isinstance(message, ShowAfter)
+                    else worker.Before(id(page), message, now)
+                )
                 return None
             case Preview():
                 if not self._worker or self.engine.status == "failed":

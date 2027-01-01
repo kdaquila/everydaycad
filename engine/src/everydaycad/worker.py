@@ -1123,8 +1123,9 @@ class _Desk:
         home = next(it for it in whole.documents if it.id == at.document)
         place = next(i for i, it in enumerate(home.steps) if it.id == at.step)
         # Joints are about finished parts, and never change a shape.
-        less = {"steps": home.steps[:place], "joints": [], "rigid_groups": None}
-        cut_short = home.model_copy(update=less)
+        cut_short = home.model_copy(
+            update={"steps": home.steps[:place], "joints": [], "rigid_groups": None}
+        )
         documents = [cut_short if it is home else it for it in whole.documents]
         file = whole.model_copy(update={"documents": documents})
         cut = _Cut(build, (at.document, at.step), file, check(file), {})
@@ -1154,15 +1155,15 @@ class _Desk:
                 wanted=missing,
             )
             for id in missing:
-                solid = built.parts.get(id) or built.meshes.get(id)
+                solid = built.parts.get(id, built.meshes.get(id))
+                if solid is None:
+                    cut.drawings[id] = None
+                    continue
                 marks = built.threads.get(id, ())
-                cut.drawings[id] = solid and (
-                    self._drawn(id, solid, marks)
-                    or (
-                        draw_mesh(id, solid)
-                        if isinstance(solid, PartMesh)
-                        else draw(id, solid, marks)
-                    )
+                cut.drawings[id] = self._drawn(id, solid, marks) or (
+                    draw_mesh(id, solid)
+                    if isinstance(solid, PartMesh)
+                    else draw(id, solid, marks)
                 )
         return {id: it for id in asked if (it := cut.drawings[id])}
 
