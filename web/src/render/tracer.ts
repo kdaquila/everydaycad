@@ -174,8 +174,10 @@ export async function startTracing(
   function settle() {
     // Fewer may be wanted than there are already.
     const samples = Math.max(tracer.maxSamples, Math.floor(average));
-    // The slow pixels can have caught up since the last picture, although the number is the same.
-    if (last.average !== average || (last.isClean && !wanted.denoise)) show(samples, false);
+    // A clean picture only makes room for one that has more samples. With grain, the slow pixels can
+    // have caught up since the last one, although the number is the same.
+    const isNew = last.isClean ? samples > last.samples : average !== last.average;
+    if (isNew || (last.isClean && !wanted.denoise)) show(samples, false);
     if (wanted.denoise && !last.isClean) {
       isDenoising = true;
       onProgress("denoising", samples);

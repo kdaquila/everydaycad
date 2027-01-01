@@ -212,6 +212,17 @@ test("Go on keeps the clean picture until there are more samples, and cleans onc
   expect(news()).toEqual(["grain 17", "grain 40", "grain 64", "denoising", "clean 64", "done"]);
 });
 
+test("Stop right after Go on leaves the clean picture as it is", async () => {
+  const to = await start({ samples: 16, denoise: true });
+  reach(16);
+  clean();
+  news();
+  await aim(to, { samples: 64, denoise: true });
+  reach(16.4);
+  await aim(to, { samples: 16, denoise: true });
+  expect(news()).toEqual(["done"]);
+});
+
 test("a finished picture shows its grain without Denoise, and keeps it until it is clean again", async () => {
   const to = await start({ samples: 16, denoise: true });
   reach(16);
