@@ -691,11 +691,12 @@ export function Parts() {
     if (!isOpen) return;
     // A sketch opened before this keeps its view. What you go back to afterwards shows it all.
     const { open } = useSketch.getState();
-    if (!open) zoomToFit();
-    else
+    if (open)
       useSketch.setState({
         open: { ...open, view: { ...open.view, pose: fitted(open.view.pose) } },
       });
+    // Someone can have gone to a camera before the parts were there.
+    else if (!useView.getState().camera) zoomToFit();
   }, [isOpen]);
 
   return (
