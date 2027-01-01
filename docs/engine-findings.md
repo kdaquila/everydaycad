@@ -207,7 +207,7 @@ Built for [issue 430](https://github.com/kdaquila/everydaycad/issues/430), in [b
 
 - Where the old way works as well, that is 44 and 36 ms. What takes longer is mostly what failed before.
 - The worst took 10 s, and 9 s before. In another run that was 15 s and 10 s. Open CASCADE was stuck in those. The new ways wait for it 3 s at a time and not 8, and the rescue starts nothing new after 4 s.
-- The rescue is only tried where something round is near. Without that, a part of 164 steps with a fillet of 40 edges that is too big took 6.6 s to say so, and not 2.9 s as before. Now it is 3.1 s.
+- The rescue is only tried where something round is near, or some of the edges are near each other. Without that, a part of 164 steps with a fillet of 40 edges that is too big took 6.6 s to say so, and not 3.0 s as before. Now it is 3.3 s.
 
 **Names.** `uv run python tests/test_blend_names.py 0 75 meeting` rounds the edges of one corner in turn, changes sizes and order, and looks up each name from one version in the next. In 672 fillets and chamfers, 307 of them all together, 8,498 edges and 3,612 faces were found, and none in the wrong place.
 
