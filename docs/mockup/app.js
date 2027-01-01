@@ -676,7 +676,7 @@ function chooseCon(f, h) { // select it; what can be done with it is in the pane
   conSel = h.k; msg = ''; step('icon'); hint(); syncRows(); dirty = true;
 }
 function selPanel() {
-  const p = $('#sel'), f = editing('sketch'), k = conSel, i = f && k && !drawing && tool === 'select' && conInfo(f, k); if (!i) { if (!f && partPanel(p)) return; p.hidden = true; p.innerHTML = ''; return; }
+  const p = $('#sel'), f = editing('sketch'), k = conSel, i = f && k && !drawing && tool === 'select' && conInfo(f, k); if (!i) { p.hidden = true; p.innerHTML = ''; return; }
   const c = con(f, k), dim = f.lock[k] === 'dim' || c?.t === 'dist', row = (n, icon, key, what, off) => `<button class="m ${off ? 'stub' : ''}" ${off ? 'disabled' : ''} data-do="${what}">${ic(icon)}<span>${n}</span><kbd>${key}</kbd></button>`;
   const html = `<header>${dim ? 'Dimension' : esc(i.n)}<button class="shut" data-do="none" aria-label="Deselect" title="Deselect (Esc)">✕</button></header><div class="do"><p>${esc(i.bad || (dim ? `${i.n} ${i.t}` : i.t))}</p>${dim ? row('Change the size', 'dim', '', 'size') : ''}${c ? row('Pick again', 'coin', '', 'swap') : ''}${dim || c ? '<hr>' : ''}${row('Delete', 'del', i.built ? '' : 'Del', 'drop', i.built)}</div>`;
   if (p.dataset.html !== html || p.hidden) { p.innerHTML = html; p.dataset.html = html; } p.hidden = false; placeSel();
@@ -686,8 +686,7 @@ function placeSel() { // under the sketch's panel, or beside it where there is n
   p.style.left = (under ? q.left : left >= 6 ? left : q.right + 8) + 'px'; const top = under ? q.bottom + 8 : Math.max(6, Math.min(q.top, innerHeight - 400)); p.style.top = top + 'px'; p.style.maxHeight = innerHeight - top - 6 + 'px';
 }
 $('#sel').onclick = e => {
-  const what = e.target.closest('[data-do]')?.dataset.do, f = editing(), k = conSel, h = conHits.find(h => h.k === k), mb = e.target.closest('.matbtn'); if (mb) return $('#pop').hidden ? pickFor(mb) : closePop(); if (!what) return;
-  if (what === 'nosel') { sel = []; return all(); } if (what === 'hide') { const ps = matParts(), on = ps.every(p => p.hidden); ps.forEach(p => { p.hidden = !on; }); return all(); }
+  const what = e.target.closest('[data-do]')?.dataset.do, f = editing(), k = conSel, h = conHits.find(h => h.k === k); if (!what) return;
   if (what === 'none') { conSel = null; msg = ''; hint(); syncRows(); dirty = true; } if (what === 'size') askDim(f, k, h?.x ?? 200, h?.y ?? 200); if (what === 'swap') swap(k); if (what === 'drop') drop(f, k);
   if ($('#dimin').hidden) over.focus({ preventScroll: true });
 };
@@ -714,7 +713,8 @@ function handle() {
 let down = null, lastX = 0, lastY = 0;
 function orbit(dx, dy) { leaveCam(); if (autoO) { autoO = false; drawView(); } cam.yaw -= dx * .008; cam.pitch = clamp(cam.pitch + dy * .008, -1.5695, 1.5695); dirty = true; }
 const at = e => { const r = over.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-over.oncontextmenu = e => { e.preventDefault(); if (edit || drawing || drag?.moved || !matParts().length) return; const ps = matParts(), hid = ps.every(p => p.hidden), at = { getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 0, 0) }; popup(e.clientX, e.clientY, [{ n: 'Material', f: () => pickFor(at) }, { n: hid ? 'Show' : 'Hide', f: () => { ps.forEach(p => { p.hidden = !hid; }); all(); } }], { cap: ps.length === 1 ? ps[0].name : count(ps.length) }); };
+over.oncontextmenu = e => { // for what is under the mouse, and for all that is selected if that is
+  e.preventDefault(); if (edit || drawing || want || drag?.moved) return; const n = pick(...at(e), false); if (!n) return; if (!sel.some(s => s.id === n.id)) { sel = [n]; all(); } if (!matParts().length) return; const ps = matParts(), hid = ps.every(p => p.hidden), here = { getBoundingClientRect: () => new DOMRect(e.clientX, e.clientY, 0, 0) }; popup(e.clientX, e.clientY, [{ n: 'Material', f: () => pickFor(here) }, { n: hid ? 'Show' : 'Hide', f: () => { ps.forEach(p => { p.hidden = !hid; }); all(); } }], { cap: ps.length === 1 ? ps[0].name : count(ps.length) }); };
 over.onpointerdown = e => {
   over.focus({ preventScroll: true }); over.setPointerCapture(e.pointerId); flip = e.ctrlKey; const [x, y] = at(e); down = { x, y, px: x, py: y, b: e.button, sh: e.shiftKey };
   if (e.button) return; const f = editing('sketch'), h = handle();
@@ -1151,7 +1151,6 @@ const usedBy = m => file().docs.flatMap(d => d.parts.filter(p => (p.mat || 'plai
 const count = n => `${n} ${n === 1 ? 'part' : 'parts'}`;
 const freeMat = base => { let n = 1, name = base; while (mats().some(x => x.name === name)) name = `${base} ${++n}`; return name; };
 const addMat = (ps, m, base) => { const c = { ...m, id: `own-${Date.now()}`, name: freeMat(base) }; file().mats.push(c); ps.forEach(p => { p.mat = c.id; }); return c; };
-const matBtn = (id, n, m) => `<div class="f"><span>${n}</span><button id="${id}" class="matbtn" aria-haspopup="dialog" aria-label="${n}: ${m ? esc(m.name) : 'Different materials'}">${m ? `<img src="${swatch(m)}" alt="">` : ''}<span>${m ? esc(m.name) : 'Different materials'}</span></button></div>`;
 const oneMat = ps => { const ms = ps.map(p => matOf(p.id)); return ms.every(m => m.id === ms[0].id) ? ms[0] : null; };
 // The table of all materials. Its rows only move after a click on a head, or when the tab is opened again. New ones go on top.
 const M = { by: 'used', turned: false, order: null, find: '', at: null };
@@ -1168,16 +1167,8 @@ function drawMat() {
   const head = (k, n) => `<th aria-sort="${M.by !== k ? 'none' : (k === 'used') !== M.turned ? 'descending' : 'ascending'}"><button data-sort="${k}">${n}${M.by === k ? ((k === 'used') !== M.turned ? ' ↓' : ' ↑') : ''}</button></th>`;
   const row = m => { const b = baseOf(m), n = usedBy(m).length, sw = c => b ? `<input type="color" data-m="${c}" value="${c === 'shaded' ? m.shaded || m.color : m.color}" aria-label="${c === 'shaded' ? 'Simple' : 'Realistic'} color of ${esc(m.name)}">` : `<i style="background:${m.color}"></i>`; return `<tr data-i="${m.id}" class="${M.at === m.id ? 'on' : ''}"><td><span class="nm"><img src="${swatch(m)}" alt="">${b ? `<input type="text" data-m="name" value="${esc(m.name)}" aria-label="Name of ${esc(m.name)}">` : esc(m.name)}</span></td><td class="dimmed">${m.group}</td><td>${b ? `<button class="matbtn" data-base aria-haspopup="dialog"><img src="${swatch(b)}" alt=""><span>${esc(b.name)}</span></button>` : ''}</td><td>${sw('shaded')}</td><td>${sw('color')}</td><td>${n ? `<button data-uses>${count(n)}</button>` : ''}</td><td>${ps.length ? `<button class="apply" data-apply>Apply to ${count(ps.length)}</button>` : ''}</td><td><button data-menu aria-label="Menu of ${esc(m.name)}">⋯</button></td></tr>`; };
   P.material.el.querySelector('table').innerHTML = `<thead><tr>${head('name', 'Material')}${head('family', 'Family')}${head('base', 'Base')}<th>Simple</th><th>Realistic</th>${head('used', 'Used by')}<th></th><th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody>`;
-  if (!editing()) selPanel();
 }
 const pickFor = btn => { const ps = matParts(), m = oneMat(ps); matGrid(btn, m?.id, mats(), () => addMat(ps, { base: 'plain', color: LIB[0].color }, 'Custom material'), id => { ps.forEach(p => { p.mat = id; }); }); };
-// The small panel of what is selected in the view.
-function partPanel(p) {
-  const ps = matParts(); if (!ps.length || edit || drawing) return false;
-  const hid = ps.every(x => x.hidden), one = sel.length === 1 && sel[0].t !== 'part' ? `${{ feat: 'Step', face: 'Face', edge: 'Edge' }[sel[0].t] || 'Corner'} of ` : '';
-  p.innerHTML = `<header>${one}${ps.length === 1 ? esc(ps[0].name) : count(ps.length)}<button class="shut" data-do="nosel" aria-label="Deselect" title="Deselect (Esc)">✕</button></header><div class="do">${matBtn('matbtn', 'Material', oneMat(ps))}<button class="m" data-do="hide"><span>${hid ? 'Show' : 'Hide'}</span></button></div>`; p.dataset.html = ''; p.hidden = false;
-  const v = $('#view').getBoundingClientRect(); p.style.left = Math.max(v.left + 8, v.right - p.offsetWidth - 150) + 'px'; p.style.top = v.top + 130 + 'px'; p.style.maxHeight = ''; return true;
-}
 // All the materials by kind, with a search, in a popup that closes once one is picked. For a base, only those that are built in.
 function matGrid(btn, now, list, custom, pick) {
   const p = $('#pop'), r = btn.getBoundingClientRect(), wide = 5; popup(r.left, r.bottom + 4, [], { w: 420 });

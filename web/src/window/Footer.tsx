@@ -28,7 +28,6 @@ import { Icon } from "@/pieces/Icon";
 import { usePlane } from "@/plane/state";
 import { useSection } from "@/section/state";
 import { useAsDrawn, useHidesTwins, useMovedParts } from "@/model/open";
-import { KEEP_CLEAR } from "@/material/placing";
 import { PartHint } from "@/move/PartHint";
 import { useMove } from "@/move/state";
 import { useServer } from "@/server/store";
@@ -179,7 +178,7 @@ export function Footer() {
           <Message />
         </output>
         {/* Under the message, as that comes and goes with the mouse, and would move their buttons away. */}
-        <div aria-live="polite" {...KEEP_CLEAR}>
+        <div aria-live="polite">
           <NothingShows />
           <LeftOut />
         </div>

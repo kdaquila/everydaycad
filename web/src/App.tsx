@@ -23,8 +23,7 @@ import * as files from "@/state/file";
 import { DraftDialog } from "@/leaving/LeavingDialog";
 import { ThingMenu } from "@/list/ThingMenu";
 import { DeleteMaterial } from "@/material/DeleteMaterial";
-import { MaterialPopup } from "@/material/MaterialField";
-import { PartsPanel } from "@/material/PartsPanel";
+import { MaterialPopup } from "@/material/MaterialPopup";
 import { MoveControls } from "@/move/MoveControls";
 import { RenderView } from "@/render/RenderView";
 import { PlaneTool } from "@/plane/PlaneTool";
@@ -125,7 +124,6 @@ export function App() {
       </div>
       <SketchPanel />
       <SelectionPanel />
-      <PartsPanel />
       <MaterialPopup />
       <ThingMenu />
       <PlaneTool />

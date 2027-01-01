@@ -16,7 +16,7 @@ import { useBalls } from "@/view/swatches";
 
 import { chosenParts, count } from "./chosen";
 import { isFoundWithFamily } from "./finding";
-import { askToDelete } from "./MaterialField";
+import { askToDelete } from "./MaterialPopup";
 import { MaterialMenu } from "./MaterialMenu";
 import { LINES, MaterialRow, PRESSED, type RowActions, WIDE } from "./MaterialRow";
 import { type Column, inOrder, sortAgain, sorted, usesIn } from "./sorting";

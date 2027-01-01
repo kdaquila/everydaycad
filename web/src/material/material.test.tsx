@@ -3,11 +3,11 @@ import { beforeEach, afterEach, expect, test } from "vite-plus/test";
 
 import { commandOf, runCommand } from "@/commands/commands";
 import type { EcadFile, OwnMaterial, Part } from "@/format";
+import { areHidden } from "@/hiding/mode";
 import { useHiding } from "@/hiding/state";
 import { showThingMenu, ThingMenu } from "@/list/ThingMenu";
 import { select, useSelection } from "@/model/selection";
 import { solidForTest } from "@/model/solidForTest";
-import { usePanelBounds } from "@/pieces/ToolPanel";
 import { addInsert, newFile } from "@/state/edits";
 import { openFile, undo } from "@/state/file";
 import { BUILT_IN, lookOf, materialOn } from "@/state/materials";
@@ -19,11 +19,10 @@ import { useView } from "@/view/view";
 
 import { isFound } from "./finding";
 import { DeleteMaterial } from "./DeleteMaterial";
-import { MaterialPopup } from "./MaterialField";
+import { MaterialPopup } from "./MaterialPopup";
 import { MaterialsPanel } from "./MaterialsPanel";
-import { PartsPanel } from "./PartsPanel";
 import { AT_FIRST } from "./sorting";
-import { useMaterials } from "./state";
+import { pickMaterial, useMaterials } from "./state";
 import { useTrying } from "./trying";
 
 const withParts = (materials: OwnMaterial[], ...parts: Part[]): EcadFile => {
@@ -47,7 +46,6 @@ const red: OwnMaterial = {
 const renderPanel = () =>
   render(
     <>
-      <PartsPanel />
       <MaterialsPanel />
       <MaterialPopup />
       <DeleteMaterial />
@@ -70,13 +68,22 @@ const choose = async (from: string, name: string) => {
 const parts = () => openFile()?.documents[0]?.parts;
 const own = () => openFile()?.materials;
 const button = (name: string) => screen.getByRole("button", { name });
-const field = () => screen.getByRole("button", { name: /^Material: / });
 const grid = () => screen.queryByRole("dialog", { name: "Materials" });
+const bases = () => screen.queryByRole("dialog", { name: "Bases" });
+/** Opens the picker for the selected parts, as the menus do. */
+const openPicker = () => act(() => pickMaterial(10, 10));
 /** Opens the picker, if it isn't, and finds a ball in it. */
 function ball(name: string) {
-  if (!grid()) fireEvent.click(field());
+  if (!grid()) openPicker();
   return within(grid()!).getByRole("button", { name });
 }
+/** What the selected parts have, as the picker marks it. */
+const marked = () => {
+  if (!grid()) openPicker();
+  return within(grid()!)
+    .queryAllByRole("button", { pressed: true })
+    .map((it) => it.textContent);
+};
 const search = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Search materials" });
 const type = (value: string) => fireEvent.change(search(), { target: { value } });
 /** The names of all balls in the picker, by the heading above them. */
@@ -118,15 +125,9 @@ afterEach(cleanup);
 
 test("a material goes on every selected part in one step", () => {
   renderPanel();
-  expect(screen.queryByRole("region", { name: "Selected parts" })).toBeNull();
-
   pick("base");
   pick("arm", true);
-  const panel = within(screen.getByRole("region", { name: "Selected parts" }));
-  expect(panel.getByText("2 parts")).toBeDefined();
-  expect(field().textContent).toBe("Different materials");
-  expect(ball("Plain")).toBeDefined();
-  expect(within(grid()!).queryByRole("button", { pressed: true })).toBeNull();
+  expect(marked()).toEqual([]); // They differ.
 
   fireEvent.click(ball("Cast iron"));
   expect(grid()).toBeNull();
@@ -135,8 +136,7 @@ test("a material goes on every selected part in one step", () => {
     { ...arm, material: "cast iron" },
     leg,
   ]);
-  expect(field().textContent).toBe("Cast iron");
-  expect(ball("Cast iron").ariaPressed).toBe("true");
+  expect(marked()).toEqual(["Cast iron"]);
   act(() => void undo());
   expect(parts()).toEqual([base, arm, leg]);
 
@@ -169,7 +169,7 @@ test("the materials are in groups, and the custom ones come first", () => {
 test("a search finds materials by name, kind and look, and Enter picks the first", async () => {
   renderPanel();
   pick("base");
-  fireEvent.click(field());
+  openPicker();
   await waitFor(() => expect(document.activeElement).toBe(search()));
   type("oak");
   expect(listed()).toEqual({ Wood: ["Oak", "Oiled oak", "Varnished oak"] });
@@ -192,8 +192,7 @@ test("a search finds materials by name, kind and look, and Enter picks the first
   press("Enter");
   expect(parts()?.[0]?.material).toBe("walnut");
   expect(grid()).toBeNull();
-  await waitFor(() => expect(document.activeElement).toBe(field()));
-  fireEvent.click(field()); // It starts afresh.
+  openPicker(); // It starts afresh.
   expect(search().value).toBe("");
 });
 
@@ -206,7 +205,7 @@ test("the arrow keys go through the groups, and Esc changes nothing", async () =
   renderPanel();
   pick("arm");
   const before = openFile();
-  fireEvent.click(field());
+  openPicker();
   await waitFor(() => expect(document.activeElement).toBe(search()));
   press("ArrowDown"); // To the one that the part has.
   expect(document.activeElement).toBe(ball("Red plastic"));
@@ -232,17 +231,17 @@ test("the arrow keys go through the groups, and Esc changes nothing", async () =
   press("Escape");
   await waitFor(() => expect(grid()).toBeNull());
   expect(openFile()).toBe(before);
-  await waitFor(() => expect(document.activeElement).toBe(field()));
 });
 
-test("the field has the focus again after picking with the keyboard, but not with the mouse", async () => {
+test("the button of a base has the focus again after the keyboard, but not after the mouse", async () => {
   renderPanel();
-  pick("arm");
-  fireEvent.click(ball("Brass"), { detail: 1 });
-  await waitFor(() => expect(grid()).toBeNull());
+  fireEvent.click(baseField());
+  fireEvent.click(within(bases()!).getByRole("button", { name: "Brass" }), { detail: 1 });
+  await waitFor(() => expect(bases()).toBeNull());
   expect(document.activeElement).toBe(document.body);
-  fireEvent.click(ball("Steel"), { detail: 0 }); // As the browser does for Enter and Space.
-  await waitFor(() => expect(document.activeElement).toBe(field()));
+  fireEvent.click(baseField());
+  fireEvent.click(within(bases()!).getByRole("button", { name: "Steel" }), { detail: 0 }); // As the browser does for Enter and Space.
+  await waitFor(() => expect(document.activeElement).toBe(baseField()));
 });
 
 test("picking the one that a part has is nothing to undo", () => {
@@ -258,7 +257,7 @@ test("Custom material makes one for the selected parts, and shows it", () => {
   renderPanel();
   pick("base");
   pick("arm", true);
-  fireEvent.click(field());
+  openPicker();
   fireEvent.click(button("Custom material"));
   expect(grid()).toBeNull();
   const made = { id: "custom-material", name: "Custom material", base: "plain" };
@@ -388,7 +387,7 @@ test("one of your own can get another name, but not an empty one", () => {
   expect(own()).toEqual([red]);
   call(" Rubber ");
   expect(own()).toEqual([{ ...red, name: "Rubber" }]);
-  expect(field().textContent).toBe("Rubber");
+  expect(marked()).toEqual(["Rubber"]);
 });
 
 test("deleting one names its parts, and puts them on the plain one", async () => {
@@ -432,15 +431,10 @@ test("a copy has the material of its original until it gets another one", () => 
   openForTest(addInsert(withParts([red], arm), "d", { original: "arm" }));
   renderPanel();
   pick("arm-2");
-  expect(field().ariaLabel).toBe("Material: Red plastic (as original)");
-  // Not inside of the name, which is cut short if it is long.
-  expect(within(field()).getByText("Red plastic").textContent).toBe("Red plastic");
-  expect(within(field()).getByText("(as original)")).toBeDefined();
   expect(button("2 parts")).toBeDefined();
-  expect(ball("As original").ariaPressed).toBe("true");
-  expect(ball("Red plastic").ariaPressed).toBe("false");
+  expect(marked()).toEqual(["As original"]); // And not Red plastic too.
   fireEvent.click(ball("Brass"));
-  expect(field().textContent).toBe("Brass");
+  expect(marked()).toEqual(["Brass"]);
   expect(materialOn(openFile(), "arm-2")).toBe("brass");
   fireEvent.click(ball("As original"));
   expect(parts()?.[1]).toEqual({ id: "arm-2", name: "Arm 2" });
@@ -457,8 +451,7 @@ test("copies of parts with different materials go back to their originals togeth
   renderPanel();
   pick("base-copy");
   pick("arm-copy", true);
-  expect(field().textContent).toBe("Different materials");
-  expect(ball("As original").ariaPressed).toBe("false");
+  expect(marked()).toEqual([]);
   await waitFor(() => expect(document.activeElement).toBe(search()));
   press("ArrowDown"); // None is marked, so to the first.
   expect(document.activeElement).toBe(ball("As original"));
@@ -475,11 +468,10 @@ test("copies of parts with different materials go back to their originals togeth
   expect(within(grid()!).queryByRole("button", { name: "As original" })).toBeNull();
 });
 
-test("a material that is gone is said, and another one can be picked", () => {
+test("a part with a material that is gone looks plain, and can get another one", () => {
   openForTest(withParts([], arm));
   renderPanel();
   pick("arm");
-  expect(screen.getByText(/isn’t in this file/)).toBeDefined();
   expect(lookOf(openFile(), "red")).toEqual(lookOf(null, "plain"));
   fireEvent.click(ball("Brass"));
   expect(parts()).toEqual([{ ...arm, material: "brass" }]);
@@ -502,7 +494,6 @@ const sortedBy = () =>
     .filter((it) => it.ariaSort);
 const find = (value: string) =>
   fireEvent.change(screen.getByLabelText("Search the table"), { target: { value } });
-const panel = () => screen.queryByRole("region", { name: "Selected parts" });
 const apply = (name: string) => within(row(name)).queryByRole("button", { name: /^Apply to/ });
 
 test("only the row that you are at has a button, and it puts the material on the selected parts", () => {
@@ -621,39 +612,6 @@ test("a menu in the view doesn't come back once its part is no longer selected",
   expect(useMaterials.getState().picking).toBeUndefined();
 });
 
-test("the small panel lets the mouse through where it was pressed, but never a finger", () => {
-  renderPanel();
-  pick("arm");
-  fireEvent.pointerDown(document.body, { pointerType: "mouse", clientX: 5, clientY: 5 });
-  expect(panel()?.style.pointerEvents).toBe("none");
-  fireEvent.pointerMove(document.body, { clientX: 50, clientY: 5 });
-  expect(panel()?.style.pointerEvents).toBe("");
-  fireEvent.pointerDown(document.body, { pointerType: "touch", clientX: 5, clientY: 5 });
-  expect(panel()?.style.pointerEvents).toBe("");
-});
-
-test("the small panel says what is selected, hides it, and gives way to tools", () => {
-  renderPanel();
-  act(() => select({ kind: "face", part: "arm", name: "top" }));
-  expect(panel()?.textContent).toContain("Face of Arm");
-  act(() => select({ kind: "edge", part: "leg", name: "e" }, true));
-  expect(panel()?.textContent).toContain("2 things of 2 parts");
-  act(() => select({ kind: "origin", part: "", name: "XY" }));
-  expect(panel()).toBeNull();
-
-  pick("arm");
-  fireEvent.click(within(panel()!).getByRole("button", { name: "Hide" }));
-  expect(useHiding.getState().hidden.size).toBe(1);
-  pick("arm"); // In the Outline, where it still is.
-  expect(within(panel()!).getByRole("button", { name: "Show" })).toBeDefined();
-  act(() => usePanelBounds.setState({ bounds: { left: 0, right: 1, top: 0, bottom: 1 } }));
-  expect(panel()).toBeNull();
-  act(() => usePanelBounds.setState({ bounds: undefined }));
-  fireEvent.click(within(panel()!).getByRole("button", { name: "Deselect" }));
-  expect(panel()).toBeNull();
-  act(() => useHiding.setState(useHiding.getInitialState()));
-});
-
 test("the menu in the view has the material, for all that is selected", async () => {
   renderPanel();
   render(<ThingMenu />);
@@ -671,13 +629,21 @@ test("the menu in the view has the material, for all that is selected", async ()
   act(() => select(null));
 });
 
+test("the menu of a face hides its whole part", async () => {
+  render(<ThingMenu />);
+  act(() => showThingMenu({ kind: "face", part: "arm", name: "top" }, 10, 10));
+  expect(screen.getByText("Face of Arm")).toBeDefined();
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Hide ?V$/ }));
+  expect(areHidden([{ kind: "part", part: "arm", name: "" }])).toBe(true);
+  act(() => useHiding.setState(useHiding.getInitialState()));
+});
+
 test("a part and a copy that follows another one have the same material", () => {
   openForTest(addInsert(withParts([red], arm, leg), "d", { original: "arm" }));
   renderPanel();
   pick("leg");
   pick("arm-2", true);
-  expect(field().textContent).toBe("Red plastic");
-  expect(ball("Red plastic").ariaPressed).toBe("true");
+  expect(marked()).toEqual(["Red plastic"]);
 });
 
 test("dark parts are known", () => {

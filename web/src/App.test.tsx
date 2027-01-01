@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { EcadFile, Variable } from "@/format";
 import type { Author, PastVersion } from "@/server/messages";
 import { type Notice, type OutsideNews, useServer } from "@/server/store";
+import { select } from "@/model/selection";
 import { newFile } from "@/state/edits";
 import {
   canUndo,
@@ -43,6 +44,20 @@ test("the top bar and the browser tab show the same logo", () => {
 
   expect(icon).toBe("/src/logo.svg");
   expect(document.querySelector("header img")?.getAttribute("src")).toBe(`${icon}?no-inline`);
+});
+
+const panels = () => screen.getAllByRole("region").map((it) => it.ariaLabel);
+
+test("selecting something in the 3D view opens no panel", () => {
+  const file = newFile("D");
+  const parts = [{ id: "arm", name: "Arm", material: "plain" }];
+  act(() => openForTest({ ...file, documents: file.documents.map((it) => ({ ...it, parts })) }));
+  const before = panels();
+  for (const kind of ["part", "face", "edge", "corner"] as const) {
+    act(() => select({ kind, part: "arm", name: kind === "part" ? "" : "one" }));
+    expect(panels()).toEqual(before);
+  }
+  act(() => select(null));
 });
 
 /** The top bar, and the words of what shows in it. */

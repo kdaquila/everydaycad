@@ -222,8 +222,8 @@ export interface Picking {
   /** Makes a new one. Without this, there is no button for it. */
   onCustom?: () => void;
   onPick: (material: Choice) => void;
-  /** For a right click on one. It closes the picker once something in the menu is picked. */
-  onMenu?: (material: Material, x: number, y: number, close: () => void) => void;
+  /** For a right click on one. */
+  onMenu?: (material: Material, x: number, y: number) => void;
 }
 
 /** All materials in a popup, which closes once one is picked. */
@@ -284,73 +284,21 @@ export function Picker({
             onPick(choice);
             close(event);
           }}
-          onMenu={onMenu && ((material, x, y) => onMenu(material, x, y, () => onOpenChange(false)))}
+          onMenu={onMenu}
         />
       </PopoverContent>
     </Popover>
   );
 }
 
-/** A button that shows a material, and opens all that there are to pick from. */
-export function PickerButton({
-  label,
-  title,
-  shown,
-  name,
-  note,
-  className,
-  tabIndex,
-  ...picking
-}: Picking & {
-  label: string;
-  /** What the popup is called. */
-  title?: string;
-  /** The one to show, or null if there are several. */
-  shown: Material | null;
-  name: string;
-  /** More about it, which is never cut off. */
-  note?: string;
-  className?: string;
-  tabIndex?: number;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const look = shown === null ? undefined : lookOf(picking.file, shown);
-  const pictureOf = useBalls(look ? [look] : []);
-  const says = note ? `${name} ${note}` : name;
-  return (
-    <Picker label={title} isOpen={isOpen} onOpenChange={setIsOpen} picking={picking}>
-      <PopoverTrigger
-        aria-label={`${label}: ${says}`}
-        title={says}
-        tabIndex={tabIndex}
-        className={cn(
-          "flex min-h-control w-full min-w-0 items-center gap-1.5 rounded-control border border-border px-1.5 py-0.5 text-left hover:bg-raised aria-expanded:bg-raised",
-          className,
-        )}
-      >
-        {look && (
-          <span className="shrink-0">
-            <Ball isSmall picture={pictureOf(look)} color={look.color} />
-          </span>
-        )}
-        {/* Apart from the name, so that a long one never hides the note. */}
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1 leading-tight">
-          <span className="line-clamp-2 wrap-anywhere">{name}</span>
-          {note && <span className="text-small text-muted">{note}</span>}
-        </span>
-        <Icon name="down" />
-      </PopoverTrigger>
-    </Picker>
-  );
-}
-
-/** What a material that someone made is like in all but its colors. */
+/** What a material that someone made is like in all but its colors. Click it for all the others. */
 export function BaseButton({
   file,
   of,
   base,
   onPick,
-  ...button
+  className,
+  tabIndex,
 }: {
   file: EcadFile;
   /** The name of that material. */
@@ -360,19 +308,35 @@ export function BaseButton({
   className?: string;
   tabIndex?: number;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const look = lookOf(null, base);
+  const pictureOf = useBalls([look]);
+  const name = materialName(null, base);
+  const picking: Picking = {
+    file,
+    groups: () => builtInGroups(base),
+    onPick: ({ material }) => {
+      const picked = BUILT_IN.find((it) => it === material);
+      if (picked) onPick(picked);
+    },
+  };
   return (
-    <PickerButton
-      {...button}
-      label={`Base of ${of}`}
-      title="Bases"
-      file={file}
-      shown={base}
-      name={materialName(null, base)}
-      groups={() => builtInGroups(base)}
-      onPick={({ material }) => {
-        const picked = BUILT_IN.find((it) => it === material);
-        if (picked) onPick(picked);
-      }}
-    />
+    <Picker label="Bases" isOpen={isOpen} onOpenChange={setIsOpen} picking={picking}>
+      <PopoverTrigger
+        aria-label={`Base of ${of}: ${name}`}
+        title={name}
+        tabIndex={tabIndex}
+        className={cn(
+          "flex min-h-control w-full min-w-0 items-center gap-1.5 rounded-control border border-border px-1.5 py-0.5 text-left hover:bg-raised aria-expanded:bg-raised",
+          className,
+        )}
+      >
+        <span className="shrink-0">
+          <Ball isSmall picture={pictureOf(look)} color={look.color} />
+        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 leading-tight wrap-anywhere">{name}</span>
+        <Icon name="down" />
+      </PopoverTrigger>
+    </Picker>
   );
 }
