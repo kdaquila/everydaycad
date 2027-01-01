@@ -124,19 +124,19 @@ export default defineConfig({
         dependsOn: ["engine:install"],
       },
       "engine:test:beside": {
-        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!dis]*.py" --junitxml=../node_modules/.tmp/beside-tests.xml`,
+        command: `${pytest} --ignore=tests/test_server.py --ignore=tests/test_saving.py "--ignore-glob=tests/test_[!is]*.py" --junitxml=../node_modules/.tmp/beside-tests.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:1": {
-        command: `${pytest} "--ignore-glob=tests/test_[!acefhquw]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!acdeh]*.py" --junitxml=../node_modules/.tmp/engine-tests-1.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:2": {
-        command: `${pytest} "--ignore-glob=tests/test_[!gjmno]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[!jmnru]*.py" --junitxml=../node_modules/.tmp/engine-tests-2.xml`,
         dependsOn: ["engine:install"],
       },
       "engine:test:3": {
-        command: `${pytest} "--ignore-glob=tests/test_[a-jm-oqsuw]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
+        command: `${pytest} "--ignore-glob=tests/test_[a-eh-jmnrsu]*.py" --junitxml=../node_modules/.tmp/engine-tests-3.xml`,
         dependsOn: ["engine:install"],
       },
     },
