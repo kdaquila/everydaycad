@@ -434,14 +434,14 @@ test("samples and Denoise can change while it runs, and the picture stays", asyn
 test("Save picture asks where, for what shows now", async () => {
   const tell = await start();
   act(() => tell.onPicture(canvas, 8));
-  const { picture } = useRender.getState().render!;
+  const shown = useRender.getState().render!.picture;
   await press("Save picture…");
   expect(useWindow.getState().fileDialog).toBe("picture");
   // It is a copy, as the snapshot goes on getting better behind the window.
   const { toSave } = useBrowsing.getState();
   expect(toSave?.own).toBe("test");
-  expect(toSave?.picture).not.toBe(picture);
-  expect([toSave?.picture.width, toSave?.picture.height]).toEqual([picture.width, picture.height]);
+  expect(toSave?.picture).not.toBe(shown);
+  expect([toSave?.picture.width, toSave?.picture.height]).toEqual([shown.width, shown.height]);
   expect(useRender.getState().render?.stage).toBe("preparing");
   act(() => useWindow.setState({ fileDialog: undefined }));
   expect(useBrowsing.getState().toSave).toBeUndefined();

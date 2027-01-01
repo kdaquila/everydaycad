@@ -1332,10 +1332,19 @@ function viewOptions() { // stays open while you change things, and never change
   $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
   $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
 }
-function openShot() { // only its settings, as there is no path tracing here
+const shots = []; // the pictures that were "saved", to count up
+function openShot() { // only its toolbar, as there is no path tracing here
   closePop(); S.shade = 'preview'; drawView(); paint(); const b = $('#shot'); b.hidden = false;
   b.innerHTML = '<label>Samples <select>' + [16, 64, 256, 1024].map(n => `<option ${n === 64 ? 'selected' : ''}>${n}</option>`).join('') + '</select></label><label><input type="checkbox" checked> Denoise</label><button class="go">Start</button><button aria-label="Close snapshot" title="Close snapshot (Esc)">✕</button>';
-  const [go, x] = b.querySelectorAll('button'); go.onclick = () => { msg = 'Not built in this mockup.'; hint(); }; x.onclick = () => b.hidden = true; b.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); b.hidden = true; } }; go.focus();
+  const [go, x] = b.querySelectorAll('button'); go.onclick = () => { say("This mockup doesn't make the picture."); const s = document.createElement('button'); s.textContent = 'Save picture…'; s.style.cssText = 'padding:0 8px;color:var(--ink)'; s.onclick = saveShot; go.replaceWith(s); b.prepend('Done'); s.focus(); }; x.onclick = () => b.hidden = true; b.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); b.hidden = true; } }; go.focus();
+}
+function saveShot() { // in the app it has the folders too, as Save as
+  const w = $('#shotsave'), last = shots.at(-1)?.replace(/\.\w+$/, '') ?? 'lamp-0', [, base, n] = /^(.+)-(\d+)$/.exec(last) ?? [0, last, 1];
+  const has = t => shots.some(s => s.replace(/\.\w+$/, '').toLowerCase() === t.toLowerCase()); let k = +n + 1; while (has(`${base}-${k}`)) k++;
+  w.innerHTML = `<p>In Documents / demo</p><ul>${shots.map(s => `<li>${esc(s)}</li>`).join('') || '<li>There are no pictures in here.</li>'}</ul><div><output></output><label>File name <input type="text" value="${esc(`${base}-${k}`)}"></label><select aria-label="Type"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option></select><button class="go">Save</button></div>`;
+  w.hidden = false; const q = w.querySelector('input'), t = w.querySelector('select'), close = () => { w.hidden = true; over.focus(); };
+  q.select(); w.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') close(); };
+  w.onsubmit = e => { e.preventDefault(); const f = `${q.value.trim()}.${t.value}`, out = w.querySelector('output'); if (!q.value.trim()) return out.textContent = 'Type a name.'; if (shots.some(s => s.toLowerCase() === f.toLowerCase())) return out.textContent = "There's already a file with this name."; shots.push(f); close(); say(`Saved as ${f}. This mockup doesn't really store files.`); };
 }
 function drawTop() { $('#fname').innerHTML = `<span>demo / </span>${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {

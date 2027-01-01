@@ -124,7 +124,7 @@ select,.f input{background:#1a1c1e;border:1px solid #45494d;border-radius:5px;pa
 #dimin{position:absolute;width:84px;height:32px;text-align:center;background:#fff;color:#111;border:2px solid var(--act);border-radius:5px;transform:translate(-50%,-50%)}
 
 /* floating things */
-#edit,#sel,#pop,#card,#find{position:fixed;background:#24272a;border-radius:8px;box-shadow:0 10px 34px #000a,0 0 0 1px #0008;z-index:20}
+#edit,#sel,#pop,#card,#find,#shotsave{position:fixed;background:#24272a;border-radius:8px;box-shadow:0 10px 34px #000a,0 0 0 1px #0008;z-index:20}
 #edit,#sel{width:252px}#edit.wide{width:min(320px,calc(100vw - 12px))}
 #edit header,#sel header{display:flex;align-items:center;font-weight:600;padding-left:12px;border-radius:8px 8px 0 0;overflow:hidden;background:#1a1c1e}
 #edit header button,#sel header button{width:40px;height:36px;display:grid;place-items:center}
@@ -264,6 +264,8 @@ input[type=range]{width:100%;accent-color:var(--act);padding:0;height:22px}
 #shot{position:absolute;top:48px;right:8px;z-index:2;display:flex;align-items:center;gap:12px;padding:4px 4px 4px 10px;border-radius:6px;background:#1f2123}#shot[hidden]{display:none}
 #shot label{display:flex;align-items:center;gap:8px}#shot button{height:32px;min-width:32px;color:var(--dim)}#shot .go{padding:0 10px;border-radius:5px;background:var(--act);color:#fff}
 #shot:not([hidden])~#nav{margin-top:48px}
+#shotsave{left:50%;top:16%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:12px;z-index:50}#shotsave p{margin:0 0 8px}#shotsave ul{list-style:none;margin:0 0 12px;padding:8px;min-height:120px;border-radius:6px;background:#1a1c1e}
+#shotsave div{display:flex;align-items:center;gap:8px}#shotsave output{flex:1}#shotsave .go{height:32px;padding:0 12px;border-radius:5px;background:var(--act);color:#fff}
 #p-cams{display:flex;flex-wrap:wrap;gap:4px 16px;padding:4px 6px 12px}#p-cams>div:first-child{flex:1 1 240px}
 #p-cams p{padding:4px 8px;color:var(--dim)}#p-cams .row{padding-left:8px}#p-cams .save{color:#8fc0ff;padding:6px 8px}
 #p-cams .set{width:300px;display:grid;gap:6px;align-content:start;padding:0 8px}#p-cams .set label{display:flex;align-items:center;gap:8px}#p-cams .set select{margin-left:auto;width:190px}

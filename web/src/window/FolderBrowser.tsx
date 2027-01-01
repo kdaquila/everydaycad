@@ -214,7 +214,7 @@ export function FolderBrowser() {
       {isSaving && (
         <p className="px-2.5 pt-1 pb-2">
           {toSave
-            ? "Pick a folder and a name. All of the picture is saved, in full size, as it was when this window opened."
+            ? "Pick a folder and a name for the whole picture, as it was when this window opened."
             : isCopy
               ? "Pick a folder or another name for the copy. You go on in the copy, and the file that is open now stays as it is."
               : (why ??
