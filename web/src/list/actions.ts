@@ -23,7 +23,7 @@ import { editMirror } from "@/mirror/mode";
 import { isFromSketch, isMarker } from "@/state/edits";
 import * as files from "@/state/file";
 import { isMirrorImage } from "@/state/repeating";
-import { isShown, placeOf, say, showPanel } from "@/state/window";
+import { isShown, say, showPanel } from "@/state/window";
 
 import {
   type Filter,
@@ -122,7 +122,7 @@ export function showMenu(
 
 const KEYS = new Set(["ArrowUp", "ArrowDown", "Shift+ArrowUp", "Shift+ArrowDown"]);
 
-/** At the bottom the steps go from left to right, so the keys are turned along with them. */
+/** The steps go from left to right, so the keys are turned along with them. */
 const TURNED: Record<string, string> = {
   ArrowLeft: "ArrowUp",
   ArrowRight: "ArrowDown",
@@ -133,9 +133,6 @@ const TURNED: Record<string, string> = {
 };
 const ACROSS = new Set(["Shift+ArrowUp", "Shift+ArrowDown"]);
 
-/** Whether the steps go from left to right now. */
-export const areStepsSideways = () => placeOf("steps") === "bottom";
-
 /**
  * Moves through a list with the arrow keys. `focused` is the one that has the keyboard. Without one, they
  * only work while something in a list is selected. Gives back whether the key was for this.
@@ -144,7 +141,7 @@ export function onListKey(pressed: string, focused?: ListName) {
   const { folded, cursor } = get();
   const list = focused ?? listsNow().find((each) => cursorIn(rowsNow(each), selectedNow(), cursor));
   if (!list) return false;
-  const isTurned = list === "steps" && areStepsSideways();
+  const isTurned = list === "steps";
   if (isTurned && ACROSS.has(pressed)) return false;
   const key = isTurned ? (TURNED[pressed] ?? pressed) : pressed;
   const isInList = focused !== undefined;

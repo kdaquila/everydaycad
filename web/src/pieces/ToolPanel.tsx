@@ -41,10 +41,10 @@ function startingPlace(isSecond?: boolean) {
   const x = window.innerWidth - 640;
   const view = document.querySelector("main")?.getBoundingClientRect();
   const least = view ? (view.left + view.right) / 2 + CLEAR : 0;
-  if (!view || x >= least) return { x, y: isSecond ? 388 : 188 };
+  if (!view || x >= least) return { x, y: isSecond ? 370 : 170 };
   // In a low window the second one goes a little higher, so that all of it is in sight.
-  const second = Math.max(388, Math.min(444, window.innerHeight - 212));
-  return { x: Math.max(view.right - WIDTH - 10, least), y: isSecond ? second : 244 };
+  const second = Math.max(370, Math.min(426, window.innerHeight - 212));
+  return { x: Math.max(view.right - WIDTH - 10, least), y: isSecond ? second : 226 };
 }
 
 export interface Bounds {

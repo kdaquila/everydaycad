@@ -129,7 +129,7 @@ import { startVariable, useNewVariable } from "@/variables/newVariable";
 import { afterAdding, isAdding } from "@/sketch/adding";
 import { startDimension } from "@/sketch/dimensions/start";
 import { hidePanel, isShown, say, showPanel, startRename, useWindow } from "@/state/window";
-import { MODEL, startNaming, showLayout } from "@/state/layouts";
+import { resetPanels } from "@/state/arrangement";
 import type { Light } from "@/view/looks";
 import {
   face,
@@ -148,7 +148,7 @@ import { zoomToSelection } from "@/view/zoomToSelection";
 import type { LengthUnit } from "@/units/lengths";
 import { lengthsNow } from "@/units/now";
 
-export const MENUS = ["File", "Edit", "Create", "Modify", "Assemble", "View"] as const;
+export const MENUS = ["File", "Edit", "View", "Create", "Modify", "Assemble"] as const;
 
 export interface Command {
   id: string;
@@ -1585,20 +1585,13 @@ const list = [
     run: () => (isShown("history") ? hidePanel("history") : showPanel("history")),
   },
   {
-    id: "modelLayout",
-    name: "Model layout",
+    id: "resetPanels",
+    name: "Reset panels",
     menu: "View",
-    icon: "part",
-    help: "Puts all panels back the way they were at the start.",
-    run: () => showLayout(MODEL),
-  },
-  {
-    id: "saveLayout",
-    name: "Save layout",
-    menu: "View",
-    icon: "plus",
-    help: "Keeps this arrangement of panels as a layout of your own.",
-    run: () => startNaming("save"),
+    icon: "layout",
+    help: "Puts all panels back to how they are at first.",
+    also: "layout arrange default restore",
+    run: resetPanels,
   },
 ] as const satisfies Command[];
 

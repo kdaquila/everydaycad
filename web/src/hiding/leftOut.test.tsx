@@ -5,11 +5,13 @@ import { commandOf, runCommand, whyNotRun } from "@/commands/commands";
 import type { EcadDocument, EcadFile, Step } from "@/format";
 import { useGap } from "@/model/readout";
 import { select, useSelection } from "@/model/selection";
+import { originThing } from "@/model/origin";
 import { hasParts, partsAtEnd } from "@/model/open";
 import { visibleSolids } from "@/section/shown";
 import { boxForTest } from "@/section/solidsForTest";
 import type { Solid } from "@/server/shapes";
 import { useServer } from "@/server/store";
+import { closeSketch } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { currentDocument, openFile } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
@@ -53,6 +55,7 @@ const home: EcadDocument = {
   joints: [],
 };
 const file: EcadFile = { version: 2, variables: [], documents: [home] };
+const change = (to: EcadFile) => act(async () => useServer.setState({ file: to }));
 const fileWith = (steps: Step[]): EcadFile => ({ ...file, documents: [{ ...home, steps }] });
 
 /** Each part gets longer with each of its steps. A face that the last one of the base takes away has a name of its own. */
@@ -391,13 +394,29 @@ test("a new step goes to the end, and so does the marker once the tool is closed
 
 test("without the step right after it, the marker is before the next one", async () => {
   await goTo("two");
-  act(() => useServer.setState({ file: fileWith(home.steps.filter(({ id }) => id !== "two")) }));
+  await change(fileWith(home.steps.filter(({ id }) => id !== "two")));
   expect(leftOut()).toEqual(["top", "three"]);
   // An undo brings it back as it was.
-  act(() => useServer.setState({ file }));
+  await change(file);
   expect(leftOut()).toEqual(["two", "top", "three"]);
-  act(() => useServer.setState({ file: fileWith(home.steps.slice(0, 2)) }));
-  expect(useHiding.getState().markers.size).toBe(0);
+  // Also when there was no next one.
+  await change(fileWith(home.steps.slice(0, 2)));
+  expect(leftOut()).toEqual([]);
+  expect(whyNotRun(commandOf("showAllSteps"))).toBe("All steps show already.");
+  await change(file);
+  expect(leftOut()).toEqual(["two", "top", "three"]);
+});
+
+test("a new sketch that is closed empty is no new step", async () => {
+  await goTo("two");
+  act(() => select(originThing("XY")));
+  await run("sketch");
+  expect(useSketch.getState().open?.isNew).toBe(true);
+  expect(currentDocument()?.steps).toHaveLength(home.steps.length + 1);
+  expect(leftOut()).toEqual([]);
+  await act(async () => closeSketch());
+  expect(currentDocument()?.steps).toHaveLength(home.steps.length);
+  expect(leftOut()).toEqual(["two", "top", "three"]);
 });
 
 test("changed solids are asked for again, and another file starts with all steps", async () => {

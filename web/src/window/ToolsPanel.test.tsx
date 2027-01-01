@@ -7,7 +7,7 @@ import { startOnPlane } from "@/sketch/mode";
 import { useSketch } from "@/sketch/state";
 import { useServer } from "@/server/store";
 import { openForTest } from "@/state/openForTest";
-import { choosePanel, noteSqueezed, startingWindow, useWindow } from "@/state/window";
+import { noteSqueezed, startingWindow, useWindow } from "@/state/window";
 
 import { ToolsPanel } from "./ToolsPanel";
 import { TopBar } from "./TopBar";
@@ -165,12 +165,6 @@ test("Construction is one row without a heading", async () => {
   expect(screen.queryByRole("heading", { name: "Construction" })).toBeNull();
   await openRow("Construction");
   expect(lines()).toEqual(["Plane", "Axis", "Point in space", "UCS"]);
-});
-
-test("a flap-out opens to the left when the panel is on the right", async () => {
-  act(() => choosePanel("right", "tools"));
-  const menu = await openRow("More in Solid");
-  expect(menu.dataset.side).toBe("left");
 });
 
 test("a flap-out closes when the panel folds for lack of room", async () => {

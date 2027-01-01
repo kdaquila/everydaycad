@@ -174,13 +174,14 @@ export function Footer() {
       <div className="max-w-full">
         <ScriptLabel />
         <AsDrawn />
-        <div aria-live="polite">
-          <LeftOut />
-          <NothingShows />
-        </div>
         <output className="block w-fit max-w-full rounded-control bg-bar/90 px-2.5 py-1.5 wrap-anywhere empty:hidden">
           <Message />
         </output>
+        {/* Under the message, as that comes and goes with the mouse, and would move their buttons away. */}
+        <div aria-live="polite">
+          <NothingShows />
+          <LeftOut />
+        </div>
       </div>
       <Readout />
     </div>

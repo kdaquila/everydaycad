@@ -17,7 +17,6 @@ import { EmptyState } from "@/pieces/EmptyState";
 import type { Problem } from "@/server/messages";
 import { useServer } from "@/server/store";
 import { useCurrentDocument } from "@/state/file";
-import { placeOf, useWindow } from "@/state/window";
 
 import { FilterMenu } from "./FilterMenu";
 import { filtered, filterIn, type Group, rowsIn } from "./rows";
@@ -27,11 +26,11 @@ import { GroupItem, StepItem } from "./StepItem";
 const NONE: Problem[] = [];
 const LINE = 16; // pixels, for a mouse that turns by lines
 
-/** The wheel goes through the steps, also where they go from left to right. */
-function useWheel(scroller: RefObject<HTMLDivElement | null>, isSideways: boolean) {
+/** The wheel goes through the steps, though they go from left to right. */
+function useWheel(scroller: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     const box = scroller.current;
-    if (!box || !isSideways) return undefined;
+    if (!box) return undefined;
     const turn = (event: WheelEvent) => {
       if (event.deltaX || event.ctrlKey || box.scrollWidth <= box.clientWidth) return;
       // A long message scrolls by itself.
@@ -47,16 +46,13 @@ function useWheel(scroller: RefObject<HTMLDivElement | null>, isSideways: boolea
     // React's own one can't keep the page from scrolling.
     box.addEventListener("wheel", turn, { passive: false });
     return () => box.removeEventListener("wheel", turn);
-  }, [scroller, isSideways]);
+  }, [scroller]);
 }
 
 const goToEnd = (box: HTMLElement) => {
   box.scrollLeft = box.scrollWidth;
-  box.scrollTop = box.scrollHeight;
 };
-const isAtItsEnd = (box: HTMLElement) =>
-  box.scrollWidth - box.clientWidth - box.scrollLeft < 2 &&
-  box.scrollHeight - box.clientHeight - box.scrollTop < 2;
+const isAtItsEnd = (box: HTMLElement) => box.scrollWidth - box.clientWidth - box.scrollLeft < 2;
 
 function Steps({
   file,
@@ -67,7 +63,6 @@ function Steps({
   document: EcadDocument;
   problems: Problem[];
 }) {
-  const isSideways = useWindow((state) => placeOf("steps", state) === "bottom");
   const asked = useList((state) => state.filter);
   const filter = filterIn(document, asked);
   const items = useMemo(() => filtered(file, document, filter), [file, document, filter]);
@@ -82,7 +77,7 @@ function Steps({
 
   // It starts at the end, and goes there for each new step, as that is where the work is.
   const scroller = useRef<HTMLDivElement>(null);
-  useWheel(scroller, isSideways);
+  useWheel(scroller);
   const seen = useRef<{ showing: string; last?: string }>({ showing: "" });
   const isAtEnd = useRef(true);
   const { length } = document.steps;
@@ -90,7 +85,7 @@ function Steps({
   useEffect(() => {
     const box = scroller.current;
     if (!isSeen || !box) return;
-    const showing = `${document.id} ${filter} ${isSideways}`;
+    const showing = `${document.id} ${filter}`;
     const before = seen.current;
     seen.current = { showing, last };
     const isOther = before.showing !== showing;
@@ -130,14 +125,14 @@ function Steps({
   };
   const count = length - leftOut.size;
   const markerPlace = placeIn(document, items, folded, count);
-  const drag = useDrag({ document, items, folded, scroller, isSideways, count, isAtEnd });
-  const marker = <StepMarker key="the marker" {...{ document, isSideways, count }} {...drag} />;
-  const stepItem = (step: Step, depth: number) => {
+  const drag = useDrag({ document, items, folded, scroller, count, isAtEnd });
+  const marker = <StepMarker key="the marker" {...{ document, count }} {...drag} />;
+  const stepItem = (step: Step) => {
     const key = stepKey(step.id);
     return (
       <StepItem
         key={step.id}
-        {...{ step, isSideways, depth }}
+        step={step}
         part={isShaping(step) ? names.get(step.part ?? "") : undefined}
         problems={wrong.get(key) ?? NONE}
         isSelected={chosen.has(step.id)}
@@ -155,11 +150,10 @@ function Steps({
       <fieldset
         key={key}
         aria-label={name}
-        className={cn("min-w-0", isSideways && "flex shrink-0 gap-1 rounded-control bg-well")}
+        className="flex min-w-0 shrink-0 gap-1 rounded-control bg-well"
       >
         <GroupItem
-          {...{ group, isSideways, isFolded }}
-          depth={0}
+          {...{ group, isFolded }}
           flags={isFolded ? steps.filter(({ id }) => wrong.has(stepKey(id))).length : 0}
           isSelected={steps.every(({ id }) => chosen.has(id))}
           // What stands out inside it can't be seen then.
@@ -173,20 +167,17 @@ function Steps({
           steps.map((step) => (
             <Fragment key={step.id}>
               {markerPlace.inside === step.id && marker}
-              {stepItem(step, 1)}
+              {stepItem(step)}
             </Fragment>
           ))}
       </fieldset>
     );
   };
-  const flagged = (
-    <Flagged rows={flaggedRows(document, seenNow ?? document, problems)} isInLine={isSideways} />
-  );
   return (
     <div data-list="steps" className="flex h-full flex-col">
       <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
         <FilterMenu document={document} />
-        {isSideways && flagged}
+        <Flagged rows={flaggedRows(document, seenNow ?? document, problems)} isInLine />
       </div>
       <div
         ref={scroller}
@@ -195,13 +186,12 @@ function Steps({
         }}
         className={cn(
           "min-h-0 flex-1 overflow-auto px-2 pt-1",
-          !isSideways && "pb-2",
-          isSideways && items.length > 0 && "flex items-stretch gap-1 pb-1",
+          items.length > 0 && "flex items-stretch gap-1 pb-1",
         )}
       >
         {items.flatMap((item, index) => [
           markerPlace.index === index && marker,
-          item.kind === "group" ? groupItems(item) : stepItem(item, 0),
+          item.kind === "group" ? groupItems(item) : stepItem(item),
         ])}
         {items.length > 0 && markerPlace.index === items.length && marker}
         {!items.length &&
@@ -212,7 +202,6 @@ function Steps({
               Every sketch, extrude and other step will be listed here, in the order they are made.
             </EmptyState>
           ))}
-        {!isSideways && flagged}
       </div>
       <RowMenu list="steps" />
     </div>

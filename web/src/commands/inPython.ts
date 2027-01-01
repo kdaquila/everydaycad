@@ -301,8 +301,7 @@ export const COMMANDS: Record<CommandId, InPython> = {
   pictureEdge: LOOKING,
   steps: ["Document.steps", "Part.steps"],
   history: ["history", "compare", "PastVersion.changes"],
-  modelLayout: WINDOW,
-  saveLayout: WINDOW,
+  resetPanels: WINDOW,
 };
 
 /** The names of the functions in a module that give back one of these. */

@@ -199,7 +199,8 @@ export function keepUpWithMarker() {
     if (now.markers !== before.markers) keepUp();
   });
   useServer.subscribe((now, before) => {
-    if (now.file !== before.file) settle();
+    // A new sketch is in the file right before it is open. An empty one goes again, and is no new step.
+    if (now.file !== before.file) queueMicrotask(settle);
     if (
       now.solids !== before.solids ||
       now.file !== before.file ||

@@ -10,7 +10,7 @@ export function NothingShows() {
   const hasParts = useVisibleParts().length > 0;
   if (!isNothing || !hasParts) return null;
   return (
-    <div className="mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
+    <div className="mt-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
       <Icon name="hidden" />
       <span className="wrap-anywhere">
         The parts can't be seen, as Transparency is at 100% and Edges are off.

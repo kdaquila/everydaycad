@@ -21,7 +21,10 @@ const markerIn = (documentId: string | undefined) =>
   documentId === undefined ? undefined : useHiding.getState().markers.get(documentId);
 
 /** Whether the marker of the open document isn't at the end, also while a tool needs all steps. */
-export const isMarked = () => markerIn(currentDocument()?.id) !== undefined;
+export function isMarked() {
+  const document = currentDocument();
+  return document !== undefined && leftOutFrom(document, markerIn(document.id)?.step).size > 0;
+}
 
 /** Whether this step of the open document is after the marker. */
 export function isLeftOut(step: string) {

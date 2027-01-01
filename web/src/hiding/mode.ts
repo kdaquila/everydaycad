@@ -360,6 +360,6 @@ export function whyNotShowAll() {
 
 /** Shows every part of this document, with all steps, and every kind, and the rest as it was at first. */
 export function showAll() {
-  if (isMarked()) putMarker(undefined);
+  putMarker(undefined);
   asAtFirst().keep();
 }

@@ -13,7 +13,7 @@ export function LeftOut() {
   if (!document || !earlier) return null;
   const last = document.steps.findLast(({ id }) => !earlier.leftOut.has(id));
   return (
-    <div className="mb-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
+    <div className="mt-1.5 flex w-fit max-w-full items-center gap-2 rounded-control border border-link bg-bar px-2.5 py-1.5">
       <Icon name="steps" />
       <span className="wrap-anywhere">
         {last ? `Steps after ${last.name} are left out.` : "All steps are left out."}

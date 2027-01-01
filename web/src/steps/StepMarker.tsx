@@ -46,21 +46,34 @@ export function placeIn(
   return { index: items.length };
 }
 
+/** What a row takes up: the number of steps before it, and with it. */
+interface Slot {
+  start: number;
+  end: number;
+  isHeading?: boolean;
+}
+
 /** The places that the marker can have in the list, one before each row and one at the end. */
 function slotsIn(document: EcadDocument, items: Item[], folded: ReadonlySet<string>) {
   const places = new Map(document.steps.map(({ id }, place) => [id, place]));
   const of = (id: string) => places.get(id) ?? 0;
-  const rows = items.flatMap((item): { start: number; end: number }[] => {
+  const rows = items.flatMap((item): Slot[] => {
     if (item.kind !== "group") return [{ start: of(item.id), end: of(item.id) + 1 }];
     const [start, end] = [of(item.steps[0]!.id), of(item.steps.at(-1)!.id) + 1];
     if (folded.has(item.key)) return [{ start, end }];
     return [
-      { start, end: start },
+      { start, end: start, isHeading: true },
       ...item.steps.map(({ id }) => ({ start: of(id), end: of(id) + 1 })),
     ];
   });
   // With a filter, it goes right after the step that it is put behind.
-  return rows.map(({ start }, index) => rows[index - 1]?.end ?? start).concat(places.size);
+  const slots: number[] = [];
+  for (const [index, { start }] of rows.entries()) {
+    const before = rows[index - 1];
+    // Right after the name of a group is the same place as right before it.
+    slots.push((before?.isHeading ? slots.at(-1) : before?.end) ?? start);
+  }
+  return [...slots, places.size];
 }
 
 const EDGE = 28; // pixels from the edge of the list, where it starts to scroll
@@ -72,7 +85,6 @@ interface Around {
   items: Item[];
   folded: ReadonlySet<string>;
   scroller: RefObject<HTMLDivElement | null>;
-  isSideways: boolean;
   /** How many steps are before it. */
   count: number;
   /** Whether the list is scrolled to its end, and stays there. */
@@ -133,14 +145,13 @@ export function useDrag(around: Around) {
     let frame = 0;
     /** To the gap that is nearest to the mouse. */
     const follow = () => {
-      const { items, folded, isSideways, document: open } = now.current;
+      const { items, folded, document: open } = now.current;
       const rows = [...(scroller.current?.querySelectorAll("[data-whole]") ?? [])];
       const slots = slotsIn(open, items, folded);
       if (rows.length !== slots.length - 1) return;
-      const mouse = isSideways ? at.x : at.y;
       const index = rows.findIndex((row) => {
-        const { left, right, top, bottom } = row.getBoundingClientRect();
-        return mouse < (isSideways ? left + right : top + bottom) / 2;
+        const { left, right } = row.getBoundingClientRect();
+        return at.x < (left + right) / 2;
       });
       goTo(slots[index < 0 ? slots.length - 1 : index]!);
     };
@@ -148,17 +159,14 @@ export function useDrag(around: Around) {
       frame = requestAnimationFrame(scroll);
       const box = scroller.current;
       if (!box || !hasMoved) return;
-      const { isSideways, isAtEnd } = now.current;
-      const { left, right, top, bottom } = box.getBoundingClientRect();
-      const [mouse, start, end] = isSideways ? [at.x, left, right] : [at.y, top, bottom];
-      const past = mouse < start + EDGE ? mouse - start - EDGE : Math.max(0, mouse - end + EDGE);
+      const { left, right } = box.getBoundingClientRect();
+      const past = at.x < left + EDGE ? at.x - left - EDGE : Math.max(0, at.x - right + EDGE);
       if (!past) return;
       const by = Math.sign(past) * Math.min(FASTEST, Math.max(1, Math.abs(past) * SPEED));
-      const was = box.scrollLeft + box.scrollTop;
-      if (isSideways) box.scrollLeft += by;
-      else box.scrollTop += by;
-      if (box.scrollLeft + box.scrollTop === was) return;
-      isAtEnd.current = false;
+      const was = box.scrollLeft;
+      box.scrollLeft += by;
+      if (box.scrollLeft === was) return;
+      now.current.isAtEnd.current = false;
       follow();
     };
     const move = (moved: PointerEvent) => {
@@ -249,12 +257,11 @@ export function useDrag(around: Around) {
 
 export function StepMarker({
   document,
-  isSideways,
   count,
   handle,
   isDragging,
   ...does
-}: { document: EcadDocument; isSideways: boolean; count: number } & ReturnType<typeof useDrag>) {
+}: { document: EcadDocument; count: number } & ReturnType<typeof useDrag>) {
   const { length } = document.steps;
   const last = document.steps[count - 1]?.name;
   const isOut = count < length;
@@ -265,7 +272,7 @@ export function StepMarker({
       role="slider"
       tabIndex={0}
       aria-label="Steps that show"
-      aria-orientation={isSideways ? "horizontal" : "vertical"}
+      aria-orientation="horizontal"
       aria-valuemin={0}
       aria-valuemax={length}
       aria-valuenow={count}
@@ -279,12 +286,7 @@ export function StepMarker({
           ? undefined
           : "Drag this to see the document as it was there. Steps after it are left out of the view, and stay in the file."
       }
-      className={cn(
-        "group/marker relative z-10 flex shrink-0 touch-none items-center justify-center rounded-control outline-none",
-        isSideways
-          ? "-mx-1.5 w-4 cursor-ew-resize flex-col self-stretch"
-          : "-my-1.5 h-4 cursor-ns-resize",
-      )}
+      className="group/marker relative z-10 -mx-1.5 flex w-4 shrink-0 cursor-ew-resize touch-none flex-col items-center justify-center self-stretch rounded-control outline-none"
       onPointerEnter={() => getReady(true)}
       onPointerLeave={() => {
         if (!isDragging) getReady(false);
@@ -293,15 +295,13 @@ export function StepMarker({
     >
       <span
         className={cn(
-          "absolute rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link",
-          isSideways ? "inset-y-0 w-0.5" : "inset-x-0 h-0.5",
+          "absolute inset-y-0 w-0.5 rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link",
           isOut || isDragging ? "bg-link" : "bg-muted",
         )}
       />
       <span
         className={cn(
-          "relative rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link group-focus-visible/marker:ring-2 group-focus-visible/marker:ring-link group-focus-visible/marker:ring-offset-2 group-focus-visible/marker:ring-offset-panel",
-          isSideways ? "h-6 w-2" : "h-2 w-6",
+          "relative h-6 w-2 rounded-full group-hover/marker:bg-link group-focus-visible/marker:bg-link group-focus-visible/marker:ring-2 group-focus-visible/marker:ring-link group-focus-visible/marker:ring-offset-2 group-focus-visible/marker:ring-offset-panel",
           isOut || isDragging ? "bg-link" : "bg-muted",
         )}
       />

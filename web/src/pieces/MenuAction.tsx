@@ -12,14 +12,12 @@ export function MenuAction({
   help,
   whyNot,
   isOn,
-  tipSide = "right",
   onClick,
 }: TipText & {
   icon: IconName;
   /** More about it, in small text at the end, such as the folder that a file is in. */
   detail?: string;
   isOn?: boolean;
-  tipSide?: "left" | "right";
   onClick: () => void;
 }) {
   const item = (
@@ -40,7 +38,7 @@ export function MenuAction({
   );
   // A name that someone chose can be cut short, and is then all there on hover.
   return whyNot || help || name.length > 40 ? (
-    <Tip {...{ name, shortcut, help, whyNot }} side={tipSide}>
+    <Tip {...{ name, shortcut, help, whyNot }} side="right">
       {item}
     </Tip>
   ) : (

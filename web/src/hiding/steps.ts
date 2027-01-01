@@ -105,7 +105,8 @@ export function versionsIn(document: EcadDocument, leftOut: ReadonlySet<string>)
 
 /**
  * The markers once the file has changed. A new step goes at the end, so then all of them show. When the
- * step right after the marker is gone, the next one takes its place until that is back.
+ * step right after the marker is gone, the next one takes its place until that is back. Without a next
+ * one all steps show, but it is still noted down for when an undo brings it back.
  */
 export function stillMarked(file: EcadFile, markers: ReadonlyMap<string, Marker>) {
   const left = new Map<string, Marker>();
@@ -116,9 +117,9 @@ export function stillMarked(file: EcadFile, markers: ReadonlyMap<string, Marker>
     const before = new Set(marker.known);
     if ([...steps].some((id) => !before.has(id))) continue;
     const chosen = marker.chosen ?? marker.step;
-    const step = marker.known.slice(marker.known.indexOf(chosen)).find((id) => steps.has(id));
-    if (step !== undefined)
-      left.set(documentId, step === marker.step ? marker : { ...marker, step, chosen });
+    const later = marker.known.slice(marker.known.indexOf(chosen));
+    const step = later.find((id) => steps.has(id)) ?? chosen;
+    left.set(documentId, step === marker.step ? marker : { ...marker, step, chosen });
   }
   const isSame =
     left.size === markers.size && [...left].every(([id, marker]) => markers.get(id) === marker);

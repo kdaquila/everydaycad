@@ -15,7 +15,7 @@ import { useServer } from "@/server/store";
 import { useSketch } from "@/sketch/state";
 import { currentDocument } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { choosePanel, isShown, showPanel, startingWindow, useWindow } from "@/state/window";
+import { isShown, showPanel, startingWindow, useWindow } from "@/state/window";
 import { PartsList } from "@/window/PartsList";
 
 import { filtered, type Filter, itemsOf } from "./rows";
@@ -248,17 +248,6 @@ test("at the bottom, left and right go through the steps, and up and down fold a
   expect(chosen()).toEqual(["outline"]);
 });
 
-test("at a side it is a list from top to bottom, with the keys of a list", () => {
-  act(() => choosePanel("left", "steps"));
-  start("Shelf");
-  press("ArrowDown");
-  expect(chosen()).toEqual(["ring"]);
-  press("ArrowUp");
-  press("ArrowUp");
-  expect(chosen()).toEqual(["slab"]);
-  expect(tile("Slab").textContent).toBe("SlabBase");
-});
-
 test("steps of a group that aren't next to each other stay where they are", () => {
   open(grouped({ slab: "Deep", shelf: "Deep", rod: "Deep" }));
   const groups = itemsOf(currentDocument()!).filter(({ kind }) => kind === "group");
@@ -409,20 +398,6 @@ test("selecting a part goes to its first step, unless one of them is in sight", 
   expect(scrolled).toHaveLength(1);
 });
 
-test("it goes back to the end after the panel has moved", () => {
-  cleanup();
-  const panel = document.body.appendChild(document.createElement("div"));
-  panel.dataset.panelBox = "";
-  render(<StepsPanel />, { container: panel });
-  const box = tile("Slab").closest(".overflow-auto")!;
-  Object.defineProperty(box, "scrollWidth", { value: 900, configurable: true });
-  box.scrollLeft = 0;
-  panel.dispatchEvent(new Event("moved"));
-  expect(box.scrollLeft).toBe(900);
-  cleanup();
-  panel.remove();
-});
-
 // The marker
 
 const marker = () => screen.getByRole("slider", { name: "Steps that show" });
@@ -441,7 +416,7 @@ const pressAt = (key: string) => {
   act(() => marker().focus());
   press(key);
 };
-/** Each row is 100 pixels wide and high, one after the other. */
+/** Each tile is 100 pixels wide, one after the other. */
 const layOut = () =>
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
@@ -449,11 +424,11 @@ const layOut = () =>
     const index = [...document.querySelectorAll("[data-list=steps] [data-whole]")].indexOf(this);
     return index < 0
       ? new DOMRect(-5000, -5000, 10_000, 10_000)
-      : new DOMRect(index * 100, index * 100, 100, 100);
+      : new DOMRect(index * 100, 0, 100, 100);
   });
 const mouse = (kind: string, place: number) =>
   act(() => {
-    const more = { bubbles: true, cancelable: true, clientX: place, clientY: place, pointerId: 1 };
+    const more = { bubbles: true, cancelable: true, clientX: place, pointerId: 1 };
     (kind === "pointerdown" ? marker() : window).dispatchEvent(new PointerEvent(kind, more));
   });
 
@@ -479,8 +454,7 @@ test("the keys move the marker, and all steps after it are grey", () => {
   expect(chosen()).toEqual([]);
 });
 
-test.each(["bottom", "left"])("the mouse drags it, with the steps at the %s", (place) => {
-  if (place === "left") act(() => choosePanel("left", "steps"));
+test("the mouse drags it", () => {
   layOut();
   mouse("pointerdown", 1100);
   mouse("pointermove", 420);
@@ -526,6 +500,22 @@ test("it goes into a group, and after one that is folded", () => {
   expect(at()).toBe(8);
   press("ArrowLeft");
   expect(at()).toBe(5);
+});
+
+test("each place of it is somewhere else, also with a filter and a group", () => {
+  open(grouped({ cover: "Top", plate: "Top" }));
+  act(() => useList.setState({ filter: "sketches" }));
+  act(() => useHiding.setState({ markers: new Map() }));
+  const places = [around()];
+  pressAt("ArrowLeft");
+  while (at() > 0) {
+    places.push(around());
+    press("ArrowLeft");
+  }
+  // Before the first one, and after each of the four sketches.
+  expect(new Set(places.map(String)).size).toBe(places.length);
+  press("ArrowRight");
+  expect(around()).toEqual(["Outline", "Ring"]);
 });
 
 test("with a filter, it goes right after the step that shows before it", () => {

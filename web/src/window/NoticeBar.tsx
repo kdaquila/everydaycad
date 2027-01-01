@@ -211,7 +211,7 @@ const CloseButton = ({ onClick }: { onClick: () => void }) => (
   </Button>
 );
 
-/** One line, which unfolds. It only ever covers the view when someone asks for that. */
+/** One line, which unfolds. */
 function News({ items }: { items: [Item, ...Item[]] }) {
   const [isOpen, setIsOpen] = useState(false);
   const [{ text, actions, isProblem, isQuick, close }] = items;
@@ -233,12 +233,14 @@ function News({ items }: { items: [Item, ...Item[]] }) {
     <>
       <div
         className={cn(
-          "flex h-control items-center rounded-control border-l-4 bg-raised pl-2.5 max-lg:h-bar-line",
+          "flex h-control items-center rounded-control border-l-4 bg-float pl-2.5 shadow-float",
           isProblem ? "border-warning" : "border-accent",
         )}
       >
         <p className="min-w-0 flex-1 truncate">{text}</p>
-        {!isOpen && isQuick && <Actions actions={actions.slice(0, 1)} className="max-lg:hidden" />}
+        {!isOpen && isQuick && (
+          <Actions actions={actions.slice(0, 1)} className="@max-3xl:hidden" />
+        )}
         <Button
           variant="link"
           aria-expanded={isOpen}
@@ -250,7 +252,11 @@ function News({ items }: { items: [Item, ...Item[]] }) {
         {!isOpen && close && <CloseButton onClick={close} />}
       </div>
       {isOpen && (
-        <ul className="absolute top-full right-0 z-30 mt-1 max-h-[60vh] w-full min-w-80 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float">
+        // Under the line, and clear of the view cube where there is room. It scrolls within the view.
+        <ul
+          data-unfolded
+          className="absolute inset-x-0 mx-auto mt-1 max-h-[clamp(4rem,100cqh-8.5rem,60vh)] max-w-160 divide-y divide-border overflow-y-auto rounded-float bg-float px-3 py-1 shadow-float @sm:right-35 @2xl:left-35"
+        >
           {items.map((item) => (
             <li key={item.key} className="py-1.5">
               {/* It can have a command to copy, on a line of its own. */}
@@ -272,8 +278,8 @@ function News({ items }: { items: [Item, ...Item[]] }) {
 }
 
 /**
- * News about the open file. Unlike the message in the footer, it stays until you close it. It is in
- * the top bar, where it doesn't move the view or cover any of it while you draw.
+ * News about the open file. Unlike the message in the footer, it stays until you close it. It floats
+ * over the top of the view, and `ViewTop` keeps it clear of what else is there.
  */
 export function NoticeBar() {
   const [first, ...others] = useItems();
@@ -281,12 +287,7 @@ export function NoticeBar() {
     <section
       aria-label="News"
       data-news={first && true}
-      // In a small window, the only room is beside the name of the file, which gets shorter.
-      className={cn(
-        "relative",
-        first &&
-          "min-w-40 flex-3 self-center contain-inline-size max-lg:absolute max-lg:top-0 max-lg:right-0 max-lg:left-38",
-      )}
+      className="pointer-events-auto max-w-160 min-w-0"
     >
       {/* All of it, for screen readers, also what isn't unfolded. Always here, because they only
           notice changes to something that already was. */}

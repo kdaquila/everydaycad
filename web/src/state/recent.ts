@@ -3,8 +3,8 @@ import { useServer } from "@/server/store";
 
 /*
  * The files that were opened last on this computer, whatever folder they are in. The browser keeps
- * them, like the layouts. It is only a list, so a file that is no longer there is left out when it is
- * shown, or says so when it is picked.
+ * them, like how the panels are arranged. It is only a list, so a file that is no longer there is left
+ * out when it is shown, or says so when it is picked.
  */
 
 export const RECENT = "everydaycad.recent";
