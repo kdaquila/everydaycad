@@ -1,18 +1,17 @@
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 
 import { DropdownMenuSeparator, DropdownSubmenu } from "@/components/ui/dropdown-menu";
 import { Menubar, MenubarContent, MenubarMenu, MenubarTrigger } from "@/components/ui/menubar";
-import { type Command, commands, MENUS } from "@/commands/commands";
+import { Button } from "@/components/ui/button";
+import { type Command, commandOf, commands, MENUS, runCommand } from "@/commands/commands";
 import { SHAPE_TOOLS } from "@/commands/toolPlaces";
 import { Icon } from "@/pieces/Icon";
+import { Tip } from "@/pieces/Tip";
 import { useRender } from "@/render/state";
 import logo from "@/logo.svg?no-inline";
 
-import { CommandButton } from "./CommandButton";
 import { CommandMenuItem } from "./CommandMenuItem";
 import { FileMenu } from "./FileMenu";
-import { LayoutMenu } from "./LayoutMenu";
-import { NoticeBar } from "./NoticeBar";
 
 /** The name that a command is under in its menu, if it is in a smaller one. All ways to draw a shape are. */
 const nameOver = ({ id, under }: Command) =>
@@ -73,37 +72,74 @@ function Menus() {
   );
 }
 
-/** The open file above the menus, and beside them what is always at hand. */
+function SearchButton() {
+  const { icon, name, keys } = commandOf("search");
+  return (
+    <Tip name={name} shortcut={keys?.[0]} side="bottom">
+      <Button
+        aria-label={name}
+        className="gap-1.5 px-2"
+        onClick={() => runCommand(commandOf("search"))}
+      >
+        <Icon name={icon} />
+        <span className="group-data-[room~=no-words]/bar:hidden">Search</span>
+      </Button>
+    </Tip>
+  );
+}
+
+/** What goes when there is little room, first to last. After that, the name of the file is cut off. */
+const GOES = ["no-wordmark", "no-folder", "no-words"];
+
+/** Leaves out only as much as it takes for the whole name of the file to fit. */
+function useRoom() {
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (!element) return undefined;
+    const fit = () => {
+      for (let count = 0; count <= GOES.length; count++) {
+        element.dataset.room = GOES.slice(0, count).join(" ");
+        const name = element.querySelector("[data-file-name]");
+        // The sizes are rounded, so one pixel too many can still fit.
+        if (!name || name.scrollWidth <= name.clientWidth + 1) return;
+      }
+    };
+    fit();
+    const size = new ResizeObserver(fit);
+    size.observe(element);
+    // Another name, and what is beside it.
+    const words = new MutationObserver(fit);
+    words.observe(element, { childList: true, characterData: true, subtree: true });
+    void document.fonts?.ready.then(fit);
+    return () => {
+      size.disconnect();
+      words.disconnect();
+    };
+  }, []);
+  return bar;
+}
+
+/** The app's name and the menus, the open file in the middle, and the search at the right. */
 export function TopBar() {
   return (
-    <header className="flex h-bar shrink-0 items-center gap-3 bg-bar px-2 max-sm:gap-1">
-      {/* Closer than the rest, as the text beside it has room of its own, for the background of File. */}
-      <img className="-mr-2.75 size-tool shrink-0 max-md:hidden" src={logo} alt="" />
-      {/* At least as wide as the menus. The name takes what is left, and never asks for more. */}
-      <div className="group/bar relative flex min-w-fit flex-1 gap-3">
-        <div className="flex min-w-fit flex-2 flex-col">
-          {/* The app's name goes first when there is little room. If the two don't fit side by side,
-              the file takes the line, and the app's name wraps to under it, where it is cut off. */}
-          <div className="flex h-bar-line w-0 min-w-full flex-wrap-reverse content-end gap-x-1 overflow-clip max-lg:group-has-data-news/bar:min-w-36">
-            <span className="flex h-bar-line items-center pl-2.5 text-muted max-lg:hidden">
-              EverydayCAD
-            </span>
-            <FileMenu />
-          </div>
+    // The file is in the middle, or as near to it as the menus let it. It never asks for more room.
+    <header
+      ref={useRoom()}
+      className="group/bar grid h-bar shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 bg-bar px-2 max-sm:gap-1 max-sm:px-1"
+    >
+      <div className="flex items-center">
+        <img className="size-7 shrink-0 max-sm:hidden" src={logo} alt="" />
+        <span className="ml-1.5 text-large group-data-[room~=no-wordmark]/bar:hidden">
+          Everyday<b className="font-semibold text-brand">CAD</b>
+        </span>
+        <div className="ml-2 max-sm:ml-0">
           <Menus />
         </div>
-        <NoticeBar />
       </div>
-      <div className="flex items-center">
-        <CommandButton id="undo" compact />
-        <CommandButton id="redo" compact />
-        <CommandButton id="search" compact />
-      </div>
-      <div className="flex min-w-0 items-center">
-        <LayoutMenu />
-        <span className="contents max-sm:hidden">
-          <CommandButton id="saveLayout" compact />
-        </span>
+      <FileMenu />
+      <div className="justify-self-end">
+        <SearchButton />
       </div>
     </header>
   );

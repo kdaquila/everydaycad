@@ -43,7 +43,7 @@ export interface Placing {
   front: PanelName;
 }
 
-/** What a layout is made of. Only places that someone resized have a size. */
+/** How the panels are arranged. Only places that someone resized have a size. */
 export interface Arrangement extends Placing {
   /** The ones that someone wants open. In a small window, some of those can still be folded. */
   open: Record<Place, boolean>;

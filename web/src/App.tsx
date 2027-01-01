@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 
-import { CameraLabel } from "@/cameras/CameraLabel";
 import { PictureEdge } from "@/cameras/PictureEdge";
 import { finishField, hasUnusableText, onAction, onClick, onKeyDown } from "@/commands/shortcuts";
 import { CombineTool } from "@/combining/CombineTool";
@@ -23,8 +22,7 @@ import { isPanelWaiting } from "@/saving/panels";
 import * as files from "@/state/file";
 import { DraftDialog } from "@/leaving/LeavingDialog";
 import { MoveControls } from "@/move/MoveControls";
-import { RenderBar, RenderView } from "@/render/RenderView";
-import { useRender } from "@/render/state";
+import { RenderView } from "@/render/RenderView";
 import { PlaneTool } from "@/plane/PlaneTool";
 import { SectionTool } from "@/section/SectionTool";
 import { LoftTool } from "@/loft/LoftTool";
@@ -42,13 +40,11 @@ import { SketchOverlay } from "@/sketch/SketchOverlay";
 import { SketchPanel } from "@/sketch/SketchPanel";
 import { hasUnsavedDraft } from "@/state/file";
 import { useWindow } from "@/state/window";
-import { ViewCube } from "@/view/ViewCube";
 import { Viewport } from "@/view/Viewport";
 import { BottomPanel } from "@/window/BottomPanel";
 import { CommandSearch } from "@/window/CommandSearch";
 import { FileDialog } from "@/window/FileDialog";
 import { Footer } from "@/window/Footer";
-import { LayoutDialog } from "@/window/LayoutDialog";
 import { OutdatedDialog } from "@/window/OutdatedDialog";
 import { LEAST_HEIGHT, PanelGroup, VIEW_WIDTH } from "@/window/PanelGroup";
 import { PanelBody, PanelContents } from "@/window/panels";
@@ -59,7 +55,7 @@ import { SettingsDialog } from "@/window/SettingsDialog";
 import { SidesDialog } from "@/window/SidesDialog";
 import { TopBar } from "@/window/TopBar";
 import { VariableTool } from "@/window/VariableTool";
-import { ViewBar } from "@/window/ViewBar";
+import { ViewTop } from "@/window/ViewTop";
 
 keepLeftOn();
 keepUpWithLeftOut();
@@ -80,7 +76,6 @@ function askBeforeLeaving(event: BeforeUnloadEvent) {
 
 export function App() {
   const shows = useWindow((state) => state.shows);
-  const isRendering = useRender((state) => state.render !== undefined);
   useEffect(() => {
     const listeners = new AbortController();
     const { signal } = listeners;
@@ -112,18 +107,7 @@ export function App() {
                   <ScriptBorder />
                   <SketchOverlay />
                   <MoveControls />
-                  <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-end gap-2 *:pointer-events-auto">
-                    {/* The name of a camera is in the middle, or as near to it as the menus let it. */}
-                    <div className="pointer-events-none! grid w-full grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(max-content,1fr)] gap-2 *:pointer-events-auto">
-                      <div className="col-start-2 min-w-0">
-                        <CameraLabel />
-                      </div>
-                      <div className="col-start-3 justify-self-end">
-                        <ViewBar />
-                      </div>
-                    </div>
-                    {isRendering ? <RenderBar /> : <ViewCube />}
-                  </div>
+                  <ViewTop />
                   <Footer />
                 </main>
               </ResizablePanel>
@@ -173,7 +157,6 @@ export function App() {
       <FileDialog />
       <SidesDialog />
       <SettingsDialog />
-      <LayoutDialog />
       <DraftDialog />
       <OutdatedDialog />
     </TooltipProvider>

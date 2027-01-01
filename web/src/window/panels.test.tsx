@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import { App } from "@/App";
 import { commandOf, runCommand } from "@/commands/commands";
 import { newFile } from "@/state/edits";
-import { MODEL, showLayout } from "@/state/layouts";
+import { resetPanels } from "@/state/arrangement";
 import { openForTest } from "@/state/openForTest";
 import {
   choosePanel,
@@ -79,7 +79,7 @@ test("any swaps leave every panel in one place, and drawn once", () => {
   expect(screen.getAllByText("Pen")).toHaveLength(1);
 });
 
-test("typed text stays through another tab, a swap and another layout", async () => {
+test("typed text stays through another tab, a swap and a reset", async () => {
   act(() => showPanel("variables"));
   const name = screen.getByLabelText("Name");
   await user.clear(name);
@@ -87,7 +87,7 @@ test("typed text stays through another tab, a swap and another layout", async ()
 
   act(() => showPanel("history"));
   act(() => choosePanel("left", "variables"));
-  act(() => showLayout(MODEL));
+  act(resetPanels);
   act(() => showPanel("variables"));
 
   expect(screen.getByLabelText("Name")).toBe(name);

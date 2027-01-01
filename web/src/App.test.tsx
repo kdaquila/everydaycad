@@ -42,15 +42,68 @@ test("the top bar and the browser tab show the same logo", () => {
   const icon = page.querySelector("link[rel=icon]")?.getAttribute("href");
 
   expect(icon).toBe("/src/logo.svg");
-  expect(document.querySelector("header > img")?.getAttribute("src")).toBe(`${icon}?no-inline`);
+  expect(document.querySelector("header img")?.getAttribute("src")).toBe(`${icon}?no-inline`);
 });
 
-test("the name of the app is before the name of the file, and isn't part of its menu", () => {
-  const app = within(screen.getByRole("banner")).getByText("EverydayCAD");
-  const file = screen.getByRole("button", { name: "File: test" });
+/** The top bar, and the words of what shows in it. */
+const topBar = () => screen.getByRole("banner");
+const inOrder = (...elements: Element[]) =>
+  elements.every((each, index) => {
+    const next = elements[index + 1];
+    return !next || each.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING;
+  });
 
-  expect(app.compareDocumentPosition(file)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+test("the top bar has the app's name, the menus, the file and the search, and no more", () => {
+  const bar = within(topBar());
+  const app = bar.getByText("Everyday");
+  expect(app.textContent).toBe("EverydayCAD");
   expect(app.closest("button")).toBeNull();
+  const menus = bar.getAllByRole("menuitem");
+  const names = ["File", "Edit", "View", "Create", "Modify", "Assemble"];
+  expect(menus.map(({ textContent }) => textContent)).toEqual(names);
+  const buttons = bar.getAllByRole("button");
+  expect(buttons.map(({ ariaLabel }) => ariaLabel)).toEqual(["File: test", "Search actions"]);
+  expect(buttons[1]!.textContent).toBe("Search");
+  expect(inOrder(app, ...menus, ...buttons)).toBe(true);
+});
+
+test("Search at the top and Undo in the Edit menu work with the keyboard", async () => {
+  act(() => openVariables({ name: "wall", value: 3 }));
+  act(() => void deleteVariable({ name: "wall", value: 3 }));
+  act(() => screen.getByRole("menuitem", { name: "Edit" }).focus());
+  await user.keyboard("{Enter}");
+  await screen.findByRole("menuitem", { name: /^Undo/ });
+  await user.keyboard("Undo{Enter}");
+  expect(variables()).toEqual(["wall = 3"]);
+
+  act(() => screen.getByRole("button", { name: "Search actions" }).focus());
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("dialog")).toBeDefined();
+});
+
+test("with little room the app's name goes first, then the folder, then the word Search", async () => {
+  /** How wide all of it is, and how much goes with each part. */
+  const parts = { "no-wordmark": 100, "no-folder": 60, "no-words": 50 };
+  let room = 1000;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 1000);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function width(
+    this: HTMLElement,
+  ) {
+    if (!this.matches("[data-file-name]")) return 0;
+    const gone = (topBar().dataset.room ?? "").split(" ");
+    const less = Object.entries(parts).filter(([name]) => gone.includes(name));
+    return 2000 - room - less.reduce((sum, [, size]) => sum + size, 0);
+  });
+  const seen: string[] = [];
+  for (const [index, now] of [1000, 950, 850, 800, 100, 1000].entries()) {
+    room = now;
+    act(() => useServer.setState({ folderName: `folder ${index}`, name: `a${index}.ecad.json` }));
+    await act(async () => {});
+    seen.push(topBar().dataset.room ?? "");
+  }
+  vi.restoreAllMocks();
+  const all = "no-wordmark no-folder no-words";
+  expect(seen).toEqual(["", "no-wordmark", "no-wordmark no-folder", all, all, ""]);
 });
 
 test("what is in the View menu over the view has the same drawing in the one at the top", async () => {
@@ -375,10 +428,12 @@ test("typing is kept when another program changes the file, and undo brings back
   expect(news()).toBe("");
 });
 
-test("news is a line in the top bar, and only unfolds when asked", async () => {
+test("news floats over the view, and only unfolds when asked", async () => {
   const bar = screen.getByRole("region", { name: "News" });
-  // The top bar always has the same height, so the view below it stays where it is.
-  expect(bar.closest("header")?.className).toContain("h-bar");
+  expect(screen.getByRole("main").contains(bar)).toBe(true);
+  expect(topBar().contains(bar)).toBe(false);
+  // Always there, so that screen readers notice what comes.
+  expect(bar.querySelector("[aria-live=polite]")).not.toBeNull();
   const file = openFile()!;
   act(() => useServer.setState({ notice: newsOf(file, file) }));
   expect(within(bar).queryByText("History")).toBeNull();

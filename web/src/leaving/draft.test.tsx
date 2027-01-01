@@ -95,7 +95,6 @@ async function saveAs(name: string) {
 
 test("saves with a name, in the folder that is shown, and undo goes on", async () => {
   expect(document.title).toBe("Unsaved draft - EverydayCAD");
-  expect(screen.queryByText("Saved")).toBeNull();
   draw();
   await user.keyboard("{Control>}s{/Control}");
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("File name")));
@@ -112,7 +111,7 @@ test("saves with a name, in the folder that is shown, and undo goes on", async (
   await saveAs("box 2");
   await waitFor(() => expect(window()).toBeNull());
   expect(saved).toHaveBeenLastCalledWith("C:\\cad", "box 2.ecad.json");
-  expect(screen.getByText("Saved")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Unsaved draft" })).toBeNull();
   expect(canUndo()).toBe(true);
   act(() => void undo());
   expect(openFile()?.variables).toEqual([]);
