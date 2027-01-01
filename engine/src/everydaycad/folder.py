@@ -194,7 +194,8 @@ class Folder:
         has another name by now, that is found for whoever knew a version of it."""
         _check(name)
         path = self.path / name
-        data = disk.read(path) if is_there else None
+        # It can go right after someone saw it there.
+        data = read_if_there(path) if is_there else None
         if data is None:
             with self._history(name) as home:
                 data = read_if_there(path) if _is_plain(path) else None
