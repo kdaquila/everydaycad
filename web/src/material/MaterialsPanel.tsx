@@ -104,18 +104,6 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
   const pictureOf = useBalls(all.map((material) => lookOf(file, material)));
   const at = last !== undefined && rows.includes(last) ? last : rows[0];
 
-  // The browser forgets how far it was scrolled when the panel goes to another place.
-  const top = useRef(0);
-  useEffect(() => {
-    const box = scroller.current;
-    const panel = box?.closest("[data-panel-box]");
-    const putBack = () => {
-      if (box) box.scrollTop = top.current;
-    };
-    panel?.addEventListener("moved", putBack);
-    return () => panel?.removeEventListener("moved", putBack);
-  }, []);
-
   const onSort = (column: Column) => {
     const next = sortAgain(sort, column);
     useMaterials.setState({ sort: next });
@@ -259,9 +247,6 @@ function Table({ file, document }: { file: EcadFile; document: EcadDocument }) {
       </div>
       <div
         ref={scroller}
-        onScroll={({ currentTarget }) => {
-          top.current = currentTarget.scrollTop;
-        }}
         // As much as the heads are high, so that no row is scrolled to under them.
         className="min-h-0 flex-1 scroll-pt-7.5 overflow-x-hidden overflow-y-auto px-2.5 pb-2"
       >

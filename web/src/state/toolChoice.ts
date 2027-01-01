@@ -13,8 +13,8 @@ import { say } from "./window";
 
 /**
  * Which tools someone wants in sight, and which in a flap-out. It belongs to the person and the
- * computer, as layouts do, and is the same for every document. The browser has an entry for each
- * section that was customized, by its id. All others follow `TOOL_SECTIONS`.
+ * computer, as how the panels are arranged does, and is the same for every document. The browser has
+ * an entry for each section that was customized, by its id. All others follow `TOOL_SECTIONS`.
  */
 export const TOOLS = "everydaycad.tools";
 

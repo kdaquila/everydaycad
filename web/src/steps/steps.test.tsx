@@ -13,7 +13,7 @@ import { select, useSelection } from "@/model/selection";
 import { useServer } from "@/server/store";
 import { currentDocument } from "@/state/file";
 import { openForTest } from "@/state/openForTest";
-import { choosePanel, isShown, showPanel, startingWindow, useWindow } from "@/state/window";
+import { isShown, showPanel, startingWindow, useWindow } from "@/state/window";
 import { PartsList } from "@/window/PartsList";
 
 import { filtered, type Filter, itemsOf } from "./rows";
@@ -245,17 +245,6 @@ test("at the bottom, left and right go through the steps, and up and down fold a
   expect(chosen()).toEqual(["outline"]);
 });
 
-test("at a side it is a list from top to bottom, with the keys of a list", () => {
-  act(() => choosePanel("left", "steps"));
-  start("Shelf");
-  press("ArrowDown");
-  expect(chosen()).toEqual(["ring"]);
-  press("ArrowUp");
-  press("ArrowUp");
-  expect(chosen()).toEqual(["slab"]);
-  expect(tile("Slab").textContent).toBe("SlabBase");
-});
-
 test("steps of a group that aren't next to each other stay where they are", () => {
   open(grouped({ slab: "Deep", shelf: "Deep", rod: "Deep" }));
   const groups = itemsOf(currentDocument()!).filter(({ kind }) => kind === "group");
@@ -406,20 +395,6 @@ test("selecting a part goes to its first step, unless one of them is in sight", 
   spot("Plate", 20);
   fireEvent.click(row("Lid"));
   expect(scrolled).toHaveLength(1);
-});
-
-test("it goes back to the end after the panel has moved", () => {
-  cleanup();
-  const panel = document.body.appendChild(document.createElement("div"));
-  panel.dataset.panelBox = "";
-  render(<StepsPanel />, { container: panel });
-  const box = tile("Slab").closest(".overflow-auto")!;
-  Object.defineProperty(box, "scrollWidth", { value: 900, configurable: true });
-  box.scrollLeft = 0;
-  panel.dispatchEvent(new Event("moved"));
-  expect(box.scrollLeft).toBe(900);
-  cleanup();
-  panel.remove();
 });
 
 test("a folded group is grey once all that it does to parts is left out", () => {

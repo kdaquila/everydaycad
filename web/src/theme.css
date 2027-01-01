@@ -37,6 +37,9 @@
   --color-on-tip-muted: #4b5968;
   --color-on-tip-warning: #9a3d00;
 
+  /* The orange of the mug, for the name of the app. */
+  --color-brand: #ff9142;
+
   --color-accent: #2f7de1;
   --color-selected: #ff9142;
   --color-chosen: #1a3a61;
@@ -104,15 +107,13 @@
   --text-large: 16px;
   --text-large--line-height: 1.4;
 
-  /* Heights: controls, menu rows and list rows; then tools, tabs and title bars. The top bar has
-     two lines. */
+  /* Heights: controls, menu rows and list rows; then tools, tabs and title bars; then the top bar. */
   --spacing: 4px;
   --spacing-control: 32px;
   --spacing-tool: 36px;
   --spacing-icon: 20px;
   --spacing-icon-large: 28px;
-  --spacing-bar: 54px;
-  --spacing-bar-line: 24px;
+  --spacing-bar: 36px;
 
   /* Corners: controls, then anything that floats. */
   --radius-control: 6px;

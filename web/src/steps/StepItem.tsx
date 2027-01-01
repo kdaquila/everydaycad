@@ -11,7 +11,6 @@ import { useList } from "@/list/state";
 import { takeListed } from "@/list/taking";
 import type { EyeState, RowState } from "@/list/useLook";
 import { useNote } from "@/model/open";
-import { ListRow } from "@/pieces/ListRow";
 import { iconOf } from "@/pieces/stepIcon";
 import type { Problem } from "@/server/messages";
 import { useBuilt } from "@/sketch/built";
@@ -22,26 +21,13 @@ import { canPickAgain, messagesOf, pickAgain } from "./pickAgain";
 import type { Group } from "./rows";
 import { StepTile } from "./StepTile";
 
-/* A step or a group in the Steps panel, upright at the bottom and as a row at a side. */
+const Field = (props: ComponentProps<typeof Rewording>) => (
+  <div className="w-64 shrink-0 p-1">
+    <Rewording {...props} />
+  </div>
+);
 
-interface Place {
-  /** Whether the steps go from left to right. */
-  isSideways: boolean;
-  /** How many rows it is inside. */
-  depth: number;
-}
-
-function Field({ isSideways, ...props }: Place & ComponentProps<typeof Rewording>) {
-  return isSideways ? (
-    <div className="w-64 shrink-0 p-1">
-      <Rewording {...props} depth={0} />
-    </div>
-  ) : (
-    <Rewording {...props} hasFoldRoom />
-  );
-}
-
-type StepProps = RowState & EyeState & Place & { step: Step; part?: string };
+type StepProps = RowState & EyeState & { step: Step; part?: string };
 
 /** Everything it is given stays the same object while nothing about this step changes. */
 export const StepItem = memo(function StepItem({
@@ -68,8 +54,6 @@ function Flagged({ problems, ...rest }: StepProps & { problems: Problem[] }) {
 function Plain({
   step,
   part,
-  isSideways,
-  depth,
   isRenaming,
   isHidden,
   switchedOff,
@@ -82,7 +66,7 @@ function Plain({
   if (isRenaming)
     return (
       <Field
-        {...{ isSideways, depth, name }}
+        name={name}
         description={description ?? ""}
         onKeep={(...typed) => renameStep(id, ...typed)}
       />
@@ -118,7 +102,7 @@ function Plain({
       }
     />
   );
-  return isSideways ? (
+  return (
     <StepTile
       {...look}
       actions={
@@ -128,44 +112,29 @@ function Plain({
         </>
       }
     />
-  ) : (
-    <ListRow
-      {...look}
-      depth={depth}
-      hasFoldRoom
-      actions={
-        <>
-          <RowActions name={name} things={things} rowKey={key} list="steps" onEdit={open} />
-          {eye}
-        </>
-      }
-    />
   );
 }
 
 /** The name of a group of steps that come right after each other. */
 export const GroupItem = memo(function GroupItem({
   group,
-  isSideways,
   isFolded,
   isRenaming,
-  depth,
   ...state
-}: RowState & Place & { group: Group; isFolded: boolean; flags: number }) {
+}: RowState & { group: Group; isFolded: boolean; flags: number }) {
   const { key, name, steps } = group;
   const things = steps.map(stepThing);
-  if (isRenaming)
-    return <Field {...{ isSideways, depth, name }} onKeep={(typed) => renameGroup(group, typed)} />;
+  if (isRenaming) return <Field name={name} onKeep={(typed) => renameGroup(group, typed)} />;
   const look: ComponentProps<typeof StepTile> = {
     ...state,
     icon: "group",
     name,
-    detail: isSideways ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : undefined,
+    detail: `${steps.length} ${steps.length === 1 ? "step" : "steps"}`,
     fold: foldOf(key, isFolded),
     onClick: (event) => selectRow({ key, things }, event.shiftKey, "steps"),
     onDoubleClick: () => useList.setState({ renaming: key, list: "steps" }),
     onContextMenu: (event) => openMenu(event, { key, things }, "steps"),
     actions: <RowActions name={name} things={things} rowKey={key} list="steps" />,
   };
-  return isSideways ? <StepTile {...look} /> : <ListRow {...look} depth={depth} hasFoldRoom />;
+  return <StepTile {...look} />;
 });

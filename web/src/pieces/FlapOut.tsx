@@ -29,7 +29,6 @@ export function FlapOut({
   label = name,
   inUse,
   areAllGrey,
-  side = "right",
   panel,
   box,
   boxFocus,
@@ -44,7 +43,6 @@ export function FlapOut({
   inUse?: string;
   /** Greys out the row and says so. It still opens, as each tool in it says why it is grey. */
   areAllGrey?: boolean;
-  side?: "left" | "right";
   /** What it opens beside. Without this, that is its own row. */
   panel?: () => Element | null | undefined;
   /** Is there instead of the menu, and stays until this is gone. It says itself how to close it. */
@@ -109,19 +107,19 @@ export function FlapOut({
                 <Icon name={icon} />
               </span>
               <span className="flex-1 leading-tight">{name}</span>
-              <span className={cn("-mx-1.5", side === "left" && "rotate-180")}>
+              <span className="-mx-1.5">
                 <Icon name="aside" />
               </span>
             </DropdownMenuTrigger>
           }
         />
-        <TooltipContent side={side}>
+        <TooltipContent side="right">
           <TipCard name={name} whyNot={ALL_GREY} />
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         anchor={besidePanel}
-        side={side}
+        side="right"
         alignOffset={-4} // The first line is level with the row.
         collisionAvoidance={AVOIDANCE}
       >
@@ -131,7 +129,7 @@ export function FlapOut({
         <PopoverContent
           aria-label={label}
           anchor={besidePinned}
-          side={side}
+          side="right"
           alignOffset={-4}
           collisionAvoidance={AVOIDANCE}
           initialFocus={boxFocus}

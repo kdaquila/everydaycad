@@ -54,8 +54,6 @@ async function startRename() {
 
 test("says which file is open, in the browser's tab too", () => {
   expect(document.title).toBe("test - EverydayCAD");
-  expect(screen.getByText("Saved")).toBeDefined();
-
   act(() => useServer.setState({ folderName: "pump" }));
   expect(document.title).toBe("test - pump - EverydayCAD");
 
@@ -63,12 +61,12 @@ test("says which file is open, in the browser's tab too", () => {
 
   expect(document.title).toBe("EverydayCAD");
   expect(screen.getByRole("button", { name: "Opening…" })).toBeDefined();
-  expect(screen.queryByText("Saved")).toBeNull();
 });
 
 test("only says that a file isn't saved when something is in the way", () => {
+  expect(screen.queryByText(/saved$/i)).toBeNull();
   act(() => useServer.setState({ saved: false }));
-  expect(screen.getByText("Saved")).toBeDefined();
+  expect(screen.queryByText(/saved$/i)).toBeNull();
 
   act(() => useServer.setState({ stuck: true }));
   expect(screen.getByText("Not saved")).toBeDefined();

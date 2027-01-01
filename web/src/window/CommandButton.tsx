@@ -4,11 +4,10 @@ import { ToolButton } from "@/pieces/ToolButton";
 import { useCommandState } from "./useCommandState";
 
 /** The button for one of the commands in the list. */
-export function CommandButton({ id, compact }: { id: CommandId; compact?: boolean }) {
+export function CommandButton({ id }: { id: CommandId }) {
   const command = commandOf(id);
   return (
     <ToolButton
-      compact={compact}
       icon={command.icon}
       name={command.name}
       shortcut={command.keys?.[0]}
