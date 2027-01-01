@@ -1339,7 +1339,7 @@ function openShot() { // only its toolbar, as there is no path tracing here
   const [go, x] = b.querySelectorAll('button'); go.onclick = () => { say("This mockup doesn't make the picture."); const s = document.createElement('button'); s.textContent = 'Save picture…'; s.style.cssText = 'padding:0 8px;color:var(--ink)'; s.onclick = saveShot; go.replaceWith(s); b.prepend('Done'); s.focus(); }; x.onclick = () => b.hidden = true; b.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); b.hidden = true; } }; go.focus();
 }
 function saveShot() { // in the app it has the folders too, as Save as
-  const w = $('#shotsave'), last = shots.at(-1)?.replace(/\.\w+$/, '') ?? 'lamp-0', [, base, n] = /^(.+)-(\d+)$/.exec(last) ?? [0, last, 1];
+  const w = $('#shotsave'), last = shots.at(-1)?.replace(/\.\w+$/, '') ?? `${file().name}-0`, [, base, n] = /^(.+)-(\d+)$/.exec(last) ?? [0, last, 1];
   const has = t => shots.some(s => s.replace(/\.\w+$/, '').toLowerCase() === t.toLowerCase()); let k = +n + 1; while (has(`${base}-${k}`)) k++;
   w.innerHTML = `<p>In Documents / demo</p><ul>${shots.map(s => `<li>${esc(s)}</li>`).join('') || '<li>There are no pictures in here.</li>'}</ul><div><output></output><label>File name <input type="text" value="${esc(`${base}-${k}`)}"></label><select aria-label="Type"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option></select><button class="go">Save</button></div>`;
   w.hidden = false; const q = w.querySelector('input'), t = w.querySelector('select'), close = () => { w.hidden = true; over.focus(); };
