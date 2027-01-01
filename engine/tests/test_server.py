@@ -276,6 +276,18 @@ def test_tells_when_a_file_that_came_back_is_deleted_at_once(
     run(tmp_path, test)
 
 
+def test_a_file_that_goes_while_it_is_opened_is_said_to_be_gone(tmp_path: Path):
+    async def test(browser: Browser) -> None:
+        ws, _ = await browser.open()
+        # It was there when the server listed the folder, but not when it read the file.
+        with patch.object(Folder, "look", return_value={NAME: (0, 0, 0)}):
+            patiently(browser.path.unlink)
+            reply = await ask(ws, kind="open", name=NAME)
+        assert (reply["kind"], reply["reason"]) == ("failed", "missing")
+
+    run(tmp_path, test)
+
+
 def test_never_saves_over_a_change_made_by_something_else(tmp_path: Path):
     async def test(browser: Browser) -> None:
         ws, opened = await browser.open()
