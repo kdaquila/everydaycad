@@ -30,6 +30,9 @@ export interface View {
   /** How wide the picture of a camera is to how high, while its edge shows. It is as high as
    * `FIELD_OF_VIEW`, whatever the shape of the view is. */
   frame?: number;
+  /** The id of the saved camera that it looks through, or is on its way to. Whatever moves the view
+   * leaves it. Without one, the view is free. */
+  camera?: string;
   /** With "realistic" you see what the parts look like in real life, in the light that was picked. */
   shading: "simple" | "realistic";
   light: Light;
@@ -81,9 +84,6 @@ const AROUND = 1.1;
 export const wideOf = ({ frame, aspect }: Pick<View, "frame" | "aspect">) =>
   frame === undefined ? 1 : Math.max(1, frame / aspect) * AROUND;
 
-/** The shape of what has to be in the view, as `fit` wants it. */
-export const shapeToFit = () => get().frame ?? get().aspect;
-
 const FLIGHT_MS = 300;
 /** The move that is under way, and where it ends. */
 let flight: Pick<View, "pose" | "facing" | "orthographic"> | undefined;
@@ -101,7 +101,13 @@ export const heading = () => flight ?? { ...get(), pose: poseNow() };
 const isTurned = (from: Pose, to: Pose) =>
   from.yaw !== to.yaw || from.pitch !== to.pitch || from.roll !== to.roll;
 
+/** What a free view has. Its `Pose.wide` stays as it was, or leaving a camera would make a jump. */
+const FREE = { camera: undefined, frame: undefined };
+/** Stops looking through a camera. The view stays where it is, or still gets to where it's heading. */
+export const leaveCamera = () => set(FREE);
+
 useView.subscribe((now, before) => {
+  if (now.camera === undefined) return;
   if (now.frame === before.frame && now.aspect === before.aspect) return;
   const wide = wideOf(now);
   if (flight) flight.pose = widened(flight.pose, wide);
@@ -109,26 +115,30 @@ useView.subscribe((now, before) => {
 });
 
 /** Moves with the mouse, at once. */
-export function moveTo(moved: Pose) {
-  const pose = widened(moved, wideOf(get()));
+export function moveTo(pose: Pose) {
   const turned = isTurned(get().pose, pose);
   const { orthographic } = heading();
   stop();
-  set(turned ? { pose, orthographic, facing: false } : { pose, orthographic });
+  set({ ...FREE, pose, orthographic, ...(turned && { facing: false }) });
 }
 
 /**
  * `isFlat` says that it faces something squarely, which it otherwise only knows of the six sides.
- * `lens` is for a view that comes with one.
+ * `camera` is the saved one that it goes to, which comes with its own lens.
  */
-export function flyTo(to: Pose, isFlat?: boolean, lens?: Pick<View, "orthographic">) {
+export function flyTo(
+  to: Pose,
+  isFlat?: boolean,
+  camera?: { id: string } & Pick<View, "orthographic">,
+) {
   const from = poseNow();
-  const pose = widened(to, wideOf(get()));
+  const pose = camera ? widened(to, wideOf(get())) : to;
   // Only turning decides this, so zooming keeps the perspective that was chosen.
   const isFacing = isTurned(heading().pose, pose) ? isSquare(pose) : heading().facing;
-  const facing = lens ? false : (isFlat ?? isFacing);
-  const { orthographic } = lens ?? heading();
+  const facing = camera ? false : (isFlat ?? isFacing);
+  const { orthographic } = camera ?? heading();
   stop();
+  set(camera ? { camera: camera.id } : FREE);
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     set({ pose, facing, orthographic });
     return;
@@ -181,12 +191,12 @@ export function boxOfAll() {
 }
 
 /** This view, moved so that all of every part is in it, or the origin while there are none. */
-export const fitted = (from: Pose) => fit(from, boxOfAll(), shapeToFit());
+export const fitted = (from: Pose) => fit(from, boxOfAll(), get().aspect);
 
 export const zoomToFit = () => flyTo(fitted(heading().pose));
 
 export function switchProjection() {
   const wasOrthographic = isOrthographic({ ...get(), ...flight });
   if (flight) Object.assign(flight, { orthographic: !wasOrthographic, facing: false });
-  set({ pose: poseNow(), orthographic: !wasOrthographic, facing: false });
+  set({ ...FREE, pose: poseNow(), orthographic: !wasOrthographic, facing: false });
 }

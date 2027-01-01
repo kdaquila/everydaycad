@@ -15,7 +15,15 @@ import { MenuAction } from "@/pieces/MenuAction";
 import { RenameField } from "@/pieces/RenameField";
 import { removeCamera, renameCamera, useCurrentDocument } from "@/state/file";
 
-import { copyCamera, goTo, saveCamera, setLens, setShape, switchEdge, updateCamera } from "./mode";
+import {
+  copyCamera,
+  goTo,
+  moveCameraHere,
+  saveCamera,
+  setLens,
+  setShape,
+  switchEdge,
+} from "./mode";
 import { SHAPES, shapeName } from "./pose";
 import { useActiveCamera, useCameras } from "./state";
 
@@ -52,8 +60,10 @@ function CameraRow({ camera, isActive }: { camera: Camera; isActive: boolean }) 
             <MenuAction icon="rename" name="Rename" onClick={() => setRenaming(id)} />
             <MenuAction
               icon="camera"
-              name="Update from this view"
-              onClick={() => updateCamera(camera)}
+              name="Move camera here"
+              help="Gives this camera the view as it is now."
+              whyNot={isActive ? "You look through it, so it's here already." : undefined}
+              onClick={() => moveCameraHere(camera)}
             />
             <MenuAction icon="copy" name="Duplicate" onClick={() => copyCamera(id)} />
             <MenuAction icon="delete" name="Delete" onClick={() => removeCamera(id)} />
@@ -64,7 +74,7 @@ function CameraRow({ camera, isActive }: { camera: Camera; isActive: boolean }) 
   );
 }
 
-/** What can be changed about the camera that someone went to. */
+/** What can be changed about the camera that you look through. */
 function ActiveCamera({ camera }: { camera: Camera }) {
   const showsEdge = useCameras((state) => state.showsEdge);
   const { shape, lens = "perspective" } = camera;
@@ -76,14 +86,6 @@ function ActiveCamera({ camera }: { camera: Camera }) {
       aria-label={camera.name}
       className="flex flex-col gap-1.5 px-2 @xl:w-80 @max-[13rem]:[&_label.grid]:grid-cols-1 @max-[13rem]:[&_label.grid]:gap-0.5"
     >
-      <Button
-        variant="link"
-        className="justify-start px-0"
-        title="Gives this camera the view as it is now"
-        onClick={() => updateCamera(camera)}
-      >
-        Update from this view
-      </Button>
       <SelectField
         label="Shape"
         value={shapeName(shape)}

@@ -11,7 +11,7 @@ import { newIdOf, oldDocumentId } from "@/state/edits";
 import { addPanel, mustWait } from "@/saving/panels";
 import * as files from "@/state/file";
 import { say, useWindow } from "@/state/window";
-import { axes, lookFrom, type Pose, rollTo } from "@/view/orbit";
+import { axes, lookFrom, type Pose, rollTo, widened } from "@/view/orbit";
 import { flyTo, heading, useView } from "@/view/view";
 
 import { afterAdding, isAdding } from "./adding";
@@ -213,7 +213,7 @@ function poseFor(place: Place): Pose {
   const distance = MathUtils.clamp(needed, smallest, 20_000);
   const aside = aspect > 1 ? distance * ROOM_FOR_PANEL : 0;
   const target = toSpace(place.plane, [middle.x + aside, middle.y]);
-  return { ...straightAt(place.plane, heading().pose), target, distance };
+  return { ...straightAt(place.plane, widened(heading().pose, 1)), target, distance };
 }
 
 export const whyNotBack = () => (get().open ? undefined : "Open a sketch first.");

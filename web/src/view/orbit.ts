@@ -10,7 +10,8 @@ export interface Pose {
   distance: number;
   /** Turned around the way it looks, counter-clockwise. For a plane that leans, or a saved camera. */
   roll?: number;
-  /** How many times more it shows than `FIELD_OF_VIEW`, for room around the picture of a camera. */
+  /** How many times more it shows than `FIELD_OF_VIEW`, for room around the picture of a camera. It
+   * stays after leaving that camera, until something fits the view anew. */
   wide?: number;
   /** How much nearer than the target the place is that it last turned around. `settled` puts the
    * target there. */
@@ -161,12 +162,12 @@ export function widened(pose: Pose, wide: number): Pose {
   return wide === 1 ? rest : { ...rest, wide };
 }
 
-/** Shows all of a box, and at least this far around its middle, in millimeters. */
+/** Shows all of a box, and at least this far around its middle, in millimeters. It isn't `wide`. */
 export function fit(pose: Pose, box: Box3, aspect: number, least = 0): Pose {
   const { center, radius } = box.getBoundingSphere(new Sphere());
   const across = Math.atan(Math.tan(FIELD_OF_VIEW / 2) * Math.min(aspect, 1));
   const distance = (Math.max(radius, least) * 1.1) / Math.sin(across);
-  return { ...pose, target: center, distance: clampDistance(distance) };
+  return { ...widened(pose, 1), target: center, distance: clampDistance(distance) };
 }
 
 /** The same turn, the short way around. */
