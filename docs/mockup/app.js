@@ -123,13 +123,12 @@ const LIB = [
   mat('Rubber, stone and ceramic', 'Terracotta', '#b9653f', .95, 0, 0, 'clay ceramic pottery rough matte brick'),
 ];
 
-const LAY = { Model: { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 190, tabs: ['steps', 'vars', 'cams'], on: 'steps' } } };
+const LAY = { left: { size: 176, tabs: ['actions'], on: 'actions' }, right: { size: 250, tabs: ['model', 'material'], on: 'model' }, bottom: { size: 190, tabs: ['steps', 'vars', 'cams'], on: 'steps' } };
 const PINS = [['Sketch', ['sketch', 'rect', 'circle', 'dim']], ['Constraints', ['coin', 'hv', 'mid']], ['Solid', ['extrude', 'cut', 'fillet']]];
-// Layouts saved by an earlier version may name panels that no longer exist.
+// What was kept by an earlier version may name panels that no longer exist.
 const tidy = L => { const seen = new Set(), ok = ['actions', 'model', 'material', 'steps', 'vars', 'cams']; for (const a of ['left', 'right', 'bottom']) { L[a].tabs = L[a].tabs.filter(t => ok.includes(t) && !seen.has(t) && seen.add(t)); if (L[a].tabs.length < 2) L[a].stack = false; } for (const [t, a] of [['actions', 'left'], ['model', 'right'], ['material', 'right'], ['steps', 'bottom'], ['vars', 'bottom'], ['cams', 'bottom']]) if (!seen.has(t)) L[a].tabs[t === 'steps' ? 'unshift' : 'push'](t); return L; };
-let S = { v: 3, file: seed(), dirty: false, L: clone(LAY.Model), lname: 'Model', mine: {}, recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true,
+let S = { v: 3, file: seed(), dirty: false, L: clone(LAY), recent: [], pins: clone(PINS), shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true,
   snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 }, steps: {} };
-try { S.mine = JSON.parse(localStorage.getItem('cadmock-layouts') || '{}'); for (const k in S.mine) tidy(S.mine[k]); } catch { S.mine = {}; }
 let edit = null, sel = [], want = null, tool = 'select', H = { u: [], r: [] }, msg = '', hover = null, cam, dirty = true, geo, prisms;
 const file = () => S.file, doc = () => file().docs[file().di], feat = id => doc().feats.find(f => f.id === id);
 const editing = t => edit && (!t || feat(edit.id)?.type === t) ? feat(edit.id) : null;
@@ -205,7 +204,8 @@ const A = [
   { id: 'vflip', name: 'Opposite side', menu: 'View', key: '9', icon: 'mirror', run: () => { const g = goal(), top = Math.abs(g.pitch) > 1.5; turn(top ? g.yaw : g.yaw + Math.PI, -g.pitch, straight(g)); } }, '-',
   { id: 'vortho', name: 'Orthographic or perspective', menu: 'View', key: '5', icon: 'ortho', run: flipOrtho }, { id: 'vsel', name: 'Zoom to selection', menu: 'View', key: '.', icon: 'corner', run: () => zoomTo(true) }, { id: 'vall', name: 'Zoom to everything', menu: 'View', key: 'Home', icon: 'part', run: () => zoomTo(false) },
   { id: 'vsketch', name: 'Back to sketch', menu: 'View', key: 'N', icon: 'sketch', run: () => backToSketch() }, { id: 'home', name: 'Reset view', menu: 'View', key: 'H', run: goHome }, '-',
-  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'va', name: 'Axes', menu: 'View', icon: 'axes', run: flipAxes }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }];
+  { id: 'vx', name: 'X-ray', menu: 'View', key: 'Alt Z', icon: 'xray', run: () => toggle('xray') }, { id: 'vg', name: 'Grid', menu: 'View', icon: 'grid', run: () => toggle('grid') }, { id: 'va', name: 'Axes', menu: 'View', icon: 'axes', run: flipAxes }, { id: 'vs', name: 'Sketches', menu: 'View', icon: 'sketch', run: () => toggle('sketches') }, '-',
+  { id: 'vpanels', name: 'Reset panels', menu: 'View', icon: 'part', run: () => resetPanels() }];
 const IS_PICK = new Set(['dim', 'coin', 'hv', 'mid', 'repick']);
 const act = id => A.find(a => a.id === id);
 const kinds = () => new Set(sel.map(s => s.t === 'feat' ? (feat(s.id)?.type === 'sketch' ? 'sk' : 'step') : s.t === 'face' ? (s.ref ? 'flat' : 'curved') : s.t));
@@ -1222,7 +1222,7 @@ function popup(x, y, items, o = {}) {
 }
 function closePop() { $('#pop').hidden = true; $$('#menus .on').forEach(b => b.classList.remove('on')); }
 addEventListener('pointerdown', e => { if (!e.target.closest('#pop,#menus,#docbtn,.matbtn,[data-v=options]')) closePop(); if (!e.target.closest('#find')) $('#find').hidden = true; hideCard(); }, true);
-const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(a) - ['File', 'Edit', 'Create', 'Modify', 'Assemble', 'Inspect', 'View'].indexOf(b));
+const MENUS = [...new Set(A.filter(a => a.menu).map(a => a.menu))].sort((a, b) => ['File', 'Edit', 'View', 'Create', 'Modify', 'Assemble', 'Inspect'].indexOf(a) - ['File', 'Edit', 'View', 'Create', 'Modify', 'Assemble', 'Inspect'].indexOf(b));
 $('#menus').innerHTML = MENUS.map(m => `<button data-menu="${m}" aria-haspopup="true">${m}</button>`).join('');
 function menu(b) {
   closePop(); const m = b.dataset.menu, out = []; let last = false, shape; for (const a of A) { if (a === '-') { if (last) out.push('-'); continue; } last = a.menu === m; if (last && a.shape && a.shape !== shape) out.push({ cap: shape = a.shape }); if (last) out.push({ n: a.name + (a.stub ? '' : ''), i: a.icon || a.id, a: a.id, k: a.key, stub: a.stub || why(a.id) }); } if (out[out.length - 1] === '-') out.pop();
@@ -1231,6 +1231,7 @@ function menu(b) {
 $('#menus').onclick = e => { const b = e.target.closest('button'); if (b) b.classList.contains('on') ? closePop() : menu(b); };
 $('#menus').onpointerover = e => { const b = e.target.closest('button'); if (b && $('#menus .on') && !b.classList.contains('on')) menu(b); };
 let hi = 0, hits = [];
+$('#findb').onclick = () => search();
 function search() { closePop(); hideCard(); $('#find').hidden = false; const q = $('#q'); q.value = ''; hi = 0; q.focus(); drawHits(); }
 function drawHits() {
   const q = $('#q').value.trim().toLowerCase(), all = A.filter(a => a.id), rec = q ? [] : S.recent.map(act);
@@ -1270,7 +1271,7 @@ function viewOptions() { // stays open while you change things, and never change
   $('#pop .sl input').oninput = e => { S.edgeOp = e.target.value / 100; paint(); };
   $('#pop .sl select').onchange = e => { S.light.k = e.target.value; paint(); };
 }
-function drawTop() { $('#fname').innerHTML = `${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
+function drawTop() { $('#fname').innerHTML = `<span>demo / </span>${esc(file().name)}${S.dirty ? '<i title="Unsaved changes" aria-label="Unsaved changes"></i>' : ''}`; }
 function hint() {
   const f = editing(); let t = msg; if (!t && want) t = want.msg;
   if (!t && f && conSel && tool === 'select') { const i = conInfo(f, conSel); t = i && (i.built ? `${i.n}, built into the rectangle.` : `${isDim(f, conSel) && con(f, conSel)?.t !== 'coin' && f.e?.[conSel] !== undefined ? 'Dimension' : i.n} selected. Press Delete to remove it.`); }
@@ -1286,31 +1287,26 @@ function drawLayout() {
     const tabs = document.createElement('div'); tabs.className = 'tabs'; tabs.innerHTML = L.tabs.map(t => `<button draggable="true" data-tab="${t}" class="${!L.closed && (L.stack || L.on === t) ? 'on' : ''}">${P[t].name}</button>`).join('') + `<button class="fold" aria-label="${L.closed ? 'Open' : 'Collapse'} this area">${{ left: '«»', right: '»«', bottom: '⌄⌃' }[a][L.closed ? 1 : 0]}</button>`;
     const kids = [tabs]; if (!L.closed) for (const t of L.stack ? L.tabs : [L.on]) { const b = document.createElement('div'); b.className = 'pbody'; b.append(P[t].el); kids.push(b); } n.replaceChildren(...kids);
   }
-  $('#layouts').innerHTML = [...Object.keys(LAY), ...Object.keys(S.mine)].map(k => `<button data-l="${esc(k)}" class="${S.lname === k ? 'on' : ''}" aria-pressed="${S.lname === k}">${esc(k)}</button>`).join('') + '<button id="savel" aria-label="Save this layout" data-tip="Keeps this arrangement of panels as a new button.">+</button>';
   size();
 }
 const narrow = () => { if (innerWidth < 620) { S.L.bottom.closed = true; S.L.left.closed = innerWidth < 480; S.L.left.size = 150; S.L.right.closed = true; } else if (innerWidth < 860) { S.L.left.size = 158; S.L.right.size = Math.min(S.L.right.size, 220); } };
 const areaOf = t => ['left', 'right', 'bottom'].find(a => S.L[a].tabs.includes(t));
-function move(t, to) { const L = S.L, a = areaOf(t); L[a].tabs = L[a].tabs.filter(x => x !== t); if (L[a].tabs.length < 2) L[a].stack = false; L[to].tabs.push(t); L[to].on = t; L[to].closed = false; S.lname = ''; drawLayout(); }
+function move(t, to) { const L = S.L, a = areaOf(t); L[a].tabs = L[a].tabs.filter(x => x !== t); if (L[a].tabs.length < 2) L[a].stack = false; L[to].tabs.push(t); L[to].on = t; L[to].closed = false; drawLayout(); }
 for (const a of ['left', 'right', 'bottom']) {
   const n = $('#' + a);
-  n.addEventListener('click', e => { const L = S.L[a], t = e.target.closest('[data-tab]'); if (e.target.closest('.fold')) L.closed = !L.closed; else if (t) { L.on = t.dataset.tab; L.closed = false; } else return; S.lname = ''; drawLayout(); });
-  n.addEventListener('contextmenu', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t) return; e.preventDefault(); popup(e.clientX, e.clientY, [...['left', 'right', 'bottom'].filter(x => x !== a).map(x => ({ n: 'Move to ' + x, f: () => move(t, x) })), ...(S.L[a].tabs.length > 1 ? [{ n: S.L[a].stack ? 'Show one at a time' : 'Show all, stacked', f: () => { S.L[a].stack = !S.L[a].stack; S.lname = ''; drawLayout(); } }] : [])]); });
+  n.addEventListener('click', e => { const L = S.L[a], t = e.target.closest('[data-tab]'); if (e.target.closest('.fold')) L.closed = !L.closed; else if (t) { L.on = t.dataset.tab; L.closed = false; } else return; drawLayout(); });
+  n.addEventListener('contextmenu', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (!t) return; e.preventDefault(); popup(e.clientX, e.clientY, [...['left', 'right', 'bottom'].filter(x => x !== a).map(x => ({ n: 'Move to ' + x, f: () => move(t, x) })), ...(S.L[a].tabs.length > 1 ? [{ n: S.L[a].stack ? 'Show one at a time' : 'Show all, stacked', f: () => { S.L[a].stack = !S.L[a].stack; drawLayout(); } }] : [])]); });
   n.addEventListener('dragstart', e => { const t = e.target.closest?.('[data-tab]'); if (t) e.dataTransfer.setData('text/plain', t.dataset.tab); });
   n.addEventListener('dragover', e => { e.preventDefault(); n.classList.add('drop'); }); n.addEventListener('dragleave', () => n.classList.remove('drop'));
   n.addEventListener('drop', e => { e.preventDefault(); n.classList.remove('drop'); const t = e.dataTransfer.getData('text/plain'); if (P[t] && areaOf(t) !== a) move(t, a); });
 }
 $$('.grip').forEach(g => { g.onpointerdown = e => { const a = g.dataset.area, L = S.L[a], s = L.size, x = e.clientX, y = e.clientY; if (L.closed) return; g.setPointerCapture(e.pointerId); g.onpointermove = m => { const v = a === 'left' ? m.clientX - x : a === 'right' ? x - m.clientX : y - m.clientY; L.size = clamp(s + v, 130, (a === 'bottom' ? innerHeight : innerWidth) * .6); $('#' + a).style[a === 'bottom' ? 'height' : 'width'] = L.size + 'px'; size(); }; g.onpointerup = () => { g.onpointermove = null; }; }; });
-$('#layouts').onclick = e => {
-  const b = e.target.closest('button'); if (!b) return; hideCard();
-  if (b.id === 'savel') { const r = b.getBoundingClientRect(), p = $('#pop'); popup(r.left - 160, r.bottom + 4, [], { find: 'Name this layout' }); const i = p.querySelector('#pq'); i.oninput = null; i.onkeydown = v => { v.stopPropagation(); const n = i.value.trim(); if (v.key === 'Escape') closePop(); if (v.key !== 'Enter' || !n || LAY[n]) return; S.mine[n] = clone(S.L); S.lname = n; try { localStorage.setItem('cadmock-layouts', JSON.stringify(S.mine)); } catch {} closePop(); drawLayout(); }; return; }
-  S.lname = b.dataset.l; S.L = clone(LAY[S.lname] || S.mine[S.lname]); if (LAY[S.lname]) narrow(); drawLayout();
-};
+const resetPanels = () => { S.L = clone(LAY); narrow(); drawLayout(); };
 
 /* ---------- mockup strip ---------- */
 const STEPS = [['plane', 'Press S and pick a plane'], ['face', 'Click a flat face'], ['sketch', 'Press R and draw'], ['drag', 'Drag a blue corner'], ['tie', 'Dimension it to a corner'], ['icon', 'Click a constraint icon'], ['draw', 'Close the sketch'], ['extrude', 'Extrude it'], ['fillet', 'Round an edge'], ['cube', 'Click the view cube'], ['vars', 'Change a variable'], ['mat', 'Pick a material'], ['search', 'Press Space']];
 function drawLab() { $('#steps').innerHTML = STEPS.map(s => `<li class="${S.steps[s[0]] ? 'done' : ''}">${s[1]}</li>`).join(''); }
-$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY.Model), lname: 'Model', pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
+$('#reset').onclick = () => { edit = null; sel = []; want = null; msg = ''; tool = 'select'; drawing = drag = null; H = { u: [], r: [] }; autoO = false; Object.assign(S, { file: seed(), dirty: false, steps: {}, L: clone(LAY), pins: clone(PINS), recent: [], shut: {}, shade: 'edges', edgeOp: 1, xray: false, grid: true, eyes: {}, foldO: true, foldP: false, foldS: false, foldC: false, only: '', sketches: true, snapOn: true, ortho: false, light: { k: 'Studio', rot: 0, bright: 1 } }); narrow(); cam = { ...HOME, t: HOME.t.clone() }; anim = null; everything(); };
 
 /* ---------- keyboard ---------- */
 let pieKey = null;

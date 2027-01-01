@@ -61,7 +61,7 @@ Click the Variables tab at the bottom. Click the value of `length`, change it to
 I changed hinge.ecad.json in the app. Tell me what I changed. Then make the arm 10 mm longer.
 ```
 
-**You should see** the agent say that `length` went from 60 to 90 mm. A moment later the arm gets longer in the app, by itself. A line in the top bar says who did that and what changed, with an Undo button. More shows all of it. Leave it as it is.
+**You should see** the agent say that `length` went from 60 to 90 mm. A moment later the arm gets longer in the app, by itself. A line at the top of the view says who did that and what changed, with an Undo button. More shows all of it. Leave it as it is.
 
 There is still one file. Click the History tab at the bottom to see every version of it, who made it and what changed. The three dots beside a version let you go back to it or give it a name.
 
