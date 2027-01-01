@@ -87,10 +87,9 @@ const otherProblems = () =>
   );
 
 test("a note is under its step, and flags nothing", () => {
-  const { solids } = useServer.getState();
   const message = "There is a crease where this meets other edges.";
   const notes = [{ where: "documents/d/steps/arm", message }];
-  useServer.setState({ problems: [], solids: { ...solids!, problems: [], notes } });
+  useServer.setState({ problems: [], solids: { ...solids, problems: [], notes } });
   render(<PartsList />);
   const row = screen.getByText(message).closest("button")!;
   expect(row.textContent).toContain("Arm");
