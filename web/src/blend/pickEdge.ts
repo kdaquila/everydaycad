@@ -4,6 +4,7 @@ import { lensOf, pixelIn } from "@/view/lens";
 import { pick } from "@/view/pick";
 import { isSeeThrough } from "@/view/view";
 
+import { aimAt } from "./lit";
 import { solidsBefore } from "./look";
 import { chooseEdge } from "./mode";
 
@@ -18,6 +19,7 @@ function thingAt(element: HTMLElement, mouse: { x: number; y: number }) {
 export function aimEdge(element: HTMLElement, mouse: { x: number; y: number } | undefined) {
   const thing = mouse ? thingAt(element, mouse) : null;
   hover(thing?.kind === "edge" ? thing : null);
+  aimAt(thing?.kind === "edge" ? thing.name : undefined);
 }
 
 export const clickEdge = (element: HTMLElement, mouse: { x: number; y: number }) =>

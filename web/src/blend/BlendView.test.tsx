@@ -15,6 +15,7 @@ import { openForTest } from "@/state/openForTest";
 import { useView } from "@/view/view";
 
 import { BlendView } from "./BlendView";
+import { light } from "./lit";
 import { chooseEdge, editBlend, startBlend } from "./mode";
 import { useBlend } from "./state";
 
@@ -173,6 +174,14 @@ test("one shows through from its row", async () => {
   await act(async () => hover({ kind: "edge", part: "plate", name: BOTTOM }));
   expect(showsThrough()).toEqual({ 0: true, 10: false });
   await act(async () => hover(null));
+  expect(showsThrough()).toEqual({ 0: false, 10: false });
+});
+
+test("all of a group show through from its row", async () => {
+  await openRim();
+  await act(async () => light([TOP, BOTTOM]));
+  expect(showsThrough()).toEqual({ 0: true, 10: true });
+  await act(async () => light());
   expect(showsThrough()).toEqual({ 0: false, 10: false });
 });
 

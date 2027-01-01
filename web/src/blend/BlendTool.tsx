@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { type ComponentProps, useId } from "react";
 
 import type { EcadDocument } from "@/format";
 import { describe } from "@/model/names";
@@ -10,8 +11,11 @@ import { ToolGroup } from "@/pieces/ToolButton";
 import { ToolPanel } from "@/pieces/ToolPanel";
 import { useBaseDocument } from "@/saving/made";
 import { useServer } from "@/server/store";
+import { useLengths } from "@/units/now";
 
 import { useOnCopies } from "./copies";
+import { EdgeGroup } from "./EdgeGroup";
+import { useLit } from "./lit";
 import {
   NAMES,
   SIZE_NAMES,
@@ -21,7 +25,7 @@ import {
   whyNotKind,
   whyNotReady,
 } from "./choices";
-import { isFailing, type Trouble, useLook } from "./look";
+import { edgeCalled, isFailing, type Trouble, useLook } from "./look";
 import {
   addSize,
   chooseEdge,
@@ -30,7 +34,7 @@ import {
   closeBlend,
   pickAgain,
   pickFor,
-  removeEdge,
+  removeEdges,
   removeSize,
 } from "./mode";
 import { type Draft, type Group, type Kind, useBlend } from "./state";
@@ -71,6 +75,27 @@ interface GroupProps {
   waiting?: number;
 }
 
+/** Wide enough for "Between Extrude 2 and Extrude 3 ×4" on one line. */
+const WIDTH = 320;
+
+/** The places of the edges with the same words, in the order of the first of each. */
+function sameWords(edges: string[], describeEdge: (name: string) => string) {
+  const places = new Map<string, number[]>();
+  edges.forEach((name, place) => {
+    const words = describeEdge(name);
+    places.set(words, [...(places.get(words) ?? []), place]);
+  });
+  return [...places];
+}
+
+/** Which of these edges the mouse is on in the view. The file may call it something else. */
+function useAimed(edges: string[], part: string | undefined) {
+  const aimed = useLit((state) => state.inView);
+  if (aimed === undefined || edges.includes(aimed)) return aimed;
+  const edge = edgeCalled(aimed, part);
+  return edge && edges.find((name) => edgeCalled(name, part) === edge);
+}
+
 const LOOKING = "This doesn't work so far. Looking for the reason…";
 
 /** One size, with the edges that get it. */
@@ -80,44 +105,40 @@ function GroupRows({ draft, document, group, at, troubles, waiting }: GroupProps
   const isAlone = draft.groups.length === 1;
   const sizeName = SIZE_NAMES[draft.kind];
   const own = troubles.find(({ edge }) => edge === undefined)?.message;
+  const part = draft.part ?? "";
+  const aimed = useAimed(edges, draft.part);
+  const lengths = useLengths();
+  const heading = useId();
+  const words = (name: string) => describe({ kind: "edge", part, name }, document);
+  const saidAt = (place: number) =>
+    troubles.find(({ edge }) => edge === place)?.message ?? (waiting === place ? LOOKING : "");
+  const isReplacing = (place: number) =>
+    draft.replacing?.group === at && draft.replacing.edge === place;
+
+  const row = (place: number, label?: ComponentProps<typeof PickedRow>["label"]) => {
+    const name = edges[place]!;
+    return (
+      <PickedRow
+        key={name}
+        thing={{ kind: "edge", part, name }}
+        describe={words}
+        label={label}
+        isLit={name === aimed}
+        trouble={troubles.find(({ edge }) => edge === place)}
+        note={waiting === place ? LOOKING : undefined}
+        comesIntoView
+        isReplacing={isReplacing(place)}
+        onRemove={() => removeEdges(at, [place])}
+        onPickAgain={() => pickAgain(at, place)}
+        onChoose={chooseEdge}
+      />
+    );
+  };
   return (
     <fieldset
       aria-label={isAlone ? "Edges" : `Size ${at + 1}`}
       className={cn("flex flex-col gap-2.5", at > 0 && "border-t border-border pt-2.5")}
     >
-      <div className="grid grid-cols-[78px_minmax(0,1fr)] gap-2">
-        <span className="pt-1 text-muted">Edges</span>
-        <div className="flex flex-col gap-1">
-          {edges.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {edges.map((name, place) => (
-                <PickedRow
-                  key={name}
-                  thing={{ kind: "edge", part: draft.part ?? "", name }}
-                  describe={(each) =>
-                    describe({ kind: "edge", part: draft.part ?? "", name: each }, document)
-                  }
-                  trouble={troubles.find(({ edge }) => edge === place)}
-                  note={waiting === place ? LOOKING : undefined}
-                  comesIntoView
-                  isReplacing={draft.replacing?.group === at && draft.replacing.edge === place}
-                  onRemove={() => removeEdge(at, place)}
-                  onPickAgain={() => pickAgain(at, place)}
-                  onChoose={chooseEdge}
-                />
-              ))}
-            </ul>
-          )}
-          <button
-            type="button"
-            aria-pressed={isActive}
-            className="rounded-control border border-dashed border-border px-2 py-1 text-left text-muted hover:bg-raised aria-pressed:border-focus aria-pressed:text-icon-line"
-            onClick={() => pickFor(at)}
-          >
-            {edges.length ? "Click to add more" : "Click edges in the model"}
-          </button>
-        </div>
-      </div>
       <NumberField
         label={sizeName}
         value={size}
@@ -125,6 +146,45 @@ function GroupRows({ draft, document, group, at, troubles, waiting }: GroupProps
         isWrong={troubles.some(({ isSize }) => isSize)}
         onChange={(typed) => chooseSize(at, typed)}
       />
+      <div className="flex flex-col gap-1">
+        <span id={heading} className="text-muted">
+          Edges
+        </span>
+        {edges.length > 0 && (
+          <ul aria-labelledby={heading} className="flex flex-col gap-1">
+            {sameWords(edges, words).map(([shared, places]) => {
+              if (places.length === 1) return row(places[0]!);
+              const names = places.map((place) => edges[place]!);
+              return (
+                <EdgeGroup
+                  key={shared}
+                  words={shared}
+                  edges={names}
+                  said={places
+                    .flatMap((place) => [saidAt(place), isReplacing(place) ? `${place}` : ""])
+                    .join("")}
+                  isLit={aimed !== undefined && names.includes(aimed)}
+                  onRemove={() => removeEdges(at, places)}
+                >
+                  {places.map((place, index) => {
+                    const length = edgeCalled(edges[place]!, draft.part)?.length;
+                    const detail = length === undefined ? undefined : lengths.full(length);
+                    return row(place, { text: `Edge ${index + 1}`, detail });
+                  })}
+                </EdgeGroup>
+              );
+            })}
+          </ul>
+        )}
+        <button
+          type="button"
+          aria-pressed={isActive}
+          className="rounded-control border border-dashed border-border px-2 py-1 text-left text-muted hover:bg-raised aria-pressed:border-focus aria-pressed:text-icon-line"
+          onClick={() => pickFor(at)}
+        >
+          {edges.length ? "Click to add more" : "Click edges in the model"}
+        </button>
+      </div>
       {!isAlone && (
         <button
           type="button"
@@ -167,6 +227,7 @@ export function BlendTool() {
       onClose={closeBlend}
       needs={whyNotReady(draft)}
       scrolls
+      width={WIDTH}
       keepsFocus={!usedGroups(draft).length || draft.replacing !== undefined}
     >
       <KindSwitch draft={draft} />

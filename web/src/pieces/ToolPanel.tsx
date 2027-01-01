@@ -24,6 +24,8 @@ interface Props {
   isSecond?: boolean;
   /** Scrolls what doesn't fit in the window, for a panel that can get long. */
   scrolls?: boolean;
+  /** In pixels, for a panel with long names in it. */
+  width?: number;
   children: ReactNode;
 }
 
@@ -37,14 +39,15 @@ const CLEAR = 24; // pixels between a panel and the middle of the view
  * Beside the view cube, or under it if the view is too narrow for that. A new sketch has its origin in
  * the middle of the view or a little to the left, and that is the first thing to click.
  */
-function startingPlace(isSecond?: boolean) {
-  const x = window.innerWidth - 640;
+function startingPlace(isSecond?: boolean, width = WIDTH) {
+  // A wider one reaches further to the left, as the view cube is at the right.
+  const x = window.innerWidth - 640 + WIDTH - width;
   const view = document.querySelector("main")?.getBoundingClientRect();
   const least = view ? (view.left + view.right) / 2 + CLEAR : 0;
   if (!view || x >= least) return { x, y: isSecond ? 388 : 188 };
   // In a low window the second one goes a little higher, so that all of it is in sight.
   const second = Math.max(388, Math.min(444, window.innerHeight - 212));
-  return { x: Math.max(view.right - WIDTH - 10, least), y: isSecond ? second : 244 };
+  return { x: Math.max(view.right - width - 10, least), y: isSecond ? second : 244 };
 }
 
 export interface Bounds {
@@ -78,8 +81,8 @@ function showsProblem(content: HTMLElement) {
 /** The floating panel for the current tool. Drag it by its title bar, or double-click that to put it back. */
 export function ToolPanel(props: Props) {
   const { title, onClose, needs, action } = props;
-  const { keepsFocus, isSecond, scrolls, children } = props;
-  const [place, setPlace] = useState(() => startingPlace(isSecond));
+  const { keepsFocus, isSecond, scrolls, width = WIDTH, children } = props;
+  const [place, setPlace] = useState(() => startingPlace(isSecond, width));
   const grip = useRef({ x: 0, y: 0 });
   const form = useRef<HTMLFormElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -160,7 +163,7 @@ export function ToolPanel(props: Props) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     // Stopping at the window's edge here means dragging back takes effect at once.
     setPlace({
-      x: Math.max(6, Math.min(event.clientX - grip.current.x, window.innerWidth - WIDTH - 6)),
+      x: Math.max(6, Math.min(event.clientX - grip.current.x, window.innerWidth - width - 6)),
       y: Math.max(6, Math.min(event.clientY - grip.current.y, window.innerHeight - 42)),
     });
   }
@@ -175,8 +178,8 @@ export function ToolPanel(props: Props) {
       noValidate
       className="fixed z-20 rounded-float bg-float shadow-float"
       style={{
-        width: WIDTH,
-        left: `clamp(6px, ${place.x}px, 100vw - ${WIDTH + 6}px)`,
+        width,
+        left: `clamp(6px, ${place.x}px, 100vw - ${width + 6}px)`,
         top: `clamp(6px, ${place.y}px, 100vh - 42px)`,
       }}
       onSubmit={(event) => {
@@ -191,7 +194,7 @@ export function ToolPanel(props: Props) {
         className="flex h-tool cursor-grab touch-none items-center overflow-hidden rounded-t-float bg-input pl-3 font-semibold active:cursor-grabbing"
         onPointerDown={grab}
         onPointerMove={drag}
-        onDoubleClick={() => setPlace(startingPlace(isSecond))}
+        onDoubleClick={() => setPlace(startingPlace(isSecond, width))}
       >
         <span className="mr-auto">{title}</span>
         <Tip name="Close" shortcut="Esc">
@@ -212,7 +215,7 @@ export function ToolPanel(props: Props) {
         style={scrolls ? { maxHeight: `max(160px, 100vh - ${place.y + 48}px)` } : undefined}
       >
         {/* As wide as the panel, also beside a scrollbar. That goes over the padding, so nothing moves. */}
-        <div className="group/content flex flex-col gap-2.5 p-3" style={{ width: WIDTH }}>
+        <div className="group/content flex flex-col gap-2.5 p-3" style={{ width }}>
           {isRefused && refusal && (
             // It stays at the top, as the rest may be scrolled, or below the window.
             <p className="sticky top-0 z-10 -mx-3 -mt-3 bg-float px-3 pt-3 pb-1 text-small wrap-anywhere text-error-text">
