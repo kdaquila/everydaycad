@@ -22,12 +22,8 @@ const TURN = 30;
  * spots in a deep hole in chrome.
  */
 const BOUNCES = 32;
-/**
- * While the samples come in, there is a new picture after this many milliseconds and this much more
- * samples. Each one takes time from the next samples, and the later ones hardly look different.
- */
-const EVERY = 500;
-const MORE = 1.1;
+/** While the samples come in, there is a new picture after each one, but not before this many milliseconds. */
+const EVERY = 400;
 
 export interface Wanted {
   samples: number;
@@ -37,8 +33,11 @@ export interface Wanted {
 /** What a render tells while it is being made. */
 export interface Listener {
   onProgress: (stage: "preparing" | "rendering" | "denoising", samples: number) => void;
-  /** The canvas only has the picture during the call. */
-  onPicture: (canvas: HTMLCanvasElement, samples: number) => void;
+  /**
+   * The canvas only has the picture during the call. With gaps, it is clear at the pixels that have no
+   * sample yet.
+   */
+  onPicture: (canvas: HTMLCanvasElement, samples: number, hasGaps: boolean) => void;
   onDone: () => void;
   onProblem: (problem: unknown) => void;
 }
@@ -99,8 +98,13 @@ export async function startTracing(
   let isOver = false;
   let hasScene = false;
   let stopSteps: (() => void) | undefined;
-  /** Samples that every pixel has. */
+  /**
+   * Samples that a pixel has on average. Some are far behind, as light can bounce many times in a hole
+   * before a sample counts.
+   */
   let have = 0;
+  /** Whether there are pixels without a sample. */
+  let hasGaps = true;
   /** The picture that shows. */
   let last = { samples: 0, isClean: false, at: 0 };
   /** Whether all samples are there, and only the grain still has to go. */
@@ -160,7 +164,7 @@ export async function startTracing(
   function show(samples: number, isClean: boolean) {
     tracer.renderTo(null, { output: isClean ? "beauty" : "accumulated" });
     last = { samples, isClean, at: performance.now() };
-    onPicture(renderer.domElement, samples);
+    onPicture(renderer.domElement, samples, hasGaps);
   }
   function finish() {
     halt();
@@ -178,13 +182,19 @@ export async function startTracing(
     } else finish();
   }
 
+  function take({ avg, min }: SampleCounts) {
+    have = Math.floor(avg);
+    hasGaps = min < 1;
+  }
+
   /** Goes on to what is wanted now. What is there already counts. */
   async function aim(now: Wanted) {
     wanted = now;
     halt();
     const mine = turn;
-    ({ min: have } = await tracer.getSampleCountsAsync());
+    const counts = await tracer.getSampleCountsAsync();
     if (mine !== turn || isOver) return;
+    take(counts);
     tracer.maxSamples = wanted.samples;
     denoiser.reset();
     // The tracer goes by the last count, which was for the old number.
@@ -198,16 +208,15 @@ export async function startTracing(
     }
   }
 
-  function onSamples({ avg, min, finished }: SampleCounts) {
+  function onSamples(counts: SampleCounts) {
     // One more count can still come in after the last sample.
     if (isDenoising) return;
-    have = min;
-    const samples = Math.min(Math.floor(avg), wanted.samples);
+    take(counts);
+    const samples = Math.min(have, wanted.samples);
     onProgress("rendering", samples);
-    if (finished >= 1) settle();
+    if (counts.finished >= 1) settle();
     // A clean picture only makes room for one that has more samples.
-    else if (min >= 1 && samples > last.samples * MORE && performance.now() - last.at > EVERY)
-      show(samples, false);
+    else if (samples > last.samples && performance.now() - last.at >= EVERY) show(samples, false);
   }
 
   tracer.addEventListener("progress", ({ stage, samples }) => {

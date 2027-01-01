@@ -14,6 +14,7 @@ import { widened } from "@/view/orbit";
 import { themeColor } from "@/view/themeColor";
 import { heading, isOrthographic, useView } from "@/view/view";
 
+import { fillGaps } from "./gaps";
 import type { Subject } from "./scene";
 import { type Size, sizeOf } from "./size";
 import { type Render, useRender, WHOLE } from "./state";
@@ -181,7 +182,7 @@ export function trace(size: Size) {
           const isStopping = get().render?.stage.startsWith("stop");
           if (!isStopping || stage === "denoising") update({ stage, samples: soFar });
         },
-        onPicture: (canvas, shown) => {
+        onPicture: (canvas, shown, hasGaps) => {
           const { width, height } = canvas;
           // Giving it a size clears it, which takes a while.
           if (picture.width !== width || picture.height !== height)
@@ -191,6 +192,7 @@ export function trace(size: Size) {
             // Nothing of the picture before may shine through.
             to.globalCompositeOperation = "copy";
             to.drawImage(canvas, 0, 0);
+            if (hasGaps) fillGaps(to);
           }
           const { size: last } = get();
           if (!isOver && (last?.width !== width || last.height !== height))
