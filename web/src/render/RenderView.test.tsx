@@ -65,6 +65,12 @@ async function openDisplay() {
   await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Display" })));
   return within(await screen.findByRole("dialog", { name: "Display" }));
 }
+/** As a real press does before it opens another menu. A bare click does both at once, and then
+ * Display takes the focus back, which closes the other one again. */
+async function closeDisplay() {
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Display" })));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
 async function take() {
   const button = (await openDisplay()).getByRole("button", { name: "Take snapshot" });
   await act(async () => void fireEvent.click(button));
@@ -104,6 +110,7 @@ test.each([
   expect(display.getByRole("button", { name: "Realistic" })).toBeTruthy();
   expect(display.queryByRole("button", { name: "Take snapshot" })).toBeNull();
   expect(searchCommands("render").map(({ id }) => id)).not.toContain("snapshot");
+  await closeDisplay();
   expect(await inMenu()).toBeNull();
 });
 
