@@ -1116,9 +1116,22 @@ Measured again on 2027-01-01 for [issue 464](https://github.com/kdaquila/everyda
 | 64 | 9.7 to 13.6 | 13.0 to 16.7 | 9.7 to 11.1 |
 | 256 | 35.3 to 38.7 | 45.0, once | 36.3 and 37.5 |
 
-- **Showing a picture takes time from the next samples.** So the later ones, which hardly look different, come less often: 28 with 256 samples.
+- **Showing a picture seemed to take time from the next samples.** So the later ones came less often: 28 with 256 samples. With the measurements below, that isn't needed any more.
 - With 16 samples there was no difference either: 5.5 to 6.4 s from Start to the end before, and 5.8 to 6.1 s with a picture twice a second. 1024 samples weren't measured.
 - Other programs were running, so a difference of a second or two says little.
+
+Measured once more on 2027-01-01 for [issue 474](https://github.com/kdaquila/everydaycad/issues/474), as a shiny part with holes showed nothing until it was done. A brass block with three deep holes and a thread, a view of 1286 × 770 pixels, and the same graphics chip. The times are from the first sample to the last, in seconds, without removing the grain:
+
+| Samples | Only at the end | As it was for issue 464 | After each sample |
+|---|---|---|---|
+| 16 | 8.2 and 12.7 | 7.5 and 7.7, with 3 pictures | 7.9 and 9.6, with 13 and 16 pictures |
+| 64 | 28.5 and 71.2 | 28.2 and 59.2, with 6 pictures | 28.2 and 28.6, with about 50 pictures |
+| 256 | 135.5 | not tried | 112.3 and 197.2, with more than 200 pictures |
+
+- **Steps piled up on the graphics chip.** A page that shows has 60 frames a second, and there was one step for each, although one takes about 45 ms. Up to 132 of them waited, for 7 s. A count of the samples waited behind all of them, so only about 6 came back in a whole render. Now there are never more than two. The tests before were in a page that was covered, which has hardly any frames, so they didn't show it.
+- **The slowest pixel held up the rest.** Each pixel has one path of light at a time. In a hole that can have 32 bounces, while the others get on with their next samples. The first picture waited until the average was at 3 to 5 samples. At one sample on average, only 774 of 990,000 pixels had none.
+- **With that, a picture after each sample costs next to nothing.** The long times are from when other programs used the graphics chip too.
+- The frames of a page that shows were imitated for this, as the page was covered.
 
 ### The sun and the ground
 

@@ -259,10 +259,10 @@ test("the 3D view shows until the first picture is there", async () => {
   expect(status()).toBe("5 of 64 samples");
   expect(isSeen()).toBe(false);
   expect(bar().getByRole("button", { name: "Save picture…" }).ariaDisabled).toBe("true");
-  act(() => tell.onPicture(canvas, 8));
+  act(() => tell.onPicture(canvas, 8, false));
   expect(isSeen()).toBe(true);
   act(() => {
-    tell.onPicture(canvas, 64);
+    tell.onPicture(canvas, 64, false);
     tell.onDone();
   });
   expect(status()).toBe("Done, 64 samples");
@@ -343,13 +343,13 @@ test("without Denoise, Stop shows all the samples that are there, and Go on make
   useRender.setState({ denoise: false });
   const tell = await start();
   act(() => {
-    tell.onPicture(canvas, 8);
+    tell.onPicture(canvas, 8, false);
     tell.onProgress("rendering", 20);
   });
   await press("Stop");
   expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: false });
   act(() => {
-    tell.onPicture(canvas, 20);
+    tell.onPicture(canvas, 20, false);
     tell.onDone();
   });
   expect(status()).toBe("Stopped at 20 samples");
@@ -360,14 +360,14 @@ test("without Denoise, Stop shows all the samples that are there, and Go on make
 test("with Denoise, Stop removes the grain from what there is, and shows it until then", async () => {
   const tell = await start();
   act(() => {
-    tell.onPicture(canvas, 8);
+    tell.onPicture(canvas, 8, false);
     tell.onProgress("rendering", 20);
   });
   expect(isSeen()).toBe(true);
   await press("Stop");
   expect(tracing.aim).toHaveBeenLastCalledWith({ samples: 20, denoise: true });
   act(() => {
-    tell.onPicture(canvas, 20);
+    tell.onPicture(canvas, 20, false);
     tell.onProgress("denoising", 20);
   });
   expect(status()).toBe("Removing the grain…");
@@ -377,7 +377,7 @@ test("with Denoise, Stop removes the grain from what there is, and shows it unti
   await key("Escape");
   expect(tracing.aim).toHaveBeenCalledOnce();
   act(() => {
-    tell.onPicture(canvas, 20);
+    tell.onPicture(canvas, 20, false);
     tell.onDone();
   });
   expect(status()).toBe("Stopped at 20 samples");
@@ -404,7 +404,7 @@ test("Esc before the first picture makes one of what there is", async () => {
   await act(async () => onKeyDown(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(tracing.aim).toHaveBeenCalledOnce();
   act(() => {
-    tell.onPicture(canvas, 5);
+    tell.onPicture(canvas, 5, false);
     tell.onDone();
   });
   expect(status()).toBe("Stopped at 5 samples");
@@ -425,7 +425,7 @@ test("samples and Denoise can change while it runs, and the picture stays", asyn
   );
   fireEvent.click(bar().getByLabelText("Denoise"));
   expect(tracing.aim).toHaveBeenLastCalledWith(expect.objectContaining({ denoise: false }));
-  act(() => tell.onPicture(canvas, 3));
+  act(() => tell.onPicture(canvas, 3, false));
   expect(useRender.getState().render?.shown).toBe(3);
   fireEvent.click(bar().getByLabelText("Denoise"));
   expect(isSeen()).toBe(true);
@@ -433,7 +433,7 @@ test("samples and Denoise can change while it runs, and the picture stays", asyn
 
 test("Save picture asks where, for what shows now", async () => {
   const tell = await start();
-  act(() => tell.onPicture(canvas, 8));
+  act(() => tell.onPicture(canvas, 8, false));
   const shown = useRender.getState().render!.picture;
   await press("Save picture…");
   expect(useWindow.getState().fileDialog).toBe("picture");
@@ -450,7 +450,7 @@ test("Save picture asks where, for what shows now", async () => {
 test("when the parts change, it says so and can be made again", async () => {
   const tell = await start();
   act(() => {
-    tell.onPicture(canvas, 64);
+    tell.onPicture(canvas, 64, false);
     tell.onDone();
   });
   // Another message from the engine about the same shapes changes nothing.
@@ -510,7 +510,7 @@ async function startLarge() {
   HTMLElement.prototype.setPointerCapture = () => {};
   const tell = await start();
   act(() => useView.setState({ aspect: 1.5 }));
-  act(() => tell.onPicture(large(1200, 800), 64));
+  act(() => tell.onPicture(large(1200, 800), 64, false));
   return tell;
 }
 function large(width: number, height: number) {
@@ -602,7 +602,7 @@ test("the zoom stays when a render goes on or is made again, but not in another 
   const tell = await startLarge();
   run("zoomIn");
   const zoomed = placed();
-  act(() => tell.onPicture(large(1200, 800), 128));
+  act(() => tell.onPicture(large(1200, 800), 128, false));
   expect(placed()).toEqual(zoomed);
   // The 3D view shows until there is a picture, and that isn't zoomed.
   act(() => openRender());
@@ -611,9 +611,9 @@ test("the zoom stays when a render goes on or is made again, but not in another 
   scroll(-120);
   await vi.waitFor(() => expect(startTracing).toHaveBeenCalledTimes(2));
   const again = startTracing.mock.calls[1]![2];
-  act(() => again.onPicture(large(1200, 800), 8));
+  act(() => again.onPicture(large(1200, 800), 8, false));
   expect(placed()).toEqual(zoomed);
-  act(() => again.onPicture(large(900, 600), 8));
+  act(() => again.onPicture(large(900, 600), 8, false));
   expect(placed()).toEqual(WHOLE_PLACE);
   run("zoomIn");
   await press("Close snapshot");
@@ -629,7 +629,7 @@ const under = () => {
 test("the edge of a camera's picture stays around it when it is zoomed", async () => {
   await renderFrom();
   const tell = startTracing.mock.calls[0]![2];
-  act(() => tell.onPicture(large(735, 1306), 64));
+  act(() => tell.onPicture(large(735, 1306), 64, false));
   const whole = edge();
   expect(parseFloat(whole.height)).toBeCloseTo(100 / 1.1);
   // What is under the mouse stays there from the start.

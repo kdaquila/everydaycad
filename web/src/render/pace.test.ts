@@ -20,6 +20,25 @@ test("there is one step per frame while the page shows", async () => {
   expect(step.mock.calls.length).toBeLessThan(65);
 });
 
+test("a chip that is slower than the frames never has more than two steps", async () => {
+  let free = 0;
+  let open = 0;
+  let most = 0;
+  const step = vi.fn<() => void>(() => void (most = Math.max(most, ++open)));
+  // It does one after the other.
+  const isDone = async () => {
+    free = Math.max(free, performance.now()) + 45;
+    await new Promise((done) => setTimeout(done, free - performance.now()));
+    open -= 1;
+  };
+  const stop = keepGoing(step, isDone);
+  await vi.advanceTimersByTimeAsync(4500);
+  stop();
+  expect(most).toBe(2);
+  // And it always has something to do.
+  expect(step.mock.calls.length).toBeGreaterThan(97);
+});
+
 test("without frames, the next step comes when the last one is done", async () => {
   vi.stubGlobal("requestAnimationFrame", () => 0);
   const step = vi.fn<() => void>();

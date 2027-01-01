@@ -102,11 +102,11 @@ export async function startTracing(
    * Samples that a pixel has on average. Some are far behind, as light can bounce many times in a hole
    * before a sample counts.
    */
-  let have = 0;
+  let average = 0;
   /** Whether there are pixels without a sample. */
   let hasGaps = true;
   /** The picture that shows. */
-  let last = { samples: 0, isClean: false, at: 0 };
+  let last = { samples: 0, average: 0, isClean: false, at: 0 };
   /** Whether all samples are there, and only the grain still has to go. */
   let isDenoising = false;
   /** Goes up with every `aim`, so that an older one that still waits gives up. */
@@ -163,7 +163,7 @@ export async function startTracing(
   }
   function show(samples: number, isClean: boolean) {
     tracer.renderTo(null, { output: isClean ? "beauty" : "accumulated" });
-    last = { samples, isClean, at: performance.now() };
+    last = { samples, average, isClean, at: performance.now() };
     onPicture(renderer.domElement, samples, hasGaps);
   }
   function finish() {
@@ -173,8 +173,9 @@ export async function startTracing(
   /** All samples are there. The picture with grain shows until the clean one is ready. */
   function settle() {
     // Fewer may be wanted than there are already.
-    const samples = Math.max(tracer.maxSamples, have);
-    if (last.samples !== samples || (last.isClean && !wanted.denoise)) show(samples, false);
+    const samples = Math.max(tracer.maxSamples, Math.floor(average));
+    // The slow pixels can have caught up since the last picture, although the number is the same.
+    if (last.average !== average || (last.isClean && !wanted.denoise)) show(samples, false);
     if (wanted.denoise && !last.isClean) {
       isDenoising = true;
       onProgress("denoising", samples);
@@ -183,7 +184,7 @@ export async function startTracing(
   }
 
   function take({ avg, min }: SampleCounts) {
-    have = Math.floor(avg);
+    average = avg;
     hasGaps = min < 1;
   }
 
@@ -203,7 +204,7 @@ export async function startTracing(
     if (finished >= 1) settle();
     else {
       // Denoise was just switched off, and the next picture can take a while.
-      if (!wanted.denoise && last.isClean) show(have, false);
+      if (!wanted.denoise && last.isClean) show(Math.floor(average), false);
       run();
     }
   }
@@ -212,7 +213,7 @@ export async function startTracing(
     // One more count can still come in after the last sample.
     if (isDenoising) return;
     take(counts);
-    const samples = Math.min(have, wanted.samples);
+    const samples = Math.min(Math.floor(average), wanted.samples);
     onProgress("rendering", samples);
     if (counts.finished >= 1) settle();
     // A clean picture only makes room for one that has more samples.

@@ -11,8 +11,10 @@ type Events = {
   progress: { stage: string; samples?: object };
 };
 class FakeTracer extends EventDispatcher<Events> {
-  /** Samples that every pixel has. */
+  /** Samples that a pixel has on average. */
   have = 0;
+  /** How many fewer the slowest pixel has. */
+  behind = 0;
   maxSamples = 0;
   drawn = "";
   constructor() {
@@ -26,7 +28,8 @@ class FakeTracer extends EventDispatcher<Events> {
   async setScene() {}
   counts() {
     const { have } = this;
-    return { avg: have, min: have, finished: have >= this.maxSamples ? 1 : 0 };
+    const min = Math.max(0, have - this.behind);
+    return { avg: have, min, finished: min >= this.maxSamples ? 1 : 0 };
   }
   async getSampleCountsAsync() {
     return this.counts();
@@ -77,7 +80,8 @@ const listener: Listener = {
   onProgress: (stage) => {
     if (stage === "denoising") told.push(stage);
   },
-  onPicture: (_, samples) => void told.push(`${tracer.drawn} ${samples}`),
+  onPicture: (_, samples, hasGaps) =>
+    void told.push(`${tracer.drawn} ${samples}${hasGaps ? " with gaps" : ""}`),
   onDone: () => void told.push("done"),
   onProblem: (problem) => {
     throw problem;
@@ -149,6 +153,10 @@ test.each([true, false])(
     now -= 500;
     reach(6);
     expect(news()).toEqual([]);
+    reach(6.4);
+    // Nor again without a further sample.
+    reach(6.9);
+    expect(news()).toEqual(["grain 6"]);
     reach(16);
     expect(news()).toEqual(denoise ? ["grain 16", "denoising"] : ["grain 16", "done"]);
     // A late count changes nothing.
@@ -158,6 +166,37 @@ test.each([true, false])(
   },
 );
 
+test("a few slow pixels don't keep the picture from showing", async () => {
+  await start({ samples: 16, denoise: true });
+  // Light bounces in a hole for so long that its first sample comes after seven of the others.
+  tracer.behind = 7;
+  reach(0.9);
+  expect(news()).toEqual([]);
+  for (const samples of [1.2, 2.1, 7.3, 8.2, 15.4]) reach(samples);
+  expect(news()).toEqual([
+    "grain 1 with gaps",
+    "grain 2 with gaps",
+    "grain 7 with gaps",
+    "grain 8",
+    "grain 15",
+  ]);
+  tracer.behind = 0;
+  reach(16);
+  clean();
+  expect(news()).toEqual(["grain 16", "denoising", "clean 16", "done"]);
+});
+
+test("Stop draws it again once the slow pixels have caught up", async () => {
+  const to = await start({ samples: 16, denoise: false });
+  tracer.behind = 1;
+  reach(1.2);
+  await aim(to, { samples: 1, denoise: false });
+  expect(news()).toEqual(["grain 1 with gaps"]);
+  tracer.behind = 0;
+  reach(1.3);
+  expect(news()).toEqual(["grain 1", "done"]);
+});
+
 test("Go on keeps the clean picture until there are more samples, and cleans once at the end", async () => {
   const to = await start({ samples: 16, denoise: true });
   reach(16);
@@ -166,13 +205,11 @@ test("Go on keeps the clean picture until there are more samples, and cleans onc
   await aim(to, { samples: 64, denoise: true });
   reach(16);
   expect(news()).toEqual([]);
-  reach(20);
+  reach(17);
   reach(40);
-  // That hardly looks any better.
-  reach(43);
   reach(64);
   clean();
-  expect(news()).toEqual(["grain 20", "grain 40", "grain 64", "denoising", "clean 64", "done"]);
+  expect(news()).toEqual(["grain 17", "grain 40", "grain 64", "denoising", "clean 64", "done"]);
 });
 
 test("a finished picture shows its grain without Denoise, and keeps it until it is clean again", async () => {
