@@ -13,6 +13,7 @@ import { shownParts } from "@/model/open";
 import { usePreview } from "@/model/preview";
 import { select, useSelection } from "@/model/selection";
 import { openedUp } from "@/section/shown";
+import { pickMaterial } from "@/material/state";
 import type { Problem } from "@/server/messages";
 import type { Solids } from "@/server/shapes";
 import { useServer } from "@/server/store";
@@ -335,7 +336,7 @@ test("a copy looks like its original until it has a look of its own", () => {
   });
   expect(shownParts().map(({ look }) => look)).toEqual([steel, oak]);
   act(() => select({ kind: "part", part: "bar-2", name: "" }));
-  fireEvent.click(screen.getByRole("button", { name: "Material: Steel (as original)" }));
+  act(() => pickMaterial(10, 10));
   expect(screen.getByRole("button", { name: "As original" }).ariaPressed).toBe("true");
 });
 
