@@ -72,6 +72,7 @@ export function ListRow({
   isCurrent,
   isAt,
   problems = [],
+  note,
   flags = 0,
   fix,
   onClick,
@@ -114,6 +115,8 @@ export function ListRow({
   isAt?: boolean;
   /** What is wrong with it. */
   problems?: string[];
+  /** Something that is good to know about it, in the same place as a problem but quiet. */
+  note?: string;
   /** How many things are wrong in the rows that are folded away. */
   flags?: number;
   /** What can be done about that. */
@@ -229,6 +232,9 @@ export function ListRow({
               <span className="-mt-1 block truncate pb-1.5 pl-7.5 text-small text-muted">
                 {detail}
               </span>
+            )}
+            {note && (
+              <span className="-mt-1 block pb-1.5 pl-7.5 text-small text-muted">{note}</span>
             )}
             {problems.map((problem) => (
               <span key={problem} className="block pb-1.5 pl-7.5 text-small text-error-text">

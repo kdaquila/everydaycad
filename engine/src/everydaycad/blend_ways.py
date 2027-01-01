@@ -308,9 +308,15 @@ def _is_on(places: Iterable[Vector], edge: Edge) -> bool:
 
 
 def _under(piece: Edge, solid: NamedSolid) -> Edge | None:
-    """The edge of this solid that a piece is all of, or a part of."""
+    """The edge of this solid that a piece is all of, or a part of. An earlier fillet
+    beside it can also have made it longer, as the wall there goes on along that."""
     places = [piece @ at for at in ALONG]
-    return next((it for it in solid.edges_around(places) if _is_on(places, it)), None)
+    near = solid.edges_around(places)
+    if found := next((it for it in near if _is_on(places, it)), None):
+        return found
+    near = solid.edges_near(piece)
+    inside = [it for it in near if _is_on([it @ at for at in ALONG], piece)]
+    return inside[0] if len(inside) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -408,6 +414,10 @@ class _Sliver:
 class _Rescue:
     ways: Ways
     runs: list[_Runs]
+    is_plain: bool = False
+    """Whether to leave out the edges beside it, for which it need not go round."""
+    was_smooth: bool = False
+    """Whether any was cut out with those. If not, leaving them out is nothing new."""
     _bases: dict[object, NamedSolid | None] = field(default_factory=dict)
 
     def solid(self) -> NamedSolid | None:
@@ -423,12 +433,17 @@ class _Rescue:
             return None
         self.earlier = self._earlier({edge for it in picks for edge in it.edges})
         left = budget()
-        for chosen in self._plans(picks):
-            if left.is_spent:
-                self.ways.note_slow()
-                break
-            if done := self._put_on(chosen):
-                return done
+        # Smooth corners first. Open CASCADE can't always put those on the part.
+        for is_plain in (False, True):
+            self.is_plain = is_plain
+            for chosen in self._plans(picks):
+                if left.is_spent:
+                    self.ways.note_slow()
+                    return None
+                if done := self._put_on(chosen):
+                    return done
+            if not self.was_smooth:
+                return None
         return None
 
     def _earlier(self, picked: Collection[Edge]) -> list[tuple[str, float, Edge]]:
@@ -496,10 +511,15 @@ class _Rescue:
             for edge in pick.edges
         )
         is_all = self.twin is self.ways.part and len(picks) == len(self.picks)
-        for along in [beside] if len(needed) == len(beside) else [beside, needed]:
+        if len(needed) == len(beside):
+            tries = [beside]
+        else:
+            tries = [needed] if self.is_plain else [beside, needed]
+        for along in tries:
             if is_all and not along:
                 continue  # That was tried already.
             if found := self._cut_out(picks, along):
+                self.was_smooth |= len(along) > len(needed)
                 return found, meets or len(along) < len(beside)
         return None
 

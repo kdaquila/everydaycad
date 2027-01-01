@@ -74,7 +74,7 @@ import { pointAt, useForgetPointed } from "@/hiding/pointed";
 import { ORIGIN_NAMES, isOrigin, originName, originThing, PLANE_NAMES } from "@/model/origin";
 import { takeListed, useWhyNot } from "@/list/taking";
 import { stepsIn } from "@/model/names";
-import { useProblems } from "@/model/open";
+import { useNote, useProblems } from "@/model/open";
 import { startPickAgain } from "@/model/pickAgain";
 import { editImport } from "@/importing/mode";
 import { editInsert } from "@/inserting/mode";
@@ -357,6 +357,7 @@ function PlainRow({
   }) {
   const [key, things] = [stepKey(step.id), [stepThing(step)]];
   useForgetPointed();
+  const note = useNote(step.id);
   if (isRenaming)
     return (
       <Rewording
@@ -373,6 +374,7 @@ function PlainRow({
       name={step.name}
       description={step.description}
       problems={problems}
+      note={problems ? undefined : note}
       fix={fix}
       onClick={(event) => {
         if (event.shiftKey || !takeListed(things[0])) selectRow({ key, things }, event.shiftKey);

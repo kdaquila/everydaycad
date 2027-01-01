@@ -415,6 +415,7 @@ function serverState(
         solids.name !== before?.name ||
         solids.revision !== before.revision ||
         !isSame(solids.problems, before.problems) ||
+        !isSame(solids.notes, before.notes) ||
         !isSame(
           solids.parts.map(({ key }) => key),
           before.parts.map(({ key }) => key),

@@ -156,6 +156,20 @@ class Problem:
         return f"{at}: {self.message}"
 
 
+@dataclass(frozen=True)
+class Note:
+    """Something about a step that is built, and still good to know."""
+
+    where: str
+    """The path of the step, as in a problem."""
+    message: str
+    place: str = field(default="", compare=False)
+    """The same place by its names in the model, as in a problem."""
+
+    def __str__(self) -> str:
+        return str(Problem(self.where, self.message, place=self.place))
+
+
 class Stuck(ValueError):
     """Joints don't let a part, or another joint, go somewhere."""
 
@@ -547,6 +561,12 @@ def _unusable(data: Json) -> Iterator[Problem]:
 
 
 # Saying where something is
+
+
+def notes_in_words(file: object, notes: Iterable[Note]) -> list[Note]:
+    """The same notes, with their place by the names in the model."""
+    told = in_words(file, [Problem(it.where, it.message) for it in notes])
+    return [Note(it.where, it.message, it.place) for it in told]
 
 
 def in_words(file: object, problems: Iterable[Problem]) -> list[Problem]:

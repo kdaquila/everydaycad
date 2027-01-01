@@ -63,7 +63,7 @@ from everydaycad import materials as looks
 from everydaycad.apart import change_texts
 from everydaycad.brought import let_names_follow
 from everydaycad.closest import closest, instead, is_typo, quoted
-from everydaycad.format import FormatError, NotFound, Problem
+from everydaycad.format import FormatError, Note, NotFound, Problem
 from everydaycad.format_types import Size
 from everydaycad.formulas import Formulas
 from everydaycad.freeing import Turns
@@ -2253,6 +2253,12 @@ class Model(_Repeats["Part | Array"]):
             for problem in self._assembly(home).problems
         ]
         return format.in_words(self.file, [*problems, *written, *unmet])
+
+    @property
+    def notes(self) -> list[Note]:
+        """What is good to know about steps that are built, such as a rounded corner
+        that has a crease. Nothing of this is wrong."""
+        return format.notes_in_words(self.file, self.rebuild().notes)
 
     def _with_problems(self) -> "Rebuild":
         """How it is built, with all that is wrong, also with where the parts are."""

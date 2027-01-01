@@ -129,6 +129,16 @@
         }
       }
     },
+    "Note": {
+      "type": "object",
+      "description": "Something about a step that is built, and still good to know.",
+      "additionalProperties": false,
+      "required": ["where", "message"],
+      "properties": {
+        "where": { "type": "string", "description": "The path of the step, as in a problem." },
+        "message": { "type": "string" }
+      }
+    },
     "Problems": { "type": "array", "items": { "$ref": "#/$defs/Problem" } },
     "Author": {
       "type": "object",
@@ -706,6 +716,11 @@
         "problems": {
           "$ref": "#/$defs/Problems",
           "description": "Everything wrong with the file, steps that couldn't be built included. The parts are built without those steps."
+        },
+        "notes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Note" },
+          "description": "What is good to know about steps that are built. Left out if there is nothing."
         }
       }
     },

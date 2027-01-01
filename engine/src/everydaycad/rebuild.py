@@ -86,6 +86,7 @@ from everydaycad.format import (
     FromSketch,
     MakesSolid,
     Marker,
+    Note,
     Problem,
     check,
     combined,
@@ -360,8 +361,8 @@ ON_PART = (Fillet, Chamfer, Shell, Thread)
 KINDS: tuple[Kind, ...] = "fillet", "chamfer"
 
 ROUGH = (
-    "A corner here isn't fully smooth. Open CASCADE couldn't round it in one go, so "
-    "there is a small crease or notch. That can matter for a simulation."
+    "There is a small crease or notch where this meets other edges. That can matter "
+    "for a simulation."
 )
 
 
@@ -428,15 +429,6 @@ class ArrayResult:
 
 
 @dataclass(frozen=True)
-class Note:
-    """Something about a step that is built, and still good to know."""
-
-    where: str
-    """The path of the step, as in a problem."""
-    message: str
-
-
-@dataclass(frozen=True)
 class Rebuild:
     parts: MutableMapping[str, NamedSolid] = field(default_factory=dict)
     """The solid of each part, by part id. A part that no step made yet isn't here."""
@@ -470,7 +462,7 @@ class Rebuild:
     problems: list[Problem] = field(default_factory=list)
     """What `format.check` found, and every step that couldn't be built. Such a step is
     left out, and the rest is built without it."""
-    notes: list["Note"] = field(default_factory=list)
+    notes: list[Note] = field(default_factory=list)
     """What is good to know about steps that did work."""
     ends_at: str = ""
     """The step that this ends at, if it was asked for first and the rest would have
@@ -870,7 +862,8 @@ class _Builder:
         self._shaped: dict[str, _Shaped] = {}
         """What each step adds or cuts, for the arrays that repeat it."""
         self._arrays: dict[str, _Array] = {}
-        self._rough: list[str] = []
+        self._rough: set[str] = set()
+        """The fillets and chamfers that left a crease or a notch."""
         """The steps with a corner that isn't smooth. One that a later step has made
         again together with its own isn't here any more."""
 
@@ -966,7 +959,7 @@ class _Builder:
                 found = tuple(it for it in found if it.name in among)
             problems[index] = replace(problems[index], choices=found)
         self._index = len(self._document.steps)
-        for step in self._rough:
+        for step in sorted(self._rough):
             where = f"documents/{self._document.id}/steps/{step}"
             self._result.notes.append(Note(where, ROUGH))
         for id, array in self._arrays.items():
@@ -2822,9 +2815,9 @@ class _Builder:
             assert step.part is not None
             self._bench.put((self._number, step.part), self._index, made, solid)
             made_anew, is_rough = self._memory.blends.get(key) or ((), False)
-            self._rough = [it for it in self._rough if it not in made_anew]
+            self._rough -= set(made_anew)
             if is_rough:
-                self._rough.append(step.id)
+                self._rough.add(step.id)
         return refused
 
     def _stop(self, step: Extrude) -> tuple["_Stop", Plain]:
